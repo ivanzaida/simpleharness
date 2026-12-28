@@ -146,15 +146,13 @@ impl Component for InLine {
     let words = Words::of(ctx);
     let label = written_out(&label);
     let place = tile(ctx, &id, &label, WIDE, on_open).background(Shade::Raised);
+    // A screen reader hears of the tip as well.
     let (place, says) = match small {
-      Small::NotYet => (
-        place.describe("a11y_description", words.t("picture.on_its_way")),
-        label.into(),
-      ),
+      Small::NotYet => (place, words.t("picture.on_its_way")),
       Small::Never(why) => {
         let why = why.says(&words);
         let says = words.t_args("picture.why_not", [("picture", &*label), ("why", &*why)]);
-        (place.child(symbol("image-off")).describe("a11y_description", why), says)
+        (place.child(symbol("image-off")), says)
       }
       Small::There(pixels) => (
         place.background_image(pixels).background_cover().image_anchor(0.0, 0.0),

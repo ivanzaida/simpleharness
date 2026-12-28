@@ -463,7 +463,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
   };
   let opens = |_: &Stage, screen: &mut Screen| screen.desk.side.open(Pane::Helpers { helper: Some(1) });
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &knows, &opens));
-  at_most(&cost, 3, 557);
+  at_most(&cost, 3, 570);
   // One is that of the step in the chat, and three are in the pane: the task, the name of the helper and the room below.
   assert_eq!(cost.renders["LineRow"], 4, "{cost:?}");
   // `StepLine` is there twice, in the app and in `ui`.

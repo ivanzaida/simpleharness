@@ -970,7 +970,7 @@ fn story_steps_that_only_read_are_one() {
 }
 
 #[test]
-fn story_a_picture_stands_alone() {
+fn story_a_picture_is_folded_with_the_other_steps() {
   let reads = |chat: &mut Conversation, id: &str, path: &str| chat.calls(id, "read_file", json!({"path": path}));
   let mut chat = begun();
   reads(&mut chat, "a", "a.rs");
@@ -991,15 +991,76 @@ fn story_a_picture_stands_alone() {
     },
   });
   let told = told(&chat);
-  assert_eq!(
-    read(&told.lines)[2..],
-    ["Read [a.rs]", "Read [page.png]", "Read [b.rs]"]
-  );
-  let Opens::Pictures(pictures) = &step_of(&told.lines[3]).opens else {
+  assert_eq!(read(&told.lines)[2..], ["Explored 3 files"]);
+  let from = |step: &simpleharness::story::Step| -> Vec<(String, Option<String>)> {
+    let brought = step.pictures.iter();
+    let brought = brought.map(|own| (own.picture.name.clone(), own.from.as_deref().map(str::to_owned)));
+    brought.collect()
+  };
+  let group = step_of(&told.lines[2]);
+  assert_eq!(from(group), [("1.png".to_owned(), Some("page.png".to_owned()))]);
+  let Opens::Steps(inside) = &group.opens else {
+    panic!("{told:?}");
+  };
+  assert_eq!(read(inside), ["Read [a.rs]", "Read [page.png]", "Read [b.rs]"]);
+  let single = step_of(&inside[1]);
+  assert_eq!(single.pictures, group.pictures);
+  assert!(step_of(&inside[0]).pictures.is_empty());
+  let Opens::Pictures(pictures) = &single.opens else {
     panic!("{told:?}");
   };
   assert_eq!(pictures.len(), 1);
   assert!(chat.pictures.contains_key(&pictures[0].name));
+}
+
+#[test]
+fn story_pictures_of_all_steps_that_are_put_together_come_in_their_order() {
+  let mut chat = begun();
+  let brings = |chat: &mut Conversation, id: &str, tool: &str, arguments: Value, height: u32| {
+    chat.calls(id, tool, arguments);
+    chat.step(Step::ToolResult {
+      id: id.to_owned(),
+      answer: ToolAnswer {
+        images: vec![scene::picture_of(40, height, [9; 3])],
+        ..ToolAnswer::ok("")
+      },
+    });
+  };
+  chat.calls("p", "figma__get_screenshot", json!({}));
+  assert!(last_step(&chat).pictures.is_empty(), "it still works");
+  chat.fails("p", "No.");
+  brings(&mut chat, "a", "figma__get_screenshot", json!({}), 40);
+  brings(&mut chat, "b", "figma__get_screenshot", json!({}), 41);
+  let code = "await page.goto('http://localhost:8080/a');";
+  brings(&mut chat, "c", "browser", json!({ "code": code }), 42);
+  brings(
+    &mut chat,
+    "d",
+    "web_fetch",
+    json!({"url": "https://ferries.example/map.png"}),
+    43,
+  );
+  let group = last_step(&chat);
+  let shown = |step: &simpleharness::story::Step| -> Vec<String> {
+    let brought = step.pictures.iter();
+    let brought = brought.map(|own| format!("{} {}", own.picture.name, own.from.as_deref().unwrap_or("?")));
+    brought.collect()
+  };
+  let all = [
+    "1.png figma",
+    "2.png figma",
+    "3.png localhost:8080",
+    "4.png https://ferries.example/map.png",
+  ];
+  assert_eq!(shown(&group), all);
+  let Opens::Steps(inside) = &group.opens else {
+    panic!("{group:?}");
+  };
+  let twice = inside
+    .iter()
+    .map(|line| step_of(line))
+    .find(|step| step.pictures.len() == 2);
+  assert_eq!(shown(twice.expect("two of the same tool")), all[..2]);
 }
 
 #[test]

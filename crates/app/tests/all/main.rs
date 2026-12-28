@@ -55,6 +55,7 @@ mod server_form;
 mod servers;
 mod sidebar;
 mod slash;
+mod small_pictures;
 mod stage;
 mod story;
 mod transcript;

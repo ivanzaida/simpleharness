@@ -10,6 +10,7 @@ use lurq::app::theme::IconSize;
 use lurq::components::{self, Column, Row, Text, TextOverflow};
 use lurq::core::ElementRef;
 use lurq::layout::Alignment;
+use lurq::layout::layout_kind::Justify;
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
@@ -179,19 +180,14 @@ impl From<Step> for Element {
   fn from(step: Step) -> Self {
     let below = step.below.map(|below| Column::new().width(ALL).child(below));
     let at_end = step.at_end.map(|at_end| Row::new().flex_shrink(0.0).child(at_end));
-    let line = Column::new()
-      .flex_full(1.0, 1.0, Some(0.0))
-      .min_width(0.0)
-      .overflow_visible()
-      .align_items(Alignment::Start)
-      .child(Element::component_keyed::<StepLine>(step.line.id.clone(), step.line));
     // Also without anything at its end: the line would lose the focus if it got another parent once something comes.
     let line = Row::new()
       .width(ALL)
       .overflow_visible()
       .spacing(Space::Md)
       .align_items(Alignment::Center)
-      .child(line)
+      .justify(Justify::SpaceBetween)
+      .child(Element::component_keyed::<StepLine>(step.line.id.clone(), step.line))
       .with_children(at_end);
     Column::new()
       .width(ALL)
@@ -306,6 +302,8 @@ impl Frame {
         Row::new()
           .height(HIGH)
           .max_width(ALL)
+          .min_width(0.0)
+          .flex_shrink(1.0)
           .spacing(Space::Sm)
           .align_items(Alignment::Center)
           .foreground(self.shade)
@@ -316,6 +314,8 @@ impl Frame {
     let mut row = components::Button::empty()
       .height(HIGH)
       .max_width(ALL)
+      .min_width(0.0)
+      .flex_shrink(1.0)
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
       .padding_right(Space::Xs)

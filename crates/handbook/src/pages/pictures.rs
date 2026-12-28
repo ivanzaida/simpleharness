@@ -4,11 +4,14 @@ use std::sync::{Arc, LazyLock};
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Row;
+use lurq::images::{ImageSizeCap, ImageSource, decode_image};
 use lurq::node::Element;
 use simpleharness_link::turn::Image;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
-use simpleharness_ui::picture::{Attached, Controls, Got, Large, OpenPicture, Picture, Whose, over};
+use simpleharness_ui::picture::{
+  Attached, Controls, Got, Large, MorePictures, OpenPicture, Picture, Small, SmallPicture, Whose, Why, over,
+};
 
 use crate::pages::Page;
 use crate::show::{Shown, all, component};
@@ -17,7 +20,7 @@ pub const PAGE: Page = Page::of("pictures", "Pictures", draw);
 
 const ROOM: (f32, f32) = (640.0, 360.0);
 
-static PAGE_AFTER: LazyLock<Image> = LazyLock::new(|| {
+pub static PAGE_AFTER: LazyLock<Image> = LazyLock::new(|| {
   let bytes = include_bytes!("../../../../designs/pictures/timetable-page-after.png");
   image("image/png", bytes)
 });
@@ -39,6 +42,8 @@ fn draw(ctx: &mut Ctx) -> Element {
   all([
     attached(&dialogs),
     in_chat(&dialogs),
+    in_a_line(&dialogs),
+    more(&dialogs),
     controls(),
     opened(),
     over_the_window(&dialogs),
@@ -122,6 +127,53 @@ fn in_chat(dialogs: &Dialogs<Own>) -> Shown {
       of("picture-tool-waits", Whose::Tool, &waits, 0),
     )
     .state("One that never came", of("picture-never", Whose::Yours, &yours, 3))
+}
+
+pub fn small(id: &str, image: &LazyLock<Image>, label: &str, on_open: Arc<dyn Fn() + Send + Sync>) -> SmallPicture {
+  let source = ImageSource::Bytes(image.bytes.clone());
+  let pixels = decode_image(&source, Some(ImageSizeCap::new(224, 224))).expect("it is a picture");
+  SmallPicture {
+    id: id.into(),
+    label: label.to_owned(),
+    small: Small::There(pixels),
+    on_open,
+  }
+}
+
+fn in_a_line(dialogs: &Dialogs<Own>) -> Shown {
+  let all: Arc<[Large]> = [
+    large("Picture 1 of 4, timetable.png", there(&PAGE_AFTER)),
+    large("Picture 2 of 4, timetable.jpg", there(&PRINTED)),
+    large("Picture 3 of 4", Got::NotYet),
+    large("Picture 4 of 4, map.png", there(&BROKEN)),
+  ]
+  .into();
+  let of = |id: &str, image, at: usize| small(id, image, &all[at].label, opens(dialogs, &all, at));
+  let without = |id: &str, at: usize, small| SmallPicture {
+    small,
+    ..of(id, &PAGE_AFTER, at)
+  };
+  component("picture::SmallPicture")
+    .state("Shown", of("small-shown", &PAGE_AFTER, 0))
+    .state("Upright", of("small-upright", &PRINTED, 1))
+    .state("On its way", without("small-waits", 2, Small::NotYet))
+    .state("Cannot be shown", without("small-never", 3, Small::Never(Why::Broken)))
+}
+
+fn more(dialogs: &Dialogs<Own>) -> Shown {
+  let all = [
+    large("1 of 2 · timetable.png", there(&PAGE_AFTER)),
+    large("2 of 2 · timetable.jpg", there(&PRINTED)),
+  ]
+  .into();
+  let of = |id: &str, many| MorePictures {
+    id: id.into(),
+    many,
+    on_open: opens(dialogs, &all, 0),
+  };
+  component("picture::MorePictures")
+    .state("A few", of("small-more", 2))
+    .state("Many", of("small-many", 128))
 }
 
 fn controls() -> Shown {

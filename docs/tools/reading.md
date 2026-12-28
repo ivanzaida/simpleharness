@@ -37,6 +37,10 @@ another scheme are a link, and nobody looks at what is there. For addresses on t
 
 ### Images
 
+The person sees each image that a step brought, of this tool as of any other, small at the right end of the line of the step: three at
+most, then `+2`, also when steps are put together. A press opens it over the window, and the opened step shows it large. The small ones
+are made one after the other as they come into view, and only they are kept in memory. One that cannot be shown says why at the pointer.
+
 The model sees a PNG, JPEG, GIF or WebP, and is told its size. The file on disk stays as it is, but what the model gets may
 differ, and the answer says how:
 

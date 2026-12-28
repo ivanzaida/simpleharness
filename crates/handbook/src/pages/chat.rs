@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use lurq::app::ctx::Ctx;
-use lurq::components::{Column, Text};
+use lurq::components::{Column, Row, Text};
 use lurq::core::Signal;
 use lurq::layout::Alignment;
 use lurq::node::Element;
@@ -15,7 +15,7 @@ use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::picture::{Picture, Whose};
+use simpleharness_ui::picture::{MorePictures, Picture, Whose};
 use simpleharness_ui::reply::Reply;
 use simpleharness_ui::step::{Opens, State, Step, Word, step};
 use simpleharness_ui::theme::{Space, Type};
@@ -23,7 +23,7 @@ use simpleharness_ui::to_the_end::ToTheEnd;
 use simpleharness_ui::under_message::{Act, Runs, Shows, Under, UnderMessage};
 
 use crate::pages::Page;
-use crate::pages::pictures::{PRINTED, there};
+use crate::pages::pictures::{PAGE_AFTER, PRINTED, small, there};
 use crate::show::{Shown, all, component, keeps};
 
 pub const PAGE: Page = Page::of("chat", "Chat", draw);
@@ -486,6 +486,16 @@ fn steps(ctx: &mut Ctx) -> Shown {
     )
     .within(
       COLUMN,
+      "With the pictures that it brought",
+      with_pictures("step-pictures"),
+    )
+    .within(
+      NARROW,
+      "With pictures, longer than its room",
+      with_pictures("step-pictures-narrow"),
+    )
+    .within(
+      COLUMN,
       "Shown in the pane",
       pane(tests("step-shown", after(6000), "Read"), true),
     )
@@ -578,6 +588,28 @@ fn more(shown: Shown) -> Shown {
         says: "Runs the tests of the import".to_owned(),
       })]),
     )
+}
+
+fn with_pictures(id: &str) -> Step {
+  let of = |at: usize, image| {
+    let label = format!("Picture {at} of 5");
+    small(&format!("{id}-small-{at}"), image, &label, Arc::new(|| {}))
+  };
+  let more = MorePictures {
+    id: format!("{id}-small-more").into(),
+    many: 2,
+    on_open: Arc::new(|| {}),
+  };
+  let pictures = Row::new()
+    .spacing(Space::Xs)
+    .child(of(1, &PAGE_AFTER))
+    .child(of(2, &PRINTED))
+    .child(of(3, &PAGE_AFTER))
+    .child(more);
+  let took = State::Done { after: Some(6000) };
+  below(step(id, took, "Ran"), false)
+    .about([plain("2 commands, explored 5 files")])
+    .at_end(pictures)
 }
 
 fn edited(id: &str, file: &str, lines: Lines) -> Step {
