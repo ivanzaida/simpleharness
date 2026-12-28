@@ -82140,7 +82140,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -83811,7 +83811,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "A helper uses its agent’s first account.",
+                                  "content": "A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -87203,7 +87203,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -87526,7 +87526,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -87862,7 +87862,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -88192,7 +88192,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -88522,7 +88522,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -88869,7 +88869,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -89279,7 +89279,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -89596,7 +89596,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -89894,7 +89894,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -90312,7 +90312,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -90623,7 +90623,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -91148,7 +91148,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -91367,7 +91367,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -93709,7 +93709,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "A helper uses its agent’s first account.",
+                                  "content": "A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -94010,7 +94010,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -151800,7 +151800,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -152788,7 +152788,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -153864,7 +153864,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -154407,7 +154407,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "A helper uses its agent’s first account.",
+                                  "content": "A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -157418,7 +157418,7 @@
                                   "fontSize": "$size-caption",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+                                  "content": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]

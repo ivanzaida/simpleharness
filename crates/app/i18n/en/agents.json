@@ -15,7 +15,7 @@
     "note": "A helper works in the mode of the chat that started it.",
     "title": "Working together"
   },
-  "first_account_helps": "A helper uses its agent’s first account.",
+  "first_account_helps": "A helper uses its agent’s first account unless the agent that asks for it chooses another.",
   "first_start": {
     "add_project": "Add project",
     "agents": "Your agents",
@@ -28,7 +28,7 @@
   "key_refused": "{{agent}} doesn’t accept the key",
   "key_saved": "Key saved",
   "model_and_effort": "{{model}} {{effort}}",
-  "model_on_the_right": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+  "model_on_the_right": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another.",
   "name_of_the_account": "Name of the account",
   "no_account": "No account",
   "no_key": "No key",

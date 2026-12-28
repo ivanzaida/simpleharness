@@ -80,7 +80,9 @@ impl Component for Scripts {
     }
     let state = listed.state().get();
     let mut why = self.action.refused();
-    match state.outcome() {
+    // It is asked for again each time the window comes to the front or leaves it, and stands still meanwhile.
+    let before = state.data.as_ref().filter(|_| state.is_pending()).map(Ok);
+    match state.outcome().or(before) {
       Some(Ok(folder)) if folder.scripts.is_empty() => {
         content = content.child(note(
           &words.t_args("scripts.empty", [("folder", written_out(&folder.folder))]),
