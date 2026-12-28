@@ -180,8 +180,11 @@ impl Work {
   ) -> Result<T, Refusal> {
     let worktrees = &self.parts.worktrees;
     let of_helpers = worktrees.helpers_with(id).await?;
+    let chats = worktrees.chats(id).await?;
     if of_helpers.is_empty() {
-      return self.rooms.without(&worktrees.chats(id).await?, work).await;
+      let done = self.rooms.without(&chats, work).await?;
+      self.parts.chats.refresh_open_changes(&chats);
+      return Ok(done);
     }
     let mut held = Vec::new();
     for OfHelper { chat, helper, .. } in of_helpers {
@@ -190,7 +193,11 @@ impl Work {
       }
     }
     match self.busy(&worktrees.row(id).await?).await? {
-      Some(Busy::Making) | None => work(&CancellationToken::new()).await,
+      Some(Busy::Making) | None => {
+        let done = work(&CancellationToken::new()).await?;
+        self.parts.chats.refresh_open_changes(&chats);
+        Ok(done)
+      }
       Some(_) => Err(busy()),
     }
   }

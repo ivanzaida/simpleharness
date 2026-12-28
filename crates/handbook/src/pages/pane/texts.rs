@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use simpleharness_link::approval::{FileChange, Part};
 use simpleharness_link::changes::{How, Lines};
-use simpleharness_ui::pane::File;
+use simpleharness_ui::pane::{File, OnDisk};
 
 pub struct Edited {
   pub path: String,
@@ -176,6 +176,23 @@ pub fn fourteen() -> Vec<Edited> {
       by: "Codex",
       ..changed("CHANGELOG.md", document("Changes"))
     },
+  ]
+}
+
+pub fn changed_by_somebody_else() -> Vec<OnDisk> {
+  let file = |path: &str, how| {
+    OnDisk(File {
+      path: path.into(),
+      from: None,
+      how,
+      lines: None,
+      applied_by: None,
+      instead_of_folder: None,
+    })
+  };
+  vec![
+    file("src/import/legacy.rs", How::Deleted),
+    file("src/import/csv.rs", How::Changed),
   ]
 }
 

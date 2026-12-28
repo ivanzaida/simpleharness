@@ -13,7 +13,7 @@ use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::pane::{File, List, Picked, nothing, pane};
+use simpleharness_ui::pane::{File, List, OnDisk, Picked, nothing, pane};
 use simpleharness_ui::words::split_path;
 
 pub use self::proposed::Proposed;
@@ -64,6 +64,16 @@ impl Component for Changes {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
+    let number = ctx.props::<OnePaneProps>().chat.number.clone();
+    let known = desk.known.clone();
+    ctx.on_effect(move || {
+      if let Some(chat) = number.get() {
+        let runner = known.clone();
+        known.spawn(async move {
+          let _ = runner.ask(Ask::RefreshChanges(chat)).await;
+        });
+      }
+    });
     Self {
       top: Top::new(&desk, &ctx.props::<OnePaneProps>().open.pane),
       chosen_by_itself: ctx.create_ref(None),
@@ -91,9 +101,9 @@ impl Component for Changes {
       None => (Arc::from(path), None),
     });
 
-    let rows: Vec<File> = files.iter().map(|file| row(&words, chat, file)).collect();
+    let rows: Vec<_> = files.iter().map(|file| OnDisk(row(&words, chat, file))).collect();
     let note = (!rows.is_empty()).then(|| words.t_count("panes.files", rows.len()).to_string());
-    let lines = all_lines(rows.iter().filter_map(|row| row.lines));
+    let lines = all_lines(files.iter().filter_map(|file| file.lines));
     let mut pane = pane(self.top.heading(&props, &words.t("panes.changes"), note, Some(lines)));
     if !rows.is_empty() {
       pane = pane.list(List {
@@ -130,7 +140,7 @@ fn row(words: &Words, chat: &OpenChat, edited: &Edited) -> File {
     from: edited.from.as_deref().map(Arc::from),
     how: edited.how,
     lines: edited.lines,
-    applied_by: Some(by.unwrap_or_else(|| agent.into())),
+    applied_by: (!agent.is_empty()).then(|| by.unwrap_or_else(|| agent.into())),
   }
 }
 

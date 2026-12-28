@@ -182,6 +182,7 @@ impl Room {
     kit
       .name_helpers(&kit.settings(), std::mem::take(&mut past.labels))
       .await?;
+    kit.tasks.notify_on_end(chat.changes().refresh);
     kit.tasks.tell(chat.bell());
     chat.when_told(kit.tasks.when_told());
     let helpers = Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past);

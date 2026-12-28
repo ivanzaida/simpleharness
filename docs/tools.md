@@ -13,7 +13,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | `read_file` | reads a text file, whole or in part, and images, PDFs and notebooks | 1, 2 |
 | `edit_file` | replaces text in a file | 1 |
 | `write_file` | writes a whole file, new or not | 2 |
-| `apply_patch` | changes, adds, moves and deletes several files with one patch | 2 |
+| `apply_patch` | changes, adds, renames, moves and deletes files with one patch | 2 |
 | `list_files` | lists a folder, or finds files by a pattern such as `**/*.rs` | 2 |
 | `search` | searches the contents of files, with ripgrep | 2 |
 | `edit_notebook` | changes the cells of a Jupyter notebook | later |
