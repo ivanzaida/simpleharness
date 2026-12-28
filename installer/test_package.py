@@ -34,6 +34,9 @@ IN_SCRIPT, NO_WAIT, PROGRAM_IN_FOLDER, ERROR = 0x400, 0xC0, 34, 19
 FOLDER = Path()
 msi = ctypes.WinDLL("msi")
 user32 = ctypes.WinDLL("user32")
+user32.GetDlgItem.restype = wintypes.HWND
+user32.GetDlgItem.argtypes = [wintypes.HWND, ctypes.c_int]
+user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 CANCELLED = 1602
 WM_CLOSE, WM_COMMAND, BM_CLICK, IDCANCEL, IDYES = 0x10, 0x111, 0xF5, 2, 6
 
@@ -157,7 +160,7 @@ class Package(unittest.TestCase):
 
     def windows_installer(self, words, log=None):
         more = f' /norestart /l*v "{log}"' if log else ""
-        return subprocess.run(f'"{MSIEXEC}" {words}{more}', timeout=300).returncode
+        return subprocess.run(f'"{MSIEXEC}" {words}{more}', timeout=60).returncode
 
     def order(self, words, wants=0):
         self.logs += 1
@@ -368,33 +371,47 @@ class Cancelling(Package):
 
     def cancel_while_slow(self, words, wants):
         over = threading.Event()
-        seen = {"windows": 0, "buttons": 0}
+        seen = {"windows": 0, "buttons": 0, "all": []}
         presses = threading.Thread(target=self.press_cancel, args=(over, seen))
         presses.start()
         try:
             self.order(words, wants)
+        except subprocess.TimeoutExpired:
+            self.fail("it does not end. The windows: " + "\n".join(dict.fromkeys(seen["all"])))
         finally:
             over.set()
             presses.join()
-        self.assertGreater(seen["windows"], 0, "there was no window to press Cancel in")
+        self.assertGreater(seen["windows"], 0, "no window has a Cancel: " + "\n".join(dict.fromkeys(seen["all"])))
         return seen["buttons"]
 
     def press_cancel(self, over, seen):
         @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
         def look(window, _):
-            title, kind = ctypes.create_unicode_buffer(200), ctypes.create_unicode_buffer(200)
-            user32.GetWindowTextW(window, title, 200)
+            kind, texts = ctypes.create_unicode_buffer(200), []
             user32.GetClassNameW(window, kind, 200)
-            if kind.value != "#32770" or not user32.IsWindowVisible(window) or "simpleharness" not in title.value and "Installer" not in title.value:
+            if kind.value != "#32770" or not user32.IsWindowVisible(window):
                 return True
-            seen["windows"] += 1
+
+            @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            def part(child, _):
+                text = ctypes.create_unicode_buffer(200)
+                user32.GetWindowTextW(child, text, 200)
+                texts.append(f"{user32.GetDlgCtrlID(child)}={text.value!r}{'' if user32.IsWindowVisible(child) else ' hidden'}")
+                return True
+
+            part(window, 0)
+            user32.EnumChildWindows(window, part, 0)
+            seen["all"].append(" ".join(texts))
             if sure := user32.GetDlgItem(window, IDYES):
                 user32.PostMessageW(sure, BM_CLICK, 0, 0)
-                return True
-            button = user32.GetDlgItem(window, IDCANCEL)
-            seen["buttons"] += bool(button and user32.IsWindowVisible(button) and user32.IsWindowEnabled(button))
-            user32.PostMessageW(window, WM_COMMAND, IDCANCEL, button)
-            user32.PostMessageW(window, WM_CLOSE, 0, 0)
+            elif cancel := user32.GetDlgItem(window, IDCANCEL):
+                seen["windows"] += 1
+                if user32.IsWindowVisible(cancel) and user32.IsWindowEnabled(cancel):
+                    seen["buttons"] += 1
+                    user32.PostMessageW(cancel, BM_CLICK, 0, 0)
+                else:
+                    user32.PostMessageW(window, WM_COMMAND, IDCANCEL, cancel or 0)
+                    user32.PostMessageW(window, WM_CLOSE, 0, 0)
             return True
 
         while not over.wait(0.3):
@@ -425,9 +442,10 @@ class Failing(Package):
     def test_program_that_starts_in_a_removal(self):
         self.install(self.variant("old", ("StartsLate", PROGRAM_IN_FOLDER | NO_WAIT, "INSTALLFOLDER", '"[INSTALLFOLDER]simpleharness-runner.exe" work', 1410),
                                   ("Waits", PROGRAM_IN_FOLDER, "INSTALLFOLDER", "cmd.exe /c ping -n 4 127.0.0.1", 1411), when="REMOVE"))
-        code = self.windows_installer(f'/x {product(FOLDER / "old.msi")} /quiet', KEPT / "probe.log")
-        self.log = (KEPT / "probe.log").read_text(encoding="utf-16", errors="replace")
-        self.fail(f"PROBE {code} {list(content(USUAL))} {listed()} {known()} {leads_to()} {for_next_start()}\n{self.told()}")
+        self.remove("old")
+        self.until_it_works()
+        self.let_it_end()
+        self.assertEqual((content(USUAL), listed(), known(), leads_to()), ({}, [], [], None))
 
     def test_failure_at_any_moment_keeps_the_old_version_whole(self):
         steps = {
@@ -456,8 +474,9 @@ class Failing(Package):
                 self.remove("old")
                 self.assert_gone()
 
-    def test_old_version_that_cannot_be_removed_stays_whole(self):
-        """Without an administrator Windows then forgets that it was installed, but not whose files these are: a later removal leaves them."""
+    def test_version_that_cannot_be_removed_stays_whole(self):
+        """Without an administrator Windows then forgets that it was installed, but not whose files these are: a later removal leaves them.
+        So nothing can be tried after this, and it is the last by its name."""
         step = ("Fails", PROGRAM_IN_FOLDER | IN_SCRIPT, "INSTALLFOLDER", "cmd.exe /c exit 1", 3601)
         folder = LOCAL / "Größe" / "simpleharness"
         self.install(self.variant("old", step, when="UPGRADINGPRODUCTCODE"), folder)
