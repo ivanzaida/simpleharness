@@ -41,6 +41,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | `run_script` | runs a small script that calls the other tools, for many calls at once | later |
 | **Knowledge and time** | | |
 | `skill` | loads the instructions of a skill | 2 |
+| `use_command` | runs one of your [commands](scripts.md#when-an-agent-calls-a-command) that allows agents, found through `find_tools` | 4 |
 | `remember` | keeps a note on the project for later chats | later |
 | `goal` | sets a goal and goes on until it is reached | later |
 | `schedule` | sends a message to its chat later, once or again and again | 4 |
@@ -103,7 +104,7 @@ What a tool takes, does and refuses is on the page of its kind:
 - [Using the apps on your computer](tools/computer.md): `computer`, not built yet
 - [Questions and plans](tools/questions.md): `ask_user`, `update_plan`, `present_plan`
 - [Helpers](tools/helpers.md): `delegate`, `helpers`
-- [Skills, and what every agent is told](tools/skills.md): `skill`
+- [Skills, and what every agent is told](tools/skills.md): `skill`, `use_command`
 - [Messages sent later](tools/later.md): `schedule`
 - [Your MCP servers](tools/servers.md): their tools, `list_mcp_resources`, `read_mcp_resource`
 - [Tools that are found when they are needed](tools/finding-tools.md): `find_tools`, `call_tool`

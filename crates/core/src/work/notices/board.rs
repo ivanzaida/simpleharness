@@ -559,6 +559,7 @@ mod tests {
     }
 
     told.enters(What::Runs {
+      called: None,
       name: "winter".into(),
       whose: Whose::Person,
       file: String::new(),

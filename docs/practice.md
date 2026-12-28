@@ -56,6 +56,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `helpers` | gives three tasks away in the background and ends its turn: `importer` and `routes` each commit in a worktree of their own and ask for that command, `docs` writes for half a minute. The agent hears of each and lists them. The project has to be a git repository with a commit |
 | `crowd` | gives ten tasks away in the background: six work, four wait for a place, `question` asks you, `broken` fails, and `limit` is at its limit for five minutes |
 | `review` | has the project reviewed by a helper with the role `reviewer`, which can only read and says so when it wants to change something |
+| `tally` | finds and calls `/tally` as the agent and reports the line count. Open the step to see which files it read |
 | `later` | asks whether it may write to itself in two minutes, and then every five minutes, three times; the first one does `read`, the others `command` |
 | `page` | asks for a page of the web, http://ferries.example/timetable |
 | `browser` | asks to open http://ferries.example/tickets, looks at it, books a ticket there and takes two pictures |

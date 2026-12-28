@@ -19,7 +19,7 @@ changed for it, and is built when the user asks for it.
 
 | | Started by | Lives in | Where it runs |
 |---|---|---|---|
-| **Command** | you, with `/name` | `.simpleharness/commands/name.js` | runner |
+| **Command** | you with `/name`, or an agent if the command allows it | `.simpleharness/commands/name.js` | runner |
 | **Workflow** (v2) | you or an agent | `.simpleharness/workflows/name.js` | runner |
 | **Script of an agent** | an agent: `browser`, `computer`, later `run_script` | nowhere, it is thrown away | runner |
 | **Extension** (v2) | the app | a folder with `extension.json`: `actions.ts`, `window.tsx` | runner, and the window for its UI |
@@ -65,7 +65,7 @@ export default async function () {
 | `description` | stands in the slash menu |
 | `input` | what one writes after the name, shown in grey. For a workflow or an action one line for each value: `{ bug: "What goes wrong" }` |
 | `uses` | all that it can do, see below. What is not there fails |
-| `when` | v2: `{ hidden: true }` keeps it out of the menu, `{ agents: true }` lets agents call it as a tool |
+| `when` | `{ agents: true }` lets agents call it as a tool. In v2, `{ hidden: true }` keeps it out of the menu |
 
 ```ts
 uses: {
@@ -207,15 +207,32 @@ What fails throws an `AppError` with a `code`:
 That a program ends with another code than 0 is no error: `project.run` gives the code. Neither is a turn that was stopped or has met
 a limit: `chat.send` says so in `ended`.
 
+## When an agent calls a command
+
+Add `when: { agents: true }` beside `api: 1` in the manifest. That permission has its own line in the first question.
+Adding it later asks again, even for a command in your own folder. You can still run the command yourself.
+
+An agent or helper finds [use_command](tools/skills.md#use_command) through `find_tools`. Its step says **Used /image**.
+Open it to see the steps of the command, what went in and what came back. Stop ends the call.
+The agent gets the lines of `show` and the return value, in order. A returned promise is awaited. For a picture, use
+`show({ image: "out/boat.png" })` or return that object. The path must be in `uses.project.read`. The same checks and
+picture limits apply as for `read_file`. A failure gives the agent the error code and the reason.
+
+The command can use only what its manifest names and the caller may do in this chat. The first use of a secret asks even
+in Autopilot. A helper that only reads cannot call a command that names writes or programs, change the store or send a notice.
+Questions from `you.ask`, `you.choose` and `you.confirm` go to you with the command and agent names.
+`chat.send`, `chat.fill` and `chats.open` fail with `not-in-manifest`, even when named. That limits a chain to two commands.
+One you start can wait for an agent, which can call a second command while the first waits. That second one cannot start another turn.
+
 ## A run
 
 - **Refused** before it begins, nothing of it is in the chat, and its text stays in the message box with the reason: with a picture, with
   an account that is gone, if its file is gone or cannot be used, or if the [worktree](worktrees.md) of the chat is gone or would not have
   it. Once it has its line in the chat, that says what became of it, also that you have not allowed it.
-- **In the chat.** A run has its line in the chat, and below it each of its steps, as an agent's have. No agent is told of them, or of
+- **In the chat.** A command you start has its line in the chat, and below it each of its steps, as an agent's have. No agent is told of them, or of
   what the command shows: else a command could give it orders without having asked for that. What it says with `chat.send` the agent
   gets with a line that names the command and says that you have not written it yourself.
-- **One after the other.** Of two commands in one chat the second waits for the first. While an agent works, the message of a command
+- **One after the other.** Commands you start wait for each other. Calls by agents in the chat have their own queue. While an agent works, the message of a command
   waits as one of yours does, and begins a turn of its own. After 20 turns without a word from you the chat waits for you, as it does
   for an agent that goes on by itself.
 - **It is over** when its function has ended and all that it has begun is done, also a call without an `await`.
@@ -284,7 +301,7 @@ or your project's, and ask.
 - **"Allow once"** is for this run and kept nowhere. What you allow in one project is for that folder alone, also if another one has the
   same files in it. Its [worktrees](worktrees.md) belong to it: what you allow in one of them holds for the same code in all, and in the
   project's own folder. One of your own is allowed for all projects.
-- **What you allow an agent** in a chat is not allowed to a command there, and the other way round.
+- **What you allow an agent** in a chat does not give a command you start any more rights, or the other way round.
 - **Only a folder of the project itself**: `.simpleharness` is not looked for further up, and one that is a link to somewhere else is not
   used.
 - **What a command shows says whose it is**: a question, a line, a notice. So none can look like the app.
@@ -322,5 +339,5 @@ or your project's, and ask.
 | v1 | v2 |
 |---|---|
 | the module `"app"` with `args`, `chat`, `chats`, `you`, `project`, `store`, `show` | `agent`, `parallel`, `pipeline`, `phase` with workflows |
-| commands in the slash menu, the manifest, trust | extensions with `secrets`, `web.fetch`, UI on `lurq_js`, TypeScript |
+| commands in the slash menu and through `use_command`, the manifest, trust | extensions with `secrets`, `web.fetch`, UI on `lurq_js`, TypeScript |
 | `computer` as it is | `browser` and `computer` inside commands, `run_script` for agents |

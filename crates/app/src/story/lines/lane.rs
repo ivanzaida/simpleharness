@@ -57,6 +57,7 @@ struct Planned {
 
 #[derive(Default)]
 struct Ahead {
+  scripts: Vec<crate::story::Run>,
   permits: HashMap<String, Permit>,
   asking: VecDeque<Asking>,
   changes: HashMap<String, Vec<usize>>,
@@ -128,6 +129,44 @@ impl Lane {
   pub fn script(&mut self, run: crate::story::Run) -> usize {
     let number = run.script.run;
     self.push(number, What::Says(Key::Entry(number), Says::Script(Arc::new(run))))
+  }
+
+  pub fn update_called(&mut self, id: &str, run: &crate::story::Run) {
+    let fits = |place: &usize| self.call(*place).is_some_and(|call| call.matches_run(run));
+    let place = self
+      .calls
+      .get(id)
+      .into_iter()
+      .flatten()
+      .copied()
+      .filter(fits)
+      .min_by_key(|place| self.items[*place].number.abs_diff(run.script.run))
+      .or_else(|| {
+        self
+          .items
+          .iter()
+          .enumerate()
+          .rev()
+          .filter(|(_, item)| item.turn == self.turns.len())
+          .map(|(place, _)| place)
+          .find(fits)
+      });
+    if let Some(place) = place {
+      let call = self.call_mut(place).expect("a matching command call");
+      if call.script.as_deref() != Some(run) {
+        call.script = Some(Arc::new(run.clone()));
+        self.touched.insert(place);
+      }
+    } else if let Some(old) = self
+      .ahead
+      .scripts
+      .iter_mut()
+      .find(|old| old.script.run == run.script.run)
+    {
+      *old = run.clone();
+    } else {
+      self.ahead.scripts.push(run.clone());
+    }
   }
 
   pub fn update_script(&mut self, place: usize, run: &crate::story::Run) {
@@ -324,6 +363,11 @@ impl Lane {
     if let Some(asking) = asks.and_then(|at| self.ahead.asking.remove(at)) {
       self.asked.insert(asking.asked.number, place);
       call.asking = Some(asking);
+    }
+    if call.is("use_command")
+      && let Some(at) = self.ahead.scripts.iter().position(|run| call.matches_run(run))
+    {
+      call.script = Some(Arc::new(self.ahead.scripts.remove(at)));
     }
     if call.is("delegate") {
       call.handed = self.ahead.handed.remove(&called.id);

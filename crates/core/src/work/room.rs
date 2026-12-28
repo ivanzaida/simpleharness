@@ -193,7 +193,7 @@ impl Room {
       list_helpers: Arc::new(ListHelpers(Arc::downgrade(&helpers))),
       delegates: AtomicBool::new(false),
     });
-    Ok(Arc::new_cyclic(|me| Self {
+    let room = Arc::new_cyclic(|me| Self {
       chat,
       helpers,
       door: Arc::new(Door::new(kit.desk.clone(), kit.shelves(not_for_helpers.clone()))),
@@ -205,7 +205,9 @@ impl Room {
       #[cfg(feature = "testing")]
       gathering: std::sync::OnceLock::new(),
       kit,
-    }))
+    });
+    room.kit.scripts.connect(room.me.clone());
+    Ok(room)
   }
 
   #[cfg(feature = "testing")]

@@ -226,6 +226,7 @@ fn summary(words: &Words, wants: &[Want]) -> String {
         "scripts.read"
       }),
       Want::ReadChat => words.t("scripts.chat"),
+      Want::Agents => words.t("scripts.agents"),
       Want::TellAgent => words.t("scripts.tell"),
       Want::OpenChats => words.t("scripts.opens"),
     })

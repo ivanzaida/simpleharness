@@ -64,6 +64,17 @@ impl State {
 
 impl Chat {
   pub fn begins_run(&self, name: String, whose: Whose, file: String, text: String) -> Result<Script, ChatError> {
+    self.starts_script(name, whose, file, text, None)
+  }
+
+  pub(crate) fn starts_script(
+    &self,
+    name: String,
+    whose: Whose,
+    file: String,
+    text: String,
+    called: Option<simpleharness_link::scripts::Called>,
+  ) -> Result<Script, ChatError> {
     let run = self.shared.change(|state| {
       state.can_be_saved()?;
       if state.goes_back {
@@ -72,8 +83,11 @@ impl Chat {
       if state.runs.len() >= MOST {
         return Err(ChatError::TooManyRuns);
       }
-      state.hears_the_person();
+      if called.is_none() {
+        state.hears_the_person();
+      }
       let what = What::Runs {
+        called,
         name: name.clone(),
         whose: whose.clone(),
         file,
