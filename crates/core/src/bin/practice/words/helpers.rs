@@ -108,8 +108,15 @@ pub async fn look(scene: &mut Scene<'_>) {
   }
 }
 
-pub async fn review(scene: &mut Scene<'_>) {
-  let Some(other) = other(scene).await else { return };
+pub async fn review(scene: &mut Scene<'_>, word: &str) {
+  let other = if word == "work-review" {
+    "Claude Code"
+  } else if word == "astra" {
+    "Codex"
+  } else {
+    let Some(other) = other(scene).await else { return };
+    other
+  };
   scene.say("Somebody else should look at it, who changes nothing.").await;
   let mut order = order(
     other,
@@ -117,6 +124,14 @@ pub async fn review(scene: &mut Scene<'_>) {
     "edit: review what is there, and say what is wrong with it.",
   );
   order["read_only"] = json!(true);
+  if word == "work-review" {
+    order["account"] = json!("Work");
+    order["model"] = json!("claude-sonnet-5-6");
+    order["effort"] = json!("high");
+  } else if word == "astra" {
+    order["model"] = json!(crate::models::CODEX);
+    order["effort"] = json!("high");
+  }
   // Another project has no such role.
   if scene.choices("delegate", "role").iter().any(|role| role == REVIEWER) {
     order["role"] = json!(REVIEWER);

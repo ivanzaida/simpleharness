@@ -33,6 +33,7 @@ use url::Url;
 
 use super::near::{Accounts, Asked, Near, PAGE, SigningIn, asks, near, near_in, until, web};
 use super::screen::{Opened, Screen, is_a_sentence, say, with};
+use super::waiting::{Desk, Seats, Set, set};
 use super::{means, means_with, project, waits_for, writes};
 use crate::sign_in::World;
 use crate::support::clock::Played;
@@ -86,6 +87,46 @@ impl Keys for HeldKeys {
     waited.unwrap().0.waiting -= 1;
     self.keys.remove(name)
   }
+}
+
+#[test]
+fn runner_takes_a_message_while_a_change_of_the_settings_lasts() {
+  let folder = tempfile::tempdir().unwrap();
+  let (keys, desk) = (Arc::new(HeldKeys::default()), Desk::new());
+  let means = means_with(Arc::new(Seats(desk.clone())), keys.clone());
+  near_in(folder.path(), means, async |near| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      other_account,
+      ..
+    } = set(near).await;
+    let going = NewAccount {
+      name: "Going".into(),
+      agent: AgentKind::Api {
+        name: "Leaving".into(),
+        address: Url::parse("https://api.example").unwrap(),
+        images: false,
+      },
+      key: Some(Typed::new("sk-1")),
+      model: None,
+      effort: None,
+    };
+    let going = one.change(Change::AddAccount(going)).await.unwrap();
+    keys.hold(true);
+    let changing = asks(&one, Ask::Change(Change::RemoveAccount(going)));
+    keys.is_wanted().await;
+    one.say(chat, &account, "One").await;
+    one.say(chat, &other_account, "Two").await;
+    assert!(changing.waits());
+    keys.hold(false);
+    assert!(matches!(changing.reply().await, Ok(Reply::Changed(_))));
+    let last = |one: &Screen| Some(one.settings.as_ref()?.general.last.as_ref()?.account.clone());
+    one.until(|one| last(one).as_ref() == Some(&other_account)).await;
+    desk.ends(2);
+    one.until_ended(chat, 2).await;
+  });
 }
 
 #[test]
@@ -313,6 +354,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     home,
     outputs: Outputs::with_room(150),
     lists: Default::default(),
+    models: Default::default(),
     clock: Played::anywhere(),
   });
   let prints = || {

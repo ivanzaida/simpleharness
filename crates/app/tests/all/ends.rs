@@ -1347,7 +1347,11 @@ fn ends_whom_the_person_has_chosen_is_named() {
   }
   chat.chosen.set(Some(with(DEEPSEEK)));
   press(&mut screen, "try-again-");
-  assert_eq!(tries(&stage), [with(DEEPSEEK)]);
+  let set_for_the_account = With {
+    model: Some("deepseek-flash".to_owned()),
+    ..with(DEEPSEEK)
+  };
+  assert_eq!(tries(&stage), [set_for_the_account]);
 }
 
 #[test]

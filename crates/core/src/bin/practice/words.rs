@@ -19,7 +19,7 @@ mod web;
 
 const FIRST_WEEK: u32 = 24;
 
-pub const WORDS: [(&str, &str); 42] = [
+pub const WORDS: [(&str, &str); 44] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -76,6 +76,8 @@ pub const WORDS: [(&str, &str); 42] = [
     "crowd",
     "gives ten tasks away in the background: four wait for a place, one asks you, one fails, and one meets its limit",
   ),
+  ("work-review", "asks the Work account of Claude Code for a review"),
+  ("astra", "asks Codex for a review with GPT-6.3-Astra and high effort"),
   ("review", "has another agent review the project, which can only read"),
   (
     "later",
@@ -140,7 +142,7 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "pair" => helpers::pair(scene).await,
     "helpers" => helpers::in_worktrees(scene).await,
     "crowd" => helpers::crowd(scene).await,
-    "review" => helpers::review(scene).await,
+    "review" | "astra" | "work-review" => helpers::review(scene, word).await,
     "tally" => {
       let query = json!({"query":"use_command"});
       if scene.try_to("find_tools", query).await.is_some() {

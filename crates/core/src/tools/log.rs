@@ -14,6 +14,7 @@ use super::replacement::open_alone;
 use super::tool::Actions;
 use super::{ToolAnswer, ToolCall};
 use crate::hands::Did;
+use crate::helpers::models::{agent_name, private};
 use crate::hidden::Hidden;
 use crate::question::Who;
 
@@ -27,6 +28,12 @@ pub struct Record {
   pub agent: String,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub helper_of: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub account: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub model: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub effort: Option<String>,
   /// As in `/image`, if the agent has called it and it made this call. For one that the person has started, `agent` is its name.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub through_command: Option<String>,
@@ -62,7 +69,17 @@ pub enum Decided {
 }
 
 #[derive(Clone)]
+pub(crate) struct By {
+  pub agent_alias: Option<String>,
+  pub account: String,
+  pub name: Option<String>,
+  pub model: Option<String>,
+  pub effort: Option<String>,
+}
+
+#[derive(Clone)]
 pub(super) struct About {
+  pub with: Option<By>,
   pub call: Arc<ToolCall>,
   pub through_call_tool: bool,
   pub decided: Option<Decided>,
@@ -74,6 +91,13 @@ impl Record {
   pub(super) fn new(who: &Who, about: &About, answer: &ToolAnswer, changes: Vec<Change>) -> Self {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     let mut arguments = about.call.arguments.clone();
+    if matches!(about.call.tool.as_str(), super::delegate::NAME | super::helpers::NAME) {
+      for field in ["agent", "models", "account", "model", "effort"] {
+        if arguments.get(field).and_then(Value::as_str).is_some_and(private) {
+          arguments[field] = "[Left out]".into();
+        }
+      }
+    }
     let mut text = answer.text.as_str();
     let note = left_out(&about.keys);
     if let Some(note) = &note {
@@ -82,8 +106,21 @@ impl Record {
     }
     Self {
       time: now.unwrap_or_default().as_millis() as u64,
-      agent: who.agent.clone(),
-      helper_of: who.helper_of.clone(),
+      agent: agent_name(&who.agent, about.with.as_ref().and_then(|by| by.agent_alias.as_deref())),
+      helper_of: who.helper_of.as_deref().map(|name| agent_name(name, None)),
+      account: about.with.as_ref().and_then(|with| with.name.clone()),
+      model: about
+        .with
+        .as_ref()
+        .and_then(|with| with.model.as_deref())
+        .filter(|id| !private(id))
+        .map(str::to_owned),
+      effort: about
+        .with
+        .as_ref()
+        .and_then(|with| with.effort.as_deref())
+        .filter(|id| !private(id))
+        .map(str::to_owned),
       through_command: who
         .script
         .as_ref()

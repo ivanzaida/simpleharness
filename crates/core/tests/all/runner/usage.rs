@@ -36,6 +36,7 @@ struct Makers(Arc<Mutex<All>>);
 struct All {
   sources: HashMap<String, Source>,
   without_key: HashSet<String>,
+  gets_helpers: HashSet<String>,
   asked: Vec<(String, Instant)>,
   waiting: Vec<(String, oneshot::Sender<Said>)>,
   running: Vec<(String, Source)>,
@@ -147,7 +148,9 @@ impl Agent for Maker {
   }
 
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
-    panic!("nobody was to ask who is signed in")
+    let gets_helpers = self.makers.all().gets_helpers.contains(&self.account);
+    assert!(gets_helpers, "nobody was to ask who is signed in");
+    Box::pin(async { Ok(Standing::default()) })
   }
 
   fn source_of_usage(&self) -> Source {
@@ -380,6 +383,7 @@ fn runner_asks_after_a_turn_how_much_is_used() {
   let makers = Makers::default();
   near(Arc::new(makers.clone()), async |near| {
     let mut screen = Screen::following(near).await;
+    makers.all().gets_helpers.insert(CLAUDE.into());
     makers.turn(async |turn, _| {
       let call = ToolCall {
         id: "call_1".into(),

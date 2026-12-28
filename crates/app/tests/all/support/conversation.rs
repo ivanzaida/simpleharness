@@ -111,7 +111,7 @@ impl Conversation {
         begun: at,
         changed: at,
         put_away: false,
-        mode: Mode::default(),
+        mode: Mode::Write,
         now: Now::Idle,
         ended: None,
         next_planned: None,

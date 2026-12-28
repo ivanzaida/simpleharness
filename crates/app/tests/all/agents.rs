@@ -1332,6 +1332,19 @@ fn agents_keep_their_accounts_without_a_runner() {
 }
 
 #[test]
+fn first_start_describes_the_mode_for_new_chats() {
+  use simpleharness_link::approval::Mode;
+  let stage = Stage::new();
+  let mut screen = first(&stage);
+  assert!(screen.shows("without asking, even outside the folder"));
+  assert!(screen.shows("Settings under General"));
+  stage.change(|world| world.settings.general.mode = Mode::Write);
+  screen.awaits("ask you before they run a command");
+  stage.change(|world| world.settings.general.mode = Mode::Read);
+  screen.awaits("ask before they change files or run commands");
+}
+
+#[test]
 fn agents_stand_on_the_page_of_the_first_start() {
   let stage = Stage::new();
   stage.change(only_claude_is_signed_in);
@@ -1462,7 +1475,8 @@ fn agents_of_the_first_page_are_in_the_middle_and_scroll_in_a_low_window() {
   let (button, card) = (screen.bounds("first-project"), screen.bounds("agent-Claude Code"));
   assert_eq!(button.x + button.width / 2.0, 500.0);
   assert_eq!((card.x, card.width), (220.0, 560.0));
-  let (above, last) = (button.y - 102.0, screen.bounds("first-agent-note"));
+  // The title and the three lines of the note stand above the button.
+  let (above, last) = (button.y - 122.0, screen.bounds("first-agent-note"));
   let below = 800.0 - 40.0 - (last.y + last.height);
   assert!((above - below).abs() <= 1.0, "{above} above and {below} below");
 
@@ -1475,6 +1489,14 @@ fn agents_of_the_first_page_are_in_the_middle_and_scroll_in_a_low_window() {
   }
   assert_eq!(screen.focus().as_deref(), Some("add-key-agent-DeepSeek"));
   assert!(screen.in_view("add-key-agent-DeepSeek"));
+  for (down, end, other) in [
+    (2000.0, "first-agent-note", "first-project"),
+    (-2000.0, "first-project", "first-agent-note"),
+  ] {
+    screen.scroll("agent-DeepSeek", down);
+    screen.settle();
+    assert!(screen.in_view(end) && !screen.in_view(other), "{end}");
+  }
 }
 
 #[test]

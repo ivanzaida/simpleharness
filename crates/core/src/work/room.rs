@@ -111,6 +111,7 @@ pub struct Parts {
   pub home: Option<PathBuf>,
   pub outputs: Outputs,
   pub lists: Lists,
+  pub models: crate::helpers::models::Lists,
   pub trust: Arc<Trust>,
   pub clock: Arc<dyn Clock>,
 }
@@ -179,7 +180,10 @@ impl Room {
     // Somebody may have changed the mode in there at the last moment.
     let mode = kit.chats().mode(chat.id()).await.map_err(of_chat)?;
     kit.desk.approval().set_mode(mode);
-    let past = chat.past_helpers(Past::hear).await.map_err(of_chat)?;
+    let mut past = chat.past_helpers(Past::hear).await.map_err(of_chat)?;
+    kit
+      .name_helpers(&kit.settings(), std::mem::take(&mut past.labels))
+      .await?;
     kit.tasks.notify_on_end(chat.changes().refresh);
     kit.tasks.tell(chat.bell());
     tokio::spawn(goal::hears_of_commands(Arc::downgrade(&chat), kit.tasks.watch()));
@@ -262,7 +266,7 @@ impl Room {
     prepare_message(&mut message, given_up).await?;
     self.can_be_used(&message).await?;
     loop {
-      let begun = begun(&self.kit.settings(), with)?;
+      let mut begun = begun(&self.kit.settings(), with)?;
       // Without anything that the agent which works would notice.
       if self.chat.is_answering()
         && self
@@ -271,12 +275,14 @@ impl Room {
           .await
           .map_err(of_chat)?
       {
+        self.kit.sent(begun);
         return Ok(());
       }
       let said = match &message.command {
         Some(Command::Compact) => self.compact(&message, &begun, with).await?,
         command => {
           let by = self.answerer(with).await?;
+          begun = by.begun();
           self.wants_plan_for(command).await.map_err(of_chat)?;
           self.chat.say_at(message.clone(), by, thinking_since).await
         }
@@ -284,7 +290,11 @@ impl Room {
       match said {
         // Something that waits has come back meanwhile and goes first.
         Err(ChatError::Working) => {}
-        said => return said.map_err(of_chat),
+        said => {
+          said.map_err(of_chat)?;
+          self.kit.sent(begun);
+          return Ok(());
+        }
       }
     }
   }
@@ -356,7 +366,8 @@ impl Room {
         account: by.account,
         model: by.model,
         effort: by.effort,
-      };
+      }
+      .fixed();
       let ready = async {
         can_begin.map_err(of_chat)?;
         self.can_be_used(&message).await?;
@@ -436,12 +447,14 @@ impl Room {
     prepare_message(&mut message, given_up).await?;
     self.can_be_used(&message).await?;
     let by = self.answerer(with).await?;
+    let begun = by.begun();
     self.wants_plan_for(&message.command).await.map_err(of_chat)?;
     let is_goal = message.command == Some(Command::Goal);
     let said = self
       .chat
       .say_instead_at(of, message, by, thinking_since, self.kit.reach().await, self.forget());
     said.await.map_err(of_chat)?;
+    self.kit.sent(begun);
     if is_goal {
       // What it was asked for before can have been behind the message that this one has replaced.
       self.wants_plan_as_before().await.map_err(of_chat)?;
@@ -589,7 +602,12 @@ impl Room {
     self.helpers.stop(helper).await;
   }
 
-  pub async fn go_on_helper(&self, helper: u32, with: Option<&With>) -> Result<(), Refusal> {
+  pub async fn go_on_helper(
+    &self,
+    helper: u32,
+    with: Option<&With>,
+    given_up: &CancellationToken,
+  ) -> Result<(), Refusal> {
     if let Some(with) = with {
       let by = begun(&self.kit.settings(), with)?;
       if self.helpers.agent_of(helper).is_some_and(|agent| agent != by.agent) {
@@ -599,7 +617,7 @@ impl Room {
     if !self.chat.is_answering() {
       self.kit.renew().await?;
     }
-    self.helpers.clone().give_again(helper, with.cloned()).await?;
+    self.helpers.clone().give_again(helper, with.cloned(), given_up).await?;
     self.chat.hears_the_person();
     Ok(())
   }

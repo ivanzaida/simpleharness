@@ -56,7 +56,7 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
   for (file, name, count) in [
     ("messages.rs", "Ask", 72),
     ("messages.rs", "News", 15),
-    ("settings.rs", "Change", 27),
+    ("settings.rs", "Change", 28),
   ] {
     let mut all = variants(file, name);
     assert_eq!(all.len(), count, "{all:?}");

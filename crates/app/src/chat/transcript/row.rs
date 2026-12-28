@@ -343,7 +343,13 @@ impl LineRow {
         let own = own.clone();
         ctx.mount_keyed::<OwnMessageLine>("own-message", OwnMessageLineProps { chat, key, own })
       }
-      Says::Agent { by, .. } => ctx.mount_keyed::<Byline>("agent", BylineProps { by: by.clone() }),
+      Says::Agent { by, .. } => ctx.mount_keyed::<Byline>(
+        "agent",
+        BylineProps {
+          by: by.clone(),
+          helper: props.of.helper.is_some(),
+        },
+      ),
       Says::Task(text) => {
         // It is said once, together with the task.
         let from = chat.helpers.with_untracked(|helpers| {
@@ -418,6 +424,7 @@ impl LineRow {
 
 #[derive(Clone, PartialEq)]
 struct BylineProps {
+  helper: bool,
   by: Begun,
 }
 
@@ -433,9 +440,20 @@ impl Component for Byline {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let by = ctx.props::<BylineProps>().by.clone();
-    let model = self.desk.known.model_name(&by.account, by.model.as_deref());
-    byline(&written_out(&by.agent), &model.unwrap_or_default())
+    let props = ctx.props::<BylineProps>();
+    let by = &props.by;
+    let known = &self.desk.known;
+    let mut model = known.model_name(&by.account, by.model.as_deref()).unwrap_or_default();
+    if props.helper
+      && let Some(name) = known.name_beside_others(&by.account)
+    {
+      model = if model.is_empty() {
+        name
+      } else {
+        Words::of(ctx).helper(&name, &model).to_string()
+      };
+    }
+    byline(&written_out(&by.agent), &model)
   }
 }
 

@@ -292,13 +292,86 @@ fn names(settings: &Settings) -> Vec<&str> {
 }
 
 #[tokio::test]
+async fn settings_only_default_to_autopilot_when_no_mode_was_saved() {
+  let mut desk = Desk::new().await;
+  desk.change(Change::Theme(Theme::Light)).await;
+  desk.again().await;
+  assert_eq!(desk.settings.now().general.mode, Mode::Autopilot);
+  desk.change(Change::Mode(Mode::Write)).await;
+  desk.again().await;
+  assert_eq!(desk.settings.now().general.mode, Mode::Write);
+  desk
+    .sql(r#"UPDATE setting SET value = '"future"' WHERE kind = 'general' AND id = 'mode'"#)
+    .await;
+  desk.again().await;
+  assert_eq!(desk.settings.now().general.mode, Mode::Write);
+  desk
+    .sql("UPDATE setting SET value = 'broken' WHERE kind = 'general' AND id = 'mode'")
+    .await;
+  desk.again().await;
+  assert_eq!(desk.settings.now().general.mode, Mode::Write);
+  assert_eq!(desk.settings.now().general.theme, Theme::Light);
+
+  let folder = desk.path("app");
+  desk.change(Change::AddProject(folder.clone())).await;
+  desk
+    .sql(r#"UPDATE setting SET value = json_set(value, '$.mode', 'future') WHERE kind = 'project'"#)
+    .await;
+  desk.again().await;
+  for (mode, expected) in [
+    (Mode::Autopilot, Mode::Write),
+    (Mode::Read, Mode::Read),
+    (Mode::Autopilot, Mode::Write),
+  ] {
+    desk.change(Change::Mode(mode)).await;
+    assert_eq!(desk.settings.now().beginning(&folder).mode, expected);
+    assert_eq!(desk.rows("project").await[0].1["mode"], "future");
+    desk.again().await;
+    assert_eq!(desk.settings.now().beginning(&folder).mode, expected);
+  }
+}
+
+#[tokio::test]
+async fn settings_last_without_a_message_and_older_versions_use_the_first_account() {
+  let mut desk = Desk::new().await;
+  let folder = desk.path("app");
+  desk.change(Change::AddProject(folder.clone())).await;
+  desk.change(Change::StartWith(Some("codex".into()))).await;
+  desk
+    .change(Change::StartWithLast {
+      project: Some(folder.clone()),
+    })
+    .await;
+  desk.again().await;
+  assert_eq!(
+    desk.settings.now().beginning(&folder).account.unwrap().id,
+    "claude-code"
+  );
+  assert_eq!(desk.rows("project").await[0].1["start_with"], "claude-code");
+  desk.change(Change::StartWithLast { project: None }).await;
+  desk.change(Change::RemoveAccount("claude-code".into())).await;
+  desk.again().await;
+  assert_eq!(desk.rows("project").await[0].1["start_with"], "codex");
+  assert!(desk.settings.now().general.start_with.is_none());
+  desk
+    .change(Change::ProjectStartWith {
+      project: folder.clone(),
+      account: None,
+    })
+    .await;
+  desk.change(Change::StartWith(Some("codex".into()))).await;
+  let settings = desk.settings.now();
+  assert!(!settings.general.start_with_last && !settings.project(&folder).unwrap().start_with_last);
+}
+
+#[tokio::test]
 async fn settings_of_a_new_database_are_ready_to_use() {
   let mut desk = Desk::new().await;
   let settings = desk.settings.now();
   assert_eq!(settings.general, General::default());
   assert_eq!(
     (settings.general.mode, settings.general.theme),
-    (Mode::Write, Theme::Dark)
+    (Mode::Autopilot, Theme::Dark)
   );
   assert!(settings.general.delegation && settings.servers.is_empty() && settings.projects.is_empty());
   let kinds: Vec<_> = settings
@@ -374,6 +447,8 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
   let settings = desk.settings.now();
   let general = General {
     start_with: Some(work.clone()),
+    start_with_last: false,
+    last: None,
     mode: Mode::Read,
     theme: Theme::Light,
     delegation: false,
@@ -1223,7 +1298,7 @@ async fn settings_that_this_version_does_not_know_stay_as_they_are() {
   assert_eq!(settings.general.theme, Theme::Dark);
   assert_eq!(names(&settings), ["Main", "Main", "Main key"]);
   assert_eq!((settings.servers.len(), settings.projects.len()), (1, 1));
-  assert_eq!(settings.projects[0].mode, None);
+  assert_eq!(settings.projects[0].mode, Some(Mode::Write));
 
   let account = settings.accounts[2].id.clone();
   let rename = Change::RenameAccount {

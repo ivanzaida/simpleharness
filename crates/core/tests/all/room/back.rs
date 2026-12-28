@@ -36,6 +36,10 @@ async fn room_forgets_what_its_helpers_did_behind_where_one_goes_back() {
   let office = Office::new(&[("app/a.txt", "one\n")]).await;
   let room = office.room(Mode::Autopilot).await;
   let mut screen = Screen::of(&room);
+  office.cast.lists(
+    CODEX,
+    vec![helpers::model("a", "A", &["low"]), helpers::model("b", "B", &["high"])],
+  );
   for (session, text) in [
     ("h1", "First."),
     ("h1", "Second."),
@@ -49,10 +53,12 @@ async fn room_forgets_what_its_helpers_did_behind_where_one_goes_back() {
   let first = async |stage: Stage| {
     stage.step(Step::Session("c1".into())).await;
     succeeds(stage.uses("read_file", json!({"path": "a.txt"})).await);
-    succeeds(stage.uses("delegate", gives(None, "Look.")).await);
+    let order = json!({"agent":"Codex", "task":"Look.", "model":"a","effort":"low"});
+    succeeds(stage.uses("delegate", order).await);
   };
   let second = async |stage: Stage| {
-    succeeds(stage.uses("delegate", gives(Some(1), "Look again.")).await);
+    let order = json!({"agent":"Codex", "task":"Look again.", "helper":1,"model":"b","effort":"high"});
+    succeeds(stage.uses("delegate", order).await);
     let said = succeeds(stage.uses("delegate", gives(None, "Look elsewhere.")).await);
     assert!(said.contains("Helper 2"), "{said}");
   };
@@ -84,6 +90,8 @@ async fn room_forgets_what_its_helpers_did_behind_where_one_goes_back() {
     panic!("{given:?}")
   };
   assert_eq!((agent.account.as_str(), &agent.session), (CLAUDE, &None));
+  assert_eq!(helper.model.as_deref(), Some("a"));
+  assert_eq!(helper.effort.as_deref(), Some("low"));
   // Its own conversation has what is gone here.
   assert_eq!((helper.account.as_str(), &helper.session), (CODEX, &None));
   assert!(
@@ -97,6 +105,9 @@ async fn room_forgets_what_its_helpers_did_behind_where_one_goes_back() {
   until(|| ToolLog::open(&log).is_ok()).await;
   let room = office.open(chat).await;
   screen.say(&room, "Four.", CLAUDE).await;
+  let helper = office.cast.last();
+  assert_eq!(helper.model.as_deref(), Some("a"));
+  assert_eq!(helper.effort.as_deref(), Some("low"));
 
   let new = async |stage: Stage| {
     let said = succeeds(stage.uses("delegate", gives(None, "Look elsewhere.")).await);

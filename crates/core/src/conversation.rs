@@ -65,7 +65,7 @@ pub(crate) use database::beginning;
 pub use goal::Due;
 pub(crate) use goal::TABLES as GOALS;
 pub(crate) use goal::why_of;
-pub(crate) use helpers::{Again, MailOfHelpers, Retold};
+pub(crate) use helpers::{Again, LABELS, MailOfHelpers, Retold};
 pub(crate) use history::CutOff;
 pub(crate) use later::TABLES as LATER;
 pub use later::{MOST as MOST_PLANNED, Plans, TakenBack, ToPlan, Upcoming, stopped};
@@ -178,7 +178,7 @@ pub struct Answerer {
 }
 
 impl Answerer {
-  fn begun(&self) -> Begun {
+  pub(crate) fn begun(&self) -> Begun {
     Begun {
       agent: self.name.clone(),
       account: self.account.clone(),

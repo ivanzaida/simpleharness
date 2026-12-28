@@ -426,9 +426,17 @@ pub struct With {
 }
 
 impl With {
+  // An empty id reserves the agent's own default. None asks the runner for the account's current settings.
+  #[must_use]
+  pub fn fixed(mut self) -> Self {
+    self.model.get_or_insert_with(String::new);
+    self
+  }
+
   pub fn begun(&self, settings: &Settings) -> Option<Begun> {
     let account = settings.account(&self.account)?;
     let (model, effort) = match &self.model {
+      Some(model) if model.is_empty() => (None, self.effort.clone()),
       Some(model) => (Some(model.clone()), self.effort.clone()),
       // The effort that is set for the account goes with the model that is.
       None => (

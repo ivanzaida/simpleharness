@@ -155,7 +155,13 @@ before a path is compared, so neither leads out of the workspace unnoticed. The 
 helper does goes through the same check.
 
 A new chat takes the mode set for its project. That is the one from General unless you change it, and General starts
-with Workspace write.
+with Autopilot. An existing chat keeps its mode. A whole drive or your user folder still starts in Workspace read.
+
+"Start with" in General sets the account for new chats. A project can follow General or choose for itself. With
+"The last one you worked with", a new chat takes the account, model and effort of the last message you sent anywhere
+for General, or in that project for a project choice. Planned messages, helpers and agents waking on their own do
+not count. Until you send one, or if the account is gone, the first account is used. If the model is gone the account's
+usual model is used. A choice you already made under the message box stays.
 
 Agents read the files of a workspace without asking, all but those that are likely to hold keys. If you pick a whole drive or your own
 user folder as a project, that is also your other projects, or your documents and what your programs have saved. So the window asks
@@ -295,7 +301,7 @@ Each agent can have several accounts, such as personal and work.
   - What cannot be said gives a sentence. What was known stays with its time, also after a new start. An account that was signed in
     anew or got another key has nothing from before.
 - Changing account works like changing agent: the new one receives the messages it missed.
-- A helper uses the first account of its agent. If you let one go on, you can choose another one.
+- A helper uses the first account of its agent unless the call names another. The agent giving the task can choose the account, model and effort. A helper that goes on keeps them unless given others. You can choose another account when you let it go on.
 
 Models and effort levels differ per account. Claude Code, Codex and DeepSeek all list them, checked with real accounts on
 2026-12-22. An API that lists none, or without effort levels, gets what you type.

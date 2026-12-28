@@ -199,6 +199,7 @@ impl Work {
       home,
       outputs: Outputs::default(),
       lists: Lists::default(),
+      models: Default::default(),
       trust: Arc::new(Trust::new(store.clone())),
       clock,
     });
@@ -239,6 +240,7 @@ impl Work {
     self.parts.limits.save().await;
     self.parts.usage.save().await;
     self.still.save().await;
+    self.parts.settings.settle().await;
   }
 
   async fn stop_everything(&self, window: &Window<Messages>) {
@@ -277,9 +279,19 @@ impl Work {
         return standing.await.map(Reply::Standing);
       }
       Ask::Models(account) => {
+        let listing = self
+          .parts
+          .settings
+          .now()
+          .account(&account)
+          .map(|own| self.parts.models.for_account(own));
         let agent = self.agent(&account, no_browser()).await?;
         let models = while_there(window, async {
-          match agent.models().await {
+          let result = agent.models().await;
+          if let Some(listing) = listing {
+            listing.update(result.as_ref().ok().cloned());
+          }
+          match result {
             Err(AgentError::ModelsUnsaid { documented, .. }) => Ok(Reply::DocumentedModels(documented)),
             models => Ok(Reply::Models(models?)),
           }
@@ -303,6 +315,7 @@ impl Work {
         };
         let sign_in = async |way: Way| Ok(self.agent(account, way.browser()).await?.sign_in_with(method).await?);
         self.sign_ins.run(To::Account(account.clone()), window, sign_in).await?;
+        self.parts.models.forget(account);
       }
       Ask::CancelSignIn(account) => self.sign_ins.end(&To::Account(account)).await,
 
@@ -570,7 +583,8 @@ impl Work {
         }
       }
       Ask::GoOnHelper { chat, helper, with } => {
-        let go_on = async |room: &Room, _: &CancellationToken| room.go_on_helper(helper, with.as_ref()).await;
+        let go_on =
+          async |room: &Room, given_up: &CancellationToken| room.go_on_helper(helper, with.as_ref(), given_up).await;
         self.rooms.begin(chat, go_on).await?;
       }
       Ask::Goal { chat, does } => match does {
@@ -759,13 +773,17 @@ impl Work {
       Some(going) => Some(self.sign_ins.close(going).await),
       None => None,
     };
+    let api = match &change {
+      Change::Api { name, .. } => Some(name.clone()),
+      _ => None,
+    };
     let new_key = match &change {
       Change::AccountKey { account, .. } => Some(account.clone()),
       _ => None,
     };
     let quiet = match &change {
       Change::AccountKey { account, .. } | Change::RemoveAccount(account) => {
-        Some(self.parts.usage.quiet(account).await)
+        Some((account.clone(), self.parts.usage.quiet(account).await))
       }
       _ => None,
     };
@@ -774,8 +792,12 @@ impl Work {
       _ => None,
     };
     let added = self.parts.settings.change(change).await?;
-    if let Some(quiet) = quiet {
+    if let Some(name) = api {
+      self.parts.models.forget_api(&name);
+    }
+    if let Some((account, quiet)) = quiet {
       quiet.renew();
+      self.parts.models.forget(&account);
     }
     if let Some(account) = new_key {
       self.parts.limits.renew(&account);

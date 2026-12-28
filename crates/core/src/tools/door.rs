@@ -6,6 +6,7 @@ use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
+use crate::tools::log::By;
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use jiff::ZonedDateTime;
@@ -259,7 +260,7 @@ impl Desk {
 
 pub struct Door {
   inner: Arc<Inner>,
-  account: Option<String>,
+  with: Option<By>,
 }
 
 struct Inner {
@@ -314,14 +315,27 @@ impl Door {
         known: Mutex::default(),
         know_how_commands_are_made: Mutex::default(),
       }),
-      account: None,
+      with: None,
     }
   }
 
   pub fn used_by(&self, account: &str) -> Self {
     Self {
       inner: self.inner.clone(),
-      account: Some(account.into()),
+      with: Some(By {
+        agent_alias: None,
+        name: None,
+        account: account.into(),
+        model: None,
+        effort: None,
+      }),
+    }
+  }
+
+  pub(crate) fn for_helper_turn(&self, with: Option<By>) -> Self {
+    Self {
+      inner: self.inner.clone(),
+      with,
     }
   }
 
@@ -405,7 +419,7 @@ impl Door {
     let helper = self.inner.helper.as_ref();
     let visit = Arc::new(Visit {
       door: self.inner.clone(),
-      account: self.account.clone(),
+      with: self.with.clone(),
       who: Who {
         agent: caller.map_or_else(|| agent.into(), |who| who.agent.clone()),
         helper_of: caller
@@ -462,7 +476,7 @@ impl Inner {
 
 struct Visit {
   door: Arc<Inner>,
-  account: Option<String>,
+  with: Option<By>,
   from_agent: bool,
   who: Who,
   called: String,
@@ -559,6 +573,7 @@ impl Visit {
       return Next::Answered(given_up());
     }
     let mut about = About {
+      with: self.with.clone(),
       call: call.clone(),
       through_call_tool: self.called != call.tool,
       decided: None,
@@ -594,7 +609,7 @@ impl Visit {
       let tool_call = Call {
         id: &call.id,
         who: &self.who,
-        account: self.account.as_deref(),
+        account: self.with.as_ref().map(|with| with.account.as_str()),
         arguments: &call.arguments,
         workspace,
         actions: &about.actions,
@@ -974,6 +989,7 @@ impl Asks {
   /// Before it is done, as with every other call.
   fn decided(&self, need: &Need, decided: Decided) -> Result<(), String> {
     let about = About {
+      with: self.visit.with.clone(),
       call: self.call.clone(),
       through_call_tool: self.visit.called != self.call.tool,
       decided: Some(decided),
