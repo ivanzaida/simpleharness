@@ -90,14 +90,29 @@ mod tests {
     let (extra, style) = (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, WS_POPUP | WS_VISIBLE);
     // SAFETY: the window stands outside of every screen, belongs to this thread and is gone at the end of the test.
     unsafe {
-      let made = CreateWindowExW(extra, w!("STATIC"), w!(""), style, -9_000, -4_000, 9, 9, None, None, None, None);
+      let made = CreateWindowExW(
+        extra,
+        w!("STATIC"),
+        w!(""),
+        style,
+        -9_000,
+        -4_000,
+        9,
+        9,
+        None,
+        None,
+        None,
+        None,
+      );
       let window = made.unwrap();
       let next = || {
         let mut message = MSG::default();
-        PeekMessageW(&mut message, Some(window), 0, 0, PM_REMOVE).as_bool().then(|| {
-          DispatchMessageW(&message);
-          message.message
-        })
+        PeekMessageW(&mut message, Some(window), 0, 0, PM_REMOVE)
+          .as_bool()
+          .then(|| {
+            DispatchMessageW(&message);
+            message.message
+          })
       };
       while next().is_some() {}
       let mut waiting = Waiting::at(window.into(), window.into());
