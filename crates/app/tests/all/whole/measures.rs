@@ -36,13 +36,18 @@ fn measures_of_the_start_and_of_a_long_chat() {
   window.awaits_the_end();
   println!("memory: {before} MB, with the long chat {} MB", memory());
 
+  window.hold_still();
+  let end = window.texts();
   let mut frames: Vec<Duration> = (0..FRAMES)
     .map(|number| {
       let down = if number < FRAMES / 2 { -STEP } else { STEP };
       let began = Instant::now();
       window.scroll("lines", down);
-      window.drawn();
-      began.elapsed()
+      let took = began.elapsed();
+      if number == FRAMES / 2 {
+        assert_ne!(window.texts(), end, "nothing was scrolled");
+      }
+      took
     })
     .collect();
   frames.sort_unstable();
