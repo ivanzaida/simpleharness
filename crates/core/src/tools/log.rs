@@ -106,6 +106,9 @@ impl Record {
       text = note;
     }
     if about.call.tool == super::chat_history::NAME {
+      if let Some(fields) = arguments.as_object_mut() {
+        fields.retain(|name, _| super::chat_history::ARGUMENTS.contains(&name.as_str()));
+      }
       leave_out_texts(&mut arguments);
       if !text.is_empty() {
         text = FROM_THE_CHAT;

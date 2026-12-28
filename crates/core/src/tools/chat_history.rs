@@ -16,6 +16,7 @@ use crate::hidden::Hidden;
 use crate::secrets::Secrets;
 
 pub(crate) const NAME: &str = "chat_history";
+pub(super) const ARGUMENTS: [&str; 6] = ["search", "before", "from", "to", "skip", "picture"];
 
 /// Together with the headings it is below the about 40,000 characters at which Codex cuts by itself.
 const MOST_READ: usize = 32 * 1024;

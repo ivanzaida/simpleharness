@@ -662,7 +662,7 @@ fn runner_looks_only_at_projects_that_it_knows() {
   });
 }
 
-fn ordinary_calls(nobody: ChatId) -> [(&'static str, Value); 29] {
+fn ordinary_calls(nobody: ChatId) -> [(&'static str, Value); 30] {
   [
     ("list_files", json!({})),
     ("search", json!({"pattern": "one"})),
@@ -696,6 +696,7 @@ fn ordinary_calls(nobody: ChatId) -> [(&'static str, Value); 29] {
     ("delegate", json!({"agent": "Scripted", "task": "Say hello."})),
     ("helpers", json!({})),
     ("list_chats", json!({})),
+    ("chat_history", json!({"search": "all"})),
     (
       "start_chat",
       json!({"name": "Harbour", "brief": "Look at the harbour."}),
