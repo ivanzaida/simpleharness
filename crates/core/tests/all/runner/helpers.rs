@@ -15,6 +15,7 @@ use simpleharness_link::chat::{ChatId, Entry, Now, What};
 use simpleharness_link::helper::WorktreeOfChat;
 use simpleharness_link::messages::{Ask, Refusal, Reply, Until};
 use simpleharness_link::serve::Service;
+use simpleharness_link::settings::{Change, Theme};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step};
 use simpleharness_link::worktree::{Busy, Contents, Stage as Stands, Stand, WorktreeId};
 use tokio::runtime::Runtime;
@@ -295,6 +296,10 @@ fn runner_tells_an_agent_of_its_helper_though_no_window_is_there() {
       .iter()
       .filter(|entry| matches!(entry.what, What::Woken(_)));
     assert_eq!(told.count(), 1);
+    // It comes behind all that was to be saved before it.
+    one.change(Change::Theme(Theme::Light)).await;
+    let fresh = Screen::following(near).await;
+    assert_eq!(fresh.settings.unwrap().general.last.unwrap().account, CLAUDE);
     let given = cast.last();
     assert!(
       given.prompt.contains("It is a list.") && given.account == CLAUDE,

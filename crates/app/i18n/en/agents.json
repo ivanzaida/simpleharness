@@ -20,6 +20,8 @@
     "add_project": "Add project",
     "agents": "Your agents",
     "one": "One is enough. With a key for DeepSeek or another API there is nothing to install.",
+    "autopilot": "A project is a folder on this computer. In Autopilot, agents read and change files and run commands without asking, even outside the folder. You can change this in Settings under General.",
+    "read": "A project is a folder on this computer. In Workspace read, agents ask before they change files or run commands.",
     "note": "A project is a folder on this computer. Agents read and change the files in it, and ask you before they run a command there.",
     "title": "Add a project to begin"
   },

@@ -493,6 +493,7 @@ pub fn item(label: &str) -> MenuItem {
 pub fn choice(symbol_name: &'static str, name: &str, says: &str) -> MenuItem {
   MenuItem::new(name)
     .leading(symbol(symbol_name))
+    .detail(says)
     .content(meant(name, says))
     .state(CHOICE, true)
 }

@@ -22,6 +22,83 @@ fn agents(desk: &Desk) -> Vec<(String, Vec<String>)> {
 }
 
 #[test]
+fn who_begins_a_new_chat_with_the_last_model_while_it_is_available() {
+  let stage = Stage::drawn();
+  let last = goes(CODEX, Some("small"), Some("high"));
+  stage.change(|world| {
+    world.settings.general.start_with_last = true;
+    world.settings.general.last = Some(last.clone());
+  });
+  let desk = stage.desk();
+  let chat = desk.known.shown().get_untracked();
+  lists(&stage, &desk, CODEX, &[("small", &["high"])]);
+  assert_eq!(chat.goes_with(), Some(last.clone()));
+  assert_eq!(chat.mode(), Mode::Write);
+  lists(&stage, &desk, CODEX, &[("another", &[])]);
+  assert_eq!(
+    chat.goes_with(),
+    Some(goes(CODEX, Some("gpt-6.3-astra"), Some("medium")))
+  );
+  chat.chosen.set(Some(last.clone()));
+  stage.change(|world| world.settings.general.last = None);
+  stage.until("no remembered account", || {
+    desk.known.settings().get().general.last.is_none()
+  });
+  assert_eq!(chat.goes_with(), Some(last.clone()));
+  chat.chosen.set(None);
+  stage.change(|world| {
+    world.settings.general.last = Some(last.clone());
+    world.settings.accounts.retain(|account| account.id != CODEX);
+  });
+  stage.until("Codex is gone", || desk.known.settings().get().account(CODEX).is_none());
+  assert_eq!(chat.goes_with().unwrap().account, PERSONAL);
+}
+
+#[test]
+fn who_is_sent_to_without_a_model_has_the_one_that_is_set_for_the_account() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let chat = desk.known.shown().get_untracked();
+  let set = goes(CODEX, Some("gpt-6.3-astra"), Some("medium"));
+  chat.chosen.set(Some(goes(CODEX, None, None)));
+  assert_eq!(chat.sends_with(), Some(set.clone()));
+  lists(&stage, &desk, CODEX, &[("small", &[]), ("gpt-6.3-astra", &["medium"])]);
+  assert_eq!(chat.sends_with(), Some(set));
+
+  // Whoever was sent to last without one had the agent's default.
+  chat.chosen.set(None);
+  stage.change(|world| {
+    world.settings.general.start_with_last = true;
+    world.settings.general.last = Some(goes(CODEX, None, None));
+  });
+  stage.until("the last one is known", || {
+    desk.known.settings().get().general.last.is_some()
+  });
+  assert_eq!(chat.sends_with(), Some(goes(CODEX, Some("small"), None)));
+}
+
+#[test]
+fn who_keeps_answering_in_an_open_chat_when_the_last_account_changes() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  desk.places.go(Place::Chat(CSV));
+  let chat = desk.known.shown().get_untracked();
+  stage.until("the chat has been read", || chat.is_known_who_answers());
+  let before = chat.goes_with().unwrap();
+  assert_eq!(before.account, CODEX);
+  stage.change(|world| {
+    world.settings.general.start_with_last = true;
+    world.settings.general.last = Some(goes(DEEPSEEK, Some("deepseek-flash"), None));
+    world.settings.general.mode = Mode::Autopilot;
+  });
+  stage.until("new chats start in Autopilot", || {
+    desk.known.settings().get().general.mode == Mode::Autopilot
+  });
+  assert_eq!(chat.goes_with(), Some(before));
+  assert_eq!(chat.mode(), Mode::Write);
+}
+
+#[test]
 fn who_is_there_with_their_accounts_in_order() {
   let stage = Stage::drawn();
   let names = |agent: &str, accounts: &[&str]| {

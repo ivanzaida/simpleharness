@@ -228,6 +228,90 @@ pub fn asks(screen: &Screen, ask: Ask) -> Asked {
 pub const PAGE: &str = "https://sign-in.example/one";
 
 #[test]
+fn settings_follow_sent_messages_in_both_windows_and_after_a_restart() {
+  let folder = tempfile::tempdir().unwrap();
+  let mut first = String::new();
+  let mut second = String::new();
+  near_in(folder.path(), means(Arc::new(OfSettings)), async |near| {
+    let (mut one, model, account, project) = near.set_up([Say::text("One"), Say::text("Two")]).await;
+    first = project;
+    let another = near.folder.join("another");
+    std::fs::create_dir(&another).unwrap();
+    second = one.add_project(&another).await;
+    let mut other = Screen::following(near).await;
+    let chat = one.begin(&first, None).await;
+    one.open(chat).await;
+    one
+      .change(Change::AccountModel {
+        account: account.clone(),
+        model: Some("chosen".into()),
+        effort: Some("high".into()),
+      })
+      .await;
+    one.say(chat, &account, "first").await;
+    other
+      .until(|other| other.settings.as_ref().unwrap().general.last.is_some())
+      .await;
+    let settings = other.settings.as_ref().unwrap();
+    assert_eq!(settings.general.last, settings.project(&first).unwrap().last);
+    let last = settings.general.last.as_ref().unwrap();
+    assert_eq!(last.account, account);
+    assert_eq!(
+      (last.model.as_deref(), last.effort.as_deref()),
+      (Some("chosen"), Some("high"))
+    );
+    one.until(|one| one.now(chat).is_some()).await;
+    assert_eq!(one.shown(chat).chat.mode, Mode::Autopilot);
+    one.until_ended(chat, 1).await;
+    one.change(Change::Mode(Mode::Write)).await;
+    one.change(Change::StartWithLast { project: None }).await;
+    one
+      .change(Change::StartWithLast {
+        project: Some(first.clone()),
+      })
+      .await;
+    let next = other.begin(&second, None).await;
+    let another = other.add_account("Other", &model.url).await;
+    other.open(next).await;
+    other.say(next, &another, "second").await;
+    other.until_ended(next, 1).await;
+    one
+      .until(|one| {
+        one
+          .settings
+          .as_ref()
+          .unwrap()
+          .general
+          .last
+          .as_ref()
+          .is_some_and(|last| last.account == another)
+      })
+      .await;
+    one.refused(say(chat, &account, "")).await;
+  });
+  near_in(folder.path(), means(Arc::new(OfSettings)), async |near| {
+    let screen = Screen::following(near).await;
+    let settings = screen.settings.as_ref().unwrap();
+    let local = settings.beginning(&first);
+    assert_eq!(local.last.unwrap().model.as_deref(), Some("chosen"));
+    assert_eq!(local.last.unwrap().effort.as_deref(), Some("high"));
+    let global = settings.beginning(&second);
+    assert_eq!(global.last.unwrap().model.as_deref(), Some("scripted"));
+    assert_ne!(local.account, global.account);
+    assert_eq!(local.mode, Mode::Write);
+    let chats = screen.chats.as_ref().unwrap();
+    for shown in chats.values() {
+      let expected = if shown.chat.project == first {
+        Mode::Autopilot
+      } else {
+        Mode::Write
+      };
+      assert_eq!(shown.chat.mode, expected);
+    }
+  });
+}
+
+#[test]
 fn runner_shows_a_page_only_where_the_sign_in_began() {
   let shared = SigningIn::with([PAGE]);
   near(Arc::new(Accounts(shared.clone())), async |near| {

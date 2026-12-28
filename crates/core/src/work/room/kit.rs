@@ -218,6 +218,10 @@ impl Kit {
     self.labels.read().unwrap_or_else(PoisonError::into_inner).1.clone()
   }
 
+  pub fn sent(&self, by: Begun) {
+    self.parts.settings.sent(&self.project, by);
+  }
+
   pub fn check(&self) -> Door {
     let check: Arc<dyn Tool> = Arc::new(RunCheck::new(self.tasks.clone(), self.shells.clone()));
     Door::new(self.desk.clone(), vec![Arc::new(vec![check])])

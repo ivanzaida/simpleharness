@@ -335,6 +335,7 @@ pub fn sees(known: &Known, chat: &Listed) {
 }
 
 pub fn uses(known: &Known, with: With) {
+  let with = known.with_default(with);
   known.0.remembered.used.update(|used| {
     let is_other = |other: &&With| (&other.account, &other.model) != (&with.account, &with.model);
     let others = used.iter().filter(is_other).cloned();

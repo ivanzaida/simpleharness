@@ -240,6 +240,7 @@ impl Work {
     self.parts.limits.save().await;
     self.parts.usage.save().await;
     self.still.save().await;
+    self.parts.settings.settle().await;
   }
 
   async fn stop_everything(&self, window: &Window<Messages>) {

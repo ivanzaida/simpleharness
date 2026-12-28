@@ -33,7 +33,7 @@ pub fn acts(desk: &Desk, chat: &OpenChat, ours: Ours) {
       chat.refused.set(Some(refusal.into()));
     }
     Ours::Compact => {
-      if let Some(with) = chat.goes_with() {
+      if let Some(with) = chat.sends_with() {
         chat.compact("", with);
       }
     }

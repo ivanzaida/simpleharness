@@ -24,8 +24,18 @@ impl Edit {
     match change {
       Change::StartWith(account) => {
         self.has_account(account.as_deref())?;
+        self.settings.general.start_with_last = false;
         self.settings.general.start_with = account;
       }
+      Change::StartWithLast { project } => match project {
+        Some(folder) => {
+          self.project(&folder)?.start_with_last = true;
+        }
+        None => {
+          self.settings.general.start_with_last = true;
+          self.settings.general.start_with = None;
+        }
+      },
       Change::Mode(mode) => settings.general.mode = mode,
       Change::Theme(theme) => settings.general.theme = theme,
       Change::Delegation(on) => settings.general.delegation = on,
@@ -102,7 +112,9 @@ impl Edit {
       Change::Distrust { project, folder } => self.project(&project)?.trusted.retain(|other| *other != folder),
       Change::ProjectStartWith { project, account } => {
         self.has_account(account.as_deref())?;
-        self.project(&project)?.start_with = account;
+        let project = self.project(&project)?;
+        project.start_with_last = false;
+        project.start_with = account;
       }
       Change::ProjectMode { project, mode } => self.project(&project)?.mode = mode,
       Change::ProjectInWorktree { project, on } => self.project(&project)?.in_worktree = on,

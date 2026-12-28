@@ -266,7 +266,7 @@ impl Room {
     prepare_message(&mut message, given_up).await?;
     self.can_be_used(&message).await?;
     loop {
-      let begun = begun(&self.kit.settings(), with)?;
+      let mut begun = begun(&self.kit.settings(), with)?;
       // Without anything that the agent which works would notice.
       if self.chat.is_answering()
         && self
@@ -275,12 +275,14 @@ impl Room {
           .await
           .map_err(of_chat)?
       {
+        self.kit.sent(begun);
         return Ok(());
       }
       let said = match &message.command {
         Some(Command::Compact) => self.compact(&message, &begun, with).await?,
         command => {
           let by = self.answerer(with).await?;
+          begun = by.begun();
           self.wants_plan_for(command).await.map_err(of_chat)?;
           self.chat.say_at(message.clone(), by, thinking_since).await
         }
@@ -288,7 +290,11 @@ impl Room {
       match said {
         // Something that waits has come back meanwhile and goes first.
         Err(ChatError::Working) => {}
-        said => return said.map_err(of_chat),
+        said => {
+          said.map_err(of_chat)?;
+          self.kit.sent(begun);
+          return Ok(());
+        }
       }
     }
   }
@@ -360,7 +366,8 @@ impl Room {
         account: by.account,
         model: by.model,
         effort: by.effort,
-      };
+      }
+      .fixed();
       let ready = async {
         can_begin.map_err(of_chat)?;
         self.can_be_used(&message).await?;
@@ -440,12 +447,14 @@ impl Room {
     prepare_message(&mut message, given_up).await?;
     self.can_be_used(&message).await?;
     let by = self.answerer(with).await?;
+    let begun = by.begun();
     self.wants_plan_for(&message.command).await.map_err(of_chat)?;
     let is_goal = message.command == Some(Command::Goal);
     let said = self
       .chat
       .say_instead_at(of, message, by, thinking_since, self.kit.reach().await, self.forget());
     said.await.map_err(of_chat)?;
+    self.kit.sent(begun);
     if is_goal {
       // What it was asked for before can have been behind the message that this one has replaced.
       self.wants_plan_as_before().await.map_err(of_chat)?;

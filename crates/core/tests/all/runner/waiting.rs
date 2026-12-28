@@ -8,7 +8,7 @@ use simpleharness_core::work::room::Agents;
 use simpleharness_link::chat::{ChatId, Goes, Message, Now, What};
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut};
 use simpleharness_link::serve::Service;
-use simpleharness_link::settings::Change;
+use simpleharness_link::settings::{Change, Theme};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, Step};
 use simpleharness_link::wire::{LONGEST, LONGEST_MESSAGE};
@@ -201,6 +201,10 @@ fn runner_begins_the_turns_of_what_waits_one_after_the_other() {
     one.say(chat, &account, "One").await;
     one.say(chat, &account, "Two").await;
     one.say(chat, &other_account, "Three").await;
+    // It comes behind all that was to be saved before it.
+    one.change(Change::Theme(Theme::Light)).await;
+    let newest = Screen::following(near).await;
+    assert_eq!(newest.settings.unwrap().general.last.unwrap().account, other_account);
     let both = [("Two", after_it()), ("Three", after_it())];
     for screen in [&mut one, &mut other] {
       until_rows(screen, chat, &both).await;
@@ -377,6 +381,39 @@ fn runner_refuses_a_model_that_would_leave_no_room_to_take_the_message_out() {
     desk.ends(2);
     one.until_ended(chat, 2).await;
     assert_eq!(said(&one, chat), ["Go", "Next"]);
+  });
+}
+
+#[test]
+fn runner_keeps_the_agents_default_while_a_message_waits() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.say(chat, &account, "One").await;
+    let mut next = say(chat, &account, "Two");
+    let Ask::Say { with: by, .. } = &mut next else {
+      unreachable!()
+    };
+    *by = with(&account).fixed();
+    one.done(next).await;
+    one
+      .change(Change::AccountModel {
+        account: account.clone(),
+        model: Some("another".into()),
+        effort: Some("high".into()),
+      })
+      .await;
+    let settings = Screen::following(near).await.settings.unwrap();
+    assert_eq!(settings.general.last, Some(with(&account)));
+    desk.ends(2);
+    one.until_ended(chat, 2).await;
+    let choices = one.open[&chat].entries.iter().filter_map(|entry| match &entry.what {
+      What::Begun(by) => Some((by.model.as_deref(), by.effort.as_deref())),
+      _ => None,
+    });
+    assert_eq!(choices.collect::<Vec<_>>(), [(Some("scripted"), None), (None, None)]);
   });
 }
 
