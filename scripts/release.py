@@ -1,5 +1,3 @@
-"""What `python scripts/dev.py release` makes: the programs as a person gets them, and a look at whether they are that."""
-
 import ctypes
 import json
 import os
@@ -19,8 +17,7 @@ PROGRAMS = {
 }
 COMMAND = ["build", "--release", "--locked", "--no-default-features", "--package", OWN, "--package", f"{OWN}-core",
            *(word for program in PROGRAMS for word in ("--bin", program))]
-WINDOWED = 2  # IMAGE_SUBSYSTEM_WINDOWS_GUI: Windows opens no console for it
-# Each stands in a program that has what it belongs to.
+WINDOWED = 2  # IMAGE_SUBSYSTEM_WINDOWS_GUI
 FOR_DEVELOPMENT = {
     "SIMPLEHARNESS_DRIVEN": "it can be driven",
     "lurq_screenshot": "it has the MCP server of lurq",
@@ -59,12 +56,10 @@ def subsystem(program):
 
 
 def holds(program, text):
-    """In either way that Windows programs write a text."""
     return any(text.lower().encode(way) in program for way in ("utf-8", "utf-16-le"))
 
 
 def faults(program, root):
-    """`program` is all that is in its file."""
     said = [] if subsystem(program) == WINDOWED else ["Windows opens a console for it"]
     lower = program.lower()  # only the letters of ASCII, so nothing moves
     said += [why for mark, why in FOR_DEVELOPMENT.items() if holds(lower, mark)]

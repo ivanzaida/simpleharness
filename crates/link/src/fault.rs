@@ -1,5 +1,3 @@
-//! What a panic leaves in the folder of the data, by the window and by the runner alike.
-
 use std::env::consts;
 use std::fs::OpenOptions;
 use std::io::{self, Write};

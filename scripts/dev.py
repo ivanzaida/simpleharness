@@ -584,7 +584,6 @@ def test(*filters, variables=None):
 
 
 def release():
-    """In target/release, where nothing of target/debug is touched."""
     import release as made
 
     if sys.platform == "darwin":

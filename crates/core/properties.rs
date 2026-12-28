@@ -1,5 +1,3 @@
-//! What Windows shows of a program file. The build scripts of `core` and `app` both have it as a module.
-
 use std::error::Error;
 use std::path::Path;
 use std::{env, fs};
@@ -10,8 +8,7 @@ const DRAWN: &str = "../../designs/icon";
 const HEAD: usize = 6;
 const ENTRY: usize = 16;
 
-/// Each of them is a program and its description.
-pub fn give_to(programs: &[(&str, &str)]) -> Result<(), Box<dyn Error>> {
+pub fn give_to(programs_and_descriptions: &[(&str, &str)]) -> Result<(), Box<dyn Error>> {
   println!("cargo:rerun-if-changed={DRAWN}");
   let mut pictures = Vec::new();
   for file in fs::read_dir(DRAWN)? {
@@ -27,7 +24,7 @@ pub fn give_to(programs: &[(&str, &str)]) -> Result<(), Box<dyn Error>> {
   let icon = Path::new(&env::var("OUT_DIR")?).join("simpleharness.ico");
   fs::write(&icon, packed(&pictures)?)?;
   let icon = icon.to_str().ok_or("the path of the icon is no text")?;
-  for (program, description) in programs {
+  for (program, description) in programs_and_descriptions {
     WindowsResource::new()
       .set_icon(icon)
       .set("ProductName", "simpleharness")
