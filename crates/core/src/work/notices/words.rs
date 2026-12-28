@@ -90,7 +90,11 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
           (told!("notice.asks", agent), question)
         }
         Question::GoesOn(asked) => {
-          let wrote = told!("notice.chats_wrote", title = &asked.title, count = u64::from(asked.messages));
+          let wrote = told!(
+            "notice.chats_wrote",
+            title = &asked.title,
+            count = u64::from(asked.messages)
+          );
           (told!("notice.chats_wait"), wrote.sentence)
         }
         Question::NewChat(suggested) => (told!("notice.new_chat", agent), suggested.name.clone()),

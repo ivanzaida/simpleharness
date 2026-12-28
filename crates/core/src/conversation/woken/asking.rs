@@ -12,7 +12,7 @@ const MOST_TOLD: u32 = 2;
 
 #[derive(Debug)]
 pub(crate) enum Answered {
-  Word(Mail),
+  Word(Box<Mail>),
   Nobody,
 }
 
@@ -49,7 +49,7 @@ impl State {
   }
 
   /// Those whose question nobody will be told in the time to come.
-  pub(super) fn let_go_on_alone(&mut self) {
+  pub(in crate::conversation) fn let_go_on_alone(&mut self) {
     let nobody_hears = |slot: &&Slot| {
       let is_untold = slot.given.is_none() && is_question(&slot.note.of);
       is_untold && self.held(slot).is_some()
@@ -72,7 +72,10 @@ impl State {
   }
 
   pub fn ends_without_an_answer(&mut self, agent: &str) {
-    let told = self.asking.iter().filter(|(_, asks)| asks.told > 0 && asks.by.agent == agent);
+    let told = self
+      .asking
+      .iter()
+      .filter(|(_, asks)| asks.told > 0 && asks.by.agent == agent);
     let told: Vec<_> = told
       .map(|(helper, asks)| (*helper, asks.told, asks.by.clone(), asks.mail.clone()))
       .collect();
@@ -130,7 +133,7 @@ impl MailOfHelpers {
       state.news.take(untold_question_of(helper));
       state.save_queue();
       let asks = state.asking.remove(&helper);
-      asks.is_some_and(|asks| asks.answer.send(Answered::Word(mail.clone())).is_ok())
+      asks.is_some_and(|asks| asks.answer.send(Answered::Word(mail.clone().into())).is_ok())
     })
   }
 

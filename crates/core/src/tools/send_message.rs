@@ -118,9 +118,10 @@ impl Tool for AskAgent {
   fn definition(&self) -> ToolDefinition {
     ToolDefinition {
       name: NAME.into(),
-      description: "Ask the agent that has given you your task, and wait for its answer. Only for what you cannot find out \
+      description:
+        "Ask the agent that has given you your task, and wait for its answer. Only for what you cannot find out \
                     yourself and what would change your work. If nobody can answer, you are told so and go on alone."
-        .into(),
+          .into(),
       parameters: json!({
         "type": "object",
         "properties": {

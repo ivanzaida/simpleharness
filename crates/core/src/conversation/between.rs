@@ -200,12 +200,7 @@ impl Between {
   }
 
   pub fn allows_all(&self, one: ChatId, other: ChatId) {
-    self
-      .state()
-      .pairs
-      .entry(two(one, other))
-      .or_default()
-      .is_all_allowed = true;
+    self.state().pairs.entry(two(one, other)).or_default().is_all_allowed = true;
   }
 
   pub fn wrote(&self, from: ChatId, to: ChatId, with_its_answer: bool) {
@@ -355,7 +350,9 @@ impl Between {
     self.state().pairs.retain(|of, _| of.0 != chat && of.1 != chat);
     self.change_held(|held| {
       held.retain(|held| held.file.chat != chat);
-      held.iter_mut().for_each(|held| held.file.refused.retain(|refused| *refused != chat));
+      held
+        .iter_mut()
+        .for_each(|held| held.file.refused.retain(|refused| *refused != chat));
     });
   }
 

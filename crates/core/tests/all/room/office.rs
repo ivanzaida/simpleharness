@@ -416,6 +416,7 @@ impl Office {
       models: Default::default(),
       trust: Arc::new(Trust::new(store.clone())),
       clock: clock.clone(),
+      rooms: Default::default(),
     };
     Self {
       parts: Arc::new(parts),

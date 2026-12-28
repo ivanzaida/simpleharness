@@ -129,7 +129,10 @@ impl Room {
       if let Some(rooms) = self.kit.parts().rooms.get().and_then(Weak::upgrade)
         && let Err(error) = rooms.gives_mail_back(self.chat.id(), &why.told).await
       {
-        tracing::warn!(why = error.told.sentence, "what another chat has written stays with a chat that cannot begin");
+        tracing::warn!(
+          why = error.told.sentence,
+          "what another chat has written stays with a chat that cannot begin"
+        );
       }
     }
     woken

@@ -96,7 +96,7 @@ const REFS: usize = 3;
 
 /// A patch can name a thousand files, each a thousand folders deep. Known by its whole path, and not by its name and
 /// the folder it is in, every folder would take gigabytes, or minutes to be found again.
-pub(in crate::tools) struct Together<'a> {
+pub(crate) struct Together<'a> {
   /// What the paths begin in is number 0.
   numbers: HashMap<(usize, &'a OsStr), usize>,
   /// By that number, one bit for each of the [`PARTS`].

@@ -315,6 +315,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     lists: Default::default(),
     models: Default::default(),
     clock: Played::anywhere(),
+    rooms: Default::default(),
   });
   let prints = || {
     Say::call(

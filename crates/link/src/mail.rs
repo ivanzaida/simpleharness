@@ -7,10 +7,16 @@ use crate::told::Told;
 #[serde(rename_all = "snake_case")]
 pub enum Party {
   /// Another chat of the same project, with the title that it had then.
-  Chat { chat: ChatId, title: String },
+  Chat {
+    chat: ChatId,
+    title: String,
+  },
   /// The agent of the chat in which this stands, by the name that the person knows.
   Agent(String),
-  Helper { helper: u32, name: String },
+  Helper {
+    helper: u32,
+    name: String,
+  },
 }
 
 impl Party {

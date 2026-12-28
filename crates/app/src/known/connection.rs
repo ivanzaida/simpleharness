@@ -499,6 +499,7 @@ fn hear(known: &Known, all: Vec<News>) {
     match news {
       News::Settings(new) => settings = Some(new),
       News::Servers(new) => servers = Some(new),
+      News::Held(_) => {} // SH69
       News::Limits(new) => limits = Some(new),
       News::Usage(new) => usage = Some(new),
       News::Chats(all) => list.push(OfList::All(all)),

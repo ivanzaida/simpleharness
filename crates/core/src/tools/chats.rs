@@ -43,9 +43,10 @@ impl Tool for ListChats {
   fn definition(&self) -> ToolDefinition {
     ToolDefinition {
       name: "list_chats".into(),
-      description: "Lists the chats of this project with their numbers: their names, which agent works there, whether it works, \
+      description:
+        "Lists the chats of this project with their numbers: their names, which agent works there, whether it works, \
                     what it was last asked, and which files the chat holds. Those that are archived are not on it."
-        .into(),
+          .into(),
       parameters: json!({"type": "object", "properties": {}, "additionalProperties": false}),
     }
   }
@@ -92,7 +93,9 @@ impl Tool for StartChat {
     let NewChat { name, brief } = arguments(call.arguments)?;
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     if name.is_empty() || name.chars().count() > LONGEST_NAME {
-      return Err(format!("`name` needs a few words, and {LONGEST_NAME} characters at the most."));
+      return Err(format!(
+        "`name` needs a few words, and {LONGEST_NAME} characters at the most."
+      ));
     }
     let brief = checked(brief).map_err(|why| why.replace("`message`", "`brief`"))?;
     let others = self.0.clone();
@@ -149,7 +152,9 @@ impl Tool for HoldFile {
     let found = files.iter().map(|file| {
       let place = call.workspace.find(file)?;
       if place.outside {
-        return Err(format!("`{file}` is outside of your workspace. Only files in there can be held."));
+        return Err(format!(
+          "`{file}` is outside of your workspace. Only files in there can be held."
+        ));
       }
       if place.full.is_dir() {
         return Err(format!("`{file}` is a folder. Name the files in it that you need."));
@@ -166,7 +171,11 @@ impl Tool for HoldFile {
     if release {
       return Ok(does(self.0.release(found)));
     }
-    let reason = reason.unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+    let reason = reason
+      .unwrap_or_default()
+      .split_whitespace()
+      .collect::<Vec<_>>()
+      .join(" ");
     if reason.is_empty() || reason.chars().count() > LONGEST_REASON {
       return Err(format!(
         "`reason` needs a few words, and {LONGEST_REASON} characters at the most. Whoever is refused the file is told them."

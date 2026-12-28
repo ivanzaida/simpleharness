@@ -69,6 +69,7 @@ impl Component for Asking {
         ))
       }
       Question::InPage(_) => None,
+      Question::GoesOn(_) | Question::NewChat(_) => None, // SH69
     });
     Column::new().width(Dimension::Pct(100.0)).with_children(asks)
   }

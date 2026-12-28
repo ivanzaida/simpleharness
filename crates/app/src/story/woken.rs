@@ -10,16 +10,17 @@ use crate::story::{Happened, HelperEnded, Key, Line, OfHelper, OfTask, Outcome, 
 pub fn told(all: &[Became]) -> Option<Woken> {
   let untold = None;
   (!all.is_empty()).then(|| Woken {
-    by: all.iter().map(by).collect(),
+    by: all.iter().filter_map(by).collect(),
     untold,
   })
 }
 
-fn by(became: &Became) -> WokenBy {
-  match became {
+fn by(became: &Became) -> Option<WokenBy> {
+  Some(match became {
     Became::Task(of) => WokenBy::Task(of_task(of)),
     Became::Helper(of) => WokenBy::Helper(of_helper(of)),
-  }
+    Became::Mail(_) | Became::File(_) => return None, // SH69
+  })
 }
 
 fn of_helper(of: &helper::OfHelper) -> OfHelper {
@@ -92,7 +93,7 @@ pub fn lines(untold: &[link::Untold]) -> Vec<Line> {
     Some(Line {
       key: Key::Untold(group.first()?.number),
       says: Says::Woken(Woken {
-        by: group.iter().map(|untold| by(&untold.of)).collect(),
+        by: group.iter().filter_map(|untold| by(&untold.of)).collect(),
         untold: last.held.clone().map(|held| Untold {
           number: last.number,
           by: last.by.clone(),

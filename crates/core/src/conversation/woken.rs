@@ -454,9 +454,8 @@ impl State {
 
   /// It begins again with what was written to it by this call.
   pub fn helper_begins_with(&mut self, helper: u32, call: &str) {
-    let is_it = |slot: &Slot| {
-      is_to_helper(slot, helper) && slot.note.of.mail().is_some_and(|mail| mail.written_by == call)
-    };
+    let is_it =
+      |slot: &Slot| is_to_helper(slot, helper) && slot.note.of.mail().is_some_and(|mail| mail.written_by == call);
     if !self.news.take(is_it).is_empty() {
       self.save_queue();
     }

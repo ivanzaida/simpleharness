@@ -124,7 +124,7 @@ impl Helping {
     let over = self.now.over.as_ref().map(|(at, how)| (*at, how));
     let is_at = match over.or(self.broke_off.map(|at| (at, &Ended::Interrupted))) {
       None => match self.now.stage {
-        Stage::WaitsForPlace => HelperIsAt::Place,
+        Stage::WaitsForPlace | Stage::WaitsForAgent => HelperIsAt::Place, // SH69
         Stage::MakesWorktree => HelperIsAt::Worktree,
         Stage::Works => HelperIsAt::Work { since: self.now.since },
       },

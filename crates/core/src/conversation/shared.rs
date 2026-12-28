@@ -1169,11 +1169,7 @@ impl State {
     let asked = self.questions.iter();
     let asked = asked.filter(|(_, question)| question.asker == Asker::Chats);
     let asked = asked.map(|(number, _)| *number);
-    helpers
-      .chain(self.runs.iter().copied())
-      .chain(turn)
-      .chain(asked)
-      .min()
+    helpers.chain(self.runs.iter().copied()).chain(turn).chain(asked).min()
   }
 
   pub fn has_helpers(&self) -> bool {
@@ -1298,7 +1294,8 @@ impl State {
 
   pub fn works(&self) -> bool {
     let to_save = !self.is_saved() && !self.given_up;
-    !self.gone && (self.open().is_some() || self.follows || to_save || self.goes_back || self.news.has_mail_for_helpers())
+    !self.gone
+      && (self.open().is_some() || self.follows || to_save || self.goes_back || self.news.has_mail_for_helpers())
   }
 
   pub fn remember(&mut self, session: Session) {
@@ -1457,16 +1454,7 @@ mod tests {
     let folder = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(&folder.path().join("a.db")).unwrap());
     // There is no chat 1 in the database, so it refuses the entries.
-    let chat = Shared::new(
-      1,
-      Arc::new(List::new(
-        store.clone(),
-        Arc::<crate::clock::SystemClock>::default(),
-        Arc::new(super::super::between::Between::empty(store)),
-      )),
-      0,
-      Found::default(),
-    );
+    let chat = Shared::new(1, Arc::new(List::of_a_test(store)), 0, Found::default());
     let said = || What::Said("Hello.".into());
     let append = || chat.change(|state| state.append(said().into()));
     append();

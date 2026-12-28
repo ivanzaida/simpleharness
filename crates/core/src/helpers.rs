@@ -692,7 +692,9 @@ impl Helpers {
       };
       match &mut helper.works {
         Some(works) if works.stop.is_cancelled() => {
-          return Err(format!("Helper {number} is just being stopped, so it does not read this."));
+          return Err(format!(
+            "Helper {number} is just being stopped, so it does not read this."
+          ));
         }
         Some(works) => {
           let written = Mail {
@@ -725,7 +727,11 @@ impl Helpers {
               mail.writes(by, written);
             }
             return Ok(
-              format!("Helper {number}, `{}`, gets this after its step. It works on.", helper.name).into(),
+              format!(
+                "Helper {number}, `{}`, gets this after its step. It works on.",
+                helper.name
+              )
+              .into(),
             );
           }
         }
@@ -807,7 +813,7 @@ impl Helpers {
     match answered {
       Ok(Answered::Word(word)) => {
         let text = words::answered(&word.text);
-        self.tell(number, HelperNews::Read(vec![word])).await;
+        self.tell(number, HelperNews::Read(vec![*word])).await;
         Ok(text.into())
       }
       Ok(Answered::Nobody) | Err(_) => Ok(words::ALONE.into()),

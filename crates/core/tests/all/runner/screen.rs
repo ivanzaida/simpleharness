@@ -9,6 +9,7 @@ use simpleharness_link::chat::{
 };
 use simpleharness_link::goal::Goal;
 use simpleharness_link::later::Planned;
+use simpleharness_link::mail::HeldFile;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown, With};
 use simpleharness_link::runner::{Runner, RunnerError};
 use simpleharness_link::scripts::{ForWindow, Script};
@@ -35,6 +36,7 @@ pub struct Screen {
   pub servers: Option<Vec<ServerStatus>>,
   pub limits: Option<Vec<Limit>>,
   pub usage: Option<Vec<AccountUsage>>,
+  pub held: Vec<HeldFile>,
   pub chats: Option<BTreeMap<ChatId, Shown>>,
   pub open: BTreeMap<ChatId, Opened>,
   looks: u64,
@@ -130,6 +132,7 @@ impl Screen {
       servers: None,
       limits: None,
       usage: None,
+      held: Vec::new(),
       chats: None,
       open: BTreeMap::new(),
       looks: 0,
@@ -288,6 +291,7 @@ impl Screen {
       News::Servers(servers) => self.servers = Some(servers),
       News::Limits(limits) => self.limits = Some(limits),
       News::Usage(usage) => self.usage = Some(usage),
+      News::Held(held) => self.held = held,
       News::Chats(chats) => {
         let chats = chats.into_iter().map(|shown| (shown.chat.id, shown)).collect();
         self.chats = Some(chats);

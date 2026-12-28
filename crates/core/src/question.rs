@@ -1,6 +1,6 @@
-pub use simpleharness_link::question::{AskedInPage, Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::mail::{AskedToGoOn, SuggestedChat};
+pub use simpleharness_link::question::{AskedInPage, Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
 use simpleharness_link::scripts::{Allows, ScriptAnswer, ScriptAsks, ToRun};
 use tokio::sync::{mpsc, oneshot};
 

@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
-use futures_util::future::join_all;
+use futures_util::future::{BoxFuture, join_all};
 use simpleharness_link::chat::{Begun, ChatId, Message};
+use simpleharness_link::mail::{FileNow, HeldFile, Mail, OfFile, Party};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::task::Task;
-use simpleharness_link::mail::{FileNow, HeldFile, Mail, OfFile, Party};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::woken::Became;
@@ -375,7 +375,17 @@ impl Rooms {
   }
 
   /// `by` is for a chat in which nobody has worked yet.
-  pub async fn tells_by(self: &Arc<Self>, chat: ChatId, by: Option<Begun>, of: Became) -> Result<(), Refusal> {
+  pub fn tells_by(
+    self: &Arc<Self>,
+    chat: ChatId,
+    by: Option<Begun>,
+    of: Became,
+  ) -> BoxFuture<'static, Result<(), Refusal>> {
+    // Boxed, for a room that begins to work can tell another one.
+    Box::pin(self.clone().tells_there(chat, by, of))
+  }
+
+  async fn tells_there(self: Arc<Self>, chat: ChatId, by: Option<Begun>, of: Became) -> Result<(), Refusal> {
     let there = self.parts.chats.chat(chat).await?;
     let Some(by) = there.last_agent().await?.or(by) else {
       return Ok(());

@@ -30,7 +30,8 @@ const MOST_ASKED: usize = 200;
 const CLOSED: &str = "This conversation is closed.";
 const STOPPED: &str = "It was not sent. The two chats have written many messages to each other without the user, who does not want that to \
                        go on now. Once they write to you, you can write there again. Go on without it, or end your turn.";
-const NOBODY: &str = "It was not sent: the user was asked whether the two chats may go on writing to each other, and has not answered.";
+const NOBODY: &str =
+  "It was not sent: the user was asked whether the two chats may go on writing to each other, and has not answered.";
 
 #[derive(Clone)]
 pub struct OfRoom {
@@ -329,7 +330,13 @@ impl OfRoom {
     let names: Vec<_> = files.iter().map(|file| format!("`{}`", file.path)).collect();
     let held = self.between().hold(self.id, &self.project, files, &why).await;
     match held.map_err(|why| in_words(&why))? {
-      Ok(()) => Ok(format!("This chat holds {} now. Release what you no longer need.", names.join(", ")).into()),
+      Ok(()) => Ok(
+        format!(
+          "This chat holds {} now. Release what you no longer need.",
+          names.join(", ")
+        )
+        .into(),
+      ),
       Err(file) => Err(self.held_by(&file).await),
     }
   }

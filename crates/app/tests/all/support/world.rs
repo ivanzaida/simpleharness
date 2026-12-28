@@ -193,6 +193,7 @@ impl World {
           chat.listed.title = title;
         }
       }
+      Ask::ReleaseFile(_) => {} // SH69
       Ask::PutAway { chat, away } => self.chat_mut(*chat)?.listed.put_away = *away,
       Ask::Delete(chat) => {
         self.chat_mut(*chat)?;

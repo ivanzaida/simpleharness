@@ -83,6 +83,8 @@ impl Component for ApprovalRow {
           | Question::Plan(_)
           | Question::InPage(_)
           | Question::ToRun(_)
+          | Question::GoesOn(_)
+          | Question::NewChat(_)
           | Question::OfScript(_) => None,
         }
       })

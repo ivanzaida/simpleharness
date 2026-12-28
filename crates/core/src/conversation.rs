@@ -60,9 +60,9 @@ mod woken;
 
 pub use alone::Reason;
 pub use back::Forgotten;
-pub use between::{Between, Gate, MOST_WITHOUT_A_WORD, ToHold};
-pub(crate) use between::TABLES as BETWEEN;
 pub(crate) use back::{forget, session};
+pub(crate) use between::TABLES as BETWEEN;
+pub use between::{Between, Gate, MOST_WITHOUT_A_WORD, ToHold};
 pub use changes::returning::Reach;
 pub use copy::BegunFrom;
 pub(crate) use database::TABLES;
@@ -70,7 +70,6 @@ pub(crate) use database::beginning;
 pub use goal::Due;
 pub(crate) use goal::TABLES as GOALS;
 pub(crate) use goal::why_of;
-pub(crate) use woken::asking::Answered;
 pub(crate) use helpers::{Again, LABELS, MailOfHelpers, Retold};
 pub(crate) use history::CutOff;
 pub(crate) use later::TABLES as LATER;
@@ -81,6 +80,7 @@ pub(crate) use turns::TABLES as TURNS;
 pub(crate) use waiting::TABLES as WAITING;
 pub use watch::Watch;
 pub(crate) use woken::TABLES as UNTOLD;
+pub(crate) use woken::asking::Answered;
 pub(crate) use woken::chats::{LastOf, Taken};
 pub(crate) use woken::main_agent;
 

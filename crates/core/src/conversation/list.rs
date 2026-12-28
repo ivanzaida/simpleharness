@@ -61,6 +61,12 @@ impl List {
     }
   }
 
+  #[cfg(test)]
+  pub fn of_a_test(store: Arc<Store>) -> Self {
+    let between = Arc::new(Between::empty(store.clone()));
+    Self::new(store, Arc::<crate::clock::SystemClock>::default(), between)
+  }
+
   pub fn tell(&self, listener: Listener) {
     let _ = self.listener.set(listener);
   }

@@ -112,6 +112,7 @@ pub fn wants(
         let with = with.map(|account| words.t_args("approvals.with_account", [("account", account)]));
         wants.push(code(words, "approvals.search_web", query).beside(with));
       }
+      Need::Message { .. } => {} // SH69
       Need::Page { url } => wants.push(code(words, "approvals.read", url.as_str())),
       Need::Open { url, script } => {
         let text = match script {
@@ -186,6 +187,8 @@ pub fn offers(words: &Words, approval: &Approval) -> Vec<Offer> {
       },
       Offered::ServerTool { tool, .. } => words.t_args("approvals.offer.tool", [("tool", tool)]),
       Offered::Server(server) => words.t_args("approvals.offer.server", [("server", server)]),
+      Offered::WithItsAnswer => words.t("approvals.offer.site"), // SH69
+      Offered::AllBetween => words.t("approvals.offer.site"),    // SH69
       Offered::Site(_) => words.t("approvals.offer.site"),
       Offered::Folder(_) => words.t("approvals.offer.folder"),
       Offered::Secrets(secrets) => words.t_count("approvals.offer.secrets", secrets.len()),

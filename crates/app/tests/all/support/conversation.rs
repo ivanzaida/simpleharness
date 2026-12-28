@@ -82,7 +82,11 @@ impl Open {
           }
         }
         HelperNews::Ended(_) => _ = self.helpers.remove(helper),
-        HelperNews::Step(_) | HelperNews::Woken(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
+        HelperNews::Step(_)
+        | HelperNews::Woken(_)
+        | HelperNews::Read(_)
+        | HelperNews::Stage(_)
+        | HelperNews::StoppedBy(_) => {}
       },
       What::Woken(_) | What::WokenMeanwhile(_) | What::Checked(_) => {}
       What::Said(_) | What::SaidMeanwhile(_) | What::Step(_) | What::Changed(_) | What::GoesOnFrom { .. } => {}
