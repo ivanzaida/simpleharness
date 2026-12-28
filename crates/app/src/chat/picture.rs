@@ -1,3 +1,4 @@
+mod at_end;
 pub(super) mod bytes;
 
 use std::collections::HashMap;
@@ -17,6 +18,7 @@ use simpleharness_ui::reply::{OnPress, ReplyPictures};
 use simpleharness_ui::theme::Space;
 use tokio_util::task::AbortOnDropHandle;
 
+pub use self::at_end::{AtEnd, AtEndProps};
 use self::bytes::{Bytes, look_up, look_up_for_reply};
 use crate::desk::Desk;
 use crate::known::{Attached, OpenChat};

@@ -7,7 +7,7 @@ use simpleharness_ui::step::State;
 
 use super::words::{one_line, text, wanted};
 use super::{Call, sum};
-use crate::story::{Did, Line, Opens, Outcome, Says, Step, Word};
+use crate::story::{Brought, Did, Line, Opens, Outcome, Says, Step, Word};
 
 pub enum Looks {
   At(String),
@@ -49,6 +49,7 @@ pub struct Summary {
   failed: usize,
   last_failed: bool,
   stopped: Option<Vec<Outcome>>,
+  pictures: Vec<Brought>,
 }
 
 impl Call {
@@ -61,7 +62,7 @@ impl Call {
     &self.tool
   }
 
-  fn server(&self) -> Option<&str> {
+  pub(super) fn server(&self) -> Option<&str> {
     if let Some((server, _)) = &self.permit.server_tool {
       return Some(server);
     }
@@ -94,6 +95,7 @@ impl Summary {
 
   pub fn add(&mut self, call: &Call, step: &Step) {
     self.steps += 1;
+    self.pictures.extend(step.pictures.iter().cloned());
     self.lines = sum([self.lines, step.lines]);
     self.last_failed = matches!(step.state, State::Failed { .. });
     self.failed += usize::from(self.last_failed);
@@ -226,6 +228,7 @@ impl Summary {
       did,
       lines: self.lines,
       result,
+      pictures: self.pictures.as_slice().into(),
       opens: Opens::Steps(inside),
     }
   }

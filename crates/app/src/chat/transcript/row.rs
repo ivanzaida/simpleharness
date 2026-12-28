@@ -13,7 +13,7 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, SOON_REMOVED, byline, summed_up};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::output;
-use simpleharness_ui::picture::Whose;
+use simpleharness_ui::picture::{SMALL_HIGH, Whose};
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::step::{Thought, sums_up};
 use simpleharness_ui::theme::{Space, height};
@@ -135,6 +135,7 @@ pub fn about(says: &Says) -> f32 {
       pairs.sum::<f32>() + (card.answers.len() + 1) as f32 * Space::Md.px()
     }
     Says::ProposedPlan(plan) if plan.begins_open() => ROW + rows(&plan.plan) + 2.0 * Space::Sm.px(),
+    Says::Step(step) if !step.pictures.is_empty() => SMALL_HIGH,
     Says::Agent { .. }
     | Says::OwnMessage(_)
     | Says::Thought(_)

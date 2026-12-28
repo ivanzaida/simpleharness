@@ -111,6 +111,7 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
       on_press: None,
       on_link: None,
     },
+    at_end: None,
     below: None,
   }
 }
@@ -118,6 +119,7 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
 #[must_use = "it is an element once it is put into one"]
 pub struct Step {
   line: Line,
+  at_end: Option<Element>,
   below: Option<Element>,
 }
 
@@ -161,6 +163,12 @@ impl Step {
     self
   }
 
+  /// The words of the line are cut before it is.
+  pub fn at_end(mut self, at_end: impl Into<Element>) -> Self {
+    self.at_end = Some(at_end.into());
+    self
+  }
+
   pub fn below(mut self, below: impl Into<Element>) -> Self {
     self.below = Some(below.into());
     self
@@ -170,12 +178,27 @@ impl Step {
 impl From<Step> for Element {
   fn from(step: Step) -> Self {
     let below = step.below.map(|below| Column::new().width(ALL).child(below));
+    let at_end = step.at_end.map(|at_end| Row::new().flex_shrink(0.0).child(at_end));
+    let line = Column::new()
+      .flex_full(1.0, 1.0, Some(0.0))
+      .min_width(0.0)
+      .overflow_visible()
+      .align_items(Alignment::Start)
+      .child(Element::component_keyed::<StepLine>(step.line.id.clone(), step.line));
+    // Also without anything at its end: the line would lose the focus if it got another parent once something comes.
+    let line = Row::new()
+      .width(ALL)
+      .overflow_visible()
+      .spacing(Space::Md)
+      .align_items(Alignment::Center)
+      .child(line)
+      .with_children(at_end);
     Column::new()
       .width(ALL)
       .overflow_visible()
       .spacing(Space::Sm)
       .align_items(Alignment::Start)
-      .child(Element::component_keyed::<StepLine>(step.line.id.clone(), step.line))
+      .child(line)
       .with_children(below)
       .into()
   }

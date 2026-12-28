@@ -25,7 +25,7 @@ use crate::story::steps::mail::{OfMail, held_by_another};
 use crate::story::steps::ran::{How, Ran};
 use crate::story::steps::tested::Tested;
 use crate::story::steps::words::{Form, command, did, one_line, text};
-use crate::story::{Goes, Opens, Outcome, Says, Step, Word};
+use crate::story::{Brought, Goes, Opens, Outcome, Says, Step, Word};
 
 /// The runner counts its commands from 1: it has none with this number, so the answer of the call is shown.
 const FORGOTTEN: u32 = 0;
@@ -186,7 +186,6 @@ impl Call {
     }
     let alone = stands.form == Form::Wants
       || matches!(stands.state, State::Running { .. })
-      || self.has_pictures()
       || self.is_question()
       || matches!(
         &*self.tool,
@@ -219,6 +218,28 @@ impl Call {
 
   fn has_pictures(&self) -> bool {
     self.back.as_ref().is_some_and(|(_, back)| !back.pictures.is_empty())
+  }
+
+  fn brought(&self) -> Arc<[Brought]> {
+    let Some((_, back)) = self.back.as_ref().filter(|(_, back)| !back.pictures.is_empty()) else {
+      return Arc::default();
+    };
+    let from = self.pictures_are_from().map(Arc::<str>::from);
+    let brought = back.pictures.iter().map(|picture| Brought {
+      picture: picture.clone(),
+      from: from.clone(),
+    });
+    brought.collect()
+  }
+
+  fn pictures_are_from(&self) -> Option<String> {
+    let from = match &*self.tool {
+      "read_file" => text(&self.arguments, "path")?.rsplit(['/', '\\']).next(),
+      "browser" => return self.sites(),
+      "web_fetch" => text(&self.arguments, "url"),
+      _ => self.server(),
+    };
+    from.map(one_line).filter(|from| !from.is_empty())
   }
 
   pub fn starts(&self) -> bool {
@@ -280,6 +301,7 @@ impl Call {
       did: did(self, form, is_done),
       lines,
       result,
+      pictures: self.brought(),
       opens: if form == Form::Wants && !self.is("send_message") {
         Opens::Nothing
       } else {

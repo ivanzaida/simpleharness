@@ -232,7 +232,16 @@ pub struct Step {
   pub did: Did,
   pub lines: Option<Lines>,
   pub result: Vec<Outcome>,
+  /// Of steps that are put together those of all of them, in their order.
+  pub pictures: Arc<[Brought]>,
   pub opens: Opens,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Brought {
+  pub picture: Picture,
+  /// The file, page or server that it is from.
+  pub from: Option<Arc<str>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
