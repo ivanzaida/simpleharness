@@ -9,7 +9,7 @@ use simpleharness_link::settings::{Change, KeptSecret, NewSecret, Project, Typed
 use simpleharness_link::told::Told;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{CODE, field, input, main, secret, segments, working};
-use simpleharness_ui::dialog::{NARROW, buttons, dialog, refused, says};
+use simpleharness_ui::dialog::{buttons, dialog, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::signals::set;
 
@@ -19,6 +19,7 @@ use crate::place::{Opened, SecretIs};
 use crate::settings::accounts::{cancel, on_enter};
 use crate::settings::choice::ask_and_wait;
 
+const WIDTH: f32 = 524.0;
 const OF_THE_NAME: [&str; 4] = [
   "secret.no_name",
   "secret.long_name",
@@ -91,7 +92,7 @@ impl Component for SecretForm {
       }
       _ => (words.t("secrets.add"), words.t("secrets.add")),
     };
-    let mut form = dialog(ctx, &inner.opened, &title).id("secret-form").width(NARROW);
+    let mut form = dialog(ctx, &inner.opened, &title).id("secret-form").width(WIDTH);
     if let SecretIs::Wanted { command, .. } = &inner.is {
       let command = written_out(command);
       form = form.child(says(&words.t_args("secrets.wanted", [("command", command)])));

@@ -82,7 +82,10 @@
   "still": "It keeps the permissions you granted that it still requests.",
   "use": "Use",
   "new_use": "New, use",
-  "secrets": "your secrets {{names}}",
+  "secrets": {
+    "one": "your secret {{names}}",
+    "other": "your secrets {{names}}"
+  },
   "secret_for": "It says: {{purpose}}",
   "new_run": "New, run",
   "new_tell": "New, tell"

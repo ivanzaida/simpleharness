@@ -29,7 +29,7 @@ struct Form {
   bare: Vec<u8>,
   /// By the length of the value, however long this way of writing it is.
   is_key: bool,
-  /// Whether it is looked for with the escapes of JSON as well.
+  /// Whether it is looked for with the escapes of JSON and of an address as well.
   is_value: bool,
 }
 
@@ -38,7 +38,14 @@ enum Escaped {
   /// It goes on behind the end.
   Cut,
   /// So many bytes stand for it.
-  Is(char, usize),
+  Is(Vec<u8>, usize),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Writing {
+  Plain,
+  Json,
+  Address,
 }
 
 enum Fits {
@@ -74,8 +81,9 @@ impl Form {
       true => Some(rest.len().min(self.bare.len() - 1)),
       false => None,
     };
-    for in_json in [false, true].into_iter().filter(|in_json| !in_json || self.is_value) {
-      match self.fits_loosely(bytes, from, in_json) {
+    let writings = [Writing::Plain, Writing::Json, Writing::Address].into_iter();
+    for writing in writings.filter(|writing| *writing == Writing::Plain || self.is_value) {
+      match self.fits_loosely(bytes, from, writing) {
         Fits::To(end) => return Fits::To(end),
         Fits::SoFar(fitting) => so_far = so_far.max(Some(fitting)),
         Fits::Not => {}
@@ -85,29 +93,32 @@ impl Form {
   }
 
   /// A console breaks a long line in the middle of a value, colours can begin there, and UTF-16 has a zero behind each letter.
-  fn fits_loosely(&self, bytes: &[u8], from: usize, in_json: bool) -> Fits {
+  fn fits_loosely(&self, bytes: &[u8], from: usize, writing: Writing) -> Fits {
     let (mut at, mut fitting) = (from, 0);
     let (mut begun, mut is_behind_line) = (from, false);
     while let Some(wanted) = self.bare.get(fitting) {
       let Some(byte) = bytes.get(at) else {
         return Fits::SoFar(fitting);
       };
-      let escaped = match in_json {
-        true => escaped(&bytes[at..]),
-        false => Escaped::Not,
+      let escaped = match writing {
+        Writing::Plain => Escaped::Not,
+        Writing::Json => escaped_in_json(&bytes[at..]),
+        // Nobody escapes these, and `50%` at the end of a piece is not held back for them.
+        Writing::Address if fitting == 0 && wanted.is_ascii_alphanumeric() => Escaped::Not,
+        Writing::Address => escaped_in_address(&bytes[at..], *wanted),
       };
       match escaped {
         Escaped::Cut => return Fits::SoFar(fitting),
-        Escaped::Is('\r' | '\n', length) if fitting > 0 && at - begun <= MOST_NOISE => {
+        Escaped::Is(letter, length)
+          if matches!(letter[..], [b'\r' | b'\n']) && fitting > 0 && at - begun <= MOST_NOISE =>
+        {
           (at, is_behind_line) = (at + length, true);
           continue;
         }
         Escaped::Is(letter, length) => {
-          let mut letter_bytes = [0; 4];
-          let letter = letter.encode_utf8(&mut letter_bytes).as_bytes();
-          if self.bare[fitting..].starts_with(letter) {
+          if self.bare[fitting..].starts_with(&letter) {
             (at, fitting) = (at + length, fitting + letter.len());
-            (begun, is_behind_line) = (at, false);
+            (begun, is_behind_line) = (at, is_behind_line && is_blank(letter[0]));
             continue;
           }
         }
@@ -155,7 +166,24 @@ impl Form {
   }
 }
 
-fn escaped(bytes: &[u8]) -> Escaped {
+/// Which letters are escaped, and whether a blank is `%20` or `+`, each program decides for itself.
+fn escaped_in_address(bytes: &[u8], wanted: u8) -> Escaped {
+  let number = match bytes {
+    [b'+', ..] if wanted == b' ' => return Escaped::Is(vec![b' '], 1),
+    [b'%', number @ ..] => &number[..number.len().min(2)],
+    _ => return Escaped::Not,
+  };
+  if !number.iter().all(u8::is_ascii_hexdigit) {
+    return Escaped::Not;
+  }
+  let number = std::str::from_utf8(number).ok().filter(|number| number.len() == 2);
+  match number.and_then(|number| u8::from_str_radix(number, 16).ok()) {
+    Some(byte) => Escaped::Is(vec![byte], 3),
+    None => Escaped::Cut,
+  }
+}
+
+fn escaped_in_json(bytes: &[u8]) -> Escaped {
   let [b'\\', rest @ ..] = bytes else {
     return Escaped::Not;
   };
@@ -170,7 +198,7 @@ fn escaped(bytes: &[u8]) -> Escaped {
     Some(b'u') => return escaped_by_number(bytes),
     Some(_) => return Escaped::Not,
   };
-  Escaped::Is(letter, 2)
+  Escaped::Is(letter.to_string().into_bytes(), 2)
 }
 
 fn escaped_by_number(bytes: &[u8]) -> Escaped {
@@ -188,7 +216,7 @@ fn escaped_by_number(bytes: &[u8]) -> Escaped {
       Some(number) => units.push(number),
     }
     if let Some(Ok(letter)) = char::decode_utf16(units.iter().copied()).next() {
-      return Escaped::Is(letter, 6 * units.len());
+      return Escaped::Is(letter.to_string().into_bytes(), 6 * units.len());
     }
   }
   match units.len() {
@@ -355,7 +383,9 @@ impl Hidden {
     let forms = self.forms();
     let mut begins = [false; 256];
     forms.iter().for_each(|form| begins[usize::from(form.bare[0])] = true);
-    begins[usize::from(b'\\')] = !forms.is_empty();
+    for escape in [b'\\', b'%'] {
+      begins[usize::from(escape)] = !forms.is_empty();
+    }
     let mut covered: Option<Vec<u8>> = None;
     let (mut at, mut copied) = (0, 0);
     while at < bytes.len() {
@@ -637,6 +667,35 @@ mod tests {
         assert_eq!(in_pieces(&hidden, said.as_bytes(), size), said, "{size}");
       }
     }
+  }
+
+  #[test]
+  fn secrets_are_blacked_out_however_an_address_escapes_them() {
+    let hidden = hidden(&["Qx8~made up/4711", "probe-Value&'<31337>", "\u{fc}+ber%\n  4711"]);
+    for said in [
+      "Qx8~made%20up%2F4711",
+      "Qx8~made%20up%2f4711",
+      "Qx8%7Emade+up%2F4711",
+      "Qx8~made%20up/4711",
+      "Qx8~made+up/4711",
+      "probe-Value%26'%3C31337%3E",
+      "probe-Value%26%27%3C31337%3E",
+      "probe%2DValue&'%3c31337%3e",
+      "%C3%BC%2Bber%25%0A%20%204711",
+      "%c3%bc+ber%25%0D%0A++4711",
+    ] {
+      for size in 1..said.len() + 5 {
+        let shown = in_pieces(&hidden, format!("?k={said}&b").as_bytes(), size);
+        assert_eq!(shown, "?k=[hidden]&b", "{said} {size}");
+      }
+    }
+    for said in ["Qx8%2Fmade", "100% of %20 and %C3%A4", "50%"] {
+      for size in 1..said.len() + 1 {
+        assert_eq!(in_pieces(&hidden, said.as_bytes(), size), said, "{size}");
+      }
+    }
+    let mut covered = Covered::new(self::hidden(&[TOKEN]));
+    assert_eq!(covered.add(b"50%"), b"50%");
   }
 
   #[test]

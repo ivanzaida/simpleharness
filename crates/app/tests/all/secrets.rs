@@ -369,6 +369,6 @@ fn secrets_are_named_before_a_command_runs_for_the_first_time() {
   stage.chat(CSV, |chat| chat.asks(by, Question::ToRun(changed)));
   screen.settle();
   let warning = says(&screen, "approval-warning");
-  assert!(warning.contains("New, use your secrets NPM_TOKEN"), "{warning}");
-  assert!(warning.contains("Use your secrets GITHUB_TOKEN"), "{warning}");
+  assert!(warning.contains("New, use your secret NPM_TOKEN"), "{warning}");
+  assert!(warning.contains("Use your secret GITHUB_TOKEN"), "{warning}");
 }

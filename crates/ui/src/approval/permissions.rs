@@ -202,7 +202,7 @@ impl Permissions {
         continue;
       }
       let names: Vec<_> = names.iter().map(String::as_str).collect();
-      let joined = words.t_args("approval.secrets", [("names", names.join(", "))]);
+      let joined = words.t_count_args("approval.secrets", names.len(), [("names", names.join(", "))]);
       fixed = fixed.child(match crate::woken::wide(app, &joined, Type::Label) > width {
         true => line(&words.t(verb), in_rows(&names, per_row)),
         false => line(&words.t(verb), label(&joined, orange)),
