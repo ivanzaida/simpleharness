@@ -436,7 +436,7 @@ fn script_folder_with_hundreds_of_them_is_looked_through_in_a_moment() {
   for at in 0..500 {
     place.write(&format!("{COMMANDS}/c{at}.js"), &text);
   }
-  // As for the names of a project: what this thread worked, and not how long others made it wait.
+  // What this thread worked, and not how long other programs made it wait.
   let begun = thread_time();
   let all: Vec<Found> = place.folder().unwrap().all();
   assert_eq!(all.len(), 500);

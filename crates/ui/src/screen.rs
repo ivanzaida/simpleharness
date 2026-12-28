@@ -584,6 +584,16 @@ impl Screen {
     self.press(id, MouseButton::Right, 1);
   }
 
+  /// For a test that itself stops the runtime, or has something happen during the press: any other press waits for the runtime
+  /// and holds it still.
+  #[track_caller]
+  pub fn click_while_all_goes_on(&mut self, id: &str) {
+    self.hover(id);
+    let (x, y) = self.point(id);
+    self.presses(x, y, MouseButton::Left, 1);
+    self.turn();
+  }
+
   #[track_caller]
   fn press(&mut self, id: &str, button: MouseButton, times: u32) -> (f32, f32) {
     self.hover(id);
