@@ -11,6 +11,7 @@ use super::path::{Place, plain, shortened};
 use super::search;
 use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Tool};
+use crate::hidden::Hidden;
 use crate::process::{Launch, find};
 use crate::question::Who;
 use crate::scripts::uses::{QUIET_GIT, known};
@@ -77,7 +78,6 @@ impl RunCommand {
   }
 }
 
-/// Into the environment of this command alone.
 async fn with_secrets(launch: Launch, secrets: &Secrets, wanted: Vec<Named>) -> Result<Launch, String> {
   let taken = secrets.take(wanted).await?;
   Ok(
@@ -294,14 +294,14 @@ impl Tool for RunProgram {
     let background = run_in_background.unwrap_or(false);
     let need = Need::Program {
       words: words.clone(),
-      shown: command.clone(),
+      shown: command,
       folder: place.clone(),
       background,
     };
     let order = Order {
       who: call.who.clone(),
       call: call.id.into(),
-      command,
+      command: shown_line(&words, self.secrets.hidden()),
       shell: String::new(),
       folder: plain(&place.full),
       description: None,
@@ -399,6 +399,12 @@ pub(crate) fn command_line<'a>(words: impl IntoIterator<Item = &'a String>) -> S
     }
   });
   quoted.collect::<Vec<_>>().join(" ")
+}
+
+/// Word by word first, for a quoted value is written in another way.
+pub(crate) fn shown_line(words: &[String], hidden: &Hidden) -> String {
+  let words: Vec<_> = words.iter().map(|word| hidden.text(word.clone())).collect();
+  hidden.text(command_line(&words))
 }
 
 fn wake(asked: Option<&str>) -> Result<Wake, String> {

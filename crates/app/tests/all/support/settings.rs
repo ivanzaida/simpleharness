@@ -4,6 +4,7 @@ use simpleharness_link::project::FolderKind;
 use simpleharness_link::server::{Field, Server, ServerPlace, ServerState, ServerStatus, Value};
 use simpleharness_link::settings::{
   Account, AgentKind, Change, KeptSecret, NewAccount, NewSecret, Project, SHORTEST_SECRET, ServerForm, Typed,
+  is_same_variable,
 };
 use simpleharness_link::turn::FailureKind;
 use url::Url;
@@ -143,7 +144,7 @@ impl World {
     }
     can_be_hidden(&value)?;
     let mut others = self.settings.secrets.iter();
-    if others.any(|other| other.project == project && other.name.eq_ignore_ascii_case(&name)) {
+    if others.any(|other| other.project == project && is_same_variable(&other.name, &name)) {
       return refused(&format!(
         "There is a secret `{name}` in the same place already. Replace its value, or take another name."
       ));

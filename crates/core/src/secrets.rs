@@ -1,6 +1,3 @@
-//! What the commands of one chat can be given. A value leaves here only for the environment of a command, and what that prints is
-//! covered from before it begins.
-
 use std::sync::Arc;
 
 use simpleharness_link::settings::KeptSecret;
@@ -32,6 +29,10 @@ impl Secrets {
       of: Some((settings, project.into())),
       hidden,
     }
+  }
+
+  pub fn hidden(&self) -> &Hidden {
+    &self.hidden
   }
 
   pub fn all(&self) -> Vec<KeptSecret> {

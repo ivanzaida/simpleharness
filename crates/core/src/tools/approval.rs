@@ -17,6 +17,7 @@ use url::Url;
 
 use super::ToolCall;
 use super::change::FileChange;
+use super::commands::shown_line;
 use super::log::Decided;
 use super::path::{Place, Together, Workspace, is_no_more_than_a_folder, plain};
 use super::plan_first;
@@ -178,8 +179,11 @@ impl Need {
     special: Option<shown::Special>,
     works_in: &Path,
     secrets: &[String],
+    hidden: &Hidden,
     room: &mut Room,
   ) -> Option<shown::Need> {
+    let visible = |text: &str| visible(&hidden.text(text.into()));
+    let name_written_out = |name: &str| name_written_out(&hidden.text(name.into()));
     Some(match self {
       Self::Secret(_) => return None,
       Self::Read(place) => shown::Need::Read {
@@ -206,12 +210,12 @@ impl Need {
         secrets: secrets.to_vec(),
       },
       Self::Program {
-        shown,
+        words,
         folder,
         background,
         ..
       } => shown::Need::Command {
-        command: visible(shown),
+        command: visible(&shown_line(words, hidden)),
         shell: String::new(),
         folder: name_written_out(&plain(&folder.full)),
         is_own_folder: folder.full == works_in,
@@ -240,7 +244,7 @@ impl Need {
       } => shown::Need::ServerTool {
         server: visible(&server.name),
         tool: visible(tool),
-        arguments: room.part(all_visible(arguments), arguments.to_string().len()),
+        arguments: room.part(all_visible(arguments, hidden), arguments.to_string().len()),
       },
       Self::ServerResource { server, uri } => shown::Need::ServerResource {
         server: visible(&server.name),
@@ -312,15 +316,21 @@ fn visible(text: &str) -> String {
   written_out(text).into_owned()
 }
 
-fn all_visible(value: &Value) -> Value {
+fn all_visible(value: &Value, hidden: &Hidden) -> Value {
+  let mut value = value.clone();
+  hidden.json(&mut value);
+  each_visible(&value)
+}
+
+fn each_visible(value: &Value) -> Value {
   match value {
     Value::String(text) => visible(text).into(),
-    Value::Array(items) => items.iter().map(all_visible).collect(),
+    Value::Array(items) => items.iter().map(each_visible).collect(),
     // Of two names that become the same one would be lost.
     Value::Object(fields) => {
       let fields = fields
         .iter()
-        .map(|(field, value)| (name_written_out(field), all_visible(value)));
+        .map(|(field, value)| (name_written_out(field), each_visible(value)));
       Value::Object(fields.collect())
     }
     other => other.clone(),
@@ -381,14 +391,14 @@ impl Request {
     });
     let secrets: Vec<_> = secrets.collect();
     let needs = self.needs.iter().zip(&self.special);
-    let needs = needs.filter_map(|(need, special)| need.shown(special.clone(), &self.works_in, &secrets, &mut room));
+    let needs = needs.filter_map(|(need, special)| need.shown(special.clone(), &self.works_in, &secrets, &self.hidden, &mut room));
     let needs = needs.collect();
     let changes = self
       .changes
       .iter()
       .map(|change| room.change(change, &self.hidden))
       .collect();
-    let arguments = all_visible(&self.call.arguments);
+    let arguments = all_visible(&self.call.arguments, &self.hidden);
     // Last, for whatever a call of ours takes is in one of the others already.
     let fits = room.takes(&arguments);
     shown::Approval {
@@ -400,7 +410,7 @@ impl Request {
       },
       needs,
       changes,
-      offers: self.offers.iter().map(Grant::shown).collect(),
+      offers: self.offers.iter().map(|offer| offer.shown(&self.hidden)).collect(),
     }
   }
 
@@ -460,7 +470,7 @@ impl Room {
       (before, _) => before,
     };
     shown::FileChange {
-      path: name_written_out(&change.place.shown),
+      path: name_written_out(&hidden.text(change.place.shown.clone())),
       before,
       after,
     }
@@ -541,7 +551,9 @@ impl Grant {
     }
   }
 
-  fn shown(&self) -> shown::Offer {
+  fn shown(&self, hidden: &Hidden) -> shown::Offer {
+    let visible = |text: &str| visible(&hidden.text(text.into()));
+    let name_written_out = |name: &str| name_written_out(&hidden.text(name.into()));
     match self {
       Self::Command { command, .. } => shown::Offer::Command(visible(command)),
       Self::File { path, .. } => shown::Offer::File(name_written_out(&plain(path))),
@@ -553,7 +565,7 @@ impl Grant {
       Self::Server(server) => shown::Offer::Server(visible(&server.name)),
       Self::Site(site) => shown::Offer::Site(site.strip_suffix(":443").unwrap_or(site).into()),
       Self::Folder(folder) => shown::Offer::Folder(name_written_out(&plain(folder))),
-      Self::Secrets(secrets) => shown::Offer::Secrets(secrets.iter().map(|secret| visible(&secret.name)).collect()),
+      Self::Secrets(secrets) => shown::Offer::Secrets(secrets.iter().map(|secret| written_out(&secret.name).into_owned()).collect()),
     }
   }
 }

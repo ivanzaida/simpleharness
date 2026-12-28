@@ -160,7 +160,6 @@ async fn through(
   (Some(shown), timeout(PATIENCE, work).await.unwrap())
 }
 
-/// In the usual shell.
 fn var(name: &str) -> String {
   match cfg!(windows) {
     true => format!("$env:{name}"),

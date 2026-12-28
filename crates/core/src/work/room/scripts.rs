@@ -33,6 +33,7 @@ use super::kit::Kit;
 use super::refusal::{of_chat, refused};
 use super::{Room, begun, fault};
 use crate::conversation::{Chat, NotAnswered, Sent, TurnReply};
+use crate::hidden::Hidden;
 use crate::process;
 use crate::scripts::app::{self, Answer, AppError, Asked, Code, Running};
 use crate::scripts::count::count;
@@ -43,7 +44,7 @@ use crate::scripts::trust::{Allowed, MOST_BYTES_KEPT, Owner};
 use crate::scripts::uses::{OfChat, Uses};
 use crate::settings::secrets::is_same_name;
 use crate::skills::apart;
-use crate::tools::commands::{RunProgram, command_line};
+use crate::tools::commands::{RunProgram, shown_line};
 use crate::tools::list_files::ListFiles;
 use crate::tools::search::Search;
 use crate::tools::tool::{Shelf, Tool};
@@ -738,7 +739,6 @@ impl Host {
       return Err(self.not_named(NotNamed::TellAgent));
     }
     can_be_said(&text)?;
-    let text = self.covered(&text);
     if text.trim().is_empty() {
       return Err(AppError::new(Code::Failed, "There is nothing to send in this."));
     }
@@ -754,6 +754,7 @@ impl Host {
       true => text,
       false => format!("{text}\n\n{}", files.join(" ")),
     };
+    let text = self.covered(&text);
     let command = match (options.plan, options.skill) {
       (true, Some(_)) => {
         return Err(AppError::new(
@@ -773,7 +774,8 @@ impl Host {
       images: Vec::new(),
       command,
     };
-    let with = self.with(options.agent.as_deref(), options.model)?;
+    let model = options.model.map(|model| self.covered(&model));
+    let with = self.with(options.agent.as_deref(), model)?;
     let gone = || AppError::new(Code::Stopped, "The chat is closed.");
     let sent = {
       let room = self.begins.room.upgrade().ok_or_else(gone)?;
@@ -833,7 +835,7 @@ impl Host {
   }
 
   async fn get(&self, values: &[Json]) -> Answer {
-    let key: String = at(values, 0)?;
+    let key = self.covered(&at::<String>(values, 0)?);
     let kept = self.begins.kit.trust().kept(&self.owner, &key).await;
     kept.map_err(|error| failed(&error.told()))
   }
@@ -850,7 +852,8 @@ impl Host {
   }
 
   async fn keep(&self, key: &str, value: Option<Json>) -> Answer {
-    let kept = self.begins.kit.trust().keep(&self.owner, key, value).await;
+    let key = self.covered(key);
+    let kept = self.begins.kit.trust().keep(&self.owner, &key, value).await;
     match kept.map_err(|error| failed(&error.told()))? {
       true => Ok(Json::Null),
       false => Err(too_much(format!(
@@ -861,7 +864,8 @@ impl Host {
   }
 
   async fn uses_tool(&self, does: &str, values: &[Json]) -> Answer {
-    let (tool, arguments) = tool(does, values)?;
+    let hidden = self.begins.kit.desk.hidden();
+    let (tool, arguments) = tool(does, values, hidden)?;
     self.has_its_secrets(&arguments).await?;
     let number = self.calls.fetch_add(1, Ordering::Relaxed);
     let call = ToolCall {
@@ -875,7 +879,9 @@ impl Host {
     {
       return Err(failed(&refusal.told));
     }
-    self.of_run(ScriptNews::Step(Step::ToolCall(call.clone())));
+    let mut shown = call.clone();
+    hidden.json(&mut shown.arguments);
+    self.of_run(ScriptNews::Step(Step::ToolCall(shown)));
     let (mut answer, aside) = self.door.call_with_aside(call.clone()).await;
     let words = answer.text.clone();
     if answer.text.len() > MOST_BYTES_OF_A_STEP_IN_THE_CHAT {
@@ -960,7 +966,7 @@ impl Host {
   }
 }
 
-fn tool(does: &str, values: &[Json]) -> Result<(&'static str, Json), AppError> {
+fn tool(does: &str, values: &[Json], hidden: &Hidden) -> Result<(&'static str, Json), AppError> {
   let text = |place: usize| at::<String>(values, place);
   Ok(match does {
     "read" => ("read_file", json!({"path": text(0)?})),
@@ -989,8 +995,9 @@ fn tool(does: &str, values: &[Json]) -> Result<(&'static str, Json), AppError> {
         secrets: Vec<String>,
       }
       let (program, options): (String, Options) = (text(0)?, at(values, 1)?);
+      let words: Vec<_> = [&program].into_iter().chain(&options.args).cloned().collect();
       let mut arguments = json!({
-        "command": command_line([&program].into_iter().chain(&options.args)),
+        "command": shown_line(&words, hidden),
         "program": program,
         "args": options.args,
       });

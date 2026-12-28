@@ -1,3 +1,4 @@
+pub(crate) use simpleharness_link::settings::is_same_variable as is_same_name;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
@@ -129,14 +130,6 @@ const BEGIN_SO: [&str; 15] = [
   "SIMPLEHARNESS_",
 ];
 
-pub(crate) fn is_same_name(one: &str, other: &str) -> bool {
-  match cfg!(windows) {
-    true => one.eq_ignore_ascii_case(other),
-    false => one == other,
-  }
-}
-
-/// Also of a name in a manifest.
 pub(crate) fn can_be_name(name: &str) -> Result<(), Told> {
   let is_letter = |letter: char| letter.is_ascii_alphabetic() || letter == '_';
   if !name.starts_with(is_letter) || !name.chars().all(|letter| is_letter(letter) || letter.is_ascii_digit()) {

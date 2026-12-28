@@ -29,6 +29,16 @@ struct Form {
   bare: Vec<u8>,
   /// By the length of the value, however long this way of writing it is.
   is_key: bool,
+  /// Whether it is looked for with the escapes of JSON as well.
+  is_value: bool,
+}
+
+enum Escaped {
+  Not,
+  /// It goes on behind the end.
+  Cut,
+  /// So many bytes stand for it.
+  Is(char, usize),
 }
 
 enum Fits {
@@ -40,9 +50,14 @@ enum Fits {
 }
 
 impl Form {
-  fn new(text: String, is_key: bool) -> Self {
+  fn new(text: String, is_key: bool, is_value: bool) -> Self {
     let bare = text.bytes().filter(|byte| !matches!(byte, b'\r' | b'\n')).collect();
-    Self { text, bare, is_key }
+    Self {
+      text,
+      bare,
+      is_key,
+      is_value,
+    }
   }
 
   /// What is left of a value that was cut is worth hiding from here on.
@@ -50,31 +65,81 @@ impl Form {
     fits >= (self.bare.len() / 2).clamp(SHORTEST_PIECE, 8)
   }
 
-  /// A console breaks a long line in the middle of a value, colours can begin there, and UTF-16 has a zero behind each letter.
   fn fits(&self, bytes: &[u8], from: usize) -> Fits {
-    let mut at = from;
-    for (fitting, wanted) in self.bare.iter().enumerate() {
-      let begun = at;
-      loop {
-        match bytes.get(at) {
-          None => return Fits::SoFar(fitting),
-          Some(byte) if byte == wanted => break,
-          Some(_) if fitting == 0 || at - begun > MOST_NOISE => return Fits::Not,
-          Some(_) => {}
-        }
-        match noise(&bytes[at..]) {
-          Some(0) if fitting >= SHORTEST_PIECE => return left_out(bytes, at, fitting),
-          Some(0) => return Fits::Not,
-          Some(noise) => at += noise,
-          None => return Fits::SoFar(fitting),
-        }
+    let (rest, whole) = (&bytes[from..], self.text.as_bytes());
+    if rest.starts_with(whole) {
+      return Fits::To(from + whole.len());
+    }
+    let mut so_far = match whole.starts_with(rest) {
+      true => Some(rest.len().min(self.bare.len() - 1)),
+      false => None,
+    };
+    for in_json in [false, true].into_iter().filter(|in_json| !in_json || self.is_value) {
+      match self.fits_loosely(bytes, from, in_json) {
+        Fits::To(end) => return Fits::To(end),
+        Fits::SoFar(fitting) => so_far = so_far.max(Some(fitting)),
+        Fits::Not => {}
       }
-      at += 1;
+    }
+    so_far.map_or(Fits::Not, Fits::SoFar)
+  }
+
+  /// A console breaks a long line in the middle of a value, colours can begin there, and UTF-16 has a zero behind each letter.
+  fn fits_loosely(&self, bytes: &[u8], from: usize, in_json: bool) -> Fits {
+    let (mut at, mut fitting) = (from, 0);
+    let (mut begun, mut is_behind_line) = (from, false);
+    while let Some(wanted) = self.bare.get(fitting) {
+      let Some(byte) = bytes.get(at) else {
+        return Fits::SoFar(fitting);
+      };
+      let escaped = match in_json {
+        true => escaped(&bytes[at..]),
+        false => Escaped::Not,
+      };
+      match escaped {
+        Escaped::Cut => return Fits::SoFar(fitting),
+        Escaped::Is('\r' | '\n', length) if fitting > 0 && at - begun <= MOST_NOISE => {
+          (at, is_behind_line) = (at + length, true);
+          continue;
+        }
+        Escaped::Is(letter, length) => {
+          let mut letter_bytes = [0; 4];
+          let letter = letter.encode_utf8(&mut letter_bytes).as_bytes();
+          if self.bare[fitting..].starts_with(letter) {
+            (at, fitting) = (at + length, fitting + letter.len());
+            (begun, is_behind_line) = (at, false);
+            continue;
+          }
+        }
+        Escaped::Not if byte == wanted => {
+          (at, fitting) = (at + 1, fitting + 1);
+          (begun, is_behind_line) = (at, is_behind_line && is_blank(*byte));
+          continue;
+        }
+        Escaped::Not => {}
+      }
+      if fitting == 0 || at - begun > MOST_NOISE {
+        return Fits::Not;
+      }
+      // A list of PowerShell puts the rest of a long line below its beginning, and other blanks around the end of a line can be gone.
+      if is_behind_line && is_blank(*byte) {
+        at += 1;
+        continue;
+      }
+      match noise(&bytes[at..]) {
+        Some(0) if is_behind_line && is_blank(*wanted) => fitting += 1,
+        Some(0) if fitting >= SHORTEST_PIECE => return left_out(bytes, at, fitting),
+        Some(0) => return Fits::Not,
+        Some(noise) => {
+          is_behind_line |= matches!(byte, b'\r' | b'\n');
+          at += noise;
+        }
+        None => return Fits::SoFar(fitting),
+      }
     }
     Fits::To(at)
   }
 
-  /// How much of the bytes is the end of the value.
   fn ends(&self, bytes: &[u8]) -> Fits {
     let mut fits = Fits::Not;
     let last = self.bare.len().saturating_sub(SHORTEST);
@@ -87,6 +152,48 @@ impl Form {
       }
     }
     fits
+  }
+}
+
+fn escaped(bytes: &[u8]) -> Escaped {
+  let [b'\\', rest @ ..] = bytes else {
+    return Escaped::Not;
+  };
+  let letter = match rest.first() {
+    None => return Escaped::Cut,
+    Some(b'n') => '\n',
+    Some(b'r') => '\r',
+    Some(b't') => '\t',
+    Some(b'b') => '\u{8}',
+    Some(b'f') => '\u{c}',
+    Some(letter @ (b'"' | b'\\' | b'/')) => char::from(*letter),
+    Some(b'u') => return escaped_by_number(bytes),
+    Some(_) => return Escaped::Not,
+  };
+  Escaped::Is(letter, 2)
+}
+
+fn escaped_by_number(bytes: &[u8]) -> Escaped {
+  let mut units = Vec::new();
+  for unit in bytes.chunks(6).take(2) {
+    let is_begun = unit.iter().zip(0..).all(|(byte, place)| match place {
+      0 => *byte == b'\\',
+      1 => *byte == b'u',
+      _ => byte.is_ascii_hexdigit(),
+    });
+    let digits = unit.get(2..6).and_then(|digits| std::str::from_utf8(digits).ok());
+    match digits.and_then(|digits| u16::from_str_radix(digits, 16).ok()) {
+      _ if !is_begun => return Escaped::Not,
+      None => return Escaped::Cut,
+      Some(number) => units.push(number),
+    }
+    if let Some(Ok(letter)) = char::decode_utf16(units.iter().copied()).next() {
+      return Escaped::Is(letter, 6 * units.len());
+    }
+  }
+  match units.len() {
+    1 => Escaped::Cut,
+    _ => Escaped::Not,
   }
 }
 
@@ -104,17 +211,16 @@ fn left_out(bytes: &[u8], at: usize, fitting: usize) -> Fits {
   }
 }
 
+fn is_blank(byte: u8) -> bool {
+  matches!(byte, b' ' | b'\t')
+}
+
 /// `None` if it goes on behind the end.
 fn noise(bytes: &[u8]) -> Option<usize> {
   match bytes {
-    // A list of PowerShell puts the rest of a long line below its beginning.
-    [b'\r' | b'\n', rest @ ..] => {
-      let blanks = rest.iter().take_while(|byte| matches!(byte, b' ' | b'\t'));
-      Some(1 + blanks.take(MOST_NOISE).count())
-    }
-    [0, ..] => Some(1),
+    [b'\r' | b'\n' | 0, ..] => Some(1),
     [b' ' | b'\t', ..] => {
-      let blanks = bytes.iter().take_while(|byte| matches!(byte, b' ' | b'\t')).count();
+      let blanks = bytes.iter().take_while(|byte| is_blank(**byte)).count();
       match bytes.get(blanks) {
         Some(b'\r' | b'\n') => Some(blanks),
         None if blanks < MOST_NOISE => None,
@@ -155,8 +261,14 @@ impl Hidden {
       let is_key = value.len() >= KEY;
       for text in written(value) {
         match forms.iter_mut().find(|form| form.text == text) {
-          Some(known) => known.is_key |= is_key,
-          None => forms.push(Form::new(text, is_key)),
+          Some(known) => {
+            known.is_key |= is_key;
+            known.is_value |= text == value;
+          }
+          None => {
+            let is_value = text == value;
+            forms.push(Form::new(text, is_key, is_value));
+          }
         }
       }
     }
@@ -243,6 +355,7 @@ impl Hidden {
     let forms = self.forms();
     let mut begins = [false; 256];
     forms.iter().for_each(|form| begins[usize::from(form.bare[0])] = true);
+    begins[usize::from(b'\\')] = !forms.is_empty();
     let mut covered: Option<Vec<u8>> = None;
     let (mut at, mut copied) = (0, 0);
     while at < bytes.len() {
@@ -340,7 +453,6 @@ fn written(form: &str) -> [String; 4] {
   [form.to_owned(), json, slashed, address]
 }
 
-/// Of a stream it holds back what could be the beginning of a value, until the next piece says what it is.
 pub struct Covered {
   hidden: Hidden,
   waiting: Vec<u8>,
@@ -470,6 +582,51 @@ mod tests {
       "it has [hidden], [hidden]."
     );
     assert_eq!(hidden.text(Json::from(key).to_string()), "\"[hidden]\"");
+  }
+
+  #[test]
+  fn secrets_with_lines_that_are_indented_are_blacked_out_as_a_whole() {
+    let far = format!("pin:\n{}4711", " ".repeat(1000));
+    for value in ["pin:\n  4711", "pin:  \n\t4711", "pin:\n\n  \n  4711", "a b\n c d\n e", &far] {
+      let hidden = hidden(&[value]);
+      let in_json = Json::from(value).to_string();
+      for said in [value.to_owned(), value.replace('\n', "\r\n"), in_json[1..in_json.len() - 1].to_owned()] {
+        for size in [1, 2, 5, 2000] {
+          let shown = in_pieces(&hidden, format!("<{said}>").as_bytes(), size);
+          assert_eq!(shown, "<[hidden]>", "{said:?} {size}");
+        }
+      }
+    }
+    let hidden = hidden(&["pin:  \n    4711"]);
+    for said in ["pin:\n4711", "pin:\r\n  4711", "pin:\n        4711"] {
+      assert_eq!(hidden.text(format!("<{said}>")), "<[hidden]>", "{said:?}");
+    }
+    let in_utf_16: Vec<u8> = "pin:  \r\n    4711".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    assert_eq!(in_pieces(&hidden, &in_utf_16, 5), "[hidden]\0");
+    assert_eq!(hidden.text("pin: 4711".into()), "pin: 4711");
+  }
+
+  #[test]
+  fn secrets_are_blacked_out_with_whatever_a_writer_of_json_escapes() {
+    let hidden = hidden(&["Tom&Jerry'99", "<a \"b\" \\ \u{fc}/\u{1f511}>", "one&\n  two"]);
+    for said in [
+      r"Tom\u0026Jerry\u002799",
+      r"Tom&Jerry\u002799",
+      r"\u0054om\u0026Jerry'99",
+      r#"\u003ca \"b\" \\ \u00fc/\ud83d\udd11\u003e"#,
+      r"\u003Ca \u0022b\u0022 \\ \u00FC\/\uD83D\uDD11\u003E",
+      r"one\u0026\r\n  two",
+    ] {
+      for size in 1..said.len() + 3 {
+        let shown = in_pieces(&hidden, format!("\"{said}\"").as_bytes(), size);
+        assert_eq!(shown, "\"[hidden]\"", "{said} {size}");
+      }
+    }
+    for said in [r"Tom\u0027Jerry", r"C:\users\u00", r"\ud83d\ud83d", "\\"] {
+      for size in 1..said.len() + 1 {
+        assert_eq!(in_pieces(&hidden, said.as_bytes(), size), said, "{size}");
+      }
+    }
   }
 
   #[test]

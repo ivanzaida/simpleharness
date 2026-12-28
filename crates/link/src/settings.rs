@@ -38,7 +38,7 @@ impl Settings {
       .iter()
       .filter(|secret| secret.project.as_deref().is_none_or(|its| its == project))
       .partition(|secret| secret.project.is_some());
-    let is_hidden = |secret: &&KeptSecret| own.iter().any(|own| own.name.eq_ignore_ascii_case(&secret.name));
+    let is_hidden = |secret: &&KeptSecret| own.iter().any(|own| is_same_variable(&own.name, &secret.name));
     let others: Vec<_> = others.into_iter().filter(|secret| !is_hidden(secret)).collect();
     own.into_iter().chain(others).collect()
   }
@@ -197,14 +197,20 @@ impl Project {
   }
 }
 
-/// A value for commands, which only the runner has. No message to a window ever holds it.
+/// The variables `token` and `TOKEN` are one on Windows and two on a Mac.
+pub fn is_same_variable(one: &str, other: &str) -> bool {
+  match cfg!(windows) {
+    true => one.eq_ignore_ascii_case(other),
+    false => one == other,
+  }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeptSecret {
   /// It stays when the value is replaced, and one that is added again later under the same name gets another.
   pub id: String,
   /// Not the value, but the name under which the runner's store of keys has it.
   pub key: String,
-  /// That of the environment variable in which a command finds it.
   pub name: String,
   #[serde(default)]
   pub purpose: String,
@@ -464,5 +470,13 @@ mod tests {
     assert_eq!(ids("app"), ["3", "2"]);
     assert_eq!(ids("app-2"), ["4", "1", "2"]);
     assert_eq!(ids("elsewhere"), ["1", "2"]);
+
+    let settings = Settings {
+      secrets: vec![secret("1", "TOKEN", None), secret("2", "token", Some("app"))],
+      ..Settings::default()
+    };
+    let ids: Vec<_> = settings.secrets_of("app").iter().map(|secret| &*secret.id).collect();
+    let expected: &[&str] = if cfg!(windows) { &["2"] } else { &["2", "1"] };
+    assert_eq!(ids, expected);
   }
 }

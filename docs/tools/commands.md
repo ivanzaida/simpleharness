@@ -85,7 +85,7 @@ the words of those that they can use here, and never a value.
 
 It is no lock. A command that has a secret can do with it what it likes, so allow it only to one that you would give it yourself.
 
-- **Found** is the value as it is, as JSON or an address writes it, each of its lines with 6 characters or more, and the part behind the
+- **Found** is the value as it is, as JSON writes it, whatever it escapes, or an address, each of its lines with 6 characters or more, and the part behind the
   first space, as in `Bearer …`. It is found also if a program breaks it over two lines, colours a part of it, writes it in UTF-16, or
   leaves out its end or its middle with `...`, as PowerShell does.
 - **Not found** is what a command makes of it: in capital letters, backwards, as Base64, encrypted, one letter at a time, or only a

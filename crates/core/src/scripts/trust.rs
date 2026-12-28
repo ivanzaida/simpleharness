@@ -170,7 +170,6 @@ impl Trust {
     kept.await.map(drop)
   }
 
-  /// Whether one of the person's own may use what it names in this project too.
   pub async fn has_secrets_in(&self, project: &str, loaded: &Loaded) -> Result<bool, StoreError> {
     let uses = loaded.uses();
     if uses.secrets.is_empty() || loaded.whose != Whose::Person {

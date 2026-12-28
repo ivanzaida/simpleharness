@@ -295,14 +295,15 @@ impl Tasks {
     let mut known = self.known();
     known.last += 1;
     let id = known.last;
+    let covered = |text| self.0.hidden.text(text);
     let task = Task {
       id,
       who: order.who,
       call: order.call,
-      command: order.command,
+      command: covered(order.command),
       shell: order.shell,
-      folder: order.folder,
-      description: order.description,
+      folder: covered(order.folder),
+      description: order.description.map(covered),
       background: order.background,
       begun: now(),
       state: TaskState::Running,

@@ -7,6 +7,7 @@ use simpleharness_link::scripts::NotNamed;
 use simpleharness_link::visible::written_out;
 
 use super::uses::{Named, Uses};
+use crate::hidden::Hidden;
 use crate::tools::ToolCall;
 use crate::tools::approval::Need;
 use crate::tools::path::{Place, Workspace, shortened};
@@ -86,6 +87,16 @@ fn not_run(uses: &Uses, words: &[&str]) -> NotNamed {
     false => program.to_owned(),
   };
   NotNamed::Run(written_out(&shortened(&command)).into_owned())
+}
+
+pub fn covered(not_named: NotNamed, hidden: &Hidden) -> NotNamed {
+  match not_named {
+    NotNamed::Run(command) => NotNamed::Run(hidden.text(command)),
+    NotNamed::Read(path) => NotNamed::Read(hidden.text(path)),
+    NotNamed::Change(path) => NotNamed::Change(hidden.text(path)),
+    NotNamed::UseSecret(name) => NotNamed::UseSecret(hidden.text(name)),
+    NotNamed::TellAgent | NotNamed::ReadChat | NotNamed::OpenChats => not_named,
+  }
 }
 
 pub fn in_words(not_named: &NotNamed) -> String {

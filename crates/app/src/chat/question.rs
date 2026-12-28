@@ -11,6 +11,7 @@ use simpleharness_link::chat::{self, Reply};
 use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_link::question::{Choice, ChoiceOption};
 use simpleharness_link::scripts::{ScriptAnswer, ScriptAsks};
+use simpleharness_link::settings::is_same_variable;
 use simpleharness_link::told::Told;
 use simpleharness_ui::controls::focus;
 use simpleharness_ui::i18n::Words;
@@ -284,7 +285,7 @@ fn leads_to(
     };
     let is_there = || {
       let settings = desk.known.settings().get_untracked();
-      settings.secrets_of(project).iter().any(|secret| secret.name == *name)
+      settings.secrets_of(project).iter().any(|secret| is_same_variable(&secret.name, name))
     };
     if was_closed && !is_there() && !sending.with_untracked(Sending::is_on_its_way) {
       let reply = Reply::Dropped;
