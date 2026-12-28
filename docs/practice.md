@@ -84,7 +84,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `ponder` | thinks silently for eight seconds, then answers |
 | `slow` | answers word by word for about half a minute, with a table, a list and code |
 | `full` | tells of a context that is nearly full, and compacts by itself for four seconds, quicker than the app. So the app has the memory written right after the turn |
-| `fill` | reads a file, and then has 95 % of its context in use: the app has the memory written in the middle of the turn, which goes on with another file |
+| `fill` | looks for what is left to do in the project, and then has 95 % of its context in use: the app has the memory written in the middle of the turn, which goes on and lists the `.md` files |
 | `much` | makes a chat of more than three thousand entries in about ten seconds |
 | `reach` | for a goal: writes a step into `goal.md` and asks for a command that counts them. It fails until there are three |
 | `onward` | the same with a thousand steps, so that the goal is at work until you pause or end it |

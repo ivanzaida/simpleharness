@@ -2403,6 +2403,10 @@ fn story_has_what_the_app_compacts_inside_of_the_turn() {
     after_the_byline(&chat),
     ["One.", "Codex autocompacts in its turn: works, last: true"]
   );
+  assert!(told(&chat).thinking.is_none(), "its own line says that it works");
+  let mut said = chat.clone();
+  said.add(What::SaidMeanwhile("And the tests.".into()));
+  assert!(told(&said).thinking.is_none());
   chat.wait(14);
   let memory = |stands: &str| {
     Compacted::Memory(Box::new(Memory {
@@ -2415,6 +2419,7 @@ fn story_has_what_the_app_compacts_inside_of_the_turn() {
   };
   chat.has_compacted(memory("6 of 14 are done."));
   assert_eq!(told(&chat).context[0].holds, 24, "until it says so itself");
+  assert_eq!(told(&chat).thinking.unwrap().gap_since, Some(chat.at));
   chat.text("Two.");
   chat.step(Step::Context(1_100));
   assert_eq!(told(&chat).context[0].holds, 1_100);
@@ -2435,6 +2440,50 @@ fn story_has_what_the_app_compacts_inside_of_the_turn() {
   assert_eq!(
     lines.last().unwrap(),
     "Codex autocompacts: done after 2000, All is well., last: true"
+  );
+}
+
+#[test]
+fn story_guesses_what_an_agent_holds_with_a_memory_from_what_it_held_besides_the_chat() {
+  let memory = |bytes: usize| {
+    Compacted::Memory(Box::new(Memory {
+      written: Written {
+        stands: "m".repeat(bytes),
+        ..Written::default()
+      },
+      ..Memory::default()
+    }))
+  };
+  let said = "Go".len() as u64;
+  let mut chat = begun();
+  let read = json!({"path": "a"});
+  chat.uses("r", "read_file", read.clone(), &"r".repeat(40_000));
+  chat.text(&"t".repeat(8_000));
+  let chat_holds = (said + read.to_string().len() as u64 + 48_000) / 4;
+  chat.step(Step::Context(5_000 + chat_holds));
+  chat.ends(Ended::Done);
+
+  let mut without_most = chat.clone();
+  without_most.compacts(&codex(), "");
+  without_most.has_compacted(memory(400));
+  assert_eq!(told(&without_most).context[0].holds, 5_100);
+  let mut story = Story::default();
+  story.take(Next::Entries(without_most.entries.clone()));
+  story.take(Next::Back(chat.last()));
+  assert_eq!(story.told().context[0].holds, 5_000 + chat_holds);
+  story.take(Next::Entries(without_most.entries.split_off(chat.entries.len())));
+  assert_eq!(
+    story.told().context[0].holds,
+    5_100,
+    "also once some of it was taken back"
+  );
+
+  chat.compacts(&codex(), "");
+  chat.has_compacted(memory(400_000));
+  assert_eq!(
+    told(&chat).context[0].holds,
+    5_000 + chat_holds,
+    "never more than it has said itself"
   );
 }
 

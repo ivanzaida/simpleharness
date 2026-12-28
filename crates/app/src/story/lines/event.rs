@@ -105,6 +105,8 @@ pub struct Called {
 #[derive(Clone)]
 pub struct Back {
   pub answer: Arc<ToolAnswer>,
+  /// Of all that came back, also when the answer is kept without its text.
+  pub bytes: u64,
   pub pictures: Arc<[Picture]>,
 }
 
@@ -253,6 +255,7 @@ pub(super) fn of_step(step: Step, pictures: Vec<Picture>) -> News {
     })),
     Step::ToolResult { id, answer } => {
       let back = Back {
+        bytes: answer.text.len() as u64,
         answer: Arc::new(answer),
         pictures: pictures.into(),
       };
@@ -273,6 +276,15 @@ impl Event {
     match &self.news {
       News::Text(text) | News::Thought(text) => (self.number + 1).saturating_sub(text.len() as u64),
       _ => self.number,
+    }
+  }
+
+  pub fn bytes(&self) -> u64 {
+    match &self.news {
+      News::Said { text, .. } | News::Text(text) => text.len() as u64,
+      News::Called(called) => called.arguments.to_string().len() as u64,
+      News::CameBack { back, .. } => back.bytes,
+      _ => 0,
     }
   }
 

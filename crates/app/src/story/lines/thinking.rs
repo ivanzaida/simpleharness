@@ -15,6 +15,7 @@ pub(super) struct Activity {
   questions: HashSet<u64>,
   waiting: bool,
   writing: bool,
+  compacts: bool,
   current: Option<Thinking>,
   place: Option<usize>,
   words: String,
@@ -84,6 +85,12 @@ impl Activity {
         self.waiting = true;
         self.writing = false;
       }
+      News::Compacts { .. } => self.compacts = true,
+      News::Compacted(_) => {
+        self.compacts = false;
+        self.waiting = false;
+        self.writing = false;
+      }
       News::Quiet | News::Holds(_) | News::Fits(_) | News::SummedUp => self.waiting = false,
       News::Text(text) if !text.is_empty() => {
         self.waiting = false;
@@ -98,7 +105,7 @@ impl Activity {
       }
       _ => return,
     }
-    let Some(turn) = self.turn.filter(|_| !self.waiting && !self.writing) else {
+    let Some(turn) = self.turn.filter(|_| !self.waiting && !self.writing && !self.compacts) else {
       self.finish(at, end, lane);
       return;
     };

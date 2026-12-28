@@ -237,6 +237,10 @@ impl Chat {
     let (number, at, helper) = (event.number, event.at, event.helper);
     if helper.is_none() {
       self.thinking.take(event, &mut self.lane);
+      match &event.news {
+        News::TakenBack(bytes) => self.contexts.takes_back(*bytes),
+        _ => self.contexts.grows(event.bytes()),
+      }
     }
     if let News::Woken { mail, .. } = &event.news {
       mail.iter().for_each(|mail| self.has_mail(mail));
