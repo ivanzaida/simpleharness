@@ -721,11 +721,46 @@ pub enum Dialog {
   Server {
     server: Option<String>,
   },
+  Secret(SecretIs),
+  RemoveSecret {
+    secret: String,
+  },
   Closing,
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum SecretIs {
+  /// `None` for every project.
+  New {
+    project: Option<String>,
+  },
+  Kept {
+    secret: String,
+  },
+  /// By a command in JavaScript that waits for it.
+  Wanted {
+    chat: ChatId,
+    question: u64,
+    command: String,
+    project: String,
+    name: String,
+    purpose: String,
+  },
+}
+
+impl SecretIs {
+  pub fn project(&self) -> Option<&str> {
+    match self {
+      Self::New { project } => project.as_deref(),
+      Self::Kept { .. } => None,
+      Self::Wanted { project, .. } => Some(project),
+    }
+  }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum Seen {
+  Local { picture: Attached, folder: String },
   Kept { chat: ChatId, picture: Picture },
   Attached(Attached),
 }

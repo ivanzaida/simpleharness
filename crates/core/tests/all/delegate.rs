@@ -249,6 +249,7 @@ impl Tool for Odd {
           before: Some(Text::new("something".into())),
           after: None,
           moved_from: None,
+          has_secret: false,
         }],
         answer: "deleted".into(),
       },

@@ -6,6 +6,7 @@ mod lines;
 pub mod project;
 mod scripts;
 mod search_with;
+pub mod secrets;
 pub mod server_form;
 pub mod servers;
 mod start_with;

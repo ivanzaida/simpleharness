@@ -14,6 +14,7 @@ use simpleharness_core::event::Step;
 use simpleharness_core::helpers::{Equipment, Helped, Helpers, Past, Seat, Staff};
 use simpleharness_core::instructions::{self, About};
 use simpleharness_core::question::{Picked, PlanReply, Question, Questions, Who};
+use simpleharness_core::secrets::Secrets;
 use simpleharness_core::skills;
 use simpleharness_core::tasks::Tasks;
 use simpleharness_core::tools::apply_patch::ApplyPatch;
@@ -107,7 +108,7 @@ impl Chat {
       Arc::new(ApplyPatch),
       Arc::new(ListFiles),
       Arc::new(Search),
-      Arc::new(RunCommand::new(tasks.clone(), Shells::find())),
+      Arc::new(RunCommand::new(tasks.clone(), Shells::find(), Secrets::default())),
       Arc::new(TaskOutput(tasks.clone())),
       Arc::new(SendToTask(tasks.clone())),
       Arc::new(ListTasks(tasks.clone())),
@@ -509,6 +510,7 @@ async fn together_a_call_outside_the_workspace_shows_the_place_and_offers_its_fo
           folder: other.clone(),
           is_own_folder: false,
           background: false,
+          secrets: Vec::new(),
         }],
         vec![Offer::Command("dir".into())],
       ),

@@ -556,7 +556,8 @@ impl Queue {
 impl State {
   pub fn follow(&mut self) {
     if self.turn.is_none() && !self.goes_back {
-      self.follows = self.queue.next().is_some() || self.wakes_next();
+      let has_next = self.queue.next().is_some() || self.wakes_next();
+      self.follows = self.goal_goes_on() || has_next;
     }
   }
 

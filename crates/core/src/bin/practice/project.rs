@@ -66,7 +66,7 @@ fn picture() -> RgbImage {
   })
 }
 
-const FILES: [(&str, &str); 23] = [
+const FILES: [(&str, &str); 24] = [
   (".gitignore", "/target\n"),
   (
     ".simpleharness/commands/changelog.js",
@@ -79,6 +79,7 @@ const FILES: [(&str, &str); 23] = [
   (".simpleharness/commands/standup.js", include_str!("scripts/standup.js")),
   (".simpleharness/commands/build.js", include_str!("scripts/build.js")),
   (".simpleharness/commands/endless.js", include_str!("scripts/endless.js")),
+  (".simpleharness/commands/publish.js", include_str!("scripts/publish.js")),
   (".claude/skills/release/SKILL.md", RELEASE),
   (".claude/skills/harbour-times/SKILL.md", HARBOUR_TIMES),
   (".claude/skills/status/SKILL.md", STATUS),

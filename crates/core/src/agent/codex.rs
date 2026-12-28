@@ -629,6 +629,14 @@ impl Agent for Codex {
     Box::pin(self.list_models())
   }
 
+  fn small_model(&self) -> BoxFuture<'_, Option<Model>> {
+    Box::pin(async {
+      let ready = self.prepare(self.program().ok()?).await.ok()?;
+      let smallest = ready.catalogue.smallest(self.with_key(&ready.login))?;
+      Some(smallest.model.clone())
+    })
+  }
+
   fn source_of_usage(&self) -> Source {
     match self.endpoint {
       Some(_) => Source::Nobody,

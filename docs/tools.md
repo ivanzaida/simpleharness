@@ -42,7 +42,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | **Knowledge and time** | | |
 | `skill` | loads the instructions of a skill | 2 |
 | `remember` | keeps a note on the project for later chats | later |
-| `goal` | sets a goal and goes on until it is reached | later |
+| `goal` | lets an agent set a goal for itself and go on until it is reached. You set one [with `/goal`](tools/later.md#a-goal), and that needs no tool | later |
 | `schedule` | sends a message to its chat later, once or again and again | 4 |
 | **Your MCP servers** | | |
 | `list_mcp_resources` | lists the documents your servers offer | 2 |
@@ -68,6 +68,8 @@ very many, and called through `call_tool`. If nothing is left out, neither of th
   there, for it did nothing.
   A call through `call_tool` is logged as one of the tool that is meant, with `through_call_tool` beside it.
   An edit is logged with the file's hash (SHA-256) before and after.
+- **No answer holds a secret.** What a command was given as one of your [secrets](tools/commands.md#secrets) is `[hidden]` in every answer
+  to an agent of that chat, and so in the log.
 - **One change at a time in a folder.** Two calls that can change files there never work at the same moment, whether they are of two
   chats, of an agent and its helper or of two helpers. Reading goes on beside them, and so do commands in the background. Whoever has a
   [worktree](worktrees.md) waits for none of those outside of it. And no agent changes a file that somebody has changed since it read it.
@@ -102,7 +104,7 @@ What a tool takes, does and refuses is on the page of its kind:
 - [Questions and plans](tools/questions.md): `ask_user`, `update_plan`, `present_plan`
 - [Helpers](tools/helpers.md): `delegate`, `helpers`
 - [Skills, and what every agent is told](tools/skills.md): `skill`
-- [Messages sent later](tools/later.md): `schedule`
+- [Messages sent later](tools/later.md): `schedule`, and what a goal of yours is
 - [Your MCP servers](tools/servers.md): their tools, `list_mcp_resources`, `read_mcp_resource`
 - [Tools that are found when they are needed](tools/finding-tools.md): `find_tools`, `call_tool`
 - [Modes, approvals and trusted folders](tools/approval.md): which calls ask you

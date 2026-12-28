@@ -7,6 +7,7 @@ use std::time::Duration;
 use futures_util::future::join_all;
 use serde_json::{Value, json};
 use simpleharness_core::process::leave_no_crash_report;
+use simpleharness_core::secrets::Secrets;
 use simpleharness_core::tasks::{Task, TaskState, Tasks};
 use simpleharness_core::tools::commands::shell::Shells;
 use simpleharness_core::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOutput};
@@ -30,7 +31,7 @@ struct Chat {
 
 fn tools(tasks: &Tasks) -> Vec<Arc<dyn Tool>> {
   vec![
-    Arc::new(RunCommand::new(tasks.clone(), Shells::find())),
+    Arc::new(RunCommand::new(tasks.clone(), Shells::find(), Secrets::default())),
     Arc::new(TaskOutput(tasks.clone())),
     Arc::new(SendToTask(tasks.clone())),
     Arc::new(ListTasks(tasks.clone())),
@@ -490,7 +491,12 @@ async fn commands_run_in_folders_with_brackets() {
 
 #[test]
 fn commands_are_offered_with_the_shells_that_are_there() {
-  let offered = |shells| RunCommand::new(Tasks::new(), shells).definition().parameters["properties"]["shell"].clone();
+  let offered = |shells| {
+    RunCommand::new(Tasks::new(), shells, Secrets::default())
+      .definition()
+      .parameters["properties"]["shell"]
+      .clone()
+  };
   let mut shells = Shells::find();
   assert_eq!(offered(shells.clone())["enum"], json!([USUAL_SHELL, "bash"]));
   shells.bash = None;
@@ -506,7 +512,11 @@ async fn commands_need_git_bash_for_bash() {
     bash: None,
     ..Shells::find()
   };
-  let project = Project::with_tools(vec![Arc::new(RunCommand::new(Tasks::new(), shells))]);
+  let project = Project::with_tools(vec![Arc::new(RunCommand::new(
+    Tasks::new(),
+    shells,
+    Secrets::default(),
+  ))]);
   let run = project.call("run_command", json!({"command": "ls", "shell": "bash"}));
   refused(
     run.await,

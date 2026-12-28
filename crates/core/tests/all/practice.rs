@@ -13,6 +13,7 @@ use simpleharness_link::agent::{AccountUsage, Amount, Credits, Unsaid};
 use simpleharness_link::approval::{Decision, Mode, Need, Offer, Part};
 use simpleharness_link::chat::{ChatId, Compacted, Entry, Goes, Message, Now, Question, Reply as Answer, What};
 use simpleharness_link::commands::{Command as Slash, Whose};
+use simpleharness_link::goal::{By, Check, Checked, Goal, OfGoal, State, Why};
 use simpleharness_link::helper::{OfHelper, WorktreeOfChat};
 use simpleharness_link::later::Every;
 use simpleharness_link::local::Local;
@@ -23,7 +24,7 @@ use simpleharness_link::question::{Choice, Picked, PlanReply, ProposedPlan};
 use simpleharness_link::runner::RunnerError;
 use simpleharness_link::scripts::{Allows, FaultKind, NotNamed, ScriptEnded, ScriptNews};
 use simpleharness_link::server::{Server, ServerPlace, ServerState};
-use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Settings, Typed, deepseek};
+use simpleharness_link::settings::{AgentKind, Change, NewAccount, NewSecret, ServerForm, Settings, Typed, deepseek};
 use simpleharness_link::task::TaskState;
 use simpleharness_link::turn::{
   Ended, Failure, FailureKind, Helped, HelperNews, Image, Step, SumsUp, ToolAnswer, ToolCall,
@@ -50,7 +51,7 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 39] = [
+const WORDS: [&str; 43] = [
   "read",
   "edit",
   "cleanup",
@@ -58,6 +59,7 @@ const WORDS: [&str; 39] = [
   "project",
   "command",
   "long",
+  "secret",
   "failing",
   "background",
   "tests",
@@ -90,6 +92,9 @@ const WORDS: [&str; 39] = [
   "slow",
   "full",
   "much",
+  "reach",
+  "onward",
+  "stuck",
 ];
 
 struct Practice {
@@ -863,6 +868,34 @@ async fn practice_runs_commands() {
   chatting.deny(question).await;
   assert_eq!(chatting.end().await, Ended::Done);
   assert!(chatting.answer_of("run_command").failed);
+}
+
+#[tokio::test]
+async fn practice_uses_a_secret_and_reads_nothing_of_it() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
+  chatting.say("secret").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let answer = chatting.answer_of("run_command");
+  assert!(
+    answer.failed && answer.text.contains("There is no secret"),
+    "{answer:?}"
+  );
+  let add = Change::AddSecret(NewSecret {
+    name: "FERRY_API_KEY".into(),
+    value: Typed::new("made-up-key"),
+    purpose: "timetables of the harbours".into(),
+    project: None,
+  });
+  chatting.screen.ask(Ask::Change(add)).await.unwrap();
+  let needs = chatting.say_and_allow("secret").await;
+  let [Need::Command { secrets, .. }] = &needs[..] else {
+    panic!("{needs:?}")
+  };
+  assert_eq!(secrets, &["FERRY_API_KEY"]);
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert!(chatting.answer_of("run_command").text.contains("The key is [hidden]"));
+  assert!(chatting.text().contains("I read only: The key is [hidden]"));
 }
 
 #[tokio::test]
@@ -1856,6 +1889,7 @@ async fn practice_has_skills_and_commands_to_pick() {
     ("build", false, false, false),
     ("changelog", false, false, false),
     ("endless", false, false, false),
+    ("publish", false, false, false),
     ("standup", false, false, false),
     ("tally", true, false, false),
   ];
@@ -2566,4 +2600,89 @@ async fn practice_has_commands_in_javascript_that_ask_and_tell_the_agent() {
   assert_eq!(fault.kind, FaultKind::NotNamed(NotNamed::Run("npm".into())));
   let changelog = chatting.read("CHANGELOG.md");
   assert!(changelog.starts_with("## 0.5.0, 20"), "{changelog}");
+}
+
+fn goal(screen: &Screen, chat: ChatId) -> Option<&Goal> {
+  screen.open[&chat].goal.as_ref()
+}
+
+fn checks(open: &Opened) -> Vec<Checked> {
+  let checked = open.entries.iter().filter_map(|entry| match &entry.what {
+    What::Checked(checked) => Some(checked.clone()),
+    _ => None,
+  });
+  checked.collect()
+}
+
+async fn until_goal(chatting: &mut Chatting, is_so: impl Fn(&State) -> bool) {
+  let chat = chatting.chat;
+  let so = |screen: &Screen| goal(screen, chat).is_some_and(|goal| is_so(&goal.state));
+  chatting.screen.until(so).await;
+}
+
+#[tokio::test]
+async fn practice_reaches_a_goal_as_a_model_judges_and_as_a_command_says() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
+  let chat = chatting.chat;
+  chatting.pick(Slash::Goal, "/goal reach three steps").await;
+  until_goal(&mut chatting, |state| *state == State::Reached).await;
+  let judged = checks(chatting.open());
+  let said: Vec<_> = judged.iter().map(|checked| (checked.holds, &*checked.said)).collect();
+  assert_eq!(
+    said,
+    [
+      (false, "1 of 3 steps are done."),
+      (false, "2 of 3 steps are done."),
+      (true, "3 of 3 steps are done.")
+    ]
+  );
+  assert!(
+    judged
+      .iter()
+      .all(|checked| matches!(&checked.by, By::Model { name, .. } if name == "Haiku 5.5")),
+    "{judged:?}"
+  );
+  assert!(chatting.text().contains("Step 3 is done."), "{}", chatting.text());
+
+  let Ok(Reply::CommandsThatRan(ran)) = chatting.screen.ask(Ask::CommandsThatRan(chat)).await else {
+    panic!("no commands")
+  };
+  assert_eq!(ran.len(), 1, "{ran:?}");
+  chatting.pick(Slash::Goal, "/goal reach three steps").await;
+  let does = OfGoal::CheckWith(Check::Command(ran[0].clone()));
+  chatting.screen.done(Ask::Goal { chat, does }).await;
+  let is_reached = |screen: &Screen| {
+    let is_new = checks(&screen.open[&chat]).len() > judged.len();
+    is_new && goal(screen, chat).is_some_and(|goal| goal.state == State::Reached)
+  };
+  chatting.screen.until(is_reached).await;
+  let last = checks(chatting.open()).pop().unwrap();
+  assert!(matches!(last.by, By::Command { code: 0, .. }), "{last:?}");
+  assert_eq!(last.said.trim(), "3 of 3 steps are done");
+}
+
+#[tokio::test]
+async fn practice_never_reaches_a_goal_that_is_far_away_and_stands_still_with_one_that_is_stuck() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
+  let chat = chatting.chat;
+  chatting.pick(Slash::Goal, "/goal onward to a thousand steps").await;
+  chatting
+    .screen
+    .until(|screen| checks(&screen.open[&chat]).len() > 2)
+    .await;
+  assert!(checks(chatting.open()).iter().all(|checked| !checked.holds));
+  chatting.screen.done(Ask::Stop(chat)).await;
+  until_goal(&mut chatting, |state| *state == State::Paused).await;
+
+  let before = checks(chatting.open()).len();
+  chatting.pick(Slash::Goal, "/goal stuck on a test").await;
+  until_goal(&mut chatting, |state| *state == State::StandsStill(Why::NoProgress)).await;
+  let stuck = checks(chatting.open()).split_off(before);
+  assert_eq!(stuck.len(), 4);
+  assert!(
+    stuck.iter().all(|checked| checked.said == "One of three tests fails."),
+    "{stuck:?}"
+  );
 }

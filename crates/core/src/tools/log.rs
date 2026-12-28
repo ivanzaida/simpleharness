@@ -14,6 +14,7 @@ use super::replacement::open_alone;
 use super::tool::Actions;
 use super::{ToolAnswer, ToolCall};
 use crate::hands::Did;
+use crate::hidden::Hidden;
 use crate::helpers::models::{agent_name, private};
 use crate::question::Who;
 
@@ -144,6 +145,16 @@ impl Record {
       needed: Some(needed),
       ..Self::begun(who, about)
     }
+  }
+
+  pub(super) fn covered(mut self, hidden: &Hidden) -> Self {
+    hidden.json(&mut self.arguments);
+    self.answer = hidden.text(self.answer);
+    self.needed = self.needed.map(|needed| hidden.text(needed));
+    for change in &mut self.changes {
+      change.path = hidden.text(std::mem::take(&mut change.path));
+    }
+    self
   }
 }
 

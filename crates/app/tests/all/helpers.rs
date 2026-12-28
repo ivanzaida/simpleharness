@@ -10,7 +10,7 @@ use simpleharness::place::{OpenPane, Pane, Place};
 use simpleharness::side::helpers::{HelperTask, HelperTaskProps, Helpers, HelpersProps};
 use simpleharness::side::tasks::{Tasks, TasksProps};
 use simpleharness_link::helper::Terms;
-use simpleharness_link::messages::Ask;
+use simpleharness_link::messages::{Ask, Reply, ReplyPicture};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews};
@@ -699,6 +699,30 @@ fn helpers_show_the_task_the_steps_and_the_answer_of_the_chosen_one() {
   screen.click("pane-helper-2");
   screen.awaits("The names are in order.");
   assert!(screen.shows("Do what review says.") && !screen.shows("I added three tests"));
+}
+
+#[test]
+fn helpers_show_the_pictures_of_the_chosen_one() {
+  let mut chat = with_helpers([(1, "tests", None), (2, "review", None)]);
+  chat.as_helper(2, |chat| chat.text("![Desert](desert.png)"));
+  let stage = stage_with(chat);
+  stage.answers(|ask| match ask {
+    Ask::ReplyPicture { .. } => Some(Ok(Reply::ReplyPicture(ReplyPicture::Local {
+      image: scene::photo(),
+      folder: "review".into(),
+    }))),
+    _ => None,
+  });
+  let mut screen = page(&stage, helpers(Some(2)));
+  let id = |screen: &Screen| screen.ids("reply-").into_iter().find(|id| id.ends_with("-picture-1"));
+  screen.until("the picture is there", |screen| {
+    id(screen).is_some_and(|id| screen.said(&id, "a11y_role").as_deref() == Some("button"))
+  });
+  let asked = stage.asked(|ask| match ask {
+    Ask::ReplyPicture { helper, address, .. } => Some((*helper, address.clone())),
+    _ => None,
+  });
+  assert_eq!(asked, [(Some(2), "desert.png".to_owned())]);
 }
 
 #[test]

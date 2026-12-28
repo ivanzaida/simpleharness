@@ -26,6 +26,9 @@ use crate::presses::Presses;
 use crate::signals::set;
 use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, icon};
 
+#[derive(Clone)]
+pub struct PictureFolder(pub Arc<dyn Fn() + Send + Sync>);
+
 const ALL: Dimension = Dimension::Pct(100.0);
 
 /// How many pixels a picture keeps for each that it takes, for a screen on which everything is twice as large.
@@ -617,6 +620,7 @@ impl Component for Leads {
     } = ctx.props::<Controls>().clone();
     let words = Words::of(ctx);
     let widest = widest_place(&words, ctx.app_ref(), of);
+    let folder = ctx.use_context::<PictureFolder>();
     let mut button = |symbol, label: &str, name: &str, can: bool, does: Arc<dyn Fn() + Send + Sync>| {
       icon_button(symbol, &words.t(label))
         .id(format!("{whole}-{name}"))
@@ -626,6 +630,9 @@ impl Component for Leads {
         .mount(ctx)
     };
     let mut inside: Vec<Element> = Vec::new();
+    if let Some(PictureFolder(open)) = folder {
+      inside.push(button("folder", "reply.folder", "folder", true, open));
+    }
     if of > 1 {
       let place = Text::new(&place(&words, at, of)).variant(Type::Label).nowrap();
       let place = Row::new().min_width(widest).justify(Justify::Center).child(place);

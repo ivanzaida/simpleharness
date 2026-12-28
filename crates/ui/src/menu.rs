@@ -16,7 +16,7 @@ use lurq::ui::{Button, MenuEntry, MenuItem, MenuKeys};
 pub use self::field::Search;
 use self::floats::Heights;
 pub(crate) use self::line::{BEGINS, CHOICE, HELPS, KEYED, NOT_DIMMED, TOLD, TYPED, draw_line, told};
-pub use self::line::{Line, QUIET, TROUBLE};
+pub use self::line::{CODE, Line, QUIET, TROUBLE};
 use self::line::{MORE, STARTS, STILL};
 use crate::controls::{icon_button, symbol, tipped};
 use crate::i18n::Words;

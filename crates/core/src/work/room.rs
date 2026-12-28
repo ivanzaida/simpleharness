@@ -46,6 +46,7 @@ use crate::worktrees::Worktrees;
 use kit::Kit;
 use refusal::{fault, of_chat, of_settings, refused};
 
+mod goal;
 pub(super) mod kit;
 mod pictures;
 pub(super) mod refusal;
@@ -126,7 +127,7 @@ impl Parts {
 /// allowed for the rest of the chat, and which files its agents have read.
 pub struct Room {
   chat: Arc<Chat>,
-  kit: Arc<Kit>,
+  pub(super) kit: Arc<Kit>,
   helpers: Arc<Helpers>,
   /// Nothing on its shelves may hold the helpers, nor they it: neither would ever go.
   door: Arc<Door>,
@@ -135,6 +136,7 @@ pub struct Room {
   beginning: Mutex<()>,
   mode: Arc<Mutex<()>>,
   scripts: scripts::Runs,
+  at_check: Mutex<Option<goal::AtCheck>>,
   me: Weak<Self>,
   #[cfg(feature = "testing")]
   gathering: std::sync::OnceLock<Arc<Gathering>>,
@@ -184,6 +186,7 @@ impl Room {
       .await?;
     kit.tasks.notify_on_end(chat.changes().refresh);
     kit.tasks.tell(chat.bell());
+    tokio::spawn(goal::hears_of_commands(Arc::downgrade(&chat), kit.tasks.watch()));
     chat.when_told(kit.tasks.when_told());
     let helpers = Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past);
     let helpers = Arc::new(helpers.with_mail(chat.mail_of_helpers()));
@@ -205,6 +208,7 @@ impl Room {
       beginning: Mutex::default(),
       mode: Arc::default(),
       scripts: scripts::Runs::default(),
+      at_check: Mutex::default(),
       me: me.clone(),
       #[cfg(feature = "testing")]
       gathering: std::sync::OnceLock::new(),
@@ -275,7 +279,7 @@ impl Room {
         Some(Command::Compact) => self.compact(&message, &begun, with).await?,
         command => {
           let by = self.answerer(with).await?;
-          self.wants_plan(command);
+          self.wants_plan_for(command).await.map_err(of_chat)?;
           self.chat.say_at(message.clone(), by, thinking_since).await
         }
       };
@@ -307,6 +311,15 @@ impl Room {
     self.kit.desk.approval().set_wants_plan(*command == Some(Command::Plan));
   }
 
+  /// A goal allows nothing: a plan that is wanted before it is wanted still.
+  async fn wants_plan_for(&self, command: &Option<Command>) -> Result<(), ChatError> {
+    match command {
+      Some(Command::Goal) => self.wants_plan_as_before().await?,
+      command => self.wants_plan(command),
+    }
+    Ok(())
+  }
+
   async fn wants_plan_as_before(&self) -> Result<(), ChatError> {
     let wants = self.chat.still_wants_plan().await?;
     self.kit.desk.approval().set_wants_plan(wants);
@@ -326,7 +339,9 @@ impl Room {
   pub async fn go_on(&self, given_up: &CancellationToken) -> Result<(), Refusal> {
     self.gathers(given_up).await;
     let one_at_a_time = self.beginning.lock().await;
-    self.begin_next(&one_at_a_time, given_up).await
+    self.begin_next(&one_at_a_time, given_up).await?;
+    self.goes_on_for_goal(given_up).await;
+    Ok(())
   }
 
   async fn begin_next(&self, _: &MutexGuard<'_, ()>, given_up: &CancellationToken) -> Result<(), Refusal> {
@@ -383,7 +398,7 @@ impl Room {
     }
     match message.command != Some(Command::Plan) && self.chat.is_no_word_of_the_person(waiting) {
       true => self.wants_plan_as_before().await?,
-      false => self.wants_plan(&message.command),
+      false => self.wants_plan_for(&message.command).await?,
     }
     self.chat.send(waiting, by).await
   }
@@ -423,11 +438,17 @@ impl Room {
     prepare_message(&mut message, given_up).await?;
     self.can_be_used(&message).await?;
     let by = self.answerer(with).await?;
-    self.wants_plan(&message.command);
+    self.wants_plan_for(&message.command).await.map_err(of_chat)?;
+    let is_goal = message.command == Some(Command::Goal);
     let said = self
       .chat
       .say_instead_at(of, message, by, thinking_since, self.kit.reach().await, self.forget());
-    said.await.map_err(of_chat)
+    said.await.map_err(of_chat)?;
+    if is_goal {
+      // What it was asked for before can have been behind the message that this one has replaced.
+      self.wants_plan_as_before().await.map_err(of_chat)?;
+    }
+    Ok(())
   }
 
   pub async fn go_back(&self, before: u64, files: HashSet<String>) -> Result<(Message, Vec<Returning>), Refusal> {

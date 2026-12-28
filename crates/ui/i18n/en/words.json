@@ -131,7 +131,7 @@
   "mode_says": {
     "read": "Reads in the workspace. Asks before anything else.",
     "write": "Edits there too. Asks before anything else.",
-    "autopilot": "Never asks, not even outside the workspace. Commands aren’t sandboxed."
+    "autopilot": "Asks only before it uses a secret, even outside the workspace. Commands aren’t sandboxed."
   },
   "months": {
     "january": "January",
@@ -203,5 +203,33 @@
     "saturday": "until Saturday at {{time}}",
     "sunday": "until Sunday at {{time}}",
     "later": "until {{day}} {{month}} at {{time}}"
+  },
+  "used": {
+    "never": "never used",
+    "now": "used just now",
+    "minutes": {
+      "one": "used {{count}} min ago",
+      "other": "used {{count}} min ago"
+    },
+    "hours": {
+      "one": "used {{count}} hour ago",
+      "other": "used {{count}} hours ago"
+    },
+    "days": {
+      "one": "used {{count}} day ago",
+      "other": "used {{count}} days ago"
+    },
+    "weeks": {
+      "one": "used {{count}} week ago",
+      "other": "used {{count}} weeks ago"
+    },
+    "months": {
+      "one": "used {{count}} month ago",
+      "other": "used {{count}} months ago"
+    },
+    "years": {
+      "one": "used {{count}} year ago",
+      "other": "used {{count}} years ago"
+    }
   }
 }

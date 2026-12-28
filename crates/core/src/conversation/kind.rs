@@ -4,6 +4,7 @@ pub(super) enum Kind {
   SentBy,
   Woken,
   WokenMeanwhile,
+  Checked,
   Begun,
   Session,
   Changed,
@@ -38,6 +39,7 @@ impl Kind {
       ("sent_by", _) => Self::SentBy,
       ("woken", _) => Self::Woken,
       ("woken_meanwhile", _) => Self::WokenMeanwhile,
+      ("checked", _) => Self::Checked,
       ("begun", _) => Self::Begun,
       ("changed", _) => Self::Changed,
       ("ended", _) => Self::Ended,
@@ -99,6 +101,7 @@ mod tests {
   use serde_json::json;
   use simpleharness_link::chat::{Begun, Changed, Compacted, Entry, Picture, Reply, What};
   use simpleharness_link::commands::Whose;
+  use simpleharness_link::goal::{By, Checked};
   use simpleharness_link::later::{OneOf, PlannedBy};
   use simpleharness_link::scripts::{Script, ScriptEnded, ScriptNews};
   use simpleharness_link::turn::{self, Ended, HelperNews, Step, ToolCall};
@@ -146,6 +149,16 @@ mod tests {
       text: "/tidy".into(),
     };
     let of_script = |what| What::OfScript { run: 12, what };
+    let checked = Checked {
+      condition: "All tests pass".into(),
+      by: By::Model {
+        name: "Haiku".into(),
+        tokens: 1,
+      },
+      holds: true,
+      said: "They do.".into(),
+      took: 2,
+    };
     let changed = Changed {
       call: "a".into(),
       files: Vec::new(),
@@ -161,6 +174,7 @@ mod tests {
       (What::Said(r#"{"what":{"begun":1}}"#.into()), Kind::Said),
       (What::Woken(Vec::new()), Kind::Woken),
       (What::WokenMeanwhile(Vec::new()), Kind::WokenMeanwhile),
+      (What::Checked(checked), Kind::Checked),
       (What::Begun(by()), Kind::Begun),
       (What::Step(session()), Kind::Session),
       (What::Step(call_that_looks_like_all_others()), Kind::Other),

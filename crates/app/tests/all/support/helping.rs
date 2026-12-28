@@ -195,6 +195,7 @@ pub fn asks_to_run(chat: &mut Conversation, number: u32, agent: &str, folder: &s
     folder: folder.to_owned(),
     is_own_folder: true,
     background: false,
+    secrets: Vec::new(),
   }];
   let question = Question::Approval(Approval {
     call,

@@ -22,11 +22,18 @@ use super::changing::{Changing, door_of};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
 use super::path::{Place, Workspace, holds_keys, plain, shortened};
 use super::tool::{Act, Actions, Answer, Call, Plan, Shelf, Tool, Work};
+use super::written::{Writer, Written};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools, plan_first};
+use crate::hidden::{Hidden, MARK};
 use crate::question::{Questions, Who};
 use crate::scripts::uses::Uses;
 use crate::scripts::{named, written};
 use crate::worktrees;
+
+const NAMED_BY_A_SECRET: &str = "The name of the file has a secret of the user in it, and the chat would keep that name. Nothing was done; take \
+                                 another name.";
+const LOSES_A_SECRET: &str = "The file has a secret of the user in it, which you read as `[hidden]`, and this would write that word in its \
+                              place. Nothing was done; change only the other parts of the file, with `edit_file`.";
 
 pub struct Setup {
   pub workspace: PathBuf,
@@ -58,6 +65,9 @@ pub struct Desk {
   working: TaskTracker,
   log: Arc<Mutex<ToolLog>>,
   changes: Changes,
+  /// The secrets that a command of the chat has had. No agent reads one, wherever a command has left it.
+  hidden: Hidden,
+  writer: Writer,
   is_of_a_helper: bool,
 }
 
@@ -81,6 +91,8 @@ impl Desk {
       working,
       log: Arc::new(Mutex::new(setup.log)),
       changes: setup.changes,
+      hidden: Hidden::default(),
+      writer: Writer::default(),
       is_of_a_helper: false,
     }))
   }
@@ -98,8 +110,14 @@ impl Desk {
       working: self.working.clone(),
       log: self.log.clone(),
       changes: self.changes.clone(),
+      hidden: self.hidden.clone(),
+      writer: self.writer.clone(),
       is_of_a_helper: true,
     }))
+  }
+
+  pub(crate) fn watches_what_is_written(&self) -> Arc<Written> {
+    self.writer.watches()
   }
 
   pub(crate) fn folder(&self) -> PathBuf {
@@ -116,6 +134,10 @@ impl Desk {
 
   pub fn workspace(&self) -> &Workspace {
     &self.workspace
+  }
+
+  pub fn hidden(&self) -> &Hidden {
+    &self.hidden
   }
 
   /// Its folder with the file `.git`. Once that is gone git would take what is in there for a part of the project around it,
@@ -202,21 +224,35 @@ impl Desk {
 
   /// In the list of the chat a path from another folder would be taken for that of its own.
   fn named_for_the_chat(&self, changes: &Arc<Vec<FileChange>>) -> Arc<Vec<FileChange>> {
-    if !self.is_of_a_helper {
+    let has_secret = |change: &FileChange| {
+      let mut texts = change.before.iter().chain(&change.after);
+      texts.any(|text| self.hidden.finds_something(&text.whole))
+    };
+    if !self.is_of_a_helper && !changes.iter().any(has_secret) {
       return changes.clone();
     }
     let named = changes.iter().map(|change| FileChange {
       place: Place {
-        shown: plain(&change.place.full),
+        shown: match self.is_of_a_helper {
+          true => plain(&change.place.full),
+          false => change.place.shown.clone(),
+        },
         ..change.place.clone()
       },
+      has_secret: has_secret(change),
       ..change.clone()
     });
     Arc::new(named.collect())
   }
 
-  fn log(&self) -> MutexGuard<'_, ToolLog> {
-    self.log.lock().unwrap_or_else(PoisonError::into_inner)
+  pub(crate) fn record_picture(&self, record: &Record) -> bool {
+    self.write_down(record.clone(), || Ok(())).is_ok()
+  }
+
+  fn write_down(&self, record: Record, act: impl FnOnce() -> Result<(), String>) -> Result<(), NotDone> {
+    let record = record.covered(&self.hidden);
+    let mut log = self.log.lock().unwrap_or_else(PoisonError::into_inner);
+    log.append(&record, act)
   }
 }
 
@@ -352,8 +388,12 @@ impl Door {
       .script
       .as_ref()
       .map(|(script, _)| format!("/{}", script.name));
+    self.call_as(&name.unwrap_or_default(), call).await
+  }
+
+  pub async fn call_as(&self, agent: &str, call: ToolCall) -> (ToolAnswer, Aside) {
     let aside = Arc::<Mutex<Aside>>::default();
-    let answer = self.visit(&name.unwrap_or_default(), call, aside.clone()).await;
+    let answer = self.visit(agent, call, aside.clone()).await;
     let aside = std::mem::take(&mut *aside.lock().unwrap_or_else(PoisonError::into_inner));
     (answer, aside)
   }
@@ -611,6 +651,12 @@ impl Visit {
         .iter_mut()
         .for_each(|need| need.newly_trusted_is_outside(workspace));
     }
+    if uses.is_some() && changes.iter().any(|change| self.is_named_by_a_secret(change)) {
+      return Next::Answered(self.refuse(&about, NAMED_BY_A_SECRET.into()));
+    }
+    if self.door.script.is_none() && changes.iter().any(|change| self.would_lose_a_secret(change)) {
+      return Next::Answered(self.refuse(&about, LOSES_A_SECRET.into()));
+    }
     let changes = Arc::new(changes);
     let is_all_allowed = |shown: &[Need]| {
       let mut each = needs.iter().zip(shown);
@@ -628,7 +674,9 @@ impl Visit {
         Verdict::Runs(decided) => Some(decided),
         Verdict::Asks(offers) => {
           return Next::Ask(
-            Request::new(ToolCall::clone(call), needs, changes, offers, workspace.root()).with_keys(about.keys.clone()),
+            Request::new(ToolCall::clone(call), needs, changes, offers, workspace.root())
+              .with_keys(about.keys.clone())
+              .with_hidden(self.door.desk.hidden.clone()),
           );
         }
         Verdict::Refuses(why) => {
@@ -645,7 +693,7 @@ impl Visit {
       }),
       Ok(act) => {
         let begun = Record::begun(&self.who, &about);
-        match self.door.desk.log().append(&begun, || Ok(())) {
+        match self.door.desk.write_down(begun, || Ok(())) {
           Err(NotDone::Record(error)) => Next::Answered(not_logged(&error)),
           _ => {
             let files_with_keys = Arc::default();
@@ -685,6 +733,20 @@ impl Visit {
     (!place.outside && (changes_files || uses.may_read(&place.shown))).then_some(place)
   }
 
+  /// A command in JavaScript can have read a value. To go back the chat keeps the names of files as they are.
+  fn is_named_by_a_secret(&self, change: &FileChange) -> bool {
+    self.door.desk.hidden.finds_something(&change.place.shown)
+  }
+
+  /// An agent that writes a whole file writes what it has read.
+  fn would_lose_a_secret(&self, change: &FileChange) -> bool {
+    let (Some(before), Some(after)) = (&change.before, &change.after) else {
+      return false;
+    };
+    let marks = |text: &str| text.matches(MARK).count();
+    marks(&after.whole) > marks(&before.whole) && self.door.desk.hidden.finds_something(&before.whole)
+  }
+
   fn of_commands(&self, changes: &[FileChange]) -> String {
     if self.door.script.is_some() {
       return String::new();
@@ -708,6 +770,7 @@ impl Visit {
   }
 
   fn refuse_not_named(&self, about: &About, not_named: NotNamed) -> ToolAnswer {
+    let not_named = named::covered(not_named, &self.door.desk.hidden);
     let refusal = named::in_words(&not_named);
     self.aside().why_not = Some(WhyNot::NotNamed(not_named));
     self.refuse(about, refusal)
@@ -732,13 +795,17 @@ impl Visit {
       noted.refused();
       return given_up();
     }
-    let told = ToolAnswer::ok(answer.text.clone());
+    let told = ToolAnswer::ok(self.door.desk.hidden.text(answer.text.clone()));
     // Before the record is written, so that after it only the last step can still fail.
     let ready = Ready::make(&mut noted).map_err(NotDone::Act);
     let done = ready.and_then(|ready| {
       let records = changes.iter().map(FileChange::record).collect();
       let record = Record::new(&self.who, about, &told, records);
-      self.door.desk.log().append(&record, || ready.put())
+      let writes = || self.door.desk.writer.writes(changes);
+      writes();
+      let done = self.door.desk.write_down(record, || ready.put());
+      writes();
+      done
     });
     match done {
       Ok(()) => {
@@ -811,10 +878,18 @@ impl Visit {
   }
 
   fn logged(&self, about: &About, answer: ToolAnswer) -> ToolAnswer {
+    let answer = self.covered(answer);
     let record = Record::new(&self.who, about, &answer, Vec::new());
-    match self.door.desk.log().append(&record, || Ok(())) {
+    match self.door.desk.write_down(record, || Ok(())) {
       Err(NotDone::Record(error)) => not_logged(&error),
       _ => answer,
+    }
+  }
+
+  fn covered(&self, answer: ToolAnswer) -> ToolAnswer {
+    ToolAnswer {
+      text: self.door.desk.hidden.text(answer.text),
+      ..answer
     }
   }
 
@@ -867,13 +942,11 @@ impl Asks {
       let needs = vec![need];
       match asks.visit.verdict(&asks.call, &needs) {
         Verdict::Runs(decided) => asks.decided(&needs[0], decided).map(|()| None),
-        Verdict::Asks(offers) => Ok(Some(Request::new(
-          ToolCall::clone(&asks.call),
-          needs,
-          Arc::default(),
-          offers,
-          asks.workspace().root(),
-        ))),
+        Verdict::Asks(offers) => {
+          let call = ToolCall::clone(&asks.call);
+          let request = Request::new(call, needs, Arc::default(), offers, asks.workspace().root());
+          Ok(Some(request.with_hidden(asks.visit.door.desk.hidden.clone())))
+        }
         Verdict::Refuses(why) => Err(why.into()),
       }
     });
@@ -906,7 +979,7 @@ impl Asks {
       actions: Actions::default(),
     };
     let record = Record::on_the_way(&self.visit.who, &about, need.logged());
-    match self.visit.door.desk.log().append(&record, || Ok(())) {
+    match self.visit.door.desk.write_down(record, || Ok(())) {
       Err(NotDone::Record(error)) => Err(not_logged(&error).text),
       _ => Ok(()),
     }
@@ -944,6 +1017,7 @@ impl Open {
       Ok(Err(refusal)) => ToolAnswer::failed(refusal),
       Err(_) => broken(),
     };
+    let answer = self.visit.covered(answer);
     self.answer = Some(answer.clone());
     // Its drop writes to the log, so it belongs on a thread that may block.
     let _ = tokio::task::spawn_blocking(move || drop(self)).await;
@@ -964,8 +1038,9 @@ impl Drop for Open {
     self.about.actions.at_the_end(move |actions| {
       record.actions = actions;
       // The call has happened, so the agent gets its answer whatever becomes of this record.
-      if let Err(NotDone::Record(error)) = desk.log().append(&record, || Ok(())) {
-        tracing::error!(%error, tool = record.tool, "the end of a call could not be logged");
+      let tool = record.tool.clone();
+      if let Err(NotDone::Record(error)) = desk.write_down(record, || Ok(())) {
+        tracing::error!(%error, tool, "the end of a call could not be logged");
       }
       drop(works);
     });

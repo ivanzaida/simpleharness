@@ -263,7 +263,7 @@ impl State {
   }
 
   fn next_untold(&self) -> Option<&Slot> {
-    if self.news.is_quiet || self.alone.is_enough() {
+    if self.news.is_quiet || self.is_enough_by_itself() {
       return None;
     }
     let goes = |slot: &&Slot| {
@@ -311,6 +311,7 @@ impl State {
   }
 
   pub fn is_stopped(&mut self) {
+    self.goal_is_paused();
     self.news.is_quiet = true;
     if self.news.change(|_| true, |_| {}) {
       self.save_queue();
@@ -331,7 +332,9 @@ impl State {
       Reason::Person | Reason::TryAgain => self.hears_the_person(),
       // After a stop only the person ends the quiet, so a message that an agent has planned leaves it.
       Reason::Task | Reason::Plan | Reason::Script => self.alone.goes_on(),
+      Reason::Goal => {}
     }
+    self.goal_hears_of_turn(reason);
     self.follows = false;
   }
 
@@ -466,7 +469,7 @@ impl State {
       _ if self.is_for_helper(slot) || works == Some(&*slot.note.by.agent) => None,
       Some(why) => Some(Held::Refused(why.clone())),
       None if self.news.is_quiet => Some(Held::UntilAWord),
-      None => (works.is_none() && self.alone.is_enough()).then_some(Held::Enough(alone::MOST)),
+      None => (works.is_none() && self.is_enough_by_itself()).then_some(Held::Enough(alone::MOST)),
     }
   }
 }

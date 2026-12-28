@@ -63,7 +63,7 @@ impl Component for Yours {
       name: command.name().into(),
       file: match &command {
         Command::Skill { file, .. } | Command::Script { file, .. } => Some(file.as_str().into()),
-        Command::Plan | Command::Review | Command::Compact => None,
+        Command::Plan | Command::Review | Command::Compact | Command::Goal => None,
       },
     });
     let is_open = self.fold.get() == Fold::Open;

@@ -366,7 +366,7 @@ fn menus_say_why_a_choice_cannot_be_used_now() {
 #[test]
 fn menus_let_a_choice_say_what_it_means() {
   const SHORT: &str = "Edits there too. Asks before anything else.";
-  const TWO_LINES: &str = "Never asks, not even outside the workspace. Commands run without a sandbox.";
+  const TWO_LINES: &str = "Asks only before it uses a secret, even outside the workspace. Commands aren’t sandboxed.";
   let mut screen = opened(|_, menu| {
     menu
       .width(372.0)

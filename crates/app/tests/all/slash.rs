@@ -185,14 +185,14 @@ fn slash_menu_has_ours_and_the_skills_as_drawn() {
   screen.awaits_id(FIRST);
   let expected = [
     "/plan Shows a plan and changes nothing until you say yes",
+    "/goal Works on until this holds",
     "/review Reviews what this chat has changed",
     "/release Publishes a new version with its notes project",
   ];
   let rows = rows(&screen);
-  assert_eq!(rows[..3], expected);
-  assert!(rows[3].starts_with("/harbour-times Compares our timetable") && rows[3].ends_with("project"));
-  assert_eq!(rows[4], "/commit Writes a message for the change yours");
-  assert_eq!(says(&screen, "message-commands-more-0"), "Show more · 11");
+  assert_eq!(rows[..4], expected);
+  assert!(rows[4].starts_with("/harbour-times Compares our timetable") && rows[4].ends_with("project"));
+  assert_eq!(says(&screen, "message-commands-more-0"), "Show more · 12");
   let right_away = [
     &format!("/new Start a new chat {}", written_with_ctrl("N")),
     "/compact Sum up for the agent. You keep the whole chat context 34%",
@@ -209,10 +209,10 @@ fn slash_menu_has_ours_and_the_skills_as_drawn() {
   screen.click("message-commands-more-0");
   screen.settle();
   let all = self::rows(&screen);
-  assert_eq!(all.len(), 16 + 7);
-  assert!(all[6].ends_with("commands in it are not run"), "{}", all[6]);
-  assert_eq!(all[14], "/broken its front matter does not end with ---");
-  assert!(all[15].ends_with("AGENTS.md is there"), "{}", all[15]);
+  assert_eq!(all.len(), 17 + 7);
+  assert!(all[7].ends_with("commands in it are not run"), "{}", all[7]);
+  assert_eq!(all[15], "/broken its front matter does not end with ---");
+  assert!(all[16].ends_with("AGENTS.md is there"), "{}", all[16]);
 
   screen.key("Escape");
   types(&mut screen, "/");
@@ -318,7 +318,7 @@ fn slash_skill_goes_with_the_message_and_stands_in_blue_in_the_chat() {
   let used = names(&screen);
   assert_eq!(
     used[..5],
-    ["/plan", "/review", "/commit", "/release", "/harbour-times"],
+    ["/plan", "/goal", "/review", "/commit", "/release"],
     "those used last come first"
   );
 }
@@ -337,7 +337,7 @@ fn slash_remembers_which_skills_were_used_last() {
   let mut screen = opened(&stage);
   writes(&mut screen, "/");
   screen.awaits_id(FIRST);
-  assert_eq!(names(&screen)[2], "/harbour-times");
+  assert_eq!(names(&screen)[3], "/harbour-times");
 }
 
 #[test]
@@ -441,7 +441,7 @@ fn slash_menu_has_ours_before_a_skill_called_the_same() {
   }
   types(&mut screen, "/");
   let all = names(&screen);
-  assert_eq!(all[2..4], ["/compact", "/new"], "there they can be picked");
+  assert_eq!(all[3..5], ["/compact", "/new"], "there they can be picked");
 }
 
 #[test]
@@ -771,7 +771,7 @@ fn slash_menu_takes_with_enter_a_skill_that_is_told_only_then() {
   screen.awaits_id(FIRST);
   assert_eq!(
     names(&screen)[..4],
-    ["/plan", "/review", "/init", "/new"],
+    ["/plan", "/goal", "/review", "/init"],
     "ours are there at once"
   );
   writes(&mut screen, "harb");
@@ -1247,7 +1247,7 @@ fn slash_init_puts_a_request_into_the_box() {
   let mut screen = opened(&stage);
   writes(&mut screen, "/");
   screen.awaits_id(FIRST);
-  assert_eq!(names(&screen)[2], "/init", "it is wanted before the skills then");
+  assert_eq!(names(&screen)[3], "/init", "it is wanted before the skills then");
   picks(&mut screen, "init");
   let request = screen.value(TEXT);
   assert!(request.starts_with("Write an AGENTS.md for this project"), "{request}");

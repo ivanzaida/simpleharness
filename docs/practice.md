@@ -33,13 +33,14 @@ The first word of a message says what the agent does, in every chat and with eve
 
 | Word | What there is to see |
 |---|---|
-| `read` | lists, searches and reads files, and a picture |
+| `read` | lists, searches and reads files, and a picture, which it shows in its reply |
 | `edit` | the first time it repairs `src/import/csv.rs` and writes `tests/csv_rows.rs`; after that, and in any other project, it changes `practice.md` |
 | `cleanup` | adds `practice-cleanup.txt` with a patch and asks for a command to delete it |
 | `commit` | changes `practice.md`, and asks for a command that commits all that is changed with git: in a chat with a worktree it is on the branch of that |
 | `project` | changes `practice.md` in the project's own folder; from a worktree it asks for that |
 | `command` | asks for a command of one line, which prints for two seconds and passes |
 | `long` | asks for a command of thirty lines |
+| `secret` | asks for a command with the secret `FERRY_API_KEY`, which prints it: you see `[hidden]`. Add that one in the settings first, with any value; without it the agent says that it is not there. In Autopilot it asks too |
 | `failing` | asks for a command in which one test fails, with exit code 101 |
 | `background` | asks for a command that prints a line each second for five minutes, and goes on when the turn is over |
 | `tests` | asks for tests in the background and ends its turn; about five seconds later they have ended, one of them failed, and the agent goes on by itself |
@@ -71,6 +72,22 @@ The first word of a message says what the agent does, in every chat and with eve
 | `slow` | answers word by word for about half a minute, with a table, a list and code |
 | `full` | tells of a context that is nearly full, and sums up the older part of the chat for itself for four seconds |
 | `much` | makes a chat of more than three thousand entries in about ten seconds |
+| `reach` | for a goal: writes a step into `goal.md` and asks for a command that counts them. It fails until there are three |
+| `onward` | the same with a thousand steps, so that the goal is at work until you pause or end it |
+| `stuck` | for a goal: changes nothing and asks for the same tests, one of which fails each time |
+
+A goal begins with one of these words behind `/goal`, best with Autopilot, for each turn asks for its command again:
+
+| Goal | What there is to see |
+|---|---|
+| `/goal reach three steps` | is reached after three turns, first as a model judges. Choose the command that counts the steps in the line above the message box, and that decides |
+| `/goal onward to a thousand steps` | goes on without an end. Write something, pause it, end it, close the window or `stop` the runner in between |
+| `/goal stuck on a test` | after the fourth check in a row with the same result, "no progress any more" |
+| `/goal question first` | "waits for your answer", and stands still after some more checks, for nothing changes |
+| `/goal limit of the account` | stops because the account is at its limit for five minutes |
+| `/goal tests in the background` | nothing is checked before they are over |
+
+The model that judges here goes by the last command in the chat that has counted steps or run tests, and by nothing else.
 
 There are commands in JavaScript as well, in the menu of `/` from task 110 on. Each asks before it runs for the first time:
 
@@ -79,6 +96,7 @@ There are commands in JavaScript as well, in the menu of `/` from task 110 on. E
 | `/changelog 0.5.0` | runs git, gives the agent something to do that begins with `read`, and writes `CHANGELOG.md`. Without a version it asks for one |
 | `/standup` | has no manifest, so it wants nothing: asks for words and for a choice, and fills the message box |
 | `/build` | shows a line, and fails because it wants `npm`, which it has not named |
+| `/publish` | gives the secret `FERRY_API_KEY` to a program, and shows what that prints. If it is not there, "Add secret" opens |
 | `/endless` | shows a line and goes on until Stop |
 | `/tally` | one of the person's own: reads the code and says how many lines are new since the last time |
 
@@ -114,5 +132,5 @@ It begins with these accounts and servers:
   `curl -sL "<address>"`. With `&refuse` behind the address the sign-in is refused. Without any of it, it waits.
 - Every key is good, unless `wrong` is in it. An API whose address has `wrong` in it cannot be reached. An API that you add has
   no list of models.
-- Keys and the sign-in to Figma are only in memory. When the runner was started again you have to sign in there once more; an
-  account with a key works all the same.
+- Keys, secrets and the sign-in to Figma are only in memory. When the runner was started again you have to sign in there once more, and to
+  replace the value of a secret; an account with a key works all the same.

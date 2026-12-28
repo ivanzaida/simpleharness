@@ -251,6 +251,7 @@ fn runner_lets_no_command_into_what_only_an_agent_was_let_into() {
         folder: project.clone(),
         is_own_folder: false,
         background: false,
+        secrets: Vec::new(),
       },
     ];
     let text = format!("/reach \"{project}\"");

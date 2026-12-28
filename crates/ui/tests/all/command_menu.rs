@@ -188,6 +188,7 @@ impl Commands for Writes {
     picked.chain(all.iter().copied()).find_map(|command| {
       Some(Counts {
         hint: None,
+        note: None,
         until_byte: slash::written(text, &command.name)?.end,
         id: command.id.clone(),
         takes: command.takes,

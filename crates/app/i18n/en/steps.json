@@ -182,6 +182,10 @@
     "needs_browser": "needs Edge or Chrome",
     "offline": "no connection to the internet",
     "unreachable": "could not connect",
+    "goal_holds": "it holds",
+    "goal_holds_not_yet": "it does not hold yet",
+    "judged_by": "as {{model}} judges, which can be wrong",
+    "judged_by_with": "as {{model}} judges with {{tokens}} tokens, which can be wrong",
     "in_background": "in the background",
     "goes_on": "goes on in the background",
     "leaves_running": "something goes on in the background",
@@ -204,6 +208,12 @@
     "does": "Running {{command}}",
     "did": "Ran {{command}}",
     "helper": "{{helper}} is running {{command}}"
+  },
+  "run_with": {
+    "wants": "Run {{command}} with {{secrets}}",
+    "does": "Running {{command}} with {{secrets}}",
+    "did": "Ran {{command}} with {{secrets}}",
+    "helper": "{{helper}} is running {{command}} with {{secrets}}"
   },
   "search": {
     "wants": "Search for {{pattern}}",
@@ -247,6 +257,12 @@
     "does": "Starting {{command}}",
     "did": "Started {{command}}",
     "helper": "{{helper}} is starting {{command}}"
+  },
+  "start_with": {
+    "wants": "Start {{command}} with {{secrets}}",
+    "does": "Starting {{command}} with {{secrets}}",
+    "did": "Started {{command}} with {{secrets}}",
+    "helper": "{{helper}} is starting {{command}} with {{secrets}}"
   },
   "start_helper": {
     "wants": "Start {{work}} with {{agent}}",

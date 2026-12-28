@@ -32,6 +32,7 @@ pub mod update_plan;
 pub mod web_fetch;
 pub mod web_search;
 pub mod write_file;
+pub mod written;
 
 pub use door::{Aside, Desk, Door, Setup, WhyNot};
 pub use edit_file::EditFile;

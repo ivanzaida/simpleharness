@@ -1,6 +1,7 @@
 use std::mem;
 use std::sync::Arc;
 
+use simpleharness_link::visible::written_out;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::{Part, Words};
 use simpleharness_ui::step::Word as Drawn;
@@ -15,7 +16,8 @@ impl Did {
     let mut first = String::new();
     if let Some(Part::Text(text)) = parts.first_mut() {
       let (word, rest) = text.split_once(' ').unwrap_or((text, ""));
-      (first, *text) = (word.to_owned(), rest.to_owned());
+      // Words with a no-break space between them stand out together.
+      (first, *text) = (word.replace('\u{a0}', " "), rest.to_owned());
     }
     (first, self.drawn((words, clock), parts, None))
   }
@@ -126,6 +128,16 @@ impl Outcome {
       Self::StepsFailed(many) => words.t_count("steps.result.failed_steps", *many),
       Self::TestsPassed(many) => words.t_count("steps.result.tests_passed", *many),
       Self::TestsFailed(many) => words.t_count("steps.result.tests_failed", *many),
+      Self::GoalHolds => words.t("steps.result.goal_holds"),
+      Self::GoalHoldsNotYet => words.t("steps.result.goal_holds_not_yet"),
+      Self::JudgedBy { model, tokens: 0 } => words.t_args("steps.result.judged_by", [("model", written_out(model))]),
+      Self::JudgedBy { model, tokens } => {
+        let tokens = words.number(usize::try_from(*tokens).unwrap_or(usize::MAX));
+        words.t_args(
+          "steps.result.judged_by_with",
+          [("model", &*written_out(model)), ("tokens", &*tokens)],
+        )
+      }
       Self::Exit { code } => words.t_args("steps.result.exit_code", [("code", *code)]),
     }
   }

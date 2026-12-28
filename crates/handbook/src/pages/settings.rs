@@ -1,14 +1,17 @@
 mod usage;
 
+use std::sync::Arc;
+
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use lurq::ui::ButtonSize;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::{icon_button_in_list, main, menu_button, quiet, switch};
 use simpleharness_ui::page::{heading, note, section, setting, settings};
 use simpleharness_ui::rows::{card, row};
+use simpleharness_ui::secrets::SecretRow;
 use simpleharness_ui::theme::Shade;
 
 use crate::pages::Page;
@@ -34,6 +37,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     notes(),
     cards(),
     rows(),
+    secrets(now),
     usage::of_an_account(now),
     usage::of_all_accounts(now),
   ])
@@ -53,6 +57,50 @@ fn sections(ctx: &mut Ctx) -> Shown {
   component("page::section")
     .wide("With a button", section("Trusted folders", Some(add.into()), folders))
     .wide("Without one", section("New chats in this project", None, of_chats()))
+}
+
+fn secrets(now: u64) -> Shown {
+  let row = |id: &str, name: &str, purpose: &str, says_everywhere, used: Option<u64>| {
+    card().child(SecretRow {
+      id: id.into(),
+      name: name.to_owned(),
+      purpose: purpose.to_owned(),
+      says_everywhere,
+      used: used.map(|minutes| now - minutes * 60_000),
+      options: ElementRef::new(),
+      on_press: Arc::new(|_| {}),
+    })
+  };
+  let long = "signs in to the server on which the timetables of all harbours are kept, and to the one that sells the tickets for them";
+  component("secrets::SecretRow")
+    .wide(
+      "Used, of the project",
+      row("secret-used", "GITHUB_TOKEN", "publishes releases", false, Some(5)),
+    )
+    .wide(
+      "Never used, for every project",
+      row(
+        "secret-never",
+        "FERRY_API_KEY",
+        "timetables of the harbours",
+        true,
+        None,
+      ),
+    )
+    .wide(
+      "With nothing said of it",
+      row("secret-bare", "NPM_TOKEN", "", false, Some(0)),
+    )
+    .wide(
+      "Long",
+      row(
+        "secret-long",
+        "FERRY_HARBOUR_SERVER_PASSWORD",
+        long,
+        true,
+        Some(3 * 24 * 60),
+      ),
+    )
 }
 
 fn notes() -> Shown {
