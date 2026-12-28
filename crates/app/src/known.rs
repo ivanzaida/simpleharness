@@ -647,7 +647,7 @@ pub struct OpenParts {
   pub planned: Signal<Arc<[Arc<Planned>]>>,
   /// Whether an agent has one of these can stay unsure until its turn ends.
   pub asked_back: Signal<Arc<BTreeSet<u64>>>,
-  /// Until the runner refuses it or tells of its row anew, the row still stands there as before.
+  /// These rows still stand there as before, until the runner has refused it or told of them again.
   pub sent_now: Signal<Arc<BTreeSet<u64>>>,
   /// `None` as long as the runner has not said it.
   pub surroundings: Signal<Option<Arc<Surroundings>>>,

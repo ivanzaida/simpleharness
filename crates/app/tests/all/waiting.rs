@@ -8,7 +8,7 @@ use lurq::core::Effect;
 use simpleharness::chat::attached::{Attaching, Read};
 use simpleharness::chat::message_box::changing;
 use simpleharness::known::{OpenChat, Said};
-use simpleharness_link::chat::{Begun, Entry, Message, Question, What};
+use simpleharness_link::chat::{Begun, Entry, Goes, Message, Question, What};
 use simpleharness_link::messages::{Ask, TakenOut, With};
 use simpleharness_link::question::ProposedPlan;
 use simpleharness_link::settings::Theme;
@@ -1733,4 +1733,74 @@ fn waiting_arrow_names_ctrl_enter_only_at_the_first_row_and_while_the_box_is_emp
   };
   assert!(screen.shows(&format!("Steer, {keys}")));
   screen.picture("steer-with-the-key");
+}
+
+fn first_is_sent_and_the_next_on_its_way(stage: &Stage) -> (Screen<'_>, Held) {
+  let mut screen = opened(stage);
+  two_wait(&mut screen);
+  stage.chat(CSV, |chat| chat.ends(Ended::Stopped));
+  waits(&mut screen, &[(KEEP, NOT_SENT), (REVIEW, NOT_SENT)]);
+  screen.click(TEXT);
+  screen.key("Ctrl+Enter");
+  waits(&mut screen, &[(REVIEW, NOT_SENT)]);
+  let held = stage.holds(|ask| matches!(ask, Ask::SendNow { .. }));
+  screen.key("Ctrl+Enter");
+  screen.until("the second one is asked for", |_| sent_now(stage).len() == 2);
+  (screen, held)
+}
+
+#[test]
+fn waiting_message_that_came_back_as_it_was_while_another_chat_was_open_is_sent_again() {
+  let stage = working();
+  let (mut screen, held) = first_is_sent_and_the_next_on_its_way(&stage);
+  let arrow = format!("{}-send", row(&mut screen, REVIEW));
+  let has_key = |screen: &mut Screen<'_>| screen.label(&arrow).starts_with("Send the message now, ");
+  assert!(!has_key(&mut screen));
+  screen.open(ROUTES);
+  held.go();
+  let goes = |stage: &Stage| stage.world(|world| world.chat(CSV).unwrap().waiting()[0].goes.clone());
+  screen.until("it waits for the first one", |_| {
+    matches!(goes(&stage), Goes::AfterTurn(_))
+  });
+  stage.chat(CSV, |chat| {
+    chat.ends(Ended::Failed(Failure {
+      kind: FailureKind::Other,
+      told: refusal("The limit of this account is used up.").told,
+    }));
+  });
+  assert_eq!(goes(&stage), Goes::NotSent(None));
+  screen.open(CSV);
+  screen.until("the key is for it again", has_key);
+  screen.click(TEXT);
+  screen.key("Ctrl+Enter");
+  waits(&mut screen, &[]);
+  assert_eq!(sent_now(&stage).len(), 3);
+  assert_eq!(got(&stage), [KEEP, REVIEW]);
+}
+
+#[test]
+fn waiting_message_on_its_way_stays_passed_over_while_its_chat_is_opened_again() {
+  let stage = working();
+  let (mut screen, held) = first_is_sent_and_the_next_on_its_way(&stage);
+  screen.open(ROUTES);
+  screen.open(CSV);
+  waits(&mut screen, &[(REVIEW, NOT_SENT)]);
+  screen.click(TEXT);
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(sent_now(&stage).len(), 2);
+  held.go();
+  waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
+}
+
+#[test]
+fn waiting_message_sent_from_a_chat_that_was_left_does_not_hold_up_the_window_as_it_closes() {
+  let stage = working();
+  let (mut screen, held) = first_is_sent_and_the_next_on_its_way(&stage);
+  screen.open(ROUTES);
+  held.go();
+  screen.settle();
+  let known = screen.desk.known.clone();
+  let left = stage.block_on(async { tokio::time::timeout(SECOND * 10, known.leave()).await });
+  assert!(left.is_ok());
 }

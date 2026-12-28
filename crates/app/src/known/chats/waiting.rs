@@ -5,13 +5,13 @@ use simpleharness_link::chat::{ChatId, Message, Waiting};
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::OfGoal;
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, With};
-use simpleharness_ui::signals::{set, until};
+use simpleharness_ui::signals::set;
 
 use super::sending::bring_back;
 use super::{list, stand};
 use crate::chat::message_box::{editing, sent};
 use crate::known::connection::{No, asking, until_answered};
-use crate::known::{Connection, Known, OpenChat, remembered};
+use crate::known::{Known, OpenChat, remembered};
 
 /// It takes longer only if an agent is just getting the message. Who has it can then be unsure until the turn ends.
 const PATIENCE: Duration = Duration::from_millis(300);
@@ -153,50 +153,10 @@ pub fn put_back_all(known: &Known) {
 }
 
 pub fn send_now(chat: &OpenChat, waiting: u64) {
-  let has_number = |row: &&Arc<Waiting>| row.number == waiting;
-  let row = chat
-    .waiting
-    .with_untracked(|rows| rows.iter().find(has_number).cloned());
-  if row.is_some() {
-    chat.sent_now.update(|sent| _ = Arc::make_mut(sent).insert(waiting));
-  }
+  stand(chat).change(|stand| stand.sends_now(waiting));
   let own = chat.clone();
-  goes_on(
-    chat,
-    |chat| Ask::SendNow { chat, waiting },
-    move |is_done| match row {
-      Some(row) if is_done => is_told_anew(&own, row),
-      Some(_) => is_no_longer_sent(&own, waiting),
-      None => {}
-    },
-  );
-}
-
-fn is_no_longer_sent(chat: &OpenChat, waiting: u64) {
-  chat.sent_now.update(|sent| _ = Arc::make_mut(sent).remove(&waiting));
-}
-
-/// The runner can tell of the row later than it answers.
-fn is_told_anew(chat: &OpenChat, row: Arc<Waiting>) {
-  let Some(known) = chat.known.upgrade().map(Known) else {
-    return;
-  };
-  let (chat, connection) = (chat.clone(), known.0.connection.clone());
-  known.spawn(async move {
-    let waiting = row.number;
-    let is_told = until(&chat.waiting, move |rows| {
-      !rows.iter().any(|now| Arc::ptr_eq(now, &row))
-    });
-    // The next runner may never have heard of it.
-    let is_lost = until(&connection, |now| {
-      matches!(now, Connection::Again | Connection::Gone { .. })
-    });
-    tokio::select! {
-      () = is_told => {}
-      () = is_lost => {}
-    }
-    is_no_longer_sent(&chat, waiting);
-  });
+  let then = move |is_done| stand(&own).change(|stand| stand.sent_now(waiting, is_done));
+  goes_on(chat, |chat| Ask::SendNow { chat, waiting }, then);
 }
 
 pub fn tell_now(chat: &OpenChat, untold: u64, with: Option<With>, then: impl FnOnce() + Send + 'static) {
