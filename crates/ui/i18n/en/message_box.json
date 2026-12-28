@@ -16,5 +16,6 @@
   "steer": "{{keys}} to steer",
   "send": "Send",
   "stop_editing": "Stop editing",
-  "take_back": "Take the message back"
+  "take_back": "Take the message back",
+  "takes_suggestion": "Tab to take it"
 }

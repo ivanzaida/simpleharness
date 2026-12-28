@@ -122,6 +122,7 @@ impl Watch {
           untold: queue.untold.clone(),
           planned: queue.planned.clone(),
           goal: queue.goal.clone().map(Box::new),
+          suggestion: queue.suggestion.clone(),
         });
       }
       // All that was read may be of kinds that this version does not know.

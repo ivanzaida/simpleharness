@@ -429,6 +429,10 @@ impl Queue {
     Some(slot.letter)
   }
 
+  pub fn is_empty(&self) -> bool {
+    self.slots.is_empty()
+  }
+
   pub fn next(&self) -> Option<u64> {
     self.sent().next().map(|slot| slot.number)
   }

@@ -91,6 +91,7 @@ pub struct General {
   /// Another account does it while this one cannot.
   pub search_with: Option<String>,
   pub notify: Notify,
+  pub suggest_next: bool,
 }
 
 impl Default for General {
@@ -104,6 +105,7 @@ impl Default for General {
       delegation: true,
       search_with: None,
       notify: Notify::default(),
+      suggest_next: true,
     }
   }
 }
@@ -259,6 +261,7 @@ pub enum Change {
   Mode(Mode),
   Theme(Theme),
   Delegation(bool),
+  SuggestNext(bool),
   SearchWith(Option<String>),
   Notify(Notify),
 

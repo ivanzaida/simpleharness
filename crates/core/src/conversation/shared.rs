@@ -6,7 +6,8 @@ use rusqlite::Transaction;
 use simpleharness_link::approval::{FileChange, Mode};
 use simpleharness_link::changes::{Edited, Returning};
 use simpleharness_link::chat::{
-  Begun, Changed, ChatId, Compacted, Entry, Message, Now, Outcome, Picture, Question, Reply, Waiting as Waits, What,
+  Begun, Changed, ChatId, Compacted, Entry, Message, Now, Outcome, Picture, Question, Reply, Suggestion,
+  Waiting as Waits, What,
 };
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::Goal;
@@ -34,6 +35,7 @@ use super::kind::Kind;
 use super::later::{Later, Timetable};
 use super::list::{Happened, List};
 use super::scripts::Runs;
+use super::suggestion::Own as OwnSuggestion;
 use super::turns::Turn;
 use super::waiting::{Letter, Queue};
 use super::woken::News;
@@ -104,22 +106,24 @@ pub(super) struct State {
   pub alone: Alone,
   pub news: News,
   pub goal: OwnGoal,
+  pub suggestion: OwnSuggestion,
 }
 
 pub(super) struct ToldOfQueue {
-  at: ([u64; 4], Option<u64>, bool),
+  at: ([u64; 5], Option<u64>, [bool; 2]),
   pub waiting: Vec<Waits>,
   pub takes_messages: bool,
   pub untold: Vec<Untold>,
   pub planned: Vec<Planned>,
   pub goal: Option<Goal>,
+  pub suggestion: Option<Suggestion>,
 }
 
 impl ToldOfQueue {
   /// Each window is told once, also that nothing waits.
   pub fn is_news_after(&self, told: Option<&Self>) -> bool {
     told.is_none_or(|told| {
-      (told.takes_messages, &told.goal) != (self.takes_messages, &self.goal)
+      (told.takes_messages, &told.goal, &told.suggestion) != (self.takes_messages, &self.goal, &self.suggestion)
         || (&told.waiting, &told.untold, &told.planned) != (&self.waiting, &self.untold, &self.planned)
     })
   }
@@ -349,6 +353,7 @@ impl Instead {
       untold: None,
       later: None,
       goal: None,
+      suggestion: None,
     }
   }
 }
@@ -382,6 +387,7 @@ impl Shared {
       untold,
       later,
       goal,
+      suggestion,
     } = found;
     let Ends { last: saved, newest } = ends;
     let edited = watch::Sender::new(Arc::new(files.shown()));
@@ -425,6 +431,7 @@ impl Shared {
         alone: Alone::default(),
         news: News::new(base, untold),
         goal: OwnGoal::new(goal, list.clock.clone()),
+        suggestion: OwnSuggestion::new(suggestion, list.clock.clone()),
       }),
       list,
       changed: watch::Sender::new(()),
@@ -622,6 +629,7 @@ impl Shared {
       // The call that asks can be one of the other chat, which does not end with this turn.
       state.withdraw_all_of(Asker::Chats);
       state.is_stopped();
+      state.suggestion_stops();
       begun
     });
     let over = |state: &mut State| {
@@ -718,6 +726,7 @@ impl Shared {
       state.forget_plans_since(before);
       state.news_go_back(left.undone_time, left.untold);
       state.goal_goes_back(before);
+      state.suggestion_goes();
       if let (Some(begun), Some((by, stop))) = (begun, next) {
         (state.last, state.saved, state.newest) = (begun, begun, begun);
         state.this_turn = Turn::begun(begun);
@@ -811,6 +820,7 @@ impl Shared {
       state.news.clear();
       state.later.clear();
       state.goal.clear();
+      state.suggestion.clear();
       state.follows = false;
       if let Some(turn) = &state.turn {
         turn.stop.cancel();
@@ -835,7 +845,7 @@ impl Shared {
   }
 
   async fn save(&self) {
-    let (unsaved, over, last, session, mode, open, files, untold, planning, goal) = {
+    let (unsaved, over, last, session, mode, open, files, untold, planning, goal, suggestion) = {
       let mut state = self.state();
       state.save_at = None;
       if state.is_saved() {
@@ -860,6 +870,7 @@ impl Shared {
         untold,
         planning,
         state.goal.to_save(),
+        state.suggestion.to_save(),
       )
     };
     let (waiting, later) = planning.unzip();
@@ -879,6 +890,7 @@ impl Shared {
       untold: untold.clone(),
       later: later.clone(),
       goal: goal.clone(),
+      suggestion: suggestion.clone(),
     };
     for Unsaved {
       entry,
@@ -916,6 +928,7 @@ impl Shared {
         untold.iter().for_each(|untold| state.news.was_saved(untold));
         later.iter().for_each(|later| state.later.was_saved(later));
         goal.iter().for_each(|goal| state.goal.was_saved(goal));
+        suggestion.iter().for_each(|new| state.suggestion.was_saved(new));
         state.saved = last;
         state.trouble = None;
         if is_told {
@@ -1085,6 +1098,7 @@ impl State {
       } => _ = self.runs.remove(run),
       _ => {}
     }
+    self.suggestion_hears(&what);
     if command == Some(Command::Goal)
       && planned_by.is_none()
       && let What::Said(message) = &what
@@ -1124,8 +1138,10 @@ impl State {
       self.news.version(),
       self.later.version(),
       self.goal.version(),
+      self.suggestion.version(),
     ];
-    let at = (versions, turn.map(|turn| turn.begun), self.follows);
+    let quiet = [self.follows, self.is_quiet_for_suggestion()];
+    let at = (versions, turn.map(|turn| turn.begun), quiet);
     if told.is_some_and(|told| told.at == at) {
       return None;
     }
@@ -1136,6 +1152,7 @@ impl State {
       untold: self.untold(),
       planned: self.later.shown(),
       goal: self.goal.shown().cloned(),
+      suggestion: self.suggestion(),
     })
   }
 
@@ -1151,6 +1168,7 @@ impl State {
       untold: self.news.without_entered(&told.untold, up_to),
       planned: planned.cloned().collect(),
       goal: told.goal.clone(),
+      suggestion: told.suggestion.clone(),
     }
   }
 
@@ -1163,7 +1181,7 @@ impl State {
   fn is_saved(&self) -> bool {
     let is_queue_saved = self.queue.is_saved() && self.news.is_saved() && self.later.is_saved();
     let are_entries_saved = self.unsaved.is_empty() && self.over.is_empty();
-    are_entries_saved && !self.unsaved_files && is_queue_saved && self.goal.is_saved()
+    are_entries_saved && !self.unsaved_files && is_queue_saved && self.goal.is_saved() && self.suggestion.is_saved()
   }
 
   fn forget(&mut self, note: u64) {
@@ -1202,6 +1220,10 @@ impl State {
 
   pub fn is_asking(&self, helper: u32) -> bool {
     self.questions.values().any(|question| question.helper == Some(helper))
+  }
+
+  pub fn has_questions(&self) -> bool {
+    !self.questions.is_empty()
   }
 
   pub fn is_answering(&self) -> bool {
@@ -1411,8 +1433,11 @@ impl State {
     self.goal_hears_of_end(by.as_ref(), &ended);
     self.outcome = Some((&ended).into());
     self.ended = self.append(What::Ended(ended).into());
-    if let Some(by) = &by {
+    if let Some(by) = by {
       self.ends_without_an_answer(&by.agent);
+      if goes_on {
+        self.suggestion_hears_of_reply(by);
+      }
     }
     self.goes_on_after(goes_on, was_stopped);
   }

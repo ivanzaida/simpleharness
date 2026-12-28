@@ -155,6 +155,12 @@ pub enum Ask {
   /// `None` also while the window is minimized or another program is in front. Holds until the window says something else or
   /// goes.
   LooksAt(Option<ChatId>),
+  /// Nothing comes of it if the runner sees a reason against it.
+  Suggest {
+    chat: ChatId,
+    reply: u64,
+  },
+  StopSuggesting(ChatId),
 
   Begin {
     project: String,

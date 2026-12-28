@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::back::Forgotten;
 use super::changes::{self, COUNTING};
-use super::compacting::{Compacts, NoneRuns, Summary};
+use super::compacting::{Compacts, NOTHING_RUNS, NoneRuns, Summary};
 use super::database::{self, Session};
 use super::history::{self, History};
 use super::shared::{Asker, Instead, New, Shared, Waiting, WithFiles};
@@ -25,7 +25,7 @@ use crate::commands::SoFar;
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
 use crate::question::{Asked, Question};
 use crate::tools::change::News;
-use crate::tools::{Image, delegate, find_tools, send_message};
+use crate::tools::{Image, chat_history, delegate, find_tools, send_message};
 
 pub(super) struct Begin {
   pub begun: u64,
@@ -386,6 +386,16 @@ impl Keeper {
     };
     let by = given.by.clone();
     let compacts = given.compacts.is_some();
+    if !compacts {
+      let offers_history = by
+        .tools
+        .definitions()
+        .iter()
+        .any(|tool| tool.name == chat_history::NAME);
+      self
+        .shared
+        .change(|state| state.suggestion_hears_of_tools(offers_history));
+    }
     let (prompt, images) = in_one(&parts);
     let turn = agent::Turn {
       prompt,
@@ -393,7 +403,10 @@ impl Keeper {
       instructions: by.instructions,
       workspace: by.workspace,
       tools: if compacts {
-        Arc::new(NoneRuns(by.tools))
+        Arc::new(NoneRuns {
+          tools: by.tools,
+          told: NOTHING_RUNS,
+        })
       } else {
         by.tools
       },
