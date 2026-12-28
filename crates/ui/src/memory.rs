@@ -111,11 +111,10 @@ impl Component for Frame {
       .width(ALL)
       .spacing(Space::Sm)
       .align_items(Alignment::Start)
-      .padding_left(Space::Md)
-      .padding_right(Space::Sm)
-      .padding_vertical(Space::Sm)
-      .rounded(Radius::Lg)
-      .background(Shade::Frame)
+      .padding_left(Space::Lg)
+      .padding_right(Space::Md)
+      .padding_vertical(Space::Md)
+      .rounded(Radius::Xl)
       .border_inside(1.0, Shade::Line)
       .child(parts)
       .child(copies)
@@ -203,7 +202,7 @@ impl Opened {
 }
 
 fn section(heading: &str, inside: Vec<Element>) -> Element {
-  let heading = Text::new(heading).variant(Type::Label).color(Shade::Soft);
+  let heading = Text::new(heading).variant(Type::Label.wrapped()).color(Shade::Soft);
   Column::new()
     .width(ALL)
     .spacing(Space::Xxs)

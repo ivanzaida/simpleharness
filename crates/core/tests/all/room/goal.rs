@@ -738,9 +738,10 @@ async fn goal_and_all_else_that_holds_is_as_before_after_a_memory_in_the_middle_
     panic!("it would do all of that again");
   });
   office.cast.plays(CLAUDE, begins);
-  office
-    .cast
-    .plays(CLAUDE, says("aside", "## Where the work stands\nThe rest is to be done."));
+  office.cast.plays(
+    CLAUDE,
+    says("aside", "## Where the work stands\nThe rest is to be done."),
+  );
   let goes_on = scene(async move |stage: Stage| {
     stage.step(Step::Session("c2".into())).await;
     succeeds(stage.uses("write_file", second).await);
@@ -766,6 +767,7 @@ async fn goal_and_all_else_that_holds_is_as_before_after_a_memory_in_the_middle_
   is(&room, State::WaitsForOthers).await;
   let other = office.room(Mode::Write).await;
   let changes = scene(async |stage: Stage| {
+    succeeds(stage.uses("read_file", json!({"path": "a.txt"})).await);
     let write = json!({"path": "a.txt", "content": "two"});
     refused(stage.uses("write_file", write).await, "I rewrite it.");
   });

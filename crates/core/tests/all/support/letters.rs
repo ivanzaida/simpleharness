@@ -94,7 +94,9 @@ impl Letters for NoRoom {
   fn wants_room(&self, _: Fullness) -> BoxFuture<'_, bool> {
     Box::pin(async {
       let before = |steps: u32| steps.checked_sub(1);
-      let is_there = self.steps_before.fetch_update(Ordering::SeqCst, Ordering::SeqCst, before);
+      let is_there = self
+        .steps_before
+        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, before);
       is_there.is_err() && self.tried() == 0
     })
   }

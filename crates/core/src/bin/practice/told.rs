@@ -91,7 +91,7 @@ impl<'a> Told<'a> {
     let message = behind(PLANNED).or_else(|| behind(BY_SCRIPT)).unwrap_or(message);
     let is_again = NO_MESSAGE.iter().any(|begins| message.starts_with(begins));
     let is_said_by_app = by_app.is_some() || is_same_turn;
-    let is_message = !is_again && !(is_said_by_app && message.is_empty());
+    let is_message = !(is_again || is_said_by_app && message.is_empty());
     Self {
       before,
       by_app,

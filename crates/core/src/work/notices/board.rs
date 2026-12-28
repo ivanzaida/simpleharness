@@ -551,7 +551,10 @@ mod tests {
       agent: "Claude Code".into(),
       said: "One.".into(),
     };
-    assert_eq!(told.happens(Happened::Now(Now::Idle)), Some(Act::Show(CHAT, done.into())));
+    assert_eq!(
+      told.happens(Happened::Now(Now::Idle)),
+      Some(Act::Show(CHAT, done.into()))
+    );
   }
 
   #[test]

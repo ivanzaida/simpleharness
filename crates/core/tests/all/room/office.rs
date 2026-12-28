@@ -9,7 +9,9 @@ use futures_util::future::BoxFuture;
 use rusqlite::Connection;
 use serde_json::Value;
 use simpleharness_core::agent::search::{Found, Hit, Query, SearchError};
-use simpleharness_core::agent::{self, Agent, AgentError, Fullness, Meanwhile, Ran, Standing, Steps, Turn, UsedUpModel};
+use simpleharness_core::agent::{
+  self, Agent, AgentError, Fullness, Meanwhile, Ran, Standing, Steps, Turn, UsedUpModel,
+};
 use simpleharness_core::browser::{Browser, Options};
 use simpleharness_core::conversation::{Chat, Chats, Watch};
 use simpleharness_core::event::{Ended, Step};

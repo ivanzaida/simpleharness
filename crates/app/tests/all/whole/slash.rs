@@ -97,7 +97,11 @@ fn whole_compacts_the_chat_for_its_agents() {
     window.says("read what is there");
     window.awaits("The rest looks alike.");
     window.awaits_the_end();
-    looks_for(&mut window, "comp", &["Compact for all agents", "Compares our timetable"]);
+    looks_for(
+      &mut window,
+      "comp",
+      &["Compact for all agents", "Compares our timetable"],
+    );
     assert_eq!(window.value("message-text"), "");
     window.awaits("Compacting");
     window.awaits("Compacted");
