@@ -18,7 +18,7 @@ use crate::settings::agents::{Install, RemoveAccount, RemoveAccountProps};
 use crate::settings::secrets::{RemoveSecret, RemoveSecretProps, SecretForm, SecretFormProps};
 use crate::settings::server_form::{ServerForm, ServerFormProps};
 use crate::settings::servers::{RemoveServer, RemoveServerProps};
-use crate::updates::{OfUpdate, UpdateWaits, WhatChanged, WhatIsNew};
+use crate::updates::{OfUpdate, OfWaiting, UpdateWaits, WhatChanged, WhatIsNew};
 
 impl dialogs::Dialog for Dialog {
   fn dims(&self) -> bool {
@@ -73,7 +73,7 @@ impl dialogs::Dialog for Dialog {
       Dialog::RemoveSecret { secret } => ctx.mount_keyed::<RemoveSecret>(key, RemoveSecretProps { opened, secret }),
       Dialog::Closing => ctx.mount_keyed::<Closing>(key, ClosingProps { opened }),
       Dialog::Update => ctx.mount_keyed::<WhatIsNew>(key, OfUpdate { opened }),
-      Dialog::UpdateWaits => ctx.mount_keyed::<UpdateWaits>(key, OfUpdate { opened }),
+      Dialog::UpdateWaits { version } => ctx.mount_keyed::<UpdateWaits>(key, OfWaiting { opened, version }),
       Dialog::WhatChanged => ctx.mount_keyed::<WhatChanged>(key, OfUpdate { opened }),
     }
   }

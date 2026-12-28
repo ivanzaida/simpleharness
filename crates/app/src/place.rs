@@ -730,7 +730,9 @@ pub enum Dialog {
   },
   Closing,
   Update,
-  UpdateWaits,
+  UpdateWaits {
+    version: String,
+  },
   WhatChanged,
 }
 

@@ -20,6 +20,7 @@ const SEARCHES: &str = "## Better\n\n- A chat of 500 steps scrolls without a stu
 const MONITOR: &str = "## Fixed\n\n- The window comes back on the right monitor after a restart.\n- An account that was \
                        signed out is found again at once.";
 const REFUSED: &str = "The place where updates come from cannot be reached now. Try again later.";
+const VERSION: &str = "1.1.0";
 const SECOND: Duration = Duration::from_secs(1);
 
 fn update(stage: &Stage, change: impl FnOnce(&mut Update)) {
@@ -66,6 +67,12 @@ fn updates(stage: &Stage) -> Vec<bool> {
     }
     _ => None,
   })
+}
+
+fn waits() -> Dialog {
+  Dialog::UpdateWaits {
+    version: VERSION.into(),
+  }
 }
 
 fn clicks(screen: &mut Screen, id: &str) {
@@ -163,7 +170,11 @@ fn updates_say_which_chats_they_wait_for() {
   });
   assert_eq!(updates(&stage), [false]);
 
-  update(&stage, |update| update.stands = Stands::WhenDone);
+  update(&stage, |update| {
+    update.stands = Stands::WhenDone {
+      version: VERSION.into(),
+    }
+  });
   screen.until("it waits", |screen| {
     screen.text("sidebar-update").contains("Updates when all is done")
   });
@@ -171,8 +182,13 @@ fn updates_say_which_chats_they_wait_for() {
   assert!(screen.shows("Updating to 1.1.0") && screen.shows("waits for you"));
   screen.picture("update-waits");
   clicks(&mut screen, "update-keep");
-  assert!(!is_open(&screen, &Dialog::UpdateWaits));
-  assert_eq!(stage.world(|world| world.update.stands.clone()), Stands::WhenDone);
+  assert!(!is_open(&screen, &waits()));
+  assert_eq!(
+    stage.world(|world| world.update.stands.clone()),
+    Stands::WhenDone {
+      version: VERSION.into()
+    }
+  );
 
   screen.wait(SECOND);
   clicks(&mut screen, "sidebar-update");
@@ -262,7 +278,7 @@ fn updates_question_about_the_chats_holds_for_no_other_version() {
   let mut screen = Screen::on(&stage);
   clicks(&mut screen, "sidebar-update");
   clicks(&mut screen, "update-begin");
-  assert!(is_open(&screen, &Dialog::UpdateWaits));
+  assert!(is_open(&screen, &waits()));
   update(&stage, |update| {
     update.offer = Some(Offer {
       version: "1.2.0".to_owned(),
@@ -270,19 +286,71 @@ fn updates_question_about_the_chats_holds_for_no_other_version() {
     });
   });
   screen.until("nobody has read what is new in that one", |screen| {
-    !is_open(screen, &Dialog::UpdateWaits)
+    !is_open(screen, &waits())
   });
   assert!(updates(&stage).is_empty());
+
+  // It can also have come between the click and the question.
+  screen.desk.dialogs.open(waits());
+  screen.until("it asks about none", |screen| !is_open(screen, &waits()));
+  assert!(!screen.is_there("update-when-done") && updates(&stage).is_empty());
+}
+
+#[test]
+fn updates_that_were_withdrawn_can_be_tried_again_and_taken_back() {
+  let stage = busy();
+  update(&stage, |update| {
+    update.offer = None;
+    update.stands = Stands::NotInstalled {
+      version: VERSION.into(),
+      why: Told::new("update.withdrawn", [("version", VERSION.into())]),
+    };
+  });
+  let mut screen = Screen::on(&stage);
+  for stands in [
+    Stands::Downloading {
+      version: VERSION.into(),
+    },
+    Stands::WhenDone {
+      version: VERSION.into(),
+    },
+  ] {
+    update(&stage, |update| update.stands = stands);
+    screen.until("it is under way", |screen| {
+      !screen.text("sidebar-update").contains("wasn’t installed")
+    });
+    screen.wait(SECOND);
+    clicks(&mut screen, "sidebar-update");
+    assert!(screen.shows("Updating to 1.1.0"));
+    clicks(&mut screen, "update-take-back");
+    screen.until("it is taken back", |screen| !screen.is_there("sidebar-update"));
+    assert_eq!(stage.world(|world| world.update.stands.clone()), Stands::AtRest);
+    update(&stage, |update| {
+      update.stands = Stands::NotInstalled {
+        version: VERSION.into(),
+        why: Told::new("update.withdrawn", [("version", VERSION.into())]),
+      };
+    });
+    screen.awaits("1.1.0 wasn’t installed");
+  }
 }
 
 #[test]
 fn updates_close_the_window_without_a_question_once_they_are_installed() {
   let (stage, window) = (busy(), Window::new());
   let mut screen = Screen::with(&stage, window.handle());
-  update(&stage, |update| update.stands = Stands::Downloading);
+  update(&stage, |update| {
+    update.stands = Stands::Downloading {
+      version: VERSION.into(),
+    }
+  });
   screen.settle();
   window.asked();
-  update(&stage, |update| update.stands = Stands::Installing);
+  update(&stage, |update| {
+    update.stands = Stands::Installing {
+      version: VERSION.into(),
+    }
+  });
   screen.until("it is closed", |_| window.asked() == 1);
   assert!(screen.desk.dialogs.all().get_untracked().is_empty());
 }

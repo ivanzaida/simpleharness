@@ -24,9 +24,9 @@ pub fn line(now: &Update) -> Option<Line> {
   let (version, stands) = match (&now.stands, &now.offer) {
     (Stands::NotInstalled { version, .. }, _) => (version, update::Stands::NotInstalled),
     (Stands::AtRest, Some(offer)) => (&offer.version, update::Stands::Offered),
-    (Stands::Downloading | Stands::Installing, Some(offer)) => (&offer.version, update::Stands::Downloading),
-    (Stands::WhenDone, Some(offer)) => (&offer.version, update::Stands::WhenDone),
-    (_, None) => return None,
+    (Stands::Downloading { version } | Stands::Installing { version }, _) => (version, update::Stands::Downloading),
+    (Stands::WhenDone { version }, _) => (version, update::Stands::WhenDone),
+    (Stands::AtRest, None) => return None,
   };
   Some(Line {
     version: version.as_str().into(),
@@ -35,11 +35,13 @@ pub fn line(now: &Update) -> Option<Line> {
 }
 
 pub fn open(desk: &Desk) {
-  let is_under_way = desk.known.update().with_untracked(|now| now.stands.is_under_way());
-  desk.dialogs.open(match is_under_way {
-    true => Dialog::UpdateWaits,
-    false => Dialog::Update,
+  let dialog = desk.known.update().with_untracked(|now| match now.wanted() {
+    Some(version) if now.stands.is_under_way() => Dialog::UpdateWaits {
+      version: version.to_owned(),
+    },
+    _ => Dialog::Update,
   });
+  desk.dialogs.open(dialog);
 }
 
 pub fn closes_and_shows_what_changed(ctx: &mut Ctx, desk: &Desk) {
@@ -47,7 +49,7 @@ pub fn closes_and_shows_what_changed(ctx: &mut Ctx, desk: &Desk) {
   ctx.on_effect(move || {
     let (closes, is_new) = desk.known.update().with(|now| {
       let is_new = now.changed.as_ref().is_some_and(|changed| !changed.is_seen);
-      (now.stands == Stands::Installing, is_new)
+      (matches!(now.stands, Stands::Installing { .. }), is_new)
     });
     if closes {
       closing::close(&desk);
@@ -62,6 +64,13 @@ pub fn closes_and_shows_what_changed(ctx: &mut Ctx, desk: &Desk) {
 #[derive(Clone, PartialEq)]
 pub struct OfUpdate {
   pub opened: Opened,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct OfWaiting {
+  pub opened: Opened,
+  /// The one whose notes were read. It is the only one that is asked for here.
+  pub version: String,
 }
 
 #[derive(Clone, PartialEq)]
@@ -89,14 +98,6 @@ impl Shows {
   }
 }
 
-fn wanted_of(now: &Update) -> Option<&String> {
-  match (&now.offer, &now.stands) {
-    (Some(offer), _) => Some(&offer.version),
-    (None, Stands::NotInstalled { version, .. }) => Some(version),
-    (None, _) => None,
-  }
-}
-
 pub struct WhatIsNew {
   desk: Desk,
   shows: Memo<Shows>,
@@ -111,7 +112,8 @@ impl Component for WhatIsNew {
     let desk = Desk::of(ctx);
     let (now, has) = (desk.known.update().clone(), desk.known.update().clone());
     let shows = ctx.memo(move || now.with(|now| Shows::of(now)));
-    closes_if(ctx, &desk, {
+    let opened = ctx.props::<OfUpdate>().opened.clone();
+    closes_if(ctx, &desk, opened, {
       let shows = shows.clone();
       move || shows.with(|shows| *shows == Shows::Nothing)
     });
@@ -171,7 +173,9 @@ impl Component for WhatIsNew {
       let (desk, asking, opened) = (self.desk.clone(), self.asking.clone(), opened.clone());
       let begins = move || match busy_chats(&desk.known).is_empty() {
         true => asks_to_update(&desk, &asking, &opened, &wanted, false),
-        false => desk.dialogs.open(Dialog::UpdateWaits),
+        false => desk.dialogs.open(Dialog::UpdateWaits {
+          version: wanted.clone(),
+        }),
       };
       main(&label)
         .id("update-begin")
@@ -187,7 +191,7 @@ impl Component for WhatIsNew {
   }
 }
 
-#[derive(Clone, Default, PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Wanted {
   version: String,
   is_under_way: bool,
@@ -202,28 +206,27 @@ pub struct UpdateWaits {
 }
 
 impl Component for UpdateWaits {
-  type Props = OfUpdate;
+  type Props = OfWaiting;
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     let (update, known) = (desk.known.update().clone(), desk.known.clone());
     let wanted = ctx.memo(move || {
       update.with(|now| {
-        wanted_of(now).map(|version| Wanted {
-          version: version.clone(),
+        now.wanted().map(|version| Wanted {
+          version: version.to_owned(),
           is_under_way: now.stands.is_under_way(),
         })
       })
     });
-    closes_if(ctx, &desk, {
+    let OfWaiting { opened, version } = ctx.props::<OfWaiting>().clone();
+    closes_if(ctx, &desk, opened, {
       let (wanted, was_under_way) = (wanted.clone(), AtomicBool::new(false));
-      let at_first = desk.known.update().with_untracked(|now| wanted_of(now).cloned());
       move || {
-        // It does not say which version it asks about, so it stands only for the one whose notes were read.
-        let is_another = wanted.with(|wanted| wanted.as_ref().map(|wanted| &wanted.version) != at_first.as_ref());
+        let is_another = wanted.with(|wanted| wanted.as_ref().is_none_or(|wanted| wanted.version != version));
         let is_under_way = wanted.with(|wanted| wanted.as_ref().map(|wanted| wanted.is_under_way));
         let was_under_way = was_under_way.fetch_or(is_under_way == Some(true), Ordering::Relaxed);
-        is_another || is_under_way.is_none() || (was_under_way && is_under_way == Some(false))
+        is_another || (was_under_way && is_under_way == Some(false))
       }
     });
     Self {
@@ -236,9 +239,11 @@ impl Component for UpdateWaits {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let opened = ctx.props::<OfUpdate>().opened.clone();
+    let OfWaiting { opened, version } = ctx.props::<OfWaiting>().clone();
     let words = Words::of(ctx);
-    let Wanted { version, is_under_way } = self.wanted.get().unwrap_or_default();
+    let is_under_way = self
+      .wanted
+      .with(|wanted| wanted.as_ref().is_some_and(|wanted| wanted.is_under_way));
     let chats = self.chats.get();
     let (is_asking, is_away) = (self.asking.is_busy(), self.desk.known.is_away());
     let title = match is_under_way {
@@ -356,8 +361,8 @@ impl Component for WhatChanged {
   }
 }
 
-fn closes_if(ctx: &mut Ctx, desk: &Desk, is_over: impl Fn() -> bool + Send + Sync + 'static) {
-  let (dialogs, opened) = (desk.dialogs.clone(), ctx.props::<OfUpdate>().opened.clone());
+fn closes_if(ctx: &mut Ctx, desk: &Desk, opened: Opened, is_over: impl Fn() -> bool + Send + Sync + 'static) {
+  let dialogs = desk.dialogs.clone();
   ctx.on_effect(move || {
     if is_over() {
       dialogs.close(&opened);

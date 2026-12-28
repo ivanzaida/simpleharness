@@ -68,7 +68,7 @@ impl Installer for Msi {
     if !is_folder_of_windows(env::var_os("SystemRoot")) {
       return Err(told!("update.other_windows"));
     }
-    previous::keeps(folder).map_err(|error| told!("update.no_way_back", why = &error))
+    previous::keeps(folder, &self.folder).map_err(|error| told!("update.no_way_back", why = &error))
   }
 
   fn lets_go(&self) -> Result<(), Told> {
@@ -102,15 +102,18 @@ pub fn shows_no_window(command: &mut Command) {
 
 pub struct Running(OwnedHandle);
 
+impl Running {
+  /// `false` if it still runs after that.
+  pub fn ends_within(&self, patience: Duration) -> bool {
+    ends(&self.0, patience).is_some()
+  }
+}
+
 pub fn running(number: u32) -> io::Result<Running> {
   open(number).map(Running)
 }
 
-/// The installer changes nothing while one of our programs runs, so `runner` has to have ended first.
-pub fn installs(package: &VerifiedArtifact, runner: Running, log: &Path) -> Ended {
-  if ends(&runner.0, PATIENCE).is_none() {
-    return Ended::NotBegun(told!("update.still_runs", programs = "simpleharness-runner.exe"));
-  }
+pub fn installs(package: &VerifiedArtifact, log: &Path) -> Ended {
   let installer = WindowsMsiAdapter {
     ui: MsiUi::Passive,
     log_path: log.to_owned(),

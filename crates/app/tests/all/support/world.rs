@@ -428,11 +428,13 @@ impl World {
       Ask::StopAll => self.chats.iter_mut().for_each(|chat| chat.stops_all(now)),
       Ask::KeepWorking => {}
       Ask::LookForUpdate => self.update.looked = Some(now),
-      Ask::Update { .. } => {
+      Ask::Update { version, .. } => {
         if self.update.offer.is_none() {
           return refused("There is no newer version now.");
         }
-        self.update.stands = Stands::Downloading;
+        self.update.stands = Stands::Downloading {
+          version: version.clone(),
+        };
       }
       Ask::DoNotUpdate => self.update.stands = Stands::AtRest,
       Ask::SawWhatChanged => {

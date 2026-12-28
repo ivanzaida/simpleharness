@@ -14,6 +14,20 @@ pub struct Update {
   pub changed: Option<Changed>,
 }
 
+impl Update {
+  /// The one that a yes of the person is for.
+  pub fn wanted(&self) -> Option<&str> {
+    match (&self.stands, &self.offer) {
+      (Stands::Downloading { version } | Stands::WhenDone { version } | Stands::Installing { version }, _) => {
+        Some(version)
+      }
+      (_, Some(offer)) => Some(&offer.version),
+      (Stands::NotInstalled { version, .. }, None) => Some(version),
+      (Stands::AtRest, None) => None,
+    }
+  }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Offer {
   pub version: String,
@@ -26,10 +40,16 @@ pub struct Offer {
 pub enum Stands {
   #[default]
   AtRest,
-  Downloading,
-  WhenDone,
+  Downloading {
+    version: String,
+  },
+  WhenDone {
+    version: String,
+  },
   /// Each window closes when it hears this.
-  Installing,
+  Installing {
+    version: String,
+  },
   NotInstalled {
     version: String,
     why: Told,
@@ -38,7 +58,10 @@ pub enum Stands {
 
 impl Stands {
   pub fn is_under_way(&self) -> bool {
-    matches!(self, Self::Downloading | Self::WhenDone | Self::Installing)
+    matches!(
+      self,
+      Self::Downloading { .. } | Self::WhenDone { .. } | Self::Installing { .. }
+    )
   }
 }
 

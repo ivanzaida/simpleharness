@@ -59,6 +59,8 @@ pub struct Updating {
 #[derive(Default)]
 struct Couriers {
   may_go: bool,
+  /// How often it was switched off. What was asked before that is not wanted after it, whatever came of it.
+  period: u64,
   out: Vec<Stop>,
 }
 
@@ -99,10 +101,11 @@ impl Updating {
     let version = version.version().clone();
     let kept: Kept = remembered::find(&store, NAME).await?.unwrap_or_default();
     let is_newer = |offer: &Offer| semver::Version::parse(&offer.version).is_ok_and(|offered| offered > version);
+    let may_look = updates.is_some() && settings.now().general.looks_for_updates;
     let mut now = Update {
       is_installed: updates.is_some(),
-      looked: kept.looked,
-      offer: kept.offer.filter(is_newer),
+      looked: kept.looked.filter(|_| may_look),
+      offer: kept.offer.filter(|offer| may_look && is_newer(offer)),
       stands: Stands::AtRest,
       changed: kept.changed.filter(|changed| changed.to == version.to_string()),
       version: version.to_string(),
@@ -136,9 +139,8 @@ impl Updating {
       ready: Mutex::default(),
       shut: Mutex::default(),
     });
-    match updating.may_look() {
-      true => updating.may_send_again(),
-      false => updating.is_off(),
+    if may_look {
+      updating.may_send_again();
     }
     if updating.save().await {
       record::forget(data);
@@ -160,7 +162,7 @@ impl Updating {
   }
 
   pub fn is_installing(&self) -> bool {
-    self.now.borrow().stands == Stands::Installing
+    matches!(self.now.borrow().stands, Stands::Installing { .. })
   }
 
   pub async fn looks_by_itself(&self) {
@@ -179,29 +181,34 @@ impl Updating {
       return Ok(());
     }
     let _turn = self.asks.lock().await;
+    let period = locked(&self.couriers).period;
     let found = self.courier(Program::that_looks).await?.looks().await;
     let found = found.map_err(|fault| self.or_is_off(fault))?;
-    let looked = self.looked_now();
-    let hears = self.now.send_if_modified(|now| {
-      // What it waits with was begun meanwhile, and stays what the person has said yes to.
-      if now.stands.is_under_way() {
-        return false;
-      }
-      let newest = found.as_ref().map(|found| &*found.version);
-      if matches!(&now.stands, Stands::NotInstalled { version, .. } if newest != Some(version)) {
-        now.stands = Stands::AtRest;
-      }
-      (now.looked, now.offer) = (looked, found.as_ref().map(Found::offer));
-      true
-    });
-    if hears {
+    if self.hears(period, found.as_ref())? {
       self.save().await;
     }
     Ok(())
   }
 
-  fn looked_now(&self) -> Option<u64> {
-    u64::try_from(self.clock.now().timestamp().as_millisecond()).ok()
+  fn hears(&self, period: u64, found: Option<&Found>) -> Result<bool, Fault> {
+    // Held until it is told: whoever switches it off meanwhile takes it back after that.
+    let couriers = locked(&self.couriers);
+    if !couriers.may_go || couriers.period != period {
+      return Err(Fault::IsOff);
+    }
+    let looked = u64::try_from(self.clock.now().timestamp().as_millisecond()).ok();
+    Ok(self.now.send_if_modified(|now| {
+      // What it waits with was begun meanwhile, and stays what the person has said yes to.
+      if now.stands.is_under_way() {
+        return false;
+      }
+      let newest = found.map(|found| &found.version);
+      if matches!(&now.stands, Stands::NotInstalled { version, .. } if newest != Some(version)) {
+        now.stands = Stands::AtRest;
+      }
+      (now.looked, now.offer) = (looked, found.map(Found::offer));
+      true
+    }))
   }
 
   fn updates(&self) -> Result<Updates, Fault> {
@@ -247,6 +254,7 @@ impl Updating {
     let ended = spawn_blocking(move || {
       let mut couriers = locked(&couriers);
       couriers.may_go = false;
+      couriers.period += 1;
       couriers.out.drain(..).for_each(|courier| courier.ends());
     });
     let _ = ended.await;
@@ -257,10 +265,12 @@ impl Updating {
     let mut task = locked(&self.task);
     let mut newest = None;
     let begins = self.now.send_if_modified(|now| {
-      newest = wanted(now);
+      newest = now.wanted().map(str::to_owned);
       let begins = !now.stands.is_under_way() && newest.as_deref() == Some(version);
       if begins {
-        now.stands = Stands::Downloading;
+        now.stands = Stands::Downloading {
+          version: version.to_owned(),
+        };
       }
       begins
     });
@@ -313,6 +323,14 @@ impl Updating {
   async fn goes(&self, around: &Around, version: &str) -> Result<(), Why> {
     let courier = self.courier(Program::that_installs).await?;
     let found = self.still_newest(&courier, |found| found.version == version).await?;
+    // One that was withdrawn is offered no more, and can have come back.
+    self.now.send_if_modified(|now| {
+      let is_back = now.offer.is_none() && now.stands.is_under_way();
+      if is_back {
+        now.offer = Some(found.offer());
+      }
+      is_back
+    });
     let package = {
       let _turn = self.asks.lock().await;
       courier.fetches(&found).await.map_err(|fault| self.or_is_off(fault))?
@@ -324,7 +342,7 @@ impl Updating {
       .unwrap_or_else(|_| Err(Fault::Ours.told()))
       .map_err(Why::Failed)?;
     let (found, shut) = loop {
-      self.waits(around).await?;
+      self.waits(around, version).await?;
       // It can have been withdrawn while it waited.
       let found = self
         .still_newest(&courier, |newest| newest.release == found.release)
@@ -344,7 +362,8 @@ impl Updating {
       package,
     };
     *locked(&self.ready) = Some((ready, shut));
-    if !self.stands(Stands::Installing) {
+    let version = version.to_owned();
+    if !self.stands(Stands::Installing { version }) {
       locked(&self.ready).take();
       return Err(Why::NotWanted);
     }
@@ -369,7 +388,7 @@ impl Updating {
   }
 
   /// Fails once nobody is there who would see the window go and come.
-  async fn waits(&self, around: &Around) -> Result<(), Why> {
+  async fn waits(&self, around: &Around, version: &str) -> Result<(), Why> {
     loop {
       if !around.windows.is_anybody_there() {
         return Err(Why::NotWanted);
@@ -377,9 +396,10 @@ impl Updating {
       if around.rooms.shuts_if_idle().is_some() {
         return Ok(());
       }
+      let version = version.to_owned();
       if self.stops_everything.load(Ordering::Relaxed) {
         around.rooms.stop_all().await;
-      } else if !self.stands(Stands::WhenDone) {
+      } else if !self.stands(Stands::WhenDone { version }) {
         return Err(Why::NotWanted);
       }
       sleep(LOOKS_AGAIN).await;
@@ -403,7 +423,7 @@ impl Updating {
   pub fn take_back(&self) {
     let mut task = locked(&self.task);
     let is_taken_back = self.now.send_if_modified(|now| {
-      let can_be = matches!(now.stands, Stands::Downloading | Stands::WhenDone);
+      let can_be = matches!(now.stands, Stands::Downloading { .. } | Stands::WhenDone { .. });
       if can_be {
         now.stands = Stands::AtRest;
       }
@@ -428,10 +448,7 @@ impl Updating {
     locked(&self.task).take();
     locked(&self.ready).take();
     self.now.send_modify(|now| {
-      (now.looked, now.offer) = (None, None);
-      if now.stands.is_under_way() {
-        now.stands = Stands::AtRest;
-      }
+      (now.looked, now.offer, now.stands) = (None, None, Stands::AtRest);
     });
   }
 
@@ -471,14 +488,119 @@ impl Updating {
   }
 }
 
-fn wanted(now: &Update) -> Option<String> {
-  match (&now.offer, &now.stands) {
-    (Some(offer), _) => Some(offer.version.clone()),
-    (None, Stands::NotInstalled { version, .. }) => Some(version.clone()),
-    (None, _) => None,
-  }
-}
-
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
   mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+  use std::io;
+
+  use simpleharness_link::settings::Change;
+
+  use super::*;
+  use crate::clock::SystemClock;
+  use crate::keys::Keys;
+  use crate::secret::Secret;
+  use crate::update::Installer;
+  use crate::update::record::Record;
+
+  struct NoKeys;
+
+  impl Keys for NoKeys {
+    fn read(&self, _: &str) -> io::Result<Option<Secret>> {
+      Ok(None)
+    }
+
+    fn write(&self, _: &str, _: &Secret) -> io::Result<()> {
+      Ok(())
+    }
+
+    fn remove(&self, _: &str) -> io::Result<()> {
+      Ok(())
+    }
+  }
+
+  struct Nobody;
+
+  impl Installer for Nobody {
+    fn program(&self) -> io::Result<PathBuf> {
+      Err(io::ErrorKind::NotFound.into())
+    }
+
+    fn program_beside(&self, _: &Path) -> io::Result<PathBuf> {
+      self.program()
+    }
+
+    fn prepares(&self, _: &Path) -> Result<(), Told> {
+      Ok(())
+    }
+
+    fn lets_go(&self) -> Result<(), Told> {
+      Ok(())
+    }
+
+    fn window(&self) -> PathBuf {
+      PathBuf::new()
+    }
+
+    fn opens_window(&self) -> io::Result<()> {
+      Ok(())
+    }
+  }
+
+  fn found() -> Found {
+    let record = Record {
+      from: "1.0.0".into(),
+      to: "1.0.2".into(),
+      releases: Vec::new(),
+      is_cut: false,
+      ended: None,
+      why: None,
+      package: None,
+    };
+    Found {
+      release: "a".into(),
+      version: "1.0.2".into(),
+      notes: String::new(),
+      record,
+    }
+  }
+
+  #[tokio::test]
+  async fn update_answer_from_before_it_was_switched_off_is_not_heard() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(&folder.path().join("a.db")).unwrap());
+    let settings = SettingsStore::open(store.clone(), Arc::new(NoKeys), folder.path()).await;
+    let settings = Arc::new(settings.unwrap());
+    let updates = Updates {
+      source: Source::of_a_test("http://127.0.0.1:1", "", "1.0.0"),
+      installer: Arc::new(Nobody),
+    };
+    let clock = Arc::new(SystemClock::default());
+    let updating = Updating::open(Some(updates), folder.path(), store, settings.clone(), clock).await;
+    let updating = updating.unwrap();
+    let offered = || updating.now.borrow().offer.clone().map(|offer| offer.version);
+    let switches = async |looks| {
+      match looks {
+        true => updating.may_send_again(),
+        false => updating.sends_nothing_more().await,
+      }
+      settings.change(Change::LooksForUpdates(looks)).await.unwrap();
+      updating.is_switched().await;
+    };
+
+    let before = locked(&updating.couriers).period;
+    assert!(updating.hears(before, Some(&found())).unwrap());
+    assert_eq!(offered().as_deref(), Some("1.0.2"));
+    switches(false).await;
+    assert!(matches!(updating.hears(before, Some(&found())), Err(Fault::IsOff)));
+    assert_eq!((offered(), updating.looked()), (None, None));
+    switches(true).await;
+    assert!(matches!(updating.hears(before, Some(&found())), Err(Fault::IsOff)));
+    assert_eq!((offered(), updating.looked()), (None, None));
+    let after = locked(&updating.couriers).period;
+    assert!(updating.hears(after, Some(&found())).unwrap());
+    assert_eq!(offered().as_deref(), Some("1.0.2"));
+  }
 }

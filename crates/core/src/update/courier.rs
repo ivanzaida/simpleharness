@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use shipmap_sdk::{UpdateOffer, VerifiedArtifact};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
+use tempfile::TempDir;
 use tokio::sync::oneshot;
 
 use super::record::{Ended, LOG, Record};
@@ -46,7 +47,8 @@ enum Errand {
 pub struct Courier {
   child: Stop,
   pipes: Arc<Mutex<Pipes>>,
-  folder: PathBuf,
+  /// Behind the child, which is in it until it has ended.
+  folder: Option<TempDir>,
 }
 
 struct Pipes {
@@ -80,7 +82,7 @@ impl Drop for Courier {
 /// Copying a program takes long, and nobody is to wait for that before a courier can be refused.
 pub struct Program {
   file: PathBuf,
-  folder: PathBuf,
+  folder: Option<TempDir>,
   data: PathBuf,
   source: Source,
 }
@@ -89,7 +91,7 @@ impl Program {
   pub fn that_looks(updates: &Updates, data: &Path) -> Result<Self, Fault> {
     Ok(Self {
       file: updates.installer.program()?,
-      folder: data.to_owned(),
+      folder: None,
       data: data.to_owned(),
       source: updates.source.clone(),
     })
@@ -99,10 +101,10 @@ impl Program {
     let packages = data.join(FOLDER).join(PACKAGES);
     fs::create_dir_all(&packages)?;
     // Another courier may be in the last one still.
-    let folder = tempfile::Builder::new().tempdir_in(packages)?.keep();
+    let folder = tempfile::tempdir_in(packages)?;
     Ok(Self {
-      file: updates.installer.program_beside(&folder)?,
-      folder,
+      file: updates.installer.program_beside(folder.path())?,
+      folder: Some(folder),
       data: data.to_owned(),
       source: updates.source.clone(),
     })
@@ -172,7 +174,8 @@ impl Courier {
   }
 
   pub async fn fetches(&self, found: &Found) -> Result<PathBuf, Fault> {
-    let (release, into) = (found.release.clone(), self.folder.clone());
+    let into = self.folder.as_ref().ok_or(Fault::Ours)?.path().to_owned();
+    let release = found.release.clone();
     self.does(Errand::Fetch { release, into }).await
   }
 
@@ -190,7 +193,8 @@ impl Courier {
     };
     let taken: Result<(), Fault> = locked(&self.pipes).does(&errand, Some(PATIENCE));
     taken.map_err(|fault| told!("update.not_started", why = fault.to_string()))?;
-    // Neither ends it now. It takes the end of its input for the end of this program, so that is never closed.
+    // Neither ends it now. It takes the end of its input for the end of this program, so that is never closed. Its folder
+    // stays as well.
     drop(locked(&self.child.0).take());
     std::mem::forget(self);
     Ok(())
@@ -306,11 +310,11 @@ impl Errands {
 
   fn installs(&self, package: &VerifiedArtifact, runner: system::Running, window: &Path) -> ExitCode {
     let folder = self.data.join(FOLDER);
-    #[cfg(feature = "testing")]
-    if self.source.is_on_this_computer {
-      return only_copies(package, &folder);
-    }
-    let how = system::installs(package, runner, &folder.join(LOG));
+    // The end of its input comes a moment earlier, and the installer changes nothing while one of our programs runs.
+    let how = match runner.ends_within(PATIENCE) {
+      true => self.installer(package, &folder),
+      false => Ended::NotBegun(told!("update.still_runs", programs = "simpleharness-runner")),
+    };
     // The installer opens the window itself.
     if matches!(how, Ended::Well) {
       return ExitCode::SUCCESS;
@@ -322,14 +326,14 @@ impl Errands {
       Err(_) => ExitCode::FAILURE,
     }
   }
-}
 
-#[cfg(feature = "testing")]
-fn only_copies(package: &VerifiedArtifact, folder: &Path) -> ExitCode {
-  let is_ours = package.reverify().is_ok();
-  match is_ours && fs::copy(package.path(), folder.join("installed")).is_ok() {
-    true => ExitCode::SUCCESS,
-    false => ExitCode::FAILURE,
+  fn installer(&self, package: &VerifiedArtifact, folder: &Path) -> Ended {
+    #[cfg(feature = "testing")]
+    if self.source.is_on_this_computer {
+      let copied = fs::copy(package.path(), folder.join("installed"));
+      return copied.map_or_else(|error| Ended::NotBegun(Told::said(error.to_string())), |_| Ended::Well);
+    }
+    system::installs(package, &folder.join(LOG))
   }
 }
 
