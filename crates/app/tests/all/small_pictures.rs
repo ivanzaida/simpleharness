@@ -1,8 +1,10 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
+use lurq::images::{ImageKey, ImageSizeCap, decoded_images};
 use serde_json::{Value, json};
 use simpleharness::place::Pane;
-use simpleharness_link::messages::{Ask, Reply};
+use simpleharness_link::messages::Ask;
 use simpleharness_link::turn::{Ended, Image, Step, ToolAnswer};
 
 use crate::support::conversation::Conversation;
@@ -240,7 +242,11 @@ fn small_pictures_come_with_the_result_and_the_line_keeps_the_focus() {
 #[test]
 fn small_pictures_that_come_move_nobody() {
   let mut chat = begun();
-  chat.calls("p", "read_file", json!({"path": "page.png"}));
+  let ups = ["at-the-end", "far-above", "just-above"];
+  for id in ups {
+    chat.calls(id, "read_file", json!({"path": format!("{id}.png")}));
+    chat.text("And the next.");
+  }
   for number in 1..=60 {
     chat.text(&format!("Line {number} of what is read meanwhile.\n\n"));
   }
@@ -248,29 +254,36 @@ fn small_pictures_that_come_move_nobody() {
   let mut screen = opened(&stage);
   screen.awaits("Line 60 of");
   screen.settle();
-  let text = screen.ids("reply-").remove(0);
+  let text = screen.ids("reply-").pop().unwrap();
   let bottom = |screen: &mut Screen<'_>| {
     let text = screen.bounds(&text);
     text.y + text.height
   };
-  for up in [0.0, 300.0] {
-    screen.scroll("lines", -up);
+  for (number, id) in ups.into_iter().enumerate() {
+    match id {
+      "far-above" => screen.scroll("lines", -300.0),
+      "just-above" => {
+        let up = screen.bounds("lines").y - screen.bounds(&text).y - 20.0;
+        screen.scroll("lines", -up);
+      }
+      _ => {}
+    }
     screen.settle();
     let stood = bottom(&mut screen);
-    let id = format!("p{up}");
-    let path = json!({"path": format!("{up}.png")});
-    stage.chat(CSV, |chat| match up {
-      0.0 => brings(chat, "p", vec![page(1)]),
-      _ => looks(chat, &id, "read_file", path, vec![page(2)]),
-    });
+    stage.chat(CSV, |chat| brings(chat, id, vec![page(number)]));
     screen.settle();
-    assert_eq!(bottom(&mut screen), stood, "{up} above the end");
+    assert_eq!(bottom(&mut screen), stood, "{id}");
+    if id == "just-above" {
+      let line = step(&mut screen, "Read just-above.png");
+      are_there(&mut screen, &line, 1);
+      let [lines, line] = ["lines", &line].map(|id| screen.bounds(id));
+      assert!(line.y + line.height < lines.y);
+      assert_eq!(bottom(&mut screen), stood);
+    }
   }
   screen.click("lines-end");
-  let line = step(&mut screen, "300.png");
-  are_there(&mut screen, &line, 1);
   screen.settle();
-  stage.chat(CSV, |chat| reads(chat, 5..=6));
+  stage.chat(CSV, |chat| reads(chat, 4..=6));
   let line = step(&mut screen, "Explored 3 files");
   are_there(&mut screen, &line, 3);
   assert!(screen.in_view(&line) && !screen.is_there("lines-end"));
@@ -308,23 +321,39 @@ fn small_pictures_are_tried_again_when_the_runner_refuses() {
   let mut chat = begun();
   reads(&mut chat, [1]);
   let stage = with(ended(chat));
-  stage.answers(|ask| matches!(ask, Ask::Picture { .. }).then(|| Ok(Reply::Picture(None))));
+  let refuses = || stage.refuses(|ask| matches!(ask, Ask::Picture { .. }), "The disk does not answer.");
+  refuses();
   let mut screen = opened(&stage);
   let line = step(&mut screen, "1.png");
-  let tile = are_there(&mut screen, &line, 1).remove(0);
-  let said = screen.said(&tile, "a11y_description");
-  assert_eq!(
-    said.as_deref(),
-    Some("Picture, 1.png. It can’t be shown. It is no longer kept.")
-  );
-  drop(screen);
+  let tile = format!("{line}-small-1");
+  screen.until("it has been refused once", |_| asked(&stage) == 1);
+  screen.settle();
+  assert!(waits(&mut screen, &tile));
   stage.obeys();
-  let mut screen = opened(&stage);
-  let line = step(&mut screen, "1.png");
-  let tile = are_there(&mut screen, &line, 1).remove(0);
+  screen.wait(REST);
+  are_there(&mut screen, &line, 1);
+  assert_eq!(asked(&stage), 2);
+  let tip = |screen: &mut Screen<'_>, tile: &str| screen.said(tile, "a11y_description");
+  assert_eq!(tip(&mut screen, &tile).as_deref(), Some("Picture, 1.png"));
+
+  refuses();
+  stage.forget_asked();
+  stage.chat(CSV, |chat| {
+    chat.text("And the other.");
+    reads(chat, [2]);
+  });
+  let line = step(&mut screen, "2.png");
+  let tile = format!("{line}-small-1");
+  for times in 1..=3 {
+    screen.until(&format!("it has been refused {times} times"), |_| asked(&stage) == times);
+    screen.settle();
+    assert_eq!(waits(&mut screen, &tile), times < 3);
+    screen.wait(REST);
+  }
+  assert_eq!(asked(&stage), 3);
   assert_eq!(
-    screen.said(&tile, "a11y_description").as_deref(),
-    Some("Picture, 1.png")
+    tip(&mut screen, &tile).as_deref(),
+    Some("Picture, 2.png. It can’t be shown. The disk does not answer.")
   );
 }
 
@@ -396,9 +425,8 @@ fn padded(page: &Image, number: usize) -> Image {
 }
 
 /// Behind each stands a text, so that no two steps are put together.
-fn with_hundreds(all: usize) -> Conversation {
+fn with_many(all: usize, page: &Image) -> Conversation {
   let mut chat = begun();
-  let page = picture_of(1600, 1000, [230, 236, 248]);
   for number in 1..=all {
     let path = json!({"path": format!("{number}.png")});
     looks(
@@ -406,16 +434,62 @@ fn with_hundreds(all: usize) -> Conversation {
       &format!("p{number}"),
       "read_file",
       path,
-      vec![padded(&page, number)],
+      vec![padded(page, number)],
     );
     chat.text(&format!("Page {number} is right."));
   }
   ended(chat)
 }
 
+fn near(screen: &Screen<'_>) -> Vec<String> {
+  let ids = screen.ids("step-").into_iter();
+  ids.filter(|id| id.ends_with("-small-1")).collect()
+}
+
+#[track_caller]
+fn all_near_are_there(screen: &mut Screen<'_>) {
+  screen.until("all that are near have come", |screen| {
+    near(screen).iter().all(|tile| !waits(screen, tile))
+  });
+}
+
+#[test]
+fn small_pictures_left_behind_in_a_hurry_do_not_pile_up_before_those_in_view() {
+  let chat = with_many(120, &picture_of(5000, 4000, [230, 236, 248]));
+  let keys: Vec<_> = chat
+    .pictures
+    .values()
+    .map(|image| ImageKey::of_bytes(&image.bytes))
+    .collect();
+  let cap = Some(ImageSizeCap::new(224, 224));
+  let state = |key: &ImageKey| decoded_images().state(*key, cap);
+  let decoding = || {
+    keys
+      .iter()
+      .filter(|key| state(key).is_some_and(|state| state.is_loading()))
+      .count()
+  };
+  let stage = with(chat);
+  let mut screen = opened(&stage);
+  screen.awaits("Page 120 is right.");
+  let (mut before, mut most) = (0, 0);
+  for jump in 0..6 {
+    screen.until(&format!("one is decoded after {jump} jumps"), |_| {
+      most = most.max(decoding());
+      asked(&stage) > before && decoding() > 0
+    });
+    before = asked(&stage);
+    screen.scroll("lines", -1000.0);
+    most = most.max(decoding());
+  }
+  assert!((1..=3).contains(&most), "{most} at once");
+  let seen = near(&screen).into_iter().find(|id| screen.in_view(id)).expect("one is in view");
+  screen.until("the one in view is there", |screen| !waits(screen, &seen));
+}
+
 #[test]
 fn small_pictures_by_the_hundred_are_looked_up_a_few_at_a_time_and_only_near_the_view() {
-  let stage = with(with_hundreds(300));
+  let stage = with(with_many(300, &picture_of(1600, 1000, [230, 236, 248])));
   let held = stage.holds(|ask| matches!(ask, Ask::Picture { .. }));
   let mut screen = opened(&stage);
   screen.awaits("Page 300 is right.");
@@ -425,19 +499,26 @@ fn small_pictures_by_the_hundred_are_looked_up_a_few_at_a_time_and_only_near_the
   drop(held);
   let line = step(&mut screen, "Read 300.png");
   are_there(&mut screen, &line, 1);
-  let near = screen.ids("step-").iter().filter(|id| id.ends_with("-small-1")).count();
+  all_near_are_there(&mut screen);
+  let near = near(&screen).len();
   assert!(near < 60, "{near} are built");
   assert!(asked(&stage) <= near);
 
   let before = asked(&stage);
-  screen.click("lines");
+  screen.click_text("Page 300 is right.");
   screen.key("Home");
   let first = step(&mut screen, "Read 1.png");
   are_there(&mut screen, &first, 1);
+  all_near_are_there(&mut screen);
   assert!(asked(&stage) < before + 60, "those on the way are not looked at");
-  let before = asked(&stage);
   screen.key("End");
   screen.awaits("Page 300 is right.");
   are_there(&mut screen, &line, 1);
-  assert_eq!(asked(&stage), before, "small as they are, they are still there");
+  all_near_are_there(&mut screen);
+  let names = stage.asked(|ask| match ask {
+    Ask::Picture { name, .. } => Some(name.clone()),
+    _ => None,
+  });
+  let once: HashSet<_> = names.iter().collect();
+  assert_eq!(names.len(), once.len(), "small as they are, they are still there");
 }

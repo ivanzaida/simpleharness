@@ -113,6 +113,7 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
       on_link: None,
     },
     at_end: None,
+    on_room: None,
     below: None,
   }
 }
@@ -121,6 +122,7 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
 pub struct Step {
   line: Line,
   at_end: Option<Element>,
+  on_room: Option<Box<dyn Fn(MouseEvent) + Send + Sync>>,
   below: Option<Element>,
 }
 
@@ -164,9 +166,14 @@ impl Step {
     self
   }
 
-  /// The words of the line are cut before it is.
-  pub fn at_end(mut self, at_end: impl Into<Element>) -> Self {
+  /// Comes after `opens`, for what is free of the line then opens the step as well.
+  pub fn at_end(mut self, ctx: &mut Ctx, at_end: impl Into<Element>) -> Self {
     self.at_end = Some(at_end.into());
+    let on_press = self.line.on_press.clone();
+    self.on_room = on_press.map(|on_press| {
+      let opens = Keys::of(ctx).presses().once(&self.line.id, move || on_press());
+      Box::new(opens) as Box<dyn Fn(MouseEvent) + Send + Sync>
+    });
     self
   }
 
@@ -181,7 +188,7 @@ impl From<Step> for Element {
     let below = step.below.map(|below| Column::new().width(ALL).child(below));
     let at_end = step.at_end.map(|at_end| Row::new().flex_shrink(0.0).child(at_end));
     // Also without anything at its end: the line would lose the focus if it got another parent once something comes.
-    let line = Row::new()
+    let mut line = Row::new()
       .width(ALL)
       .overflow_visible()
       .spacing(Space::Md)
@@ -189,6 +196,9 @@ impl From<Step> for Element {
       .justify(Justify::SpaceBetween)
       .child(Element::component_keyed::<StepLine>(step.line.id.clone(), step.line))
       .with_children(at_end);
+    if let Some(on_room) = step.on_room {
+      line = line.cursor(CursorIcon::Pointer).on_click(on_room);
+    }
     Column::new()
       .width(ALL)
       .overflow_visible()
@@ -311,6 +321,7 @@ impl Frame {
       )
       .id(self.id);
     };
+    let does = Keys::of(ctx).presses().once(&self.id, move || on_press());
     let mut row = components::Button::empty()
       .height(HIGH)
       .max_width(ALL)
@@ -329,7 +340,11 @@ impl Frame {
       .stops_inside(true)
       .describe("a11y_role", "button")
       .describe("a11y_name", self.name)
-      .on_click(Keys::of(ctx).presses().once(&self.id, move || on_press()))
+      .on_click(move |event: MouseEvent| {
+        // The room around it would hear of it too, and close again what was opened.
+        event.stop_propagation();
+        does(event);
+      })
       .with_children(inside);
     if let Opens::Below { is_open } = self.opens {
       row = row.describe("a11y_expanded", if is_open { "true" } else { "false" });

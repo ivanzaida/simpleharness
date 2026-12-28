@@ -237,7 +237,12 @@ impl Call {
       "read_file" => text(&self.arguments, "path")?.rsplit(['/', '\\']).next(),
       "browser" => return self.sites(),
       "web_fetch" => text(&self.arguments, "url"),
-      _ => self.server(),
+      "chat_history" => text(&self.arguments, "picture"),
+      "use_command" => {
+        let name = text(&self.arguments, "name")?.trim_start_matches('/');
+        return Some(one_line(&format!("/{name}")));
+      }
+      _ => self.server().or(Some(self.tool_name())),
     };
     from.map(one_line).filter(|from| !from.is_empty())
   }

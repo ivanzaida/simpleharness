@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::app::events::MouseEvent;
 use lurq::components::{self, Text};
 use lurq::core::PictureError;
 use lurq::images::{ImageData, ImageDecodeError, ImageKey, ImageLoadState, ImageSizeCap, ImageSource, decoded_images};
@@ -26,7 +27,6 @@ pub const SMALL_HIGH: f32 = 32.0;
 const SIDE: u32 = 2 * SHARP * WIDE as u32;
 const CAP: ImageSizeCap = ImageSizeCap::new(SIDE, SIDE);
 
-/// It holds only the pixels that are shown, and none of the picture they were made from.
 #[derive(Clone)]
 pub enum Small {
   NotYet,
@@ -107,10 +107,8 @@ impl Why {
 #[derive(Clone)]
 pub struct SmallPicture {
   pub id: Arc<str>,
-  /// It stands beside the pointer, such as "Picture 2 of 3, page.png".
   pub label: String,
   pub small: Small,
-  /// Made once, in `create`.
   pub on_open: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -167,7 +165,6 @@ impl Component for InLine {
 pub struct MorePictures {
   pub id: Arc<str>,
   pub many: usize,
-  /// Made once, in `create`.
   pub on_open: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -209,6 +206,7 @@ impl Component for More {
 }
 
 fn tile(ctx: &mut Ctx, id: &str, label: &str, least: f32, on_open: Arc<dyn Fn() + Send + Sync>) -> components::Button {
+  let opens = Keys::of(ctx).presses().once(id, move || on_open());
   components::Button::empty()
     .min_width(least)
     .height(SMALL_HIGH)
@@ -222,5 +220,9 @@ fn tile(ctx: &mut Ctx, id: &str, label: &str, least: f32, on_open: Arc<dyn Fn() 
     .tab_index(0)
     .describe("a11y_role", "button")
     .describe("a11y_name", label)
-    .on_click(Keys::of(ctx).presses().once(id, move || on_open()))
+    .on_click(move |event: MouseEvent| {
+      // lurq tells the line of a press on what is in it.
+      event.stop_propagation();
+      opens(event);
+    })
 }

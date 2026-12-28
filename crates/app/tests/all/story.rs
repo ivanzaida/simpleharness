@@ -1040,6 +1040,8 @@ fn story_pictures_of_all_steps_that_are_put_together_come_in_their_order() {
     json!({"url": "https://ferries.example/map.png"}),
     43,
   );
+  brings(&mut chat, "e", "use_command", json!({"name": "image"}), 44);
+  brings(&mut chat, "f", "own_tool", json!({}), 45);
   let group = last_step(&chat);
   let shown = |step: &simpleharness::story::Step| -> Vec<String> {
     let brought = step.pictures.iter();
@@ -1051,6 +1053,8 @@ fn story_pictures_of_all_steps_that_are_put_together_come_in_their_order() {
     "2.png figma",
     "3.png localhost:8080",
     "4.png https://ferries.example/map.png",
+    "5.png /image",
+    "6.png own_tool",
   ];
   assert_eq!(shown(&group), all);
   let Opens::Steps(inside) = &group.opens else {
@@ -1061,6 +1065,8 @@ fn story_pictures_of_all_steps_that_are_put_together_come_in_their_order() {
     .map(|line| step_of(line))
     .find(|step| step.pictures.len() == 2);
   assert_eq!(shown(twice.expect("two of the same tool")), all[..2]);
+  brings(&mut chat, "g", "chat_history", json!({"picture": "14-1"}), 46);
+  assert_eq!(shown(&last_step(&chat)), ["7.png 14-1"]);
 }
 
 #[test]

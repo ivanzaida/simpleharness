@@ -487,12 +487,12 @@ fn steps(ctx: &mut Ctx) -> Shown {
     .within(
       COLUMN,
       "With the pictures that it brought",
-      with_pictures("step-pictures"),
+      keeps(false, |ctx, _| with_pictures(ctx, "step-pictures").into()),
     )
     .within(
       NARROW,
       "With pictures, longer than its room",
-      with_pictures("step-pictures-narrow"),
+      keeps(false, |ctx, _| with_pictures(ctx, "step-pictures-narrow").into()),
     )
     .within(
       COLUMN,
@@ -590,7 +590,7 @@ fn more(shown: Shown) -> Shown {
     )
 }
 
-fn with_pictures(id: &str) -> Step {
+fn with_pictures(ctx: &mut Ctx, id: &str) -> Step {
   let of = |at: usize, image| {
     let label = format!("Picture {at} of 5");
     small(&format!("{id}-small-{at}"), image, &label, Arc::new(|| {}))
@@ -609,7 +609,7 @@ fn with_pictures(id: &str) -> Step {
   let took = State::Done { after: Some(6000) };
   below(step(id, took, "Ran"), false)
     .about([plain("2 commands, explored 5 files")])
-    .at_end(pictures)
+    .at_end(ctx, pictures)
 }
 
 fn edited(id: &str, file: &str, lines: Lines) -> Step {

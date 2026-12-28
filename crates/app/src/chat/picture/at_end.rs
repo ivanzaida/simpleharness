@@ -9,7 +9,7 @@ use lurq::images::ImageKey;
 use lurq::node::Element;
 use simpleharness_link::chat::ChatId;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::picture::{MorePictures, Small, SmallPicture};
+use simpleharness_ui::picture::{MorePictures, Small, SmallPicture, Why};
 use simpleharness_ui::theme::Space;
 use tokio::sync::Semaphore;
 use tokio_util::task::AbortOnDropHandle;
@@ -23,22 +23,21 @@ use crate::story::{Brought, Key};
 
 const MOST: usize = 3;
 
-/// As many pictures of a chat are in memory in their full size at once, however many lines come into view.
-const AT_ONCE: usize = 3;
+const FETCHED_OR_DECODED_AT_ONCE: usize = 3;
 
 #[derive(Clone)]
 struct Smalls(Arc<Inner>);
 
 struct Inner {
   keys: Mutex<HashMap<String, ImageKey>>,
-  places: Semaphore,
+  places: Arc<Semaphore>,
 }
 
 impl Default for Smalls {
   fn default() -> Self {
     Self(Arc::new(Inner {
       keys: Mutex::default(),
-      places: Semaphore::new(AT_ONCE),
+      places: Arc::new(Semaphore::new(FETCHED_OR_DECODED_AT_ONCE)),
     }))
   }
 }
@@ -50,7 +49,7 @@ impl Smalls {
   }
 
   async fn look_up(&self, desk: &Desk, bytes: &Bytes, chat: ChatId, name: &str) -> Small {
-    let _place = self.0.places.acquire().await;
+    let place = self.0.places.clone().acquire_owned().await;
     // The same picture can stand at several lines.
     if let Some(small) = self.of(name) {
       return small;
@@ -62,9 +61,15 @@ impl Smalls {
         Err(why) => return Small::Never(why),
       },
     };
-    let (key, small) = Small::read(image).await;
-    lock(&self.0.keys).insert(name.to_owned(), key);
-    small
+    let (smalls, name) = (self.clone(), name.to_owned());
+    // lurq decodes it to the end, also once its line is out of view, and holds its bytes until then.
+    let decoding = desk.runtime().spawn(async move {
+      let _place = place;
+      let (key, small) = Small::read(image).await;
+      lock(&smalls.0.keys).insert(name, key);
+      small
+    });
+    decoding.await.unwrap_or(Small::Never(Why::Broken))
   }
 }
 
