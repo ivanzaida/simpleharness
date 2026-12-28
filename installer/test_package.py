@@ -130,11 +130,14 @@ def content(folder):
 
 class Package(unittest.TestCase):
     def setUp(self):
-        self.remains_of_all()
         self.addCleanup(self.remains_of_all)
-        KEPT.mkdir()
         self.logs = 0
         self.log = ""
+        self.begin()
+
+    def begin(self):
+        self.remains_of_all()
+        KEPT.mkdir()
 
     def remains_of_all(self):
         if KEPT.exists():
@@ -330,11 +333,10 @@ class WhileItRuns(Package):
         self.assert_whole("new", folder)
 
     def test_program_that_starts_after_the_look_keeps_the_old_version_whole(self):
-        self.install("old")
         for program in PROGRAMS:
             with self.subTest(program=program):
-                for name in ("stop", "works", "ended by itself"):
-                    (KEPT / name).unlink(missing_ok=True)
+                self.begin()
+                self.install("old")
                 late = self.variant("new", ("StartsLate", PROGRAM_IN_FOLDER | NO_WAIT, "INSTALLFOLDER", f'"[INSTALLFOLDER]{program}" work', 1410),
                                     ("Waits", PROGRAM_IN_FOLDER, "INSTALLFOLDER", "cmd.exe /c ping -n 4 127.0.0.1", 1411))
                 self.install(late, wants=FAILED)
@@ -342,10 +344,9 @@ class WhileItRuns(Package):
                 self.assertRegex(self.told(), "is being held in use|so everything was put back as it was")
                 self.assert_whole("old")
                 self.let_it_end()
-                self.assert_whole("old")
-        self.assertIsNone(self.opened(3))
-        self.install("new")
-        self.assert_whole("new")
+                self.assertIsNone(self.opened(3))
+                self.install("new")
+                self.assert_whole("new")
 
 
 class Failing(Package):
@@ -357,6 +358,7 @@ class Failing(Package):
         }
         for when, step in steps.items():
             with self.subTest(when=when):
+                self.begin()
                 self.install(self.variant("old", step), wants=FAILED)
                 self.assert_gone()
                 self.install("old")
