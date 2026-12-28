@@ -98,7 +98,7 @@
       <Custom Action="FindInUse" After="RefuseOtherFolder" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RefuseInUse" After="FindInUse" Condition="InUse" />
       <!-- A removal that is cancelled puts the files back, but Windows has forgotten them: see RemoveExistingProducts. -->
-      <Custom Action="HideCancelOfRemoval" Before="InstallInitialize" Condition="REMOVE AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="HideCancelOfRemoval" Before="InstallInitialize" Condition="REMOVE" />
       <!-- Nothing that can fail comes after RemoveExistingProducts, for Windows cannot take back what that does to its own lists without
            an administrator. PublishProduct comes last: what fails later stays known as installed. -->
       <InstallExecute After="PublishFeatures" Condition="NOT UPGRADINGPRODUCTCODE" />
