@@ -6,7 +6,7 @@ use simpleharness_link::approval::Decision;
 use simpleharness_link::chat::{Compacted, Entry, Picture, Question, Reply, What};
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::goal::Checked;
-use simpleharness_link::memory::{Memory, SaidBefore};
+use simpleharness_link::memory::{self as link, Memory, SaidBefore};
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::scripts::Script;
 use simpleharness_link::told::Told;
@@ -14,6 +14,7 @@ use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, Too
 use simpleharness_link::woken::Became;
 
 use super::goal::words as goal;
+use super::memory::SpelledOut;
 use super::woken::words;
 use super::{later, memory};
 use crate::agent::{CHAT_BEGINS, Part};
@@ -88,6 +89,7 @@ pub(super) struct History {
   app_said_last: Option<Item>,
   is_planned: bool,
   since: Vec<Item>,
+  is_done: bool,
   agent: String,
   is_own_turn: bool,
   heard: bool,
@@ -129,6 +131,28 @@ struct Item {
   /// Apart, for the text of a command begins with its name.
   said_first: Option<String>,
   is_check: bool,
+}
+
+impl About {
+  fn of(memory: &Memory) -> Option<Self> {
+    let about = memory.about.clone()?;
+    let is_it = |said: &SaidBefore| said.number == about.number;
+    let has_all = |said: &SaidBefore| is_it(said) && said.text == about.text;
+    let is_in_memory = about.app_said.is_empty() && about.command.is_none() && memory.said.iter().any(has_all);
+    let pictures_are_told = memory.said.last().is_some_and(is_it);
+    let has_message = !about.text.is_empty() || !about.pictures.is_empty();
+    Some(Self {
+      app_said: (!about.app_said.is_empty()).then(|| Item::new(APP.into(), about.app_said, Kind::Words)),
+      message: has_message.then(|| Item {
+        number: about.number,
+        said_first: Some(about.said_first).filter(|first| !first.is_empty()),
+        command: about.command,
+        ..Item::of_person(about.text, about.pictures)
+      }),
+      is_in_memory,
+      pictures_are_told,
+    })
+  }
 }
 
 impl Item {
@@ -267,6 +291,7 @@ impl History {
       app_said_last: None,
       is_planned: false,
       since: Vec::new(),
+      is_done: false,
       agent: String::new(),
       is_own_turn: false,
       heard: false,
@@ -339,6 +364,7 @@ impl History {
         self.app_said = self.app_said_last.take();
         self.is_planned = true;
         self.message = Some(Item {
+          number: entry.number,
           said_first: Some(sent_by(&script)),
           ..Item::of_person(text, entry.pictures).with(entry.command)
         });
@@ -367,7 +393,7 @@ impl History {
         self.is_about_what_the_app_said();
         self.is_own_turn = begun.agent == self.name && begun.account == self.account;
         self.others |= !self.is_own_turn;
-        (self.heard, self.named) = (false, false);
+        (self.heard, self.named, self.is_done) = (false, false, false);
         self.anew = entry.number >= self.lost;
         self.agent = begun.agent;
       }
@@ -411,6 +437,7 @@ impl History {
       // What a command shows and asks is for the person. If an agent were told, one that may not tell it anything could.
       What::Runs { .. } | What::OfScript { .. } => {}
       What::Ended(ended) => {
+        self.is_done = ended == Ended::Done;
         if self.is_own_turn {
           self.count(&ended);
         }
@@ -427,9 +454,13 @@ impl History {
       Begins::FromMemory(memory) => memory.said.last().filter(|said| !said.pictures.is_empty()),
       Begins::FromOwnSummary(_) => None,
     };
-    let about = match &begins {
-      Begins::FromMemory(memory) => self.is_about_from(memory),
-      Begins::FromOwnSummary(_) => None,
+    let (about, still_to_tell) = match &begins {
+      Begins::FromMemory(memory) => {
+        let still = &memory.still_to_tell;
+        let still = (!still.is_empty()).then(|| Item::new(APP.into(), still.clone(), Kind::Words));
+        (About::of(memory), still)
+      }
+      Begins::FromOwnSummary(_) => (None, self.app_said_last.take()),
     };
     let pictures = last_said.map(|said| Item {
       pictures: said.pictures.clone(),
@@ -440,7 +471,7 @@ impl History {
       since: self.since.split_off(while_written),
       begins: Some(begins),
       about,
-      app_said_last: self.app_said_last.take(),
+      app_said_last: still_to_tell,
       helpers: mem::take(&mut self.helpers),
       questions: mem::take(&mut self.questions),
       agent: mem::take(&mut self.agent),
@@ -450,23 +481,34 @@ impl History {
     };
   }
 
-  fn is_about_from(&mut self, memory: &Memory) -> Option<About> {
-    let mut about = match (self.app_said.take(), self.message.take()) {
+  /// The other one is for the turn that comes next.
+  pub fn what_is_still_to_tell(self) -> (Option<link::About>, String) {
+    let words = |item: Option<Item>| item.map(|item| item.text).unwrap_or_default();
+    let still_to_tell = words(self.app_said_last);
+    let (app_said, message) = match (self.app_said, self.message, self.about) {
+      _ if self.is_done => (None, None),
       // It is the second memory in the same turn.
-      (None, None) => self.about.take()?,
-      (app_said, message) => About {
-        app_said,
-        message,
-        is_in_memory: false,
-        pictures_are_told: false,
-      },
+      (None, None, Some(about)) => (about.app_said, about.message),
+      (app_said, message, _) => (app_said, message),
     };
-    if let Some(message) = &about.message {
-      let is_it = |said: &SaidBefore| said.number == message.number;
-      about.is_in_memory = about.app_said.is_none() && message.command.is_none() && memory.said.iter().any(is_it);
-      about.pictures_are_told = memory.said.last().is_some_and(is_it);
+    if app_said.is_none() && message.is_none() {
+      return (None, still_to_tell);
     }
-    Some(about)
+    let mut about = link::About {
+      app_said: words(app_said),
+      ..link::About::default()
+    };
+    if let Some(message) = message {
+      about = link::About {
+        number: message.number,
+        said_first: message.said_first.unwrap_or_default(),
+        text: message.text,
+        command: message.command,
+        pictures: message.pictures,
+        ..about
+      };
+    }
+    (Some(about), still_to_tell)
   }
 
   /// Claude Code has the results of a step only when that is over. Has to be called before anything is added.
@@ -510,21 +552,26 @@ impl History {
   }
 
   /// Not of a message that is a part of the chat: that was for somebody else, and what it named can be gone by now.
-  pub fn spell_out(&mut self, told: impl Fn(&Command, &str) -> Result<String, Told>) -> Result<(), Told> {
-    if let Some(message) = self.about.as_mut().and_then(|about| about.message.as_mut()) {
-      shortened_to(&mut message.text, memory::MOST_SAID);
-      if let Some(command) = &message.command {
-        // What it named can be gone by now, and the turn has begun with it all the same.
-        let spelled_out = told(command, &message.text).ok().or_else(|| message.retold.take());
-        message.text = spelled_out.unwrap_or_else(|| mem::take(&mut message.text));
-      }
+  pub fn spell_out(
+    &mut self,
+    told: impl Fn(&Command, &str) -> Result<String, Told>,
+  ) -> Result<Option<SpelledOut>, Told> {
+    let about = self.about.as_mut().and_then(|about| about.message.as_mut());
+    if let Some(message) = about
+      && let Some(command) = &message.command
+    {
+      message.text = told(command, &message.text)?;
     }
     if let Some(message) = &mut self.message
       && let Some(command) = &message.command
     {
       message.text = told(command, &message.text)?;
+      return Ok(Some(SpelledOut {
+        number: message.number,
+        text: message.text.clone(),
+      }));
     }
-    Ok(())
+    Ok(None)
   }
 
   fn is_all_over(&mut self) {
@@ -574,14 +621,16 @@ impl History {
     })
   }
 
-  fn tell_about(&mut self, about: About) -> Option<String> {
+  fn tell_about(&mut self, about: About) -> Vec<Part<Picture>> {
+    let marked = |text: String| format!("{ABOUT}\n\n<message>\n{text}\n</message>");
+    let app_said = about.app_said.map(|said| from_app(marked(said.text)));
     let mut message = about.message;
     if let Some(message) = &mut message {
       if about.pictures_are_told {
         message.pictures.clear();
       }
       if about.is_in_memory && message.pictures.is_empty() {
-        return None;
+        return Vec::new();
       }
       let pictures = Item {
         pictures: mem::take(&mut message.pictures),
@@ -595,19 +644,17 @@ impl History {
         shorten(&mut message.text);
       }
     }
-    let message = message.map(|message| message.said_first.unwrap_or_default() + &message.text);
-    let words: Vec<_> = about
-      .app_said
-      .map(|said| said.text)
-      .into_iter()
-      .chain(message)
-      .collect();
-    Some(format!("{ABOUT}\n\n<message>\n{}\n</message>", words.join("\n\n")))
+    let message = message.map(|message| {
+      let text = message.said_first.unwrap_or_default() + &message.text;
+      new(marked(text), Vec::new())
+    });
+    app_said.into_iter().chain(message).collect()
   }
 
   pub fn told(mut self) -> Vec<Part<Picture>> {
     let also = self.app_said_last.take();
-    let about = self.about.take().and_then(|about| self.tell_about(about));
+    let about = self.about.take();
+    let mut about = about.map(|about| self.tell_about(about)).unwrap_or_default();
     for item in self.before.iter_mut().chain(&mut self.since) {
       if let Some(retold) = item.retold.take() {
         item.text = retold;
@@ -666,7 +713,10 @@ impl History {
       let ended = match (self.silent, cut_off.is_empty()) {
         (true, _) => format!("{NOTHING_YET} "),
         (false, true) => format!("{CUT_OFF} "),
-        (false, false) => format!("{cut_off}\n\n{}", about.map(|about| about + "\n\n").unwrap_or_default()),
+        (false, false) => {
+          let about = about.into_iter().map(|part| part.text + "\n\n");
+          format!("{cut_off}\n\n{}", about.collect::<String>())
+        }
       };
       let prompt = match (begun.is_empty(), self.silent) {
         (true, false) => format!("{ended}Go on where you stopped."),
@@ -711,11 +761,8 @@ impl History {
       }
     }
     let mut app_said = self.app_said.map(|item| from_app(item.text));
-    if let (Some(app_said), Some(about)) = (&mut app_said, about) {
-      app_said.text.push_str(&format!("\n\n{about}"));
-    }
     let mut message = self.message.map(|item| new(item.text, item.pictures));
-    if let (Some(app_said), Some(_)) = (&mut app_said, &message) {
+    if let (Some(app_said), Some(_)) = (about.last_mut().or(app_said.as_mut()), &message) {
       app_said.text.push_str(&format!("\n\n{new_message}"));
     }
     let begun = (!begun.is_empty()).then(|| {
@@ -741,7 +788,12 @@ impl History {
       }
       (_, begun) => begun,
     };
-    let new = app_said.into_iter().chain(message).chain(begun).chain(also);
+    let new = app_said
+      .into_iter()
+      .chain(about)
+      .chain(message)
+      .chain(begun)
+      .chain(also);
     parts.extend(new);
     parts
   }
@@ -1308,6 +1360,76 @@ mod tests {
     assert_eq!(told_after(turn(vec![retry(2), retry(3), hello])), quiet);
     let own = [said("Hi."), begun("Claude Code"), retry(2), What::Ended(Ended::Stopped)];
     assert!(told_after(own).contains("[User]\nHi.\n"));
+  }
+
+  #[test]
+  fn conversation_history_says_for_the_memory_what_is_still_to_tell() {
+    let script = Script {
+      run: 1,
+      name: "ship".into(),
+      whose: Whose::Person,
+    };
+    let sent = What::SentBy {
+      script: script.clone(),
+      text: "Tag it.".into(),
+    };
+    let checked = Checked {
+      condition: "All pass".into(),
+      by: simpleharness_link::goal::By::Command {
+        command: "cargo test".into(),
+        folder: None,
+        code: 1,
+      },
+      holds: false,
+      said: "1 failed".into(),
+      took: 1,
+    };
+    let still_to_tell = |entries: Vec<What>| {
+      let mut history = History::of("", "", None, 0, false);
+      for (number, what) in (1..).zip(entries) {
+        history.add(Entry {
+          thinking_since: None,
+          number,
+          at: 0,
+          what,
+          pictures: Vec::new(),
+          planned_by: None,
+          command: None,
+        });
+      }
+      history
+    };
+    let entries = |ended| vec![sent.clone(), begun("Codex"), What::Ended(ended)];
+    let about = link::About {
+      number: 1,
+      said_first: sent_by(&script),
+      text: "Tag it.".into(),
+      ..link::About::default()
+    };
+    let stopped = still_to_tell(entries(Ended::Stopped)).what_is_still_to_tell();
+    assert_eq!(stopped, (Some(about), String::new()));
+
+    let mut entries = entries(Ended::Done);
+    entries.push(What::Checked(checked.clone()));
+    let (about, words) = still_to_tell(entries.clone()).what_is_still_to_tell();
+    assert_eq!((about, &words), (None, &goal::told(&checked)));
+    let memory = Memory {
+      still_to_tell: "COVERED".into(),
+      ..Memory::default()
+    };
+    entries.push(What::Compacted(Compacted::Memory(memory.into())));
+    entries.push(begun("Codex"));
+    let mut history = still_to_tell(entries.clone());
+    history.is_about_what_the_app_said();
+    let told = in_one(&history.told());
+    assert!(
+      told.contains("</memory>") && told.contains("COVERED") && !told.contains("1 failed"),
+      "{told}"
+    );
+
+    entries.push(What::Ended(Ended::Stopped));
+    let (about, words) = still_to_tell(entries).what_is_still_to_tell();
+    assert_eq!((about.unwrap().app_said, words), ("COVERED".to_owned(), String::new()));
   }
 
   #[test]

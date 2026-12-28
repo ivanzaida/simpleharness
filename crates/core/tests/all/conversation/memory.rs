@@ -740,6 +740,64 @@ async fn memory_takes_the_place_of_what_an_agent_of_an_older_chat_has_summed_up_
   assert!(begins_with_memory(&codex.prompts()[1]), "{}", codex.prompts()[1]);
 }
 
+#[tokio::test]
+async fn memory_leaves_no_secret_in_what_a_turn_is_told_again() {
+  let command = |name: &str| Message {
+    text: format!("/{name} hunter2"),
+    command: Some(Command::Skill {
+      name: name.into(),
+      file: "C:/hunter2/SKILL.md".into(),
+    }),
+    images: Vec::new(),
+  };
+  let answerer = |agent: &Arc<Script>| Answerer {
+    around: Arc::new(Secrets(Ok(()))),
+    ..codex(agent)
+  };
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let agent = Script::new([fills("s1", 900, vec![]), writes(WRITTEN), answers("Done.")]);
+  window.chat.say(command("release"), answerer(&agent)).await.unwrap();
+  window.see().await;
+  let goes_on = agent.prompts().pop().unwrap();
+  assert!(
+    goes_on.contains("<message>\n/release ●●● <release>\n</message>"),
+    "{goes_on}"
+  );
+
+  // `Spelled` cannot tell the second one, which is then only named.
+  for (name, told) in [
+    ("release", "/release ●●● <release>"),
+    (
+      "gone",
+      "/gone ●●●\n(with the skill `gone`, which is in `C:/●●●/SKILL.md`)",
+    ),
+  ] {
+    let mut window = Window::new(runner.chat().await, 0);
+    let fails = fails(vec![session("s1")], AgentError::Failed(Told::said("no")));
+    let mut parts = vec![writes(WRITTEN)];
+    if name != "gone" {
+      parts.insert(0, fails);
+    }
+    let first = Script::new(parts);
+    window.chat.say(command(name), answerer(&first)).await.unwrap();
+    window.see().await;
+    window.chat.compact(String::new(), answerer(&first)).await.unwrap();
+    up_to(&mut window.watch, is_over).await;
+    let other = Script::new([answers("Done.")]);
+    let again = Answerer {
+      name: "DeepSeek".into(),
+      ..answerer(&other)
+    };
+    window.chat.try_again(again).await.unwrap();
+    window.see().await;
+    let prompt = other.prompts().pop().unwrap();
+    assert!(prompt.contains(&format!("<message>\n{told}\n</message>")), "{prompt}");
+    assert!(!prompt.contains("hunter2"), "{prompt}");
+  }
+  assert!(!goes_on.contains("hunter2"), "{goes_on}");
+}
+
 struct Secrets(Result<(), String>);
 
 impl Around for Secrets {

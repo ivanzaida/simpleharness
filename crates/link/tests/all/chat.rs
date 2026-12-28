@@ -6,7 +6,7 @@ use simpleharness_link::chat::{
 };
 use simpleharness_link::commands::Command;
 use simpleharness_link::later::{End, Every, OneOf, Planned, PlannedBy, Times};
-use simpleharness_link::memory::{Background, Memory, SaidBefore, Written};
+use simpleharness_link::memory::{About, Background, Memory, SaidBefore, Written};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::told::Told;
@@ -23,6 +23,15 @@ fn memory() -> Memory {
     }],
     left_out: 3,
     plan: None,
+    about: Some(About {
+      number: 2,
+      app_said: "Not yet.".into(),
+      said_first: "It comes from `/ship`.".into(),
+      text: "/plan Fix it.".into(),
+      command: Some(Command::Plan),
+      pictures: Vec::new(),
+    }),
+    still_to_tell: "The task has ended.".into(),
     goal: Some("The tests pass".into()),
     changed_files: vec!["src/new.rs".into()],
     background: vec![

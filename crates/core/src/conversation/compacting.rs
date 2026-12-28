@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::database::{Session, sql};
 use super::keeper::Order;
-use super::memory::{self, Cover, Parts};
+use super::memory::{self, Cover, Parts, SpelledOut};
 use super::shared::{Running, Shared, State};
 use super::{Answerer, Chat, ChatError};
 use crate::tools::{ToolAnswer, ToolCall, ToolDefinition, Toolbox};
@@ -243,6 +243,7 @@ impl Shared {
     compacts: &Compacts,
     (written, usage): (Written, Option<Usage>),
     cover: Cover,
+    spelled_out: Option<SpelledOut>,
   ) -> Result<Memory, ChatError> {
     self.saved(compacts.begun).await?;
     let parts = {
@@ -253,6 +254,8 @@ impl Shared {
         files: state.files.clone(),
         tasks: compacts.by.around.tasks(),
         usage,
+        commands: compacts.by.commands.clone(),
+        spelled_out,
       }
     };
     let chat = self.chat;

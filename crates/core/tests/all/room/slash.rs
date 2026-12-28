@@ -342,17 +342,12 @@ async fn slash_command_is_only_named_to_another_agent_that_a_task_wakes() {
 }
 
 #[tokio::test]
-async fn slash_command_still_counts_after_a_memory_in_the_middle_of_its_turn() {
-  for (is_gone, command, text, still_told) in [
-    (false, "review", "/review", "Change nothing."),
-    (false, "release", "/release v2", "Tag it as v2."),
-    (
-      true,
-      "release",
-      "/release v2",
-      "/release v2\n(with the skill `release`, which is in `",
-    ),
-    (false, "plan", "/plan Skip blank lines", "you can only read"),
+async fn slash_command_still_counts_after_each_memory_in_the_middle_of_its_turn() {
+  for (file_becomes, name, text, still_told) in [
+    (Some(RELEASE.1), "review", "/review", "Change nothing."),
+    (Some(RELEASE.1), "plan", "/plan Skip blank lines", "you can only read"),
+    (Some("Delete $1."), "release", "/release v2", "Tag it as v2."),
+    (None, "release", "/release v2", "Tag it as v2."),
   ] {
     let office = Office::new(&[("app/a.txt", "one\n"), RELEASE]).await;
     let room = office.room(Mode::Autopilot).await;
@@ -360,8 +355,9 @@ async fn slash_command_still_counts_after_a_memory_in_the_middle_of_its_turn() {
     let file = office.path(RELEASE.0);
     let begins = scene(async move |stage: Stage| {
       stage.step(Step::Session("c1".into())).await;
-      if is_gone {
-        fs::remove_file(file).unwrap();
+      match file_becomes {
+        Some(text) => fs::write(file, text).unwrap(),
+        None => fs::remove_file(file).unwrap(),
       }
       if text == "/review" {
         succeeds(stage.uses("write_file", writes("b.txt")).await);
@@ -369,19 +365,33 @@ async fn slash_command_still_counts_after_a_memory_in_the_middle_of_its_turn() {
       stage.is_full().await;
       panic!("it would begin again");
     });
-    office.cast.plays(CLAUDE, begins);
-    office.cast.plays(CLAUDE, says("aside", "All is well."));
-    office.cast.plays(CLAUDE, says("c2", "Done."));
-    let command = match command {
+    let is_full_again = scene(async |stage: Stage| {
+      stage.step(Step::Session("c2".into())).await;
+      stage.step(Step::Context(100)).await;
+      stage.is_full().await;
+      panic!("it would go on without the second memory");
+    });
+    for play in [
+      begins,
+      says("aside", "All is well."),
+      is_full_again,
+      says("aside", "All is still well."),
+      says("c3", "Done."),
+    ] {
+      office.cast.plays(CLAUDE, play);
+    }
+    let command = match name {
       "review" => Command::Review,
       "plan" => Command::Plan,
       _ => release(&office),
     };
     sends(&room, picked(command, text), CLAUDE).await.unwrap();
     screen.done().await;
-    let told = office.cast.last().prompt;
-    let (_, about) = told.split_once("\n</memory>").expect(&told);
-    assert!(about.contains(still_told), "{told}");
+    let given = office.cast.given();
+    for told in [&given[2].prompt, &given[4].prompt] {
+      let (_, about) = told.split_once("\n</memory>").expect(told);
+      assert!(about.contains(still_told) && !about.contains("Delete v2."), "{told}");
+    }
   }
 }
 

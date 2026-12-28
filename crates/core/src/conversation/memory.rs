@@ -7,18 +7,19 @@ use rusqlite::{Connection, OptionalExtension, params};
 use simpleharness_link::chat::{Begun, ChatId, Entry, Question, Reply, What};
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::{Goal, State as GoalState};
-use simpleharness_link::memory::{Background, Memory, SaidBefore, Written};
+use simpleharness_link::memory::{About, Background, Memory, SaidBefore, Written};
 use simpleharness_link::question::{PlanReply, ProposedPlan};
 use simpleharness_link::turn::{Helped, HelperNews, Usage};
 use simpleharness_link::visible::written_out;
 
 use super::changes::Files;
-use super::database::{raw, sql};
-use super::history::shortened_to;
+use super::database::{between, raw, sql};
+use super::history::{History, shortened_to};
 use super::kind::{self, Kind};
+use crate::commands::{Commands, SoFar};
 
 /// In bytes, some 15,000 tokens. Every agent has the memory in each of its requests.
-pub(super) const MOST_SAID: usize = 60_000;
+const MOST_SAID: usize = 60_000;
 const MOST_FILES_TOLD: usize = 300;
 const MOST_WORDS: usize = 3000;
 
@@ -107,6 +108,14 @@ pub(super) struct Parts {
   pub files: Arc<Files>,
   pub tasks: Vec<(u32, String)>,
   pub usage: Option<Usage>,
+  pub commands: Arc<dyn Commands>,
+  pub spelled_out: Option<SpelledOut>,
+}
+
+#[derive(Clone)]
+pub(super) struct SpelledOut {
+  pub number: u64,
+  pub text: String,
 }
 
 /// Anew from the whole chat each time, so that nothing of it wears off.
@@ -124,6 +133,13 @@ pub(super) fn make(look: &Connection, chat: ChatId, parts: Parts, cover: &Cover)
     ..said
   });
   let (said, left_out) = newest(all.collect());
+  // What came before the last memory is in that one.
+  let mut history = History::of("", "", None, 0, false);
+  between(look, chat, last(look, chat)?.saturating_sub(1), u64::MAX, |entry| {
+    history.add(entry);
+  })?;
+  let (about, still_to_tell) = history.what_is_still_to_tell();
+  let about = about.map(|about| covered(spelled_out(about, &parts), cover));
   let tasks = parts.tasks.into_iter().map(|(id, command)| Background::Task {
     id,
     command: cover(command),
@@ -146,6 +162,8 @@ pub(super) fn make(look: &Connection, chat: ChatId, parts: Parts, cover: &Cover)
   Ok(Memory {
     said,
     left_out,
+    about,
+    still_to_tell: cover(still_to_tell),
     plan: of_chat.plan.map(|ProposedPlan { title, plan }| ProposedPlan {
       title: cover(title),
       plan: cover(plan),
@@ -166,6 +184,51 @@ pub(super) fn make(look: &Connection, chat: ChatId, parts: Parts, cover: &Cover)
     },
     usage: parts.usage,
   })
+}
+
+struct SpelledOutAbout {
+  about: About,
+  text: Option<String>,
+}
+
+fn spelled_out(mut about: About, parts: &Parts) -> SpelledOutAbout {
+  let command = about.command.take_if(|command| *command != Command::Plan);
+  let text = command.map(|command| {
+    let as_told = parts.spelled_out.as_ref().filter(|told| told.number == about.number);
+    if let Some(told) = as_told {
+      return told.text.clone();
+    }
+    // The runner was started again since.
+    let so_far = SoFar {
+      changed_files: parts.files.shown(),
+      ..SoFar::default()
+    };
+    let told = parts.commands.told(&command, &about.text, &so_far).ok();
+    told
+      .or_else(|| with_skill(&about.text, Some(&command)))
+      .unwrap_or_else(|| about.text.clone())
+  });
+  SpelledOutAbout { about, text }
+}
+
+/// Covered before it is shortened, for a secret that was cut in two is not found.
+fn covered(SpelledOutAbout { about, text }: SpelledOutAbout, cover: &Cover) -> About {
+  let said = cover(about.text);
+  let mut short = said.clone();
+  shortened_to(&mut short, MOST_SAID);
+  let text = match text.map(|text| cover(text)) {
+    Some(text) => match text.strip_prefix(&said) {
+      Some(rest) => short + rest,
+      None => text,
+    },
+    None => short,
+  };
+  About {
+    text,
+    app_said: cover(about.app_said),
+    said_first: cover(about.said_first),
+    ..about
+  }
 }
 
 fn newest(mut said: Vec<SaidBefore>) -> (Vec<SaidBefore>, usize) {

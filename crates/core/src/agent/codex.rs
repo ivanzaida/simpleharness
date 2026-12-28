@@ -1316,3 +1316,114 @@ fn answer(call: Call) -> Step {
   };
   Step::ToolResult { id: call.id, answer }
 }
+
+#[cfg(test)]
+mod tests {
+  use std::fs::{self, File};
+  use std::io::Write as _;
+  use std::pin::pin;
+  use std::sync::Mutex;
+
+  use futures_util::poll;
+  use serde_json::json;
+  use tokio::sync::mpsc;
+
+  use super::*;
+  use crate::agent::{Letters, Mail};
+  use crate::event::Event;
+  use crate::tools::{ToolDefinition, Toolbox};
+
+  struct NoTools;
+
+  impl Toolbox for NoTools {
+    fn definitions(&self) -> Vec<ToolDefinition> {
+      Vec::new()
+    }
+
+    fn call<'a>(&'a self, _: &'a str, _: ToolCall) -> BoxFuture<'a, ToolAnswer> {
+      Box::pin(async { ToolAnswer::failed("no") })
+    }
+  }
+
+  struct Asked {
+    events: Mutex<mpsc::Receiver<Event>>,
+    knew: Arc<Mutex<Vec<Option<u64>>>>,
+  }
+
+  impl Letters for Asked {
+    fn is_empty(&self) -> bool {
+      true
+    }
+
+    fn give(&self) -> BoxFuture<'_, Vec<Meanwhile>> {
+      Box::pin(async { Vec::new() })
+    }
+
+    fn can_make_room(&self) -> bool {
+      true
+    }
+
+    fn wants_room(&self, _: Fullness) -> BoxFuture<'_, bool> {
+      let told = self.events.lock().unwrap().try_recv().ok();
+      let knew = match told {
+        Some(Event::Step(Step::Context(tokens))) => Some(tokens),
+        _ => None,
+      };
+      self.knew.lock().unwrap().push(knew);
+      Box::pin(async { true })
+    }
+  }
+
+  #[tokio::test]
+  async fn codex_is_asked_for_room_only_once_its_last_request_is_counted() {
+    const ID: &str = "01a2adca-aa23-7563-b090-6ad8a0a9f3a1";
+    let home = tempfile::tempdir().unwrap();
+    let sessions = home.path().join("sessions");
+    fs::create_dir_all(&sessions).unwrap();
+    let file = sessions.join(format!("rollout-{ID}.jsonl"));
+    let counted = |total: u64| json!({"input_tokens": total, "output_tokens": 0, "total_tokens": total});
+    let before = json!({"type": "event_msg", "payload": {"type": "token_count", "info": {
+      "total_token_usage": counted(850), "last_token_usage": counted(850), "model_context_window": 1000,
+    }}});
+    let call = json!({"type": "response_item", "payload": {
+      "type": "function_call", "name": "hold", "arguments": "{}", "call_id": "1",
+    }});
+    fs::write(&file, format!("{before}\n{call}\n")).unwrap();
+    let mut written = Written {
+      home: Some(home.path().into()),
+      session: Some(ID.into()),
+      message: String::new(),
+      record: None,
+      look: None,
+      told: Some(850),
+      told_summaries: 0,
+      counts_too_late: false,
+    };
+    written.look().await;
+    assert!(!written.record.as_ref().unwrap().has_counted_the_call());
+
+    let (events, told) = mpsc::channel(8);
+    let knew = Arc::<Mutex<Vec<_>>>::default();
+    let steps = Steps {
+      events,
+      renewed: None,
+      mail: Mail::new(Asked {
+        events: Mutex::new(told),
+        knew: knew.clone(),
+      }),
+      last_looks: mpsc::unbounded_channel().0,
+    };
+    let calls = Calls::of(Arc::new(NoTools), calls::LINE_WAIT);
+    {
+      let mut asks = pin!(between_steps(&calls, &mut written, &steps, Some(1_000)));
+      assert!(poll!(&mut asks).is_pending());
+      assert!(knew.lock().unwrap().is_empty());
+      let count = json!({"type": "token_usage_record", "payload": {"usage": counted(920)}});
+      let mut file = File::options().append(true).open(&file).unwrap();
+      writeln!(file, "{count}").unwrap();
+      let (_, room) = asks.await.unwrap();
+      assert!(room == Room::IsWanted);
+    }
+    assert_eq!(*knew.lock().unwrap(), [Some(920)]);
+  }
+}

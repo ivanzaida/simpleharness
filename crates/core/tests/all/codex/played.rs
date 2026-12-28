@@ -98,13 +98,9 @@ impl Played {
 
   /// As 0.164.0 and 0.180.0 do it: what the request has cost is in the sum only when its call has an answer.
   pub async fn tells_of(&mut self, item: &str) {
-    self.tells_of_uncounted(item).await;
-    self.has_asked();
-  }
-
-  pub async fn tells_of_uncounted(&mut self, item: &str) {
     self.writes(json!({"type": "function_call", "name": "hold", "arguments": "{}", "call_id": item}));
     self.tells_of_one_in_a_script(item).await;
+    self.has_asked();
   }
 
   pub async fn tells_of_one_in_a_script(&mut self, item: &str) {

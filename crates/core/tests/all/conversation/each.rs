@@ -1,13 +1,11 @@
 use std::iter;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use reqwest::Response;
 use serde_json::Value;
 use simpleharness_core::agent::ChatApi;
 use simpleharness_core::secret::Secret;
 use simpleharness_link::chat::{Compacted, Goes};
-use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 
 use super::waiting::Shown;
@@ -371,10 +369,8 @@ async fn conversation_memory_is_made_by_each_agent_in_the_middle_of_its_turn() {
         read(call.unwrap()).await;
         codex.holds = Some(850);
         codex.has_answer("item_0").await;
-        codex.tells_of_uncounted("item_1").await;
-        sleep(Duration::from_millis(100)).await;
         codex.holds = Some(900);
-        codex.has_asked();
+        codex.tells_of("item_1").await;
         codex.is_over().await;
         assert!(codex.begins().await.contains("## Where the work stands"));
         codex.says_text(WRITTEN).await;

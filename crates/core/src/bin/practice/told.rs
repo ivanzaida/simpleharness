@@ -76,10 +76,10 @@ impl<'a> Told<'a> {
     let goes_on = goes_on.and_then(|(_, rest)| rest.split_once(TURN_GOES_ON.1));
     let (is_same_turn, rest) = goes_on.map_or((false, rest), |(_, behind)| (true, behind));
     // What it is told a second time, for the memory does not have it.
-    let rest = match rest.trim_start().strip_prefix(ABOUT.0) {
-      Some(about) => about.split_once(ABOUT.1).map_or("", |(_, behind)| behind),
-      None => rest,
-    };
+    let mut rest = rest;
+    while let Some(about) = rest.trim_start().strip_prefix(ABOUT.0) {
+      rest = about.split_once(ABOUT.1).map_or("", |(_, behind)| behind);
+    }
     let (by_app, rest) = match rest.split_once(FROM_APP) {
       Some((ahead, app)) => {
         let (app, behind) = app.split_once(APP_ENDS).unwrap_or_else(|| {

@@ -21,6 +21,7 @@ use super::compacting::{Compacts, NoneRuns, Summary, failed};
 use super::database::{self, Session};
 use super::fill::{Fill, keep_window};
 use super::history::{self, History};
+use super::memory::SpelledOut;
 use super::shared::{Asker, Instead, New, Shared, State, Waiting, WithFiles};
 use super::{Answerer, ChatError, Reason, memory, plan_first};
 use crate::agent::{self, AgentError, EarlierPicturesInWords, Fullness, Letters, Mail, Meanwhile, Part};
@@ -110,7 +111,7 @@ impl ToldBefore<'_> {
         history.tells_results();
       }
       database::between(look, chat, last.unwrap_or(0), until, |entry| history.add(entry))?;
-      let mut fill = None;
+      let (mut fill, mut spelled_out) = (None, None);
       match wanted {
         Wanted::Memory { request } => history.asks_for_summary(request),
         Wanted::Turn { reason, goes_on } => {
@@ -122,8 +123,9 @@ impl ToldBefore<'_> {
           fill = Some(Fill::look_up(look, chat, &begun)?);
           let plan = plan_first::look_up(look, chat)?;
           let so_far = SoFar { changed_files, plan };
-          if let Err(why) = history.spell_out(|command, message| commands.told(command, message, &so_far)) {
-            return Ok(Err(why));
+          match history.spell_out(|command, message| commands.told(command, message, &so_far)) {
+            Ok(told) => spelled_out = told,
+            Err(why) => return Ok(Err(why)),
           }
         }
       }
@@ -153,6 +155,7 @@ impl ToldBefore<'_> {
           EarlierPicturesInWords { prompt, images }
         }),
         fill: fill.unwrap_or_default(),
+        spelled_out,
       }))
     });
     known.await?.map_err(ChatError::CannotBeUsed)
@@ -171,6 +174,8 @@ pub(super) struct Keeper {
   compacting: Option<Compacting>,
   /// Only once the person has answered.
   compacts_later: Option<Answerer>,
+  /// What the last command has told, also after its turn: that can be tried again.
+  spelled_out: Option<SpelledOut>,
   room: (mpsc::UnboundedSender<Room>, mpsc::UnboundedReceiver<Room>),
   waiting: FuturesUnordered<BoxFuture<'static, ()>>,
 }
@@ -275,6 +280,7 @@ struct Known {
   parts: Vec<Part>,
   in_words: Option<EarlierPicturesInWords>,
   fill: Fill,
+  spelled_out: Option<SpelledOut>,
 }
 
 fn in_one(parts: &[Part]) -> (String, Vec<Image>) {
@@ -309,6 +315,7 @@ impl Keeper {
       turn: None,
       compacting: None,
       compacts_later: None,
+      spelled_out: None,
       room: mpsc::unbounded_channel(),
       waiting: FuturesUnordered::new(),
     }
@@ -448,6 +455,8 @@ impl Keeper {
     match self.shared.go_back(back.before, instead, back.with).await {
       Err(error) => _ = back.done.send(Err(error)),
       Ok(went_back) => {
+        // The next entries have the numbers of those that are gone.
+        self.spelled_out = None;
         self.refresh.notify_one();
         (back.forget)(&went_back.helpers);
         let _ = back.done.send(Ok((went_back.message, went_back.stay_after_all)));
@@ -494,10 +503,12 @@ impl Keeper {
       parts,
       in_words,
       fill,
+      spelled_out,
     } = match known.await {
       Ok(known) => known,
       Err(error) => return self.end(Ended::Failed(not_begun(&error)), None).await,
     };
+    self.spelled_out = spelled_out.or(self.spelled_out.take());
     let turn = turn_of(&given.by, session.clone(), parts, in_words);
     let mail = Mail::new(OfTurn {
       chat: Arc::downgrade(&self.shared),
@@ -612,7 +623,10 @@ impl Keeper {
     let made = match written {
       Ok(written) => match compacts.by.around.cover().await {
         Ok(cover) => {
-          let made = self.shared.made_memory(&compacts, written, cover).await;
+          let made = self
+            .shared
+            .made_memory(&compacts, written, cover, self.spelled_out.clone())
+            .await;
           made.map_err(|error| failed(error.told()))
         }
         Err(why) => Err(failed(Told::said(why))),
