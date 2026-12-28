@@ -18,6 +18,7 @@ use simpleharness_link::server::{ServerState, ServerStatus};
 use simpleharness_link::settings::{Change, Settings};
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
+use simpleharness_link::update::Update;
 use simpleharness_link::woken::Untold;
 use simpleharness_ui::clock::Clock;
 use tokio::sync::{Notify, OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, oneshot, watch};
@@ -210,6 +211,7 @@ struct Before {
   held: Vec<HeldFile>,
   limits: Vec<Limit>,
   usage: Vec<AccountUsage>,
+  update: Update,
   chats: BTreeMap<ChatId, Known>,
 }
 
@@ -242,6 +244,7 @@ impl Before {
       held: world.held.clone(),
       limits: world.limits.clone(),
       usage: world.usage.clone(),
+      update: world.update.clone(),
       chats: world.chats.iter().map(|chat| (chat.listed.id, known(chat))).collect(),
     }
   }
@@ -298,6 +301,9 @@ impl Inside {
     }
     if world.usage != before.usage {
       queue.put_for_all(follow, &News::Usage(world.usage.clone()));
+    }
+    if world.update != before.update {
+      queue.put_for_all(follow, &News::Update(world.update.clone()));
     }
     for chat in &world.chats {
       let known = before.chats.get(&chat.listed.id);
@@ -359,6 +365,7 @@ impl Inside {
       News::Held(world.held.clone()),
       News::Limits(world.limits.clone()),
       News::Usage(world.usage.clone()),
+      News::Update(world.update.clone()),
       News::Chats(world.chats.iter().map(Conversation::shown).collect()),
     ] {
       self.queue.put(To::Window(window.clone()), news);
