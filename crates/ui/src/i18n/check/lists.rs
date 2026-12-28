@@ -2,7 +2,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("app/src/chat/approval.rs", &["approval"]),
   ("app/src/chat/approval/words.rs", &["PowerShell"]),
   ("app/src/chat/transcript.rs", &["{chat} waits"]),
-  ("app/src/chat/transcript/lines.rs", &["bottom", "lines"]),
+  ("app/src/chat/transcript/lines.rs", &["bottom", "covered", "lines"]),
   (
     "app/src/frame/shortcuts.rs",
     &["Ctrl+N", "Ctrl+K", "Ctrl+,", "BrowserBack", "BrowserForward", "F6"],

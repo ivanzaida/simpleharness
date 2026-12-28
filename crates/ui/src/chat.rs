@@ -4,7 +4,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::CopyEvent;
-use lurq::app::theme::{IconSize, ShadowStyle};
+use lurq::app::theme::IconSize;
 use lurq::components::{self, Column, Row, Text, TextOverflow};
 use lurq::core::{ElementRef, RectObserver, Ref, Signal};
 use lurq::layout::Alignment;
@@ -14,12 +14,12 @@ use lurq::layout::text_style::{TextAlign, TextStyle};
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::{Button, ButtonPart, ButtonSize, ButtonVariant, Icon};
+use lurq::ui::{Button, ButtonSize, ButtonVariant, Icon};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 use url::Url;
 
-use crate::controls::{focus, icon_button, spinner, tip};
+use crate::controls::{focus, spinner, tip};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::notice::object_among;
@@ -656,18 +656,4 @@ fn small_link(ctx: &mut Ctx, id: String, name: &str, on_open: Arc<dyn Fn() + Sen
     .on_click(Keys::of(ctx).presses().once(&id, move || on_open()))
     .child(cut(name, Type::Label).color(Shade::Link));
   Element::from(link).id(id)
-}
-
-/// The label becomes a tooltip only with `.mount(ctx)`.
-pub fn to_the_end(words: &Words) -> Button {
-  icon_button("arrow-down", &words.t("chat.to_the_end"))
-    .size(ButtonSize::Md)
-    .style(ButtonPart::Root, |root| {
-      root
-        .background(Shade::Raised)
-        .foreground(Shade::Text)
-        .border(Border::inside(1.0, Shade::Edge))
-        .radius(Radius::Full)
-        .shadow(ShadowStyle::Md)
-    })
 }

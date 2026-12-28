@@ -1,12 +1,14 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use lurq::app::ctx::Ctx;
+use lurq::app::events::ScrollEvent;
 use lurq::components::VirtualizedList;
 use lurq::core::{ElementRect, ElementRef, Signal};
-use simpleharness_ui::controls::scrolled::{NEAR, Scrolled};
+use simpleharness_ui::controls::scrolled::{NEAR, Scrolled, WheelWithin};
 use simpleharness_ui::signals::set;
 
+use crate::known::lock;
 use crate::story::Key;
 
 /// Within so much above the end of the view lies the button that leads to the end.
@@ -18,6 +20,10 @@ pub struct Reading(Arc<Inner>);
 struct Inner {
   scrolled: Scrolled,
   is_away: Signal<bool>,
+  last_seen_answer: Signal<Option<u64>>,
+  within: WheelWithin,
+  turned: Mutex<Option<Turned>>,
+  turns: Signal<u64>,
   kept: Mutex<Kept>,
 }
 
@@ -30,6 +36,13 @@ struct Kept {
   is_at_end: bool,
   opened: Option<Opened>,
   folded: Option<Folded>,
+}
+
+#[derive(Clone, Copy)]
+enum Turned {
+  By(f32),
+  /// A notch glides, and further ones add to where it is going.
+  Glides(f32),
 }
 
 struct Placed {
@@ -73,6 +86,10 @@ impl Default for Reading {
     Self(Arc::new(Inner {
       scrolled,
       is_away: Signal::new(false),
+      last_seen_answer: Signal::new(None),
+      within: WheelWithin::default(),
+      turned: Mutex::default(),
+      turns: Signal::new(0),
       kept: Mutex::new(Kept {
         heights: HashMap::new(),
         steps: HashMap::new(),
@@ -94,6 +111,51 @@ impl Reading {
 
   pub fn is_away(&self) -> &Signal<bool> {
     &self.0.is_away
+  }
+
+  pub fn last_seen_answer(&self) -> &Signal<Option<u64>> {
+    &self.0.last_seen_answer
+  }
+
+  pub fn covered_below(&self) -> &Signal<f32> {
+    &self.scrolled().covered_below
+  }
+
+  pub fn within(&self) -> &WheelWithin {
+    &self.0.within
+  }
+
+  /// For what lies over the lines and not within them, which would not hear a wheel that turns there. Whether something in it
+  /// scrolls instead is known only after this.
+  pub fn hears_wheel(&self) -> impl Fn(ScrollEvent) + Send + Sync + 'static {
+    let reading = self.clone();
+    move |event: ScrollEvent| {
+      if event.delta_y == 0.0 {
+        return;
+      }
+      reading.0.within.turns();
+      let mut turned = lock(&reading.0.turned);
+      *turned = Some(match (*turned, event.notched) {
+        (Some(Turned::By(by)), false) => Turned::By(by - event.delta_y),
+        (_, false) => Turned::By(-event.delta_y),
+        (Some(Turned::Glides(to)), true) => Turned::Glides(to - event.delta_y),
+        (_, true) => Turned::Glides(reading.scrolled().scroll.scroll_target().1 - event.delta_y),
+      });
+      drop(turned);
+      reading.0.turns.update(|turns| *turns += 1);
+    }
+  }
+
+  /// In a render, for only there lurq lets something glide.
+  pub fn goes_with_the_wheel(&self, ctx: &Ctx) {
+    self.0.turns.get();
+    let turned = lock(&self.0.turned).take();
+    let scroll = &self.scrolled().scroll;
+    match turned.filter(|_| !self.0.within.is_taken()) {
+      Some(Turned::By(by)) => scroll.scroll_by(0.0, by),
+      Some(Turned::Glides(to)) => ctx.scroll_state_to(scroll, 0.0, to),
+      None => {}
+    }
   }
 
   pub fn list<'c, T>(&self, ctx: &'c mut Ctx, lines: &Arc<Vec<T>>) -> VirtualizedList<'c, T> {
@@ -187,9 +249,8 @@ impl Reading {
     if !nested || is_words && kept.is_at_end || kept.moved.as_ref().is_some_and(|moved| moved.priority >= priority) {
       return number;
     }
-    let view = self.scrolled().region.bounds();
-    let was = old.bounds();
-    if was.y < view.y + view.height && was.y + was.height > view.y {
+    let (view, was) = (self.scrolled().region.bounds(), old.bounds());
+    if was.y < view.y + view.height - self.covered_below().get_untracked() && was.y + was.height > view.y {
       kept.moved = Some(Moved {
         step: step.clone(),
         was,
@@ -309,9 +370,13 @@ impl Reading {
   }
 
   fn reveal(&self, step: &ElementRef, height: f32) {
-    let Scrolled { scroll, region, .. } = self.scrolled();
+    let Scrolled {
+      scroll,
+      region,
+      covered_below,
+    } = self.scrolled();
     let (step, view) = (step.bounds(), region.bounds());
-    let below = step.y + height + BUTTON - view.y - view.height;
+    let below = step.y + height + BUTTON + covered_below.get_untracked() - view.y - view.height;
     let by = below.min(step.y - view.y);
     if by > 0.0 {
       scroll.set_scroll(0.0, scroll.scroll_y() + by);
@@ -319,6 +384,6 @@ impl Reading {
   }
 
   fn lock(&self) -> MutexGuard<'_, Kept> {
-    self.0.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    lock(&self.0.kept)
   }
 }

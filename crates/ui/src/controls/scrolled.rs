@@ -1,9 +1,10 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lurq::app::ctx::Ctx;
-use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent};
+use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent, ScrollEvent};
 use lurq::components::{Column, VirtualizedList};
-use lurq::core::ElementRef;
+use lurq::core::{ElementRef, Signal};
 use lurq::layout::layout_kind::ScrollState;
 
 use super::focus;
@@ -14,10 +15,44 @@ pub const NEAR: f32 = 2.0;
 /// As far as lurq scrolls with an arrow.
 const STEP: f32 = 40.0;
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Scrolled {
   pub scroll: ScrollState,
   pub region: ElementRef,
+  pub covered_below: Signal<f32>,
+}
+
+impl Default for Scrolled {
+  fn default() -> Self {
+    Self {
+      scroll: ScrollState::default(),
+      region: ElementRef::default(),
+      covered_below: Signal::new(0.0),
+    }
+  }
+}
+
+/// lurq calls `on_scroll` of what scrolls within only if that can still go the way that the wheel turns.
+#[derive(Clone, Default)]
+pub struct WheelWithin(Arc<AtomicBool>);
+
+impl WheelWithin {
+  pub fn turns(&self) {
+    self.0.store(false, Ordering::Relaxed);
+  }
+
+  pub fn is_taken(&self) -> bool {
+    self.0.load(Ordering::Relaxed)
+  }
+
+  pub(crate) fn takes(ctx: &mut Ctx) -> impl Fn(ScrollEvent) + Clone + Send + Sync + 'static {
+    let within = ctx.use_context::<Self>().unwrap_or_default();
+    move |event: ScrollEvent| {
+      if event.delta_y != 0.0 {
+        within.0.store(true, Ordering::Relaxed);
+      }
+    }
+  }
 }
 
 impl Scrolled {
@@ -50,8 +85,8 @@ impl Scrolled {
   }
 
   fn takes_key(&self, event: &KeyboardEvent) -> bool {
-    let page = self.scroll.viewport_height();
-    let most = self.scroll.content_height() - page;
+    let page = self.scroll.viewport_height() - self.covered_below.get_untracked();
+    let most = self.scroll.content_height() - self.scroll.viewport_height();
     if most <= 0.0 || event.ctrl || event.alt || event.meta {
       return false;
     }
