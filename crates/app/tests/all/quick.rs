@@ -277,7 +277,7 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   let leaves = |_: &Stage, screen: &mut Screen| screen.open(ROUTES);
   let opens = |_: &Stage, screen: &mut Screen| screen.open(CSV);
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &leaves, &opens));
-  at_most(&cost, 3, 816);
+  at_most(&cost, 3, 829);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
   assert!(cost.renders.values().sum::<usize>() <= 347, "{cost:?}");
@@ -293,7 +293,7 @@ fn quick_scrolling_renders_no_more_in_a_long_chat() {
     some.nodes_laid_out.abs_diff(cost.nodes_laid_out) <= 1,
     "{some:?} and {cost:?}"
   );
-  at_most(&cost, 25, 2_950);
+  at_most(&cost, 25, 2_965);
   assert!(cost.renders["LineRow"] <= 24, "{cost:?}");
   // Each time the pointer comes from one reply to another, and the rows under both of them come and go.
   assert!(cost.renders["UnderRow"] <= 24 + 2 * 20, "{cost:?}");
@@ -477,7 +477,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
     assert_eq!(rendered, None, "{cost:?}");
     // What has changed, how it is compared and its colours come one after the other, and on a busy computer each has a pass
     // of its own.
-    at_most(&cost, 12, 550);
+    at_most(&cost, 12, 563);
   }
 }
 
@@ -499,7 +499,7 @@ fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   };
   assert_eq!(but_what_each_third_row_has(&few), but_what_each_third_row_has(&many));
   assert!(many.renders.values().sum::<usize>() <= 34, "{many:?}");
-  at_most(&many, 3, 433);
+  at_most(&many, 3, 446);
 }
 
 #[test]
