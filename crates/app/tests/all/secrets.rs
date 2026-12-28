@@ -4,7 +4,7 @@ use simpleharness_link::approval::{Approval, Need, Offer};
 use simpleharness_link::chat::{Question, Reply};
 use simpleharness_link::commands::Whose;
 use simpleharness_link::messages::Ask;
-use simpleharness_link::scripts::{Script, ScriptAsks, Secret};
+use simpleharness_link::scripts::{Program, Script, ScriptAsks, Secret, Since, ToRun, Want};
 use simpleharness_link::settings::{Change, KeptSecret};
 use simpleharness_link::turn::ToolCall;
 
@@ -313,4 +313,62 @@ fn secrets_that_a_command_waits_for_are_asked_for_at_once() {
   screen.click("secret-cancel");
   screen.until("the no", |_| !answers(&stage).is_empty());
   assert_eq!(answers(&stage), [(question, Reply::Dropped)]);
+}
+
+#[test]
+fn secrets_are_named_before_a_command_runs_for_the_first_time() {
+  let stage = stage();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let secret = |name: &str, purpose: &str| Secret {
+    name: name.into(),
+    purpose: purpose.into(),
+  };
+  let mut by = who("/release");
+  by.script = Some(Script {
+    run: 10,
+    name: "release".into(),
+    whose: Whose::Project,
+  });
+  let both = vec![
+    secret("GITHUB_TOKEN", "publishes releases"),
+    secret("NPM_TOKEN", "publishes packages"),
+  ];
+  let first = ToRun {
+    file: "release.js".into(),
+    wants: vec![
+      Want::Run(Program {
+        command: "gh release".into(),
+        only: None,
+      }),
+      Want::Secrets(both),
+    ],
+    trusted_folders: 0,
+    since: None,
+    code: Vec::new(),
+  };
+  let question = stage.chat(CSV, |chat| chat.asks(by.clone(), Question::ToRun(first.clone())));
+  screen.settle();
+  screen.picture("first-run-with-secrets");
+  let warning = says(&screen, "approval-warning");
+  assert!(
+    warning.contains("Use your secrets GITHUB_TOKEN, NPM_TOKEN"),
+    "{warning}"
+  );
+  let body = says(&screen, "approval-body");
+  assert!(body.contains("NPM_TOKEN It says: publishes packages"), "{body}");
+  stage.chat(CSV, |chat| chat.answered(question, Reply::Dropped));
+
+  let changed = ToRun {
+    since: Some(Since {
+      new: vec![Want::Secrets(vec![secret("NPM_TOKEN", "publishes packages")])],
+      gone: Vec::new(),
+    }),
+    ..first
+  };
+  stage.chat(CSV, |chat| chat.asks(by, Question::ToRun(changed)));
+  screen.settle();
+  let warning = says(&screen, "approval-warning");
+  assert!(warning.contains("New, use your secrets NPM_TOKEN"), "{warning}");
+  assert!(warning.contains("Use your secrets GITHUB_TOKEN"), "{warning}");
 }
