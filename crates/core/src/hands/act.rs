@@ -41,6 +41,8 @@ const SHORT: Duration = Duration::from_millis(10);
 /// The new Notepad mixes up what is typed faster, as others have found.
 const KEY: Duration = Duration::from_millis(5);
 const QUIET: Duration = Duration::from_millis(200);
+/// Once a value was read back, there is nothing left to wait for but that the window has drawn it.
+const QUIET_ONCE_SET: Duration = Duration::from_millis(50);
 const SETTLES: Duration = Duration::from_secs(5);
 const LIGHTS_UP: Duration = Duration::from_secs(1);
 const PRESS_RETURNS: Duration = Duration::from_secs(1);
@@ -136,6 +138,13 @@ enum Went {
   /// The app comes back from the press only when the dialog is closed, and tells nothing of its controls until then.
   OpenedDialog,
   NotAnswered,
+}
+
+fn long_enough(action: &Action, went: Went) -> Duration {
+  match (action, went) {
+    (Action::Set { .. }, Went::Arrived) => QUIET_ONCE_SET,
+    _ => QUIET,
+  }
 }
 
 impl Went {
@@ -255,7 +264,7 @@ impl Act for Hand {
 
 impl Hand {
   fn wait_until_at_rest(&self, look: &mut dyn Look, window: &Window, limit: Duration) -> Result<(), Trouble> {
-    self.observe(look, window, limit, None, Duration::ZERO).map(drop)
+    self.observe(look, window, limit, None, Duration::ZERO, QUIET).map(drop)
   }
 
   fn observe(
@@ -265,6 +274,7 @@ impl Hand {
     limit: Duration,
     before: Option<Mark>,
     wait_for_change: Duration,
+    long_enough: Duration,
   ) -> Result<bool, Trouble> {
     let _part = timing::start("settle");
     self.call.stop.check()?;
@@ -278,14 +288,14 @@ impl Hand {
       }
       // Between the beginnings of two pictures, for how long each of them takes says nothing of the window.
       let quiet_for = looked - *quiet_since.get_or_insert(looked);
-      let quiet = quiet_for >= QUIET;
+      let quiet = quiet_for >= long_enough;
       if began.elapsed() >= limit
         || (quiet && (changed || began.elapsed() >= wait_for_change || !frame::is_enabled(window.handle)))
       {
         return Ok(true);
       }
       let _part = timing::start("quiet");
-      let left = QUIET.saturating_sub(quiet_since.map_or(Duration::ZERO, |since| since.elapsed()));
+      let left = long_enough.saturating_sub(quiet_since.map_or(Duration::ZERO, |since| since.elapsed()));
       // The picture that tells whether it was quiet for long enough begins as soon as that can be told.
       let is_last = !quiet && left <= BEAT * 2;
       self.call.stop.wait(if is_last { left } else { BEAT })?;
@@ -363,7 +373,7 @@ impl Hand {
     if went.is_ok() && self.before.is_none() {
       self.before = Some(look.mark(window)?);
     }
-    let has_arrived = went.and_then(|went| self.has_arrived(look, window, went));
+    let has_arrived = went.and_then(|went| self.has_arrived(look, window, went, long_enough(action, went)));
     self.shown.rests();
     has_arrived
   }
@@ -480,7 +490,13 @@ impl Hand {
     }
   }
 
-  fn has_arrived(&mut self, look: &mut dyn Look, window: &Window, went: Went) -> Result<bool, Trouble> {
+  fn has_arrived(
+    &mut self,
+    look: &mut dyn Look,
+    window: &Window,
+    went: Went,
+    long_enough: Duration,
+  ) -> Result<bool, Trouble> {
     let before = self.before.expect("it is marked before anything is done");
     match went {
       Went::OpenedDialog => return Ok(true),
@@ -499,7 +515,7 @@ impl Hand {
     } else {
       self.pace.window_shows_action
     };
-    match self.observe(look, window, SETTLES, Some(before), wait) {
+    match self.observe(look, window, SETTLES, Some(before), wait, long_enough) {
       Err(Trouble::Closed) => Ok(true),
       Err(why) => Err(why),
       Ok(changed) => Ok(went == Went::Arrived || changed || !frame::is_enabled(window.handle)),
