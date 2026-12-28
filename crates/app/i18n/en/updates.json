@@ -30,7 +30,7 @@
     "nobody": "No agent works any more. The window closes for a moment and opens again here.",
     "says": "What you start meanwhile is waited for too. One that waits for you holds the update up until you have answered.",
     "stop": "Stop everything and update",
-    "take_back": "Don’t update now",
+    "take_back": "Don’t update",
     "title": "Update when these are done?",
     "under_way": "Updating to {{version}}",
     "when_done": "Update when done"

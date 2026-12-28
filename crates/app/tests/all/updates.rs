@@ -125,7 +125,7 @@ fn updates_are_told_of_in_words_that_open_and_load_nothing() {
   let mut screen = Screen::on(&stage);
   clicks(&mut screen, "sidebar-update");
   assert!(screen.shows("A link and a ferry, <b>bold</b>."), "{}", screen.texts());
-  screen.click_text("A link and a ferry");
+  screen.click_text("A link and a ferry, <b>bold</b>.");
   screen.settle();
   assert!(is_open(&screen, &Dialog::Update));
   assert!(!screen.texts().contains("harbour.example"));

@@ -17,6 +17,7 @@ use simpleharness_link::settings::{Account, AgentKind, General, Project, Setting
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, HelperNews, Image, Step, ToolCall, Usage};
+use simpleharness_link::update::Update;
 use simpleharness_ui::screen::png;
 pub use simpleharness_ui::screen::{now, time, zone};
 use url::Url;
@@ -57,6 +58,11 @@ pub fn world() -> World {
 pub fn world_with(csv: Conversation) -> World {
   World {
     settings: settings(),
+    update: Update {
+      version: "1.0.0".to_owned(),
+      is_installed: true,
+      ..Update::default()
+    },
     servers: servers(),
     tools: BTreeMap::from([
       ("Figma".to_owned(), tools(&FIGMA_TOOLS)),

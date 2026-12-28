@@ -43,10 +43,13 @@ impl Line {
       .id(id)
       .running(self.stands == Stands::Downloading)
       .on_click(press);
-    let place = Column::new().key("update").child(line);
+    let place = Column::new().key("update");
     match self.stands {
-      Stands::NotInstalled => place.foreground(Shade::Attention),
-      _ => place,
+      Stands::NotInstalled => {
+        let line = line.leading(crate::controls::symbol(symbol).color(Shade::Attention));
+        place.foreground(Shade::Attention).child(line)
+      }
+      _ => place.child(line),
     }
   }
 }
@@ -152,7 +155,7 @@ fn drawn(block: &Block) -> Element {
     Block::Point { deep, text } => {
       let dot = Row::new().size(DOT, DOT).rounded(Radius::Full).background(Shade::Soft);
       let dot = Row::new()
-        .height(Type::Label.line())
+        .height(Type::Label.wrapped_line())
         .flex_shrink(0.0)
         .align_items(Alignment::Center)
         .child(dot);
