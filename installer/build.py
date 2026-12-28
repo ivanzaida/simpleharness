@@ -7,7 +7,6 @@ It installs nothing. It needs WiX 5: dotnet tool install --global wix --version 
 import os
 import re
 import shutil
-import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -30,16 +29,6 @@ def run(*command, **more):
     return done.stdout
 
 
-def icon():
-    pictures = sorted((struct.unpack_from(">I", png, 16)[0], png) for png in (file.read_bytes() for file in (ROOT / "designs/icon").glob("*.png")))
-    head, begins = struct.pack("<3H", 0, 1, len(pictures)), 6 + 16 * len(pictures)
-    for side, png in pictures:
-        # A byte has no room for 256, which is written as 0.
-        head += struct.pack("<4B2H2I", side % 256, side % 256, 0, 0, 1, 32, len(png), begins)
-        begins += len(png)
-    return head + b"".join(png for _, png in pictures)
-
-
 def actions(work):
     made = work / "actions.dll"
     # A PC with nothing on it does not have the C runtime of Visual Studio.
@@ -58,8 +47,8 @@ def package(files, version, to):
         sys.exit(f"installer: this needs WiX {WIX}, and here is {found}")
     work = to.parent / f"{to.stem}.work"
     work.mkdir(parents=True, exist_ok=True)
-    (work / "simpleharness.ico").write_bytes(icon())
-    told = {"Version": version, "Files": files, "Names": ";".join(NAMES), "Icon": work / "simpleharness.ico", "Actions": actions(work)}
+    size = sum((files / name).stat().st_size for name in NAMES)
+    told = {"Version": version, "Files": files, "Names": ";".join(NAMES), "Kilobytes": size // 1024, "Actions": actions(work)}
     run(wix, "build", "-arch", "x64", *(word for name, value in told.items() for word in ("-d", f"{name}={value}")),
         "-intermediatefolder", work, "-pdbtype", "none", "-o", to, HERE / "simpleharness.wxs")
     shutil.rmtree(work)

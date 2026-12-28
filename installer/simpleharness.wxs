@@ -6,9 +6,9 @@
       AllowSameVersionUpgrades="yes"
       DowngradeErrorMessage="A newer version of simpleharness is already installed, so [ProductVersion] was not installed. Nothing was changed. To go back to it, remove the newer one first: chats, keys and settings stay." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
-    <Icon Id="simpleharness.ico" SourceFile="$(Icon)" />
-    <Property Id="ARPPRODUCTICON" Value="simpleharness.ico" />
-    <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- Windows Installer writes its own entry with the rights of Windows and cannot take it back with those of the person: a failed
+         install would leave one, and a failed update would lose the old one. The component `InstalledApp` has ours. -->
+    <Property Id="ARPSYSTEMCOMPONENT" Value="1" />
 
     <!-- Otherwise a file of the same version, or of a higher one, would stay and make a mix. -->
     <Property Id="REINSTALLMODE" Value="amus" />
@@ -61,6 +61,19 @@
       <File Source="$(Files)\THIRD-PARTY-LICENCES.txt" />
       <RegistryValue Root="HKCU" Key="Software\simpleharness\Installer" Name="Licences" Type="integer" Value="1" KeyPath="yes" />
     </Component>
+    <Component Id="InstalledApp" Directory="INSTALLFOLDER" Guid="C44E6FAC-1071-44DB-A042-10703CBC26B6">
+      <RegistryKey Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\simpleharness">
+        <RegistryValue Name="DisplayName" Type="string" Value="simpleharness" KeyPath="yes" />
+        <RegistryValue Name="DisplayVersion" Type="string" Value="[ProductVersion]" />
+        <RegistryValue Name="Publisher" Type="string" Value="[Manufacturer]" />
+        <RegistryValue Name="DisplayIcon" Type="string" Value="[INSTALLFOLDER]simpleharness.exe" />
+        <RegistryValue Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" />
+        <RegistryValue Name="EstimatedSize" Type="integer" Value="$(Kilobytes)" />
+        <RegistryValue Name="UninstallString" Type="string" Value="MsiExec.exe /X[ProductCode]" />
+        <RegistryValue Name="NoModify" Type="integer" Value="1" />
+        <RegistryValue Name="NoRepair" Type="integer" Value="1" />
+      </RegistryKey>
+    </Component>
     <Component Id="StartMenu" Directory="ProgramMenuFolder" Guid="D8D591C0-E8D5-4399-AFA5-DDE7655E9EE0">
       <Shortcut Id="StartMenu" Name="simpleharness" Target="[INSTALLFOLDER]simpleharness.exe" WorkingDirectory="INSTALLFOLDER" />
       <RegistryValue Root="HKCU" Key="Software\simpleharness\Installer" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
@@ -71,8 +84,6 @@
     <CustomAction Id="FindOtherFolder" BinaryRef="Actions" DllEntry="FindOtherFolder" />
     <CustomAction Id="FindInUse" BinaryRef="Actions" DllEntry="FindInUse" />
     <CustomAction Id="FindRestart" BinaryRef="Actions" DllEntry="FindRestart" />
-    <CustomAction Id="ForgetProduct" BinaryRef="Actions" DllEntry="ForgetProduct" Execute="rollback" />
-    <SetProperty Id="ForgetProduct" Value="[ProductCode]" Before="ForgetProduct" Sequence="execute" Condition="NOT Installed" />
     <CustomAction Id="RefuseOtherFolder" Error="simpleharness is already installed in [PREVIOUSFOLDER] and is updated there. To have it in another folder, remove it first: chats, keys and settings stay. Nothing was changed." />
     <CustomAction Id="RefuseInUse" Error="simpleharness is still running, or one of its files is in use: [InUse]. Close it with everything it does, then try again. Nothing was changed." />
     <CustomAction Id="RefuseRestart" Error="A file of simpleharness was in use, so everything was put back as it was. Close simpleharness with everything it does, then try again." />
@@ -85,8 +96,6 @@
       <Custom Action="FindInUse" After="RefuseOtherFolder" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RefuseInUse" After="FindInUse" Condition="InUse" />
       <!-- A program can start after that look. Until InstallFinalize all of it can still be taken back. -->
-      <!-- What is taken back goes in the opposite order: this comes after the entry of RegisterProduct. -->
-      <Custom Action="ForgetProduct" Before="RegisterProduct" Condition="NOT Installed" />
       <InstallExecute After="PublishProduct" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="FindRestart" After="RemoveExistingProducts" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RefuseRestart" After="FindRestart" Condition="WantsRestart" />

@@ -94,10 +94,17 @@ def listed():
         for at in range(winreg.QueryInfoKey(key)[0]):
             with winreg.OpenKey(key, winreg.EnumKey(key, at)) as app:
                 try:
-                    if winreg.QueryValueEx(app, "DisplayName")[0] == "simpleharness":
-                        found.append(winreg.QueryValueEx(app, "DisplayVersion")[0])
+                    if winreg.QueryValueEx(app, "DisplayName")[0] != "simpleharness":
+                        continue
+                    version = winreg.QueryValueEx(app, "DisplayVersion")[0]
                 except FileNotFoundError:
-                    pass
+                    continue
+                try:
+                    is_hidden = winreg.QueryValueEx(app, "SystemComponent")[0] == 1
+                except FileNotFoundError:
+                    is_hidden = False
+                if not is_hidden:
+                    found.append(version)
     return found
 
 
@@ -183,11 +190,7 @@ class Package(unittest.TestCase):
 
     def assert_gone(self, folder=USUAL):
         self.assertFalse(folder.exists(), content(folder).keys())
-        if listed():
-            asks = r"reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall /s & reg query HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall /s /f simpleharness"
-            left = subprocess.run(f"cmd /c {asks}", capture_output=True, text=True, errors="replace").stdout
-            lines = "\n".join(line[:260] for line in self.log.splitlines() if re.search("ForgetProduct|Uninstall|RegisterProduct|Executing op: ProductInfo|Executing op: End|Rollback", line))
-            self.fail(left[-2500:] + "\nLOG\n" + lines[-6000:])
+        self.assertEqual(listed(), [], self.told())
         self.assertFalse(MENU.exists())
 
     def opened(self, wait):
@@ -257,6 +260,15 @@ class Installing(Package):
                 self.assertEqual(self.opened(20), f"new simpleharness.exe in {folder}\\")
                 self.remove("new", ui)
                 self.assert_gone(folder)
+
+    def test_entry_under_the_installed_apps_removes_it(self):
+        self.install("old")
+        self.install("new")
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\simpleharness") as app:
+            told = {name: winreg.QueryValueEx(app, name)[0] for name in ("UninstallString", "InstallLocation", "DisplayIcon")}
+        self.assertEqual(told, {"UninstallString": f"MsiExec.exe /X{product(FOLDER / 'new.msi')}", "InstallLocation": f"{USUAL}\\", "DisplayIcon": str(USUAL / "simpleharness.exe")})
+        self.assertEqual(subprocess.run(told["UninstallString"] + " /quiet", timeout=300).returncode, 0)
+        self.assert_gone()
 
     def test_update_in_the_usual_folder(self):
         self.install("old")
@@ -351,6 +363,10 @@ class Failing(Package):
                 self.install(self.variant("new", step), wants=FAILED)
                 self.assert_whole("old")
                 self.assertIsNone(self.opened(3))
+                self.remove("old")
+                self.assert_gone()
+                self.install("old")
+                self.install(self.variant("new", step), wants=FAILED)
                 self.install("new")
                 self.assert_whole("new")
                 self.remove("new")
