@@ -294,7 +294,8 @@ async fn check(
 
 #[cfg(test)]
 mod tests {
-  use std::sync::atomic::{AtomicUsize, Ordering};
+  use std::io::Write;
+  use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
   use std::time::UNIX_EPOCH;
 
   use super::super::{done, steps, tests::in_short, tests::who};
@@ -470,12 +471,17 @@ mod tests {
       let next = |files: Files, call: Vec<FileChange>| files.after(&done(&who("Codex"), &steps(&files, &call)));
       calls.into_iter().fold(Files::default(), next)
     };
+    let written = AtomicU64::new(0);
     let has = |files: &[(&str, &str)]| {
       for name in ["a", "b"] {
         let _ = fs::remove_file(folder.path().join(name));
       }
       for (name, text) in files {
-        fs::write(folder.path().join(name), text).unwrap();
+        let mut file = fs::File::create(folder.path().join(name)).unwrap();
+        file.write_all(text.as_bytes()).unwrap();
+        // The clock can stand still between two of them, and then the second is not seen to be another one.
+        let time = UNIX_EPOCH + Duration::from_secs(written.fetch_add(1, Ordering::Relaxed));
+        file.set_modified(time).unwrap();
       }
     };
     let look = async |files: Files| {
