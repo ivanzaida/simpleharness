@@ -382,7 +382,6 @@ class Cancelling(Package):
             over.set()
             presses.join()
         self.assertGreater(seen["windows"], 0, "no window has a Cancel: " + "\n".join(dict.fromkeys(seen["all"])))
-        self.seen = "\n".join(dict.fromkeys(seen["all"]))
         return seen["buttons"]
 
     def press_cancel(self, over, seen):
@@ -427,39 +426,24 @@ class Cancelling(Package):
         self.assert_whole("old")
         self.assertIsNone(self.opened(3))
 
-    def probe(self, step, words, package):
-        if step:
-            in_database(package, f"UPDATE `InstallExecuteSequence` SET `Condition` = '0' WHERE `Action` = '{step}'")
-        try:
-            buttons = self.cancel_while_slow(words, 0)
-            code = 0
-        except AssertionError as error:
-            buttons, code = "-", str(error)[:1500]
-        self.fail(f"PROBE without {step}: buttons {buttons} code {code} known {known()} listed {listed()} files {len(content(USUAL))}\n{getattr(self, 'seen', '')}")
+    def test_cancel_is_away_while_the_old_version_goes(self):
+        self.install(self.slow("old", 3400, "UPGRADINGPRODUCTCODE"))
+        self.assertEqual(self.cancel_while_slow(f'/i "{FOLDER / "new.msi"}" /qb', 0), 0)
+        self.assert_whole("new")
+        self.remove("new")
+        self.assert_gone()
 
-    def probe_update(self, step):
-        self.install(self.slow("old", 3601, "UPGRADINGPRODUCTCODE"))
-        package = self.variant("new")
-        self.probe(step, f'/i "{package}" /qb', package)
+    def test_cancel_is_away_in_a_removal(self):
+        self.install(self.slow("old", 3400, "REMOVE"))
+        self.assertEqual(self.cancel_while_slow(f'/x {product(FOLDER / "old.msi")} /qb', 0), 0)
+        self.assert_gone()
 
-    def probe_removal(self, step):
-        package = self.slow("old", 3601, "REMOVE")
-        if step:
-            in_database(package, f"UPDATE `InstallExecuteSequence` SET `Condition` = '0' WHERE `Action` = '{step}'")
+    def test_probe(self):
+        package = self.slow("old", 3400, "REMOVE")
+        in_database(package, "UPDATE `InstallExecuteSequence` SET `Condition` = '0' WHERE `Action` = 'HideCancelOfRemoval'")
         self.install(package)
-        self.probe(None, f'/x {product(FOLDER / "old.msi")} /qb', package)
-
-    def test_a(self):
-        self.probe_update(None)
-
-    def test_b(self):
-        self.probe_update("HideCancelOfUpdate")
-
-    def test_c(self):
-        self.probe_removal(None)
-
-    def test_d(self):
-        self.probe_removal("HideCancelOfRemoval")
+        buttons = self.cancel_while_slow(f'/x {product(FOLDER / "old.msi")} /qb', CANCELLED)
+        self.fail(f"PROBE {buttons} {known()} {listed()} {len(content(USUAL))}")
 
 
 class Failing(Package):
