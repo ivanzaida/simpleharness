@@ -587,10 +587,20 @@ mod tests {
   #[test]
   fn secrets_with_lines_that_are_indented_are_blacked_out_as_a_whole() {
     let far = format!("pin:\n{}4711", " ".repeat(1000));
-    for value in ["pin:\n  4711", "pin:  \n\t4711", "pin:\n\n  \n  4711", "a b\n c d\n e", &far] {
+    for value in [
+      "pin:\n  4711",
+      "pin:  \n\t4711",
+      "pin:\n\n  \n  4711",
+      "a b\n c d\n e",
+      &far,
+    ] {
       let hidden = hidden(&[value]);
       let in_json = Json::from(value).to_string();
-      for said in [value.to_owned(), value.replace('\n', "\r\n"), in_json[1..in_json.len() - 1].to_owned()] {
+      for said in [
+        value.to_owned(),
+        value.replace('\n', "\r\n"),
+        in_json[1..in_json.len() - 1].to_owned(),
+      ] {
         for size in [1, 2, 5, 2000] {
           let shown = in_pieces(&hidden, format!("<{said}>").as_bytes(), size);
           assert_eq!(shown, "<[hidden]>", "{said:?} {size}");

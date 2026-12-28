@@ -1423,9 +1423,13 @@ async fn script_has_an_end_when_its_room_goes_away() {
 const VALUE: &str = "made-up/Value.4711";
 
 async fn add_secret(office: &Office, name: &str) {
+  add_secret_with(office, name, VALUE).await;
+}
+
+async fn add_secret_with(office: &Office, name: &str, value: &str) {
   let secret = Change::AddSecret(NewSecret {
     name: name.into(),
-    value: Typed::new(VALUE),
+    value: Typed::new(value),
     purpose: "publishes releases".into(),
     project: None,
   });
@@ -1475,6 +1479,86 @@ async fn script_gives_a_secret_to_a_program_and_never_gets_its_value() {
   allows(&room, &mut screen, Allows::Once).await;
   let fault = fails(&mut screen).await;
   assert_eq!(fault.kind, FaultKind::NotNamed(NotNamed::UseSecret("OTHER".into())));
+}
+
+#[tokio::test]
+async fn script_that_has_read_a_secret_gives_it_on_and_shows_it_nowhere() {
+  const PLAIN: &str = "made-up-4711";
+  let quoted = "made \"up\\by nobody";
+  let office = Office::new(&[("app/a.txt", quoted), ("app/plain.txt", PLAIN)]).await;
+  add_secret_with(&office, "QUOTED", quoted).await;
+  add_secret_with(&office, "PLAIN", PLAIN).await;
+  let [gives, says_nothing] = match cfg!(windows) {
+    true => [
+      "project.run('cmd', ['/c', 'exit 0']",
+      "'cmd', ['/c', 'rem', quoted, plain]",
+    ],
+    false => ["project.run('sh', ['-c', ':']", "'sh', ['-c', ':', quoted, plain]"],
+  };
+  let body = format!(
+    "await {gives}, {{ secrets: ['QUOTED', 'PLAIN'] }});
+    const quoted = await project.read('a.txt');
+    const plain = await project.read('plain.txt');
+    await project.write('b.txt', quoted);
+    await project.edit('b.txt', quoted, `${{quoted}}, ${{plain}}`);
+    await project.search(plain);
+    await project.run({says_nothing});
+    await project.run({says_nothing}, {{ background: true }});
+    await store.set(plain, quoted);
+    show((await store.get(plain)) === null);
+    for (const attempt of [() => project.write(`${{plain}}.txt`, ''), () => project.run(plain)])
+      try {{ await attempt(); show('done'); }} catch (error) {{ show(error.message); }}
+    await project.run(plain);"
+  );
+  let uses = "secrets: { QUOTED: 'a', PLAIN: 'b' }, project: { read: ['*.txt'], write: ['*.txt'], run: ['cmd', 'sh'] }";
+  write(&office, "release", &script(uses, &body));
+  let room = office.room(Mode::Read).await;
+  let mut screen = Screen::of(&room);
+  starts(&office, &room, "/release").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  let mut seen = Vec::new();
+  loop {
+    let news = screen
+      .until(|what| matches!(what, What::Asked { .. }) || ended(what).is_some())
+      .await;
+    let asked = news.iter().find(|(_, what)| matches!(what, What::Asked { .. }));
+    let asked = asked.map(|(number, _)| *number);
+    seen.extend(news);
+    let Some(number) = asked else { break };
+    let yes = Reply::Decision(Decision::Allow { offer: None });
+    room.answer(number, yes).await.unwrap();
+  }
+  let shown: Vec<_> = seen
+    .iter()
+    .filter_map(|(_, what)| match what {
+      What::OfScript {
+        what: ScriptNews::Shows(text),
+        ..
+      } => Some(&**text),
+      _ => None,
+    })
+    .collect();
+  assert_eq!(shown[0], "false", "{shown:?}");
+  assert!(shown[1].starts_with("The name of the file has a secret"), "{shown:?}");
+  assert_eq!(shown[2], "The manifest does not name `[hidden]` in `uses.project.run`.");
+  let Some(ScriptEnded::Failed(fault)) = seen.last().and_then(|(_, what)| ended(what)) else {
+    panic!("{seen:?}")
+  };
+  assert_eq!(fault.kind, FaultKind::NotNamed(NotNamed::Run("[hidden]".into())));
+
+  let written = fs::read_to_string(office.path("app/b.txt")).unwrap();
+  assert_eq!(written, format!("{quoted}, {PLAIN}"));
+  assert!(!office.path(&format!("app/{PLAIN}.txt")).exists());
+
+  let tasks = room.tasks().watch().borrow().clone();
+  let last = &tasks.last().unwrap().command;
+  assert!(last.ends_with("\"[hidden]\" \"[hidden]\""), "{last}");
+  room.chat().all_saved().await;
+  let told = format!("{seen:?}{tasks:?}{:?}", office.log(room.chat().id()));
+  for part in [PLAIN, "by nobody"] {
+    assert!(!told.contains(part), "{told}");
+    is_kept_only_in(&office, part, &["a.txt", "b.txt", "plain.txt"]);
+  }
 }
 
 #[tokio::test]

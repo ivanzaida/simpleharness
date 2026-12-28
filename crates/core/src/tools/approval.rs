@@ -391,7 +391,8 @@ impl Request {
     });
     let secrets: Vec<_> = secrets.collect();
     let needs = self.needs.iter().zip(&self.special);
-    let needs = needs.filter_map(|(need, special)| need.shown(special.clone(), &self.works_in, &secrets, &self.hidden, &mut room));
+    let needs = needs
+      .filter_map(|(need, special)| need.shown(special.clone(), &self.works_in, &secrets, &self.hidden, &mut room));
     let needs = needs.collect();
     let changes = self
       .changes
@@ -565,7 +566,12 @@ impl Grant {
       Self::Server(server) => shown::Offer::Server(visible(&server.name)),
       Self::Site(site) => shown::Offer::Site(site.strip_suffix(":443").unwrap_or(site).into()),
       Self::Folder(folder) => shown::Offer::Folder(name_written_out(&plain(folder))),
-      Self::Secrets(secrets) => shown::Offer::Secrets(secrets.iter().map(|secret| written_out(&secret.name).into_owned()).collect()),
+      Self::Secrets(secrets) => shown::Offer::Secrets(
+        secrets
+          .iter()
+          .map(|secret| written_out(&secret.name).into_owned())
+          .collect(),
+      ),
     }
   }
 }

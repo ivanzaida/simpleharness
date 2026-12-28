@@ -105,6 +105,9 @@ uses: {
   [secrets](tools/commands.md#secrets) and what that cannot do. The question before the first run names them, in orange. It names the
   secret of the project in which the command runs, and only then one for every project. That a file of the project names a secret gives
   nobody a right to it: nothing happens before your yes.
+- **A value that the script has read from a file** goes on as it is to `project.write`, `project.edit` and `project.run`. The step, the
+  question, the task and the log show `[hidden]` for it, and so does what `store` keeps. A file with a value in its name is not changed,
+  for the chat keeps the names of files.
 - **If a secret is not there**, "Add secret" opens with its name. The command goes on once it is saved, and gets the error `denied` if you
   close that.
 - **At most 12 entries of a kind.** Else a bad one could hide in a long list.

@@ -285,7 +285,10 @@ fn leads_to(
     };
     let is_there = || {
       let settings = desk.known.settings().get_untracked();
-      settings.secrets_of(project).iter().any(|secret| is_same_variable(&secret.name, name))
+      settings
+        .secrets_of(project)
+        .iter()
+        .any(|secret| is_same_variable(&secret.name, name))
     };
     if was_closed && !is_there() && !sending.with_untracked(Sending::is_on_its_way) {
       let reply = Reply::Dropped;

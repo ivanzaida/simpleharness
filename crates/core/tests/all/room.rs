@@ -246,6 +246,10 @@ async fn room_keeps_no_secret_of_a_command_and_of_no_file_that_has_one() {
   assert!(!format!("{seen:?}").contains(value));
   assert!(fs::read_to_string(office.path("app/a.txt")).unwrap().contains(value));
   room.chat().all_saved().await;
+  is_kept_only_in(&office, value, &["a.txt"]);
+}
+
+fn is_kept_only_in(office: &Office, value: &str, files: &[&str]) {
   let mut looked_at = 0;
   let mut folders = vec![office.path("")];
   while let Some(folder) = folders.pop() {
@@ -253,7 +257,7 @@ async fn room_keeps_no_secret_of_a_command_and_of_no_file_that_has_one() {
       let entry = entry.unwrap();
       if entry.file_type().unwrap().is_dir() {
         folders.push(entry.path());
-      } else if entry.file_name() != "a.txt" {
+      } else if !files.iter().any(|file| entry.file_name() == **file) {
         looked_at += 1;
         let bytes = fs::read(entry.path()).unwrap_or_default();
         let has = bytes.windows(value.len()).any(|part| part == value.as_bytes());
