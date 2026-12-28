@@ -84,7 +84,6 @@ impl Shipmap {
     change(&mut self.shelf.lock().unwrap());
   }
 
-  /// What was asked for, and with which words.
   pub fn asked(&self) -> Vec<String> {
     self.shelf.lock().unwrap().asked.clone()
   }

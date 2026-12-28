@@ -5,6 +5,7 @@ use lurq::app::ctx::Ctx;
 use lurq::core::{Memo, Signal};
 use lurq::node::Element;
 use simpleharness_link::messages::Ask;
+use simpleharness_link::told::Told;
 use simpleharness_link::update::{Changed, Offer, Stands, Update};
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{WIDTH, buttons, question, refused, says};
@@ -41,8 +42,7 @@ pub fn open(desk: &Desk) {
   });
 }
 
-/// What the runner says of an update makes the window close, and show once what has changed.
-pub fn follow(ctx: &mut Ctx, desk: &Desk) {
+pub fn closes_and_shows_what_changed(ctx: &mut Ctx, desk: &Desk) {
   let (desk, has_shown) = (desk.clone(), AtomicBool::new(false));
   ctx.on_effect(move || {
     let (closes, is_new) = desk.known.update().with(|now| {
@@ -67,10 +67,7 @@ pub struct OfUpdate {
 #[derive(Clone, PartialEq)]
 enum Shows {
   Offer(Offer),
-  Failure {
-    version: String,
-    why: simpleharness_link::told::Told,
-  },
+  Failure { version: String, why: Told },
   Nothing,
 }
 
@@ -169,10 +166,15 @@ impl Component for WhatIsNew {
   }
 }
 
+#[derive(Clone, Default, PartialEq)]
+struct Wanted {
+  version: String,
+  is_under_way: bool,
+}
+
 pub struct UpdateWaits {
   desk: Desk,
-  /// The version, and whether somebody has already said that it is to be installed.
-  now: Memo<Option<(String, bool)>>,
+  wanted: Memo<Option<Wanted>>,
   chats: Memo<Vec<ChatThatGoesOn>>,
   has_all: Signal<bool>,
   asking: Errand,
@@ -184,26 +186,29 @@ impl Component for UpdateWaits {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     let (update, known) = (desk.known.update().clone(), desk.known.clone());
-    let now = ctx.memo(move || {
+    let wanted = ctx.memo(move || {
       update.with(|now| {
         let version = match (&now.stands, &now.offer) {
           (Stands::NotInstalled { version, .. }, _) => Some(version),
           (_, offer) => offer.as_ref().map(|offer| &offer.version),
         };
-        version.map(|version| (version.clone(), now.stands.is_under_way()))
+        version.map(|version| Wanted {
+          version: version.clone(),
+          is_under_way: now.stands.is_under_way(),
+        })
       })
     });
     closes_if(ctx, &desk, {
-      let (now, was_under_way) = (now.clone(), AtomicBool::new(false));
+      let (wanted, was_under_way) = (wanted.clone(), AtomicBool::new(false));
       move || {
-        let is_under_way = now.with(|now| now.as_ref().map(|(_, is_under_way)| *is_under_way));
+        let is_under_way = wanted.with(|wanted| wanted.as_ref().map(|wanted| wanted.is_under_way));
         let was_under_way = was_under_way.fetch_or(is_under_way == Some(true), Ordering::Relaxed);
         is_under_way.is_none() || (was_under_way && is_under_way == Some(false))
       }
     });
     Self {
       desk,
-      now,
+      wanted,
       chats: ctx.memo(move || busy_chats(&known)),
       has_all: ctx.signal(false),
       asking: Errand::default(),
@@ -213,7 +218,7 @@ impl Component for UpdateWaits {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let opened = ctx.props::<OfUpdate>().opened.clone();
     let words = Words::of(ctx);
-    let (version, is_under_way) = self.now.get().unwrap_or_default();
+    let Wanted { version, is_under_way } = self.wanted.get().unwrap_or_default();
     let chats = self.chats.get();
     let (is_asking, is_away) = (self.asking.is_busy(), self.desk.known.is_away());
     let title = match is_under_way {

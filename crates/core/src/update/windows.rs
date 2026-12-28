@@ -30,7 +30,6 @@ use super::Installer;
 use super::record::{LOG, Record};
 use crate::process::let_children_outlive_this_program;
 
-/// The first argument of the runner's program when it only waits for the installer.
 pub const AFTER_UPDATE: &str = "--after-update";
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;

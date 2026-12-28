@@ -1,5 +1,3 @@
-//! What a runner does by itself once a day, however often it is started. It keeps no runner from ending.
-
 use std::sync::{Arc, Mutex, PoisonError};
 
 use jiff::{SignedDuration, Timestamp};
@@ -32,7 +30,6 @@ impl Daily {
     }
   }
 
-  /// Changes when something is done that was due.
   pub fn follow(&self) -> watch::Receiver<()> {
     self.done.subscribe()
   }

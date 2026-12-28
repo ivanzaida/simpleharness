@@ -149,7 +149,6 @@ impl Updating {
     self.now.borrow().stands == Stands::Installing
   }
 
-  /// For the daily look, which says nothing if it fails.
   pub async fn looks_by_itself(&self) {
     if let Err(error) = self.looks().await {
       tracing::info!(%error, "nobody knows today whether there is a newer version");

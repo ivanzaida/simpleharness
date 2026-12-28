@@ -55,7 +55,7 @@ impl Component for Frame {
     ctx.provide(desk.clone());
     let layout = Layout::new(ctx, &desk);
     ctx.provide(layout);
-    updates::follow(ctx, &desk);
+    updates::closes_and_shows_what_changed(ctx, &desk);
     Self {
       around,
       shortcuts: Shortcuts::of(&desk),

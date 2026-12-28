@@ -311,8 +311,9 @@ fn updates_are_looked_for_under_general_and_can_be_switched_off() {
     "{}",
     screen.texts()
   );
-  screen.scroll("look-for-update", 4000.0);
+  screen.scroll("start-with", 4000.0);
   screen.settle();
+  assert!(screen.in_view("look-for-update"));
   screen.picture("update-settings");
 
   stage.refuses(|ask| matches!(ask, Ask::LookForUpdate), REFUSED);

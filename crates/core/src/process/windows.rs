@@ -70,7 +70,7 @@ pub(crate) fn limit_this_program(by: Limit) -> io::Result<()> {
   Ok(())
 }
 
-/// The job whose end is that of all in it. Nobody closes it before we end.
+/// Nobody closes it before we end.
 static ENDS_WITH_US: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 
 /// Those that run by now too.

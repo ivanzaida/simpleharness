@@ -1,5 +1,3 @@
-//! What a runner writes down before the installer starts, for the next one, which can be of either version.
-
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -24,7 +22,6 @@ pub struct Record {
   pub to: String,
   pub releases: Vec<Release>,
   pub is_cut: bool,
-  /// What the installer said when it did not end well.
   #[serde(default)]
   pub ended: Option<u32>,
   #[serde(default)]
