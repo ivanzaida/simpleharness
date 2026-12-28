@@ -2,7 +2,7 @@
 #[cfg_attr(target_os = "macos", path = "hidden/mac.rs")]
 mod system;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
@@ -31,69 +31,76 @@ impl fmt::Debug for Hidden {
 /// One that is not in ASCII, which not every program can write.
 struct Letter {
   length: usize,
-  /// The longest first.
+  /// Those by which it can be told from other letters.
   ways: Arc<[Vec<u8>]>,
 }
 
 impl Letter {
   fn new(letter: char) -> Self {
     let text = letter.to_string();
-    let missing = "?".repeat(letter.len_utf16());
-    let misread = system::misread(&text).into_iter().map(String::into_bytes);
-    let in_utf_16 = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let number = u32::from(letter);
+    // As Python writes what its code page lacks.
+    let escaped = match number {
+      0..=0xff => format!("\\x{number:02x}"),
+      0x100..=0xffff => format!("\\u{number:04x}"),
+      _ => format!("\\U{number:08x}"),
+    };
     let mut ways = system::in_code_pages(&text);
-    ways.extend(misread);
-    ways.extend([in_utf_16, missing.into(), UNREADABLE.into(), text.into_bytes()]);
-    ways.retain(|way| !way.is_empty());
-    ways.sort_by_key(|way| std::cmp::Reverse(way.len()));
+    ways.extend(system::misread(&text).into_iter().map(String::into_bytes));
+    ways.push(text.encode_utf16().flat_map(u16::to_le_bytes).collect());
+    ways.extend([escaped.into_bytes(), text.into_bytes()]);
+    ways.retain(|way| !says_nothing(way));
     Self {
       length: letter.len_utf8(),
       ways: ways.into(),
     }
   }
 
-  fn begins(&self, bytes: &[u8]) -> Written {
-    if self
-      .ways
-      .iter()
-      .any(|way| way.len() > bytes.len() && way.starts_with(bytes))
+  fn begins(&self, bytes: &[u8]) -> Begins {
+    let mut begins = Begins::default();
+    for way in self.ways.iter() {
+      begins.goes_on |= way.len() > bytes.len() && way.starts_with(bytes);
+      if bytes.starts_with(way) {
+        begins.ends.push((way.len(), true));
+      }
+    }
+    // Some programs put one mark for the whole letter, others one for each of its bytes.
+    for mark in MISSING {
+      let mut rest = bytes;
+      for count in 1..=self.length {
+        begins.goes_on |= rest.len() < mark.len() && mark.starts_with(rest);
+        let Some(behind) = rest.strip_prefix(mark) else {
+          break;
+        };
+        begins.ends.push((count * mark.len(), false));
+        rest = behind;
+      }
+    }
+    if let Err(error) = std::str::from_utf8(&bytes[..bytes.len().min(4)])
+      && error.valid_up_to() == 0
     {
-      return Written::Cut;
+      match error.error_len() {
+        // A code page that is not known here has some letter at this place.
+        Some(_) => begins.ends.push((1, false)),
+        None => begins.goes_on = true,
+      }
     }
-    if let Some(way) = self.ways.iter().find(|way| bytes.starts_with(way)) {
-      return Written::Is {
-        length: way.len(),
-        is_certain: !says_nothing(way),
-      };
-    }
-    match std::str::from_utf8(&bytes[..bytes.len().min(4)]) {
-      Err(error) if error.valid_up_to() > 0 => Written::Not,
-      Err(error) if error.error_len().is_none() => Written::Cut,
-      // A code page that is not known here has some letter at this place.
-      Err(_) => Written::Is {
-        length: 1,
-        is_certain: false,
-      },
-      Ok(_) => Written::Not,
-    }
+    begins
   }
 }
 
-enum Written {
-  Not,
+#[derive(Default)]
+struct Begins {
+  /// How long it can be, and whether it can be told from other letters.
+  ends: Vec<(usize, bool)>,
   /// It may go on behind the end.
-  Cut,
-  Is {
-    length: usize,
-    /// Whether it can be told from other letters.
-    is_certain: bool,
-  },
+  goes_on: bool,
 }
 
-const UNREADABLE: &str = "\u{fffd}";
+const MISSING: [&[u8]; 2] = [b"?", "\u{fffd}".as_bytes()];
 
 fn says_nothing(written: &[u8]) -> bool {
-  written.iter().all(|byte| *byte == b'?') || written == UNREADABLE.as_bytes()
+  written.iter().all(|byte| *byte == b'?') || written == MISSING[1]
 }
 
 struct Form {
@@ -123,12 +130,43 @@ enum Writing {
   Address,
 }
 
-enum Fits {
-  Not,
+/// A letter can be read in several ways, so a value can end here and also go on.
+#[derive(Default)]
+struct Fits {
+  end: Option<usize>,
   /// As far as there is something to compare: so many bytes of the form.
-  SoFar(usize),
-  /// Up to here.
-  To(usize),
+  so_far: Option<usize>,
+}
+
+impl Fits {
+  fn to(end: usize) -> Self {
+    Self {
+      end: Some(end),
+      so_far: None,
+    }
+  }
+
+  fn so_far(fitting: usize) -> Self {
+    Self {
+      end: None,
+      so_far: Some(fitting),
+    }
+  }
+
+  fn or(self, other: Self) -> Self {
+    Self {
+      end: self.end.max(other.end),
+      so_far: self.so_far.max(other.so_far),
+    }
+  }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Walk {
+  at: usize,
+  fitting: usize,
+  /// With nothing but `?` for each letter, any text in another script would be a value.
+  is_certain: bool,
 }
 
 impl Form {
@@ -152,7 +190,10 @@ impl Form {
 
   fn can_begin_with(&self) -> Vec<u8> {
     match self.letters.get(&0) {
-      Some(letter) => letter.ways.iter().map(|way| way[0]).chain(0x80..=0xff).collect(),
+      Some(letter) => {
+        let ways = letter.ways.iter().map(|way| way[0]);
+        ways.chain([b'?']).chain(0x80..=0xff).collect()
+      }
       None => vec![self.bare[0]],
     }
   }
@@ -165,48 +206,72 @@ impl Form {
   fn fits(&self, bytes: &[u8], from: usize) -> Fits {
     let (rest, whole) = (&bytes[from..], self.text.as_bytes());
     if rest.starts_with(whole) {
-      return Fits::To(from + whole.len());
+      return Fits::to(from + whole.len());
     }
-    let mut so_far = match whole.starts_with(rest) {
-      true => Some(rest.len().min(self.bare.len() - 1)),
-      false => None,
+    let mut fits = match whole.starts_with(rest) {
+      true => Fits::so_far(rest.len().min(self.bare.len() - 1)),
+      false => Fits::default(),
     };
     let writings = [Writing::Plain, Writing::Json, Writing::Address].into_iter();
     for writing in writings.filter(|writing| *writing == Writing::Plain || self.is_value) {
-      match self.fits_loosely(bytes, from, 0, writing) {
-        Fits::To(end) => return Fits::To(end),
-        Fits::SoFar(fitting) => so_far = so_far.max(Some(fitting)),
-        Fits::Not => {}
+      let loosely = self.fits_loosely(bytes, from, 0, writing);
+      if loosely.end.is_some() {
+        return loosely;
       }
+      fits = fits.or(loosely);
     }
-    so_far.map_or(Fits::Not, Fits::SoFar)
+    fits
   }
 
-  /// `start` is where in the value it begins. A console breaks a long line in the middle of a value, colours can begin there,
-  /// and UTF-16 has a zero behind each letter.
+  /// `start` is where in the value it begins.
   fn fits_loosely(&self, bytes: &[u8], from: usize, start: usize, writing: Writing) -> Fits {
-    let (mut at, mut fitting) = (from, start);
-    // With nothing but `?` for each letter, any text in another script would be a value.
-    let mut is_certain = false;
-    let so_far = |fitting: usize, is_certain: bool| Fits::SoFar(if is_certain { fitting - start } else { 0 });
-    let (mut begun, mut is_behind_line) = (from, false);
+    let first = Walk {
+      at: from,
+      fitting: start,
+      is_certain: false,
+    };
+    let (mut fits, mut next) = (Fits::default(), Some(first));
+    // Without what was tried, a row of `?` would double the work with each letter.
+    let (mut others, mut tried) = (Vec::new(), HashSet::new());
+    while let Some(walk) = next {
+      let others_from_here = |walk| {
+        if tried.insert(walk) {
+          others.push(walk);
+        }
+      };
+      fits = fits.or(self.walk(bytes, walk, start, writing, others_from_here));
+      next = others.pop();
+    }
+    fits
+  }
+
+  /// A console breaks a long line in the middle of a value, colours can begin there, and UTF-16 has a zero behind each letter.
+  fn walk(&self, bytes: &[u8], from: Walk, start: usize, writing: Writing, mut branch: impl FnMut(Walk)) -> Fits {
+    let Walk {
+      mut at,
+      mut fitting,
+      mut is_certain,
+    } = from;
+    let so_far = |fitting: usize, is_certain: bool| Fits::so_far(if is_certain { fitting - start } else { 0 });
+    let (mut begun, mut is_behind_line) = (at, false);
     while let Some(wanted) = self.bare.get(fitting) {
       let Some(byte) = bytes.get(at) else {
         return so_far(fitting, is_certain);
       };
       if let Some(letter) = self.letters.get(&fitting) {
-        match letter.begins(&bytes[at..]) {
-          Written::Cut => return so_far(fitting, is_certain),
-          Written::Is {
-            length,
-            is_certain: is_this_one,
-          } => {
-            (at, fitting) = (at + length, fitting + letter.length);
-            (begun, is_behind_line) = (at, false);
-            is_certain |= is_this_one;
-            continue;
-          }
-          Written::Not => {}
+        let begins = letter.begins(&bytes[at..]);
+        for (length, is_this_one) in &begins.ends {
+          branch(Walk {
+            at: at + length,
+            fitting: fitting + letter.length,
+            is_certain: is_certain || *is_this_one,
+          });
+        }
+        if begins.goes_on {
+          return so_far(fitting, is_certain);
+        }
+        if !begins.ends.is_empty() {
+          return Fits::default();
         }
       }
       let escaped = match writing {
@@ -241,7 +306,7 @@ impl Form {
         Escaped::Not => {}
       }
       if fitting == start || at - begun > MOST_NOISE {
-        return Fits::Not;
+        return Fits::default();
       }
       // A list of PowerShell puts the rest of a long line below its beginning, and other blanks around the end of a line can be gone.
       if is_behind_line && is_blank(*byte) {
@@ -251,7 +316,7 @@ impl Form {
       match noise(&bytes[at..]) {
         Some(0) if is_behind_line && is_blank(*wanted) => fitting += 1,
         Some(0) if is_certain && fitting - start >= SHORTEST_PIECE => return left_out(bytes, at, fitting - start),
-        Some(0) => return Fits::Not,
+        Some(0) => return Fits::default(),
         Some(noise) => {
           is_behind_line |= matches!(byte, b'\r' | b'\n');
           at += noise;
@@ -260,21 +325,21 @@ impl Form {
       }
     }
     match is_certain {
-      true => Fits::To(at),
-      false => Fits::Not,
+      true => Fits::to(at),
+      false => Fits::default(),
     }
   }
 
   fn ends(&self, bytes: &[u8], from: usize) -> Fits {
-    let mut fits = Fits::Not;
+    let mut fits = Fits::default();
     let last = self.bare.len().saturating_sub(SHORTEST);
     let is_within_letter = |start: usize| self.bare[start] & 0b1100_0000 == 0b1000_0000;
     for start in (1..=last).filter(|start| !is_within_letter(*start)) {
-      match self.fits_loosely(bytes, from, start, Writing::Plain) {
-        Fits::To(end) => return Fits::To(end),
-        Fits::SoFar(fitting) => fits = Fits::SoFar(fitting),
-        Fits::Not => {}
+      let end = self.fits_loosely(bytes, from, start, Writing::Plain);
+      if end.end.is_some() {
+        return end;
       }
+      fits = fits.or(end);
     }
     fits
   }
@@ -345,11 +410,11 @@ const DOTS: [&[u8]; 2] = [b"...", "\u{2026}".as_bytes()];
 fn left_out(bytes: &[u8], at: usize, fitting: usize) -> Fits {
   let rest = &bytes[at..];
   if DOTS.iter().any(|dots| rest.starts_with(dots)) {
-    return Fits::To(at);
+    return Fits::to(at);
   }
   match DOTS.iter().any(|dots| dots.starts_with(rest)) {
-    true => Fits::SoFar(fitting),
-    false => Fits::Not,
+    true => Fits::so_far(fitting),
+    false => Fits::default(),
   }
 }
 
@@ -509,11 +574,9 @@ impl Hidden {
       }
       let (mut end, mut goes_on) = reaches(&forms, bytes, at);
       for form in forms.iter().filter(|_| is_behind_dots) {
-        match form.ends(bytes, at) {
-          Fits::To(place) => end = end.max(Some(place)),
-          Fits::SoFar(_) => goes_on = true,
-          Fits::Not => {}
-        }
+        let fits = form.ends(bytes, at);
+        end = end.max(fits.end);
+        goes_on |= fits.so_far.is_some();
       }
       if goes_on && !is_all {
         break;
@@ -535,7 +598,7 @@ impl Hidden {
   }
 
   fn is_much_of_one(&self, bytes: &[u8]) -> bool {
-    let is_much = |form: &Form| matches!(form.fits(bytes, 0), Fits::SoFar(fits) if form.is_much(fits));
+    let is_much = |form: &Form| form.fits(bytes, 0).so_far.is_some_and(|fits| form.is_much(fits));
     self.forms().iter().any(is_much)
   }
 
@@ -549,11 +612,9 @@ fn reaches(forms: &[Form], bytes: &[u8], from: usize) -> (Option<usize>, bool) {
   let (mut end, mut goes_on, mut at) = (None, false, from);
   loop {
     for form in forms {
-      match form.fits(bytes, at) {
-        Fits::To(place) => end = end.max(Some(place)),
-        Fits::SoFar(_) => goes_on = true,
-        Fits::Not => {}
-      }
+      let fits = form.fits(bytes, at);
+      end = end.max(fits.end);
+      goes_on |= fits.so_far.is_some();
     }
     at += 1;
     if end.is_none_or(|end| at >= end) {
@@ -862,6 +923,63 @@ mod tests {
     for said in ["Zoo ?rich", "Z? really?", "why?"] {
       assert_eq!(hidden.text(said.into()), said);
     }
+  }
+
+  #[test]
+  fn secrets_are_blacked_out_however_many_marks_stand_for_a_letter() {
+    let mark = "\u{fffd}";
+    let cases = [
+      (
+        "Z\u{fc}rich+100%/key==",
+        vec!["Z??rich+100%/key==".into(), format!("Z{mark}{mark}rich+100%/key==")],
+      ),
+      (
+        "Z\u{fc}?rich+100%/key==",
+        vec!["Z??rich+100%/key==".into(), "Z???rich+100%/key==".into()],
+      ),
+      (
+        "key-\u{1f511}-rich+100",
+        vec![
+          "key-?-rich+100".into(),
+          "key-??-rich+100".into(),
+          "key-????-rich+100".into(),
+          format!("key-{mark}-rich+100"),
+          format!("key-{}-rich+100", mark.repeat(4)),
+          "key-\\U0001f511-rich+100".into(),
+        ],
+      ),
+      (
+        "key-\u{fc}\u{20ac}-rich+100",
+        vec![
+          "key-??-rich+100".into(),
+          "key-???-rich+100".into(),
+          "key-?????-rich+100".into(),
+          format!("key-{}-rich+100", mark.repeat(5)),
+          "key-\\xfc\\u20ac-rich+100".into(),
+        ],
+      ),
+      (
+        "rich+100-\u{fc}\u{20ac}",
+        vec!["rich+100-??".into(), "rich+100-?????".into()],
+      ),
+    ];
+    for (value, written) in cases {
+      let hidden = hidden(&[value]);
+      for said in written {
+        let said = format!("<{said}>");
+        for size in 1..=said.len() {
+          assert_eq!(in_pieces(&hidden, said.as_bytes(), size), "<[hidden]>", "{said} {size}");
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn secrets_of_many_letters_do_not_double_the_work_with_each_mark() {
+    let hidden = hidden(&[&format!("{}key", "\u{43f}".repeat(60))]);
+    let said = "?".repeat(300);
+    assert_eq!(hidden.text(said.clone()), said);
+    assert_eq!(hidden.text("?".repeat(90) + "key"), MARK);
   }
 
   #[test]
