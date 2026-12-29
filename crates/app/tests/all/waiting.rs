@@ -16,7 +16,7 @@ use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::screen;
 use tokio::sync::oneshot;
 
-use crate::message_box::both;
+use crate::message_box::{both, drawn, pixels};
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{self, CLAUDE, CODEX, CSV, Far, NOTES_SITE, ROUTES};
 use crate::support::screen::{Screen, light};
@@ -736,35 +736,108 @@ fn attaches_a_picture(screen: &Screen<'_>) -> oneshot::Sender<()> {
   read
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Does {
+  Pastes,
+  DropsAFile,
+  AttachesSlowly,
+  Types,
+  ChoosesAnAgent,
+  Leaves,
+  PressesEsc,
+  PressesEnter,
+}
+
 #[test]
-fn picture_that_is_still_being_read_keeps_its_message_in_the_box_when_another_one_comes() {
+fn message_that_is_changed_loses_nothing_while_the_next_one_is_on_its_way() {
+  use Does::*;
+  let all = [
+    Pastes,
+    DropsAFile,
+    AttachesSlowly,
+    Types,
+    ChoosesAnAgent,
+    Leaves,
+    PressesEsc,
+    PressesEnter,
+  ];
+  for does in all {
+    for is_answered_first in [false, true] {
+      let case = format!("{does:?}, {is_answered_first}");
+      loses_nothing(does, is_answered_first, &case);
+    }
+  }
+}
+
+fn loses_nothing(does: Does, is_answered_first: bool, case: &str) {
   let stage = working();
   let mut screen = opened(&stage);
   two_wait(&mut screen);
+  screen.write(DRAFT);
   changes(&mut screen, REVIEW);
   screen.wait(DOUBLE);
-  let held = stage.holds(is_take_out);
+  let mut held = Some(stage.holds(is_take_out));
   for _ in 0..2 {
     screen.key("Up");
   }
-  let read = attaches_a_picture(&screen);
-  screen.settle();
-  held.go();
+  if is_answered_first {
+    // The answer is in the window, which has not had a turn since.
+    held.take().unwrap().go();
+    stage.rests();
+  }
+  let mut slow = None;
+  match does {
+    Does::Pastes => screen.paste(ClipboardContent::image(pixels())),
+    Does::DropsAFile => assert!(screen.drop_files("message", [drawn("timetable-page-after.png")])),
+    Does::AttachesSlowly => slow = Some(attaches_a_picture(&screen)),
+    Does::Types => screen.write("!"),
+    Does::ChoosesAnAgent => shown(&screen).chosen.set(Some(with_the_same())),
+    Does::Leaves => screen.open(ROUTES),
+    Does::PressesEsc => screen.key("Escape"),
+    Does::PressesEnter => screen.key("Enter"),
+  }
+  if let Some(held) = held {
+    held.go();
+  }
   stage.rests();
   screen.settle();
-  assert_eq!(asked(&stage).pop(), Some("put back"));
-  waits(&mut screen, &[(KEEP, AFTER_CLAUDE)]);
-  assert_eq!(screen.value(TEXT), REVIEW);
-
-  let _ = read.send(());
-  let draft = shown(&screen).in_box_untracked();
-  screen.until("it is read", |_| draft.pictures.with_untracked(|all| all.len() == 1));
-  screen.settle();
-  assert_eq!(screen.value(TEXT), REVIEW, "no press is left over");
-  screen.key("Enter");
+  if does == Does::Leaves {
+    screen.open(CSV);
+  }
+  let stays_open = !matches!(does, Does::PressesEsc | Does::PressesEnter);
+  if stays_open {
+    waits(&mut screen, &[(KEEP, AFTER_CLAUDE)]);
+    let text = screen.value(TEXT);
+    assert_eq!(text.replace('!', ""), REVIEW, "{case}");
+    assert_eq!(text.contains('!'), does == Does::Types, "{case}");
+    if let Some(slow) = slow {
+      let _ = slow.send(());
+    }
+    let pictures = usize::from(matches!(does, Does::Pastes | Does::DropsAFile | Does::AttachesSlowly));
+    let draft = shown(&screen).in_box_untracked();
+    screen.until("it is read", |_| {
+      draft.pictures.with_untracked(|all| all.len() == pictures)
+    });
+    screen.settle();
+    assert!(screen.value(TEXT).contains(REVIEW), "{case}: no press is left over");
+    screen.wait(DOUBLE);
+    screen.key("Enter");
+  }
   waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
-  let pictures = shown(&screen).waiting.with_untracked(|rows| rows[1].pictures.len());
-  assert_eq!(pictures, 1);
+  assert_eq!(screen.value(TEXT), DRAFT, "{case}");
+  assert!(!screen.is_there(BANNER), "{case}");
+
+  let rows = shown(&screen).waiting.get_untracked();
+  let accounts: Vec<_> = rows.iter().map(|row| row.by.account.clone()).collect();
+  let same = with_the_same().account;
+  let agent = match does {
+    Does::ChoosesAnAgent => same.clone(),
+    _ => CODEX.to_owned(),
+  };
+  assert_eq!(accounts, [same, agent], "{case}");
+  let pictures: Vec<_> = rows.iter().map(|row| row.pictures.len()).collect();
+  let own = matches!(does, Does::Pastes | Does::DropsAFile | Does::AttachesSlowly);
+  assert_eq!(pictures, [0, usize::from(own)], "{case}");
 }
 
 #[test]

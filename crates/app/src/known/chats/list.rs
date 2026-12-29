@@ -150,6 +150,10 @@ impl List {
     }
   }
 
+  pub fn all_open(&self) -> Vec<OpenChat> {
+    self.open.values().cloned().collect()
+  }
+
   pub fn that_change_what_waits(&self) -> Vec<OpenChat> {
     let open = self.open.values();
     open.filter(|chat| chat.changes_what_waits()).cloned().collect()

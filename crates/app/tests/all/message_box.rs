@@ -123,7 +123,7 @@ fn pictures(screen: &Screen<'_>) -> Vec<String> {
   ids.into_iter().filter(|id| !id.ends_with("-remove")).collect()
 }
 
-fn pixels() -> ClipboardImage {
+pub fn pixels() -> ClipboardImage {
   ClipboardImage::from_rgba(2, 1, vec![255; 8]).unwrap()
 }
 

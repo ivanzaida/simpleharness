@@ -1,14 +1,16 @@
 mod changes;
 pub mod changing;
 pub mod editing;
+pub mod in_turn;
 pub mod just_put;
 pub mod sent;
 pub mod through;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, Timeout};
 use lurq::components::Column;
 use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
@@ -58,6 +60,7 @@ pub struct MessageBox {
   works_between_turns: Memo<bool>,
   command_that_runs: Memo<Option<String>>,
   is_suggesting: Memo<bool>,
+  between_inputs: Timeout,
 }
 
 impl Component for MessageBox {
@@ -157,6 +160,11 @@ impl Component for MessageBox {
     ctx.on_effect(editing::outlives_its_message(&chat));
     ctx.on_effect(through::goes_on(&desk, &chat));
     ctx.on_effect(brings_back_the_words(&desk, &chat));
+    in_turn::box_opens(&chat);
+    let between_inputs = {
+      let chat = chat.clone();
+      ctx.create_timeout(Duration::ZERO, move || in_turn::acts(&chat))
+    };
     Self {
       pictures: Pictures::new(desk.clone(), chat.clone()),
       desk,
@@ -170,10 +178,18 @@ impl Component for MessageBox {
       works_between_turns,
       command_that_runs,
       is_suggesting,
+      between_inputs,
     }
   }
 
+  fn on_unmounted(&self) {
+    in_turn::box_closes(&self.chat);
+  }
+
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    if in_turn::has_acts(&self.chat) {
+      self.between_inputs.restart();
+    }
     let (chat, words, works) = (&self.chat, Words::of(ctx), self.works());
     let edits = chat.editing.with(|editing| {
       let editing = editing.as_ref()?;

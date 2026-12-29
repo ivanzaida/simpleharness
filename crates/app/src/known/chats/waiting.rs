@@ -10,6 +10,7 @@ use simpleharness_ui::signals::set;
 
 use super::sending::bring_back;
 use super::{list, stand};
+use crate::chat::message_box::in_turn::{all_boxes_close, in_turn};
 use crate::chat::message_box::{editing, sent};
 use crate::known::connection::{No, asking, until_answered};
 use crate::known::{GivenBack, InQueue, Known, OpenChat, TookOut, remembered};
@@ -49,16 +50,25 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Result<TookOut,
   let (is_late, runtime) = (known.0.clock.after(PATIENCE), known.0.runtime.clone());
   let (chat, kept_open) = (chat.clone(), chat.keep_open());
   let then = {
-    let chat = chat.clone();
+    let own = chat.clone();
     move |taken: Result<TookOut, Refusal>| {
-      let is_there = |all: &Arc<BTreeMap<u64, GivenBack>>| all.get(&waiting).is_some_and(|given| given.is_answered);
-      if taken.is_ok() && chat.given_back.with_untracked(is_there) {
-        chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&waiting));
-      }
-      then(taken);
-      if let Some(known) = chat.known.upgrade().map(Known) {
-        known.has_unsent();
-      }
+      let chat = own.clone();
+      in_turn(&own, move || {
+        let _kept_open = kept_open;
+        let is_there = |all: &Arc<BTreeMap<u64, GivenBack>>| all.get(&waiting).is_some_and(|given| given.is_answered);
+        if taken.is_ok() && chat.given_back.with_untracked(is_there) {
+          chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&waiting));
+        }
+        then(taken);
+        if let Some(known) = chat.known.upgrade().map(Known) {
+          known.has_unsent();
+        }
+        if chat.asked_back.with_untracked(|asked| asked.contains(&waiting)) {
+          chat
+            .asked_back
+            .update(|asked| _ = Arc::make_mut(asked).remove(&waiting));
+        }
+      });
     }
   };
   known.spawn(async move {
@@ -69,7 +79,6 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Result<TookOut,
     }
     // A closing window does not wait for this. The message then stays where it waits.
     runtime.spawn(async move {
-      let _kept_open = kept_open;
       chat.asked_back.update(|asked| _ = Arc::make_mut(asked).insert(waiting));
       let answer = asked.await;
       then(match answer {
@@ -77,9 +86,6 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Result<TookOut,
         Err(No::Lost(_)) => Ok(TookOut::Gone),
         answer => took_out(answer),
       });
-      chat
-        .asked_back
-        .update(|asked| _ = Arc::make_mut(asked).remove(&waiting));
     });
   });
 }
@@ -90,10 +96,13 @@ pub fn hold_planned(chat: &OpenChat, planned: u64, then: impl FnOnce(HeldPlanned
     return;
   };
   let held = asking(&known, Ask::HoldPlanned { chat: id, planned });
-  let kept_open = chat.keep_open();
+  let (chat, kept_open) = (chat.clone(), chat.keep_open());
   known.spawn(async move {
-    let _kept_open = kept_open;
-    then(held_planned(held.await));
+    let held = held_planned(held.await);
+    in_turn(&chat, move || {
+      let _kept_open = kept_open;
+      then(held);
+    });
   });
 }
 
@@ -202,6 +211,8 @@ fn gives_back(chat: &OpenChat, place: InQueue, taken: TakenOut, ask: impl FnOnce
 
 /// Of a window that closes nobody else knows what it has taken out.
 pub fn put_back_all(known: &Known) {
+  let open = list(known).change(|list| list.all_open());
+  open.iter().for_each(all_boxes_close);
   for chat in list(known).change(|list| list.that_change_what_waits()) {
     // Else a picture that is read by now would let it go, with what is in the box then.
     sent::takes_back(&chat);

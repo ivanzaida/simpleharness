@@ -11,6 +11,7 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::words::slash;
 
 use super::changing::{InBox, has_gone_on, says_who_has_it};
+use super::in_turn::in_turn;
 use super::just_put::is_no_longer_just_put;
 use crate::chat::attached::queue::{Queue, change};
 use crate::chat::attached::{Attaching, Kept};
@@ -199,8 +200,8 @@ fn is_blocked(chat: &OpenChat, under: &Under) -> bool {
 
 pub fn goes(desk: &Desk, chat: &OpenChat, way: Way, caret: usize) {
   let under = chat.own::<Under>(Key::Entry(0));
-  let is_blocked = under.with_untracked(|under| is_blocked(chat, under));
-  if is_blocked {
+  let has_to_wait = under.with_untracked(|under| !under.pressed_meanwhile.is_empty() || is_blocked(chat, under));
+  if has_to_wait {
     return under.update(|under| under.pressed_meanwhile.push_back((way, caret)));
   }
   steps(desk, chat, way, caret);
@@ -213,15 +214,26 @@ pub fn goes_on(desk: &Desk, chat: &OpenChat) -> impl Fn() + Send + Sync + use<> 
   move || {
     chat.asked_back.with(|_| ());
     chat.given_back.with(|_| ());
-    let goes_on = under.with(|under| !under.pressed_meanwhile.is_empty() && !is_blocked(&chat, under));
-    if !goes_on {
-      return;
+    if under.with(|under| goes_on_now(&chat, under)) {
+      let (desk, own, under) = (desk.clone(), chat.clone(), under.clone());
+      in_turn(&chat, move || takes_the_next_press(&desk, &own, &under));
     }
-    let mut next = None;
-    under.update(|under| next = under.pressed_meanwhile.pop_front());
-    if let Some((way, caret)) = next {
-      steps(&desk, &chat, way, caret);
-    }
+  }
+}
+
+fn goes_on_now(chat: &OpenChat, under: &Under) -> bool {
+  !under.pressed_meanwhile.is_empty() && !is_blocked(chat, under)
+}
+
+fn takes_the_next_press(desk: &Desk, chat: &OpenChat, under: &Signal<Under>) {
+  // One before this can have asked for a message.
+  if !under.with_untracked(|under| goes_on_now(chat, under)) {
+    return;
+  }
+  let mut next = None;
+  under.update(|under| next = under.pressed_meanwhile.pop_front());
+  if let Some((way, caret)) = next {
+    steps(desk, chat, way, caret);
   }
 }
 
@@ -392,6 +404,7 @@ fn brings(chat: &OpenChat, row: Arc<Waiting>, way: Way, caret: usize) {
   let under = chat.own::<Under>(Key::Entry(0));
   let (own, box_before, number) = (chat.clone(), InBox::now(chat), row.number);
   let (top_before, left_before) = (chat.editing.get_untracked(), times_left(chat));
+  let chosen_before = chat.chosen.get_untracked();
   let is_shown = chat
     .waiting
     .with_untracked(|rows| rows.iter().any(|row| row.number == number));
@@ -405,7 +418,8 @@ fn brings(chat: &OpenChat, row: Arc<Waiting>, way: Way, caret: usize) {
       _ => false,
     };
     let was_left = times_left(&own) != left_before;
-    let has_gone_on = has_gone_on(&own, number, &box_before) || would_lose_pictures(&own);
+    let has_chosen = own.chosen.with_untracked(|chosen| *chosen != chosen_before);
+    let has_gone_on = has_chosen || has_gone_on(&own, number, &box_before) || would_lose_pictures(&own);
     let is_wanted = is_top_as_before && !was_left && !has_gone_on;
     if !is_wanted && !was_left {
       forgets_presses(&own);
