@@ -896,6 +896,7 @@ fn update_about_to_be_installed_sends_nothing_that_waits_and_suggests_nothing() 
     let other = one.begin(&project, None).await;
     one.open(other).await;
     one.say(other, &account, "Three").await;
+    until(|| world.desk.prompts().len() == 3).await;
     one.say(other, &account, "Waits").await;
     one.done(Ask::Stop(other)).await;
     until_rows(&mut one, other, &[("Waits", NOT_SENT)]).await;
@@ -942,6 +943,7 @@ fn update_waits_for_a_message_that_brings_back_its_chat() {
     } = set(near).await;
     one.until(|one| offered(one).is_some()).await;
     one.say(chat, &account, "One").await;
+    until(|| world.desk.prompts().len() == 1).await;
     one.say(chat, &account, "Waits").await;
     one.done(Ask::Stop(chat)).await;
     until_rows(&mut one, chat, &[("Waits", NOT_SENT)]).await;
