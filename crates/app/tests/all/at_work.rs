@@ -528,20 +528,7 @@ fn at_work_says_what_a_command_does_and_opens_the_command_first() {
   screen.open(CSV);
   screen.awaits_id("at-work");
   goes_to(&stage, 0, |chat| {
-    let run = json!({"command": "cargo clippy", "description": "Checks for\n warnings"});
-    chat.calls("a", "run_command", run);
-    chat.runs(Task {
-      id: 1,
-      who: who("Codex"),
-      call: "a".to_owned(),
-      command: "cargo clippy".to_owned(),
-      shell: "PowerShell".to_owned(),
-      folder: FERRY_TIMES.to_owned(),
-      description: Some("Checks for\n warnings".to_owned()),
-      background: false,
-      begun: chat.at,
-      state: TaskState::Running,
-    });
+    says_and_runs(chat, 1, "cargo clippy", "Checks for\n warnings");
     chat.prints(1, "Checking\n");
   });
   screen.settle();
@@ -553,6 +540,46 @@ fn at_work_says_what_a_command_does_and_opens_the_command_first() {
   let opened = screen.texts();
   assert!(opened.find("cargo clippy") < opened.find("Checking"), "{opened}");
   screen.picture("at-work-says");
+}
+
+#[test]
+fn at_work_has_the_words_of_the_command_that_has_run_longest() {
+  let stage = begun("Look.");
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits_id("at-work");
+  goes_to(&stage, 0, |chat| {
+    for (task, says) in [
+      (1, "Checks for warnings"),
+      (2, "Runs the tests"),
+      (3, "Builds the pages"),
+    ] {
+      says_and_runs(chat, task, "cargo x", says);
+      chat.at += 10;
+    }
+  });
+  screen.settle();
+  screen.wait(Duration::from_millis(600));
+  screen.awaits("2 more");
+  assert!(screen.shows("Checks for warnings"));
+  assert!(!screen.shows("Runs the tests") && !screen.shows("Builds the pages"));
+}
+
+fn says_and_runs(chat: &mut Conversation, task: u32, command: &str, says: &str) {
+  let call = format!("says-{task}");
+  chat.calls(&call, "run_command", json!({"command": command, "description": says}));
+  chat.runs(Task {
+    id: task,
+    who: who("Codex"),
+    call,
+    command: command.to_owned(),
+    shell: "PowerShell".to_owned(),
+    folder: FERRY_TIMES.to_owned(),
+    description: Some(says.to_owned()),
+    background: false,
+    begun: chat.at,
+    state: TaskState::Running,
+  });
 }
 
 #[test]

@@ -53,7 +53,6 @@ pub enum Word {
   Plain(String),
   Code(String),
   Command(Explained),
-  /// What the agent says of its command stands in place of it.
   Said(Explained),
   Link(String),
 }

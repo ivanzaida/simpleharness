@@ -107,7 +107,7 @@ fn whole_goes_on_without_a_window_or_stops_everything() {
     window.until("what was not sent is there again", |window| {
       window.value("message-text") == NOT_SENT
     });
-    let task = window.last_with_text("task-", "http://localhost:8080");
+    let task = window.last_with_text("task-", "Starts the server");
     window.reads(&task);
     window.press(&task);
     window.awaits_in("place-of-panes", "GET  /routes  200");

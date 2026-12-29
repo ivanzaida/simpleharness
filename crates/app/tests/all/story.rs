@@ -2008,7 +2008,10 @@ fn story_a_command_says_what_it_does_while_it_runs_and_afterwards() {
   assert_eq!(step_says(&last_step(&chat)), "running: Runs the tests");
   let mut stopped = chat.clone();
   stopped.ends(Ended::Stopped);
-  assert_eq!(step_says(&told_step(&stopped, 2)), "stopped: Runs the tests (stopped, 4 s)");
+  assert_eq!(
+    step_says(&told_step(&stopped, 2)),
+    "stopped: Runs the tests (stopped, 4 s)"
+  );
   let mut failed = chat.clone();
   failed.is_over(1, 101);
   failed.fails("a", "Exit code 101 after 4.0 s.\n\nerror: no such file");

@@ -177,7 +177,6 @@ struct OutputProps {
   chat: ChatId,
   task: u32,
   label: Arc<str>,
-  /// Only where its row has the words of the agent instead.
   command: Option<Arc<str>>,
 }
 

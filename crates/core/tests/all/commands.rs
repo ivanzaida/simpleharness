@@ -520,7 +520,7 @@ fn asks_for_words(tools: &[ToolDefinition]) {
     .unwrap();
   for part in [
     "five to ten words",
-    "language in which they write",
+    "language that the user writes in",
     "does not read commands",
     "Runs a command",
   ] {
