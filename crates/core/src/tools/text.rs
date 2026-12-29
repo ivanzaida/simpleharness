@@ -262,6 +262,7 @@ mod tests {
   use super::*;
   use crate::question::Who;
   use crate::tools::path::Workspace;
+  use crate::tools::steered::Steered;
   use crate::tools::tool::Actions;
 
   #[derive(Debug, Deserialize)]
@@ -384,6 +385,7 @@ mod tests {
         given_up: &tokio_util::sync::CancellationToken::new(),
         asked_at: &std::sync::OnceLock::new(),
         script: None,
+        steered: &Steered::default(),
       };
       Text::open_if_there(&call, place)
     };

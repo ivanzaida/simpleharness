@@ -249,6 +249,7 @@ impl Room {
     kit.tasks.tell(chat.bell());
     tokio::spawn(goal::hears_of_commands(Arc::downgrade(&chat), kit.tasks.watch()));
     chat.when_told(kit.tasks.when_told());
+    kit.desk.hears_steering(chat.steered());
     let helpers = Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past);
     let helpers = Arc::new(helpers.with_mail(chat.mail_of_helpers()));
     let cut_off = chat.cut_off_helpers().into_iter();

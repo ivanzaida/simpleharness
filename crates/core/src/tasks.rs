@@ -444,10 +444,18 @@ pub(crate) struct Front {
 impl Front {
   /// A command that takes longer goes to the background.
   pub async fn wait(&self, at_most: Duration) -> Task {
+    self.wait_until(sleep(at_most)).await
+  }
+
+  /// A command that still runs when `let_go` comes back goes to the background.
+  pub async fn wait_until(&self, let_go: impl Future<Output = ()>) -> Task {
     let id = self.task.id;
-    let settled = self.tasks.settled(id, |state| *state != TaskState::Running);
-    let in_time = timeout(at_most, settled).await.is_ok();
-    if !in_time {
+    let is_settled = tokio::select! {
+      biased;
+      () = self.tasks.settled(id, |state| *state != TaskState::Running) => true,
+      () = let_go => false,
+    };
+    if !is_settled {
       change(&self.tasks.0.list, id, |task| task.background |= !task.state.is_over());
     }
     self.tasks.get(id).unwrap_or_else(|| self.task.clone())

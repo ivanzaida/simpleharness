@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::mem;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -49,6 +50,7 @@ use crate::tools::Image;
 use crate::tools::approval::{Decision, Request};
 use crate::tools::change::Meant;
 use crate::tools::log::hash;
+use crate::tools::steered::Steered;
 
 const LONGEST_UNSAVED: Duration = Duration::from_millis(500);
 const NEXT_TRY: Duration = Duration::from_secs(1);
@@ -64,6 +66,8 @@ pub(super) struct Shared {
   changed: watch::Sender<()>,
   edited: watch::Sender<Arc<Vec<Edited>>>,
   to_save: Notify,
+  /// Whether the agent is to let go of what it waits for.
+  lets_go: watch::Sender<bool>,
 }
 
 pub(super) struct State {
@@ -477,6 +481,7 @@ impl Shared {
       changed: watch::Sender::new(()),
       edited,
       to_save: Notify::new(),
+      lets_go: watch::Sender::new(false),
     }
   }
 
@@ -512,9 +517,17 @@ impl Shared {
     if state.later.version() != later {
       self.tell_timetable(&state);
     }
+    let lets_go = !state.gone && !state.asks_the_person() && state.is_steered();
+    self
+      .lets_go
+      .send_if_modified(|before| mem::replace(before, lets_go) != lets_go);
     drop(state);
     self.changed.send_replace(());
     made
+  }
+
+  pub fn steered(&self) -> Steered {
+    Steered::hearing(self.lets_go.subscribe())
   }
 
   pub fn hears_the_person_in_queue(&self) {

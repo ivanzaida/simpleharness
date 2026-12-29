@@ -511,6 +511,7 @@ mod tests {
   use crate::browser::Options;
   use crate::question::Who;
   use crate::tools::path::Workspace;
+  use crate::tools::steered::Steered;
   use crate::tools::tool::Actions;
 
   #[test]
@@ -542,6 +543,7 @@ mod tests {
         given_up: &CancellationToken::new(),
         asked_at: &std::sync::OnceLock::new(),
         script: None,
+        steered: &Steered::default(),
       });
       let plan = plan.unwrap();
       assert_eq!(plan.needs, [Need::Page { url: url.clone() }]);

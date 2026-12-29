@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 use tokio::sync::{Notify, oneshot};
 use tokio::time::timeout;
 
-use crate::agent::Steps;
+use crate::agent::{Mail, Steps};
 use crate::event::Step;
 use crate::tools::{ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 
@@ -21,6 +21,7 @@ const GLANCE: Duration = Duration::from_millis(20);
 pub struct Calls {
   tools: Arc<dyn Toolbox>,
   line_wait: Duration,
+  mail: Mail,
   single: Mutex<Single>,
   let_go: Notify,
 }
@@ -33,6 +34,7 @@ struct Single {
   running: usize,
   is_held: bool,
   programs_over: u32,
+  answered_while_steered: bool,
 }
 
 struct Unknown {
@@ -41,10 +43,11 @@ struct Unknown {
 }
 
 impl Calls {
-  pub fn of(tools: Arc<dyn Toolbox>, line_wait: Duration) -> Self {
+  pub fn of(tools: Arc<dyn Toolbox>, line_wait: Duration, mail: Mail) -> Self {
     Self {
       tools,
       line_wait,
+      mail,
       single: Mutex::default(),
       let_go: Notify::new(),
     }
@@ -56,6 +59,11 @@ impl Calls {
     let is_free = single.running == 0;
     single.is_held |= is_free;
     is_free.then(|| Held(self))
+  }
+
+  /// Codex is to get a message as soon as it has the answers that it waits for.
+  pub fn is_steered(&self) -> bool {
+    self.single().answered_while_steered
   }
 
   /// A call can take its line only after the step was sent, so that the step comes before what the call brings about.
@@ -145,7 +153,11 @@ impl Toolbox for Calls {
         return ToolAnswer::failed("This call was given up before it began.");
       }
       let _runs = Runs(self);
-      self.tools.call(agent, call).await
+      let answer = self.tools.call(agent, call).await;
+      if self.mail.is_steered() {
+        self.single().answered_while_steered = true;
+      }
+      answer
     })
   }
 }
@@ -153,6 +165,10 @@ impl Toolbox for Calls {
 pub struct Held<'a>(&'a Calls);
 
 impl Held<'_> {
+  pub fn is_steered_no_more(&self) {
+    self.0.single().answered_while_steered = false;
+  }
+
   /// What the program that is over has called is never done.
   pub fn forget_all(&self) {
     let mut single = self.0.single();

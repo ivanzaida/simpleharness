@@ -355,6 +355,11 @@ pub struct Meanwhile {
 pub trait Letters: Send + Sync + 'static {
   fn is_empty(&self) -> bool;
 
+  /// With a message of the person that is to be read at once.
+  fn is_steered(&self) -> bool {
+    false
+  }
+
   fn give(&self) -> BoxFuture<'_, Vec<Meanwhile>>;
 
   fn can_make_room(&self) -> bool {
@@ -388,6 +393,10 @@ impl Mail {
 
   pub fn is_empty(&self) -> bool {
     self.0.as_ref().is_none_or(|letters| letters.is_empty())
+  }
+
+  pub fn is_steered(&self) -> bool {
+    self.0.as_ref().is_some_and(|letters| letters.is_steered())
   }
 
   /// Gives nothing a second time in the same turn. What [`Steps::took`] does not name before the turn is over goes to
