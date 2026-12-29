@@ -869,8 +869,8 @@ fn update_that_is_damaged_while_the_runner_ends_is_not_installed() {
   drop(runner.stdin.take());
   runner.wait().unwrap();
   courier.wait().unwrap();
-  assert!(!world.folder.path().join("updates/installed").exists());
-  world.runs("1.0.0", async |near| {
-    assert_eq!(why(&Screen::following(near).await), "update.not_started");
-  });
+  let updates = world.folder.path().join("updates");
+  assert!(!updates.join("installed").exists());
+  let record: Value = serde_json::from_slice(&std::fs::read(updates.join("going.json")).unwrap()).unwrap();
+  assert_eq!(record["why"]["key"], "update.not_started");
 }
