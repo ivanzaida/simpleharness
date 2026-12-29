@@ -218,6 +218,8 @@ impl Component for AtWorkLine {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let of = ctx.props::<TranscriptProps>().clone();
     let Some(work) = self.work.get() else {
+      // It can be drawn once more before it goes, and without an element that has the focus.
+      self.hands_the_focus_on();
       return Column::new();
     };
     self.asks_again.get();
@@ -309,9 +311,8 @@ impl Component for AtWorkLine {
   }
 
   fn on_unmounted(&self) {
-    let has_focus = self.element.focus_visible_within_signal().get_untracked();
-    if has_focus && self.is_of_the_chat && self.work.with(Option::is_none) {
-      self.desk.places.to_message_box();
+    if self.work.with(Option::is_none) {
+      self.hands_the_focus_on();
     }
   }
 }
@@ -339,6 +340,13 @@ async fn asks_at(mut next: watch::Receiver<Option<u64>>, clock: Clock, asks_agai
 }
 
 impl AtWorkLine {
+  fn hands_the_focus_on(&self) {
+    let has_focus = self.element.focus_visible_within_signal().get_untracked();
+    if has_focus && self.is_of_the_chat {
+      self.desk.places.to_message_box();
+    }
+  }
+
   fn does(&self, told: &Told, words: &Words) -> Does {
     let steps = match &told.now {
       Now::Thinks => return Does::Thinks,

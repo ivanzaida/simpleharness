@@ -348,6 +348,8 @@ fn items(lines: &[Arc<Line>], stands: &Stands, is_open: impl Fn(&Thinking) -> bo
   let is_named = reply.is_some();
   // Until the next message comes, the row stands where the line at work was.
   let room = if stands.works { 0.0 } else { room_for_steps(lines) };
+  // As long as a question stands there instead of the line at work, for example.
+  let goes_on = reply.as_ref().is_some_and(|reply| reply.under().is_none());
   let reply = reply.filter(|reply| !reply.has_its_row);
   items.extend(reply.and_then(|reply| reply.row_below(room)));
   let plan = items.pop_if(|item| stands.works && matches!(item, Item::Line { line, .. } if is_the_plan_at_work(line)));
@@ -367,6 +369,7 @@ fn items(lines: &[Arc<Line>], stands: &Stands, is_open: impl Fn(&Thinking) -> bo
     Some(item) if item.has_its_row() => Space::Sm.px(),
     Some(Item::Line { line, .. }) if matches!(line.says, Says::End(_)) => BELOW_THE_WORK - ABOVE_A_BUTTON,
     Some(Item::Line { line, .. }) if is_in_place_of_the_work(line) => BELOW_THE_WORK,
+    _ if goes_on => BETWEEN_BLOCKS + room,
     _ => BETWEEN_BLOCKS,
   });
   items.push(Item::Bottom(below));

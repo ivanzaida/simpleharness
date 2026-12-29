@@ -32,6 +32,7 @@ const BELOW_THE_WORK: f32 = 12.0;
 const STEP: f32 = 20.0;
 const BETWEEN_STEPS: f32 = 8.0;
 const ROOM_FOR_STEPS: f32 = STEP + BETWEEN_STEPS;
+const BELOW_A_REPLY: f32 = ROOM_FOR_STEPS + ROW_AND_REST_BELOW;
 
 fn with(chat: Conversation) -> Stage {
   Stage::with(scene::world_with(chat))
@@ -130,6 +131,7 @@ fn shown(screen: &Screen<'_>) -> OpenChat {
 
 fn is_whole(id: &str, begin: &str) -> bool {
   id[begin.len()..]
+    .trim_end_matches("-listed")
     .trim_end_matches("-more")
     .trim_end_matches("-times")
     .parse::<u64>()
@@ -1161,7 +1163,7 @@ fn transcript_stays_at_the_end_while_more_comes() {
       let last = screen.bounds(&last);
       assert_eq!(
         last.y + last.height,
-        end(&mut screen) - ROW_AND_REST_BELOW,
+        end(&mut screen) - BELOW_A_REPLY,
         "after {more} answers"
       );
     }
@@ -1173,7 +1175,7 @@ fn transcript_stays_at_the_end_while_more_comes() {
   let last = screen.bounds(&last);
   assert_eq!(
     last.y + last.height,
-    end(&mut screen) - ROW_AND_REST_BELOW,
+    end(&mut screen) - BELOW_A_REPLY,
     "what an agent asks takes from the lines"
   );
 
@@ -1200,7 +1202,7 @@ fn transcript_stays_at_the_end_while_more_comes() {
   screen.settle();
   let last = reply(&mut screen, "A long answer.");
   let last = screen.bounds(&last);
-  assert_eq!(last.y + last.height, end(&mut screen) - ROW_AND_REST_BELOW);
+  assert_eq!(last.y + last.height, end(&mut screen) - BELOW_A_REPLY);
   assert!(!screen.is_there("lines-end"));
   assert_eq!(screen.focus().as_deref(), Some("lines"));
 }
@@ -1373,7 +1375,7 @@ fn transcript_of_five_thousand_lines_opens_at_its_end_and_is_found_again_in_its_
   screen.open(CSV);
   let last = reply(&mut screen, "Answer 1700,");
   let opened = screen.bounds(&last);
-  assert_eq!(opened.y + opened.height, end(&mut screen) - ROW_AND_REST_BELOW);
+  assert_eq!(opened.y + opened.height, end(&mut screen) - BELOW_A_REPLY);
   let before = reply(&mut screen, "Answer 1699,");
   let apart = opened.y - screen.bounds(&before).y;
   let reading = shown(&screen).own::<Reading>(Key::Entry(0)).get_untracked();
@@ -1512,7 +1514,7 @@ fn transcript_leaves_the_end_and_follows_it_again_with_the_wheel_held_down() {
   let last = screen.bounds(&last);
   assert_eq!(
     last.y + last.height,
-    end(&mut screen) - ROW_AND_REST_BELOW,
+    end(&mut screen) - BELOW_A_REPLY,
     "it is followed again"
   );
 }
