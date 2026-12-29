@@ -133,7 +133,7 @@ fn who_sums_up(lines: &[Arc<Line>]) -> Option<Arc<str>> {
     _ => None,
   });
   match says.flatten()? {
-    Compacts { by, became: None, .. } => Some(Arc::from(&*by.agent)),
+    Compacts { by, end: None, .. } => Some(Arc::from(&*by.agent)),
     _ => None,
   }
 }

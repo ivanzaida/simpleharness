@@ -1,10 +1,11 @@
 use std::mem;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use serde_json::json;
-use simpleharness_core::agent::{Letters, Mail, Meanwhile};
+use simpleharness_core::agent::{Fullness, Letters, Mail, Meanwhile};
 use simpleharness_core::event::{End, Event, Step};
 use simpleharness_core::tools::{Image, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 use tokio::sync::{Semaphore, mpsc};
@@ -48,6 +49,62 @@ impl Letters for Letterbox {
   fn give(&self) -> BoxFuture<'_, Vec<Meanwhile>> {
     let all = mem::take(&mut *self.0.lock().unwrap());
     Box::pin(async { all })
+  }
+}
+
+/// Wants room once, and none can be made.
+#[derive(Clone)]
+pub struct NoRoom {
+  pub letters: Letterbox,
+  steps_before: Arc<AtomicU32>,
+  tried: Arc<AtomicU32>,
+}
+
+impl NoRoom {
+  pub fn after(steps: u32) -> Self {
+    Self {
+      letters: Letterbox::default(),
+      steps_before: Arc::new(steps.into()),
+      tried: Arc::default(),
+    }
+  }
+
+  pub fn mail(&self) -> Mail {
+    Mail::new(self.clone())
+  }
+
+  pub fn tried(&self) -> u32 {
+    self.tried.load(Ordering::SeqCst)
+  }
+}
+
+impl Letters for NoRoom {
+  fn is_empty(&self) -> bool {
+    self.letters.is_empty()
+  }
+
+  fn give(&self) -> BoxFuture<'_, Vec<Meanwhile>> {
+    self.letters.give()
+  }
+
+  fn can_make_room(&self) -> bool {
+    true
+  }
+
+  fn wants_room(&self, _: Fullness) -> BoxFuture<'_, bool> {
+    Box::pin(async {
+      let before = |steps: u32| steps.checked_sub(1);
+      let is_there = self
+        .steps_before
+        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, before);
+      is_there.is_err() && self.tried() == 0
+    })
+  }
+
+  fn make_room(&self) -> BoxFuture<'_, ()> {
+    Box::pin(async {
+      self.tried.fetch_add(1, Ordering::SeqCst);
+    })
   }
 }
 

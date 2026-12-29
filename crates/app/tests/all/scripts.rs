@@ -231,7 +231,7 @@ fn script_approval_during_a_turn_allows_queueing_and_keeps_ctrl_enter() {
 #[test]
 fn script_approval_during_compaction_allows_queueing_and_keeps_ctrl_enter() {
   let mut chat = scene::csv(Far::Fixed);
-  chat.sums_up(&scene::codex(), "");
+  chat.compacts(&scene::codex(), "");
   check_queueing_with_script_approval(chat);
 }
 

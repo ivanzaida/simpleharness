@@ -652,7 +652,7 @@ fn way_to_the_end_says_who_is_at_work() {
     &|chat| chat.goal = Some(goal(State::StandsStill(Why::NoProgress))),
     REST,
   );
-  goes(&|chat| chat.sums_up(&scene::codex(), ""), &works("Codex"));
+  goes(&|chat| chat.compacts(&scene::codex(), ""), &works("Codex"));
   goes(
     &|chat| {
       delegates(chat, 3, &Order::of("winter", scene::deepseek_flash()));

@@ -137,6 +137,7 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
     notifier: Arc::new(Nobody),
     clock: Arc::new(SystemClock::default()),
     git: None,
+    updates: None,
   })
 }
 

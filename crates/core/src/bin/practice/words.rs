@@ -24,7 +24,7 @@ const FIRST_WEEK: u32 = 24;
 const LONG_SUGGESTION: &str = "think about the ferry at 19:05 that is missing on the page, and say in which of the files it gets \
                                lost before you change anything";
 
-pub const WORDS: [(&str, &str); 57] = [
+pub const WORDS: [(&str, &str); 58] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -142,7 +142,11 @@ pub const WORDS: [(&str, &str); 57] = [
   ),
   (
     "full",
-    "has no more room, so it sums up the older part of the chat for itself, and goes on",
+    "sums up the older part of the chat for itself, quicker than the app, which then writes the memory",
+  ),
+  (
+    "fill",
+    "has nearly no room left, so the app writes the memory in the middle of the turn, which goes on",
   ),
   ("much", "makes a chat of thousands of entries"),
   ("reach", "takes a step towards a goal, which is reached after the third"),
@@ -218,6 +222,7 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     }
     "slow" => faults::slow(scene).await,
     "full" => faults::full(scene).await,
+    "fill" => faults::fill(scene, goes_on).await,
     "much" => faults::much(scene).await,
     "reach" | "onward" | "stuck" => goal::work(scene, word, !goes_on).await,
     // Of these one sees the second half as well: who tries again gets an answer.
@@ -267,7 +272,7 @@ pub async fn plan_first(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Res
   Ok(())
 }
 
-pub async fn sum_up(scene: &mut Scene<'_>, keep: &str, last_word: &str) -> Result<(), AgentError> {
+pub async fn write_memory(scene: &mut Scene<'_>, keep: &str, last_word: &str) -> Result<(), AgentError> {
   match first_word(keep).as_str() {
     "limit" => return faults::is_at_limit(scene),
     "broken" => return faults::gives_up(scene),
@@ -285,11 +290,11 @@ pub async fn sum_up(scene: &mut Scene<'_>, keep: &str, last_word: &str) -> Resul
     "" => "Nothing was said about what to keep.".to_owned(),
     keep => format!("To be kept: {keep}"),
   };
-  let summary = format!(
-    "1. The user practises with me. The last word that I acted on was `{last_word}`.\n2. Nothing was decided.\n3. What I \
-     have changed stands in the list of changes.\n\n{kept}"
+  let memory = format!(
+    "## Decided\nThe user practises with me. {kept}\n\n## Did not work\nNothing yet.\n\n## Found out\nNothing leaves this \
+     computer.\n\n## Where the work stands\nThe last word that I acted on was `{last_word}`."
   );
-  scene.say(&summary).await;
+  scene.say(&memory).await;
   Ok(())
 }
 

@@ -82,6 +82,10 @@ impl Room {
     holds > self.window - self.a_fifth()
   }
 
+  pub fn is_nearly_gone(self, holds: u64) -> bool {
+    holds > self.window - self.window / 20
+  }
+
   pub fn is_taken(self) -> bool {
     self.instructions_and_tools >= LEAST_TAKEN && self.is_short(self.instructions_and_tools)
   }
@@ -139,6 +143,8 @@ mod tests {
       assert!(!room.is_short(last), "{window}");
       assert!(room.is_short(last + 1), "{window}");
       assert_eq!(room.stays(), window / 5);
+      let last = window - window / 20;
+      assert!(!room.is_nearly_gone(last) && room.is_nearly_gone(last + 1), "{window}");
     }
     let nothing = room(0, 0);
     assert!(!nothing.is_short(0) && nothing.is_short(1));

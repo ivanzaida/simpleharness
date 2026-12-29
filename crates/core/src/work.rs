@@ -37,7 +37,9 @@ use crate::store::Store;
 use crate::tasks::Outputs;
 use crate::times::Rule;
 use crate::tools::web_search::WebSearch;
+use crate::update::{Ready, Updates};
 use crate::worktrees::Worktrees;
+use daily::Daily;
 use limits::Limits;
 use notices::{Notices, Notifier};
 use pages::Pages;
@@ -45,11 +47,12 @@ use project::Lists;
 use refusal::refused;
 use room::kit;
 use room::{Agents, NewTool, OfSettings, Parts, Room, Which, begun, can_be_used, prepare_message};
-use rooms::Rooms;
+use rooms::{AtDoor, Rooms};
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
 use standstill::Standstill;
 use timekeeper::Timekeeper;
+use updating::{Around, Updating};
 use usage::Usage;
 use windows::Windows;
 use worktrees::is_to_be_made;
@@ -62,6 +65,8 @@ pub mod program;
 mod project;
 mod reply_picture;
 pub use reply_picture::decode_picture;
+mod daily;
+mod gate;
 mod refusal;
 pub(crate) mod remembered;
 mod removal;
@@ -71,6 +76,7 @@ pub mod searching;
 mod sign_ins;
 mod standstill;
 mod timekeeper;
+mod updating;
 pub mod usage;
 mod windows;
 mod worktrees;
@@ -92,6 +98,8 @@ pub struct Means {
   pub notifier: Arc<dyn Notifier>,
   pub clock: Arc<dyn Clock>,
   pub git: Option<PathBuf>,
+  /// `None` where no other version can be installed.
+  pub updates: Option<Updates>,
 }
 
 impl Means {
@@ -107,6 +115,7 @@ impl Means {
       notifier: notices::of_this_computer(),
       clock: Arc::new(SystemClock::default()),
       git: None,
+      updates: Updates::of_this_computer(),
     }
   }
 }
@@ -118,6 +127,7 @@ pub struct Work {
   rooms: Arc<Rooms>,
   still: Arc<Standstill>,
   timekeeper: Timekeeper,
+  updating: Arc<Updating>,
   windows: Arc<Windows>,
   notices: Arc<Notices>,
   sign_ins: SignIns,
@@ -140,6 +150,7 @@ impl Work {
       notifier,
       clock,
       git,
+      updates,
     } = means;
     let logs = folder.join("calls");
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
@@ -170,6 +181,8 @@ impl Work {
     let search = WebSearch::new(searchers.unwrap_or_else(|| Arc::new(accounts())));
     let still = Standstill::open(store.clone(), clock.now().timestamp()).await;
     let still = Arc::new(still.map_err(|error| error.told().whole())?);
+    let updating = Updating::open(updates, folder, store.clone(), settings.clone(), clock.clone()).await;
+    let updating = updating.map_err(|error| error.told().whole())?;
     let chats = Chats::open_with(store.clone(), clock.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
@@ -185,11 +198,11 @@ impl Work {
     let parts = Arc::new(Parts {
       chats,
       worktrees,
+      servers: Arc::new(Servers::with_count(keys, settings.count_of_tokens())),
       settings,
       agents,
       limits,
       usage,
-      servers: Arc::new(Servers::new(keys)),
       browser: Browser::with(browser),
       pages: Arc::new(Pages::default()),
       search: Arc::new(search),
@@ -210,9 +223,15 @@ impl Work {
     let rooms = Arc::new(Rooms::new(parts.clone(), still.clone()));
     let _ = parts.rooms.set(Arc::downgrade(&rooms));
     let work = Self {
-      windows: Windows::new(parts.clone(), rooms.commands(), notices.clone()),
+      windows: Windows::new(parts.clone(), rooms.commands(), notices.clone(), updating.follow()),
       notices,
-      timekeeper: Timekeeper::begin(parts.clone(), rooms.clone(), still.clone()),
+      timekeeper: Timekeeper::begin(
+        parts.clone(),
+        rooms.clone(),
+        still.clone(),
+        Daily::new(updating.clone()),
+      ),
+      updating,
       still,
       rooms,
       parts,
@@ -245,6 +264,10 @@ impl Work {
     self.parts.settings.settle().await;
   }
 
+  pub fn take_update(&self) -> Option<Ready> {
+    self.updating.take_ready()
+  }
+
   async fn stop_everything(&self, window: &Window<Messages>) {
     self.still.begins(self.windows.number(window));
     let stand_still = || {
@@ -259,9 +282,8 @@ impl Work {
     stand_still();
   }
 
-  async fn send_now(&self, chat: ChatId, which: Which) -> Result<bool, Refusal> {
+  async fn send_now(&self, door: AtDoor, chat: ChatId, which: Which) -> Result<bool, Refusal> {
     let chats = &self.parts.chats;
-    let door = self.rooms.door_to_begin(chat).await?;
     if !is_to_be_made(&chats.listed(chat).await?) {
       let send = async |room: &Room, given_up: &CancellationToken| room.send_now(which, given_up).await;
       return self.rooms.begin_at(door, send).await;
@@ -285,6 +307,10 @@ impl Work {
   async fn reply(&self, window: &Window<Messages>, ask: Ask) -> Result<Reply, Refusal> {
     if is_of_somebody_there(&ask) {
       self.somebody_is_there(window);
+      // It would be ended a moment later, and the window that has said it is about to close.
+      if self.updating.is_installing() && !matches!(ask, Ask::Follow) {
+        return Err(refused(told!("update.installs")));
+      }
     }
     let Parts {
       chats,
@@ -490,17 +516,20 @@ impl Work {
         chat.put_back(waiting, message, begun(&settings.now(), &with)?).await?;
       }
       Ask::SendNow { chat, waiting } => {
-        self.send_now(chat, Which::Waiting(waiting)).await?;
+        let door = self.rooms.door_to_begin(chat).await?;
+        self.send_now(door, chat, Which::Waiting(waiting)).await?;
       }
       Ask::SendFirst { chat } => {
         if !chats.chat(chat).await?.has_first_to_send() {
           return Ok(Reply::SentFirst(false));
         }
         self.somebody_is_there(window);
+        // First, so that nothing has happened to the chat if it is refused.
+        let door = self.rooms.door_to_begin(chat).await?;
         if chats.listed(chat).await?.put_away {
           chats.put_away(chat, false).await?;
         }
-        return self.send_now(chat, Which::First).await.map(Reply::SentFirst);
+        return self.send_now(door, chat, Which::First).await.map(Reply::SentFirst);
       }
       Ask::TellNow { chat, untold, with } => {
         let tell =
@@ -760,8 +789,7 @@ impl Work {
           let rooms = self.rooms.clone();
           // The first look at a long chat takes a moment, and the window has nothing to wait for.
           tokio::spawn(async move {
-            let suggests = async |room: &Room, given_up: &CancellationToken| room.suggests(reply, given_up).await;
-            if let Err(why) = rooms.enter(chat, suggests).await {
+            if let Err(why) = rooms.suggests(chat, reply).await {
               tracing::info!(chat, kind = ?why.kind, "no next message is suggested");
             }
           });
@@ -777,6 +805,22 @@ impl Work {
         self.stop_everything(window).await;
       }
       Ask::KeepWorking => self.still.ends(self.parts.clock.now().timestamp()),
+
+      Ask::LookForUpdate => while_there(window, self.updating.look()).await?,
+      Ask::Update {
+        version,
+        stops_everything,
+      } => {
+        // So that it is known as one that is there.
+        self.windows.number(window);
+        let around = Around {
+          rooms: self.rooms.clone(),
+          windows: self.windows.clone(),
+        };
+        self.updating.update(around, &version, stops_everything)?;
+      }
+      Ask::DoNotUpdate => self.updating.take_back(),
+      Ask::SawWhatChanged => self.updating.saw_what_changed().await,
     }
     Ok(Reply::Done)
   }
@@ -859,7 +903,20 @@ impl Work {
       Change::RemoveProject(project) => Some(project.clone()),
       _ => None,
     };
-    let added = self.parts.settings.change(change).await?;
+    let looks_for_updates = match change {
+      Change::LooksForUpdates(looks) => Some(looks),
+      _ => None,
+    };
+    match looks_for_updates {
+      Some(true) => self.updating.may_send_again(),
+      Some(false) => self.updating.sends_nothing_more().await,
+      None => {}
+    }
+    let added = self.parts.settings.change(change).await;
+    if looks_for_updates.is_some() {
+      self.updating.is_switched().await;
+    }
+    let added = added?;
     if let Some(name) = api {
       self.parts.models.forget_api(&name);
     }
@@ -946,7 +1003,8 @@ impl Service for Work {
   }
 
   fn works(&self) -> bool {
-    !self.parts.chats.working().is_empty() || self.rooms.works()
+    // Nothing can begin then. What came in all the same is kept in its chat and goes on with the next runner.
+    !self.updating.is_installing() && (!self.parts.chats.working().is_empty() || self.rooms.works())
   }
 
   fn stays_for(&self) -> Option<String> {
@@ -954,7 +1012,7 @@ impl Service for Work {
   }
 
   fn ends_with_its_windows(&self) -> bool {
-    self.still.lasts()
+    self.still.lasts() || self.updating.is_installing()
   }
 }
 

@@ -66,7 +66,9 @@ impl<'a> Found<'a> {
         was_planned: false,
         ..
       } => Some(Self::Said(number, text, command.as_ref(), pictures)),
-      Says::Compacts(compacts) if !compacts.was_planned => Some(Self::Compacts(number, &compacts.keep)),
+      Says::Compacts(compacts) if !compacts.was_planned && !compacts.alone => {
+        Some(Self::Compacts(number, &compacts.keep))
+      }
       _ => None,
     }
   }

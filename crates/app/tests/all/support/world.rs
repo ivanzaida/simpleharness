@@ -17,6 +17,7 @@ use simpleharness_link::settings::{Account, AgentKind, Settings, deepseek};
 use simpleharness_link::task::Printed;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Failure, FailureKind, Image};
+use simpleharness_link::update::{Stands, Update};
 use simpleharness_link::visible::seen;
 use simpleharness_link::worktree::{Stage, Worktrees};
 
@@ -43,6 +44,7 @@ pub struct World {
   /// An account that is not in it never says anything.
   pub quotas: BTreeMap<String, Quota>,
   pub usage: Vec<AccountUsage>,
+  pub update: Update,
   pub chats: Vec<Conversation>,
   pub trees: Vec<Tree>,
   /// One that is not in it has what its branch says.
@@ -101,6 +103,11 @@ impl World {
           account("codex", AgentKind::Codex { own_folder: false }),
         ],
         ..Settings::default()
+      },
+      update: Update {
+        version: "1.0.0".to_owned(),
+        is_installed: true,
+        ..Update::default()
       },
       ..Self::default()
     }
@@ -241,7 +248,7 @@ impl World {
           self.is_making_worktree(id);
         } else if !chat.is_working() {
           if message.command == Some(Command::Compact) && chat.listed.ended.is_none() {
-            return refused("Nothing has been said in this chat yet, so there is nothing to sum up.");
+            return refused("Nothing has been said in this chat yet, so there is nothing to compact.");
           }
           chat.begins_with(message, &by, *thinking_since);
         } else if chat.is_full() {
@@ -322,7 +329,7 @@ impl World {
       } => {
         self.is_free(*chat)?;
         if message.command == Some(Command::Compact) {
-          return refused("A summary cannot take the place of a message. Send the message first.");
+          return refused("The memory cannot take the place of a message. Send the message first.");
         }
         self.can_be_picked(message)?;
         can_be_sent(&message.images)?;
@@ -445,6 +452,21 @@ impl World {
       }
       Ask::StopAll => self.chats.iter_mut().for_each(|chat| chat.stops_all(now)),
       Ask::KeepWorking => {}
+      Ask::LookForUpdate => self.update.looked = Some(now),
+      Ask::Update { version, .. } => {
+        if self.update.offer.is_none() {
+          return refused("There is no newer version now.");
+        }
+        self.update.stands = Stands::Downloading {
+          version: version.clone(),
+        };
+      }
+      Ask::DoNotUpdate => self.update.stands = Stands::AtRest,
+      Ask::SawWhatChanged => {
+        if let Some(changed) = &mut self.update.changed {
+          changed.is_seen = true;
+        }
+      }
 
       Ask::Follow
       | Ask::Change(_)
@@ -562,7 +584,7 @@ impl World {
         refused("Write behind `/plan` what the plan is for.")
       }
       (Command::Compact, _) if !message.images.is_empty() => {
-        refused("A picture cannot say what a summary has to keep. Take it out, or send it with a message of its own.")
+        refused("A picture cannot say what the memory has to keep. Take it out, or send it with a message of its own.")
       }
       (Command::Skill { file, .. }, _) if !self.offered.iter().any(|offered| offered.file == *file) => {
         refused(&format!("`/{name}` is no longer there: `{file}`"))

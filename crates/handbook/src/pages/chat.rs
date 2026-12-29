@@ -7,14 +7,17 @@ use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::changes::Lines;
+use simpleharness_link::memory::{Background, Memory, SaidBefore, Written};
+use simpleharness_link::question::ProposedPlan;
 use simpleharness_ui::chat::{
-  WithCommand, begins, byline, changes_line, file_link, goes_on_from, not_summed_up, summed_up, summed_up_all,
-  sums_up_all, your_message, your_message_with_command,
+  WithCommand, begins, byline, changes_line, file_link, goes_on_from, not_compacted, summed_up, your_message,
+  your_message_with_command,
 };
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::memory::{Opened, Unfolded};
 use simpleharness_ui::picture::{MorePictures, Picture, Whose};
 use simpleharness_ui::reply::Reply;
 use simpleharness_ui::step::{Opens, State, Step, Word, step};
@@ -104,8 +107,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     component("chat::summed_up")
       .within(COLUMN, "At rest", summed_up(&words, "DeepSeek"))
       .within(NARROW, "With little room", summed_up(&words, "Claude Code")),
-    component("chat::sums_up_all").within(COLUMN, "At rest", sums_up_all(&words, "Codex")),
-    component("chat::summed_up_all").within(COLUMN, "At rest", summed_up_all(&words, "Codex")),
+    memory(),
     not_done(ctx),
     goes_on(ctx),
     of_a_command(ctx),
@@ -171,16 +173,89 @@ fn with_command() -> Shown {
     )
 }
 
+fn memory() -> Shown {
+  let said = |number, text: &str| SaidBefore {
+    number,
+    text: text.into(),
+    pictures: Vec::new(),
+    command: None,
+  };
+  let written = Written {
+    decided: "One reader for all operators. Each keeps its own list of columns.".into(),
+    did_not_work: "Reading the columns by their place: `midnight_line` has one more.".into(),
+    found_out: String::new(),
+    stands: "6 of 14 are done and their tests pass. Next is `north_harbours.rs`.".into(),
+  };
+  let files = [
+    "baltic_lines",
+    "harbour_link",
+    "island_ferries",
+    "coast_lines",
+    "fjord_express",
+    "lake_boats",
+  ];
+  let short = Memory {
+    said: vec![
+      said(1, "The last row of a CSV file is missing."),
+      said(
+        20,
+        "Let the importers of the other operators use the new reader as well, one after the other.",
+      ),
+    ],
+    left_out: 0,
+    changed_files: files.map(|name| format!("src/import/{name}.rs")).into(),
+    written,
+    ..Memory::default()
+  };
+  let whole = Memory {
+    left_out: 9,
+    plan: Some(ProposedPlan {
+      title: "One reader for all".into(),
+      plan: "1. Write the reader\n2. Move each operator".into(),
+    }),
+    goal: Some("All tests pass".into()),
+    background: vec![
+      Background::Task {
+        id: 1,
+        command: "cargo watch -x test".into(),
+      },
+      Background::Helper {
+        id: 1,
+        name: "tests".into(),
+        agent: "DeepSeek".into(),
+      },
+    ],
+    ..short.clone()
+  };
+  let opened = |id: &str, memory: Memory, is_unfolded| Opened {
+    id: id.into(),
+    memory: memory.into(),
+    unfolded: Signal::new(Unfolded {
+      words: is_unfolded,
+      files: is_unfolded,
+    }),
+    on_link: Arc::new(|_| {}),
+  };
+  component("memory::Opened")
+    .within(COLUMN, "Below its line", opened("memory", short, false))
+    .within(
+      COLUMN,
+      "With all that it can have, unfolded",
+      opened("memory-whole", whole.clone(), true),
+    )
+    .within(NARROW, "With little room", opened("memory-narrow", whole, false))
+}
+
 fn not_done(ctx: &mut Ctx) -> Shown {
   let mut of = |id: &str, why: &str| {
     let again = quiet("Try again").id(id).on_click(|_| {});
-    not_summed_up(ctx, why, Some(again))
+    not_compacted(ctx, why, Some(again))
   };
-  let limit = "Codex could not sum up this chat: its account is at its limit until 20:00";
-  let long = "Claude Code could not sum up this chat. Claude Code was asked for a summary and has written none that can be used.";
-  component("chat::not_summed_up")
-    .within(COLUMN, "It can be tried again", of("sums-up-again", limit))
-    .within(NARROW, "With little room", of("sums-up-again-narrow", long))
+  let limit = "Codex could not compact this chat: its account is at its limit until 20:00";
+  let long = "Claude Code could not compact this chat. Claude Code was asked for the memory of this chat and has written none that can be used.";
+  component("chat::not_compacted")
+    .within(COLUMN, "It can be tried again", of("compact-again", limit))
+    .within(NARROW, "With little room", of("compact-again-narrow", long))
 }
 
 fn goes_on(ctx: &mut Ctx) -> Shown {

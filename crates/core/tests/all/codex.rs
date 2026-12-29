@@ -266,7 +266,7 @@ fn usage(requests: u64) -> Step {
     input: 10 * requests,
     cached_input: 4 * requests,
     output: 5 * requests,
-    context_window: Some(1000),
+    context_window: Some(950),
   })
 }
 
@@ -352,7 +352,7 @@ async fn codex_gives_only_the_calls_from_a_script() {
   let spent = Usage {
     input: 40,
     output: 20,
-    context_window: Some(1000),
+    context_window: Some(950),
     ..Usage::default()
   };
   let expected = [

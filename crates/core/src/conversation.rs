@@ -42,6 +42,7 @@ mod changes;
 mod compacting;
 mod copy;
 mod database;
+mod fill;
 mod goal;
 mod helpers;
 mod history;
@@ -50,6 +51,7 @@ mod kind;
 mod later;
 mod list;
 mod look_back;
+mod memory;
 mod pieces;
 mod plan_first;
 mod scripts;
@@ -69,6 +71,7 @@ pub use changes::returning::Reach;
 pub use copy::BegunFrom;
 pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
+pub(crate) use fill::TABLES as WINDOWS;
 pub use goal::Due;
 pub(crate) use goal::TABLES as GOALS;
 pub(crate) use goal::why_of;
@@ -77,7 +80,8 @@ pub(crate) use history::CutOff;
 pub(crate) use later::TABLES as LATER;
 pub use later::{MOST as MOST_PLANNED, Plans, TakenBack, ToPlan, Upcoming, stopped};
 pub use list::{Happened, ListNews, ListWatch, Listener};
-pub(crate) use look_back::{Cover, LookBack, Said as SaidBefore, Search as SearchBack, Words};
+pub(crate) use look_back::{LookBack, Said as SaidBefore, Search as SearchBack, Words};
+pub use memory::{Around, Cover};
 pub(crate) use scripts::Wrote;
 pub use scripts::{NotAnswered, Sent, TurnReply};
 pub(crate) use suggestion::TABLES as SUGGESTIONS;
@@ -189,6 +193,7 @@ pub struct Answerer {
   pub workspace: PathBuf,
   pub tools: Arc<dyn Toolbox>,
   pub commands: Arc<dyn Commands>,
+  pub around: Arc<dyn Around>,
 }
 
 impl Answerer {
@@ -533,7 +538,7 @@ impl Chat {
       by,
       reason,
       stop,
-      compacts: None,
+      since: begun,
     };
     let _ = self.orders.send(Order::Begin(begin.into()));
     begun

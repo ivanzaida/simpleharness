@@ -6,6 +6,7 @@ use jiff::{Timestamp, ZonedDateTime};
 use simpleharness_core::conversation::{TakenBack, ToPlan};
 use simpleharness_core::times::{Last, Rule, Wrong, clock};
 use simpleharness_link::chat::Goes;
+use simpleharness_link::commands::Command;
 use simpleharness_link::later::{Every, First, OneOf, Planned, PlannedBy, When};
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::turn::FailureKind as Kind;
@@ -576,6 +577,43 @@ pub(super) fn plans_by_itself(chat: &Arc<Chat>) -> Part {
     plans.plan("Look at the log.".into(), rule, &now()).await.unwrap();
     Ok(())
   })
+}
+
+#[tokio::test]
+async fn later_compact_of_the_person_is_known_as_planned_and_one_sent_at_once_is_not() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([answers("Fixed."), answers("1. Fixed."), answers("1. Still fixed.")]);
+  chat.say(message("Fix it."), by("Codex", &agent)).await.unwrap();
+  shown.until_ended(1).await;
+  let compact = Message {
+    command: Some(Command::Compact),
+    ..message("/compact the numbers")
+  };
+  let number = plans(&chat, compact, "Codex", &when("2026-12-10T09:00", None))
+    .await
+    .number;
+  assert!(looks(&chat, &morning(0)).await);
+  assert!(in_time(chat.follows()).await);
+  assert!(in_time(chat.send_compact(number, by("Codex", &agent))).await.unwrap());
+  let has_ended = |many: usize| {
+    move |shown: &Shown| {
+      let ended = shown
+        .entries
+        .iter()
+        .filter(|entry| matches!(entry.what, What::Compacted(_)));
+      ended.count() == many
+    }
+  };
+  shown.until(has_ended(1)).await;
+  in_time(chat.compact(String::new(), by("Codex", &agent))).await.unwrap();
+  shown.until(has_ended(2)).await;
+  let begun = shown.entries.iter().filter_map(|entry| match &entry.what {
+    What::Compacts { keep, .. } => Some((&**keep, entry.was_planned)),
+    _ => None,
+  });
+  assert_eq!(begun.collect::<Vec<_>>(), [("the numbers", true), ("", false)]);
 }
 
 #[tokio::test]

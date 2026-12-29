@@ -3,7 +3,7 @@
   "browser": "Open the browser beside the chat",
   "changes": "Show what was changed",
   "commands_not_run": "commands in it are not run",
-  "compact": "Sum up for the agent. You keep the whole chat",
+  "compact": "Compact for all agents. You keep the whole chat",
   "context": "context {{percent}}%",
   "goal": "Works on until this holds",
   "init": "Asks for an AGENTS.md, which tells agents about the project",

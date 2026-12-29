@@ -91,6 +91,8 @@ pub struct General {
   /// Another account does it while this one cannot.
   pub search_with: Option<String>,
   pub notify: Notify,
+  /// While it is off, nothing at all is sent to the place where updates come from.
+  pub looks_for_updates: bool,
   pub suggest_next: bool,
 }
 
@@ -105,6 +107,7 @@ impl Default for General {
       delegation: true,
       search_with: None,
       notify: Notify::default(),
+      looks_for_updates: true,
       suggest_next: true,
     }
   }
@@ -264,6 +267,7 @@ pub enum Change {
   SuggestNext(bool),
   SearchWith(Option<String>),
   Notify(Notify),
+  LooksForUpdates(bool),
 
   AddAccount(NewAccount),
   RenameAccount {

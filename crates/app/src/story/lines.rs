@@ -21,7 +21,7 @@ use crate::story::helpers::{Helping, Order};
 use crate::story::lines::event::{Event, News};
 use crate::story::lines::lane::Lane;
 use crate::story::steps::mail::Reader;
-use crate::story::{Asked, Key, Line, OwnMessage, Says, Showed, Told, Word, woken};
+use crate::story::{Asked, CompactsEnd, Key, Line, OwnMessage, Says, Showed, Told, Word, woken};
 
 #[derive(Default)]
 pub struct SoFar {
@@ -237,6 +237,10 @@ impl Chat {
     let (number, at, helper) = (event.number, event.at, event.helper);
     if helper.is_none() {
       self.thinking.take(event, &mut self.lane);
+      match &event.news {
+        News::TakenBack(bytes) => self.contexts.takes_back(*bytes),
+        _ => self.contexts.grows(event.bytes()),
+      }
     }
     if let News::Woken { mail, .. } = &event.news {
       mail.iter().for_each(|mail| self.has_mail(mail));
@@ -434,8 +438,18 @@ impl Chat {
         lane.goes_on();
         lane.has_summed_up(number);
       }
-      News::Compacts { by, keep, was_planned } => lane.compacts(number, by, keep, *was_planned),
-      News::Compacted(became) => lane.compacted(became),
+      News::Compacts {
+        by,
+        keep,
+        was_planned,
+        alone,
+      } => lane.compacts(number, at, by, keep, *was_planned, *alone),
+      News::Compacted(end) => {
+        lane.compacted(at, end);
+        if let CompactsEnd::Memory { memory, .. } = end {
+          self.contexts.begin_anew(memory);
+        }
+      }
       News::Checked(checked) => lane.checked(number, checked),
       News::Ended(how) => match helper.and_then(|helper| self.helpers.get_mut(&helper)) {
         Some(helping) => {

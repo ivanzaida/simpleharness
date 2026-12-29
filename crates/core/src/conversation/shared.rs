@@ -1232,7 +1232,7 @@ impl State {
     self.questions.values().any(|question| question.helper == Some(helper))
   }
 
-  pub fn has_questions(&self) -> bool {
+  pub fn asks_the_person(&self) -> bool {
     !self.questions.is_empty()
   }
 
@@ -1453,10 +1453,12 @@ impl State {
   }
 
   /// What the last turn has come to stays as it is.
-  pub fn end_compacting(&mut self, compacted: Compacted) -> u64 {
+  pub fn end_compacting(&mut self, compacted: Compacted, alone: bool) -> u64 {
     let turn = self.turn.take();
     let was_stopped = turn.as_ref().is_some_and(|turn| turn.stop.is_cancelled());
-    let goes_on = matches!(compacted, Compacted::Done { .. }) && !was_stopped;
+    let is_done = matches!(compacted, Compacted::Memory(_));
+    // What waits was not written for a memory that nobody had asked for.
+    let goes_on = (is_done || alone) && !was_stopped;
     let compacted = match turn.and_then(|turn| turn.trouble) {
       Some(trouble) if compacted == Compacted::Stopped => Compacted::Failed(Failure {
         kind: FailureKind::Other,
@@ -1464,7 +1466,7 @@ impl State {
       }),
       _ => compacted,
     };
-    if let Compacted::Done { .. } = &compacted {
+    if is_done {
       self.goal_is_summed_up();
     }
     self.ended = self.append(What::Compacted(compacted).into());

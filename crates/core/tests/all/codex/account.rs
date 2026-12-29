@@ -157,7 +157,7 @@ async fn codex_lists_the_models_that_it_came_with() {
   assert_eq!(models[1].efforts, efforts[..5]);
   assert_eq!(
     (models[0].context_window, models[1].context_window),
-    (Some(272_000), Some(500_000))
+    (Some(258_400), Some(475_000))
   );
 }
 
@@ -193,7 +193,7 @@ async fn codex_lists_the_models_of_the_account() {
   assert_eq!(found[0].sees_pictures, Some(true));
   assert_eq!(
     (found[1].name.as_str(), found[1].context_window),
-    ("Model One", Some(1000))
+    ("Model One", Some(950))
   );
   assert_eq!(found[1].efforts, ["low", "high"]);
   assert_eq!(found[2].efforts, [""; 0]);

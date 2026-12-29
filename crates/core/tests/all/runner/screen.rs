@@ -17,6 +17,7 @@ use simpleharness_link::server::ServerStatus;
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, Settings};
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, Step};
+use simpleharness_link::update::Update;
 use simpleharness_link::window::{Heard, Link};
 use simpleharness_link::woken::Untold;
 use tokio::time::timeout;
@@ -37,6 +38,7 @@ pub struct Screen {
   pub limits: Option<Vec<Limit>>,
   pub usage: Option<Vec<AccountUsage>>,
   pub held: Vec<HeldFile>,
+  pub update: Option<Update>,
   pub chats: Option<BTreeMap<ChatId, Shown>>,
   pub open: BTreeMap<ChatId, Opened>,
   looks: u64,
@@ -134,6 +136,7 @@ impl Screen {
       limits: None,
       usage: None,
       held: Vec::new(),
+      update: None,
       chats: None,
       open: BTreeMap::new(),
       looks: 0,
@@ -150,7 +153,7 @@ impl Screen {
     screen.until(|screen| screen.chats.is_some()).await;
     // In this order, so that a chat never shows before its project.
     assert!(screen.settings.is_some() && screen.servers.is_some());
-    assert!(screen.limits.is_some() && screen.usage.is_some());
+    assert!(screen.limits.is_some() && screen.usage.is_some() && screen.update.is_some());
     screen
   }
 
@@ -293,6 +296,7 @@ impl Screen {
       News::Limits(limits) => self.limits = Some(limits),
       News::Usage(usage) => self.usage = Some(usage),
       News::Held(held) => self.held = held,
+      News::Update(update) => self.update = Some(update),
       News::Chats(chats) => {
         let chats = chats.into_iter().map(|shown| (shown.chat.id, shown)).collect();
         self.chats = Some(chats);

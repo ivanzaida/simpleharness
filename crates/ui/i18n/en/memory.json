@@ -1,0 +1,26 @@
+{
+  "background": "In the background",
+  "decided": "Decided",
+  "did_not_work": "Did not work",
+  "files": "Changed files",
+  "files_and_more": "{{files}} and {{count}} more",
+  "found_out": "Found out",
+  "goal": "Your goal",
+  "helper": "Helper: {{name}}, {{agent}}",
+  "left_out": {
+    "one": "{{count}} older message is only in the chat, because all of them together are too long.",
+    "other": "{{count}} older messages are only in the chat, because all of them together are too long."
+  },
+  "pictures": {
+    "one": "with {{count}} picture",
+    "other": "with {{count}} pictures"
+  },
+  "plan": "Your plan",
+  "said": "Your words, as you wrote them",
+  "said_earlier": {
+    "one": "… and {{count}} earlier",
+    "other": "… and {{count}} earlier"
+  },
+  "stands": "Where it stands",
+  "task": "Command: {{command}}"
+}

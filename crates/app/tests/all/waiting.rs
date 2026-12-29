@@ -8,7 +8,7 @@ use lurq::app::events::{ClipboardContent, MouseButton};
 use lurq::core::Effect;
 use simpleharness::chat::attached::{Attaching, Read};
 use simpleharness::known::{OpenChat, Said};
-use simpleharness_link::chat::{Begun, Entry, Message, Question, What};
+use simpleharness_link::chat::{Begun, Compacted, Entry, Message, Question, What};
 use simpleharness_link::messages::{Ask, TakenOut, With};
 use simpleharness_link::question::ProposedPlan;
 use simpleharness_link::settings::Theme;
@@ -627,6 +627,24 @@ fn up_key_passes_over_what_was_planned_also_once_it_was_sent_or_taken_back() {
   has_in_the_box(&mut screen, "");
   screen.key("Up");
   has_in_the_box(&mut screen, &said);
+}
+
+#[test]
+fn up_key_finds_a_compact_of_the_person_and_none_that_the_app_began() {
+  let stage = working();
+  stage.chat(CSV, |chat| {
+    chat.ends(Ended::Done);
+    for is_by_the_app in [false, true] {
+      match is_by_the_app {
+        true => chat.autocompacts(&scene::claude()),
+        false => chat.compacts(&scene::claude(), "the numbers"),
+      }
+      chat.has_compacted(Compacted::Memory(Box::default()));
+    }
+  });
+  let mut screen = opened(&stage);
+  screen.key("Up");
+  has_in_the_box(&mut screen, "/compact the numbers");
 }
 
 #[test]

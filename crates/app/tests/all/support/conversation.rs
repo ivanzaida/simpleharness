@@ -63,6 +63,7 @@ pub(super) const MOST_WAIT: usize = 50;
 #[derive(Clone, Default)]
 struct Open {
   turn: bool,
+  compacts_alone: bool,
   makes_worktree: bool,
   helpers: BTreeSet<u32>,
   in_background: BTreeSet<u32>,
@@ -72,8 +73,10 @@ struct Open {
 impl Open {
   fn take(&mut self, number: u64, what: &What) {
     match what {
-      What::Begun(_) | What::Compacts { .. } => self.turn = true,
-      What::Ended(_) | What::Compacted(_) => self.turn = false,
+      What::Begun(_) => self.turn = true,
+      What::Compacts { .. } => self.compacts_alone = !std::mem::replace(&mut self.turn, true),
+      What::Ended(_) => self.turn = false,
+      What::Compacted(_) => self.turn = !std::mem::take(&mut self.compacts_alone),
       What::Asked { .. } => _ = self.questions.insert(number),
       What::Answered { question, .. } | What::Withdrawn { question } => _ = self.questions.remove(question),
       What::Helped(Helped { helper, what }) => match what {
@@ -243,17 +246,27 @@ impl Conversation {
     said.command.clone_from(&message.command);
   }
 
-  pub fn sums_up(&mut self, by: &Begun, keep: &str) {
+  pub fn compacts(&mut self, by: &Begun, keep: &str) {
     self.add(What::Compacts {
       by: by.clone(),
       keep: keep.to_owned(),
+      alone: false,
     });
   }
 
-  pub fn has_summed_up(&mut self, became: Compacted) {
-    let is_done = matches!(became, Compacted::Done { .. });
+  pub fn autocompacts(&mut self, by: &Begun) {
+    self.add(What::Compacts {
+      by: by.clone(),
+      keep: String::new(),
+      alone: true,
+    });
+  }
+
+  pub fn has_compacted(&mut self, became: Compacted) {
+    let is_done = matches!(became, Compacted::Done { .. } | Compacted::Memory(_));
     self.add(What::Compacted(became));
     match is_done {
+      _ if self.works().is_some() => {}
       true => self.next_begins(),
       false => self.holds_back(),
     }
@@ -686,7 +699,7 @@ impl Conversation {
   pub(super) fn begins_with(&mut self, message: &Message, by: &Begun, thinking_since: Option<u64>) {
     if let Some(command @ Command::Compact) = &message.command {
       let keep = command.words(&message.text).unwrap_or_default();
-      return self.sums_up(by, keep);
+      return self.compacts(by, keep);
     }
     if let Some(command @ Command::Goal) = &message.command {
       self.goal = Some(Goal {

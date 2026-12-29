@@ -729,6 +729,11 @@ pub enum Dialog {
     secret: String,
   },
   Closing,
+  Update,
+  UpdateWaits {
+    version: String,
+  },
+  WhatChanged,
 }
 
 #[derive(Clone, Debug, PartialEq)]

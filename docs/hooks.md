@@ -91,7 +91,7 @@ servers are never in the variables of a hook.
 
 | Event | When | What it can do |
 |---|---|---|
-| `SessionStart` | a chat begins (`startup`), is opened again by a new runner (`resume`), was begun from another one (`fork`) or was summed up (`compact`) | tell the agent something, name the chat, name files to watch |
+| `SessionStart` | a chat begins (`startup`), is opened again by a new runner (`resume`), was begun from another one (`fork`) or was compacted (`compact`) | tell the agent something, name the chat, name files to watch |
 | `SessionEnd` | a chat is archived or deleted, or the runner ends: always `other` | nothing |
 | `UserPromptSubmit` | before a message goes to an agent: yours, a planned one, one that joins a running turn, news of a helper or a task | tell the agent something, or hold the message back. Then it stays with you, with the reason |
 | `UserPromptExpansion` | before a skill that you have picked with `/` becomes its text | the same |
@@ -129,7 +129,7 @@ servers are never in the variables of a hook.
 
 | Event | When | What it can do |
 |---|---|---|
-| `PreCompact` | before a chat is summed up | hold it up, or say what to keep |
+| `PreCompact` | before a chat is compacted | hold it up, or say what to keep |
 | `PostCompact` | after that | nothing |
 | `PreModelSwitch`, `PostModelSwitch` | a message goes with another model or account than the one before | hold it back or have you asked; tell the new one something |
 | `DirectoryAdded` | a folder was added to the trusted ones | nothing |
@@ -138,8 +138,8 @@ servers are never in the variables of a hook.
 | `FileChanged` | a file that the matcher or `watchPaths` names has changed, whoever did it | nothing |
 | `Elicitation`, `ElicitationResult` | a server asks you something with a form, or you have answered | answer in your place, or change the answer |
 
-- **Summing up** is ours with `/compact` and for agents whose conversation the runner leads. Claude Code and Codex also do it by themselves
-  when they are full. We hear of that only once it has begun, so `PreCompact` cannot hold it up and `PostCompact` has no summary.
+- **Compacting** is ours, with `/compact` and by itself when an agent has used 90 % of its context. Claude Code and Codex can be quicker and
+  do it by themselves. We hear of that only once it has begun, so `PreCompact` cannot hold it up and `PostCompact` has no summary.
 - **A worktree made by a hook** has no branch that we know of. So nothing says what is committed in it, it cannot be restored, and it is
   removed only by a `WorktreeRemove`. Without one it stays on the disk, and the app says where. Its path has to be outside of every link.
 - **Forms of servers** are not in the app yet and come with these two events.

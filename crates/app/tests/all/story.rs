@@ -8,8 +8,8 @@ use simpleharness::place::Pane;
 use simpleharness::start::TEXTS;
 use simpleharness::story::words::together;
 use simpleharness::story::{
-  self, Answers, Became, Context, Happened, HelperIsAt, Key, Line, Opens, ProposedPlan as ShownPlan, Says, Showed,
-  Step as Shown, Story, Told, Woken, WokenBy, Word as Holds,
+  self, Answers, Became, CompactsEnd, Context, Happened, HelperIsAt, Key, Line, Opens, ProposedPlan as ShownPlan, Says,
+  Showed, Step as Shown, Story, Told, Woken, WokenBy, Word as Holds,
 };
 use simpleharness_link::approval::{Approval, Decision, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
@@ -17,6 +17,7 @@ use simpleharness_link::chat::{Begun, Compacted, Entry, Next, Picture, Question,
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::goal::{By, Checked};
 use simpleharness_link::helper::{Stage as At, Stopper};
+use simpleharness_link::memory::{Memory, Written};
 use simpleharness_link::question::{Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
 use simpleharness_link::scripts::{ScriptEnded, ScriptNews};
 use simpleharness_link::task::{Task, TaskState};
@@ -106,17 +107,17 @@ fn says(line: &Line) -> String {
     Says::SumsUp { .. } => "sums up".into(),
     Says::SummedUp { agent } => format!("{agent} has summed up"),
     Says::Compacts(compacts) => {
-      let became = match &compacts.became {
-        None => "works",
-        Some(Compacted::Done { .. }) => "done",
-        Some(Compacted::Failed(_)) => "failed",
-        Some(Compacted::Stopped) => "stopped",
-        Some(Compacted::Interrupted) => "interrupted",
+      let end = match &compacts.end {
+        None => "works".into(),
+        Some(CompactsEnd::Memory { memory, after }) => format!("done after {after}, {}", memory.written.stands),
+        Some(CompactsEnd::ForItself { .. }) => "done for itself".into(),
+        Some(CompactsEnd::Failed(_)) => "failed".into(),
+        Some(CompactsEnd::Stopped) => "stopped".into(),
+        Some(CompactsEnd::Interrupted) => "interrupted".into(),
       };
-      format!(
-        "{} sums up all: {became}, last: {}",
-        compacts.by.agent, compacts.is_last
-      )
+      let does = if compacts.alone { "autocompacts" } else { "compacts" };
+      let place = if compacts.in_turn { " in its turn" } else { "" };
+      format!("{} {does}{place}: {end}, last: {}", compacts.by.agent, compacts.is_last)
     }
     Says::End(end) => format!("{:?} by {}, last: {}", end.how, end.by.account, end.is_last),
     Says::GoesOnFrom { chat, title } => format!("goes on from {chat}, {title}"),
@@ -2409,10 +2410,10 @@ fn story_says_on_one_line_how_the_whole_chat_was_summed_up() {
   chat.text("One.");
   chat.ends(failed(FailureKind::Other));
   let end = after_the_byline(&chat).remove(1);
-  chat.sums_up(&by, "the numbers");
+  chat.compacts(&by, "the numbers");
   let line = |chat: &Conversation| last(&told(chat)).clone();
   let works = line(&chat);
-  assert_eq!(says(&works), "Claude Code sums up all: works, last: true");
+  assert_eq!(says(&works), "Claude Code compacts: works, last: true");
   assert_eq!(
     after_the_byline(&chat)[1],
     end,
@@ -2429,32 +2430,138 @@ fn story_says_on_one_line_how_the_whole_chat_was_summed_up() {
   story.breaks_off(Some(chat.at));
   assert_eq!(
     says(last(&story.told())),
-    "Claude Code sums up all: interrupted, last: true"
+    "Claude Code compacts: interrupted, last: true"
   );
   story.breaks_off(None);
   assert_eq!(last(&story.told()), &works);
 
-  chat.has_summed_up(Compacted::Stopped);
+  chat.has_compacted(Compacted::Stopped);
   let stopped = line(&chat);
   assert_eq!(
     (stopped.key, &*says(&stopped)),
-    (works.key, "Claude Code sums up all: stopped, last: true")
+    (works.key, "Claude Code compacts: stopped, last: true")
   );
-  chat.sums_up(&by, "");
+  chat.compacts(&by, "");
   let summary = "All is well.".to_owned();
-  chat.has_summed_up(Compacted::Done { summary });
+  chat.has_compacted(Compacted::Done { summary });
   let lines = after_the_byline(&chat);
   let expected = [
     "One.",
     &*end,
-    "Claude Code sums up all: stopped, last: false",
-    "Claude Code sums up all: done, last: true",
+    "Claude Code compacts: stopped, last: false",
+    "Claude Code compacts: done for itself, last: true",
   ];
   assert_eq!(lines, expected);
   chat.said("Go on.");
   let lines = after_the_byline(&chat);
-  assert_eq!(lines[3], "Claude Code sums up all: done, last: false");
+  assert_eq!(lines[3], "Claude Code compacts: done for itself, last: false");
   assert!(lines[1].ends_with("last: false"), "{}", lines[1]);
+}
+
+#[test]
+fn story_has_what_the_app_compacts_inside_of_the_turn() {
+  let mut chat = begun();
+  chat.step(Step::Context(20));
+  chat.text("One.");
+  chat.step(Step::Context(9_000));
+  let begun_with = told(&chat).answers.unwrap().agent.clone();
+  chat.autocompacts(&codex());
+  assert_eq!(
+    after_the_byline(&chat),
+    ["One.", "Codex autocompacts in its turn: works, last: true"]
+  );
+  assert!(told(&chat).thinking.is_none(), "its own line says that it works");
+  let mut said = chat.clone();
+  said.add(What::SaidMeanwhile("And the tests.".into()));
+  assert!(told(&said).thinking.is_none());
+  chat.wait(14);
+  let memory = |stands: &str| {
+    Compacted::Memory(Box::new(Memory {
+      written: Written {
+        stands: stands.into(),
+        ..Written::default()
+      },
+      ..Memory::default()
+    }))
+  };
+  chat.has_compacted(memory("6 of 14 are done."));
+  assert_eq!(told(&chat).context[0].holds, 24, "until it says so itself");
+  assert_eq!(told(&chat).thinking.unwrap().gap_since, Some(chat.at));
+  chat.text("Two.");
+  chat.step(Step::Context(1_100));
+  assert_eq!(told(&chat).context[0].holds, 1_100);
+  assert_eq!(told(&chat).answers.unwrap().agent, begun_with);
+  assert_eq!(
+    after_the_byline(&chat),
+    [
+      "One.",
+      "Codex autocompacts in its turn: done after 14000, 6 of 14 are done., last: true",
+      "Two.",
+    ]
+  );
+  chat.ends(Ended::Done);
+  chat.autocompacts(&codex());
+  chat.wait(2);
+  chat.has_compacted(memory("All is well."));
+  let lines = after_the_byline(&chat);
+  assert_eq!(
+    lines.last().unwrap(),
+    "Codex autocompacts: done after 2000, All is well., last: true"
+  );
+}
+
+#[test]
+fn story_guesses_what_an_agent_holds_with_a_memory_from_what_it_held_besides_the_chat() {
+  let memory = |bytes: usize| {
+    Compacted::Memory(Box::new(Memory {
+      written: Written {
+        stands: "m".repeat(bytes),
+        ..Written::default()
+      },
+      ..Memory::default()
+    }))
+  };
+  let said = "Go".len() as u64;
+  let mut chat = begun();
+  let read = json!({"path": "a"});
+  chat.uses("r", "read_file", read.clone(), &"r".repeat(40_000));
+  chat.text(&"t".repeat(8_000));
+  let chat_holds = (said + read.to_string().len() as u64 + 48_000) / 4;
+  chat.step(Step::Context(5_000 + chat_holds));
+  chat.ends(Ended::Done);
+
+  let mut without_most = chat.clone();
+  without_most.compacts(&codex(), "");
+  without_most.has_compacted(memory(400));
+  assert_eq!(told(&without_most).context[0].holds, 5_100);
+  let mut story = Story::default();
+  story.take(Next::Entries(without_most.entries.clone()));
+  story.take(Next::Back(chat.last()));
+  assert_eq!(story.told().context[0].holds, 5_000 + chat_holds);
+  story.take(Next::Entries(without_most.entries.split_off(chat.entries.len())));
+  assert_eq!(
+    story.told().context[0].holds,
+    5_100,
+    "also once some of it was taken back"
+  );
+
+  let mut shortened = chat.clone();
+  shortened.begins(&claude());
+  shortened.step(Step::SumsUp(SumsUp::Done));
+  shortened.step(Step::Context(9_000));
+  shortened.ends(Ended::Done);
+  shortened.compacts(&codex(), "");
+  shortened.has_compacted(memory(400));
+  let holds: Vec<_> = told(&shortened).context.iter().map(|context| context.holds).collect();
+  assert_eq!(holds, [9_000, 5_100]);
+
+  chat.compacts(&codex(), "");
+  chat.has_compacted(memory(400_000));
+  assert_eq!(
+    told(&chat).context[0].holds,
+    5_000 + chat_holds,
+    "never more than it has said itself"
+  );
 }
 
 #[test]

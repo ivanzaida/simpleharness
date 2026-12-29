@@ -34,6 +34,7 @@ pub mod store;
 pub mod tasks;
 pub mod times;
 pub mod tools;
+pub mod update;
 pub mod work;
 pub mod worktrees;
 

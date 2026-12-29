@@ -53,7 +53,7 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 57] = [
+const WORDS: [&str; 58] = [
   "tally",
   "read",
   "edit",
@@ -107,6 +107,7 @@ const WORDS: [&str; 57] = [
   "slow",
   "next",
   "full",
+  "fill",
   "much",
   "reach",
   "onward",
@@ -1816,6 +1817,39 @@ async fn practice_suggests_the_next_message_until_the_switch_is_off() {
 }
 
 #[tokio::test]
+async fn practice_suggests_nothing_after_a_secret_of_another_window_until_the_next_reply() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let other = practice.window().await;
+  let chat = chatting.chat;
+  let stage = move |screen: &Screen| screen.open[&chat].suggestion.clone().map(|suggestion| suggestion.stage);
+  for (is_changed, words) in [(false, "hello"), (true, "next"), (false, "next")] {
+    chatting.say(words).await;
+    assert_eq!(chatting.end().await, Ended::Done);
+    chatting
+      .screen
+      .until(|screen| stage(screen) == Some(SuggestionStage::Wanted))
+      .await;
+    if is_changed {
+      let secret = NewSecret {
+        name: "TOKEN".into(),
+        value: Typed::new("made-up/Value.4711"),
+        purpose: String::new(),
+        project: None,
+      };
+      other.change(Change::AddSecret(secret)).await;
+    }
+    let reply = chatting.open().suggestion.as_ref().unwrap().reply;
+    chatting.screen.done(Ask::Suggest { chat, reply }).await;
+    let is_over = |screen: &Screen| !matches!(stage(screen), Some(SuggestionStage::Wanted | SuggestionStage::OnItsWay));
+    chatting.screen.until(is_over).await;
+    let has_words = matches!(stage(&chatting.screen), Some(SuggestionStage::Words(_)));
+    // The first reply gets none anyway.
+    assert_eq!(has_words, words == "next" && !is_changed);
+  }
+}
+
+#[tokio::test]
 async fn practice_fails_and_goes_on() {
   let practice = Practice::new().await;
   let mut chatting = practice.chat(None).await;
@@ -1934,6 +1968,30 @@ async fn practice_sums_up_what_is_too_much() {
     holds.unwrap()
   };
   assert!(begun < done && holds(&since) < holds(&since[..begun]) / 2, "{since:?}");
+  let chat = chatting.chat;
+  let is_made = |screen: &Screen| memories(&screen.open[&chat].entries) == 1;
+  chatting.screen.until(is_made).await;
+}
+
+fn memories(entries: &[Entry]) -> usize {
+  let is_one = |entry: &&Entry| matches!(entry.what, What::Compacted(Compacted::Memory(_)));
+  entries.iter().filter(is_one).count()
+}
+
+#[tokio::test]
+async fn practice_goes_on_in_the_same_turn_with_the_memory() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  chatting.say("fill").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let entries = &chatting.open().entries;
+  assert_eq!(memories(entries), 1);
+  let begun = entries.iter().filter(|entry| matches!(entry.what, What::Begun(_)));
+  assert_eq!(begun.count(), 1, "{entries:?}");
+  let text = chatting.text();
+  assert_eq!(text.matches("I begin with a look").count(), 1, "{text}");
+  assert_eq!(text.matches("Now I do the rest of it.").count(), 1, "{text}");
+  assert_eq!(chatting.calls().len(), 3);
 }
 
 #[tokio::test]
@@ -2096,15 +2154,15 @@ async fn practice_commits_in_a_worktree_and_asks_for_the_project() {
 }
 
 #[tokio::test]
-async fn practice_sums_up_a_chat_and_goes_on_with_that() {
+async fn practice_compacts_a_chat_and_goes_on_with_the_memory() {
   let practice = Practice::new().await;
   let mut chatting = practice.chat(None).await;
   chatting.say_and_allow("edit, and mind the HARBOUR-WORDS").await;
   let failed = [
     ("/compact limit", "is at its limit"),
     ("/compact broken", "gave up"),
-    ("/compact nothing", "has written none"),
-    ("/compact tools", "has written none"),
+    ("/compact nothing", "has written none that can be used"),
+    ("/compact tools", "has written none that can be used"),
   ];
   for (text, why) in failed {
     match chatting.compact(text).await {
@@ -2113,19 +2171,22 @@ async fn practice_sums_up_a_chat_and_goes_on_with_that() {
     }
   }
   chatting.say_and_allow("Hello?").await;
-  assert!(!chatting.text().contains("my summary"), "it still has all of it");
+  assert!(!chatting.text().contains("only the memory"), "it still has all of it");
 
-  let Compacted::Done { summary } = chatting.compact("/compact the LANTERN-WORDS").await else {
-    panic!("not summed up")
+  let Compacted::Memory(memory) = chatting.compact("/compact the LANTERN-WORDS").await else {
+    panic!("not compacted")
   };
-  assert!(summary.contains("To be kept: the LANTERN-WORDS"), "{summary}");
+  let decided = &memory.written.decided;
+  assert!(decided.contains("To be kept: the LANTERN-WORDS"), "{decided}");
+  let said: Vec<_> = memory.said.iter().map(|said| &*said.text).collect();
+  assert_eq!(said, ["edit, and mind the HARBOUR-WORDS", "Hello?"]);
+  assert!(memory.usage.is_some_and(|usage| usage.output > 0));
   chatting.say_and_allow("Hello again?").await;
   let said = chatting.text();
   assert!(
-    said.contains("I have only my summary") && said.contains("LANTERN-WORDS"),
+    said.contains("I have only the memory of this chat") && said.contains("LANTERN-WORDS"),
     "{said}"
   );
-  assert!(!said.contains("HARBOUR-WORDS"), "{said}");
   let has_all = chatting
     .open()
     .entries
@@ -2924,4 +2985,36 @@ async fn practice_a_suggested_chat_begins_with_its_brief() {
   let entries = &chatting.screen.open[&begun].entries;
   let reads = |entry: &Entry| matches!(&entry.what, What::Step(Step::ToolCall(call)) if call.tool == "read_file");
   assert!(entries.iter().any(reads), "it does what the brief says");
+}
+
+#[tokio::test]
+async fn practice_suggests_nothing_after_a_sign_in_to_a_server_until_the_next_reply() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let mut other = practice.window().await;
+  let chat = chatting.chat;
+  let stage = move |screen: &Screen| screen.open[&chat].suggestion.clone().map(|suggestion| suggestion.stage);
+  chatting.say("hello").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  for signs in [Some("in"), None, Some("out"), None] {
+    chatting.say("next").await;
+    assert_eq!(chatting.end().await, Ended::Done);
+    let is_wanted = |screen: &Screen| stage(screen) == Some(SuggestionStage::Wanted);
+    chatting.screen.until(is_wanted).await;
+    match signs {
+      Some("in") => {
+        let (page, done) = sign_in(&mut other, Ask::SignInToServer("Figma".into())).await;
+        browse(page).await;
+        assert_eq!(done.await.unwrap(), Ok(Reply::Done));
+      }
+      Some(_) => other.done(Ask::SignOutOfServer("Figma".into())).await,
+      None => {}
+    }
+    let reply = chatting.open().suggestion.as_ref().unwrap().reply;
+    chatting.screen.done(Ask::Suggest { chat, reply }).await;
+    let is_over = |screen: &Screen| !matches!(stage(screen), Some(SuggestionStage::Wanted | SuggestionStage::OnItsWay));
+    chatting.screen.until(is_over).await;
+    let has_words = matches!(stage(&chatting.screen), Some(SuggestionStage::Words(_)));
+    assert_eq!(has_words, signs.is_none(), "{signs:?}");
+  }
 }

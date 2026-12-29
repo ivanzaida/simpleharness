@@ -152,6 +152,7 @@ fn as_(name: &str, agent: Arc<dyn Agent>) -> Answerer {
     workspace: std::env::temp_dir(),
     tools: Arc::new(NoTools),
     commands: Arc::new(NoCommands),
+    around: Arc::new(()),
   }
 }
 

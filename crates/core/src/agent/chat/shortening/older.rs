@@ -58,7 +58,7 @@ pub fn last_said(older: &[Message], newest: &[Message], most: usize) -> Option<S
   said.map(|said| cut(said, most.min(LONGEST_REPEATED), "").into_owned())
 }
 
-pub const HEADINGS: &str = "1. What the user wants: each wish and each rule that still counts, also what is not to be done. In the \
+const HEADINGS: &str = "1. What the user wants: each wish and each rule that still counts, also what is not to be done. In the \
                             user's own words where they matter, and the last wish whole.\n\
                             2. What was decided, and why.\n\
                             3. Files: which were read and which were changed, each with its path, what was changed in it, and \

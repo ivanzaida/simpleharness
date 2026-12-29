@@ -11,11 +11,12 @@ use std::fmt;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Lines;
-use simpleharness_link::chat::{Begun, ChatId, Compacted, Next, Picture, Question};
+use simpleharness_link::chat::{Begun, ChatId, Next, Picture, Question};
 use simpleharness_link::commands::Command;
 use simpleharness_link::helper::Stopper;
 use simpleharness_link::later::{Every, PlannedBy};
 use simpleharness_link::mail::{Mail, OfFile, SuggestedChat};
+use simpleharness_link::memory::Memory;
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
 use simpleharness_link::told;
@@ -421,8 +422,27 @@ pub struct Compacts {
   pub by: Begun,
   pub keep: String,
   pub was_planned: bool,
-  pub became: Option<Compacted>,
+  pub alone: bool,
+  pub in_turn: bool,
+  /// In milliseconds since 1970.
+  pub since: u64,
+  pub end: Option<CompactsEnd>,
   pub is_last: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CompactsEnd {
+  Memory {
+    memory: Arc<Memory>,
+    after: u64,
+  },
+  /// In a chat of an older version, whose agents have each summed it up for themselves.
+  ForItself {
+    after: u64,
+  },
+  Failed(Failure),
+  Stopped,
+  Interrupted,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

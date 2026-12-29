@@ -39,6 +39,7 @@ use simpleharness_link::settings::{Account, AgentKind, NewAccount, Settings, dee
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{FailureKind, Image};
+use simpleharness_link::update::Update;
 use simpleharness_link::worktree::{Worktree, WorktreeId};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
@@ -71,6 +72,7 @@ struct Inner {
   limits: Signal<Arc<[Limit]>>,
   usage: Signal<Arc<[AccountUsage]>>,
   used_up: Memo<Arc<[UsedUp]>>,
+  update: Signal<Arc<Update>>,
   chats: Signal<Arc<[Arc<Shown>]>>,
   shown: Signal<OpenChat>,
   signing_in: Signal<Arc<[SigningIn]>>,
@@ -129,6 +131,7 @@ impl Known {
         held: Signal::new(Arc::default()),
         limits: Signal::new(Arc::default()),
         used_up: usage::used_up(&usage),
+        update: Signal::new(Arc::default()),
         usage,
         chats: Signal::new(Arc::default()),
         shown: Signal::new(first.clone()),
@@ -253,6 +256,10 @@ impl Known {
 
   pub fn limits(&self) -> &Signal<Arc<[Limit]>> {
     &self.0.limits
+  }
+
+  pub fn update(&self) -> &Signal<Arc<Update>> {
+    &self.0.update
   }
 
   /// Also those that are put away and those of a project that is not in the list any more, the one last used first.

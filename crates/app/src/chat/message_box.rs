@@ -80,12 +80,13 @@ impl Component for MessageBox {
       let lines = chat.lines.clone();
       ctx.memo(move || {
         lines.with(|lines| {
-          let last = lines
-            .iter()
-            .rev()
-            .find(|line| matches!(line.says, Says::Agent { .. } | Says::Compacts(_)))?;
+          let last = lines.iter().rev().find(|line| match &line.says {
+            Says::Agent { .. } => true,
+            Says::Compacts(compacts) => !compacts.in_turn,
+            _ => false,
+          })?;
           match &last.says {
-            Says::Compacts(compacts) if compacts.became.is_none() => Some(compacts.by.agent.clone()),
+            Says::Compacts(compacts) if compacts.end.is_none() => Some(compacts.by.agent.clone()),
             _ => None,
           }
         })

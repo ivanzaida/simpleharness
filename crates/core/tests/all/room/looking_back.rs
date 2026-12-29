@@ -752,6 +752,7 @@ async fn chat_history_is_found_at_first_and_offered_once_the_chat_was_summed_up(
     What::Compacted(Compacted::Done {
       summary: "1. Nothing.".into(),
     }),
+    What::Compacted(Compacted::Memory(Box::default())),
     What::Step(Step::SumsUp(SumsUp::Done)),
   ] {
     let office = Office::new(&[]).await;

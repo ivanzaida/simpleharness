@@ -47,6 +47,9 @@ struct LastReply {
   offered_history: bool,
   is_asked: bool,
   words: Option<String>,
+  /// What [`Around::count_of_hidden`] said at its end. A runner that has begun since counts anew.
+  #[serde(skip)]
+  hidden: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +72,7 @@ pub(super) struct Own {
   on_its_way: Option<CancellationToken>,
   from_cache: bool,
   offered_history: bool,
+  hidden: Option<u64>,
   version: u64,
   saved: u64,
   /// `None` once the chat is gone.
@@ -81,6 +85,7 @@ pub struct SuggestionDue {
   reply: u64,
   from_cache: bool,
   pub offered_history: bool,
+  hidden: u64,
   pub by: Begun,
   stop: CancellationToken,
   clock: Arc<dyn Clock>,
@@ -171,7 +176,7 @@ impl Own {
     let stage = match &reply.words {
       Some(words) => SuggestionStage::Words(words.clone()),
       None if self.on_its_way.is_some() => SuggestionStage::OnItsWay,
-      None if reply.is_asked || self.kept.asks_no_more => return None,
+      None if reply.is_asked || reply.hidden.is_none() || self.kept.asks_no_more => return None,
       None => SuggestionStage::Wanted,
     };
     Some(Suggestion {
@@ -211,7 +216,9 @@ impl State {
     self.suggestion_goes();
   }
 
-  pub fn suggestion_hears_of_tools(&mut self, offers_history: bool) {
+  /// Also of an agent that goes on in its turn from a memory: what came from the cache before says nothing about that.
+  pub fn suggestion_hears_of_beginning(&mut self, offers_history: bool) {
+    self.suggestion.from_cache = false;
     self.suggestion.offered_history = offers_history;
   }
 
@@ -221,6 +228,10 @@ impl State {
       What::Runs { .. } => self.suggestion_goes(),
       _ => {}
     }
+  }
+
+  pub fn suggestion_hears_of_hidden(&mut self, count: Option<u64>) {
+    self.suggestion.hidden = count;
   }
 
   pub fn suggestion_hears_of_reply(&mut self, by: Begun) {
@@ -236,6 +247,7 @@ impl State {
       offered_history: own.offered_history,
       is_asked: false,
       words: None,
+      hidden: own.hidden.take(),
     });
     own.version += 1;
     self.save_suggestion();
@@ -248,7 +260,7 @@ impl State {
       && self.trouble.is_none()
       && self.outcome == Some(Outcome::Done)
       && !self.has_helpers()
-      && !self.has_questions()
+      && !self.asks_the_person()
       && self.runs.is_empty()
       && self.queue.is_empty()
       && !self.wakes_next()
@@ -267,6 +279,7 @@ impl State {
     let now = own.now();
     let clock = own.clock.clone()?;
     let last = own.kept.reply.as_mut()?;
+    let hidden = last.hidden?;
     if last.number != reply || last.is_asked {
       return None;
     }
@@ -278,6 +291,7 @@ impl State {
       reply,
       from_cache: last.from_cache,
       offered_history: last.offered_history,
+      hidden,
       by: last.by.clone(),
       stop: CancellationToken::new(),
       clock,
