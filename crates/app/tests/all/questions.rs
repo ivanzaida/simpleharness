@@ -205,6 +205,7 @@ fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
       },
       agent_works: true,
       focus: desk.places.message_box().clone(),
+      caret: Signal::new(None),
       names_files: true,
       names: Signal::new(None),
       agent: agent.clone(),

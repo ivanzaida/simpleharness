@@ -3,7 +3,7 @@ use std::mem;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Begun, ChatId, Compacted, Question, Reply, has_reply_text};
+use simpleharness_link::chat::{Begun, ChatId, Question, Reply, has_reply_text};
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::Checked;
 use simpleharness_link::mail::Mail;
@@ -20,7 +20,7 @@ use crate::story::steps::goal::checked;
 use crate::story::steps::mail::Reader;
 use crate::story::steps::programs::Programs;
 use crate::story::steps::{Call, Handed, Shown, edited_alone};
-use crate::story::{Asked, Compacts, End, Key, Line, Run, Says, Showed, Step, Thinking, Word, plan};
+use crate::story::{Asked, Compacts, CompactsEnd, End, Key, Line, Run, Says, Showed, Step, Thinking, Word, plan};
 
 #[derive(Default)]
 pub struct Lane {
@@ -327,14 +327,19 @@ impl Lane {
   }
 
   /// It is no turn, and has the last one stay as it is: what has failed in that can still be tried again.
-  pub fn compacts(&mut self, number: u64, by: &Begun, keep: &str) {
+  pub fn compacts(&mut self, number: u64, at: u64, by: &Begun, keep: &str, was_planned: bool, alone: bool) {
+    self.goes_on();
     let last_end = self.last_end.take();
     self.cannot_be_tried();
     self.last_end = last_end;
     let compacts = Compacts {
       by: by.clone(),
       keep: keep.to_owned(),
-      became: None,
+      was_planned,
+      alone,
+      in_turn: self.turns.last().is_some_and(|turn| turn.over.is_none()),
+      since: at,
+      end: None,
       is_last: true,
     };
     self.last_compacts = Some(self.items.len());
@@ -364,11 +369,15 @@ impl Lane {
     true
   }
 
-  pub fn compacted(&mut self, became: &Compacted) {
+  pub fn compacted(&mut self, now: u64, end: &CompactsEnd) {
     if let Some(at) = self.last_compacts
       && let What::Says(_, Says::Compacts(compacts)) = &mut self.items[at].what
     {
-      compacts.became = Some(became.clone());
+      let mut end = end.clone();
+      if let CompactsEnd::Memory { after, .. } | CompactsEnd::ForItself { after } = &mut end {
+        *after = now.saturating_sub(compacts.since);
+      }
+      compacts.end = Some(end);
       self.touched.insert(at);
     }
   }
@@ -960,8 +969,8 @@ impl Lane {
             let turn = self.turn_of(place).filter(|turn| turn.bylines.last() == Some(&place));
             *ended = turn.and_then(|turn| Some(turn.over.as_ref()?.at));
           }
-          Says::Compacts(compacts) if compacts.became.is_none() && self.has_broken_off => {
-            compacts.became = Some(Compacted::Interrupted);
+          Says::Compacts(compacts) if compacts.end.is_none() && self.has_broken_off => {
+            compacts.end = Some(CompactsEnd::Interrupted);
           }
           _ => {}
         }

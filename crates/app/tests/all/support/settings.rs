@@ -7,6 +7,7 @@ use simpleharness_link::settings::{
   is_same_variable,
 };
 use simpleharness_link::turn::FailureKind;
+use simpleharness_link::update::Stands;
 use url::Url;
 
 use super::world::{NO_ACCOUNT, World, refused};
@@ -41,6 +42,13 @@ impl World {
       Change::SuggestNext(on) => self.settings.general.suggest_next = on,
       Change::Notify(notify) => self.settings.general.notify = notify,
       Change::Programs(on) => self.settings.general.programs = on,
+      Change::LooksForUpdates(on) => {
+        self.settings.general.looks_for_updates = on;
+        if !on {
+          (self.update.looked, self.update.offer) = (None, None);
+          self.update.stands = Stands::AtRest;
+        }
+      }
 
       Change::AddAccount(new) => return self.add_account(new).map(Some),
       Change::RenameAccount { account, name } => {

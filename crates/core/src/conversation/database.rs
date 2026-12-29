@@ -313,8 +313,8 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
   // Each of the two tables can still name what the other one has let go.
   waiting::remove_pictures_without_a_name(change, batch.chat, pictures)?;
   if let Some(session) = &batch.session {
-    if session.name.is_none()
-      && let Some(before) = self::session(change, batch.chat, &session.agent, &session.account)?.and_then(|it| it.name)
+    if let Some(before) = self::session(change, batch.chat, &session.agent, &session.account)?.and_then(|it| it.name)
+      && session.name.as_ref() != Some(&before)
     {
       forget(change, &before)?;
     }
@@ -651,16 +651,17 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     .query_map([], |row| Ok((number(row, 0)?, number(row, 1)?)))?
     .collect::<Result<_, _>>()?;
   for (chat, open) in chats {
-    let (mut last, mut heard, mut turn) = (open, now, None);
+    let (mut last, mut heard, mut works, mut sums_up) = (open, now, false, false);
     let (mut questions, mut helpers, mut runs) = (BTreeSet::new(), BTreeMap::new(), BTreeSet::new());
     walk(change, chat, open.saturating_sub(1), |number, _, entry| {
       last = number;
       let Some(entry) = entry else { return true };
       heard = entry.at;
       match entry.what {
-        What::Begun(_) => turn = Some(What::Ended(Ended::Interrupted)),
-        What::Compacts { .. } => turn = Some(What::Compacted(Compacted::Interrupted)),
-        What::Ended(_) | What::Compacted(_) => turn = None,
+        What::Begun(_) => works = true,
+        What::Ended(_) => works = false,
+        What::Compacts { .. } => sums_up = true,
+        What::Compacted(_) => sums_up = false,
         What::Asked { .. } => {
           questions.insert(number);
         }
@@ -699,10 +700,16 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
       let texts = texts.clone();
       turns::save(change, chat, &Turn { begun, files, texts })?;
     }
-    let (woken, given) = match turn {
-      Some(_) => (woken::take_given(change, chat)?, waiting::take_given(change, chat)?),
-      None => (None, Vec::new()),
+    let (woken, given) = match works || sums_up {
+      true => (woken::take_given(change, chat)?, waiting::take_given(change, chat)?),
+      false => (None, Vec::new()),
     };
+    // It can be in the middle of the turn.
+    let turn = [
+      sums_up.then_some(What::Compacted(Compacted::Interrupted)),
+      works.then_some(What::Ended(Ended::Interrupted)),
+    ];
+    let turn = turn.into_iter().flatten();
     let calls = calls.into_iter().map(What::Changed);
     let questions = questions.into_iter().map(|question| What::Withdrawn { question });
     let ended = |(helper, open): (&u32, &Open)| {
@@ -718,18 +725,18 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
       what: ScriptNews::Ended(ScriptEnded::Interrupted),
     });
     let given = given.into_iter().map(|letter| {
-      let planned_by = letter.planned_by();
+      let of_plan = (letter.planned_by(), letter.planned.is_some());
       let what = What::SaidMeanwhile(letter.text);
-      (heard, what, letter.pictures, planned_by)
+      (heard, what, letter.pictures, of_plan)
     });
-    let alone = |(at, what)| (at, what, Vec::new(), None);
-    let with_time = |what| (heard, what, Vec::new(), None);
+    let alone = |(at, what)| (at, what, Vec::new(), (None, false));
+    let with_time = |what| (heard, what, Vec::new(), (None, false));
     let before_helpers = calls.chain(questions).chain(woken).map(with_time).chain(given);
     let ends = before_helpers
       .chain(ended.into_iter().map(alone))
       .chain(turn.map(with_time))
       .chain(runs.map(with_time));
-    for ((at, what, pictures, planned_by), number) in ends.zip(first..) {
+    for ((at, what, pictures, (planned_by, was_planned)), number) in ends.zip(first..) {
       let entry = Entry {
         thinking_since: None,
         number,
@@ -737,6 +744,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
         what,
         pictures,
         planned_by,
+        was_planned,
         command: None,
       };
       insert(change, chat, &entry)?;

@@ -7,6 +7,7 @@ use simpleharness_ui::keys::{CTRL_K, CTRL_N};
 use simpleharness_ui::words::{in_one_line, split_path};
 
 use super::has_begun;
+use crate::chat::attached::queue::Queue;
 use crate::desk::Desk;
 use crate::known::OpenChat;
 
@@ -180,6 +181,7 @@ pub struct Stands {
   has_begun: bool,
   has_changes: bool,
   changes_a_message: bool,
+  awaits_pictures: bool,
   has_browser: bool,
   instructions: Option<String>,
 }
@@ -187,6 +189,7 @@ pub struct Stands {
 pub enum WhyNot {
   NoRunner,
   ChangesAMessage,
+  AwaitsPictures,
   NoAccount,
   NobodyKnown,
   NothingSaid,
@@ -208,6 +211,7 @@ impl Stands {
       has_begun: listed.is_some_and(|listed| has_begun(&listed)),
       has_changes: chat.files.with(|files| !files.is_empty()),
       changes_a_message: chat.editing.with(Option::is_some),
+      awaits_pictures: Queue::of(chat).with(|queue| queue.has_any(&chat.draft)),
       has_browser: desk.pages.can_be_shown(),
       instructions: around.and_then(|around| around.instructions.first().cloned()),
     }
@@ -221,6 +225,7 @@ impl Stands {
       _ if self.is_away => Some(WhyNot::NoRunner),
       // Its words would go along, and the message would still be sent as it was.
       Ours::New if self.changes_a_message => Some(WhyNot::ChangesAMessage),
+      Ours::New if self.awaits_pictures => Some(WhyNot::AwaitsPictures),
       Ours::Compact if !self.has_begun => Some(WhyNot::NothingSaid),
       Ours::Compact | Ours::Model | Ours::Usage if !self.has_account => Some(WhyNot::NoAccount),
       Ours::Compact if !self.has_somebody => Some(WhyNot::NobodyKnown),
@@ -235,6 +240,7 @@ impl WhyNot {
     match self {
       Self::NoRunner => words.t("slash.not_now.no_runner"),
       Self::ChangesAMessage => words.t("slash.not_now.changes_a_message"),
+      Self::AwaitsPictures => words.t("slash.not_now.awaits_pictures"),
       Self::NoAccount => words.t("slash.not_now.no_account"),
       Self::NobodyKnown => words.t("slash.not_now.nobody_known"),
       Self::NothingSaid => words.t("slash.not_now.nothing_said"),

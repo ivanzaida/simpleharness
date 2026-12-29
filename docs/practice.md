@@ -70,7 +70,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `review` | has the project reviewed by a helper with the role `reviewer`, which can only read and says so when it wants to change something |
 | `tally` | finds and calls `/tally` as the agent and reports the line count. Open the step to see which files it read |
 | `later` | asks whether it may write to itself in two minutes, and then every five minutes, three times; the first one does `read`, the others `command` |
-| `lookup` | searches all that was said in the chat for `csv`, best after `read`. It finds the tool for that first, and has it at once after `full` or `/compact` |
+| `lookup` | searches all that was said in the chat for `csv`, best after `read`. It finds the tool for that first, and has it at once after `full`, `fill` or `/compact` |
 | `reread` | reads the first three messages of the chat word for word, and repeats them |
 | `page` | asks for a page of the web, http://ferries.example/timetable |
 | `browser` | asks to open http://ferries.example/tickets, looks at it, books a ticket there and takes two pictures |
@@ -86,7 +86,8 @@ The first word of a message says what the agent does, in every chat and with eve
 | `ponder` | thinks silently for eight seconds, then answers |
 | `slow` | answers word by word for about half a minute, with a table, a list and code |
 | `next` | answers at once. What is suggested as your next message after it is long |
-| `full` | tells of a context that is nearly full, and sums up the older part of the chat for itself for four seconds |
+| `full` | tells of a context that is nearly full, and compacts by itself for four seconds, quicker than the app. So the app has the memory written right after the turn |
+| `fill` | looks for what is left to do in the project, and then has 95 % of its context in use: the app has the memory written in the middle of the turn, which goes on and lists the `.md` files |
 | `much` | makes a chat of more than three thousand entries in about ten seconds |
 | `reach` | for a goal: writes a step into `goal.md` and asks for a command that counts them. It fails until there are three |
 | `onward` | the same with a thousand steps, so that the goal is at work until you pause or end it |
@@ -127,13 +128,16 @@ They are in `target/practice/ferry-times/.simpleharness/commands`. Change one, a
   you write again.
 - What is sent while an agent works, it gets after its next call and repeats it: with `plan` that takes a second, and with `command`
   until its question is answered. After `slow`, which calls nothing, it begins the next turn.
+- To go through your messages, send `slow`, then two more while it works, and press Up in the empty box: the last one that waits comes first,
+  then the other, then a copy of `slow`. Down leads back. "Don't send" takes one back that waits, and Up still finds it. Press Ctrl+Enter
+  behind `plan` and then the pencil at once: when the agent was faster, a line above the box says so.
 - After `broken`, `limit`, `silent` or a stop, "Try again" brings an answer, with the same account or another one.
 - A helper does what the first word of its task says. After a stop or a fault it can go on, by itself or with its agent. While an account is at its limit, use a second account or wait for the limit to pass. The project has
   the role `reviewer`, in whose file something is not followed, and one that is broken.
 - A skill that is picked with `/` is repeated as the agent is told it. The project has `release`, `harbour-times`, `status`, `deploy:site` and one
   that is broken, and you have `commit`, `greet` and a `plan` of your own. Behind `/plan` a word of this list does what it does otherwise, but only
   reading is allowed; anything else shows a plan. `/compact` takes four seconds, and with `limit`, `broken`, `nothing` or `slow` behind it it
-  fails or takes longer.
+  fails or takes longer. After it any agent of the chat first repeats the memory that it was told.
 - From the second reply on, the empty message box suggests the word that stands behind the last one in this list, five seconds after the
   reply. Tab takes it, so Tab and Enter lead through all of them.
 - An agent that is chosen in the middle of a chat first repeats what was said before. So does one that has worked on what

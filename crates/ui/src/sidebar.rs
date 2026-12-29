@@ -21,6 +21,7 @@ use crate::menu::Handle;
 use crate::rows::{Entry, Mark, sidebar_link};
 use crate::theme::{Shade, Space, Type, height};
 use crate::title_bar::opens_at;
+use crate::update;
 
 /// With the gap before the page, for the scroll bar stands in it.
 pub const WIDTH: f32 = ROWS + 2.0 * Space::Sm.px();
@@ -38,6 +39,7 @@ pub enum Pressed {
   AddProject,
   BackToChats,
   Settings,
+  Update,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +60,7 @@ pub struct Sidebar {
   pub filter: Handle,
   pub is_adding: bool,
   pub refused: Option<Arc<str>>,
+  pub update: Option<update::Line>,
   /// Each of them a component of its own, or all of them render with one.
   pub rows: Vec<Element>,
   /// Made once, in `create`.
@@ -74,6 +77,7 @@ impl From<Sidebar> for Element {
       filter: sidebar.filter,
       is_adding: sidebar.is_adding,
       refused: sidebar.refused,
+      update: sidebar.update,
       on_press: sidebar.on_press,
     };
     Element::component_with::<Drawn>(shown, sidebar.rows)
@@ -89,6 +93,7 @@ struct Shown {
   filter: Handle,
   is_adding: bool,
   refused: Option<Arc<str>>,
+  update: Option<update::Line>,
   on_press: Arc<dyn Fn(Pressed) + Send + Sync>,
 }
 
@@ -97,6 +102,7 @@ impl PartialEq for Shown {
     (&self.id, self.shows, self.is_new_chat, self.is_adding)
       == (&other.id, other.shows, other.is_new_chat, other.is_adding)
       && self.refused == other.refused
+      && self.update == other.update
       && self.filter == other.filter
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
@@ -165,6 +171,11 @@ impl Component for Drawn {
         .padding_bottom(Space::Sm)
         .child(Text::new(&why).variant(Type::Label.wrapped()).color(Shade::Attention))
     });
+    let update = shown.update.as_ref().map(|update| {
+      let (id, on_press) = (format!("{}-update", shown.id), shown.on_press.clone());
+      let presses = keys.presses().once(&id, move || on_press(Pressed::Update));
+      update.drawn(&words, &id, presses)
+    });
     let scrolled = match shown.shows {
       Shows::Archived { .. } => &self.archived,
       _ => &self.chats,
@@ -177,6 +188,7 @@ impl Component for Drawn {
       .with_children(heading)
       .with_children(refused)
       .child(scrolls(ctx, below).ref_element(self.view.clone()))
+      .with_children(update)
       .child(settings)
   }
 }

@@ -23,13 +23,14 @@ use crate::agent::{self, Agent};
 use crate::browser::Browser;
 use crate::clock::Clock;
 use crate::commands::{Commands, OfProject, SoFar};
-use crate::conversation::{Answerer, Chat, ChatError, Chats, Forgotten};
+use crate::conversation::{Answerer, Around, Chat, ChatError, Chats, Cover, Forgotten};
 use crate::event::{Failure, FailureKind};
 use crate::helpers::{Helpers, Past};
 use crate::mcp::Servers;
 use crate::scripts::trust::Trust;
 use crate::settings::{Settings, SettingsError, SettingsStore};
 use crate::tasks::{Outputs, Tasks};
+use crate::tools::chat_history::ChatHistory;
 use crate::tools::chats::{HoldFile, ListChats, Others, StartChat};
 use crate::tools::computer::Computer;
 use crate::tools::delegate::Delegate;
@@ -192,6 +193,33 @@ impl Shelf for NotForHelpers {
   }
 }
 
+struct AroundChat {
+  door: Arc<Door>,
+  tasks: Tasks,
+  history: Arc<ChatHistory>,
+}
+
+impl Around for AroundChat {
+  fn tasks(&self) -> Vec<(u32, String)> {
+    let list = self.tasks.watch();
+    let all = list.borrow();
+    let running = all.iter().filter(|task| task.background && !task.state.is_over());
+    running.map(|task| (task.id, task.command.clone())).collect()
+  }
+
+  fn cover(&self) -> BoxFuture<'_, Result<Cover, String>> {
+    Box::pin(self.history.cover())
+  }
+
+  fn count_of_hidden(&self) -> Option<u64> {
+    self.history.count_of_hidden()
+  }
+
+  fn forget_what_was_read(&self) {
+    self.door.forget_what_was_read();
+  }
+}
+
 impl Room {
   /// From here on the mode is changed only with [`Room::set_mode`], for the tools have their own copy of it.
   pub async fn open(parts: Arc<Parts>, chat: ChatId, given_up: &CancellationToken) -> Result<Arc<Self>, Refusal> {
@@ -318,7 +346,7 @@ impl Room {
         return Ok(());
       }
       let said = match &message.command {
-        Some(Command::Compact) => self.compact(&message, &begun, with).await?,
+        Some(Command::Compact) => self.compact(&message, with).await?,
         command => {
           let by = self.answerer(with).await?;
           begun = by.begun();
@@ -338,19 +366,13 @@ impl Room {
     }
   }
 
-  async fn compact(&self, message: &Message, begun: &Begun, with: &With) -> Result<Result<(), ChatError>, Refusal> {
-    self.chat.can_compact(begun).await.map_err(of_chat)?;
+  async fn compact(&self, message: &Message, with: &With) -> Result<Result<(), ChatError>, Refusal> {
+    self.chat.can_compact().await.map_err(of_chat)?;
     let by = self.answerer(with).await?;
     // Nobody works on a plan now, and one that was closed without a yes holds nobody up any more.
     self.wants_plan_as_before().await.map_err(of_chat)?;
     let keep = Command::Compact.words(&message.text).unwrap_or_default();
-    let forget = self.forget_what_was_read_by(&by.name);
-    Ok(self.chat.compact(keep.into(), by, forget).await)
-  }
-
-  fn forget_what_was_read_by(&self, agent: &str) -> impl FnOnce() + Send + Sync + 'static {
-    let (door, agent) = (self.door.clone(), agent.to_owned());
-    move || door.forget_what_was_read_by(&agent)
+    Ok(self.chat.compact(keep.into(), by).await)
   }
 
   /// Has to be told before each turn, for it holds until the yes, and after the turn too.
@@ -395,7 +417,7 @@ impl Room {
   async fn begin_next(&self, _: &MutexGuard<'_, ()>, given_up: &CancellationToken) -> Result<(), Refusal> {
     while let Some((waiting, by, message)) = self.chat.next_to_send() {
       let can_begin = match message.command {
-        Some(Command::Compact) => self.chat.can_compact(&by).await,
+        Some(Command::Compact) => self.chat.can_compact().await,
         _ => Ok(()),
       };
       if let Err(ChatError::CompactedAlready(_)) = can_begin {
@@ -442,8 +464,7 @@ impl Room {
   async fn send(&self, waiting: u64, message: &Message, by: Answerer) -> Result<bool, ChatError> {
     if message.command == Some(Command::Compact) {
       self.wants_plan_as_before().await?;
-      let forget = self.forget_what_was_read_by(&by.name);
-      return self.chat.send_compact(waiting, by, forget).await;
+      return self.chat.send_compact(waiting, by).await;
     }
     match message.command != Some(Command::Plan) && self.chat.is_no_word_of_the_person(waiting) {
       true => self.wants_plan_as_before().await?,
@@ -596,6 +617,11 @@ impl Room {
       name,
       tools: Arc::new(self.door.used_by(&account)),
       commands: Arc::new(self.kit.commands()),
+      around: Arc::new(AroundChat {
+        door: self.door.clone(),
+        tasks: self.kit.tasks.clone(),
+        history: self.kit.chat_history.clone(),
+      }),
       account,
       model,
       effort,

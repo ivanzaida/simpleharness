@@ -35,6 +35,12 @@ pub fn has_just_come_back(desk: &Desk, chat: &OpenChat) -> bool {
   is_just(desk, at)
 }
 
+/// Whoever has pressed another key since then means the next press.
+pub fn is_no_longer_just_put(chat: &OpenChat) {
+  chat.own(Key::Entry(0)).set(PutAt(None));
+  chat.own(Key::Entry(0)).set(CameBackAt(None));
+}
+
 fn is_just(desk: &Desk, at: Option<Duration>) -> bool {
   at.is_some_and(|at| desk.clock.passed().saturating_sub(at) < DOUBLE)
 }

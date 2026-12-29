@@ -46,7 +46,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | **Knowledge and time** | | |
 | `skill` | loads the instructions of a skill | 2 |
 | `use_command` | runs one of your [commands](scripts.md#when-an-agent-calls-a-command) that allows agents, found through `find_tools` | 4 |
-| `chat_history` | looks up what was said and done earlier in the same chat, also what an agent no longer has because the chat was summed up | 4 |
+| `chat_history` | looks up what was said and done earlier in the same chat, also what an agent no longer has because the chat was compacted | 4 |
 | `remember` | keeps a note on the project for later chats | later |
 | `goal` | lets an agent set a goal for itself and go on until it is reached. You set one [with `/goal`](tools/later.md#a-goal), and that needs no tool | later |
 | `schedule` | sends a message to its chat later, once or again and again | 4 |
@@ -60,7 +60,7 @@ The tools of your own MCP servers come on top. They pass the same door, but are 
 
 Over thirty descriptions in every request would cost tokens and make the choice harder for a model. So the everyday tools, up to
 step 4, are always offered, `computer` while it is switched on, and `schedule` and those that come later are found through `find_tools`, like the tools of a server that has
-very many, and called through `call_tool`. So is `chat_history`, until the chat was summed up. If nothing is left out, neither of the two
+very many, and called through `call_tool`. So is `chat_history`, until the chat was compacted. If nothing is left out, neither of the two
 is offered. That is so for a helper, which has no `schedule`, and `chat_history` from the beginning.
 
 ## What is true for every tool

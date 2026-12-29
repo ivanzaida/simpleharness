@@ -9,6 +9,11 @@ above the box, where you can send it now, change it or remove it, whoever has pl
 With nothing in the message box, Ctrl+Enter, on a Mac Cmd+Enter, sends the first message that waits there and can go: it steers while its
 agent works. What is planned is passed over, also when it was missed. That goes at its time, or with the arrow in its row.
 
+The Up key, with the caret in the first line of the message box, goes back through the messages that wait and then through those that you
+have sent in this chat, and Down, in the last line, goes forward again to what you were writing. One that waits is that message itself: go on
+without having changed it, or press Esc, and it stays as it was. "Don't send" beside the cross takes it back, and so does Enter with nothing in
+the box. One that was sent is a copy, and Enter sends it as a new message. What is planned is not among them.
+
 You choose the day, the time and how often from lists, in which nothing that is over can be chosen. What an agent has planned for 9:07 or
 every 45 minutes, which is in none of them, has a row there too, and stays as it is until you choose something else.
 
@@ -135,7 +140,7 @@ any other.
 
 **What you write goes first** and does not end it: a check that runs is broken off, and the goal goes on after your message, with the
 agent that has answered it. After it has stopped by itself, "Go on" or a message has it go on. Stop pauses it, and then only "Go on"
-does. Summing up the chat and another agent or account keep it. If you go back to before its message, it is gone; if to a later one, it
+does. Compacting the chat and another agent or account keep it. If you go back to before its message, it is gone; if to a later one, it
 is paused.
 
 If the runner ends or crashes, the goal is kept and says so, but it goes on only with "Go on" or your next message.

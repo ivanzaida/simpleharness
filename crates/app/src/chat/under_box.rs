@@ -301,7 +301,7 @@ fn wants_a_plan(lines: &[Arc<Line>]) -> bool {
         _ => {}
       },
       // That is no turn, and no tool runs in it.
-      (Says::Compacts(compacts), _) if compacts.became.is_none() => return false,
+      (Says::Compacts(compacts), _) if compacts.end.is_none() && !compacts.in_turn => return false,
       (
         Says::You {
           command: Some(Command::Script { .. }),

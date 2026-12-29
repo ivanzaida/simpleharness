@@ -9,7 +9,7 @@ use simpleharness_link::turn::Ended;
 use simpleharness_link::worktree::Stand;
 use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 
-use super::{SECOND, goes_to, is_dimmed, looks, opened, restored, says};
+use super::{SECOND, goes_to, looks, opened, restored, says};
 use crate::support::conversation::{Conversation, helper};
 use crate::support::helping::{
   LAST_ROW, Order, REVIEW, ROUTES, WINTER, asks_to_run, at_its_limit, became, changes, delegates, ended, folder_of,
@@ -193,7 +193,7 @@ fn helping_the_menu_of_a_branch_shows_the_changes_of_that_helper() {
   screen.click("branch-of-3");
   screen.awaits_id("branch-of-3-remove");
   assert!(says(&screen, "branch-of-3-remove").ends_with("waits for you"));
-  assert!(is_dimmed(&mut screen, "branch-of-3-remove"));
+  assert!(screen.is_dimmed("branch-of-3-remove"));
   screen.picture("helper-worktree-menu");
   screen.click("branch-of-3-open");
   assert_eq!(stage.opened_folders(), [folder_of("routes")]);

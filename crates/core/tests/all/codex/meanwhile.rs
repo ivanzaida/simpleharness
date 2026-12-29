@@ -4,7 +4,7 @@ use super::going_on::{self, picture, split, until};
 use super::played::Played;
 use super::*;
 use crate::server::read;
-use crate::support::letters::{Hold, Letterbox, Told, is_full, to_the_end};
+use crate::support::letters::{Hold, Letterbox, NoRoom, Told, is_full, to_the_end};
 
 fn begin(codex: &Played, hold: &Arc<Hold>, letters: &Letterbox, stop: &CancellationToken) -> mpsc::Receiver<Event> {
   let mut turn = turn(codex.folder());
@@ -332,6 +332,51 @@ async fn codex_goes_on_with_a_picture_alone_but_not_with_one_that_it_does_not_ta
 }
 
 /// Codex gives a call up after a time, and what it has begun can go on.
+#[tokio::test]
+async fn codex_goes_on_as_it_was_if_no_room_could_be_made() {
+  let mut codex = Played::new().await;
+  let (tools, crowded) = (Hold::new(), NoRoom::after(1));
+  let mut turn = turn(codex.folder());
+  turn.tools = tools.clone();
+  let mail = crowded.mail();
+  let mut events = start_with_mail(Arc::new(codex.agent()), turn, mail, CancellationToken::new());
+  codex.begins().await;
+  codex.takes("Fix the numbers.");
+  does_a_step(&mut codex, &tools, "item_0").await;
+  crowded.letters.put(7, "Also the tests.", Vec::new());
+  is_cut_off(&mut codex, "item_1").await;
+  assert_eq!(crowded.tried(), 1);
+
+  let prompt = codex.begins().await;
+  assert!(
+    prompt.contains("the turn goes on") && prompt.ends_with("Also the tests."),
+    "{prompt}"
+  );
+  let arguments = codex.arguments();
+  assert!(
+    arguments.trim_end().ends_with(&format!(" resume {CONVERSATION} -")),
+    "{arguments}"
+  );
+  codex.takes(&prompt);
+  does_a_step(&mut codex, &tools, "item_0").await;
+  codex.says_text("Both.").await;
+  codex.is_done().await;
+  let (told, end) = to_the_end(&mut events).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let expected = [
+    vec![Told::Step(session())],
+    hold("item_0").into(),
+    vec![Told::Took(7)],
+    hold("item_0.1").into(),
+    vec![Told::Step(text("Both.")), Told::Step(usage(4))],
+  ];
+  assert_eq!(
+    without_context(told),
+    expected.into_iter().flatten().collect::<Vec<_>>()
+  );
+  assert_eq!(tools.calls(), ["item_0", "item_0.1"], "nothing is done twice");
+}
+
 #[tokio::test]
 async fn codex_is_not_cut_off_while_a_call_that_it_gave_up_still_runs() {
   let mut codex = Played::new().await;

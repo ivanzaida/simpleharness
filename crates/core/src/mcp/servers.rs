@@ -7,6 +7,7 @@ mod values;
 mod web;
 mod words;
 
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -62,6 +63,7 @@ pub struct Servers(Arc<Shared>);
 
 struct Shared {
   keys: Arc<dyn Keys>,
+  count: Arc<AtomicU64>,
   pace: Pace,
   links: Mutex<Vec<Arc<Link>>>,
   /// Both are made anew with every change, while `links` is locked, so that a late one never covers a newer one.
@@ -153,8 +155,17 @@ impl Servers {
   }
 
   pub fn with_pace(keys: Arc<dyn Keys>, pace: Pace) -> Self {
+    Self::with(keys, pace, Arc::default())
+  }
+
+  pub fn with_count(keys: Arc<dyn Keys>, count: Arc<AtomicU64>) -> Self {
+    Self::with(keys, Pace::default(), count)
+  }
+
+  fn with(keys: Arc<dyn Keys>, pace: Pace, count: Arc<AtomicU64>) -> Self {
     Self(Arc::new(Shared {
       keys,
+      count,
       pace,
       links: Mutex::default(),
       shelf: Mutex::default(),
@@ -178,7 +189,7 @@ impl Servers {
       let link = match known {
         Some(known) if *known.server == server => known,
         before => {
-          let link = Arc::new(Link::new(server, &self.0.keys, before.as_deref()));
+          let link = Arc::new(Link::new(server, &self.0, before.as_deref()));
           fresh.push((link.clone(), before));
           link
         }
@@ -379,14 +390,12 @@ impl Link {
     }
   }
 
-  fn new(server: Server, keys: &Arc<dyn Keys>, before: Option<&Self>) -> Self {
+  fn new(server: Server, shared: &Shared, before: Option<&Self>) -> Self {
     let sign_in = match &server.place {
-      ServerPlace::Web { url, headers, client } if !headers.iter().any(signs_in) => Some(Arc::new(SignIn::new(
-        &server.name,
-        url.clone(),
-        client.clone(),
-        keys.clone(),
-      ))),
+      ServerPlace::Web { url, headers, client } if !headers.iter().any(signs_in) => {
+        let sign_in = SignIn::new(&server.name, url.clone(), client.clone(), shared.keys.clone());
+        Some(Arc::new(sign_in.with_count(shared.count.clone())))
+      }
       ServerPlace::Web { .. } | ServerPlace::Program { .. } => None,
     };
     // Until the keys were asked. Whoever only switches a server off is not to see their sign-in go and come back.

@@ -19,8 +19,17 @@ const NO_MESSAGE: [&str; 3] = [
 const FROM_APP: &str = "[This comes from the app that you are in, and not from the user.]\n\n";
 const APP_ENDS: &str = "If nothing is left to do, say so in a few words.";
 const JUDGED: &str = " has judged that from what stands in the chat, ";
-const SUMMARY: (&str, &str) = ("<summary>\n", "\n</summary>");
-const WANTS_SUMMARY: &str = "[This comes from the app that you are in: the user wants this chat summed up for you.]";
+const MEMORY: (&str, &str) = ("<memory>\n", "\n</memory>");
+const LAST_SAID: (&str, &str) = ("<said>\n", "\n</said>");
+const WANTS_MEMORY: &str = "You write a part of it, for yourself and for every other agent of this chat.";
+const TURN_GOES_ON: (&str, &str) = (
+  "This comes from the app that you are in: your context was nearly full, ",
+  "do none of it a second time.",
+);
+const ABOUT: (&str, &str) = (
+  "This is what your turn is about, and what it tells you still counts:\n\n",
+  "\n</message>\n\n",
+);
 const WANTS_NEXT: &str = "What will the user most likely want to write next in this chat?";
 const KEEP: (&str, &str) = ("This is what the user has said about what to keep:\n\n", "\n\nUse ");
 const PICKED: [&str; 5] = [
@@ -49,14 +58,14 @@ pub struct Told<'a> {
   pub message: Option<&'a str>,
   /// Also if it was another agent that began.
   pub is_begun: bool,
-  pub own_summary: Option<&'a str>,
+  pub memory: Option<&'a str>,
 }
 
 impl<'a> Told<'a> {
   pub fn of(prompt: &'a str) -> Self {
-    let summary = prompt.split_once(SUMMARY.0);
-    let summary = summary.and_then(|(_, rest)| rest.split_once(SUMMARY.1));
-    let (summary, prompt) = summary.map_or((None, prompt), |(summary, rest)| (Some(summary), rest));
+    let memory = prompt.split_once(MEMORY.0);
+    let memory = memory.and_then(|(_, rest)| rest.split_once(MEMORY.1));
+    let (memory, prompt) = memory.map_or((None, prompt), |(memory, rest)| (Some(memory), rest));
     let chat = prompt.split_once(CHAT.0);
     let chat = chat.and_then(|(_, chat)| chat.split_once(CHAT.1));
     let (before, rest) = match (chat, prompt.split_once(BEHIND_CUT_OFF)) {
@@ -64,6 +73,14 @@ impl<'a> Told<'a> {
       (None, Some((_, rest))) => (None, rest),
       (None, None) => (None, prompt),
     };
+    let goes_on = rest.split_once(TURN_GOES_ON.0);
+    let goes_on = goes_on.and_then(|(_, rest)| rest.split_once(TURN_GOES_ON.1));
+    let (is_same_turn, rest) = goes_on.map_or((false, rest), |(_, behind)| (true, behind));
+    // What it is told a second time, for the memory does not have it.
+    let mut rest = rest;
+    while let Some(about) = rest.trim_start().strip_prefix(ABOUT.0) {
+      rest = about.split_once(ABOUT.1).map_or("", |(_, behind)| behind);
+    }
     let (by_app, rest) = match rest.split_once(FROM_APP) {
       Some((ahead, app)) => {
         let (app, behind) = app.split_once(APP_ENDS).unwrap_or_else(|| {
@@ -83,13 +100,14 @@ impl<'a> Told<'a> {
     let behind = |(begins, ends): (&str, &str)| Some(message.strip_prefix(begins)?.split_once(ends)?.1);
     let message = behind(PLANNED).or_else(|| behind(BY_SCRIPT)).unwrap_or(message);
     let is_again = NO_MESSAGE.iter().any(|begins| message.starts_with(begins));
-    let is_message = !is_again && (by_app.is_none() || !message.is_empty());
+    let is_said_by_app = by_app.is_some() || is_same_turn;
+    let is_message = !(is_again || is_said_by_app && message.is_empty());
     Self {
       before,
       by_app,
       message: is_message.then_some(message),
-      is_begun: is_again || begun,
-      own_summary: summary,
+      is_begun: is_again || begun || is_same_turn,
+      memory,
     }
   }
 }
@@ -106,13 +124,18 @@ pub fn wants_plan(message: &str) -> bool {
   picked(message).is_some_and(|picked| picked.starts_with(PICKED[2]))
 }
 
+pub fn last_said(memory: &str) -> Option<&str> {
+  let (_, last) = memory.rsplit_once(LAST_SAID.0)?;
+  Some(last.split_once(LAST_SAID.1)?.0)
+}
+
 pub fn wants_next(prompt: &str) -> bool {
   prompt.contains(WANTS_NEXT)
 }
 
-/// `None` if it is not asked for a summary.
+/// `None` if it is not asked for a memory.
 pub fn keep(prompt: &str) -> Option<&str> {
-  let (_, request) = prompt.split_once(WANTS_SUMMARY)?;
+  let (_, request) = prompt.split_once(WANTS_MEMORY)?;
   let keep = request
     .split_once(KEEP.0)
     .and_then(|(_, keep)| keep.rsplit_once(KEEP.1));
@@ -236,7 +259,7 @@ mod tests {
       by_app: None,
       message: Some("limit"),
       is_begun: true,
-      own_summary: None,
+      memory: None,
     };
     assert_eq!(Told::of(whole), expected);
     let with_role = Told::of("You review.\n\nThis is your task:\n\nedit: look at it.");
@@ -338,22 +361,32 @@ mod tests {
   }
 
   #[test]
-  fn practice_finds_its_summary_and_what_was_picked() {
-    let summary = "You have worked in this chat before.\n\n<summary>\n1. All is well.\n</summary>";
+  fn practice_finds_the_memory_and_what_was_picked() {
+    let memory = "This chat has gone on.\n\n<memory>\n<said>\nedit\n</said>\n<said>\nlong, please\n</said>\n\nAll is well.\n</memory>";
+    let (begins, ends) = TURN_GOES_ON;
+    let same_turn = format!("\n\n{begins}so go on where it stands, and {ends}");
+    let about = format!("\n\n{}<message>\n/review\n\nChange nothing.\n</message>", ABOUT.0);
     let since = "\n\nHere is what was said since then.\n\n<chat>\n[User]\nedit\n</chat>";
     let new = "\n\nThis is the user's new message to you:\n\nread";
     for (prompt, before, message, is_begun) in [
-      (format!("{summary}{new}"), None, Some("read"), false),
+      (format!("{memory}{new}"), None, Some("read"), false),
       (
-        format!("{summary}{since}{new}"),
+        format!("{memory}{since}{new}"),
         Some("[User]\nedit"),
         Some("read"),
         false,
       ),
-      (format!("{summary}\n\nGo on where you stopped."), None, None, true),
+      (format!("{memory}\n\nGo on where you stopped."), None, None, true),
+      (format!("{memory}{same_turn}"), None, None, true),
+      (format!("{memory}{same_turn}{about}"), None, None, true),
+      (format!("{memory}{same_turn}{about}{new}"), None, Some("read"), true),
+      (format!("{memory}{about}\n\nGo on where you stopped."), None, None, true),
+      (format!("{memory}{same_turn}{new}"), None, Some("read"), true),
     ] {
       let told = Told::of(&prompt);
-      assert_eq!(told.own_summary, Some("1. All is well."));
+      let memory = told.memory.unwrap();
+      assert!(memory.ends_with("All is well."));
+      assert_eq!((last_said(memory), told.by_app), (Some("long, please"), None));
       assert_eq!(
         (told.before, told.message, told.is_begun),
         (before, message, is_begun),
@@ -365,11 +398,11 @@ mod tests {
     assert!(picked(skill).unwrap().starts_with("The skill `release` is in"));
     assert!(!wants_plan(skill));
     assert!(wants_plan("edit\n\nThe user wants to see a plan first. Until then"));
-    let approved = "edit\n\nThe user wanted to see a plan first, and has said yes to the one that you find in <begun>.";
+    let approved = "edit\n\nThe user wanted to see a plan first, and has said yes to the one that you find in <begun>, or in <memory>";
     assert!(picked(approved).is_some() && !wants_plan(approved));
     assert_eq!(picked("The skill `release`"), None);
 
-    let request = |keep: &str| format!("{WANTS_SUMMARY}\n\nWrite it.\n\n{keep}Use 3000 words at most.");
+    let request = |keep: &str| format!("{WANTS_MEMORY}\n\nWrite it.\n\n{keep}Use 3000 words at most.");
     assert_eq!(keep(&request("")), Some(""));
     let with = format!("{}the numbers\n\nand Use them\n\n", KEEP.0);
     assert_eq!(keep(&request(&with)), Some("the numbers\n\nand Use them"));

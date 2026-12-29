@@ -42,6 +42,7 @@ impl Edit {
       Change::SuggestNext(on) => settings.general.suggest_next = on,
       Change::Notify(notify) => settings.general.notify = notify,
       Change::Programs(on) => settings.general.programs = on,
+      Change::LooksForUpdates(on) => settings.general.looks_for_updates = on,
       Change::SearchWith(account) => {
         if let Some(account) = &account
           && let agent = &self.account(account)?.agent

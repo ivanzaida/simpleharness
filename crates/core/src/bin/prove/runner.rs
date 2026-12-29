@@ -138,6 +138,7 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
     clock: Arc::new(SystemClock::default()),
     git: None,
     computer: instead.computer.map(computer::means).transpose()?.unwrap_or_default(),
+    updates: None,
   })
 }
 

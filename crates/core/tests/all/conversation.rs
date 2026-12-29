@@ -38,6 +38,7 @@ mod instead;
 mod later;
 mod long;
 mod meanwhile;
+mod memory;
 mod picked;
 mod shortened;
 mod suggesting;
@@ -174,6 +175,7 @@ fn by(name: &str, agent: &Arc<Script>) -> Answerer {
     workspace: PathBuf::new(),
     tools: Arc::new(NoTools),
     commands: Arc::new(NoCommands),
+    around: Arc::new(()),
   }
 }
 
@@ -748,6 +750,7 @@ async fn conversation_of_ten_chats_at_once_stays_whole() {
           what,
           pictures: pictures.clone(),
           planned_by: None,
+          was_planned: false,
           command: None,
         })
         .collect();

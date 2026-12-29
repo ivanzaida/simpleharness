@@ -35,6 +35,7 @@ mod time_list;
 pub mod title_bar;
 pub mod typography;
 pub mod under_box;
+pub mod update;
 pub mod waiting;
 mod woken;
 mod worktree;
@@ -94,7 +95,13 @@ pub static PAGES: [(&str, &[Page]); 8] = [
   ),
   (
     "Window",
-    &[title_bar::PAGE, sidebar::PAGE, settings_sidebar::PAGE, search::PAGE],
+    &[
+      title_bar::PAGE,
+      sidebar::PAGE,
+      settings_sidebar::PAGE,
+      search::PAGE,
+      update::PAGE,
+    ],
   ),
 ];
 

@@ -17,6 +17,8 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "toki
 base64 = "0.23.1"
 # As lurq has it.
 block2 = "0.6.2"
+# As shipmap-sdk has it. Only tests sign something.
+ed25519-dalek = "2"
 futures-util = { version = "0.3.34", default-features = false, features = ["async-await", "async-await-macro", "std"] }
 getrandom = "0.4.4"
 globset = "0.4.22"
@@ -44,10 +46,15 @@ rquickjs = { version = "0.15.0", features = ["loader"] }
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache"] }
 # As reqwest has it.
 security-framework = "3.7.0"
+# As shipmap-sdk has it.
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_path_to_error = "0.1.20"
 sha2 = "0.11.3"
+shipmap-sdk = "0.2.1"
+# The SDK gives its errors and does not export them.
+shipmap-updater = "0.2.1"
 tempfile = "3.27"
 thiserror = "2"
 tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }

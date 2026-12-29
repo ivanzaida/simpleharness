@@ -23,6 +23,7 @@ use crate::settings::{Change, Settings};
 use crate::task::{Printed, Task};
 use crate::told::Told;
 use crate::turn::{FailureKind, Image};
+use crate::update::Update;
 use crate::worktree::{Look, WorktreeId, Worktrees};
 
 pub struct Messages;
@@ -89,7 +90,7 @@ pub fn picture_path(address: &str) -> Option<String> {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ask {
-  /// Settings, servers, limits, usage and chats come once as they are now, and [`News::Chats`] last: then nothing is
+  /// Settings, servers, limits, usage, updates and chats come once as they are now, and [`News::Chats`] last: then nothing is
   /// missing.
   Follow,
 
@@ -257,6 +258,14 @@ pub enum Ask {
   /// Gives back what was taken out, to its place and as it was. Not sent is what was not sent before, or was stopped
   /// meanwhile with all that waits.
   PutBack {
+    chat: ChatId,
+    waiting: u64,
+    message: Message,
+    with: With,
+  },
+  /// As [`Ask::PutBack`], of one that the person has changed: then `with` counts as well. It is no more sent by this than it was
+  /// before.
+  PutBackChanged {
     chat: ChatId,
     waiting: u64,
     message: Message,
@@ -430,6 +439,19 @@ pub enum Ask {
   /// It lasts until somebody opens a window, begins something in another one or says [`Ask::KeepWorking`].
   StopAll,
   KeepWorking,
+
+  /// Answered once the place where updates come from has said which version is the newest. What it says comes to all windows, as
+  /// [`News::Update`].
+  LookForUpdate,
+  /// Answered at once. It is installed as soon as nothing works any more, and asked again it can still stop everything. Refused for
+  /// any `version` but the one that is offered, and none but this one is installed.
+  Update {
+    version: String,
+    stops_everything: bool,
+  },
+  /// Without effect once the windows were told to close.
+  DoNotUpdate,
+  SawWhatChanged,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -490,8 +512,10 @@ pub enum Reply {
   DocumentedModels(Vec<Model>),
   Begun(ChatId),
   WentBack(Message),
-  /// `None` if it does not wait any more: an agent has got it, or another window has taken it out.
+  /// `None` if it does not wait any more, for another window has taken it out.
   TookOut(Option<TakenOut>),
+  /// Instead of [`Reply::TookOut`].
+  AgentHasIt,
   /// `false` if none could go.
   SentFirst(bool),
   /// Those that stay come first.
@@ -554,6 +578,7 @@ pub enum News {
   Usage(Vec<AccountUsage>),
   /// Of all projects, the one that was held first comes first. All of them whenever one has changed.
   Held(Vec<HeldFile>),
+  Update(Update),
   /// Comes once, after [`Ask::Follow`].
   Chats(Vec<Shown>),
   Chat(Shown),

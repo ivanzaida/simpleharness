@@ -307,11 +307,11 @@
     "not_written": "The command cannot be written: {{why}}."
   },
   "compact": {
-    "nothing": "nothing has been said in this chat yet, so there is nothing to sum up",
-    "already": "{{agent}} has summed up this chat already, and nothing was said since",
-    "with_pictures": "A picture cannot say what a summary has to keep. Take it out, or send it with a message of its own.",
-    "not_instead": "A summary cannot take the place of a message. Send the message first.",
-    "no_summary": "{{agent}} was asked for a summary and has written none that can be used."
+    "nothing": "nothing has been said in this chat yet, so there is nothing to compact",
+    "already": "{{agent}} has compacted this chat already, and nothing was said since",
+    "with_pictures": "A picture cannot say what the memory has to keep. Take it out, or send it with a message of its own.",
+    "not_instead": "The memory cannot take the place of a message. Send the message first.",
+    "no_summary": "{{agent}} was asked for the memory of this chat and has written none that can be used."
   },
   "later": {
     "no_time": "`{{time}}` is no day and time of a calendar. Write it like `2026-12-10T09:00`.",
@@ -402,7 +402,7 @@
     "plans": "{{agent}} has a plan",
     "waits_in_browser": "{{agent}} waits for you in the browser",
     "stopped": "{{agent}} stopped",
-    "not_summed_up": "{{agent}} could not sum up the chat",
+    "not_summed_up": "{{agent}} could not compact the chat",
     "goal_reached": "The goal is reached",
     "goal_judged": "{{model}} judges that the goal is reached",
     "goal_stands_still": "Nobody works on the goal any more: {{goal}}",
@@ -671,5 +671,28 @@
     "close_and_see_why": "simpleharness says why. You can close this window.",
     "nothing_happened": "Nothing happened",
     "close_unexpected": "This is not the answer that simpleharness is waiting for. You can close this window."
+  },
+  "update": {
+    "not_installed": "This copy of simpleharness did not come from its installer, so it cannot be updated from here.",
+    "is_off": "Looking for updates is switched off, so nothing is asked or downloaded.",
+    "nothing_newer": "There is no newer version now.",
+    "installs": "A new version is about to be installed. Say it again when the window is back.",
+    "not_reached": "The place where updates come from cannot be reached now. Try again later.",
+    "nonsense": "The place where updates come from gives an answer that makes no sense. Try again later.",
+    "not_ours": "The new version is not signed with the key of simpleharness, so it was not started.",
+    "damaged": "The new version has arrived damaged, so it was not started. Try again.",
+    "withdrawn": "Version {{version}} was withdrawn meanwhile, so it was not started.",
+    "not_kept": "The new version cannot be kept on this computer: {{why}}.",
+    "window_stays": "A window of simpleharness did not close, so nothing was installed. Close it and try again.",
+    "still_runs": "{{programs}} did not end, so nothing was installed. Try again.",
+    "other_windows": "The folder of Windows is set to another place for simpleharness, so nothing was installed. Restart Windows and try again.",
+    "not_started": "The installer could not be started: {{why}}.",
+    "cancelled": "The installation was cancelled.",
+    "another_installs": "Windows is installing something else. Try again when that is done.",
+    "installer_ended": "The installer ended with code {{code}}. What it did stands in {{log}}.",
+    "broken_off": "The installation was broken off.",
+    "newer_came": "Version {{newer}} came out meanwhile, so {{version}} was not installed. Read below what is new in {{newer}} before you update.",
+    "other_version": "The newest version is {{newest}} now. Look at what is new in it and say it again.",
+    "fault": "A fault in simpleharness kept it from being updated."
   }
 }

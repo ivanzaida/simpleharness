@@ -8,10 +8,11 @@ use simpleharness::place::{Page, Pane, Place};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{Begun, Compacted, Message, Question, Reply, What};
 use simpleharness_link::commands::{Command, Offered, Whose};
+use simpleharness_link::memory::{Memory, SaidBefore, Written};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::question::{PlanReply, ProposedPlan};
 use simpleharness_link::told::Told;
-use simpleharness_link::turn::{Ended, Failure, FailureKind};
+use simpleharness_link::turn::{Ended, Failure, FailureKind, Step};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::screen::{REDO, written_with_ctrl};
 
@@ -149,10 +150,6 @@ fn first_picture() -> Read {
   }
 }
 
-fn awaited(screen: &Screen<'_>) -> usize {
-  screen.ids("message-awaited-").len()
-}
-
 fn goes_into(screen: &mut Screen<'_>, project: &str) {
   screen.click("under-box-project");
   screen.awaits_id("project-menu");
@@ -195,7 +192,7 @@ fn slash_menu_has_ours_and_the_skills_as_drawn() {
   assert_eq!(says(&screen, "message-commands-more-0"), "Show more · 12");
   let right_away = [
     &format!("/new Start a new chat {}", written_with_ctrl("N")),
-    "/compact Sum up for the agent. You keep the whole chat context 34%",
+    "/compact Compact for all agents. You keep the whole chat context 34%",
     "/model Choose agent, model and effort",
     "/mode Choose what agents may do",
     "/usage Open the accounts, each with what is used or left week 61%",
@@ -405,14 +402,14 @@ fn slash_menu_has_ours_before_a_skill_called_the_same() {
   for letters in ["comp", "compact"] {
     types(&mut screen, &format!("/{letters}"));
     let rows = rows(&screen);
-    assert!(rows[0].starts_with("/compact Sum up for the agent"), "{rows:?}");
+    assert!(rows[0].starts_with("/compact Compact for all agents"), "{rows:?}");
     assert_eq!(rows[1], "/compact Deletes the old notes project");
   }
   screen.key("Enter");
   screen.settle();
   assert_eq!(said(&stage), [message("/compact", Some(Command::Compact))]);
   assert_eq!(screen.value(TEXT), "");
-  stage.chat(CSV, |chat| chat.has_summed_up(Compacted::Stopped));
+  stage.chat(CSV, |chat| chat.has_compacted(Compacted::Stopped));
 
   types(&mut screen, "/compact");
   screen.key("Down");
@@ -763,6 +760,71 @@ fn slash_waits_for_the_skills_before_it_sends_what_could_be_one() {
 }
 
 #[test]
+fn slash_forgets_an_enter_that_was_pressed_while_a_picture_was_on_its_way() {
+  for (text, is_drawn) in [("/zzzz", true), ("/zzzz", false), ("/harb", true)] {
+    let stage = Stage::drawn();
+    let held = stage.holds_replies(is_commands);
+    let mut screen = opened(&stage);
+    writes(&mut screen, text);
+    assert!(!screen.is_there(MENU));
+    let read = reads_slowly(&screen, 1, first_picture());
+    if is_drawn {
+      screen.settle();
+    }
+    screen.key("Enter");
+    screen.settle();
+    drop(read);
+    let draft = shown(&screen).draft.clone();
+    screen.until("it is read", |_| draft.pictures.with_untracked(|all| !all.is_empty()));
+    screen.settle();
+    drop(held);
+    stage.rests();
+    screen.settle();
+    assert!(said(&stage).is_empty(), "{text}: it does not go by itself");
+    assert_eq!(screen.value(TEXT), text, "and nothing is taken from the menu");
+    if text == "/zzzz" {
+      screen.key("Enter");
+      screen.settle();
+      let [said] = &said(&stage)[..] else {
+        panic!("it goes once");
+      };
+      assert_eq!((&*said.text, said.images.len()), (text, 1));
+    }
+  }
+}
+
+#[test]
+fn slash_menu_does_nothing_by_enter_while_a_picture_is_on_its_way() {
+  for (text, waits_for_the_list) in [("/compact", false), ("/harb", true)] {
+    let stage = Stage::drawn();
+    let held = waits_for_the_list.then(|| stage.holds_replies(is_commands));
+    let mut screen = opened(&stage);
+    writes(&mut screen, text);
+    assert_eq!(screen.is_there(MENU), !waits_for_the_list);
+    if waits_for_the_list {
+      screen.key("Enter");
+      screen.settle();
+    }
+    let read = reads_slowly(&screen, 1, first_picture());
+    if !waits_for_the_list {
+      screen.key("Enter");
+      screen.settle();
+      screen.key("Enter");
+    }
+    drop(held);
+    stage.rests();
+    screen.settle();
+    drop(read);
+    let draft = shown(&screen).draft.clone();
+    screen.until("it is read", |_| draft.pictures.with_untracked(|all| !all.is_empty()));
+    stage.rests();
+    screen.settle();
+    assert_eq!(screen.value(TEXT), text);
+    assert!(said(&stage).is_empty(), "{text}");
+  }
+}
+
+#[test]
 fn slash_menu_takes_with_enter_a_skill_that_is_told_only_then() {
   let stage = Stage::drawn();
   let held = stage.holds_replies(is_commands);
@@ -855,7 +917,7 @@ fn slash_new_takes_words_pictures_and_named_files_along() {
 }
 
 #[test]
-fn slash_new_takes_a_picture_along_that_is_still_read() {
+fn slash_new_waits_for_a_picture_that_is_still_read() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage);
   let before = shown(&screen);
@@ -863,23 +925,22 @@ fn slash_new_takes_a_picture_along_that_is_still_read() {
   let read = reads_slowly(&screen, 1, first_picture());
   screen.key("Ctrl+Home");
   writes(&mut screen, "/new");
+  assert_eq!(
+    rows(&screen),
+    ["/new Start a new chat a picture is still being prepared"]
+  );
+  screen.key("Enter");
+  screen.settle();
+  assert!(shown(&screen) == before);
+  drop(read);
+  let pictures = before.draft.pictures.clone();
+  screen.until("it is read", |_| !pictures.with_untracked(|all| all.is_empty()));
+  writes(&mut screen, " ");
   screen.key("Enter");
   screen.settle();
   let new = shown(&screen);
-  assert!(new != before);
-  assert_eq!(awaited(&screen), 1, "its place is there already");
-  screen.wait(DOUBLE);
-  screen.key("Enter");
-  screen.settle();
-  assert!(said(&stage).is_empty() && new.sending.get_untracked());
-  drop(read);
-  screen.settle();
-  let [said] = &said(&stage)[..] else {
-    panic!("it goes once");
-  };
-  assert_eq!(said.text, "What is wrong here?");
-  assert_eq!(said.images, [both()[0].image.clone()]);
-  assert!(before.draft.is_empty() && new.draft.is_empty());
+  assert!(new != before && before.draft.is_empty());
+  has(&new, "What is wrong here?", both().into_iter().take(1));
 }
 
 #[test]
@@ -989,10 +1050,9 @@ fn slash_new_waits_for_a_new_chat_that_is_on_its_way() {
   screen.click(TEXT);
   let before = shown(&screen);
   writes(&mut screen, "/new the second one");
-  let read = reads_slowly(&screen, 1, first_picture());
-  screen.key("Enter");
+  before.draft.pictures.set(first_picture().pictures.into());
   screen.settle();
-  drop(read);
+  screen.key("Enter");
   screen.settle();
   assert!(before.draft.is_empty(), "the picture goes along as well");
   drop(held);
@@ -1130,7 +1190,7 @@ fn slash_that_is_not_possible_says_why_where_one_sends() {
   for (text, line, why) in [
     (
       "/compact keep the names",
-      "/compact Sum up for the agent. You keep the whole chat nothing said yet",
+      "/compact Compact for all agents. You keep the whole chat nothing said yet",
       "nothing said yet",
     ),
     (
@@ -1385,10 +1445,10 @@ fn slash_plan_holds_under_the_box_for_as_long_as_the_runner_says() {
       first,
     ),
     (
-      "while it is summed up nothing is done",
+      "while it is compacted nothing is done",
       |chat| {
         chat.ends(Ended::Done);
-        chat.sums_up(&codex(), "");
+        chat.compacts(&codex(), "");
       },
       after_that,
     ),
@@ -1397,7 +1457,7 @@ fn slash_plan_holds_under_the_box_for_as_long_as_the_runner_says() {
   }
 }
 
-fn line_of_the_summary(screen: &Screen<'_>) -> String {
+fn line_of_the_memory(screen: &Screen<'_>) -> String {
   let ids = screen.ids("compacts-");
   assert_eq!(ids.len(), 1, "{ids:?}");
   says(screen, &ids[0])
@@ -1413,7 +1473,7 @@ fn by_codex(account: &str) -> With {
 }
 
 #[test]
-fn slash_compact_sums_up_at_once_and_leaves_the_words_in_the_box() {
+fn slash_compact_begins_at_once_and_leaves_the_words_in_the_box() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage);
   shown(&screen).in_box().pictures.set(both().into());
@@ -1424,18 +1484,23 @@ fn slash_compact_sums_up_at_once_and_leaves_the_words_in_the_box() {
   screen.settle();
   assert_eq!(said(&stage), [message("/compact", Some(Command::Compact))]);
   has(&shown(&screen), "Skip blank lines", both());
-  assert_eq!(line_of_the_summary(&screen), "Codex is summing up this chat for itself");
+  assert!(line_of_the_memory(&screen).starts_with("Compacting"));
   assert!(screen.is_there("message-stop"), "it can be stopped");
   screen.leave();
-  screen.picture("slash-sums-up");
+  screen.picture("slash-compacts");
   stage.chat(CSV, |chat| {
-    let summary = "All is well.".to_owned();
-    chat.has_summed_up(Compacted::Done { summary });
+    chat.has_compacted(Compacted::Memory(Box::new(Memory {
+      written: Written {
+        stands: "All is well.".into(),
+        ..Written::default()
+      },
+      ..Memory::default()
+    })));
   });
   screen.settle();
-  assert_eq!(line_of_the_summary(&screen), "Codex has summed up this chat for itself");
-  assert!(!screen.shows("All is well."), "it is for the agent");
-  screen.picture("slash-summed-up");
+  assert!(line_of_the_memory(&screen).starts_with("Compacted"));
+  assert!(!screen.shows("All is well."), "it is folded at first");
+  screen.picture("slash-compacted");
 }
 
 #[test]
@@ -1511,7 +1576,116 @@ fn slash_compact_waits_like_a_message_while_an_agent_works() {
     done(chat);
   });
   screen.settle();
-  assert!(line_of_the_summary(&screen).ends_with("is summing up this chat for itself"));
+  assert!(line_of_the_memory(&screen).starts_with("Compacting"));
+}
+
+fn memory_of_the_drawing() -> Memory {
+  let said = |number, text: &str| SaidBefore {
+    number,
+    text: text.into(),
+    pictures: Vec::new(),
+    command: None,
+  };
+  let files = ["baltic_lines", "harbour_link", "island_ferries", "coast_lines"];
+  Memory {
+    said: vec![
+      said(1, "The last row of a CSV file is missing."),
+      said(9, "Let the other importers use the new reader."),
+    ],
+    changed_files: files.map(|name| format!("src/import/{name}.rs")).into(),
+    written: Written {
+      decided: "One reader for all operators.".into(),
+      stands: "6 of 14 are done.".into(),
+      ..Written::default()
+    },
+    ..Memory::default()
+  }
+}
+
+#[test]
+fn slash_compact_by_the_app_is_a_line_in_the_turn_that_opens_the_memory() {
+  let mut chat = csv(Far::Passed);
+  chat.begins(&codex());
+  chat.text("I look at the importers.");
+  chat.step(Step::Context(240_000));
+  chat.autocompacts(&codex());
+  let stage = Stage::with(world_with(chat));
+  let mut screen = opened(&stage);
+  let line = line_of_the_memory(&screen);
+  assert!(line.starts_with("Autocompacting"), "{line}");
+  assert!(screen.shows("Codex is working"), "it is still the same turn");
+  assert!(!screen.shows("Thinking"), "one line says that it works");
+  assert!(screen.is_there("message-stop"));
+  screen.leave();
+  screen.picture("slash-autocompacts");
+
+  stage.chat(CSV, |chat| {
+    chat.wait(14);
+    chat.has_compacted(Compacted::Memory(memory_of_the_drawing().into()));
+    chat.text("The next one is the Baltic line.");
+  });
+  screen.settle();
+  let line = line_of_the_memory(&screen);
+  assert_eq!(line, "Autocompacted 14 s");
+  let id = screen.ids("compacts-").remove(0);
+  assert!(!screen.shows("One reader for all operators."), "it is folded at first");
+  screen.click(&id);
+  screen.settle();
+  let memory = format!("{id}-memory");
+  let says_memory = says(&screen, &memory);
+  for part in [
+    "Your words, as you wrote them Let the other importers use the new reader. … and 1 earlier",
+    "Changed files baltic_lines.rs, harbour_link.rs, island_ferries.rs and 1 more",
+    "Decided One reader for all operators.",
+    "Where it stands 6 of 14 are done.",
+  ] {
+    assert!(says_memory.contains(part), "{part}: {says_memory}");
+  }
+  assert!(!says_memory.contains("Did not work"), "nobody has written that");
+  screen.leave();
+  screen.picture("slash-memory");
+
+  screen.click(&format!("{memory}-copy"));
+  let copied = screen.copied().unwrap();
+  for part in [
+    "The last row of a CSV file is missing.",
+    "src/import/coast_lines.rs",
+    "6 of 14 are done.",
+  ] {
+    assert!(copied.contains(part), "{part}: {copied}");
+  }
+  screen.click(&format!("{memory}-earlier"));
+  screen.click(&format!("{memory}-files"));
+  screen.settle();
+  let all = says(&screen, &memory);
+  assert!(all.contains("The last row of a CSV file is missing."), "{all}");
+  assert!(all.contains("src/import/coast_lines.rs"), "{all}");
+  screen.leave();
+  screen.picture("slash-memory-unfolded");
+}
+
+#[test]
+fn slash_compact_by_the_app_that_failed_is_tried_again_by_the_person() {
+  let mut chat = csv(Far::Passed);
+  chat.begins(&codex());
+  chat.autocompacts(&codex());
+  chat.has_compacted(Compacted::Failed(Failure {
+    kind: FailureKind::Other,
+    told: Told::said("It broke."),
+  }));
+  chat.text("I go on with what I have.");
+  chat.ends(Ended::Done);
+  let stage = Stage::with(world_with(chat));
+  let mut screen = opened(&stage);
+  let line = line_of_the_memory(&screen);
+  assert!(
+    line.starts_with("Codex could not compact this chat. It broke.") && line.ends_with("Try again"),
+    "{line}"
+  );
+  let again = screen.ids("compact-again-").remove(0);
+  screen.click(&again);
+  screen.settle();
+  assert_eq!(said(&stage), [message("/compact", Some(Command::Compact))]);
 }
 
 #[test]
@@ -1528,36 +1702,36 @@ fn slash_compact_that_failed_is_tried_again_as_a_new_one() {
   let ends = [
     (
       failed(at_limit, "Codex is at its limit."),
-      "Codex could not sum up this chat: its account is at its limit until",
+      "Codex could not compact this chat: its account is at its limit until",
     ),
     (
       failed(FailureKind::SignedOut, "Codex is signed out."),
-      "Codex could not sum up this chat: its account is signed out",
+      "Codex could not compact this chat: its account is signed out",
     ),
     (
       failed(FailureKind::Other, "It broke."),
-      "Codex could not sum up this chat. It broke.",
+      "Codex could not compact this chat. It broke.",
     ),
     (
       Compacted::Stopped,
-      "You stopped Codex before it had summed up this chat.",
+      "You stopped Codex before it had compacted this chat.",
     ),
     (
       Compacted::Interrupted,
-      "Codex could not sum up this chat: the runner, which does the work, stopped",
+      "Codex could not compact this chat: the runner, which does the work, stopped",
     ),
   ];
   for (at, (became, says)) in ends.into_iter().enumerate() {
     let mut chat = csv(Far::Passed);
-    chat.sums_up(&codex(), "the numbers");
-    chat.has_summed_up(became);
+    chat.compacts(&codex(), "the numbers");
+    chat.has_compacted(became);
     let stage = Stage::with(world_with(chat));
     let mut screen = opened(&stage);
-    let line = line_of_the_summary(&screen);
+    let line = line_of_the_memory(&screen);
     assert!(line.starts_with(says) && line.ends_with("Try again"), "{line}");
     screen.leave();
-    screen.picture(&format!("slash-not-summed-up-{at}"));
-    let again = screen.ids("sum-up-again-").remove(0);
+    screen.picture(&format!("slash-not-compacted-{at}"));
+    let again = screen.ids("compact-again-").remove(0);
     screen.click(&again);
     screen.settle();
     let asked = stage.asked(|ask| match ask {
@@ -1586,8 +1760,8 @@ fn slash_compact_keeps_the_agents_default_whatever_the_account_begins_with_now()
   for again in [false, true] {
     let mut chat = csv(Far::Passed);
     if again {
-      chat.sums_up(&by, "");
-      chat.has_summed_up(Compacted::Stopped);
+      chat.compacts(&by, "");
+      chat.has_compacted(Compacted::Stopped);
     } else {
       chat.begins(&by);
       chat.ends(Ended::Done);
@@ -1595,7 +1769,7 @@ fn slash_compact_keeps_the_agents_default_whatever_the_account_begins_with_now()
     let stage = Stage::with(world_with(chat));
     let mut screen = opened(&stage);
     if again {
-      let again = screen.ids("sum-up-again-").remove(0);
+      let again = screen.ids("compact-again-").remove(0);
       screen.click(&again);
     } else {
       writes(&mut screen, "/comp");
@@ -1620,7 +1794,7 @@ fn slash_try_again_is_whole_whatever_the_reason() {
   };
   let ends = [
     failed("It broke."),
-    failed("Codex was asked for a summary and has written none that can be used."),
+    failed("Codex was asked for the memory of this chat and has written none that can be used."),
     failed(&"API Error: Repeated 529 Overloaded errors. ".repeat(6)),
     Compacted::Stopped,
     Compacted::Interrupted,
@@ -1628,15 +1802,15 @@ fn slash_try_again_is_whole_whatever_the_reason() {
   let mut whole = None;
   for (at, became) in ends.into_iter().enumerate() {
     let mut chat = csv(Far::Passed);
-    chat.sums_up(&codex(), "");
-    chat.has_summed_up(became);
+    chat.compacts(&codex(), "");
+    chat.has_compacted(became);
     let stage = Stage::with(world_with(chat));
     let mut screen = opened(&stage);
     for size in [(1536, 900), (480, 480)] {
       screen.resize(size.0, size.1);
       screen.settle();
       let line = screen.ids("compacts-").remove(0);
-      let again = screen.ids("sum-up-again-").remove(0);
+      let again = screen.ids("compact-again-").remove(0);
       let own = screen.bounds(&again).width;
       assert_eq!(own, *whole.get_or_insert(own), "{at} at {size:?}");
       assert_eq!(screen.sticks_out_of(&line), [""; 0], "{at} at {size:?}");
@@ -1648,7 +1822,7 @@ fn slash_try_again_is_whole_whatever_the_reason() {
 
 #[test]
 fn slash_compact_is_refused_alike_while_a_message_is_edited() {
-  const REFUSED: &str = "A summary cannot take the place of a message. Send the message first.";
+  const REFUSED: &str = "The memory cannot take the place of a message. Send the message first.";
   for picks_it in [true, false] {
     let stage = Stage::drawn();
     let mut screen = opened(&stage);
@@ -1680,14 +1854,14 @@ fn slash_compact_is_refused_alike_while_a_message_is_edited() {
 #[test]
 fn slash_compact_breaks_off_with_the_runner() {
   let mut chat = csv(Far::Passed);
-  chat.sums_up(&codex(), "");
+  chat.compacts(&codex(), "");
   let stage = Stage::with(world_with(chat));
   let mut screen = opened(&stage);
   stage.reach(Reach::Waits);
   stage.crash();
   screen.until("the runner has gone", |screen| !screen.desk.known.is_there());
   screen.wait(Duration::from_secs(1));
-  assert!(line_of_the_summary(&screen).starts_with("Codex could not sum up this chat: the runner"));
+  assert!(line_of_the_memory(&screen).starts_with("Codex could not compact this chat: the runner"));
 }
 
 #[test]
@@ -1814,8 +1988,9 @@ fn slash_menus_of_two_windows_leave_each_other_alone() {
   one.settle();
   assert_eq!(names(&one), ["/review", "/release", "/search"]);
   assert_eq!(one.value(TEXT), "/re");
-  let works = "Codex is summing up this chat for itself";
-  assert_eq!([line_of_the_summary(&one), line_of_the_summary(&two)], [works; 2]);
+  for screen in [&one, &two] {
+    assert!(line_of_the_memory(screen).starts_with("Compacting"));
+  }
   one.key("Down");
   one.key("Enter");
   one.settle();

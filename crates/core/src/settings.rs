@@ -1,10 +1,12 @@
 //! Keys, folders and the database cannot be changed in one step. So the database also lists what is loose: what no
 //! setting refers to yet, or any more. If the runner ends in between, the next one removes it.
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use rusqlite::{Transaction, params};
 use simpleharness_link::chat::Begun;
@@ -103,6 +105,7 @@ pub struct SettingsStore {
   orders: mpsc::UnboundedSender<Order>,
   now: watch::Receiver<Arc<Settings>>,
   programs: watch::Receiver<Option<CancellationToken>>,
+  changes: Arc<ChangesOfHidden>,
   outside: Outside,
 }
 
@@ -138,12 +141,14 @@ impl SettingsStore {
     };
     let (said, now) = watch::channel(Arc::new(rows.settings()));
     let (switch, programs) = watch::channel(now.borrow().general.programs.then(CancellationToken::new));
+    let changes = Arc::new(ChangesOfHidden::default());
     let keeper = Keeper {
       switch,
       store: store.clone(),
       outside: outside.clone(),
       rows,
       said,
+      changes: changes.clone(),
     };
     keeper.clear().await;
     let (ours, accounts) = (outside.clone(), keeper.rows.accounts());
@@ -159,6 +164,7 @@ impl SettingsStore {
       orders,
       now,
       programs,
+      changes,
       outside,
     })
   }
@@ -169,6 +175,16 @@ impl SettingsStore {
 
   pub fn now(&self) -> Arc<Settings> {
     self.now.borrow().clone()
+  }
+
+  /// How often a value that has to be hidden in this project was added, replaced or removed since the runner began.
+  pub fn count_of_hidden(&self, project: &str) -> u64 {
+    self.changes.count(project)
+  }
+
+  /// For whoever signs in to the servers: their tokens are hidden, and stand in no setting.
+  pub fn count_of_tokens(&self) -> Arc<AtomicU64> {
+    self.changes.tokens.clone()
   }
 
   /// It blocks.
@@ -297,6 +313,7 @@ struct Keeper {
   rows: Rows,
   said: watch::Sender<Arc<Settings>>,
   switch: watch::Sender<Option<CancellationToken>>,
+  changes: Arc<ChangesOfHidden>,
 }
 
 impl Keeper {
@@ -426,6 +443,8 @@ impl Keeper {
       rows.settings()
     };
     self.rows = rows;
+    // First, so that nobody knows a new value with the old count.
+    self.changes.hear(old, &new);
     // A slow watcher can miss Off altogether when the person switches back on.
     if old.general.programs != new.general.programs
       && let Some(previous) = self
@@ -450,7 +469,8 @@ impl Keeper {
       {
         continue;
       }
-      let sign_in = SignIn::new(name, url.clone(), client.cloned(), self.outside.keys.clone());
+      let sign_in = SignIn::new(name, url.clone(), client.cloned(), self.outside.keys.clone())
+        .with_count(self.changes.tokens.clone());
       // How long that may take is up to it: only it knows whether the tokens are gone already.
       if let Err(error) = sign_in.sign_out().await {
         return refused(told!("server.keeps_sign_in", name, why = error.told()));
@@ -519,6 +539,39 @@ fn forget(change: &Transaction, no_longer_loose: &[Loose]) -> rusqlite::Result<(
     change.execute(delete, params![kind, name])?;
   }
   Ok(())
+}
+
+#[derive(Default)]
+struct ChangesOfHidden {
+  /// By project, and under `None` for what counts in every one.
+  settings: Mutex<HashMap<Option<String>, u64>>,
+  tokens: Arc<AtomicU64>,
+}
+
+impl ChangesOfHidden {
+  fn hear(&self, old: &Settings, new: &Settings) {
+    let (had, has) = (hidden_of(old), hidden_of(new));
+    let changed: HashSet<_> = had.symmetric_difference(&has).map(|(project, _)| project).collect();
+    let mut counts = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
+    for project in changed {
+      *counts.entry(project.clone()).or_default() += 1;
+    }
+  }
+
+  fn count(&self, project: &str) -> u64 {
+    let counts = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
+    let of = |project: Option<String>| counts.get(&project).copied().unwrap_or_default();
+    of(None) + of(Some(project.to_owned())) + self.tokens.load(Ordering::Relaxed)
+  }
+}
+
+/// By the names in [`Keys`]: a value that is replaced gets another one.
+fn hidden_of(settings: &Settings) -> HashSet<(Option<String>, String)> {
+  let accounts = settings.accounts.iter().filter_map(|account| account.key.clone());
+  let servers = settings.servers.iter().flat_map(edit::locked);
+  let secrets = settings.secrets.iter();
+  let secrets = secrets.map(|secret| (secret.project.clone(), secret.key.clone()));
+  accounts.chain(servers).map(|key| (None, key)).chain(secrets).collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

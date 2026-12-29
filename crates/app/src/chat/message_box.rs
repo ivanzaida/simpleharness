@@ -1,13 +1,16 @@
 mod changes;
 pub mod changing;
 pub mod editing;
+pub mod in_turn;
 pub mod just_put;
 pub mod sent;
+pub mod through;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, Timeout};
 use lurq::components::Column;
 use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
@@ -22,9 +25,10 @@ use simpleharness_ui::message_box::{self as drawn, Edits, Press, Slash, State, a
 use simpleharness_ui::signals::set;
 
 use self::changes::{ChangesLine, ChangesLineProps};
+use self::through::Way;
 use crate::chat::agent_menu::{AgentMenu, AgentMenuProps};
 use crate::chat::asking::{asked_by, first, first_in_a_page, name_of};
-use crate::chat::attached::queue::{Message, Queue};
+use crate::chat::attached::queue::{Message, Queue, is_on_its_way};
 use crate::chat::attached::{Attaching, Pictures};
 use crate::chat::going_back::brings_back_the_words;
 use crate::chat::making::is_made_a_worktree;
@@ -56,6 +60,7 @@ pub struct MessageBox {
   works_between_turns: Memo<bool>,
   command_that_runs: Memo<Option<String>>,
   is_suggesting: Memo<bool>,
+  between_inputs: Timeout,
 }
 
 impl Component for MessageBox {
@@ -75,12 +80,13 @@ impl Component for MessageBox {
       let lines = chat.lines.clone();
       ctx.memo(move || {
         lines.with(|lines| {
-          let last = lines
-            .iter()
-            .rev()
-            .find(|line| matches!(line.says, Says::Agent { .. } | Says::Compacts(_)))?;
+          let last = lines.iter().rev().find(|line| match &line.says {
+            Says::Agent { .. } => true,
+            Says::Compacts(compacts) => !compacts.in_turn,
+            _ => false,
+          })?;
           match &last.says {
-            Says::Compacts(compacts) if compacts.became.is_none() => Some(compacts.by.agent.clone()),
+            Says::Compacts(compacts) if compacts.end.is_none() => Some(compacts.by.agent.clone()),
             _ => None,
           }
         })
@@ -132,6 +138,7 @@ impl Component for MessageBox {
         chat: chat.clone(),
       };
       Arc::new(move |press| match press {
+        _ if is_on_its_way(&attaching.chat) && !goes_beside_a_picture(&press) => {}
         Press::Send | Press::Steer if just_put::is_just_put(&attaching.desk, &attaching.chat) => {}
         Press::Send | Press::Steer => sent::send(&attaching.desk, &attaching.chat, None, press == Press::Steer),
         Press::SendLater(when) => sent::send(&attaching.desk, &attaching.chat, Some(when), false),
@@ -144,14 +151,22 @@ impl Component for MessageBox {
         Press::Pasted(picture) => attaching.pasted(picture),
         Press::Files(files) => attaching.files(files),
         Press::StopsEditing => editing::ends(&attaching.desk, &attaching.chat),
-        Press::ChangesLast => changing::changes_the_last(&attaching.desk, &attaching.chat),
+        Press::GoesBack(caret) => through::goes(&attaching.desk, &attaching.chat, Way::Back, caret),
+        Press::GoesForward(caret) => through::goes(&attaching.desk, &attaching.chat, Way::Forward, caret),
+        Press::DoesNotSend => editing::takes_back(&attaching.desk, &attaching.chat),
         Press::SendWaiting if just_put::is_just_put(&attaching.desk, &attaching.chat) => {}
         Press::SendWaiting => attaching.chat.send_first(),
         Press::LooksFor(letters) => naming.looks_for(letters),
       })
     };
     ctx.on_effect(editing::outlives_its_message(&chat));
+    ctx.on_effect(through::goes_on(&desk, &chat));
     ctx.on_effect(brings_back_the_words(&desk, &chat));
+    in_turn::box_opens(&chat);
+    let between_inputs = {
+      let chat = chat.clone();
+      ctx.create_timeout(Duration::ZERO, move || in_turn::acts(&chat))
+    };
     Self {
       pictures: Pictures::new(desk.clone(), chat.clone()),
       desk,
@@ -165,16 +180,25 @@ impl Component for MessageBox {
       works_between_turns,
       command_that_runs,
       is_suggesting,
+      between_inputs,
     }
   }
 
+  fn on_unmounted(&self) {
+    in_turn::box_closes(&self.chat);
+  }
+
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    if in_turn::has_acts(&self.chat) {
+      self.between_inputs.restart();
+    }
     let (chat, words, works) = (&self.chat, Words::of(ctx), self.works());
     let edits = chat.editing.with(|editing| {
       let editing = editing.as_ref()?;
       Some(match &editing.what {
         known::Edits::Earlier { .. } => Edits::Earlier,
         known::Edits::Waiting { .. } => Edits::Waiting,
+        known::Edits::Sent { .. } => Edits::Sent,
         known::Edits::Planned { held, .. } => Edits::Planned(held.with(|held| held.was.times.clone())),
       })
     });
@@ -202,6 +226,7 @@ impl Component for MessageBox {
       state,
       agent_works: works && !permission,
       focus: self.desk.places.message_box().clone(),
+      caret: chat.caret.clone(),
       names_files: chat.project.with(Option::is_some),
       names: self.naming.names.clone(),
       agent: self.agent.clone(),
@@ -213,6 +238,15 @@ impl Component for MessageBox {
       .flex_shrink(1.0)
       .child(ctx.mount_keyed::<ChangesLine>("changes", changes))
       .child(Element::from(message))
+  }
+}
+
+fn goes_beside_a_picture(press: &Press) -> bool {
+  match press {
+    Press::Attach | Press::Pasted(_) | Press::Files(_) | Press::LooksFor(_) => true,
+    Press::Stop | Press::TakeBack => true,
+    Press::Send | Press::Steer | Press::SendLater(_) | Press::SendWithoutAccount | Press::SendWaiting => false,
+    Press::StopsEditing | Press::DoesNotSend | Press::GoesBack(_) | Press::GoesForward(_) => false,
   }
 }
 
@@ -286,6 +320,8 @@ impl MessageBox {
     let chat = &self.chat;
     if chat.sending.get() || Queue::of(chat).with(Queue::message) == Message::OnItsWay {
       State::OnItsWay
+    } else if Queue::of(chat).with(|queue| queue.is_on_its_way(&chat.in_box())) {
+      State::AwaitsPictures
     } else if self.desk.known.is_away() {
       State::CannotSend
     } else if has_to_wait {

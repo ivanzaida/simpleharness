@@ -42,11 +42,17 @@ pub fn watch(desk: &Desk) {
   });
 }
 
-fn close(desk: &Desk) {
+pub(crate) fn close(desk: &Desk) {
   desk.pages.end();
   // The handler holds the desk, and the desk the window with its handler: nobody would ever free them.
   desk.window.clear_close_requested_handler();
   desk.window.close();
+}
+
+pub(crate) fn busy_chats(desk: &Desk) -> Vec<ChatThatGoesOn> {
+  let mut chats = GoesOn::now(desk).chats;
+  chats.retain(|chat| matches!(chat.what, What::IsBusy(_)));
+  chats
 }
 
 #[derive(Clone, PartialEq)]
@@ -58,7 +64,7 @@ struct GoesOn {
 }
 
 #[derive(Clone, PartialEq)]
-struct ChatThatGoesOn {
+pub(crate) struct ChatThatGoesOn {
   chat: Listed,
   project: String,
   what: What,
@@ -140,7 +146,7 @@ impl GoesOn {
 }
 
 impl ChatThatGoesOn {
-  fn row(&self, words: &Words, clock: &Clock) -> Element {
+  pub(crate) fn row(&self, words: &Words, clock: &Clock) -> Element {
     let row = row(&words.chat_name(&self.chat)).detail(self.project.as_str());
     let row = row.key(self.chat.id.to_string());
     match self.what {

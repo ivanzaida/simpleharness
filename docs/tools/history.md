@@ -2,7 +2,7 @@
 
 Part of [the built-in tools](../tools.md).
 
-When a chat is summed up, its agent goes on with the summary alone. You keep the whole chat, and with `chat_history` the agent can look
+When a chat is compacted, its agents go on with its memory alone. You keep the whole chat, and with `chat_history` the agent can look
 into it: before it asks you about something that you have said already, and before it does again what was done.
 
 ## `chat_history`
@@ -18,11 +18,11 @@ into it: before it asks you about something that you have said already, and befo
 
 An agent gives `search`, `from` or `picture`, one of them at a time.
 
-**It is offered from the turn after the chat was summed up**, by `/compact` or by the agent for itself. Before that the agent still has all of
+**It is offered as soon as the chat was compacted**, by the app or by the agent for itself. Before that the agent still has all of
 it, so it finds the tool through [`find_tools`](finding-tools.md). A helper has it from the beginning.
 
 **The messages are counted from 1.** One is what somebody has said in one go, or one call of a tool with its result. What the app has told the
-agent, your answers to its questions, the work of helpers and a summary count too. A message keeps its number as long as it is in the chat.
+agent, your answers to its questions, the work of helpers and a memory count too. A message keeps its number as long as it is in the chat.
 What an agent only thought is not among them, and neither is what a [command](../scripts.md) has shown or asked you, for that was for you.
 
 **Searching** gives the newest first, 20 at a time: the number, who has said it, when, and the words around. It counts up to 100 places.

@@ -6,6 +6,7 @@ use crate::commands::{Command, Whose};
 use crate::goal::{Checked, Goal};
 use crate::later::{Planned, PlannedBy};
 use crate::mail::{AskedToGoOn, SuggestedChat};
+use crate::memory::Memory;
 use crate::messages::Refusal;
 use crate::question::{AskedInPage, Choice, Picked, PlanReply, ProposedPlan, Who};
 use crate::scripts::{Allows, Script, ScriptAnswer, ScriptAsks, ScriptNews, ToRun};
@@ -193,6 +194,9 @@ pub struct Entry {
   /// Then the words of [`What::Said`] or [`What::SaidMeanwhile`] are those of an agent and not of the person.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub planned_by: Option<PlannedBy>,
+  /// Also by the person, when `planned_by` is empty, and also if it was sent before its time.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub was_planned: bool,
   /// Only of [`What::Said`] and [`What::SentBy`].
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub command: Option<Command>,
@@ -351,10 +355,12 @@ pub enum What {
     question: u64,
   },
   Ended(Ended),
-  /// It is no turn, but nothing else begins before its [`What::Compacted`].
+  /// Between two turns nothing else begins before its [`What::Compacted`], and in the middle of one the turn waits for that.
   Compacts {
     by: Begun,
     keep: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    alone: bool,
   },
   Compacted(Compacted),
   Runs {
@@ -377,11 +383,15 @@ pub enum What {
   },
 }
 
-/// After all but the first one everything is as it was before, also for the agent.
+/// After all but the first two everything is as it was before, also for the agents.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Compacted {
-  Done { summary: String },
+  Memory(Box<Memory>),
+  /// Of a chat from before there was one memory for all: only the agent that has written it goes on from it.
+  Done {
+    summary: String,
+  },
   Failed(Failure),
   Stopped,
   Interrupted,

@@ -1,9 +1,11 @@
 use std::collections::HashMap;
+use std::mem::take;
 
 use simpleharness_link::chat::{Entry, What};
 use simpleharness_link::turn::{Helped, HelperNews, Step, take_back};
 
 use super::words::retold;
+use crate::conversation::memory::{Cover, cover_stream, cover_what_the_app_tells};
 use crate::conversation::woken::words as woken;
 
 /// In bytes, some 30,000 tokens.
@@ -19,6 +21,7 @@ pub struct Transcript {
   parts: Vec<Part>,
   helpers: HashMap<u32, String>,
   most_of_a_result: Option<usize>,
+  cover: Option<Cover>,
 }
 
 #[derive(PartialEq)]
@@ -30,21 +33,25 @@ enum Of {
 
 struct Part {
   who: String,
+  helper: Option<u32>,
   text: String,
   of: Of,
 }
 
 impl Transcript {
-  /// For one that does not begin where a turn does.
-  pub fn with(agent: &str, most_of_a_result: usize) -> Self {
+  pub fn with(agent: &str, most_of_a_result: usize, cover: Cover) -> Self {
     Self {
       agent: agent.to_owned(),
       most_of_a_result: Some(most_of_a_result),
+      cover: Some(cover),
       ..Self::default()
     }
   }
 
-  pub fn add(&mut self, entry: Entry) {
+  pub fn add(&mut self, mut entry: Entry) {
+    if let Some(cover) = &self.cover {
+      cover_what_the_app_tells(&mut entry.what, cover);
+    }
     let agent = self.agent.clone();
     let of = if entry.planned_by.is_none() {
       Of::Person
@@ -55,7 +62,7 @@ impl Transcript {
       What::Said(text) | What::SaidMeanwhile(text) => self.push("User", text, of),
       What::SentBy { script, text } => self.push(&format!("/{}", script.name), text, Of::Else),
       What::Begun(begun) => self.agent = begun.agent,
-      What::Step(step) => self.hears(&agent, step),
+      What::Step(step) => self.hears(&agent, None, step),
       What::Helped(Helped { helper, what }) => match what {
         HelperNews::Begun { by, name, .. } => {
           let who = format!("{name}, a helper with {}", by.agent);
@@ -63,7 +70,7 @@ impl Transcript {
         }
         HelperNews::Step(step) => {
           let who = self.helpers.get(&helper).cloned();
-          self.hears(&who.unwrap_or_else(|| "A helper".into()), step);
+          self.hears(&who.unwrap_or_else(|| "A helper".into()), Some(helper), step);
         }
         _ => {}
       },
@@ -76,30 +83,40 @@ impl Transcript {
     }
   }
 
-  fn hears(&mut self, who: &str, step: Step) {
+  fn hears(&mut self, who: &str, helper: Option<u32>, step: Step) {
     match step {
       Step::Text(piece) => match self
         .parts
         .last_mut()
-        .filter(|last| last.who == who && last.of == Of::Words)
+        .filter(|last| last.who == who && last.helper == helper && last.of == Of::Words)
       {
         Some(last) => last.text.push_str(&piece),
-        None => self.push(who, piece, Of::Words),
+        None => self.parts.push(Part {
+          who: who.to_owned(),
+          helper,
+          text: piece,
+          of: Of::Words,
+        }),
       },
       Step::TakenBack(mut bytes) => {
-        let own = self.parts.iter_mut().rev().filter(|part| part.who == who);
+        let own = self
+          .parts
+          .iter_mut()
+          .rev()
+          .filter(|part| part.who == who && part.helper == helper);
         for part in own.take_while(|part| part.of == Of::Words) {
           take_back(&mut part.text, &mut bytes);
         }
       }
       Step::ToolCall(call) => {
-        let used = format!("{} {}", call.tool, call.arguments);
+        // Before it is cut, for half a secret is not found.
+        let used = self.covered(format!("{} {}", call.tool, call.arguments));
         self.push(&format!("{who} calls"), both_ends(&used, MOST_OF_A_CALL), Of::Else);
       }
       Step::ToolResult { answer, .. } => {
         let most = self.most_of_a_result.unwrap_or(MOST_OF_A_RESULT);
         let how = if answer.failed { "This has failed:\n" } else { "" };
-        let text = format!("{how}{}", both_ends(&answer.text, most));
+        let text = format!("{how}{}", both_ends(&self.covered(answer.text), most));
         self.push(&format!("What {who} got back"), text, Of::Else);
       }
       _ => {}
@@ -108,7 +125,12 @@ impl Transcript {
 
   fn push(&mut self, who: &str, text: String, of: Of) {
     let who = who.to_owned();
-    self.parts.push(Part { who, text, of });
+    self.parts.push(Part {
+      who,
+      helper: None,
+      text,
+      of,
+    });
   }
 
   pub fn told(self) -> String {
@@ -132,7 +154,37 @@ impl Transcript {
     }
   }
 
-  fn said(self) -> impl Iterator<Item = Part> {
+  fn covered(&self, text: String) -> String {
+    match &self.cover {
+      Some(cover) => cover(text),
+      None => text,
+    }
+  }
+
+  fn cover_all(&mut self) {
+    let Some(cover) = self.cover.clone() else { return };
+    let mut streams: HashMap<(Option<u32>, &str), Vec<usize>> = HashMap::new();
+    for (at, part) in self.parts.iter().enumerate().filter(|(_, part)| part.of == Of::Words) {
+      streams.entry((part.helper, &part.who)).or_default().push(at);
+    }
+    let streams: Vec<_> = streams.into_values().collect();
+    for places in streams {
+      let mut texts: Vec<_> = places.iter().map(|at| take(&mut self.parts[*at].text)).collect();
+      cover_stream(&mut texts, &cover);
+      for (at, text) in places.into_iter().zip(texts) {
+        self.parts[at].text = text;
+      }
+    }
+    for part in &mut self.parts {
+      part.who = cover(take(&mut part.who));
+      if part.of != Of::Words {
+        part.text = cover(take(&mut part.text));
+      }
+    }
+  }
+
+  fn said(mut self) -> impl Iterator<Item = Part> {
+    self.cover_all();
     self.parts.into_iter().filter(|part| !part.text.trim().is_empty())
   }
 }
@@ -171,10 +223,14 @@ fn both_ends(text: &str, most: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+  use std::sync::Arc;
+
   use serde_json::json;
   use simpleharness_link::chat::Begun;
+  use simpleharness_link::goal::{By, Checked};
   use simpleharness_link::turn::{ToolAnswer, ToolCall};
 
+  use super::super::words::LONGEST_RETOLD;
   use super::*;
 
   fn told(all: Vec<What>) -> String {
@@ -193,6 +249,7 @@ mod tests {
       what,
       pictures: Vec::new(),
       planned_by: None,
+      was_planned: false,
       command: None,
     }
   }
@@ -258,11 +315,64 @@ mod tests {
   }
 
   #[test]
+  fn suggestion_has_no_piece_of_a_secret_that_was_cut_or_came_in_pieces() {
+    let secret = "made-up/Value.4711";
+    let hides = Arc::new(move |text: String| text.replace(secret, "[hidden]"));
+    let text = |text: &str| Step::Text(text.into());
+    let (begins, ends) = secret.split_at(7);
+    let helped = |step| {
+      What::Helped(Helped {
+        helper: 1,
+        what: HelperNews::Step(step),
+      })
+    };
+    // A result keeps its first 200 bytes and its last 400.
+    let result =
+      |before: usize, after: usize| result(&format!("{}{secret}{}", "a".repeat(before), "b".repeat(after)), false);
+    let call = Step::ToolCall(ToolCall {
+      id: "1".into(),
+      tool: "run".into(),
+      arguments: json!({"command": format!("{}{secret}{}", "a".repeat(170), "b".repeat(700))}),
+    });
+    let all = [
+      What::Said(format!("Take {secret}.")),
+      result(190, 700),
+      result(700, 390),
+      What::Step(call),
+      What::Step(text(&format!("It is {begins}"))),
+      helped(text(begins)),
+      What::Step(text(&format!("{ends}. "))),
+      helped(text(ends)),
+      What::Checked(Checked {
+        condition: "It works".into(),
+        by: By::Model {
+          name: "Codex".into(),
+          tokens: 0,
+        },
+        holds: false,
+        said: format!("{}{secret}", "a".repeat(LONGEST_RETOLD - 9)),
+        took: 0,
+      }),
+      What::Step(text("Done.")),
+    ];
+    let mut transcript = Transcript::with("Codex", 600, hides);
+    for (what, number) in all.into_iter().zip(1..) {
+      transcript.add(entry(number, what));
+    }
+    let told = transcript.told_with_last_of_person(16_000);
+    for piece in [begins, ends, "4711", "made"] {
+      assert!(!told.contains(piece), "{piece}\n\n{told}");
+    }
+    assert!(told.starts_with("[User]\nTake [hidden]."), "{told}");
+    assert!(told.contains("It is [hidden].") && told.ends_with("Done."), "{told}");
+  }
+
+  #[test]
   fn suggestion_knows_the_last_words_of_the_person_whatever_came_after() {
     let most = 16_000;
     let long = "ä".repeat(MOST_OF_A_RESULT);
     let told = |said: &str, results: usize| {
-      let mut transcript = Transcript::with("Codex", 600);
+      let mut transcript = Transcript::with("Codex", 600, Arc::new(|text| text));
       let results = (0..results).map(|_| result(&long, false));
       let all = [What::Said("The first".into()), What::Said(said.into())];
       for what in all

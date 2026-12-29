@@ -62,6 +62,7 @@ mod suggesting;
 mod transcript;
 mod under_box;
 mod under_messages;
+mod updates;
 mod usage;
 mod waiting;
 mod way_to_the_end;

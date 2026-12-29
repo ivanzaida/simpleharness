@@ -12,6 +12,7 @@ use simpleharness_ui::rows::{ChatRow, Mark, ProjectRow, button, sidebar_link};
 use simpleharness_ui::sidebar::{Pressed, Shows, Sidebar, WIDTH};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
+use simpleharness_ui::update::{Line, Stands as Update};
 
 use crate::pages::Page;
 use crate::show::{Shown, all, component};
@@ -117,35 +118,43 @@ fn draw(ctx: &mut Ctx) -> Element {
 }
 
 fn sidebars(ctx: &mut Ctx) -> Shown {
-  let mut stands = |id, begins: fn(&mut Begins)| {
+  let nothing = ctx.mount::<Nothing>(());
+  let mut stands = |id, begins: &dyn Fn(&mut Begins)| {
     let mut props = Begins {
       id,
       projects: &PROJECTS,
       archived: &OLD,
       is_archive: false,
+      update: None,
       height: HEIGHT,
     };
     begins(&mut props);
     let height = props.height;
     tall(height, ctx.mount_keyed::<Stands>(id, props))
   };
-  component("sidebar::Sidebar")
+  let updates = [
+    ("There is a newer version", Update::Offered),
+    ("It is on its way", Update::Downloading),
+    ("It waits until nobody works any more", Update::WhenDone),
+    ("It could not be installed", Update::NotInstalled),
+  ];
+  let shown = component("sidebar::Sidebar")
     .on(Shade::Frame)
-    .state("Chats, with the filter and the plus", stands("sidebar-chats", |_| {}))
+    .state("Chats, with the filter and the plus", stands("sidebar-chats", &|_| {}))
     .state(
       "Those that are archived",
-      stands("sidebar-archive", |begins| begins.is_archive = true),
+      stands("sidebar-archive", &|begins| begins.is_archive = true),
     )
     .state(
       "Little room and long names",
-      stands("sidebar-low", |begins| {
+      stands("sidebar-low", &|begins| {
         begins.projects = &LONG;
         begins.height = LOW;
       }),
     )
     .state(
       "None is archived",
-      stands("sidebar-none", |begins| {
+      stands("sidebar-none", &|begins| {
         begins.archived = &[];
         begins.is_archive = true;
         begins.height = LOW;
@@ -153,15 +162,26 @@ fn sidebars(ctx: &mut Ctx) -> Shown {
     )
     .state(
       "No projects yet",
-      stands("sidebar-first", |begins| {
+      stands("sidebar-first", &|begins| {
         begins.projects = &[];
         begins.height = LOW;
       }),
     )
-    .state(
-      "Nothing runs yet that knows of a chat",
-      tall(LOW, ctx.mount::<Nothing>(())),
-    )
+    .state("Nothing runs yet that knows of a chat", tall(LOW, nothing));
+  updates.into_iter().fold(shown, |shown, (word, update)| {
+    let id = match update {
+      Update::Offered => "sidebar-offered",
+      Update::Downloading => "sidebar-downloading",
+      Update::WhenDone => "sidebar-when-done",
+      Update::NotInstalled => "sidebar-not-installed",
+    };
+    let sidebar = stands(id, &|begins| {
+      begins.projects = &PROJECTS[1..];
+      begins.update = Some(update);
+      begins.height = LOW;
+    });
+    shown.state(word, sidebar)
+  })
 }
 
 fn tall(height: f32, sidebar: impl Into<Element>) -> Column {
@@ -190,6 +210,7 @@ impl Component for Nothing {
       filter: self.filter.clone(),
       is_adding: false,
       refused: None,
+      update: None,
       rows: Vec::new(),
       on_press: Arc::new(|_| {}),
     }
@@ -202,6 +223,7 @@ struct Begins {
   projects: &'static [Project],
   archived: &'static [Project],
   is_archive: bool,
+  update: Option<Update>,
   height: f32,
 }
 
@@ -242,7 +264,7 @@ impl Component for Stands {
           set(&is_refused, false);
           taken.start();
         }
-        Pressed::Search | Pressed::Settings => {}
+        Pressed::Search | Pressed::Settings | Pressed::Update => {}
       })
     };
     Self {
@@ -258,7 +280,11 @@ impl Component for Stands {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Begins {
-      id, projects, archived, ..
+      id,
+      projects,
+      archived,
+      update,
+      ..
     } = ctx.props::<Begins>().clone();
     let is_archive = self.is_archive.get();
     let another = self.has_another.get().then_some(&ANOTHER);
@@ -306,6 +332,10 @@ impl Component for Stands {
         .is_refused
         .get()
         .then(|| r"E:\code\harbour-map is a project already.".into()),
+      update: update.map(|stands| Line {
+        version: "1.1.0".into(),
+        stands,
+      }),
       rows: rows.collect(),
       on_press: self.on_press.clone(),
     };

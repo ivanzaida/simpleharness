@@ -64,6 +64,7 @@ pub(super) const MOST_WAIT: usize = 50;
 #[derive(Clone, Default)]
 struct Open {
   turn: Option<u64>,
+  compacts_alone: bool,
   makes_worktree: bool,
   helpers: BTreeMap<u32, u64>,
   in_background: BTreeSet<u32>,
@@ -73,8 +74,13 @@ struct Open {
 impl Open {
   fn take(&mut self, number: u64, what: &What) {
     match what {
-      What::Begun(_) | What::Compacts { .. } => self.turn = Some(number),
-      What::Ended(_) | What::Compacted(_) => self.turn = None,
+      What::Begun(_) => self.turn = Some(number),
+      What::Compacts { .. } => {
+        self.compacts_alone = self.turn.is_none();
+        self.turn.get_or_insert(number);
+      }
+      What::Ended(_) => self.turn = None,
+      What::Compacted(_) => _ = self.turn.take_if(|_| std::mem::take(&mut self.compacts_alone)),
       What::Asked { .. } => _ = self.questions.insert(number),
       What::Answered { question, .. } | What::Withdrawn { question } => _ = self.questions.remove(question),
       What::Helped(Helped { helper, what }) => match what {
@@ -217,6 +223,7 @@ impl Conversation {
       what,
       pictures,
       planned_by: None,
+      was_planned: false,
       command: None,
     };
     if !self.entries.last_mut().is_some_and(|last| last.join_piece(&entry)) {
@@ -250,17 +257,27 @@ impl Conversation {
     said.command.clone_from(&message.command);
   }
 
-  pub fn sums_up(&mut self, by: &Begun, keep: &str) {
+  pub fn compacts(&mut self, by: &Begun, keep: &str) {
     self.add(What::Compacts {
       by: by.clone(),
       keep: keep.to_owned(),
+      alone: false,
     });
   }
 
-  pub fn has_summed_up(&mut self, became: Compacted) {
-    let is_done = matches!(became, Compacted::Done { .. });
+  pub fn autocompacts(&mut self, by: &Begun) {
+    self.add(What::Compacts {
+      by: by.clone(),
+      keep: String::new(),
+      alone: true,
+    });
+  }
+
+  pub fn has_compacted(&mut self, became: Compacted) {
+    let is_done = matches!(became, Compacted::Done { .. } | Compacted::Memory(_));
     self.add(What::Compacted(became));
     match is_done {
+      _ if self.works().is_some() => {}
       true => self.next_begins(),
       false => self.holds_back(),
     }
@@ -273,6 +290,7 @@ impl Conversation {
       agent: agent.to_owned(),
       one_of: one_of.map(|(number, all)| OneOf { number, all }),
     });
+    entry.was_planned = true;
     number
   }
 
@@ -581,6 +599,10 @@ impl Conversation {
     self.helps(helper, HelperNews::Stage(HelperStage::Works));
   }
 
+  pub fn waits_as_planned(&mut self, number: u64, taken: TakenOut, by: Begun, is_missed: bool) {
+    self.comes(number, taken, by, Some(self.at), is_missed);
+  }
+
   pub(super) fn comes(&mut self, number: u64, taken: TakenOut, by: Begun, was_for: Option<u64>, is_missed: bool) {
     self.letters.push(Letter {
       number,
@@ -689,20 +711,20 @@ impl Conversation {
         number,
         taken,
         by,
-        steers,
+        is_planned,
         ..
       } = self.letters.remove(at);
       self.begins_with(&taken.message, &by, None);
-      if steers {
-        self.entered.push((number, self.entries[self.entries.len() - 2].number));
-      }
+      let said = self.entries.len() - 2;
+      self.entries[said].was_planned = is_planned;
+      self.entered.push((number, self.entries[said].number));
     }
   }
 
   pub(super) fn begins_with(&mut self, message: &Message, by: &Begun, thinking_since: Option<u64>) {
     if let Some(command @ Command::Compact) = &message.command {
       let keep = command.words(&message.text).unwrap_or_default();
-      return self.sums_up(by, keep);
+      return self.compacts(by, keep);
     }
     if let Some(command @ Command::Goal) = &message.command {
       self.goal = Some(Goal {

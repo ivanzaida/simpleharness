@@ -1824,7 +1824,7 @@ impl Helper {
       HelperNews::Step(Step::Session(session)) => self.session = Some(session.clone()),
       HelperNews::Step(step) => {
         self.has_begun |= shows_that_it_has_begun(step);
-        self.cut_off.hear(&self.agent, step);
+        self.cut_off.hear(&self.agent, step, None);
       }
       HelperNews::Ended(ended) => {
         if *ended == Ended::Done {

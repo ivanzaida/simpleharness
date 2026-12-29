@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::ffi::OsString;
 use std::io;
@@ -16,11 +16,12 @@ use simpleharness_link::agent::{LoginMethod, Quota, UsedLimit};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tempfile::TempDir;
+use tokio::time::{Instant, sleep_until};
 
 use super::search::{Found, Query, SearchError};
 use super::{
-  Agent, AgentError, Browser, Endpoint, LastLook, Meanwhile, Model, Ran, SIGHT_OF_CLAUDE, Source, Standing, Steps,
-  ToolAccess, Turn, Turns, Unsettled, UsedUpModel, served,
+  Agent, AgentError, Browser, Endpoint, Fullness, LastLook, Meanwhile, Model, Ran, SIGHT_OF_CLAUDE, Source, Standing,
+  Steps, ToolAccess, Turn, Turns, Unsettled, UsedUpModel, served,
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
@@ -29,6 +30,7 @@ use crate::process::{Launch, ProcessError, Running, find_in};
 use crate::tools::path::plain;
 use crate::tools::{Image, ToolAnswer, ToolCall};
 use coming::{Coming, Streamed};
+use handing::{EndedStep, Posted};
 use unmarked::{Unmarked, WithPictures};
 
 mod coming;
@@ -132,10 +134,33 @@ impl ClaudeCode {
       },
     });
     let Work { running, transcript } = work.get();
+    let mut ended: Option<EndedStep> = None;
     loop {
+      if let Some(step) = ended.take_if(|step| post.has_told_of(&step.id)) {
+        if steps.mail().wants_room(Fullness::default()).await {
+          // Claude Code hears of the answer only after this, and tells of it only then.
+          transcript.told_answers.insert(step.id.clone());
+          let (id, answer) = (step.id, step.answer);
+          steps.send(Step::ToolResult { id, answer }).await;
+          steps.mail().make_room().await;
+        }
+        let _ = step.goes_on.send(());
+      }
+      let too_long = ended.as_ref().map(|step| step.until);
       let line = tokio::select! {
         biased;
-        Some(handed) = post.next() => {
+        () = sleep_until(too_long.unwrap_or_else(Instant::now)), if too_long.is_some() => {
+          ended = None;
+          continue;
+        }
+        Some(posted) = post.next() => {
+          let handed = match posted {
+            Posted::Handed(handed) => handed,
+            Posted::Ended(step) => {
+              ended = Some(step);
+              continue;
+            }
+          };
           let messages = handed.messages.iter();
           let lines = messages.map(|message| Ok(format!("{}\n", transcript.hands_over(message)?)));
           let lines = lines.collect::<Result<String, AgentError>>()?;
@@ -220,6 +245,9 @@ impl ClaudeCode {
       // Without this its first line comes before the conversation is on disk, and a turn that is stopped then is lost.
       // It is in no documentation: `live_claude_code_goes_on_after_a_stop` shows whether it still works.
       .env("CLAUDE_CODE_EAGER_FLUSH", "1")
+      // Of a model that holds a million it would otherwise sum up at 400,000 by itself, long before the app does. A smaller
+      // one keeps its own limit.
+      .env("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "1000000")
       // Without a name it would go on with the model of the turn before.
       .arg("--model")
       .arg(turn.model.unwrap_or_else(|| models::DEFAULT.into()))
@@ -491,6 +519,7 @@ struct Transcript {
   taken: Vec<u64>,
   is_summing_up: bool,
   unmarked: Unmarked,
+  told_answers: HashSet<String>,
 }
 
 #[derive(Default)]
@@ -728,6 +757,9 @@ impl Transcript {
       {
         self.coming.is_interrupted();
         let is_unmarked = self.unmarked.take(&tool_use_id);
+        if self.told_answers.remove(&tool_use_id) {
+          continue;
+        }
         let texts: Vec<_> = content
           .blocks()
           .into_iter()

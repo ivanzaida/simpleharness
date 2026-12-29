@@ -30,6 +30,8 @@ TERMS = {
                      "endorse or promote products", "possibility of such damage"),
     "BSL-1.0": ("boost software license", "prepare derivative works", "machine executable object code", "dealings in the software"),
     "Unlicense": ("free and unencumbered software", "public domain", "dealings in the software"),
+    "CDLA-Permissive-2.0": ("community data license agreement", "may use modify and share the data",
+                            "makes available the text of this agreement", "no warranty limitation of liability"),
     "0BSD": ("permission to use copy", "with or without fee", "use or performance of this software"),
     "MIT-0": ("permission is hereby granted", "deal in the software without restriction", "dealings in the software"),
 }

@@ -118,6 +118,7 @@ pub(super) mod tests {
       workspace: PathBuf::new(),
       tools: Arc::new(Nothing),
       commands: Arc::new(Nothing),
+      around: Arc::new(()),
     }
   }
 

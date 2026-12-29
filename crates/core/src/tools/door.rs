@@ -390,11 +390,6 @@ impl Door {
     self.inner.known().clear();
     self.inner.know_how_commands_are_made().clear();
   }
-
-  pub(crate) fn forget_what_was_read_by(&self, agent: &str) {
-    self.inner.known().remove(agent);
-    self.inner.know_how_commands_are_made().remove(agent);
-  }
 }
 
 impl Toolbox for Door {

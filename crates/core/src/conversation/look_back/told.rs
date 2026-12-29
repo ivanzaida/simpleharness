@@ -4,11 +4,11 @@ use simpleharness_link::chat::{ChatId, Compacted, Entry, Picture, What};
 use simpleharness_link::turn::{Helped, HelperNews, Step, ToolCall, take_back};
 use simpleharness_link::woken::Became;
 
-use super::Cover;
 use super::places::{Kind, Place};
 use crate::conversation::database::one;
 use crate::conversation::goal::words as goal;
 use crate::conversation::history::{answered, how_it_ended};
+use crate::conversation::memory::{self, Cover};
 use crate::conversation::woken::words;
 use crate::tools::chat_history::NAME;
 
@@ -201,6 +201,10 @@ fn whole(said: &mut Said, entries: Vec<Entry>, place: &Place, to_helper: bool) {
       What::Answered { reply, .. } => (
         "the user, in answer to an agent, whose own words are quoted with it".into(),
         answered(question.take(), reply).unwrap_or_default(),
+      ),
+      What::Compacted(Compacted::Memory(memory)) => (
+        format!("the app, with what {} has written of all that was before", place.agent),
+        memory::told(&memory),
       ),
       What::Compacted(Compacted::Done { summary }) => (
         format!("{}, who has summed up all that was before", place.agent),

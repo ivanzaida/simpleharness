@@ -688,6 +688,7 @@ fn runner_sends_the_first_that_waits_and_says_nothing_if_there_is_none() {
 pub async fn take_out(screen: &Screen, chat: ChatId, waiting: u64) -> Option<TakenOut> {
   match screen.ask(Ask::TakeOut { chat, waiting }).await {
     Ok(Reply::TookOut(taken_out)) => taken_out,
+    Ok(Reply::AgentHasIt) => None,
     other => panic!("{other:?}"),
   }
 }
@@ -737,6 +738,21 @@ fn runner_gives_a_message_that_waits_to_one_window_and_takes_it_back() {
       until_rows(screen, chat, &both).await;
     }
 
+    let taken_out = take_out(&other, chat, two).await.unwrap();
+    let back = Ask::PutBackChanged {
+      chat,
+      waiting: two,
+      message: Message {
+        text: "Two, and".into(),
+        ..taken_out.message
+      },
+      with: taken_out.with,
+    };
+    other.done(back).await;
+    for screen in [&mut one, &mut other] {
+      until_rows(screen, chat, &[("Two, and", after_it()), ("Three", after_it())]).await;
+    }
+
     take_out(&other, chat, two).await.unwrap();
     let mut changed = say(chat, &account, "Two, but");
     if let Ask::Say { place, .. } = &mut changed {
@@ -750,6 +766,26 @@ fn runner_gives_a_message_that_waits_to_one_window_and_takes_it_back() {
     one.done(Ask::Stop(chat)).await;
   });
   assert_eq!(desk.prompts(), ["One"]);
+}
+
+#[test]
+fn runner_says_that_the_agent_has_a_message_that_a_window_asks_back_too_late() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.say(chat, &account, "One").await;
+    one.say(chat, &account, "Two").await;
+    until_rows(&mut one, chat, &[("Two", after_it())]).await;
+    let two = number(&one, chat, "Two");
+    desk.ends(1);
+    until_rows(&mut one, chat, &[]).await;
+    let asked = |waiting| Ask::TakeOut { chat, waiting };
+    assert_eq!(one.ask(asked(two)).await, Ok(Reply::AgentHasIt));
+    assert_eq!(one.ask(asked(4711)).await, Ok(Reply::TookOut(None)));
+    one.done(Ask::Stop(chat)).await;
+  });
 }
 
 #[test]

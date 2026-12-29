@@ -1,6 +1,7 @@
 use simpleharness_core::agent::ChatApi;
 use simpleharness_core::event::SumsUp;
 use simpleharness_core::secret::Secret;
+use simpleharness_link::chat::Compacted;
 use simpleharness_link::messages::Until;
 
 use super::back::{all, go_back, number, said as said_in};
@@ -16,20 +17,40 @@ fn deep_seek(runner: &Runner, small: &Small) -> Answerer {
   }
 }
 
+/// So much at once that it is full before the app could write the memory.
+fn much(what: &str) -> String {
+  long(what, 5_000).trim_end().to_owned()
+}
+
+/// The app wants the memory after that, and the model writes none.
+fn nothing() -> Says {
+  said(" ")
+}
+
+async fn asks_in_vain_for_memory(window: &mut Window, words: &str, by: Answerer) -> Vec<Entry> {
+  window.chat.say(message(words), by).await.unwrap();
+  let entries = up_to(&mut window.watch, |what| matches!(what, What::Compacted(_))).await;
+  let last = &entries.last().unwrap().what;
+  assert!(matches!(last, What::Compacted(Compacted::Failed(_))), "{last:?}");
+  entries
+}
+
 async fn three_turns_and_a_summary(runner: &Runner, last: Vec<Says>) -> (Small, Window, Vec<Entry>) {
   let answers = [
     said(&long("First answer.", 13_000)),
     said(&long("Second answer.", 13_000)),
     said(SUMMARY),
     said("Third answer."),
+    nothing(),
   ];
   let small = Small::start(LISTED, answers.into_iter().chain(last)).await;
   let mut window = Window::new(runner.chat().await, 0);
   let mut entries = Vec::new();
-  for text in [WISH, "Two?", "Three?"] {
+  for text in [WISH, "Two?"] {
     entries.extend(window.ask(text, deep_seek(runner, &small)).await);
     assert_eq!(entries.last().unwrap().what, What::Ended(Ended::Done));
   }
+  entries.extend(asks_in_vain_for_memory(&mut window, &much("Three?"), deep_seek(runner, &small)).await);
   assert_eq!(small.questions().len(), 1);
   runner.is_quiet().await;
   (small, window, entries)
@@ -54,7 +75,7 @@ async fn conversation_shows_that_it_was_summed_up_and_keeps_all() {
   let (_small, window, entries) = three_turns_and_a_summary(&runner, vec![]).await;
   let sums_up = |how| What::Step(Step::SumsUp(how));
   let begun = number(&entries, |what| *what == sums_up(SumsUp::Begun));
-  assert!(number(&entries, |what| *what == What::Said("Three?".into())) < begun);
+  assert!(number(&entries, |what| *what == What::Said(much("Three?"))) < begun);
   assert!(begun < number(&entries, |what| *what == sums_up(SumsUp::Done)));
   let id = window.chat.id();
   drop(window);
@@ -67,7 +88,7 @@ async fn conversation_shows_that_it_was_summed_up_and_keeps_all() {
 async fn conversation_goes_back_to_before_a_summary() {
   let runner = Runner::new().await;
   let (_small, window, entries) = three_turns_and_a_summary(&runner, vec![]).await;
-  let third = number(&entries, |what| *what == What::Said("Three?".into()));
+  let third = number(&entries, |what| *what == What::Said(much("Three?")));
   go_back(&window.chat, third).await.unwrap();
   let mut window = Window::new(window.chat.clone(), window.chat.newest());
   let large = Small::start(large(), [said("Fourth answer.")]).await;
@@ -84,11 +105,8 @@ async fn conversation_begins_from_a_message_before_a_summary() {
   let runner = Runner::new().await;
   let (small, mut window, entries) = three_turns_and_a_summary(&runner, vec![said("Of the old one.")]).await;
   let large = Small::start(large(), [said("Of a copy."), said("Of a copy.")]).await;
-  let first = entries
-    .iter()
-    .find(|entry| entry.what == What::Ended(Ended::Done))
-    .unwrap();
-  for (last, knows) in [(first, 1), (entries.last().unwrap(), 3)] {
+  let mut ends = entries.iter().filter(|entry| entry.what == What::Ended(Ended::Done));
+  for (last, knows) in [(ends.next().unwrap(), 1), (ends.next_back().unwrap(), 3)] {
     let until = Until::ThroughReply(last.number);
     let copy = in_time(runner.chats.begin_from(window.chat.id(), until)).await.unwrap();
     let copy = runner.chats.chat(copy.chat.id).await.unwrap();
@@ -120,30 +138,17 @@ async fn conversation_begins_from_a_message_before_a_summary() {
 }
 
 #[tokio::test]
-async fn conversation_that_was_summed_up_twice_is_told_anew_to_the_same_small_model() {
+async fn conversation_that_a_small_model_cannot_hold_is_summed_up_by_it_each_time_that_it_is_told() {
   let runner = Runner::new().await;
-  let answer = |number: usize| said(&long(&format!("Answer {number}."), 13_000));
-  let answers = vec![
-    answer(1),
-    answer(2),
-    said(SUMMARY),
-    answer(3),
-    answer(4),
-    said(SUMMARY),
-    answer(5),
-  ];
-  let anew = |text: &str| [said(&format!("{SUMMARY} {text}")), said(text)];
-  let answers = answers
-    .into_iter()
-    .chain(["6", "7", "8"].iter().flat_map(|text| anew(text)));
-  let small = Small::start(LISTED, answers).await;
   let mut window = Window::new(runner.chat().await, 0);
+  let answers = (1..=5).map(|number| does(vec![text(&long(&format!("Answer {number}."), 13_000))]));
+  let codex = Script::new(answers);
   let mut entries = Vec::new();
   for text in [WISH, "Two?", "Three?", "Four?", "Five?"] {
-    entries = window.ask(text, deep_seek(&runner, &small)).await;
-    assert_eq!(entries.last().unwrap().what, What::Ended(Ended::Done), "{text}");
+    entries = window.ask(text, by("Codex", &codex)).await;
   }
-  assert_eq!(small.questions().len(), 2);
+  let anew = |text: &str| [said(&format!("{SUMMARY} {text}")), said(text)];
+  let small = Small::start(LISTED, ["6", "7", "8"].iter().flat_map(|text| anew(text))).await;
   runner.is_quiet().await;
 
   let through = Until::ThroughReply(entries.last().unwrap().number);
@@ -164,8 +169,8 @@ async fn conversation_that_was_summed_up_twice_is_told_anew_to_the_same_small_mo
   }
 
   let questions = small.questions();
-  assert_eq!(questions.len(), 5);
-  for (question, known) in questions[2..].iter().zip([5, 4, 4]) {
+  assert_eq!(questions.len(), 3, "and the app wants no memory for that");
+  for (question, known) in questions.iter().zip([5, 4, 4]) {
     assert!(question.contains(WISH), "{question}");
     let answers = (1..=5).filter(|number| question.contains(&format!("Answer {number}.")));
     assert_eq!(answers.count(), known, "{question}");

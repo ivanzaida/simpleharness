@@ -141,7 +141,7 @@ fn runner_refuses_a_command_that_cannot_be_meant_so_and_nothing_of_it_is_in_the_
         with: with(&account),
       })
       .await;
-    assert!(instead.told.sentence.starts_with("A summary cannot take the place"));
+    assert!(instead.told.sentence.starts_with("The memory cannot take the place"));
 
     one.until(|one| one.open[&chat].waiting.is_some()).await;
     let open = &one.open[&chat];

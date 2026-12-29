@@ -12,7 +12,7 @@ use simpleharness_link::tools::Became as ProgramBecame;
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, SumsUp, ToolAnswer};
 use simpleharness_link::woken::Became;
 
-use crate::story::{Asked, Unanswered, Woken, woken};
+use crate::story::{Asked, CompactsEnd, Unanswered, Woken, woken};
 
 #[derive(Clone)]
 pub struct Event {
@@ -28,6 +28,7 @@ pub enum News {
     text: String,
     pictures: Arc<[Picture]>,
     planned_by: Option<PlannedBy>,
+    was_planned: bool,
     is_meanwhile: bool,
     command: Option<Command>,
   },
@@ -76,8 +77,10 @@ pub enum News {
   Compacts {
     by: Begun,
     keep: String,
+    was_planned: bool,
+    alone: bool,
   },
-  Compacted(Compacted),
+  Compacted(CompactsEnd),
   Checked(Arc<Checked>),
   Ended(Ended),
   Changed {
@@ -110,6 +113,8 @@ pub struct Called {
 #[derive(Clone)]
 pub struct Back {
   pub answer: Arc<ToolAnswer>,
+  /// Of all that came back, also when the answer is kept without its text.
+  pub bytes: u64,
   pub pictures: Arc<[Picture]>,
 }
 
@@ -121,6 +126,7 @@ impl From<Entry> for Event {
       what,
       pictures,
       planned_by,
+      was_planned,
       command,
       ..
     } = entry;
@@ -128,6 +134,7 @@ impl From<Entry> for Event {
       text,
       pictures: pictures.clone().into(),
       planned_by: planned_by.clone(),
+      was_planned,
       is_meanwhile,
       command: command.clone(),
     };
@@ -181,8 +188,16 @@ impl From<Entry> for Event {
       }
       What::Withdrawn { question } => (None, News::Withdrawn(question)),
       What::Ended(how) => (None, News::Ended(how)),
-      What::Compacts { by, keep } => (None, News::Compacts { by, keep }),
-      What::Compacted(became) => (None, News::Compacted(became)),
+      What::Compacts { by, keep, alone } => {
+        let compacts = News::Compacts {
+          by,
+          keep,
+          was_planned,
+          alone,
+        };
+        (None, compacts)
+      }
+      What::Compacted(became) => (None, News::Compacted(ended(became))),
       What::Checked(checked) => (None, News::Checked(Arc::new(checked))),
       What::SentBy { script, text } => (None, News::SentBy(script, text)),
       What::Runs {
@@ -232,6 +247,20 @@ impl From<Entry> for Event {
   }
 }
 
+/// How long it took is known only together with its beginning.
+fn ended(became: Compacted) -> CompactsEnd {
+  match became {
+    Compacted::Memory(memory) => CompactsEnd::Memory {
+      memory: Arc::from(memory),
+      after: 0,
+    },
+    Compacted::Done { .. } => CompactsEnd::ForItself { after: 0 },
+    Compacted::Failed(failure) => CompactsEnd::Failed(failure),
+    Compacted::Stopped => CompactsEnd::Stopped,
+    Compacted::Interrupted => CompactsEnd::Interrupted,
+  }
+}
+
 fn woken(all: &[Became], is_meanwhile: bool) -> News {
   News::Woken {
     woken: woken::told(all),
@@ -252,6 +281,7 @@ pub(super) fn of_step(step: Step, pictures: Vec<Picture>) -> News {
     })),
     Step::ToolResult { id, answer } => {
       let back = Back {
+        bytes: answer.text.len() as u64,
         answer: Arc::new(answer),
         pictures: pictures.into(),
       };
@@ -272,6 +302,15 @@ impl Event {
     match &self.news {
       News::Text(text) | News::Thought(text) => (self.number + 1).saturating_sub(text.len() as u64),
       _ => self.number,
+    }
+  }
+
+  pub fn bytes(&self) -> u64 {
+    match &self.news {
+      News::Said { text, .. } | News::Text(text) => text.len() as u64,
+      News::Called(called) => called.arguments.to_string().len() as u64,
+      News::CameBack { back, .. } => back.bytes,
+      _ => 0,
     }
   }
 

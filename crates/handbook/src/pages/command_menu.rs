@@ -90,7 +90,7 @@ fn right_away() -> Vec<Row> {
     acts(
       "compact",
       "fold-vertical",
-      "Sum up for the agent. You keep the whole chat",
+      "Compact for all agents. You keep the whole chat",
       says("context 34%"),
     ),
     acts("model", "bot", "Choose agent, model and effort", Ends::Nothing),

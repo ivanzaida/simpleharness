@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use futures_util::future::join_all;
 use serde_json::Value;
-use simpleharness_core::agent::{Steps, Turn};
+use simpleharness_core::agent::{Fullness, Steps, Turn};
 use simpleharness_core::event::{Step, SumsUp, Usage};
 use simpleharness_core::tools::{ToolAnswer, ToolCall, Toolbox};
 use tokio::time::sleep;
@@ -136,6 +136,13 @@ impl<'a> Scene<'a> {
     let answers = join_all(calls.into_iter().map(run)).await;
     self.tokens += answers.iter().map(|answer| tokens(&answer.text)).sum::<u64>();
     self.tell_tokens().await;
+    let full = Fullness {
+      holds: Some(self.tokens),
+      fits: Some(self.window),
+    };
+    if self.steps.mail().wants_room(full).await {
+      self.steps.mail().make_room().await;
+    }
     self.hear().await;
     answers
   }
@@ -218,6 +225,10 @@ impl<'a> Scene<'a> {
     sleep(wait).await;
   }
 
+  pub fn is_nearly_full(&mut self) {
+    self.tokens = self.window / 100 * 95;
+  }
+
   pub async fn sum_up(&mut self, time: Duration) {
     self.tokens = self.window / 10 * 9;
     self.tell_tokens().await;
@@ -230,7 +241,7 @@ impl<'a> Scene<'a> {
 
   async fn tell_tokens(&mut self) {
     // A real agent shortens its conversation before it is full.
-    self.tokens = self.tokens.min(self.window / 10 * 9);
+    self.tokens = self.tokens.min(self.window / 100 * 95);
     self.used.input += self.tokens;
     self.used.cached_input += self.tokens / 10 * 9;
     self.steps.send(Step::Context(self.tokens)).await;

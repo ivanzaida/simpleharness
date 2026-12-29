@@ -256,10 +256,10 @@ Each agent takes a message and returns one common stream of events: text, tool c
 - **Own loop**: OpenAI-compatible chat completions with streaming. DeepSeek first; OpenRouter, Ollama and similar are
   then a base URL, a model name and a key. A turn ends after 200 requests, so that a model that never comes to an end does not
   spend money all night. It says so, and goes on if you write that it should.
-  Before a request that would leave less than a fifth of the model's context free, the model sums up the older part of its
-  conversation, in a request of its own without tools, and goes on with that and with what came last, word for word. Only what the
-  model is sent becomes shorter: the chat keeps everything, and another agent that joins is told of the chat and not of the summary.
-  What it is told of a chat, when it joins or when somebody goes back, it sums up in the same way if its model cannot hold it.
+  Its context is kept free by the memory of the chat. Only if that could not be written, or a request would
+  not fit all the same, does the model sum up the older part of its conversation for itself, in a request of its own without tools, and
+  goes on with that and with what came last, word for word. It does the same with what it is told of a chat, when it joins or when
+  somebody goes back, if its model cannot hold it. The chat keeps everything, and its memory stays as it is.
 
 All agents get the same short system instructions, what your MCP servers say about their tools and the project's `AGENTS.md`,
 supplied by us, because the CLIs' own loading of project files is switched off. They also say that only the shared tools
@@ -502,6 +502,10 @@ What the screens share:
     After three rows they scroll. What is not PNG, JPEG, GIF or WebP is left out, and a line above the box says so.
   - Beside the plus stands "This model can't see pictures" while there are some and the chosen model is known to see none. The
     message can be sent all the same.
+  - From the click on the plus, a paste or a drop until each picture is there, was refused or the choice was called off, the box stays
+    with its message: Enter, Ctrl+Enter, Up, Down, Esc, the cross and "Don't send" do nothing, not later by themselves either, Send is
+    dim, and the box says "Choosing pictures" or "Preparing 2 pictures". You can go on typing and leave the chat; the picture stays
+    with the message for which it was chosen.
   - Before a message with pictures is in the chat, the runner looks at them. That can take seconds: "Preparing 2 pictures". Stop
     gives you the message back.
   - What the runner refuses in a chat stands in orange above the box until you close it, and what you wrote stays in the box. A
@@ -519,16 +523,17 @@ What the screens share:
   - Where nothing can be steered, Ctrl+Enter does what Enter does, and a row has no such arrow: for another agent or model, for a
     command, and when no agent works. While an approval, a question or a plan waits, Ctrl+Enter belongs to it, also with words in the
     box. "Ctrl+Enter to steer" stands beside the clock once something is in the box, but in none of these cases, nor without room for it.
-  - The pencil puts a message that waits or is not read yet into the box to change it, as the Up key in the empty box does with the last
-    one; what you had typed there comes back once it is sent. Meanwhile it is in neither row nor chat. Enter puts it back where it was,
-    and Ctrl+Enter steers it. Its cross and Esc put it back as it was, and so does closing the window. The cross in the row or below the
-    message removes it. If the agent was faster, the message stays in the chat and your box as it is. As long as nobody can say which
-    of you was, it says "asking if Claude Code has it", which can last until the agent is done. If you have written something else by
-    then, or are in another chat, the message stays where it was.
+  - The pencil puts a message that waits or is not read yet into the box to change it, as the Up key does; what you had typed there
+    comes back once it is sent. Meanwhile it is in neither row nor chat. Enter puts it back where it was, and Ctrl+Enter steers it. Its
+    cross and Esc put it back as it was, and so does closing the window. The cross in the row or below the message removes it. If the
+    agent was faster, the message stays in the chat and your box as it is. As long as nobody can say which of you was, it says "asking if
+    Claude Code has it", which can last until the agent is done. If you have written something else by then, or are in another chat, the
+    message stays where it was.
   - The Up key, with the caret in the first line of the box, goes back through one row: what you are writing, then the messages that wait,
     the last one first, then those that you have sent in this chat, the newest first. Down, in the last line, goes forward again, and what
     you were writing is there as it was. One that waits is that message itself, as with the pencil. One that was sent is a copy: "Sent
-    before. Enter sends it again as a new message." Its pictures come along. In a new chat there is nothing to go back to.
+    before. Enter sends it again as a new message." Its pictures come along, and one that is no longer kept is named by its number. What was
+    planned for a time is not in the row, before it goes or after. In a new chat there is nothing to go back to.
   - "Don't send" beside the cross takes a message that waits, or that the agent has not read yet, back for good; to send it with nothing in
     it does the same. The Up key still finds it among those that were sent. If the agent was faster, it says so and the message stays.
   - After Stop, an error or a limit nothing goes by itself: the rows stay and say "not sent", what was not read leaves the chat for a row
@@ -653,8 +658,8 @@ What the screens share:
   - You have a chat before you while its window shows it and is in front. Nothing comes for a turn that you stopped, for a helper that
     is done, for a command in the background, though for the turn that begins when it ends, and while a message that waits begins the next turn at once. A question of a helper
     to you comes, for the work stands still until you answer it, but not one to its agent. An agent that stopped by itself is one that needs you.
-  - If the chat is summed up right after a turn, the notice of that turn comes once this is over. An agent that could not sum up the chat is
-    one that needs you.
+  - If the chat is compacted right after a turn, the notice of that turn comes once this is over. An agent that could not do it after your
+    `/compact` is one that needs you. If the app wanted it, the notice stays that of the turn.
   - A chat has one notice at most, and a newer one takes its place. It goes as well when the question is answered in any window, when
     the next turn begins and when the chat is deleted. What is done stays there when the runner ends.
   - The runner sends them, so they come with the window closed too. A click has Windows start the app with an address,
@@ -806,9 +811,8 @@ Each step is one module or more.
    - **A notice of Windows** when an agent is done, has a question or waits for your yes, and you do not have that chat before you. A
      click on it opens the chat. It comes from the runner, so also when the window is closed.
    - **`@` in the message box** finds a file or folder of the project and of its trusted folders and puts its path into the message.
-   - **A long chat goes on.** Claude Code and Codex shorten theirs by themselves. For DeepSeek and the other APIs we do it: before the
-     model's limit is reached, it sums up the older part for itself. You still see all of the chat, and a line says where it was
-     shortened. Until then such a turn ends with an error.
+   - **A long chat goes on.** Before the limit of a model is reached, its agent writes the memory of the chat.
+     You still see all of the chat, and a line says where that was. Until then such a turn ends with an error.
    - **A plan first.** With `present_plan` an agent shows what it wants to do and waits for your yes. In "Workspace read" that yes
      also lets it begin to write.
    - **`browser`.** Agents open pages, click, type and take screenshots, with the browser that reads pages for them already. It has
@@ -827,7 +831,19 @@ Each step is one module or more.
        and update". The line then says "Downloading", "Updates when all is done" or "1.1.0 wasn't installed".
      - After an update the window shows by itself, once, what changed in every version since the one that was there before, the newest
        first. With only one there is no number inside. It can be opened again beside the version under General.
-     - Under General stands whether it looks once a day and what is sent, with "Look now".
+     - Under General stands whether it looks once a day and what is sent, with "Look now". While that is off nothing is sent at all.
+     - It is the runner that looks, at Shipmap, and only in a copy that the installer has put there. The address, the application and
+       our public key stand in one place in the code, and nothing on the computer can name others. Only a package that is signed with
+       this key is started. One that was damaged or withdrawn is not, also if that happens while it waits for the agents.
+     - A yes holds for the version whose notes were shown. If a newer one comes out before it is installed, nothing is, and the window
+       asks anew. What was planned waits from the last look on, and goes if nothing is installed after all.
+     - A small program of its own asks Shipmap, so that switching it off ends at once what is still on its way.
+     - It is looked at once more right before it is installed. Then window, runner and their programs end. That small program is a copy
+       of the runner outside the folder of the app: once the runner has ended it starts the installer, and if that fails, it opens the
+       old version again, which says why. The package of the version before lies in `updates\previous` in the folder of the data, for a
+       new version that does not start, and has to be byte for byte the one that was signed. One that is not is thrown away. If there
+       is none, the update goes on as any other.
+     - A look that fails by itself says nothing and is tried again an hour later. Pressed by a person, it says why.
    - It has been tried on a PC without Claude Code, Codex, Git or anything else of ours, and says clearly what is missing.
      - "How to install" shows the command that its maker gives, to copy, and the agent is found by itself once it is there. One that is
        too old says so, with "How to update".
@@ -903,13 +919,13 @@ system has: that of Edge on Windows, WebKit on a Mac. It is drawn on the page `S
   See [skills](docs/tools/skills.md#picked-with-) and [plans](docs/tools/questions.md#a-plan-that-holds-plan).
 - Such a message always begins a turn of its own. While an agent works it waits until that one is done, and is not given to it in the
   middle: a skill that commits is for when the work is done, and after `/plan` a turn cannot do what it could before.
-- `/compact`, with words on what to keep if you like, has the chosen agent sum up the chat for itself. It writes a summary beside its
-  conversation, which stays as it was, with no tool. Then it begins a new conversation that knows this summary and what was said since,
-  and nothing else. You keep the whole chat, and a line says that it works, that it is done, or why it failed; after that everything is as
-  before. Other agents of the chat keep what they know. Going back to before it undoes it, and a chat begun from this one takes it along.
+- `/compact`, with words on what to keep if you like, has the chosen agent write the memory of the chat. It does so
+  beside its conversation, which stays as it was, with no tool. Then every agent of the chat begins a new conversation that knows this
+  memory and what was said since, and nothing else. You keep the whole chat, and a line says that it works, that it is done, or why it
+  failed; after that everything is as before.
 - All agents do this in our way. Claude Code has a `/compact` of its own, but only if it is started with all of its commands, and Codex has
   one only in its `app-server`, where it takes no words on what to keep.
-- What acts right away: a new chat, summing up, the menus of model, mode and usage, the changes, the browser. Names that people know from
+- What acts right away: a new chat, compacting, the menus of model, mode and usage, the changes, the browser. Names that people know from
   Claude Code and Codex find the same thing here, `/clear` the new chat.
 - What acts takes only itself out of the box. With `/new` the other words, pictures and files go along into the new chat, before what stands
   there already. Not while you change a message, for that one would still be sent as it was. `/init` puts words into the box that you can
@@ -1016,8 +1032,7 @@ and its helpers is on the page `Worktrees and Helpers`.
 - The person's own messages go first and do not end it. A goal allows nothing: modes, approvals and secrets are as they were. One chat has
   one goal.
 
-**The memory of a chat**, decided by the user on 2026-12-28, for the first version. Drawn as `Autocompacting` and `Chat Memory`. Where other
-parts of this plan say that an agent sums up a chat for itself, this takes their place once it is built.
+**The memory of a chat**, decided by the user on 2026-12-28, for the first version. Drawn as `Autocompacting` and `Chat Memory`.
 
 - The memory belongs to the chat and not to an agent. It says what was until a certain place in the chat, and what came after that place is
   told word for word. Whoever has compacted, every agent of the chat goes on from it: the next time that Codex or DeepSeek is asked, it
@@ -1025,11 +1040,19 @@ parts of this plan say that an agent sums up a chat for itself, this takes their
 - **When:** as soon as an agent has used 90 % of its context. In the middle of a turn it ends its step, compacts, and goes on by itself. The
   chat has a line "Autocompacting" with its time, and then "Autocompacted", which opens the memory. If Claude Code or Codex was quicker and
   has compacted by itself, for one step can take more than what was left, the memory is made right after the turn.
+  - Not while a question, an approval or a plan waits for you, and not again before a tenth of the context is new.
+  - Codex compacts by itself at 90 % of its whole window, and counts 95 % of that as usable. Ours comes at 90 % of what is usable, so it
+    is first. Claude Code says how large its window is only at the end of a turn, so in the first turn with a model it may be the
+    quicker one. No setting moves its own limit past the window, so it may be that as well with a small one.
+  - If it fails, the line says why and offers "Try again", and the turn goes on as long as there is room. If you stop it, all is as before.
 - **`/compact`** does the same at any time, with words on what to keep if you like. Its line says "Compacting" and "Compacted".
 - **What it holds.** The app itself writes down your messages word for word, the plan, the goal, the files that were changed and what works in
   the background; no model writes them anew, so they stay as they were after many times. The agent that is at work writes what was decided
   and why, what did not work, what was found out and is still needed, and where the work stands. If your messages alone are too long, the
-  oldest are left to be looked up, and the memory says so.
+  oldest are left to be looked up, and the memory says so. What a skill or another command has told the agent holds until its turn is over,
+  so a turn that goes on from the memory is told it again as it was, also if the file of the skill has changed since, and without
+  secrets; after that the memory only names the skill. What an agent is told of the chat so that it can write the
+  memory has the secrets blacked out as well.
 - **Nothing is lost.** The whole chat stays, for you and for the agents: they can search it and read any place in it word for word, with what
   the commands have printed.
 - A model whose context is too small for the memory of the chat makes a shorter one for itself alone, and leaves that of the chat as it is.
@@ -1043,9 +1066,15 @@ parts of this plan say that an agent sums up a chat for itself, this takes their
 - It is asked for with a request of its own that stands in no chat, to the model of the chat, once you have written nothing for five
   seconds after the reply, and only while you have that chat before you. Whoever comes back to a chat within ten minutes after its reply
   gets it then, after five seconds as well; later nothing is asked, for by then the model would read the whole chat anew.
-- It is kept with the chat, also when the app is closed, until you write or the next turn begins.
+- It is kept with the chat, also when the app is closed, until you write or the next turn begins, or you compact the chat. When the app
+  compacts by itself after the reply, it is asked for behind that, and gets only the end of the chat.
 - There is none while an agent works, asks or waits for a yes, while a goal is at work, at a limit, and in a chat that has only begun. Where
   such a request turns out not to come from the cache, the chat asks for no more.
+- An agent sends what it has of the chat as it is. So once a value that has to be hidden was added, replaced or removed since the last
+  reply, nothing is asked until the next one: a secret of the project or of all projects, the key of an account, a value of an MCP
+  server or the token of a sign-in to one, also when that is only renewed. The same after the runner was started again.
+- Where only the end of the chat is sent, the secrets of the project and those for all are blacked out in it, as in the memory. If the
+  value of one of them cannot be read, is gone or is damaged, nothing is asked at all.
 - "Suggest my next message" under General turns it off, and then nothing is asked.
 
 ## Not in the first version
