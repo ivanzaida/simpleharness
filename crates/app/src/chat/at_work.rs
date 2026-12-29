@@ -120,6 +120,7 @@ pub struct AtWorkLine {
   work: Memo<Option<Arc<AtWork>>>,
   pace: Mutex<Pace>,
   shown: Arc<Mutex<Now>>,
+  leads_to: Arc<Mutex<Option<Arc<Line>>>>,
   asks_again_at: watch::Sender<Option<u64>>,
   asks_again: Signal<u64>,
   _asks: AbortOnDropHandle<()>,
@@ -137,9 +138,21 @@ impl Component for AtWorkLine {
     let (desk, of) = (Desk::of(ctx), ctx.props::<TranscriptProps>().clone());
     let (element, reading) = (ElementRef::new(), ctx.use_context::<Reading>());
     let shown = Arc::new(Mutex::new(Now::Thinks));
+    let leads_to = Arc::<Mutex<Option<Arc<Line>>>>::default();
     let on_press = {
       let (desk, of, shown, element) = (desk.clone(), of.clone(), shown.clone(), element.clone());
+      let leads_to = leads_to.clone();
       Arc::new(move || {
+        let leads_to = lock(&leads_to).clone();
+        if let Some(step) = leads_to.as_deref().and_then(step_of) {
+          if let Opens::Pane(pane) = &step.opens {
+            desk.side.open(of.chat.pane_of(&desk.known, of.helper, pane));
+          } else if let Some(used) = is_beside(&desk, &of.chat, of.helper, step) {
+            desk.pages.bring_to_front(&of.chat, used.tab);
+            desk.side.open(Pane::Browser);
+          }
+          return;
+        }
         let steps = match &*lock(&shown) {
           Now::Runs(steps) => steps.clone(),
           _ => Arc::default(),
@@ -148,19 +161,6 @@ impl Component for AtWorkLine {
           if let Some(thought) = of.chat.thinking.get_untracked().filter(|_| of.helper.is_none()) {
             thought::toggle_live(&of.chat, &thought, reading.as_ref(), &element);
           }
-          return;
-        }
-        if let [only] = &*steps
-          && let Some(Opens::Pane(pane)) = step_of(only).map(|step| &step.opens)
-        {
-          desk.side.open(of.chat.pane_of(&desk.known, of.helper, pane));
-          return;
-        }
-        if let [only] = &*steps
-          && let Some(used) = step_of(only).and_then(|step| is_beside(&desk, &of.chat, of.helper, step))
-        {
-          desk.pages.bring_to_front(&of.chat, used.tab);
-          desk.side.open(Pane::Browser);
           return;
         }
         let was_open = is_open(&of.chat, of.helper, &steps);
@@ -213,6 +213,7 @@ impl Component for AtWorkLine {
       work,
       pace: Mutex::default(),
       shown,
+      leads_to,
       asks_again_at,
       asks_again,
       _asks: AbortOnDropHandle::new(asks),
@@ -240,8 +241,9 @@ impl Component for AtWorkLine {
       _ => Arc::default(),
     };
     let first = steps.first().and_then(|line| step_of(line));
-    let in_page = first.and_then(|step| InPage::of(&self.desk, &of.chat, of.helper, step));
-    let does = self.does(&told, in_page.as_ref(), &words);
+    let in_page = |step| InPage::of(&self.desk, &of.chat, of.helper, step);
+    let first_in_page = first.and_then(in_page);
+    let does = self.does(&told, first_in_page.as_ref(), &words);
     self
       .asks_again_at
       .send_if_modified(|at| std::mem::replace(at, next) != next);
@@ -253,10 +255,10 @@ impl Component for AtWorkLine {
     let listed = self.with_those_opened(&of, &work, still_run);
     let opens = match &*listed {
       [] => self.opens_the_thought(&of, &steps),
-      [only] => match step_of(only).map(|step| &step.opens) {
-        _ if in_page.is_some() => in_page.as_ref().map_or(Marks::Nothing, InPage::opens),
-        None | Some(Opens::Nothing) => Marks::Nothing,
-        Some(Opens::Pane(_)) => Marks::Pane { is_open: false },
+      [only] => match step_of(only).map(|step| (&step.opens, in_page(step))) {
+        Some((_, Some(in_page))) => in_page.opens(),
+        None | Some((Opens::Nothing, _)) => Marks::Nothing,
+        Some((Opens::Pane(_), _)) => Marks::Pane { is_open: false },
         Some(_) => Marks::Below {
           is_open: is_open(&of.chat, of.helper, &listed),
         },
@@ -264,6 +266,10 @@ impl Component for AtWorkLine {
       _ => Marks::Below {
         is_open: is_open(&of.chat, of.helper, &listed),
       },
+    };
+    *lock(&self.leads_to) = match (opens, &*listed) {
+      (Marks::Pane { .. }, [only]) => Some(only.clone()),
+      _ => None,
     };
     let below = match (opens, &*listed) {
       (Marks::Below { is_open: true }, [only]) => {
@@ -308,7 +314,7 @@ impl Component for AtWorkLine {
       },
       does,
       since: told.since,
-      counts: told.counts && in_page.as_ref().is_none_or(InPage::counts),
+      counts: told.counts && first_in_page.as_ref().is_none_or(InPage::counts),
       opens,
       link_in_pane: false,
       on_press: self.on_press.clone(),

@@ -641,8 +641,8 @@ What the screens share:
   or moves, only its words change, after three seconds with the time.
   - Several steps at once are this one line as well, "Running cargo test, 2 more". A click shows them all, and what one of them prints.
   - What takes less than half a second is not told in it, and only counts in the line of those that are done.
-  - A command or an edit that you have not allowed yet does not run, so the line tells neither of it nor of those that wait behind it.
-    Its time begins with your yes.
+  - An agent's commands and edits run one at a time, so the line tells only of the one whose turn it is, and not of those that wait
+    behind it. While it needs your yes it does not run and is not told of either. Its time begins with your yes, or with its turn.
   - A script in the browser leads from this line to its page, and has no time while you have that page. When it asks you to do something
     there, its step stands in its own place with what it asks, and the line comes back when you are done.
   - At the end of the turn what stands under a reply takes its place, as high as it was. A question, an approval, "No answer yet" and the

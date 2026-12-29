@@ -1087,6 +1087,58 @@ fn browser_agent_does_not_lay_a_page_over_the_chat_in_a_narrow_window() {
 }
 
 #[test]
+fn browser_agent_page_is_reached_from_its_own_row_while_a_list_of_steps_is_open() {
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  window.screen.resize(900, 900);
+  window.screen.settle();
+  window.shows(IMPORT, &who("Codex"));
+  stage.chat(CSV, |chat| {
+    chat.calls("s", "search", json!({ "pattern": "harbour" }));
+  });
+  window.screen.settle();
+  window.screen.wait(Duration::from_millis(500));
+  window.screen.awaits("1 more");
+  window.screen.click("at-work");
+  window.screen.settle();
+  stage.chat(CSV, |chat| chat.gives("s", "a.rs:1: harbour"));
+  window.screen.settle();
+  window.screen.wait(Duration::from_secs(1));
+  window.screen.settle();
+  assert!(!window.screen.shows("1 more"));
+  let expanded = |window: &mut Beside| window.screen.said("at-work", "a11y_expanded");
+  assert_eq!(expanded(&mut window).as_deref(), Some("true"));
+  let listed = window
+    .screen
+    .ids("step-")
+    .into_iter()
+    .filter(|id| id.ends_with("-listed"));
+  let listed: Vec<_> = listed.collect();
+  let row = listed
+    .iter()
+    .find(|id| window.screen.text(id).contains("localhost:8080/import"));
+  let row = row.expect("the script of the browser is in the list").clone();
+
+  window.screen.click(&row);
+  window.screen.settle();
+  assert!(window.screen.is_there("browser-page"));
+  window.screen.desk.side.close(&simpleharness::place::Pane::Browser);
+  window.screen.settle();
+
+  window.screen.click("at-work");
+  window.screen.settle();
+  assert!(!window.screen.is_there(&row), "{}", window.screen.texts());
+  assert!(!window.screen.is_there("browser-page"));
+
+  window.screen.click("at-work");
+  window.screen.settle();
+  assert!(
+    window.screen.is_there("browser-page"),
+    "it leads there once it is alone"
+  );
+}
+
+#[test]
 fn browser_agent_shares_a_page_with_a_helper() {
   let stage = codex_works_with(IMPORT);
   let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);

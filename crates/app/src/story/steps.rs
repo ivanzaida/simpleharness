@@ -49,8 +49,9 @@ pub struct Call {
   pub aims: Option<Word>,
   pub mail: OfMail,
   pub back: Option<(u64, Back)>,
-  /// Another change of the same agent was asked about, and until that is over the runner does not even ask about this one.
+  /// The runner takes the changes of an agent one at a time, and does not even ask about this one before its turn.
   pub is_behind: bool,
+  pub has_begun: bool,
   its_turn_came: Option<u64>,
   /// The number of the entry with its answer.
   pub came_back: Option<u64>,
@@ -133,6 +134,7 @@ impl Call {
       mail: OfMail::default(),
       back: None,
       is_behind: false,
+      has_begun: false,
       its_turn_came: None,
       came_back: None,
       programs: Programs::default(),
@@ -158,6 +160,10 @@ impl Call {
 
   pub fn is_edit(&self) -> bool {
     is_edit(&self.tool)
+  }
+
+  pub fn since(&self) -> u64 {
+    self.permit.since(self.its_turn_came.unwrap_or(self.at))
   }
 
   pub fn stands_behind(&mut self, is_behind: bool, at: u64) {
@@ -194,7 +200,7 @@ impl Call {
 
   pub fn shown(&self, over: Option<&Ended>) -> Shown {
     let goes_on = self.back.is_none() && over.is_none();
-    if goes_on && (!self.permit.open().is_empty() || self.mail.is_held_back || self.is_behind && self.task.is_none()) {
+    if goes_on && (!self.permit.open().is_empty() || self.mail.is_held_back || self.is_behind) {
       return Shown::Nothing;
     }
     if let Some(says) = self.suggests().filter(|_| goes_on) {
@@ -387,7 +393,7 @@ impl Call {
     if let Some(stands) = self.mail_stands(over) {
       return stands;
     }
-    let since = self.permit.since(self.its_turn_came.unwrap_or(self.at));
+    let since = self.since();
     if self.is("run_command") {
       return self.command_stands(since, over);
     }

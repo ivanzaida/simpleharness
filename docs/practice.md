@@ -50,7 +50,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `question` | asks one question with three choices, and repeats the answer |
 | `questions` | asks three: choices, several choices, and one to be answered in words |
 | `plan` | goes through a plan of ten steps in about ten seconds |
-| `steps` | takes thirty-one steps in about forty seconds, along a plan of three: files at a quick pace, then thoughts, then three commands at once that you are asked for. Nothing may jump meanwhile: the line that says what it does is right above the plan all the time |
+| `steps` | takes thirty-one steps in about forty seconds, along a plan of three: files at a quick pace, then thoughts, then three commands that it gives at once, which run one after the other and each ask you. Nothing may jump meanwhile: the line that says what it does is right above the plan all the time |
 | `propose` | shows a plan and waits for the yes; what should be different is in the next one; then it does the same as `edit` |
 | `delegate` | gives a task to DeepSeek, or as DeepSeek to Claude Code; the helper asks for a command |
 | `pair` | gives two tasks to the same agent in one step and waits for both; the first is done after a few seconds, the second after ten |

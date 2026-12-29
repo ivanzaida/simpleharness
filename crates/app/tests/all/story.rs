@@ -3401,7 +3401,11 @@ fn story_changes_behind_one_that_was_asked_about_do_not_run() {
     chat.step(Step::ToolCall(given.clone()));
   }
   chat.calls("r", "read_file", json!({"path": "r"}));
-  assert_eq!(running(&told(&chat)).len(), 4, "nobody was asked");
+  assert_eq!(
+    after_the_byline(&chat),
+    ["running: Running `a`", "running: Reading r"],
+    "the others wait for their turn"
+  );
   let question = chat.asks(who("Codex"), runs(all[0].clone(), "a", false));
   assert_eq!(after_the_byline(&chat), ["running: Reading r"]);
   chat.gives("r", "");
@@ -3426,10 +3430,72 @@ fn story_changes_behind_one_that_was_asked_about_do_not_run() {
   chat.wait(4);
   chat.gives("a", "Exit code 0 after 4.0 s.");
   let next = running(&told(&chat));
-  assert_eq!(read(&next), ["running: Running `b`", "running: Running `c`"]);
+  assert_eq!(read(&next), ["running: Running `b`"]);
   assert_eq!(begun_at(&next[0]), chat.at, "not since it was called");
   chat.asks(who("Codex"), runs(all[1].clone(), "b", false));
   assert!(told(&chat).work.is_none());
+}
+
+#[test]
+fn story_a_command_that_is_not_asked_about_yet_waits_behind_one_that_was_allowed_before() {
+  let mut chat = begun();
+  let all = ["build", "check", "compare"].map(|id| call(id, "run_command", json!({"command": id})));
+  for given in &all {
+    chat.step(Step::ToolCall(given.clone()));
+  }
+  let asks = |chat: &mut Conversation, at: usize| {
+    let question = chat.asks(who("Codex"), runs(all[at].clone(), "", false));
+    assert!(told(chat).work.is_none());
+    chat.wait(3);
+    chat.answered(question, Reply::Decision(Decision::Allow { offer: None }));
+  };
+  let runs_alone = |chat: &Conversation, says: &str| {
+    let running = running(&told(chat));
+    assert_eq!(read(&running), [format!("running: Running `{says}`")]);
+    match step_of(&running[0]).state {
+      State::Running { since } => assert_eq!(since, chat.at),
+      state => panic!("{state:?}"),
+    }
+  };
+  asks(&mut chat, 0);
+  runs_alone(&chat, "build");
+  chat.wait(2);
+  chat.gives("build", "Exit code 0 after 2.0 s.");
+
+  // Allowed for the rest of the chat, so only its task says that it runs. The runner need not take them in their order.
+  let mut other = chat.clone();
+  for (chat, runs, waits) in [(&mut chat, "check", 2), (&mut other, "compare", 1)] {
+    chat.wait(1);
+    let task = command(chat, 1, runs, runs);
+    chat.runs(task);
+    runs_alone(chat, runs);
+    chat.wait(4);
+    chat.is_over(1, 0);
+    let left = running(&told(chat));
+    assert_eq!(read(&left), [format!("running: Running `{runs}`")], "until it answers");
+    chat.gives(runs, "Exit code 0 after 4.0 s.");
+    asks(chat, waits);
+    runs_alone(chat, &all[waits].id);
+  }
+}
+
+#[test]
+fn story_an_edit_that_waited_for_its_turn_does_not_count_that_time() {
+  let mut chat = begun();
+  chat.uses("r", "read_file", json!({"path": "r"}), "");
+  let given = call("a", "run_command", json!({"command": "a"}));
+  chat.step(Step::ToolCall(given.clone()));
+  chat.calls("e", "edit_file", json!({"path": "e.rs"}));
+  let question = chat.asks(who("Codex"), runs(given, "a", false));
+  chat.wait(600);
+  chat.answered(question, Reply::Decision(Decision::Allow { offer: None }));
+  chat.wait(4);
+  chat.gives("a", "Exit code 0 after 4.0 s.");
+  chat.edits("e", edited("e.rs", 1, 1, who("Codex")));
+  chat.gives("e", "Done");
+  let lines = after_the_byline(&chat);
+  assert_eq!(lines.len(), 1);
+  assert!(lines[0].contains("4 s") && !lines[0].contains("min"), "{lines:?}");
 }
 
 #[test]

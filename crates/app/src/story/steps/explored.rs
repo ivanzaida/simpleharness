@@ -113,12 +113,7 @@ impl Summary {
       }
       State::Running { .. } => unreachable!(),
     };
-    let elapsed = after.or_else(|| {
-      call
-        .back
-        .as_ref()
-        .map(|(at, _)| at.saturating_sub(call.permit.since(call.at)))
-    });
+    let elapsed = after.or_else(|| call.back.as_ref().map(|(at, _)| at.saturating_sub(call.since())));
     self.millis = self.millis.saturating_add(elapsed.unwrap_or_default());
     match &call.looks {
       Some(Looks::At(file)) => _ = self.files.insert(file.clone()),

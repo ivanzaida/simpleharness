@@ -842,13 +842,17 @@ impl Lane {
       call.is_some_and(|call| is_a_change(&call.tool) && call.back.is_none())
     });
     let open: Vec<_> = open.collect();
-    let was_asked = |place: &usize| self.call(*place).is_some_and(|call| call.permit.was_asked);
-    let is_behind = open.iter().any(was_asked) || self.ahead.permits.values().any(Permit::asks_for_a_change);
+    let is_its_turn = |place: usize| {
+      let call = self.call(place);
+      call.is_some_and(|call| call.permit.was_asked || call.has_begun)
+    };
+    let mut in_turn: BTreeSet<_> = open.iter().copied().filter(|place| is_its_turn(*place)).collect();
+    if in_turn.is_empty() && !self.ahead.permits.values().any(Permit::asks_for_a_change) {
+      in_turn.extend(open.first());
+    }
     for place in open {
-      let Some(call) = self.call_mut(place).filter(|call| !call.permit.was_asked) else {
-        continue;
-      };
-      if call.is_behind != is_behind {
+      let is_behind = !in_turn.contains(&place);
+      if let Some(call) = self.call_mut(place).filter(|call| call.is_behind != is_behind) {
         call.stands_behind(is_behind, at);
         self.touched.insert(place);
       }
@@ -865,15 +869,21 @@ impl Lane {
     let known = mem::take(&mut self.tasks);
     let gone = known.into_iter().filter(|place| !own.contains_key(place));
     let told = gone.map(|place| (place, None));
+    let mut began_at = None;
     for (place, task) in told.chain(own.iter().map(|(place, task)| (*place, Some(*task)))) {
       if let Some(call) = self.call_mut(place)
         && call.task.as_ref() != task
       {
         call.task = task.cloned();
+        call.has_begun = true;
+        began_at = began_at.max(task.map(|task| task.begun));
         self.touched.insert(place);
       }
     }
     self.tasks = own.into_keys().collect();
+    if let Some(at) = began_at {
+      self.lines_up(at);
+    }
   }
 
   fn call_of(&self, task: &Task) -> Option<usize> {
