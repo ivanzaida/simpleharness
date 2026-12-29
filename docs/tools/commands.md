@@ -39,6 +39,8 @@ in an approval. It stands there with the name of the agent, for it is only what 
 
 - **It is never ended for taking too long.** When the time is over it goes on as a background task, and the answer gives
   its number. What a command leaves running when it ends becomes a background task too.
+- **You need not wait for it either.** When you [steer](#a-message-that-steers-lets-go) while an agent waits for a command, the
+  command goes on as a background task, untouched, and the agent has your message at once.
 - **A long output:** the agent gets the first and the last 16 KB, without colours, and is told how much is missing. Of a
   progress bar it sees only the last state. The runner keeps up to 64 MB of each output; beyond that the middle goes, and
   the first 1 MB and the last 63 MB stay. The window shows you the last 4 MB and says how much came before it, and how much of
@@ -106,6 +108,33 @@ A name has only letters, digits and `_`, and no digit first. On Windows capital 
 programs start are refused, such as `PATH`, `COMSPEC`, `NODE_OPTIONS`, `LD_PRELOAD`, all of `GIT_CONFIG…` and `PYTHON…`: else such a value
 would be a command.
 
+## A message that steers lets go
+
+A message by Ctrl+Enter, or by the arrow "Steer", reaches the agent at once, also while it waits for something that takes long. What it
+waits for is not stopped: it goes on in the background, and the agent is told when it ends. Its answer says so: that the thing still
+runs, under which number, what it has printed so far, and that the agent was let go because you have written. The message comes right
+after it, in the next request to the model.
+
+| The agent waits for | |
+|---|---|
+| `run_command` | is let go: the command is a background task from then on |
+| `task_output` with `wait_for` | is let go: the task runs as before |
+| `delegate`, and `send_message` to a helper that it waits for | is let go: the [helper](helpers.md) works on, as one in the background |
+| a script of `browser` or `computer` | is not: a script that is cut off leaves a page or a program half done, and nobody could read its end |
+| `use_command`, a tool of a server | is not: what they bring has nowhere to go but this answer |
+| everything else | is not: it is over in a moment |
+
+- **Several at once:** all of them that can be let go are. If one cannot, the agent has your message when that one is over, and the line below
+  the message says for what it waits: "Claude Code reads this when the script in the page is over".
+- **What begins while the message still waits** has a second before it is let go as well, for most commands are over by then.
+- **It is not let go** by Enter, which queues, by a planned message, by one from another chat or from a helper, or by what the app has to
+  say. Nor while an approval or a question waits for you in the chat: once you have answered, it is.
+- **Helpers and scripts** that wait for a command themselves go on waiting: you have written to the agent and not to them. So does the
+  check of a goal, and the goal is not checked while such a command runs.
+- **Stop** leaves such a command alone, like any other in the background. You stop it in the list of tasks.
+- **Codex** takes no message in the middle of its turn. It is ended as soon as it has the answers of its tools, and goes on in the same
+  conversation with your message.
+
 ## Background tasks
 
 A task belongs to its chat. It goes on when the turn is over, when you press Stop, when another agent takes over and
@@ -118,7 +147,8 @@ it started, and leaves the background alone.
 An agent need not wait for a command that takes long. It ends its turn, and when the command has ended it is told and goes on, also
 when no window is open. The runner stays until then.
 
-- **Which commands.** Those that were started with `run_in_background` and those that went there because they took long. What a
+- **Which commands.** Those that were started with `run_in_background` and those that went there because they took long or because you
+  have steered. What a
   command that is over has only left running wakes nobody when it ends, and neither does a task that you or an agent have stopped,
   or that ended with the runner.
 - **When.** An agent that works is told after its current step, once a question or an approval that is open has its answer. If
@@ -169,6 +199,8 @@ The last hundred commands of a chat that are over can still be looked at. Those 
 It gives what is new since the same agent last read it, and says whether the task still runs. An agent that has not read
 it yet gets all of it, with the limits of `run_command`. Each helper counts as an agent of its own. One that had to begin
 anew counts as the one that it was, and reads `from_start` to get what that was told.
+
+It comes back early if you [steer](#a-message-that-steers-lets-go) meanwhile.
 
 When the task ends the agent is told anyway, so it waits here only for what it needs within its turn.
 

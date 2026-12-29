@@ -10,6 +10,7 @@ use simpleharness_link::chat::{Goes, Waiting};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::step::Thought;
 use simpleharness_ui::theme::Space;
+use simpleharness_ui::waiting::Holds;
 
 use super::acts::Standing;
 use super::end::{ToTheEnd, ToTheEndProps};
@@ -46,7 +47,7 @@ pub enum Item {
     under: Under,
     room: f32,
   },
-  Unread(Arc<Waiting>, bool),
+  Unread(Arc<Waiting>, bool, Option<Holds>),
   Bottom(f32),
   RoomBehindTheBox {
     more: f32,
@@ -90,7 +91,7 @@ impl Item {
       Self::AtWork { .. } => Key::AtWork.to_string(),
       Self::Thought { first, part, .. } => Key::Thought(*first, *part).to_string(),
       Self::Under { under, .. } => under.id(),
-      Self::Unread(row, _) => format!("unread-{}", row.number),
+      Self::Unread(row, ..) => format!("unread-{}", row.number),
       Self::Bottom(_) => "bottom".to_owned(),
       Self::RoomBehindTheBox { .. } => "covered".to_owned(),
     }
@@ -130,7 +131,9 @@ impl PartialEq for Item {
           room: other_room,
         },
       ) => (under, room) == (other, other_room),
-      (Self::Unread(a, asking), Self::Unread(b, other)) => a == b && asking == other,
+      (Self::Unread(a, asking, held), Self::Unread(b, other, other_held)) => {
+        (a, asking, held) == (b, other, other_held)
+      }
       (Self::Bottom(one), Self::Bottom(two))
       | (Self::RoomBehindTheBox { more: one }, Self::RoomBehindTheBox { more: two }) => one == two,
       (
@@ -468,7 +471,8 @@ impl Component for Lines {
             let mut items = items(&lines, &stands, |thought| thought::is_open(&of.chat, thought));
             let (waiting, asked) = (of.chat.waiting.get(), of.chat.asked_back.get());
             let unread = waiting.iter().filter(|row| row.goes == Goes::Unread);
-            items.extend(unread.map(|row| Item::Unread(row.clone(), asked.contains(&row.number))));
+            let held = of.chat.held.get();
+            items.extend(unread.map(|row| Item::Unread(row.clone(), asked.contains(&row.number), held.clone())));
             let more = match items.last() {
               Some(Item::Unread(..)) => BETWEEN_BLOCKS - BELOW_UNREAD,
               _ => 0.0,

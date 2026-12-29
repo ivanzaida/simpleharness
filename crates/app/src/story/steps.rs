@@ -18,6 +18,7 @@ use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, ToolAnswer};
 use simpleharness_ui::sent::Sent;
 use simpleharness_ui::step::State;
+use simpleharness_ui::waiting::Holds;
 
 use crate::place::Pane;
 use crate::story::asked::{Asking, Permit};
@@ -57,6 +58,8 @@ pub struct Call {
   pub came_back: Option<u64>,
   pub programs: Programs,
   ran: Option<Ran>,
+  /// Of a helper that works on without the one that waited for it.
+  was_let_go: bool,
 }
 
 #[derive(Clone)]
@@ -83,6 +86,12 @@ fn is_edit(tool: &str) -> bool {
 /// Of those the runner takes only one at a time from the same agent.
 pub fn is_a_change(tool: &str) -> bool {
   is_edit(tool) || tool == "run_command"
+}
+
+/// By the sentence with which `delegate` answers then.
+fn is_of_one_let_go(answer: &str) -> bool {
+  let said = answer.lines().next().unwrap_or_default();
+  said.starts_with("Helper ") && said.contains("`, works on in the background. You were let go ")
 }
 
 impl Handed {
@@ -139,6 +148,7 @@ impl Call {
       came_back: None,
       programs: Programs::default(),
       ran: None,
+      was_let_go: false,
     }
   }
 
@@ -152,6 +162,19 @@ impl Call {
 
   pub fn is(&self, tool: &str) -> bool {
     self.tool == tool
+  }
+
+  pub fn holds(&self) -> Option<Holds> {
+    match &*self.tool {
+      _ if self.awaits_its_turn => None,
+      "browser" => Some(Holds::Page),
+      "computer" => Some(Holds::Computer),
+      "use_command" => {
+        let name = text(&self.arguments, "name")?.trim_start_matches('/');
+        Some(Holds::Command(one_line(&format!("/{name}"))))
+      }
+      _ => self.server().map(|server| Holds::Server(one_line(server))),
+    }
   }
 
   pub fn is_question(&self) -> bool {
@@ -182,6 +205,7 @@ impl Call {
       goes_on = ran.task().filter(|_| has_command).map(|task| (task, command(self)));
       self.ran = Some(ran);
     }
+    self.was_let_go = self.is("delegate") && is_of_one_let_go(&back.answer.text);
     self.back = Some((at, back));
     goes_on
   }
@@ -342,7 +366,7 @@ impl Call {
     let is_done = matches!(state, State::Done { .. }) && form == Form::Did;
     let lines = match &self.handed {
       // Its line says only that it was started, and stays so.
-      Some(handed) if handed.in_background => None,
+      Some(handed) if handed.in_background || self.was_let_go => None,
       Some(handed) => handed.changed,
       None => sum(self.changes.iter().map(|file| file.lines)),
     };
@@ -396,6 +420,12 @@ impl Call {
     let since = self.since();
     if self.is("run_command") {
       return self.command_stands(since, over);
+    }
+    if let Some(handed) = self.handed.as_ref().filter(|_| self.was_let_go) {
+      return Stands {
+        result: handed.terms().chain([Outcome::GoesOnInBackground]).collect(),
+        ..Stands::done(None)
+      };
     }
     if let Some(handed) = &self.handed {
       let is_awaited = self.back.is_none() && over.is_none();

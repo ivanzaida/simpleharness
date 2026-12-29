@@ -106,6 +106,10 @@ pub async fn passes_with(test: &str, variable: &str, value: &str) {
 }
 
 pub fn door(workspace: &Path, log: &Path, tools: Vec<Arc<dyn Tool>>) -> Door {
+  Door::new(desk(workspace, log), vec![Arc::new(tools)])
+}
+
+pub fn desk(workspace: &Path, log: &Path) -> Arc<Desk> {
   let setup = Setup {
     workspace: workspace.into(),
     trusted: Vec::new(),
@@ -115,7 +119,7 @@ pub fn door(workspace: &Path, log: &Path, tools: Vec<Arc<dyn Tool>>) -> Door {
     questions: Questions::new().0,
     changes: no_chat(),
   };
-  Door::new(Desk::open(setup).unwrap(), vec![Arc::new(tools)])
+  Desk::open(setup).unwrap()
 }
 
 pub fn no_chat() -> Changes {

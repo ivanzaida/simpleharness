@@ -33,6 +33,7 @@ use simpleharness_ui::i18n::{self, Texts, Words};
 use simpleharness_ui::plan::PlanState;
 use simpleharness_ui::sent::Sent;
 use simpleharness_ui::step::{State, Word};
+use simpleharness_ui::waiting::Holds as HeldBy;
 
 use crate::support::conversation::{Conversation, helper, who};
 use crate::support::helping::{Order, delegates, ended};
@@ -1734,6 +1735,72 @@ fn story_a_helper_that_is_waited_for_says_what_it_waits_for() {
     after: 7000,
   };
   assert_eq!(at(&chat), expected, "only what it has worked counts");
+}
+
+#[test]
+fn story_a_helper_that_its_agent_waits_for_no_more_goes_on_in_the_background() {
+  let mut chat = begun();
+  let order = Order::of("winter", codex()).in_worktree(1).waited_for();
+  delegates(&mut chat, 1, &order);
+  chat.wait(30);
+  let call = chat.entries.iter().rev().find_map(|entry| match &entry.what {
+    What::Step(Step::ToolCall(call)) => Some(call.id.clone()),
+    _ => None,
+  });
+  chat.gives(
+    &call.unwrap(),
+    "Helper 1, `winter`, works on in the background. You were let go before it is done because the user has written to you: \
+     read that first.",
+  );
+  let expected = ["Delegated winter to Codex (in a worktree, goes on in the background)"];
+  assert_eq!(after_the_byline(&chat), expected);
+  assert!(matches!(told(&chat).helpers[0].is_at, HelperIsAt::Work { .. }));
+  chat.wait(60);
+  ended(&mut chat, 1, Ended::Done, None);
+  assert_eq!(after_the_byline(&chat)[0], expected[0]);
+}
+
+#[test]
+fn story_says_what_holds_a_message_back() {
+  for (tool, arguments, held) in [
+    ("browser", json!({"code": "await page.go();"}), Some(HeldBy::Page)),
+    (
+      "computer",
+      json!({"code": "await apps.list();"}),
+      Some(HeldBy::Computer),
+    ),
+    (
+      "use_command",
+      json!({"name": "/release"}),
+      Some(HeldBy::Command("/release".into())),
+    ),
+    (
+      "call_tool",
+      json!({"name": "use_command", "arguments": {"name": "release"}}),
+      Some(HeldBy::Command("/release".into())),
+    ),
+    ("figma__get_screenshot", json!({}), Some(HeldBy::Server("figma".into()))),
+    ("run_command", json!({"command": "cargo clippy"}), None),
+    ("delegate", json!({"agent": "Codex", "task": "Do it"}), None),
+    ("read_file", json!({"path": "a.md"}), None),
+  ] {
+    let mut chat = begun();
+    assert_eq!(told(&chat).held, None);
+    chat.calls("a", tool, arguments);
+    assert_eq!(told(&chat).held, held, "{tool}");
+    chat.gives("a", "Done.");
+    assert_eq!(told(&chat).held, None, "{tool}");
+  }
+
+  let mut chat = begun();
+  chat.calls("a", "run_command", json!({"command": "deploy"}));
+  let question = chat.asks(
+    who("Codex"),
+    runs(call("a", "run_command", json!({"command": "deploy"})), "deploy", false),
+  );
+  assert_eq!(told(&chat).held, Some(HeldBy::Question));
+  chat.answered(question, Reply::Decision(Decision::Allow { offer: None }));
+  assert_eq!(told(&chat).held, None);
 }
 
 #[test]

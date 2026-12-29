@@ -2085,6 +2085,23 @@ fn waiting_messages_are_named_for_a_screen_reader() {
 }
 
 #[test]
+fn waiting_steering_says_what_it_waits_for_as_long_as_that_is_so() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  steer(&mut screen, KEEP);
+  let held = "Claude Code reads this when the script in the page is over";
+  stage.chat(CSV, |chat| {
+    chat.calls("page", "browser", serde_json::json!({"code": "await page.go();"}))
+  });
+  screen.awaits(held);
+  screen.leave();
+  screen.picture("message-held-by-a-page");
+  stage.chat(CSV, |chat| chat.gives("page", "Done."));
+  screen.awaits(UNREAD);
+  assert!(!screen.text("lines").contains(held));
+}
+
+#[test]
 fn waiting_messages_from_scripts_name_the_command_and_its_origin() {
   use simpleharness_link::commands::Whose;
   use simpleharness_link::scripts::Script;

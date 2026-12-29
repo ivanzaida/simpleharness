@@ -257,3 +257,16 @@ pub async fn background(scene: &mut Scene<'_>) {
       .await;
   }
 }
+
+pub async fn wait(scene: &mut Scene<'_>) {
+  scene.say("I build it, and wait until it is over.").await;
+  let command = format!("{SAY}'Compiling'; {SLEEP} 600; {SAY}'Finished'");
+  let run = json!({"command": command, "description": "Build the project", "timeout": 900_000});
+  if let Some(answer) = scene.try_to("run_command", run).await {
+    let said = match answer.starts_with("It is still running") {
+      true => "The build goes on, and I am told when it is over.",
+      false => "It is built.",
+    };
+    scene.say(said).await;
+  }
+}

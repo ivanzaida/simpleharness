@@ -13,16 +13,18 @@ use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::commands::shell::Shells;
 use simpleharness_core::tools::commands::{RunCommand, TaskOutput};
 use simpleharness_core::tools::log::{Decided, Record, ToolLog};
+use simpleharness_core::tools::steered::Steered;
 use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::write_file::WriteFile;
 use simpleharness_core::tools::{Desk, Door, EditFile, ReadFile, Setup, ToolAnswer, Toolbox};
 use simpleharness_link::approval::{Approval, Decision, Need, Offer};
 use tempfile::TempDir;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::timeout;
 
 use crate::support::keys::MemoryKeys;
 use crate::support::no_chat;
+use crate::support::program::until_there;
 use crate::support::project::{call, refused, succeeds};
 
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -337,6 +339,26 @@ async fn secrets_are_blacked_out_in_the_background_and_in_what_a_command_leaves_
   succeeds(chat.call("edit_file", edit, NO).await.1);
   assert_eq!(fs::read_to_string(&file).unwrap(), format!("name: b\nkey: {VALUE}\n"));
   chat.is_nowhere(VALUE);
+}
+
+#[tokio::test]
+async fn secrets_are_blacked_out_in_a_command_that_is_let_go_for_a_message() {
+  let mut chat = Chat::new(Mode::Autopilot).await;
+  chat.add("TOKEN", VALUE, false).await;
+  let steers = watch::Sender::new(true);
+  chat.desk.hears_steering(Steered::hearing(steers.subscribe()));
+  let go = chat.folder.path().join("go");
+  let command = format!("{0}; {1}; {0}", says("TOKEN"), until_there(&go));
+  let (asked, answer) = chat.run(&command, &["TOKEN"], IN_THIS_CHAT).await;
+  assert_eq!(named(&asked.unwrap()), ["TOKEN"]);
+  let answer = succeeds(answer);
+  assert!(
+    answer.starts_with("It is still running after ") && !answer.contains("made-up"),
+    "{answer}"
+  );
+  fs::write(&go, "").unwrap();
+  let whole = chat.whole(1).await;
+  assert_eq!(whole.matches("got [hidden].").count(), 2, "{whole}");
 }
 
 #[tokio::test]

@@ -1,10 +1,12 @@
+use std::time::{Duration, Instant};
+
 use simpleharness_core::agent::start_with_mail;
 
 use super::going_on::{self, picture, split, until};
 use super::played::Played;
 use super::*;
 use crate::server::read;
-use crate::support::letters::{Hold, Letterbox, NoRoom, Told, is_full, to_the_end};
+use crate::support::letters::{Hold, Letterbox, NoRoom, TenMinutes, Told, is_full, says_that_it_goes_on, to_the_end};
 
 fn begin(codex: &Played, hold: &Arc<Hold>, letters: &Letterbox, stop: &CancellationToken) -> mpsc::Receiver<Event> {
   let mut turn = turn(codex.folder());
@@ -587,5 +589,56 @@ async fn live_codex_goes_on_with_a_message_only_when_a_script_is_over() {
     let says = |asked: &Asked, words: &str| asked.body["input"].to_string().contains(words);
     assert!(says(last, "Script completed") && says(last, "Also the tests."));
     assert!(!before.iter().any(|asked| says(asked, "Also the tests.")));
+  }
+}
+
+#[tokio::test]
+async fn codex_has_a_steered_message_within_a_second_while_its_command_takes_ten_minutes() {
+  for is_in_a_script in [false, true] {
+    let mut codex = Played::new().await;
+    let letters = Letterbox::default();
+    let tools = TenMinutes::of(&letters);
+    let mut turn = turn(codex.folder());
+    turn.tools = tools.clone();
+    let mut events = start_with_mail(Arc::new(codex.agent()), turn, letters.mail(), CancellationToken::new());
+    codex.begins().await;
+    codex.takes("Fix the numbers.");
+    if is_in_a_script {
+      codex.begins_a_script();
+      codex.tells_of_one_in_a_script("item_0").await;
+    } else {
+      codex.tells_of("item_0").await;
+    }
+    let answer = codex.makes().await;
+    tools.has_begun().await;
+    let since = Instant::now();
+    letters.steer(7, "Also the tests.");
+    let answer = read(answer).await;
+    assert!(since.elapsed() < Duration::from_secs(1), "{:?}", since.elapsed());
+    says_that_it_goes_on(answer["result"]["content"][0]["text"].as_str().unwrap());
+    if is_in_a_script {
+      codex.writes_down_what_came_of("item_0");
+      codex.tells_what_came_of("item_0").await;
+      codex.answers("script", "Script completed\nWall time 0.1 seconds\nOutput:\n".into());
+    } else {
+      codex.has_answer("item_0").await;
+    }
+
+    // It has called nothing more, and would think on without the message.
+    codex.is_over().await;
+    assert_eq!(codex.begins().await, "Also the tests.");
+    let arguments = codex.arguments();
+    assert!(
+      arguments.trim_end().ends_with(&format!(" resume {CONVERSATION} -")),
+      "{arguments}"
+    );
+    codex.takes("Also the tests.");
+    codex.says_text("Both.").await;
+    codex.is_done().await;
+    let (told, end) = to_the_end(&mut events).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let at = |wanted: &Told| told.iter().position(|told| told == wanted).unwrap();
+    assert!(at(&Told::Took(7)) < at(&Told::Step(text("Both."))), "{told:?}");
+    assert!(tools.goes_on());
   }
 }

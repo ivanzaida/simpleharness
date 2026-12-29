@@ -148,6 +148,7 @@ impl SoFar {
     let (chat, told) = (&self.chat, &mut self.told);
     let is_asked = chat.asked.values().any(|asked| asked.in_chat());
     told.thinking = chat.thinking.thought().filter(|_| !self.has_broken_off);
+    told.held = chat.lane.held(!chat.asked.is_empty());
     told.work = work(&chat.thinking, &chat.lane, is_asked, told.work.as_ref());
   }
 
