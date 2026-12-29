@@ -136,7 +136,10 @@ impl Broken {
 
   fn now(known: &Known) -> Self {
     let settings = known.settings().get_untracked();
-    let is_broken = |id: &String| known.standing(id).get_untracked().refusal().is_some();
+    let is_broken = |id: &String| {
+      let last = known.last_standing(id).get_untracked();
+      last.is_some_and(|last| last.said.refusal().is_some())
+    };
     let accounts = settings.accounts.iter().map(|account| account.id.clone());
     Self {
       known: known.clone(),

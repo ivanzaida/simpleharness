@@ -807,11 +807,27 @@ fn agents_wait_for_the_browser_and_are_asked_afterwards() {
   assert!(screen.is_there(&format!("model-{row}")));
 }
 
+fn sorted<const N: usize>(mut accounts: [&'static str; N]) -> [&'static str; N] {
+  accounts.sort_unstable();
+  accounts
+}
+
+/// The chat before has asked for its account, but its program can be another by now.
+fn all_and_that_of_the_chat() -> [&'static str; 9] {
+  sorted([
+    PERSONAL, CLAUDE, CLAUDE, CODEX, NORTHWIND, DEEPSEEK, TEAM, OPENROUTER, OLLAMA,
+  ])
+}
+
+fn broken_or_with_a_program() -> [&'static str; 5] {
+  sorted([PERSONAL, CLAUDE, CODEX, NORTHWIND, TEAM])
+}
+
 #[test]
 fn agents_that_do_not_work_are_asked_again_when_somebody_looks() {
   let stage = Stage::drawn();
   let mut screen = on(&stage);
-  assert_eq!(standings_asked(&stage).len(), 8, "each of them once");
+  assert_eq!(standings_asked(&stage), all_and_that_of_the_chat());
   stage.forget_asked();
   let in_front = screen.desk.places.in_front().clone();
   in_front.set(false);
@@ -829,7 +845,7 @@ fn agents_that_do_not_work_are_asked_again_when_somebody_looks() {
   assert!(says(&mut screen, DEEPSEEK).contains("Key saved"));
   held.go();
   screen.settle();
-  assert_eq!(standings_asked(&stage), [NORTHWIND, TEAM]);
+  assert_eq!(standings_asked(&stage), broken_or_with_a_program());
 
   stage.change(|world| stands(world, NORTHWIND, Ok(works(None, Some("Plus")))));
   screen.desk.places.go(Place::Settings(Page::General));
@@ -837,7 +853,7 @@ fn agents_that_do_not_work_are_asked_again_when_somebody_looks() {
   stage.forget_asked();
   screen.desk.places.go(Place::Settings(Page::Agents));
   screen.settle();
-  assert_eq!(standings_asked(&stage), [NORTHWIND, TEAM]);
+  assert_eq!(standings_asked(&stage), broken_or_with_a_program());
   assert!(says(&mut screen, NORTHWIND).contains("Plus plan"));
 }
 
@@ -846,7 +862,7 @@ fn agents_are_all_asked_at_once_and_a_slow_one_keeps_nobody_waiting() {
   let stage = Stage::drawn();
   let slow = stage.holds(|ask| matches!(ask, Ask::Standing(account) if account == PERSONAL));
   let mut screen = on(&stage);
-  assert_eq!(standings_asked(&stage).len(), 8);
+  assert_eq!(standings_asked(&stage), all_and_that_of_the_chat());
   assert!(says(&mut screen, PERSONAL).contains("Checking"));
   assert!(says(&mut screen, CLAUDE).contains("Team plan"));
   assert!(says(&mut screen, "agent-Claude Code").contains("version 2.1.312"));
