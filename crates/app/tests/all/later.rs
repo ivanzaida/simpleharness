@@ -13,7 +13,7 @@ use simpleharness_link::turn::Ended;
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::Mark;
 
-use crate::message_box::{both, reads_slowly};
+use crate::message_box::{both, looks_up_slowly, reads_slowly};
 use crate::sidebar::mark;
 use crate::support::conversation::Conversation;
 use crate::support::later::with;
@@ -877,7 +877,7 @@ fn later_message_comes_over_one_that_waited_and_was_wanted_before() {
 }
 
 #[test]
-fn later_message_comes_although_a_picture_of_the_box_was_still_read() {
+fn later_message_comes_only_once_the_picture_of_the_box_is_read() {
   let mut chat = scene::csv(Far::Fixed);
   let evening = in_the_evening(&mut chat);
   let stage = Stage::with(scene::world_with(chat));
@@ -887,14 +887,17 @@ fn later_message_comes_although_a_picture_of_the_box_was_still_read() {
     ..Read::default()
   };
   let reads = reads_slowly(&screen, 1, read);
-  let hold = stage.holds(is_hold);
-  presses(&mut screen, &format!("{}-change", row(evening)));
+  let pencil = format!("{}-change", row(evening));
+  presses(&mut screen, &pencil);
+  stage.rests();
+  assert!(stage.asked(|ask| is_hold(ask).then_some(())).is_empty());
   drop(reads);
   let draft = shown(&screen).draft.clone();
   screen.until("the picture is there", |_| {
     draft.pictures.with_untracked(|own| own.len() == 1)
   });
-  hold.go();
+  screen.wait(DOUBLE);
+  presses(&mut screen, &pencil);
   screen.until("the message is in the box", |screen| screen.value(TEXT) == REVIEW);
 }
 
@@ -1739,7 +1742,7 @@ fn later_message_whose_picture_is_still_read_does_not_keep_stop_from_the_agent()
     pictures: vec![scene::attached()],
     ..Read::default()
   };
-  let reads = reads_slowly(&screen, 1, read);
+  let reads = looks_up_slowly(&screen, 1, read);
   writes(&mut screen, LOG);
   opens_the_menu(&mut screen);
   screen.click("message-later-tomorrow");

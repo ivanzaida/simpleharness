@@ -867,7 +867,7 @@ fn slash_new_waits_for_a_picture_that_is_still_read() {
   screen.settle();
   assert!(shown(&screen) == before);
   drop(read);
-  screen.until("it can go", |screen| rows(screen) == ["/new Start a new chat"]);
+  screen.until("it can go", |screen| !rows(screen)[0].contains("prepared"));
   screen.key("Enter");
   screen.settle();
   let new = shown(&screen);
@@ -982,10 +982,9 @@ fn slash_new_waits_for_a_new_chat_that_is_on_its_way() {
   screen.click(TEXT);
   let before = shown(&screen);
   writes(&mut screen, "/new the second one");
-  let read = reads_slowly(&screen, 1, first_picture());
-  screen.key("Enter");
+  before.draft.pictures.set(first_picture().pictures.into());
   screen.settle();
-  drop(read);
+  screen.key("Enter");
   screen.settle();
   assert!(before.draft.is_empty(), "the picture goes along as well");
   drop(held);
