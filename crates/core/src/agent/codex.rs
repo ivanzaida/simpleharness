@@ -20,7 +20,7 @@ use tokio::time::{Instant, sleep, timeout};
 use super::search::{Found, Query, SearchError};
 use super::{
   Agent, AgentError, Browser, Endpoint, Fullness, LastLook, Look, Meanwhile, Model, Ran, SIGHT_OF_OPENAI, Source,
-  Standing, Steps, ToolAccess, Turn, Turns, Unsettled, served,
+  Standing, Steps, ToolAccess, Turn, Turns, Unsettled, picture, served,
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
@@ -1314,16 +1314,17 @@ fn name(item: &Item) -> Option<&str> {
 }
 
 fn answer(call: Call) -> Step {
-  let answer = match (call.error, call.result) {
-    (Some(error), _) => ToolAnswer::failed(error.message),
-    (None, result) => ToolAnswer {
-      text: result
-        .iter()
-        .flat_map(|output| &output.content)
+  let content = || call.result.iter().flat_map(|output| &output.content);
+  let answer = match &call.error {
+    Some(error) => ToolAnswer::failed(error.message.clone()),
+    None => ToolAnswer {
+      text: content()
         .filter_map(|block| block["text"].as_str())
         .collect::<Vec<_>>()
         .join("\n"),
-      images: Vec::new(),
+      images: content()
+        .filter_map(|block| picture(&block["mimeType"], &block["data"]))
+        .collect(),
       failed: call.status != "completed",
     },
   };

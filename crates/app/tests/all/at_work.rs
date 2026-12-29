@@ -17,6 +17,7 @@ use crate::support::stage::Stage;
 
 const TICK: u64 = 100;
 const LINE: f32 = 12.0;
+const A_ROW: f32 = 28.0;
 
 fn long_before() -> Conversation {
   let mut chat = Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0);
@@ -250,7 +251,8 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
     let stands_well = |stands: &Painted, stood: &Painted| {
       let lower = stands.is_lower_than(stood);
       let by_thoughts = is_short && (thinks && lower > 0.0 || folds && lower < 0.0);
-      stands.stands_as(stood) || by_thoughts && stands.moved_as_one(stood)
+      let by_a_step = is_short && stands.rows > stood.rows && (lower - A_ROW).abs() < 0.5;
+      stands.stands_as(stood) || (by_thoughts || by_a_step) && stands.moved_as_one(stood)
     };
     for _ in 0..3 {
       stage.backstage.settle();
@@ -293,7 +295,7 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
   }
   assert!(beats.next().is_none());
   assert!(told.len() > 10, "{told:?}");
-  assert_eq!(pushed, is_short, "only there thoughts push the line down");
+  assert_eq!(pushed, is_short, "only there thoughts and steps push the line down");
   if is_short {
     assert_eq!(screen.bounds(&asked), stood_at_first, "it still fits");
   }
@@ -925,23 +927,31 @@ fn at_work_why_a_turn_has_ended_takes_the_place_of_the_line_whatever_the_reason(
 }
 
 #[test]
-fn at_work_the_first_step_that_is_over_moves_nothing() {
+fn at_work_the_line_stands_close_below_a_text_and_stays_there_when_a_step_is_over() {
   let stage = begun("Look.");
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.awaits_id("at-work");
   screen.settle();
-  let asked = screen.ids("message-").pop().expect("the message is there");
-  let stood = (screen.bounds(&asked), screen.bounds("at-work"));
+  goes_to(&stage, 0, |chat| chat.text("I look for it."));
+  screen.awaits("I look for it.");
+  screen.settle();
+  let reply = screen.ids("reply-").pop().expect("there is a reply");
+  let (text, work) = (screen.bounds(&reply), screen.bounds("at-work"));
+  assert_eq!(text.y + text.height + 8.0, work.y, "nothing is left free between them");
   goes_to(&stage, 0, |chat| {
     searches(chat, "first");
     chat.gives("first", "a.rs:1: first");
   });
   let done = done_line(&mut screen, "first");
   screen.settle();
-  assert_eq!((screen.bounds(&asked), screen.bounds("at-work")), stood);
-  let done = screen.bounds(&done);
-  assert_eq!(done.y + done.height + 8.0, stood.1.y);
+  assert_eq!(screen.bounds("at-work"), work);
+  assert_eq!(screen.bounds(&done).y, work.y - A_ROW);
+  assert_eq!(
+    screen.bounds(&reply).y,
+    text.y - A_ROW,
+    "the chat fills the window, so the text goes up"
+  );
 }
 
 #[test]
