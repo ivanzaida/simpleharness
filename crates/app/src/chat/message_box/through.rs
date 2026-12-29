@@ -13,7 +13,7 @@ use simpleharness_ui::words::slash;
 use super::changing::{InBox, has_gone_on, says_who_has_it};
 use super::in_turn::in_turn;
 use super::just_put::is_no_longer_just_put;
-use crate::chat::attached::queue::{Queue, change};
+use crate::chat::attached::queue::{Queue, change, is_on_its_way};
 use crate::chat::attached::{Attaching, Kept};
 use crate::chat::refused::forget_all_refused;
 use crate::chat::slash::as_sent;
@@ -238,10 +238,7 @@ fn takes_the_next_press(desk: &Desk, chat: &OpenChat, under: &Signal<Under>) {
 }
 
 fn steps(desk: &Desk, chat: &OpenChat, way: Way, caret: usize) {
-  if chat.sending.get_untracked() {
-    return;
-  }
-  if would_lose_pictures(chat) {
+  if chat.sending.get_untracked() || is_on_its_way(chat) {
     return;
   }
   let top = chat.editing.get_untracked();
@@ -264,15 +261,6 @@ fn steps(desk: &Desk, chat: &OpenChat, way: Way, caret: usize) {
     }
     Next::Waiting(row) => brings(chat, row, way, caret),
   }
-}
-
-/// A waiting message goes back to its place without those that are still being read or chosen.
-fn would_lose_pictures(chat: &OpenChat) -> bool {
-  let top = chat.editing.get_untracked();
-  top.is_some_and(|top| {
-    let to_come = |queue: &Queue| queue.awaited(&top.draft) + queue.times_choosing(&top.draft);
-    matches!(top.what, Edits::Waiting { .. }) && Queue::of(chat).with_untracked(to_come) > 0
-  })
 }
 
 fn is_of_the_row(editing: &Editing) -> bool {
@@ -419,7 +407,7 @@ fn brings(chat: &OpenChat, row: Arc<Waiting>, way: Way, caret: usize) {
     };
     let was_left = times_left(&own) != left_before;
     let has_chosen = own.chosen.with_untracked(|chosen| *chosen != chosen_before);
-    let has_gone_on = has_chosen || has_gone_on(&own, number, &box_before) || would_lose_pictures(&own);
+    let has_gone_on = has_chosen || has_gone_on(&own, number, &box_before);
     let is_wanted = is_top_as_before && !was_left && !has_gone_on;
     if !is_wanted && !was_left {
       forgets_presses(&own);

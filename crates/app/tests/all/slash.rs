@@ -855,7 +855,7 @@ fn slash_new_takes_words_pictures_and_named_files_along() {
 }
 
 #[test]
-fn slash_new_takes_a_picture_along_that_is_still_read() {
+fn slash_new_waits_for_a_picture_that_is_still_read() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage);
   let before = shown(&screen);
@@ -863,23 +863,20 @@ fn slash_new_takes_a_picture_along_that_is_still_read() {
   let read = reads_slowly(&screen, 1, first_picture());
   screen.key("Ctrl+Home");
   writes(&mut screen, "/new");
+  assert_eq!(
+    rows(&screen),
+    ["/new Start a new chat a picture is still being prepared"]
+  );
+  screen.key("Enter");
+  screen.settle();
+  assert!(shown(&screen) == before);
+  drop(read);
+  screen.until("it can go", |screen| rows(screen) == ["/new Start a new chat"]);
   screen.key("Enter");
   screen.settle();
   let new = shown(&screen);
-  assert!(new != before);
-  assert_eq!(awaited(&screen), 1, "its place is there already");
-  screen.wait(DOUBLE);
-  screen.key("Enter");
-  screen.settle();
-  assert!(said(&stage).is_empty() && new.sending.get_untracked());
-  drop(read);
-  screen.settle();
-  let [said] = &said(&stage)[..] else {
-    panic!("it goes once");
-  };
-  assert_eq!(said.text, "What is wrong here?");
-  assert_eq!(said.images, [both()[0].image.clone()]);
-  assert!(before.draft.is_empty() && new.draft.is_empty());
+  assert!(new != before && before.draft.is_empty());
+  has(&new, "What is wrong here?", both().into_iter().take(1));
 }
 
 #[test]

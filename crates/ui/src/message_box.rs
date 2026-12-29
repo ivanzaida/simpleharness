@@ -70,6 +70,8 @@ pub enum State {
   NoAccount,
   /// For a moment only, so the plus does not dim as with `CannotSend`.
   NotYet,
+  /// One can go on writing, but nothing goes and nothing else comes into the box.
+  AwaitsPictures,
   OnItsWay,
 }
 
@@ -167,6 +169,10 @@ impl MessageBox {
 
   fn is_locked(&self) -> bool {
     self.state == State::OnItsWay
+  }
+
+  fn stays_as_it_is(&self) -> bool {
+    matches!(self.state, State::OnItsWay | State::AwaitsPictures)
   }
 
   fn can_name_files(&self) -> bool {
@@ -550,19 +556,19 @@ impl Whole {
     let enters = match message.state {
       State::Ready => Some(send),
       State::NoAccount => Some(Press::SendWithoutAccount),
-      State::CannotSend | State::NotYet | State::OnItsWay => None,
+      State::CannotSend | State::NotYet | State::AwaitsPictures | State::OnItsWay => None,
     };
-    let (enters, is_locked) = (enters.map(|press| message.on(press)), message.is_locked());
+    let (enters, stays) = (enters.map(|press| message.on(press)), message.stays_as_it_is());
     let has_menu = message.can_name_files();
     let takes_back = message
       .is_taken_back_when_empty()
       .then(|| message.on(Press::DoesNotSend));
     Arc::new(move || {
       let has_something = has_pictures || text.with_untracked(|text| says_something(text));
-      if let Some(takes_back) = takes_back.as_ref().filter(|_| !is_locked && !has_something) {
+      if let Some(takes_back) = takes_back.as_ref().filter(|_| !stays && !has_something) {
         return takes_back();
       }
-      if is_locked || !has_something || naming.has_acted(&text) {
+      if stays || !has_something || naming.has_acted(&text) {
         return;
       }
       if naming.can_go(&text) {
@@ -731,7 +737,14 @@ impl Whole {
       let counted = self.naming.counted_in_render(&message.text)?;
       counted.counts.note.filter(|_| counted.can_go)
     };
+    let awaited = message
+      .pictures
+      .iter()
+      .filter(|picture| picture.is_being_prepared)
+      .count();
     let (symbol, says) = match message.state {
+      State::AwaitsPictures if awaited > 0 => (Some(spinner()), words.t_count("message_box.preparing", awaited)),
+      State::AwaitsPictures => (Some(spinner()), words.t("message_box.choosing")),
       State::OnItsWay if many > 0 => (Some(spinner()), words.t_count("message_box.preparing", many)),
       _ if many > 0 && message.sees_no_pictures => (
         Some(symbol("image-off").size(IconSize::Sm)),
@@ -1117,7 +1130,7 @@ impl Component for Go {
     let why_not = why_not.and_then(|counted| naming.why_not(ctx, &counted.counts));
     let can_go = counted.as_ref().is_none_or(|counted| counted.can_go);
     let acts = sends && counted.as_ref().is_some_and(Counted::acts);
-    let is_ready = acts || message.state == State::Ready || takes_back && !message.is_locked();
+    let is_ready = message.state == State::Ready || (acts || takes_back) && !message.stays_as_it_is();
     let can = !sends || is_ready && !rests && has_something && can_go;
     let (name, label, press) = match last {
       Last::Send if takes_back => ("send", "message_box.does_not_send", Press::DoesNotSend),

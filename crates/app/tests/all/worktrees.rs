@@ -32,12 +32,6 @@ fn says(screen: &Screen<'_>, id: &str) -> String {
   text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn is_dimmed(screen: &mut Screen<'_>, id: &str) -> bool {
-  let own = screen.controls().into_iter().find(|control| control.id == id);
-  let own = own.unwrap_or_else(|| panic!("nobody can press {id}"));
-  own.is_unavailable || screen.points_at(&own).iter().all(|at| at.is_disabled)
-}
-
 #[track_caller]
 fn goes_to(screen: &mut Screen<'_>, id: &str, key: &str) {
   for _ in 0..200 {
@@ -411,7 +405,7 @@ fn worktrees_the_place_is_remembered_by_project() {
   });
   screen.click("under-box-works");
   screen.awaits("A worktree needs git, and this project has no repository.");
-  assert!(is_dimmed(&mut screen, "in-worktree"));
+  assert!(screen.is_dimmed("in-worktree"));
   screen.click("in-worktree");
   screen.key("Esc");
   screen.settle();
@@ -441,7 +435,7 @@ fn worktrees_the_menu_says_why_there_can_be_none() {
   let mut screen = in_a_new_chat(&stage, PHOTO_SORTER);
   screen.click("under-box-works");
   screen.awaits("A worktree needs a first commit.");
-  assert!(is_dimmed(&mut screen, "in-worktree"));
+  assert!(screen.is_dimmed("in-worktree"));
   screen.picture("worktree-without-commit");
   screen.key("Esc");
   goes_to_a_new_chat(&mut screen, NOTES_SITE);
@@ -532,11 +526,7 @@ fn worktrees_the_menu_of_the_branch_opens_copies_and_removes() {
   assert!(!screen.is_there("branch-changes"), "those have a card of their own");
   screen.settle();
   goes_to(&mut screen, "branch-remove", "Down");
-  assert!(
-    !is_dimmed(&mut screen, "branch-remove"),
-    "{}",
-    says(&screen, "branch-menu")
-  );
+  assert!(!screen.is_dimmed("branch-remove"), "{}", says(&screen, "branch-menu"));
   screen.key("Enter");
   screen.awaits_id("remove-worktree");
 }
@@ -561,7 +551,7 @@ fn worktrees_nothing_is_removed_while_somebody_works_in_it() {
   screen.until("it waits", |screen| {
     says(screen, "branch-remove").ends_with("waits for you")
   });
-  assert!(is_dimmed(&mut screen, "branch-remove"));
+  assert!(screen.is_dimmed("branch-remove"));
   screen.click("branch-remove");
   screen.settle();
   assert!(!screen.is_there("remove-worktree"));

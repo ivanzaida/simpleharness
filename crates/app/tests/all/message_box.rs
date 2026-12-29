@@ -704,6 +704,7 @@ fn message_box_sends_what_was_pasted_right_before_enter() {
   screen.write("What is wrong here?");
   screen.paste(ClipboardContent::image(large.clone()));
   screen.paste(ClipboardContent::image(pixels()));
+  screen.until("both are read", |screen| names(&shown(screen)).len() == 2);
   screen.key("Enter");
   screen.awaits_id(STOP);
   let said = said(&stage);
@@ -719,7 +720,7 @@ fn message_box_sends_what_was_pasted_right_before_enter() {
 }
 
 #[test]
-fn message_box_waits_with_the_message_for_what_is_still_being_read() {
+fn message_box_sends_nothing_until_what_was_attached_is_read() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage, CSV);
   let [page, printed] = both();
@@ -738,30 +739,17 @@ fn message_box_waits_with_the_message_for_what_is_still_being_read() {
     "each waits for the one before it"
   );
   assert_eq!(screen.label("message-awaited-0"), "2 of 3");
+  assert!(screen.shows("Preparing 2 pictures"));
   screen.picture("pictures-being-read");
 
   screen.key("Enter");
   screen.settle();
-  assert!(screen.shows("Preparing 3 pictures"));
-  screen.write("x");
-  screen.key("Enter");
-  screen.click(TAKE_BACK);
-  screen.settle();
-  assert!(screen.is_there(SEND));
-  screen.wait(DOUBLE);
-  screen.click(SEND);
-  screen.settle();
-  assert!(
-    screen.is_there(SEND),
-    "it was pressed twice and is not sent all the same"
-  );
-  assert_eq!(screen.value(TEXT), LOST);
-  assert!(stops(&stage).is_empty(), "the runner knows nothing of it");
-
-  screen.key("Enter");
-  screen.settle();
-  assert_eq!(said(&stage), []);
+  assert!(screen.is_dimmed(SEND));
   drop(reads);
+  screen.until("all are read", |screen| names(&shown(screen)).len() == 3);
+  screen.wait(DOUBLE);
+  assert_eq!(said(&stage), [], "it does not go by itself");
+  screen.key("Enter");
   screen.awaits_id(STOP);
   let said = said(&stage);
   let [(_, message, _)] = &said[..] else {
@@ -783,11 +771,8 @@ fn message_box_gives_back_a_message_in_which_nothing_is_left() {
     others: vec!["map.png".to_owned()],
     ..Read::default()
   };
-  let reads = reads_slowly(&screen, 1, read);
-  screen.settle();
+  attaching(&screen).looks_up_first(1, async { read });
   screen.key("Enter");
-  screen.awaits_id(TAKE_BACK);
-  drop(reads);
   screen.awaits("map.png was left out.");
   screen.awaits_id(SEND);
   assert_eq!(said(&stage), []);

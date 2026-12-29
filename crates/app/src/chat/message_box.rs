@@ -28,7 +28,7 @@ use self::changes::{ChangesLine, ChangesLineProps};
 use self::through::Way;
 use crate::chat::agent_menu::{AgentMenu, AgentMenuProps};
 use crate::chat::asking::{asked_by, first, name_of};
-use crate::chat::attached::queue::{Message, Queue};
+use crate::chat::attached::queue::{Message, Queue, is_on_its_way};
 use crate::chat::attached::{Attaching, Pictures};
 use crate::chat::going_back::brings_back_the_words;
 use crate::chat::making::is_made_a_worktree;
@@ -137,6 +137,7 @@ impl Component for MessageBox {
         chat: chat.clone(),
       };
       Arc::new(move |press| match press {
+        _ if is_on_its_way(&attaching.chat) && !goes_beside_a_picture(&press) => {}
         Press::Send | Press::Steer if just_put::is_just_put(&attaching.desk, &attaching.chat) => {}
         Press::Send | Press::Steer => sent::send(&attaching.desk, &attaching.chat, None, press == Press::Steer),
         Press::SendLater(when) => sent::send(&attaching.desk, &attaching.chat, Some(when), false),
@@ -239,6 +240,15 @@ impl Component for MessageBox {
   }
 }
 
+fn goes_beside_a_picture(press: &Press) -> bool {
+  match press {
+    Press::Attach | Press::Pasted(_) | Press::Files(_) | Press::LooksFor(_) => true,
+    Press::Stop | Press::TakeBack => true,
+    Press::Send | Press::Steer | Press::SendLater(_) | Press::SendWithoutAccount | Press::SendWaiting => false,
+    Press::StopsEditing | Press::DoesNotSend | Press::GoesBack(_) | Press::GoesForward(_) => false,
+  }
+}
+
 impl MessageBox {
   fn delivery(&self, works: bool, edits: &Option<Edits>) -> drawn::Delivery {
     let chat = &self.chat;
@@ -309,6 +319,8 @@ impl MessageBox {
     let chat = &self.chat;
     if chat.sending.get() || Queue::of(chat).with(Queue::message) == Message::OnItsWay {
       State::OnItsWay
+    } else if Queue::of(chat).with(|queue| queue.is_on_its_way(&chat.in_box())) {
+      State::AwaitsPictures
     } else if self.desk.known.is_away() {
       State::CannotSend
     } else if has_to_wait {

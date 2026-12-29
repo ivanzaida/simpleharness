@@ -79,7 +79,7 @@ impl Component for WaitingRows {
     let works = works.as_deref().filter(|_| chat.takes_messages.get());
     let first = first_for_ctrl_enter(&waiting, &asked_back, works).map(|row| row.number);
     // Not in the memo: a picture that is read comes into its draft while the queue is being changed, and the memo would wait for both.
-    let awaits_pictures = Queue::of(&chat).with(|queue| queue.awaited(&chat.draft)) > 0;
+    let awaits_pictures = Queue::of(&chat).with(|queue| queue.has_any(&chat.draft));
     let ctrl_enter_sends = first.filter(|_| self.has_ctrl_enter.get() && !awaits_pictures);
     let waiting = waiting.iter().filter(|row| row.goes != Goes::Unread).map(|waiting| {
       let message = message(&words, &chat, waiting, works, makes_worktree);

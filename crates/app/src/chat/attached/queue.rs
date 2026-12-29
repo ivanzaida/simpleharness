@@ -1,10 +1,7 @@
 use std::collections::VecDeque;
-use std::mem;
 
-use futures_util::future::{BoxFuture, Shared};
 use lurq::core::Signal;
 
-use super::Read;
 use crate::known::{Attached, Draft, OpenChat};
 use crate::story::Key;
 
@@ -12,27 +9,23 @@ use crate::story::Key;
 #[derive(Default)]
 pub struct Queue {
   next: u64,
-  /// The window in which files are chosen can stay open while another message comes into the box.
-  choosing: Vec<Choosing>,
   read: VecDeque<Reading>,
   message: Message,
   sent: Option<Draft>,
 }
 
-struct Choosing {
-  number: u64,
-  draft: Draft,
-}
-
 struct Reading {
   number: u64,
   draft: Draft,
-  what: ToRead,
+  pictures: usize,
+  comes_from: ComesFrom,
 }
 
-pub struct ToRead {
-  pub pictures: usize,
-  pub read: Shared<BoxFuture<'static, Read>>,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ComesFrom {
+  ThePerson,
+  /// What stood in the chat before, and is there again whenever it is asked for.
+  AMessage,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -52,34 +45,30 @@ impl Queue {
     chat.own(Key::Entry(0))
   }
 
-  pub fn joins(&mut self, what: ToRead, draft: Draft) -> u64 {
+  pub fn joins(&mut self, draft: Draft, pictures: usize, comes_from: ComesFrom) -> u64 {
     self.next += 1;
     self.read.push_back(Reading {
       number: self.next,
       draft,
-      what,
+      pictures,
+      comes_from,
     });
     self.next
   }
 
-  pub fn begins_to_choose(&mut self, draft: Draft) -> u64 {
-    self.next += 1;
-    self.choosing.push(Choosing {
-      number: self.next,
-      draft,
-    });
-    self.next
+  pub fn has_chosen(&mut self, number: u64, pictures: usize) {
+    let own = self.read.iter_mut().find(|reading| reading.number == number);
+    own.into_iter().for_each(|own| own.pictures = pictures);
   }
 
-  /// `None` as with `draft_of`.
-  pub fn has_chosen(&mut self, choosing: u64, what: ToRead) -> Option<u64> {
-    let at = self.choosing.iter().position(|one| one.number == choosing)?;
-    let Choosing { draft, .. } = self.choosing.remove(at);
-    Some(self.joins(what, draft))
+  /// From the click, the paste or the drop on. The box stays with its message for so long.
+  pub fn is_on_its_way(&self, draft: &Draft) -> bool {
+    let mut own = self.read.iter().filter(|reading| reading.draft == *draft);
+    own.any(|reading| reading.comes_from == ComesFrom::ThePerson)
   }
 
-  pub fn times_choosing(&self, draft: &Draft) -> usize {
-    self.choosing.iter().filter(|one| one.draft == *draft).count()
+  pub fn has_any(&self, draft: &Draft) -> bool {
+    self.read.iter().any(|reading| reading.draft == *draft)
   }
 
   /// `None` if nobody wants it any more.
@@ -96,8 +85,7 @@ impl Queue {
     self.message != Message::OnItsWay && first.is_some_and(|first| first.number == number)
   }
 
-  /// Tells whether the message goes now, and so does `sends`. `None` as with `draft_of`, and nobody can give the draft away between
-  /// that and the pictures.
+  /// Tells whether the message goes now, and so does `sends`. `None` as with `draft_of`.
   pub fn arrives(&mut self, number: u64, pictures: Vec<Attached>) -> Option<bool> {
     let draft = self.draft_of(number)?;
     if !pictures.is_empty() {
@@ -109,24 +97,13 @@ impl Queue {
     Some(self.goes())
   }
 
-  pub fn gives_away(&mut self, draft: &Draft) -> Vec<ToRead> {
-    let (own, others) = mem::take(&mut self.read)
-      .into_iter()
-      .partition::<Vec<_>, _>(|reading| reading.draft == *draft);
-    self.read = others.into();
-    own.into_iter().map(|reading| reading.what).collect()
-  }
-
   pub fn forgets(&mut self, draft: &Draft) {
     self.read.retain(|reading| reading.draft != *draft);
-    self.choosing.retain(|one| one.draft != *draft);
   }
 
   pub fn moves(&mut self, from: &Draft, to: &Draft) {
     let own = self.read.iter_mut().filter(|reading| reading.draft == *from);
     own.for_each(|reading| reading.draft = to.clone());
-    let own = self.choosing.iter_mut().filter(|one| one.draft == *from);
-    own.for_each(|one| one.draft = to.clone());
   }
 
   pub fn sends(&mut self, draft: Draft) -> bool {
@@ -173,9 +150,13 @@ impl Queue {
     let own = self.read.iter().filter(|reading| reading.draft == *draft);
     match self.message {
       Message::OnItsWay => 0,
-      _ => own.map(|reading| reading.what.pictures).sum(),
+      _ => own.map(|reading| reading.pictures).sum(),
     }
   }
+}
+
+pub fn is_on_its_way(chat: &OpenChat) -> bool {
+  Queue::of(chat).with_untracked(|queue| queue.is_on_its_way(&chat.in_box_untracked()))
 }
 
 pub fn change<T>(queue: &Signal<Queue>, change: impl FnOnce(&mut Queue) -> T) -> T {

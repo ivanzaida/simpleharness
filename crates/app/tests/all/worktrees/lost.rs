@@ -8,7 +8,7 @@ use simpleharness_link::turn::Ended;
 use simpleharness_link::worktree::{Obstacle, Stand, WorktreeId};
 use simpleharness_ui::presses::DOUBLE;
 
-use super::{SECOND, TREE, finds_the_runner, is_dimmed, loses_the_runner, opened, says};
+use super::{SECOND, TREE, finds_the_runner, loses_the_runner, opened, says};
 use crate::support::helping::{Order, REVIEW, ROUTES, WINTER, delegates, ended, in_a_worktree, side_by_side};
 use crate::support::scene::{self, CSV, codex};
 use crate::support::screen::Screen;
@@ -109,7 +109,7 @@ fn worktrees_nothing_can_be_removed_before_it_is_looked_at() {
   let looks = stage.holds_replies(|ask| matches!(ask, Ask::LookAtWorktree(_)));
   asks_to_remove(&mut screen);
   screen.awaits("Looking at what would be lost");
-  assert!(is_dimmed(&mut screen, "remove"));
+  assert!(screen.is_dimmed("remove"));
   assert_eq!(screen.focus().as_deref(), Some("cancel"), "from the start");
   looks.go();
   screen.until("the answer is there", |screen| {
@@ -117,7 +117,7 @@ fn worktrees_nothing_can_be_removed_before_it_is_looked_at() {
   });
   screen.settle();
   assert_eq!(screen.focus().as_deref(), Some("cancel"), "and with the answer");
-  assert!(!is_dimmed(&mut screen, "remove"));
+  assert!(!screen.is_dimmed("remove"));
   assert_eq!(removed(&stage), []);
 }
 
@@ -177,13 +177,13 @@ fn worktrees_the_question_waits_for_a_runner_that_is_away() {
     says(screen, "remove-worktree").contains("2 commits")
   });
   loses_the_runner(&mut screen);
-  assert!(is_dimmed(&mut screen, "remove"));
+  assert!(screen.is_dimmed("remove"));
   stage.change(|world| world.holds(TREE, contents("last-csv-row", 3, 3, &[])));
   finds_the_runner(&mut screen);
   screen.until("it is looked at again", |screen| {
     says(screen, "remove-worktree").contains("3 commits")
   });
-  assert!(!is_dimmed(&mut screen, "remove"));
+  assert!(!screen.is_dimmed("remove"));
 }
 
 #[test]
@@ -259,7 +259,7 @@ fn worktrees_a_look_that_is_refused_leaves_no_wrong_word() {
   screen.wait(SECOND);
   says_only_what_is_sure(&screen);
   assert!(!screen.shows("Looking at what would be lost"));
-  assert!(is_dimmed(&mut screen, "delete"));
+  assert!(screen.is_dimmed("delete"));
   screen.key("Esc");
   screen.settle();
 
@@ -273,7 +273,7 @@ fn worktrees_a_look_that_is_refused_leaves_no_wrong_word() {
     says(&screen, "remove-worktree"),
     format!("Remove this worktree? {why} Remove Cancel")
   );
-  assert!(is_dimmed(&mut screen, "remove"));
+  assert!(screen.is_dimmed("remove"));
 }
 
 #[test]
@@ -369,7 +369,7 @@ fn worktrees_a_chat_waits_until_somebody_has_looked() {
       id.is_some(),
       "a word too early only flickers"
     );
-    assert!(is_dimmed(&mut screen, "delete"));
+    assert!(screen.is_dimmed("delete"));
     screen.click("delete");
     screen.wait(SECOND);
     screen.awaits("Looking at what would be lost");
@@ -382,7 +382,7 @@ fn worktrees_a_chat_waits_until_somebody_has_looked() {
     });
     let has_worktree = id.is_some();
     assert_eq!(says(&screen, "delete-chat").contains("stay as they are"), !has_worktree);
-    assert!(!is_dimmed(&mut screen, "delete"));
+    assert!(!screen.is_dimmed("delete"));
     screen.click("delete");
     screen.until("it is deleted", |_| stage.world(|world| world.chat(CSV).is_none()));
   }
@@ -451,7 +451,7 @@ fn worktrees_a_forgotten_one_has_to_be_restored_first() {
   asks_to_delete(&mut screen);
   screen.awaits("Git has forgotten the worktree winter");
   screen.settle();
-  assert!(is_dimmed(&mut screen, "delete"));
+  assert!(screen.is_dimmed("delete"));
 }
 
 #[test]

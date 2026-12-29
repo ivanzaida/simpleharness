@@ -3,14 +3,14 @@ use std::sync::Arc;
 use super::just_put::{comes_back, has_just_come_back, is_just_put, is_put};
 use super::through::{forgets_presses, is_taken_back};
 use crate::chat::attached::Attaching;
-use crate::chat::attached::queue::{Queue, change};
+use crate::chat::attached::queue::{Queue, change, is_on_its_way};
 use crate::chat::refused::forget_all_refused;
 use crate::desk::Desk;
 use crate::known::{Draft, Editing, Edits, InQueue, Is, OpenChat, Opening};
 use crate::story::{Key, Says};
 
 pub fn begins_or_ends(desk: &Desk, chat: &OpenChat, message: u64) {
-  if chat.sending.get_untracked() || is_just_put(desk, chat) {
+  if chat.sending.get_untracked() || is_just_put(desk, chat) || is_on_its_way(chat) {
     return;
   }
   let is_edited = chat
@@ -130,8 +130,10 @@ pub fn outlives_its_message(chat: &OpenChat) -> impl Fn() + Send + Sync + use<> 
         goes_into_the_draft(&chat, &editing);
       }
       Edits::Planned { held, .. } => match held.get().is {
-        Is::GoneOrChanged { has_own_words: true } => goes_into_the_draft(&chat, &editing),
-        Is::GoneOrChanged { has_own_words: false } => leaves(&chat),
+        Is::GoneOrChanged { has_own_words } if has_own_words || is_on_its_way(&chat) => {
+          goes_into_the_draft(&chat, &editing);
+        }
+        Is::GoneOrChanged { .. } => leaves(&chat),
         Is::There { .. } | Is::LeftByTheWindowBefore { .. } => {}
       },
       Edits::Earlier { .. } | Edits::Waiting { .. } | Edits::Sent { .. } => {}

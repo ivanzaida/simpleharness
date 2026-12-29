@@ -12,7 +12,7 @@ use simpleharness_ui::signals::{set, until};
 use super::just_put::{is_just_put, is_put};
 use super::sent::is_taken;
 use super::through::{ahead_in_queue, times_left};
-use crate::chat::attached::queue::Queue;
+use crate::chat::attached::queue::is_on_its_way;
 use crate::chat::refused::{ReadAlready, forget_all_refused};
 use crate::desk::Desk;
 use crate::known::{Attached, Draft, Editing, Edits, Held, InQueue, OpenChat, TookOut};
@@ -51,7 +51,8 @@ impl Press {
   }
 
   fn has_gone_on(&self, chat: &OpenChat) -> bool {
-    chat.sending.get_untracked() || !chat.is_shown() || !self.is_box_as_before(chat)
+    let is_kept = chat.sending.get_untracked() || !chat.is_shown() || is_on_its_way(chat);
+    is_kept || !self.is_box_as_before(chat)
   }
 }
 
@@ -70,7 +71,7 @@ impl AskedFor {
 }
 
 pub fn changes(desk: &Desk, chat: &OpenChat, waiting: u64) {
-  if is_just_put(desk, chat) || is_asked_back(chat, waiting) {
+  if is_just_put(desk, chat) || is_asked_back(chat, waiting) || is_on_its_way(chat) {
     return;
   }
   let pressed = desk.clock.passed();
@@ -188,7 +189,6 @@ pub struct InBox {
   draft: Draft,
   text: String,
   pictures: Arc<[Attached]>,
-  pictures_and_to_come: usize,
 }
 
 impl InBox {
@@ -197,27 +197,17 @@ impl InBox {
     Self {
       text: draft.text.get_untracked(),
       pictures: draft.pictures.get_untracked(),
-      pictures_and_to_come: pictures_and_to_come(chat, &draft),
       draft,
     }
   }
-}
-
-/// It stays the same when one that was attached has been read.
-fn pictures_and_to_come(chat: &OpenChat, draft: &Draft) -> usize {
-  Queue::of(chat).with_untracked(|queue| {
-    let there = draft.pictures.with_untracked(|all| all.len());
-    there + queue.awaited(draft) + queue.times_choosing(draft)
-  })
 }
 
 /// What stands in the box can be another message by now, for whoever presses two pencils gets both.
 pub fn has_gone_on(chat: &OpenChat, waiting: u64, before: &InBox) -> bool {
   let is_late = is_asked_back(chat, waiting);
   let is_written_in = before.draft.text.with_untracked(|text| *text != before.text);
-  let has_new_pictures = pictures_and_to_come(chat, &before.draft) > before.pictures_and_to_come;
-  let is_changed = is_written_in || has_new_pictures;
-  chat.sending.get_untracked() || !chat.is_shown() || is_changed || is_late && InBox::now(chat) != *before
+  let is_kept = chat.sending.get_untracked() || !chat.is_shown() || is_on_its_way(chat);
+  is_kept || is_written_in || is_late && InBox::now(chat) != *before
 }
 
 fn comes(clock: &Clock, chat: &OpenChat, pressed: Duration, InQueue { row, before }: InQueue, taken: TakenOut) {

@@ -424,7 +424,7 @@ async fn for_script(known: &Known, project: String) -> Result<(OpenChat, Place),
       simpleharness_ui::signals::until(&chat.sending, |sending| !*sending).await;
       continue;
     }
-    if chat.draft.is_empty() && Queue::of(&chat).with_untracked(|queue| queue.awaited(&chat.draft)) == 0 {
+    if chat.draft.is_empty() && !Queue::of(&chat).with_untracked(|queue| queue.has_any(&chat.draft)) {
       goes_into(&chat, project.clone());
       return Ok((chat, Place::NewChat { project: Some(project) }));
     }

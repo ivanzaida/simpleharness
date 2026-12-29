@@ -158,7 +158,16 @@ fn boxes() -> Shown {
       "While one is still being read",
       tried(Begins {
         is_last_awaited: true,
+        state: State::AwaitsPictures,
         ..of("message-awaited", lost, 2)
+      }),
+    )
+    .within(
+      COLUMN,
+      "While pictures are being chosen",
+      tried(Begins {
+        state: State::AwaitsPictures,
+        ..of("message-choosing", lost, 0)
       }),
     )
     .within(

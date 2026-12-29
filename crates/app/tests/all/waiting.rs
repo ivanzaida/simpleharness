@@ -13,7 +13,7 @@ use simpleharness_link::question::ProposedPlan;
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_ui::presses::DOUBLE;
-use simpleharness_ui::screen;
+use simpleharness_ui::screen::{self, STEERS};
 use tokio::sync::oneshot;
 
 use crate::message_box::{both, drawn, pixels};
@@ -736,6 +736,127 @@ fn attaches_a_picture(screen: &Screen<'_>) -> oneshot::Sender<()> {
   read
 }
 
+/// Pictures come in the order in which they were attached. This one is of no person and does not keep the box by itself.
+fn holds_the_next_pictures(screen: &Screen<'_>) -> oneshot::Sender<()> {
+  let attaching = Attaching {
+    desk: screen.desk.clone(),
+    chat: shown(screen),
+  };
+  let (goes, wait) = oneshot::channel();
+  attaching.looks_up_first(0, async {
+    let _ = wait.await;
+    Read::default()
+  });
+  goes
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Way {
+  Attach,
+  Paste,
+  Drop,
+}
+
+/// What this gives lets the picture come.
+fn brings_a_picture(stage: &Stage, screen: &mut Screen<'_>, way: Way) -> Box<dyn FnOnce()> {
+  let file = drawn("timetable-page-after.png");
+  if way == Way::Attach {
+    let picker = stage.picks_pictures_later();
+    screen.click("message-attach");
+    return Box::new(move || picker.send(vec![file]).unwrap());
+  }
+  let held = holds_the_next_pictures(screen);
+  match way {
+    Way::Paste => screen.paste(ClipboardContent::image(pixels())),
+    _ => assert!(screen.drop_files("message", [file])),
+  }
+  Box::new(move || held.send(()).unwrap())
+}
+
+#[test]
+fn box_stays_with_its_message_while_a_picture_is_on_its_way() {
+  for way in [Way::Attach, Way::Paste, Way::Drop] {
+    let stage = working();
+    let mut screen = opened(&stage);
+    two_wait(&mut screen);
+    screen.write(DRAFT);
+    changes(&mut screen, REVIEW);
+    screen.wait(DOUBLE);
+    let comes = brings_a_picture(&stage, &mut screen, way);
+    screen.settle();
+    let note = if way == Way::Attach {
+      "Choosing pictures"
+    } else {
+      "Preparing 1 picture"
+    };
+    assert!(screen.shows(note), "{way:?}");
+    assert!(screen.is_dimmed(SEND), "{way:?}");
+    let before = asked(&stage);
+    let keep = row(&mut screen, KEEP);
+    let pencil = format!("{keep}-change");
+    let keys = ["Enter", STEERS, "Up", "Down", "Escape"].map(|key| (true, key));
+    let buttons = [CROSS, "message-does-not-send", &pencil].map(|button| (false, button));
+    for (is_key, press) in keys.into_iter().chain(buttons) {
+      screen.wait(DOUBLE);
+      screen.click(TEXT);
+      match is_key {
+        true => screen.key(press),
+        false => screen.click(press),
+      }
+      stage.rests();
+      let case = format!("{way:?}, {press}");
+      assert_eq!(asked(&stage), before, "{case}");
+      waits(&mut screen, &[(KEEP, AFTER_CLAUDE)]);
+      assert_eq!(screen.value(TEXT), REVIEW, "{case}");
+      assert!(screen.is_there(BANNER), "{case}");
+      assert_eq!(shown(&screen).draft.text.get_untracked(), DRAFT, "{case}");
+    }
+    screen.click(TEXT);
+    screen.key("End");
+    screen.write(" All.");
+    let changed = format!("{REVIEW} All.");
+    assert_eq!(screen.value(TEXT), changed, "one can go on writing");
+
+    comes();
+    let draft = shown(&screen).in_box_untracked();
+    screen.until("it is there", |_| draft.pictures.with_untracked(|all| all.len() == 1));
+    screen.wait(DOUBLE);
+    assert_eq!(asked(&stage), before, "{way:?}: nothing is done later by itself");
+    assert_eq!(screen.value(TEXT), changed);
+    assert!(!screen.is_dimmed(SEND));
+    screen.key("Enter");
+    waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (&changed, AFTER_CLAUDE)]);
+    has_in_the_box(&mut screen, DRAFT);
+    let rows = shown(&screen).waiting.get_untracked();
+    let pictures: Vec<_> = rows.iter().map(|row| row.pictures.len()).collect();
+    assert_eq!(pictures, [0, 1], "{way:?}");
+    assert!(shown(&screen).draft.pictures.get_untracked().is_empty());
+  }
+}
+
+#[test]
+fn picture_comes_to_its_message_also_when_the_chat_was_left() {
+  for way in [Way::Attach, Way::Paste, Way::Drop] {
+    let stage = working();
+    let mut screen = opened(&stage);
+    two_wait(&mut screen);
+    screen.write(DRAFT);
+    changes(&mut screen, REVIEW);
+    screen.wait(DOUBLE);
+    let comes = brings_a_picture(&stage, &mut screen, way);
+    let changed = shown(&screen).in_box_untracked();
+    screen.open(ROUTES);
+    comes();
+    screen.until("it is there", |_| changed.pictures.with_untracked(|all| all.len() == 1));
+    assert!(shown(&screen).in_box_untracked().pictures.get_untracked().is_empty());
+    screen.open(CSV);
+    screen.settle();
+    assert_eq!(screen.value(TEXT), REVIEW, "{way:?}");
+    assert!(shown(&screen).in_box_untracked() == changed, "{way:?}");
+    assert!(shown(&screen).draft.pictures.get_untracked().is_empty(), "{way:?}");
+  }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Does {
   Pastes,
@@ -806,6 +927,9 @@ fn loses_nothing(does: Does, is_answered_first: bool, case: &str) {
     stage.rests();
   }
   let (mut slow, mut picker) = (None, None);
+  if matches!(does, Does::Pastes | Does::DropsAFile | Does::ChoosesAFile) {
+    slow = Some(holds_the_next_pictures(&screen));
+  }
   let file = drawn("timetable-page-after.png");
   match does {
     Does::ChoosesAFile => {
@@ -873,28 +997,6 @@ fn loses_nothing(does: Does, is_answered_first: bool, case: &str) {
   assert_eq!(accounts, [same, agent], "{case}");
   let pictures: Vec<_> = rows.iter().map(|row| row.pictures.len()).collect();
   assert_eq!(pictures, [0, usize::from(does.attaches())], "{case}");
-}
-
-#[test]
-fn picture_that_is_chosen_after_its_message_went_back_goes_to_no_other_one() {
-  let stage = working();
-  let mut screen = opened(&stage);
-  two_wait(&mut screen);
-  screen.write(DRAFT);
-  changes(&mut screen, REVIEW);
-  screen.wait(DOUBLE);
-  let picker = stage.picks_pictures_later();
-  screen.click("message-attach");
-  screen.click(TEXT);
-  screen.key("Escape");
-  has_in_the_box(&mut screen, DRAFT);
-  picker.send(vec![drawn("timetable-page-after.png")]).unwrap();
-  stage.rests();
-  screen.settle();
-  assert!(shown(&screen).draft.pictures.get_untracked().is_empty());
-  waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
-  let rows = shown(&screen).waiting.get_untracked();
-  assert!(rows.iter().all(|row| row.pictures.is_empty()));
 }
 
 #[test]
@@ -1740,7 +1842,7 @@ fn waiting_message_is_changed_while_a_picture_of_the_box_is_still_read() {
     desk: screen.desk.clone(),
     chat: shown(&screen),
   };
-  attaching.reads(1, pending());
+  attaching.looks_up_first(1, pending());
   screen.settle();
   let awaited = |screen: &Screen<'_>| screen.ids("message-awaited-").len();
   assert_eq!(awaited(&screen), 1);
