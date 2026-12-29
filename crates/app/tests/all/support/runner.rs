@@ -756,6 +756,7 @@ impl Here {
       | Ask::TryAgain { .. }
       | Ask::TakeOut { .. }
       | Ask::PutBack { .. }
+      | Ask::PutBackChanged { .. }
       | Ask::Stop(_)
       | Ask::StopAll => {
         let _nobody = match &ask {

@@ -137,7 +137,7 @@ impl OpenChat {
         Edits::Waiting { chosen_before, .. } | Edits::Planned { chosen_before, .. } => {
           mem::replace(&mut with, chosen_before.clone())
         }
-        Edits::Earlier { .. } => None,
+        Edits::Earlier { .. } | Edits::Sent { .. } => None,
       };
       let Edits::Planned { number, held, .. } = &editing.what else {
         return None;

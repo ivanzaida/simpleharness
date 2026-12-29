@@ -24,7 +24,12 @@ pub fn forget_all_refused(chat: &OpenChat) {
   set(&chat.own(Key::Entry(0)), LeftOut::default());
   set(&chat.own(Key::Entry(0)), NoLongerKept::default());
   set(&chat.own(Key::Entry(0)), StayAfterAll::default());
+  set(&chat.own(Key::Entry(0)), ReadAlready::default());
 }
+
+/// The agent that has a message which was to be changed or removed.
+#[derive(Clone, Default, PartialEq)]
+pub struct ReadAlready(pub Option<String>);
 
 #[derive(Clone, PartialEq)]
 pub struct RefusedProps {
@@ -36,6 +41,7 @@ pub struct Refused {
   close_left_out: Arc<dyn Fn() + Send + Sync>,
   close_no_longer_kept: Arc<dyn Fn() + Send + Sync>,
   close_stay: Arc<dyn Fn() + Send + Sync>,
+  close_read_already: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Component for Refused {
@@ -66,6 +72,14 @@ impl Component for Refused {
         places.to_message_box();
       })
     };
+    let read_already = chat.own(Key::Entry(0));
+    let close_read_already = {
+      let places = places.clone();
+      Arc::new(move || {
+        set(&read_already, ReadAlready::default());
+        places.to_message_box();
+      })
+    };
     let stay = chat.own(Key::Entry(0));
     let close_stay = Arc::new(move || {
       set(&stay, StayAfterAll::default());
@@ -76,6 +90,7 @@ impl Component for Refused {
       close_left_out,
       close_no_longer_kept,
       close_stay,
+      close_read_already,
     }
   }
 
@@ -111,9 +126,16 @@ impl Component for Refused {
       },
       on_close: self.close_stay.clone(),
     });
+    let ReadAlready(agent) = chat.own(Key::Entry(0)).get();
+    let read_already = agent.map(|agent| NoticeProps {
+      id: "read-already-close",
+      says: words.t_args("message_box.read_already", [("agent", agent)]),
+      on_close: self.close_read_already.clone(),
+    });
     let notices = refused.into_iter().chain(left_out).chain(no_longer_kept);
     let notices: Vec<Element> = notices
       .chain(stay)
+      .chain(read_already)
       .map(|notice| ctx.mount_keyed::<Notice>(notice.id, notice))
       .collect();
     Column::new()

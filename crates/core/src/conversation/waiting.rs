@@ -373,7 +373,7 @@ impl Queue {
   /// Without a place of its own, after a new start, it stands where its number says and is not sent.
   fn put_back(&mut self, number: u64, message: Message, by: Begun) {
     let at = self.slots.iter().position(|slot| slot.number == number);
-    let (at, is_sent, steers, why, planned, script) = match at {
+    let (at, is_sent, steered, why, planned, script) = match at {
       Some(at) => {
         let Slot {
           is_sent,
@@ -382,14 +382,21 @@ impl Queue {
           letter,
           ..
         } = self.slots.remove(at);
-        (at, is_sent, steers, why, letter.planned.clone(), letter.script.clone())
+        let steered = steers.then(|| letter.by.clone());
+        (at, is_sent, steered, why, letter.planned.clone(), letter.script.clone())
       }
       None => {
         let behind = self.slots.iter().position(|slot| slot.number > number);
-        (behind.unwrap_or(self.slots.len()), false, false, None, None, None)
+        (behind.unwrap_or(self.slots.len()), false, None, None, None, None)
       }
     };
     let letter = self.keep(message, by, planned, script);
+    // Changed, it can be for another agent, or a command.
+    let steers = steered.as_ref().is_some_and(|by| letter.goes_into_a_turn_of(by));
+    let at = match steered.is_some() && !steers {
+      true => self.slots.len(),
+      false => at,
+    };
     self.insert(
       at,
       Slot {

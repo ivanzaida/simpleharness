@@ -474,6 +474,18 @@ impl Work {
         };
         chat.put_back(waiting, message, by).await?;
       }
+      Ask::PutBackChanged {
+        chat: id,
+        waiting,
+        mut message,
+        with,
+      } => {
+        says_something(&message)?;
+        let chat = chats.chat(id).await?;
+        self.can_be_used(id, &message).await?;
+        prepare_message(&mut message, &CancellationToken::new()).await?;
+        chat.put_back(waiting, message, begun(&settings.now(), &with)?).await?;
+      }
       Ask::SendNow { chat, waiting } => {
         self.send_now(chat, Which::Waiting(waiting)).await?;
       }

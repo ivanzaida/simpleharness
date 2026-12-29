@@ -737,6 +737,21 @@ fn runner_gives_a_message_that_waits_to_one_window_and_takes_it_back() {
       until_rows(screen, chat, &both).await;
     }
 
+    let taken_out = take_out(&other, chat, two).await.unwrap();
+    let back = Ask::PutBackChanged {
+      chat,
+      waiting: two,
+      message: Message {
+        text: "Two, and".into(),
+        ..taken_out.message
+      },
+      with: taken_out.with,
+    };
+    other.done(back).await;
+    for screen in [&mut one, &mut other] {
+      until_rows(screen, chat, &[("Two, and", after_it()), ("Three", after_it())]).await;
+    }
+
     take_out(&other, chat, two).await.unwrap();
     let mut changed = say(chat, &account, "Two, but");
     if let Ask::Say { place, .. } = &mut changed {

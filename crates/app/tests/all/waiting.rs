@@ -38,6 +38,7 @@ const NOT_SENT: &str = "not sent";
 const ASKING: &str = "asking if Claude Code has it";
 const PATIENCE: Duration = Duration::from_millis(300);
 const SECOND: Duration = Duration::from_secs(1);
+const COPY: &str = "Sent before. Enter sends it again as a new message.";
 const SAYS: &str = "Changing a message that waits. It isn’t sent until you are done.";
 
 fn working() -> Stage {
@@ -170,6 +171,7 @@ fn asked(stage: &Stage) -> Vec<&'static str> {
     Ask::Say { place: Some(_), .. } => Some("say in its place"),
     Ask::TakeOut { .. } => Some("take out"),
     Ask::PutBack { .. } => Some("put back"),
+    Ask::PutBackChanged { .. } => Some("put back changed"),
     Ask::SendNow { .. } => Some("send now"),
     Ask::Stop(_) => Some("stop"),
     _ => None,
@@ -352,32 +354,235 @@ fn waiting_message_that_is_given_up_goes_back_as_it_was() {
   }
 }
 
+/// What the scene has said first.
+fn first_said(stage: &Stage) -> String {
+  let said = entries(stage).into_iter().find_map(|entry| match entry.what {
+    What::Said(text) => Some(text),
+    _ => None,
+  });
+  said.unwrap()
+}
+
+#[track_caller]
+fn has_in_the_box(screen: &mut Screen<'_>, text: &str) {
+  screen.until(text, |screen| screen.value(TEXT) == text);
+  screen.settle();
+}
+
 #[test]
-fn waiting_message_is_changed_with_the_up_key_only_while_the_box_is_empty() {
+fn waiting_and_sent_messages_come_with_the_up_key_and_go_with_down() {
+  let stage = working();
+  let said = first_said(&stage);
+  let mut screen = opened(&stage);
+  two_wait(&mut screen);
+  shown(&screen).chosen.set(Some(with_the_same()));
+  shown(&screen).draft.pictures.set(both().into());
+  screen.write(DRAFT);
+  for _ in 0..3 {
+    screen.key("Left");
+  }
+  screen.key("Up");
+  has_in_the_box(&mut screen, REVIEW);
+  assert!(screen.shows(SAYS));
+  screen.key("Up");
+  has_in_the_box(&mut screen, KEEP);
+  waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
+  screen.key("Up");
+  has_in_the_box(&mut screen, &said);
+  assert!(screen.shows(COPY));
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
+  screen.leave();
+  screen.picture("message-sent-before");
+  screen.key("Up");
+  screen.settle();
+  assert_eq!(screen.value(TEXT), said, "it is the oldest one");
+  for text in [KEEP, REVIEW, DRAFT] {
+    while screen.value(TEXT) == said {
+      screen.key("Down");
+      screen.settle();
+    }
+    has_in_the_box(&mut screen, text);
+    if text != DRAFT {
+      screen.key("Down");
+    }
+  }
+  assert!(!screen.is_there(BANNER));
+  assert_eq!(shown(&screen).draft.pictures.get_untracked().len(), 2);
+  assert_eq!(shown(&screen).goes_with(), Some(with_the_same()));
+  screen.write("!");
+  assert_eq!(screen.value(TEXT), "Also the night !bus", "the caret is where it was");
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
+  assert!(!asked(&stage).contains(&"put back changed"));
+}
+
+#[test]
+fn waiting_message_that_is_changed_on_the_way_keeps_its_place() {
   let stage = working();
   let mut screen = opened(&stage);
-  screen.key("Up");
-  screen.settle();
-  assert!(!screen.is_there(BANNER), "nothing waits");
   two_wait(&mut screen);
+  screen.key("Up");
+  has_in_the_box(&mut screen, REVIEW);
+  screen.write("Then ");
+  shown(&screen).chosen.set(Some(with_the_same()));
+  screen.key("Up");
+  has_in_the_box(&mut screen, KEEP);
+  screen.write("Please. ");
+  screen.key("Down");
+  screen.settle();
+  let changed = format!("Then {REVIEW}");
+  has_in_the_box(&mut screen, &changed);
+  screen.key("Escape");
+  let kept = format!("Please. {KEEP}");
+  waits(&mut screen, &[(&kept, AFTER_CLAUDE), (&changed, AFTER_CLAUDE)]);
+  assert_eq!(screen.value(TEXT), "");
+  assert_eq!(
+    asked(&stage),
+    [
+      "say",
+      "say",
+      "take out",
+      "take out",
+      "put back changed",
+      "take out",
+      "put back changed",
+      "put back"
+    ]
+  );
+  let accounts = stage.asked(|ask| match ask {
+    Ask::PutBackChanged { with, .. } => Some(with.account.clone()),
+    _ => None,
+  });
+  assert_eq!(accounts, [CLAUDE, CLAUDE]);
+}
+
+#[test]
+fn waiting_messages_come_one_for_each_press_however_fast_they_are() {
+  let stage = working();
+  let said = first_said(&stage);
+  let mut screen = opened(&stage);
+  two_wait(&mut screen);
+  let held = stage.holds(is_take_out);
+  for _ in 0..3 {
+    screen.key("Up");
+  }
+  assert_eq!(screen.value(TEXT), "");
+  held.go();
+  has_in_the_box(&mut screen, &said);
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
+}
+
+#[test]
+fn sent_message_goes_again_as_a_new_one_and_what_was_changed_stays_until_then() {
+  let stage = working();
+  let said = first_said(&stage);
+  let mut screen = opened(&stage);
+  shown(&screen).chosen.set(Some(with_the_same()));
   screen.write(DRAFT);
   screen.key("Up");
+  has_in_the_box(&mut screen, &said);
+  screen.write("Again: ");
+  let again = format!("Again: {said}");
+  screen.key("Escape");
+  has_in_the_box(&mut screen, DRAFT);
+  screen.key("Up");
+  has_in_the_box(&mut screen, &again);
+  assert!(!screen.is_there("message-does-not-send"));
+  screen.key("Enter");
+  let begins: String = again.chars().take(20).collect();
+  waits(&mut screen, &[(&begins, AFTER_CLAUDE)]);
+  assert_eq!(asked(&stage), ["say"]);
+  assert_eq!(first_said(&stage), said, "the one in the chat stays");
+  has_in_the_box(&mut screen, DRAFT);
+  screen.key("Up");
+  has_in_the_box(&mut screen, &again);
+  screen.key("Up");
+  has_in_the_box(&mut screen, &said);
+}
+
+#[test]
+fn sent_messages_are_there_once_and_those_of_others_are_not() {
+  let stage = working();
+  let said = first_said(&stage);
+  stage.chat(CSV, |chat| {
+    chat.ends(Ended::Done);
+    for text in ["Twice", "Twice", "/plan the night bus"] {
+      chat.add(What::Said(text.to_owned()));
+    }
+    chat.has_planned_by_itself(What::Said("By an agent".to_owned()), "Codex", None);
+  });
+  let mut screen = opened(&stage);
+  for text in ["/plan the night bus", "Twice", &said] {
+    screen.key("Up");
+    has_in_the_box(&mut screen, text);
+  }
+}
+
+#[test]
+fn up_key_does_nothing_in_a_new_chat() {
+  let stage = working();
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  screen.click(TEXT);
+  screen.write(DRAFT);
+  screen.key("Up");
+  screen.key("Down");
   screen.settle();
   assert!(!screen.is_there(BANNER));
-  assert_eq!(asked(&stage), ["say", "say"]);
-  screen.key("Ctrl+A");
-  screen.key("Delete");
+  assert_eq!(screen.value(TEXT), DRAFT);
+}
+
+#[test]
+fn waiting_message_is_taken_back_and_the_up_key_still_finds_it() {
+  for how in ["message-does-not-send", "nothing"] {
+    let stage = working();
+    let mut screen = opened(&stage);
+    two_wait(&mut screen);
+    screen.write(DRAFT);
+    changes(&mut screen, KEEP);
+    match how {
+      "nothing" => {
+        screen.key("Ctrl+A");
+        screen.key("Delete");
+        screen.key("Enter");
+      }
+      button => {
+        assert_eq!(screen.label(button), "Don’t send");
+        screen.click(button);
+      }
+    }
+    has_in_the_box(&mut screen, DRAFT);
+    assert!(!screen.is_there(BANNER));
+    assert_eq!(screen.focus().as_deref(), Some(TEXT));
+    waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
+    assert_eq!(asked(&stage), ["say", "say", "take out"], "{how}");
+    screen.key("Up");
+    has_in_the_box(&mut screen, REVIEW);
+    screen.key("Up");
+    has_in_the_box(&mut screen, KEEP);
+    assert!(screen.shows(COPY));
+    screen.key("Escape");
+    has_in_the_box(&mut screen, DRAFT);
+    stage.chat(CSV, |chat| chat.ends(Ended::Done));
+    waits(&mut screen, &[]);
+    assert_eq!(got(&stage), [REVIEW], "what stood behind it goes on");
+  }
+}
+
+#[test]
+fn unread_message_is_taken_back_out_of_the_chat() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  steer(&mut screen, KEEP);
   screen.key("Up");
-  screen.awaits_id(BANNER);
+  has_in_the_box(&mut screen, KEEP);
+  screen.until("it left the chat", |screen| !screen.text("lines").contains(KEEP));
+  screen.click("message-does-not-send");
+  has_in_the_box(&mut screen, "");
+  stage.chat(CSV, |chat| chat.ends(Ended::Done));
+  stage.rests();
   screen.settle();
-  assert_eq!(screen.value(TEXT), REVIEW);
-  waits(&mut screen, &[(KEEP, AFTER_CLAUDE)]);
-  screen.key("Up");
-  screen.settle();
-  assert_eq!(screen.value(TEXT), REVIEW, "that only moves the caret");
-  screen.key("Escape");
-  waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
-  assert_eq!(screen.value(TEXT), "");
+  assert!(got(&stage).is_empty());
+  assert!(!screen.text("lines").contains(KEEP));
 }
 
 #[test]
@@ -473,6 +678,9 @@ fn waiting_message_that_the_agent_has_got_first_leaves_the_box_alone() {
     screen.settle();
     assert!(!screen.is_there(BANNER) && !screen.is_there("refused-close"));
     assert_eq!(screen.value(TEXT), DRAFT);
+    screen.awaits("Claude Code has read it already");
+    screen.click("read-already-close");
+    assert!(!screen.shows("Claude Code has read it already"));
     assert_eq!(got(&stage), [KEEP]);
     let messages = screen.ids("message-").into_iter();
     let own = messages.filter(|id| id.trim_start_matches("message-").parse::<u64>().is_ok());
@@ -557,8 +765,10 @@ fn waiting_message_that_nobody_is_sure_of_does_not_hold_up_what_else_is_done() {
   waits(&mut screen, &[(REVIEW, AFTER_CLAUDE), (KEEP, ASKING)]);
   screen.wait(DOUBLE);
   screen.key("Up");
-  stage.rests();
-  assert_eq!(asked(&stage), ["say", "say", "take out"], "it is asked already");
+  has_in_the_box(&mut screen, REVIEW);
+  screen.key("Escape");
+  screen.settle();
+  assert_eq!(asked(&stage), ["say", "say", "take out", "take out", "put back"]);
   screen.write(DRAFT);
   screen.key("Enter");
   waits(&mut screen, &[(REVIEW, ""), (KEEP, ASKING), (DRAFT, "")]);

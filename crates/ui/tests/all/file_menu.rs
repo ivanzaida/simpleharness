@@ -131,6 +131,7 @@ impl Writes {
         delivery: Default::default(),
         agent_works: false,
         focus: Signal::new(0),
+        caret: Signal::new(None),
         names_files: own.names_files.get(),
         names: own.names.clone(),
         agent: agent.clone(),

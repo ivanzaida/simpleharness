@@ -275,6 +275,7 @@ impl Component for Around {
       delivery: Default::default(),
       agent_works: own.works.get(),
       focus: Signal::new(0),
+      caret: Signal::new(None),
       names_files: true,
       names: own.names.clone(),
       agent,

@@ -3,6 +3,7 @@ pub mod changing;
 pub mod editing;
 pub mod just_put;
 pub mod sent;
+pub mod through;
 
 use std::sync::Arc;
 
@@ -22,6 +23,7 @@ use simpleharness_ui::message_box::{self as drawn, Edits, Press, Slash, State, a
 use simpleharness_ui::signals::set;
 
 use self::changes::{ChangesLine, ChangesLineProps};
+use self::through::Way;
 use crate::chat::agent_menu::{AgentMenu, AgentMenuProps};
 use crate::chat::asking::{asked_by, first, name_of};
 use crate::chat::attached::queue::{Message, Queue};
@@ -144,13 +146,16 @@ impl Component for MessageBox {
         Press::Pasted(picture) => attaching.pasted(picture),
         Press::Files(files) => attaching.files(files),
         Press::StopsEditing => editing::ends(&attaching.desk, &attaching.chat),
-        Press::ChangesLast => changing::changes_the_last(&attaching.desk, &attaching.chat),
+        Press::GoesBack(caret) => through::goes(&attaching.desk, &attaching.chat, Way::Back, caret),
+        Press::GoesForward(caret) => through::goes(&attaching.desk, &attaching.chat, Way::Forward, caret),
+        Press::DoesNotSend => editing::takes_back(&attaching.desk, &attaching.chat),
         Press::SendWaiting if just_put::is_just_put(&attaching.desk, &attaching.chat) => {}
         Press::SendWaiting => attaching.chat.send_first(),
         Press::LooksFor(letters) => naming.looks_for(letters),
       })
     };
     ctx.on_effect(editing::outlives_its_message(&chat));
+    ctx.on_effect(through::goes_on(&desk, &chat));
     ctx.on_effect(brings_back_the_words(&desk, &chat));
     Self {
       pictures: Pictures::new(desk.clone(), chat.clone()),
@@ -175,6 +180,7 @@ impl Component for MessageBox {
       Some(match &editing.what {
         known::Edits::Earlier { .. } => Edits::Earlier,
         known::Edits::Waiting { .. } => Edits::Waiting,
+        known::Edits::Sent { .. } => Edits::Sent,
         known::Edits::Planned { held, .. } => Edits::Planned(held.with(|held| held.was.times.clone())),
       })
     });
@@ -202,6 +208,7 @@ impl Component for MessageBox {
       state,
       agent_works: works && !permission,
       focus: self.desk.places.message_box().clone(),
+      caret: chat.caret.clone(),
       names_files: chat.project.with(Option::is_some),
       names: self.naming.names.clone(),
       agent: self.agent.clone(),

@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::iter::successors;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 
 use lurq::app::window::WindowHandle;
 use lurq::core::{Effect, Memo, Signal};
@@ -46,6 +47,7 @@ use simpleharness_ui::signals::set;
 use tokio::runtime::Handle;
 use tokio_util::task::{AbortOnDropHandle, TaskTracker};
 
+use crate::chat::message_box::through::AmongSent;
 use crate::known::usage::UsedUp;
 use crate::outside::Outside;
 use crate::place::{Place, Places, Side};
@@ -652,6 +654,10 @@ pub struct OpenParts {
   pub planned: Signal<Arc<[Arc<Planned>]>>,
   /// Whether an agent has one of these can stay unsure until its turn ends.
   pub asked_back: Signal<Arc<BTreeSet<u64>>>,
+  /// Given back, and not told of by the runner yet.
+  pub goes_back: Signal<BTreeSet<u64>>,
+  /// The numbers under which those have waited that are in the chat now.
+  pub entered: Signal<BTreeSet<u64>>,
   /// `None` as long as the runner has not said it.
   pub surroundings: Signal<Option<Arc<Surroundings>>>,
 
@@ -669,6 +675,8 @@ pub struct OpenParts {
   /// What stands in the box is `in_box`: while a message is edited, this is what stood there before.
   pub draft: Draft,
   pub editing: Signal<Option<Arc<Editing>>>,
+  /// Where it comes to stand in the next draft that the box gets.
+  pub caret: Signal<Option<usize>>,
   pub sending: Signal<bool>,
   pub refused: Signal<Option<NotDone>>,
 
@@ -715,6 +723,8 @@ pub struct Draft {
   pub text: Signal<String>,
   pub pictures: Signal<Arc<[Attached]>>,
   pub picked: Signal<Option<Command>>,
+  /// Where the caret stood when the Up key led to another one.
+  pub left_at: Signal<Option<usize>>,
 }
 
 impl PartialEq for Draft {
@@ -729,6 +739,7 @@ impl Draft {
       text: Signal::new(text),
       pictures: Signal::new(pictures),
       picked: Signal::new(None),
+      left_at: Signal::new(None),
     }
   }
 
@@ -814,9 +825,15 @@ pub enum Edits {
   },
   Waiting {
     row: Arc<Waiting>,
+    /// The numbers of those that stand before it in the queue.
+    before: BTreeSet<u64>,
     /// Nobody else has it any more.
     taken: Box<TakenOut>,
     chosen_before: Option<With>,
+  },
+  /// A copy, which goes as a new message.
+  Sent {
+    place: AmongSent,
   },
   /// The runner keeps it as it was, and holds it back meanwhile.
   Planned {
@@ -830,21 +847,21 @@ impl Editing {
   pub fn earlier(&self) -> Option<u64> {
     match self.what {
       Edits::Earlier { entry } => Some(entry),
-      Edits::Waiting { .. } | Edits::Planned { .. } => None,
+      Edits::Waiting { .. } | Edits::Sent { .. } | Edits::Planned { .. } => None,
     }
   }
 
   pub fn planned(&self) -> Option<u64> {
     match self.what {
       Edits::Planned { number, .. } => Some(number),
-      Edits::Earlier { .. } | Edits::Waiting { .. } => None,
+      Edits::Earlier { .. } | Edits::Waiting { .. } | Edits::Sent { .. } => None,
     }
   }
 
   pub fn awaits_the_runner(&self) -> bool {
     match &self.what {
       Edits::Planned { held, .. } => held.with(|held| !matches!(held.is, Is::There { .. })),
-      Edits::Earlier { .. } | Edits::Waiting { .. } => false,
+      Edits::Earlier { .. } | Edits::Waiting { .. } | Edits::Sent { .. } => false,
     }
   }
 }
@@ -933,12 +950,15 @@ impl OpenChat {
       mail: Signal::new(Arc::default()),
       planned: Signal::new(Arc::default()),
       asked_back: Signal::new(Arc::default()),
+      goes_back: Signal::new(BTreeSet::new()),
+      entered: Signal::new(BTreeSet::new()),
       surroundings: Signal::new(None),
       chosen: Signal::new(None),
       chosen_mode: Signal::new(None),
       in_worktree: Signal::new(None),
       draft: Draft::new(String::new(), Arc::default()),
       editing: Signal::new(None),
+      caret: Signal::new(None),
       sending: Signal::new(false),
       refused: Signal::new(None),
       known,
@@ -1171,6 +1191,10 @@ impl OpenChat {
     chats::put_back(self, row, taken);
   }
 
+  pub fn put_back_changed(&self, row: Arc<Waiting>, changed: TakenOut) {
+    chats::put_back_changed(self, row, changed);
+  }
+
   pub fn send_now(&self, waiting: u64) {
     chats::send_now(self, waiting);
   }
@@ -1182,6 +1206,12 @@ impl OpenChat {
   /// `then` may hold nothing of the window, which can close before the answer comes.
   pub fn tell_now(&self, untold: u64, with: Option<With>, then: impl FnOnce() + Send + 'static) {
     chats::tell_now(self, untold, with, then);
+  }
+
+  /// `None` once the window is gone.
+  pub fn runs_for(&self, time: Duration) -> Option<(Handle, impl Future<Output = ()> + Send + use<>)> {
+    let known = self.known.upgrade()?;
+    Some((known.runtime.clone(), known.clock.after(time)))
   }
 
   #[must_use]
@@ -1206,6 +1236,11 @@ impl OpenChat {
   }
 
   fn read_messages(&self, entered: &[(u64, u64)]) {
+    if !entered.is_empty() {
+      self
+        .entered
+        .update(|all| all.extend(entered.iter().map(|(waiting, _)| *waiting)));
+    }
     let mut own = lock(&self.own);
     let fold = TypeId::of::<Fold>();
     for &(waiting, entry) in entered {

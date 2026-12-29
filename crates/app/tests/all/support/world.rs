@@ -281,6 +281,22 @@ impl World {
         chat.at = now;
         chat.put_back(*waiting, taken, by);
       }
+      Ask::PutBackChanged {
+        chat,
+        waiting,
+        message,
+        with,
+      } => {
+        let by = self.begun(with)?;
+        let taken = TakenOut {
+          message: message.clone(),
+          with: with.clone(),
+          times: None,
+        };
+        let chat = self.chat_mut(*chat)?;
+        chat.at = now;
+        chat.put_back(*waiting, taken, by);
+      }
       Ask::SendFirst { chat } => {
         self.has_its_project(*chat)?;
         let chat = self.chat_mut(*chat)?;

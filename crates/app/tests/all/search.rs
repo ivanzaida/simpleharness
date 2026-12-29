@@ -93,6 +93,7 @@ impl Component for Page {
       delivery: Default::default(),
       agent_works: false,
       focus: desk.places.message_box().clone(),
+      caret: Signal::new(None),
       names_files: true,
       names: Signal::new(None),
       agent: Arc::new(|_| Row::new().into()),

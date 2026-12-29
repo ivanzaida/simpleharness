@@ -1,11 +1,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use simpleharness_link::chat::{ChatId, Message, Waiting};
+use simpleharness_link::chat::{ChatId, Message, Picture, Waiting};
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::OfGoal;
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, With};
-use simpleharness_ui::signals::set;
+use simpleharness_ui::signals::{set, until};
 
 use super::sending::bring_back;
 use super::{list, stand};
@@ -15,6 +15,9 @@ use crate::known::{Known, OpenChat, remembered};
 
 /// It takes longer only if an agent is just getting the message. Who has it can then be unsure until the turn ends.
 const PATIENCE: Duration = Duration::from_millis(300);
+
+/// An agent can get it before the window has heard of it.
+const MOST: Duration = Duration::from_secs(1);
 
 /// After `Some` nobody else has it any more.
 type Taken = Result<Option<TakenOut>, Refusal>;
@@ -111,17 +114,48 @@ pub fn let_go_planned(chat: &OpenChat, planned: u64) {
 }
 
 pub fn put_back(chat: &OpenChat, row: Arc<Waiting>, taken: TakenOut) {
+  gives_back(chat, row, taken, |chat, waiting, message, with| Ask::PutBack {
+    chat,
+    waiting,
+    message,
+    with,
+  });
+}
+
+pub fn put_back_changed(chat: &OpenChat, row: Arc<Waiting>, changed: TakenOut) {
+  let pictures = changed.message.images.iter().map(|image| Picture {
+    name: String::new(),
+    media_type: image.media_type.clone(),
+  });
+  let row = Waiting {
+    words: changed.message.text.clone(),
+    pictures: pictures.collect(),
+    command: changed.message.command.clone(),
+    ..Waiting::clone(&row)
+  };
+  gives_back(chat, row.into(), changed, |chat, waiting, message, with| {
+    Ask::PutBackChanged {
+      chat,
+      waiting,
+      message,
+      with,
+    }
+  });
+}
+
+fn gives_back(
+  chat: &OpenChat,
+  row: Arc<Waiting>,
+  taken: TakenOut,
+  ask: impl FnOnce(ChatId, u64, Message, With) -> Ask,
+) {
   let Some((known, id)) = of(chat) else {
     return;
   };
   let (chat, kept_open, message) = (chat.clone(), chat.keep_open(), taken.message.clone());
-  let ask = Ask::PutBack {
-    chat: id,
-    waiting: row.number,
-    message: taken.message,
-    with: taken.with.fixed(),
-  };
   let number = row.number;
+  let ask = ask(id, number, taken.message, taken.with.fixed());
+  is_told_of(&known, &chat, number);
   let when_lost = {
     let chat = chat.clone();
     move || stand(&chat).change(|stand| stand.goes_back_later(&row))
@@ -134,6 +168,18 @@ pub fn put_back(chat: &OpenChat, row: Arc<Waiting>, taken: TakenOut) {
       remembered::changed(known);
       chat.refused.set(Some(no.refusal().into()));
     }
+  });
+}
+
+fn is_told_of(known: &Known, chat: &OpenChat, number: u64) {
+  chat.goes_back.update(|all| _ = all.insert(number));
+  let (chat, too_long) = (chat.clone(), known.0.clock.after(MOST));
+  known.0.runtime.spawn(async move {
+    tokio::select! {
+      () = until(&chat.waiting, move |rows| rows.iter().any(|row| row.number == number)) => {}
+      () = too_long => {}
+    }
+    chat.goes_back.update(|all| _ = all.remove(&number));
   });
 }
 

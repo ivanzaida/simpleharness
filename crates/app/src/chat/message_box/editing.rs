@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use super::just_put::{comes_back, has_just_come_back, is_just_put, is_put};
+use super::through::is_taken_back;
 use crate::chat::attached::Attaching;
 use crate::chat::attached::queue::{Queue, change};
 use crate::chat::refused::forget_all_refused;
@@ -61,15 +62,41 @@ pub fn ends(desk: &Desk, chat: &OpenChat) {
     return;
   }
   leaves(chat);
+  chat.caret_goes_back();
+  comes_back(&desk.clock, chat);
+  desk.places.to_message_box();
+}
+
+pub fn takes_back(desk: &Desk, chat: &OpenChat) {
+  let is_waiting = |editing: &Option<Arc<Editing>>| {
+    matches!(
+      editing.as_ref().map(|editing| &editing.what),
+      Some(Edits::Waiting { .. })
+    )
+  };
+  let is_meant = chat.editing.with_untracked(is_waiting) && !has_just_come_back(desk, chat);
+  if chat.sending.get_untracked() || !is_meant {
+    return;
+  }
+  if let Some(editing) = chat.stops_editing() {
+    change(&Queue::of(chat), |queue| queue.forgets(&editing.draft));
+    is_taken_back(chat, &editing);
+  }
+  forget_all_refused(chat);
+  desk.known.has_unsent();
+  chat.caret_goes_back();
   comes_back(&desk.clock, chat);
   desk.places.to_message_box();
 }
 
 pub fn leaves(chat: &OpenChat) {
   if let Some(editing) = chat.stops_editing() {
-    change(&Queue::of(chat), |queue| queue.forgets(&editing.draft));
+    // A copy gets its pictures also while it is not in the box.
+    if !matches!(editing.what, Edits::Sent { .. }) {
+      change(&Queue::of(chat), |queue| queue.forgets(&editing.draft));
+    }
     match &editing.what {
-      Edits::Earlier { .. } => {}
+      Edits::Earlier { .. } | Edits::Sent { .. } => {}
       Edits::Waiting { row, taken, .. } => chat.put_back(row.clone(), (**taken).clone()),
       Edits::Planned { number, held, .. } => match held.get_untracked().is {
         Is::There { .. } | Is::LeftByTheWindowBefore { .. } => chat.let_go_planned(*number),
@@ -102,7 +129,7 @@ pub fn outlives_its_message(chat: &OpenChat) -> impl Fn() + Send + Sync + use<> 
         Is::GoneOrChanged { has_own_words: false } => leaves(&chat),
         Is::There { .. } | Is::LeftByTheWindowBefore { .. } => {}
       },
-      Edits::Earlier { .. } | Edits::Waiting { .. } => {}
+      Edits::Earlier { .. } | Edits::Waiting { .. } | Edits::Sent { .. } => {}
     }
   }
 }

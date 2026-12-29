@@ -5,16 +5,19 @@
   "changing": "Changing a message that waits. It isn’t sent until you are done.",
   "changing_planned": "Changing the message for {{when}}. Sending it keeps that time.",
   "changing_series": "Changing the message that goes {{when}}. Sending it keeps that.",
+  "does_not_send": "Don’t send",
   "editing": "Editing your message. When you send it, all that came after it is removed. Files stay as they are.",
+  "leave_copy": "Back to what you were writing, Esc",
   "message": "Message",
   "preparing": {
     "one": "Preparing {{count}} picture",
     "other": "Preparing {{count}} pictures"
   },
-  "put_back": "Put it back as it was",
+  "put_back": "Leave it as it was, Esc",
   "queue": "Enter: send when {{agent}} is done",
   "steer": "{{keys}} to steer",
   "send": "Send",
+  "sent_before": "Sent before. Enter sends it again as a new message.",
   "stop_editing": "Stop editing",
   "take_back": "Take the message back",
   "takes_suggestion": "Tab to take it"
