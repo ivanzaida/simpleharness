@@ -66,6 +66,11 @@ impl ChatHistory {
     self.covers.clone().cover().await
   }
 
+  pub fn hides_something(&self) -> bool {
+    let Covers { secrets, hidden, .. } = &*self.covers;
+    !hidden.is_empty() || !secrets.hidden().is_empty()
+  }
+
   /// Only between two turns, for an agent is told of its tools when a turn begins.
   pub async fn renew(&self) {
     match self.chat.was_summed_up().await {

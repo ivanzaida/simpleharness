@@ -5,7 +5,7 @@ use simpleharness_link::chat::{Entry, What};
 use simpleharness_link::turn::{Helped, HelperNews, Step, take_back};
 
 use super::words::retold;
-use crate::conversation::memory::{Cover, covered_entry};
+use crate::conversation::memory::{Cover, cover_what_is_cut};
 use crate::conversation::woken::words as woken;
 
 /// In bytes, some 30,000 tokens.
@@ -48,13 +48,10 @@ impl Transcript {
     }
   }
 
-  pub fn add(&mut self, entry: Entry) {
-    // Before anything is cut, for half a secret is not found.
-    let entry = match &self.cover {
-      Some(cover) => covered_entry(&entry, cover),
-      None => Some(entry),
-    };
-    let Some(entry) = entry else { return };
+  pub fn add(&mut self, mut entry: Entry) {
+    if let Some(cover) = &self.cover {
+      cover_what_is_cut(&mut entry.what, cover);
+    }
     let agent = self.agent.clone();
     let of = if entry.planned_by.is_none() {
       Of::Person
@@ -112,8 +109,7 @@ impl Transcript {
         }
       }
       Step::ToolCall(call) => {
-        // Once more, for the names in the arguments are not covered yet.
-        let used = self.covered(format!("{} {}", call.tool, call.arguments));
+        let used = format!("{} {}", call.tool, call.arguments);
         self.push(&format!("{who} calls"), both_ends(&used, MOST_OF_A_CALL), Of::Else);
       }
       Step::ToolResult { answer, .. } => {
@@ -154,13 +150,6 @@ impl Transcript {
     match behind.iter().map(String::len).sum::<usize>() <= room {
       true => newest(&written, most),
       false => format!("{last}\n\n{}", newest(behind, room)),
-    }
-  }
-
-  fn covered(&self, text: String) -> String {
-    match &self.cover {
-      Some(cover) => cover(text),
-      None => text,
     }
   }
 

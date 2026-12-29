@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
+use std::mem::take;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
@@ -12,6 +13,7 @@ use simpleharness_link::memory::{About, Background, Memory, SaidBefore, Written}
 use simpleharness_link::question::{PlanReply, ProposedPlan};
 use simpleharness_link::turn::{Helped, HelperNews, Step, Usage};
 use simpleharness_link::visible::written_out;
+use simpleharness_link::woken::{Became, OfTask};
 
 use super::changes::Files;
 use super::database::{between, raw, sql};
@@ -38,6 +40,11 @@ pub trait Around: Send + Sync + 'static {
 
   fn cover(&self) -> BoxFuture<'_, Result<Cover, String>> {
     Box::pin(async { Ok(Arc::new(|text| text) as Cover) })
+  }
+
+  /// Whether [`Around::cover`] knew of anything.
+  fn hides_something(&self) -> bool {
+    false
   }
 
   fn forget_what_was_read(&self) {}
@@ -136,10 +143,16 @@ pub(super) fn make(look: &Connection, chat: ChatId, parts: Parts, cover: &Cover)
   let (said, left_out) = newest(all.collect());
   // What came before the last memory is in that one.
   let mut history = History::of("", "", None, 0, false);
-  between(look, chat, last(look, chat)?.saturating_sub(1), u64::MAX, |entry| {
-    // The history shortens what the app has said, and half a secret is not found.
-    history.add(covered_entry(&entry, cover).unwrap_or(entry));
-  })?;
+  between(
+    look,
+    chat,
+    last(look, chat)?.saturating_sub(1),
+    u64::MAX,
+    |mut entry| {
+      cover_what_is_cut(&mut entry.what, cover);
+      history.add(entry);
+    },
+  )?;
   let StillToTell {
     about,
     is_from_memory,
@@ -196,39 +209,59 @@ pub(super) fn make(look: &Connection, chat: ChatId, parts: Parts, cover: &Cover)
   })
 }
 
-/// `None` if it cannot be told without what is hidden. A piece of a text stays as it is, for the secret can go on in the next one.
-pub(super) fn covered_entry(entry: &Entry, cover: &Cover) -> Option<Entry> {
-  let mut value = serde_json::to_value(entry).ok()?;
-  if !is_piece(&entry.what) {
-    cover_texts(&mut value, cover);
-  }
-  serde_json::from_value(value).ok()
-}
-
-fn is_piece(what: &What) -> bool {
-  let (What::Step(step)
-  | What::Helped(Helped {
-    what: HelperNews::Step(step),
-    ..
-  })) = what
-  else {
-    return false;
+/// Of these the one who tells them again leaves out a part, and half a secret is not found. The rest is covered once it is told,
+/// also the pieces of a text, for a secret can go over several of them.
+pub(super) fn cover_what_is_cut(what: &mut What, cover: &Cover) {
+  let hide = |text: &mut String| *text = cover(take(text));
+  let hide_in_task = |of: &mut OfTask| {
+    hide(&mut of.command);
+    of.lines.iter_mut().for_each(hide);
+    hide(&mut of.printed);
   };
-  matches!(step, Step::Text(_) | Step::Thought(_))
+  match what {
+    What::Step(step)
+    | What::Helped(Helped {
+      what: HelperNews::Step(step),
+      ..
+    }) => match step {
+      Step::ToolCall(call) => cover_arguments(&mut call.arguments, cover),
+      Step::ToolResult { answer, .. } => hide(&mut answer.text),
+      _ => {}
+    },
+    What::Woken(all) | What::WokenMeanwhile(all) => {
+      for of in all {
+        match of {
+          Became::Task(of) => hide_in_task(of),
+          Became::Helper(of) => hide(&mut of.said),
+          Became::Mail(of) => hide(&mut of.text),
+          Became::File(_) => {}
+        }
+      }
+    }
+    What::Checked(checked) => hide(&mut checked.said),
+    _ => {}
+  }
 }
 
-/// Whether something had to be hidden. The names of the fields stay.
-pub(super) fn cover_texts(value: &mut Value, cover: &Cover) -> bool {
+fn cover_arguments(value: &mut Value, cover: &Cover) {
   match value {
-    Value::String(text) => {
-      let covered = cover(text.clone());
-      let is_other = covered != *text;
-      *text = covered;
-      is_other
+    Value::String(text) => *text = cover(take(text)),
+    Value::Number(number) => {
+      let number = number.to_string();
+      let covered = cover(number.clone());
+      if covered != number {
+        *value = covered.into();
+      }
     }
-    Value::Array(all) => all.iter_mut().fold(false, |had, one| cover_texts(one, cover) | had),
-    Value::Object(all) => all.values_mut().fold(false, |had, one| cover_texts(one, cover) | had),
-    _ => false,
+    Value::Array(all) => all.iter_mut().for_each(|value| cover_arguments(value, cover)),
+    Value::Object(all) => {
+      let covered = take(all).into_iter().map(|(name, mut value)| {
+        cover_arguments(&mut value, cover);
+        (cover(name), value)
+      });
+      *all = covered.collect();
+    }
+    Value::Null | Value::Bool(_) => {}
   }
 }
 
@@ -423,10 +456,6 @@ pub(super) fn told(memory: &Memory) -> String {
 
 #[cfg(test)]
 mod tests {
-  use simpleharness_link::question::Who;
-  use simpleharness_link::woken::{OfTask, TaskEnd};
-
-  use super::super::woken::words as woken;
   use super::*;
 
   #[test]
@@ -449,49 +478,12 @@ mod tests {
   }
 
   #[test]
-  fn memory_has_no_half_of_a_secret_in_what_the_app_has_shortened() {
-    let secret = "made-up/Value.4711";
-    let cover: Cover = Arc::new(move |text| text.replace(secret, "[hidden]"));
-    let entry = |what| Entry {
-      number: 1,
-      at: 0,
-      what,
-      thinking_since: None,
-      pictures: Vec::new(),
-      planned_by: None,
-      command: None,
-    };
-    // Of 64 KB each half is told.
-    let task = OfTask {
-      task: 1,
-      who: Who {
-        agent: "Codex".into(),
-        helper_of: None,
-        helper: None,
-        script: None,
-      },
-      call: "a".into(),
-      command: "cargo test".into(),
-      begun: 0,
-      ended: Some(TaskEnd {
-        code: 0,
-        at: 1,
-        left_running: false,
-      }),
-      lines: Vec::new(),
-      more_lines: 0,
-      printed: format!("{}{secret}{}", "a".repeat(32 * 1024 - 7), "b".repeat(70_000)),
-    };
-    let told = |entry: Entry| match entry.what {
-      What::Woken(all) => woken::told(&all.iter().collect::<Vec<_>>(), false),
-      what => panic!("{what:?}"),
-    };
-    let woken = entry(What::Woken(vec![task.into()]));
-    assert!(cover(told(woken.clone())).contains("made-up"));
-    assert!(!told(covered_entry(&woken, &cover).unwrap()).contains("made-up"));
-
-    let piece = entry(What::Step(Step::Text(secret.into())));
-    assert_eq!(covered_entry(&piece, &cover), Some(piece));
+  fn memory_has_no_half_of_a_secret_in_the_arguments_of_a_call() {
+    let cover: Cover = Arc::new(|text| text.replace("4711", "[hidden]").replace("path", "[hidden]"));
+    let mut arguments = serde_json::json!({"path": ["a 4711", 4711, 5, true], "b": {"c": "path"}});
+    cover_arguments(&mut arguments, &cover);
+    let covered = serde_json::json!({"[hidden]": ["a [hidden]", "[hidden]", 5, true], "b": {"c": "[hidden]"}});
+    assert_eq!(arguments, covered);
   }
 
   #[test]

@@ -211,6 +211,10 @@ impl Around for AroundChat {
     Box::pin(self.history.cover())
   }
 
+  fn hides_something(&self) -> bool {
+    self.history.hides_something()
+  }
+
   fn forget_what_was_read(&self) {
     self.door.forget_what_was_read();
   }

@@ -1,20 +1,18 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use rusqlite::Connection;
 use serde_json::json;
-use simpleharness_link::chat::{ChatId, What};
-use simpleharness_link::turn::{Helped, HelperNews, Step, Usage, take_back};
+use simpleharness_link::turn::{Step, Usage, take_back};
 use simpleharness_link::visible::seen;
+use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep};
 
 use super::{Came, SuggestionDue};
 use crate::agent::{self, Turn};
 use crate::conversation::database;
 use crate::conversation::goal::transcript::Transcript;
-use crate::conversation::memory::{Cover, cover_texts};
+use crate::conversation::memory::Cover;
 use crate::conversation::{Answerer, Chat, ChatError};
 use crate::event::{End, Event};
 use crate::hidden::MARK;
@@ -119,31 +117,13 @@ impl Chat {
       let session = from_cache.then(|| database::session(look, chat, &begun.agent, &begun.account));
       Ok(session.transpose()?.flatten().and_then(|session| session.name))
     });
-    let mut session = session.await?;
-    let mut sent = vec![by.instructions.clone()];
-    sent.extend(
-      offered
-        .iter()
-        .map(|tool| format!("{}\n{}", tool.description, tool.parameters)),
-    );
-    if let Some(name) = &session {
-      match by.agent.sent_again(name).await {
-        Ok(again) => sent.extend(again),
-        Err(error) => {
-          tracing::warn!(%error, chat, "a suggestion gets only the end of the chat, for its session cannot be read");
-          session = None;
-        }
-      }
+    if let Some(session) = session.await?
+      && has_no_secret(&session, by, offered, &cover).await
+    {
+      return Ok(Knows::WholeChat { session });
     }
     let begun = due.by.clone();
     let knows = self.shared.store.read(move |look| {
-      // An agent sends its session as it is, so nothing in that can be hidden.
-      if let Some(session) = session
-        && sent.into_iter().all(|text| cover(text.clone()) == text)
-        && !has_secret(look, chat, &cover)?
-      {
-        return Ok(Knows::WholeChat { session });
-      }
       let mut transcript = Transcript::with(&begun.agent, MOST_OF_A_RESULT, cover);
       database::between(look, chat, 0, u64::MAX, |entry| transcript.add(entry))?;
       Ok(Knows::End {
@@ -154,39 +134,29 @@ impl Chat {
   }
 }
 
-fn has_secret(look: &Connection, chat: ChatId, cover: &Cover) -> rusqlite::Result<bool> {
-  let is_hidden = |text: &String| cover(text.clone()) != *text;
-  let mut streams: HashMap<(Option<u32>, bool), String> = HashMap::new();
-  let mut found = false;
-  database::between(look, chat, 0, u64::MAX, |entry| {
-    if found {
-      return;
+/// An agent sends its session as it is, so nothing in that can be hidden. The chat does not show all that is in it, such as the
+/// text of a skill.
+async fn has_no_secret(session: &str, by: &Answerer, offered: &[ToolDefinition], cover: &Cover) -> bool {
+  if !by.around.hides_something() {
+    return true;
+  }
+  let mut sent = match by.agent.sent_again(session).await {
+    Ok(Some(sent)) => sent,
+    Ok(None) => return false,
+    Err(error) => {
+      tracing::warn!(%error, "a suggestion gets only the end of the chat, for its session cannot be read");
+      return false;
     }
-    let (helper, step) = match &entry.what {
-      What::Step(step) => (None, Some(step)),
-      What::Helped(Helped {
-        helper,
-        what: HelperNews::Step(step),
-      }) => (Some(*helper), Some(step)),
-      _ => (None, None),
-    };
-    match step {
-      // A secret can have come in several pieces.
-      Some(Step::Text(piece)) => streams.entry((helper, false)).or_default().push_str(piece),
-      Some(Step::Thought(piece)) => streams.entry((helper, true)).or_default().push_str(piece),
-      Some(Step::TakenBack(bytes)) => {
-        if let Some(text) = streams.get_mut(&(helper, false)) {
-          take_back(text, &mut { *bytes });
-        }
-      }
-      step => {
-        let is_in_call = matches!(step, Some(Step::ToolCall(call)) if is_hidden(&call.arguments.to_string()));
-        let entry = serde_json::to_value(&entry);
-        found = is_in_call || entry.map_or(true, |mut entry| cover_texts(&mut entry, cover));
-      }
-    }
-  })?;
-  Ok(found || streams.values().any(is_hidden))
+  };
+  sent.push(by.instructions.clone());
+  sent.extend(
+    offered
+      .iter()
+      .map(|tool| format!("{}\n{}", tool.description, tool.parameters)),
+  );
+  let cover = cover.clone();
+  let looks = spawn_blocking(move || sent.into_iter().all(|text| cover(text.clone()) == text));
+  looks.await.unwrap_or(false)
 }
 
 async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, offered: Vec<ToolDefinition>, cover: &Cover) -> Came {

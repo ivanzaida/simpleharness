@@ -7,9 +7,11 @@ use simpleharness_core::event::{SumsUp, Usage};
 use simpleharness_core::times::Rule;
 use simpleharness_link::chat::{Compacted, Goes};
 use simpleharness_link::commands::Command;
+use simpleharness_link::mail::{FileNow, OfFile};
 use simpleharness_link::memory::{Background, Memory};
 use simpleharness_link::messages::Until;
 use simpleharness_link::question::{PlanReply, ProposedPlan};
+use simpleharness_link::woken::OfTask;
 use tokio_util::sync::CancellationToken;
 
 use super::back::{all, answers, go_back, number, said};
@@ -17,6 +19,7 @@ use super::later::{looks, morning, now, when};
 use super::meanwhile::{read, steers};
 use super::picked::codex;
 use super::waiting::{Shown, begins_next, begun_by, until, waits};
+use super::woken::{of_task, tells, wakes};
 use super::*;
 
 pub const WINDOW: u64 = 1_000;
@@ -844,6 +847,69 @@ impl Around for Secrets {
     let known = self.0.clone();
     Box::pin(async { known.map(|()| Arc::new(|text: String| text.replace("hunter2", "●●●")) as Cover) })
   }
+
+  fn hides_something(&self) -> bool {
+    true
+  }
+}
+
+struct Released;
+
+impl Around for Released {
+  fn cover(&self) -> BoxFuture<'_, Result<Cover, String>> {
+    let cover: Cover = Arc::new(|text| text.replace("hunter2", "●●●").replace("released", "●●●"));
+    Box::pin(async { Ok(cover) })
+  }
+}
+
+#[tokio::test]
+async fn memory_has_no_half_of_a_secret_in_what_the_app_has_shortened() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let agent = Script::new([
+    answers("I wait."),
+    fails(vec![session("s1")], AgentError::Failed(Told::said("no"))),
+    writes(WRITTEN),
+  ]);
+  let answerer = || Answerer {
+    around: Arc::new(Released),
+    ..by("Codex", &agent)
+  };
+  window.ask("Test it.", answerer()).await;
+  let chat = window.chat.clone();
+  // Of the 64 KB that are told of all three each has a third, and of that the two halves.
+  let printed = format!("{}hunter2{}", "a".repeat(10_922 - 3), "b".repeat(20_000));
+  let of = OfTask { printed, ..of_task(1) };
+  tells(&chat, "Codex", &of);
+  assert!(wakes(&chat, answerer()).await);
+  let entries = window.see().await;
+  chat.all_saved().await;
+  let mut woken = entries
+    .into_iter()
+    .find(|entry| matches!(entry.what, What::Woken(_)))
+    .unwrap();
+  if let What::Woken(all) = &mut woken.what {
+    all.extend(["a.rs", "b.rs"].map(|file| {
+      let file = file.into();
+      let now = FileNow::Released;
+      OfFile { file, at: 1, now }.into()
+    }));
+  }
+  let entry = serde_json::to_string(&woken).unwrap();
+  let update = "UPDATE chat_entries SET entry = ? WHERE chat = ? AND number = ?";
+  let of = (entry, chat.id() as i64, woken.number as i64);
+  assert_eq!(runner.look().execute(update, of).unwrap(), 1);
+  chat.compact(String::new(), answerer()).await.unwrap();
+  let memory = memories(&up_to(&mut window.watch, is_over).await).remove(0);
+  let said = memory.about.unwrap().app_said;
+  assert!(
+    said.contains("left out here") && said.contains("`b.rs`, which this chat has held"),
+    "{said}"
+  );
+  assert!(
+    said.contains("a●●") && !said.contains("ahun") && !said.contains("er2b"),
+    "{said}"
+  );
 }
 
 #[tokio::test]

@@ -118,9 +118,9 @@ pub trait Agent: Send + Sync + 'static {
     Box::pin(async { Err(AgentError::Failed(told!("agent.cannot_search")).into()) })
   }
 
-  /// What it sends again with each request of this session, if it keeps that itself.
-  fn sent_again<'a>(&'a self, _session: &'a str) -> BoxFuture<'a, Result<Vec<String>, AgentError>> {
-    Box::pin(async { Ok(Vec::new()) })
+  /// All texts that it sends again with each request of this session. `None` if nobody can look into that.
+  fn sent_again<'a>(&'a self, _session: &'a str) -> BoxFuture<'a, Result<Option<Vec<String>>, AgentError>> {
+    Box::pin(async { Ok(None) })
   }
 
   /// Not needed where the model calls our own names rightly, as that of Codex does.

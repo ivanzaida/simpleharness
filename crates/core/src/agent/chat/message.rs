@@ -55,6 +55,20 @@ pub enum Message {
 }
 
 impl Message {
+  pub fn answer(&self) -> Option<&str> {
+    match self {
+      Self::Model { text, .. } => Some(text),
+      _ => None,
+    }
+  }
+
+  pub fn reasoning(&self) -> Option<&str> {
+    match self {
+      Self::Model { reasoning, .. } => reasoning.as_deref(),
+      _ => None,
+    }
+  }
+
   pub fn texts(&self) -> Vec<&str> {
     match self {
       Self::Person { text, .. } | Self::Told { text, .. } | Self::Tool { text, .. } | Self::App { text } => vec![text],

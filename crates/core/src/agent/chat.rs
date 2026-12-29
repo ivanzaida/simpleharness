@@ -729,17 +729,19 @@ impl Agent for ChatApi {
     })
   }
 
-  fn sent_again<'a>(&'a self, session: &'a str) -> BoxFuture<'a, Result<Vec<String>, AgentError>> {
+  fn sent_again<'a>(&'a self, session: &'a str) -> BoxFuture<'a, Result<Option<Vec<String>>, AgentError>> {
     Box::pin(async move {
       let session = self.session(Some(session), Vec::new(), true).await?;
-      Ok(
-        session
-          .messages
-          .iter()
-          .flat_map(Message::texts)
-          .map(str::to_owned)
-          .collect(),
-      )
+      let mut texts: Vec<_> = session
+        .messages
+        .iter()
+        .flat_map(Message::texts)
+        .map(str::to_owned)
+        .collect();
+      // A secret can go over several answers, with calls between them.
+      texts.push(session.messages.iter().filter_map(Message::answer).collect());
+      texts.push(session.messages.iter().filter_map(Message::reasoning).collect());
+      Ok(Some(texts))
     })
   }
 

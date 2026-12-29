@@ -1031,8 +1031,9 @@ and its helpers is on the page `Worktrees and Helpers`.
   compacts by itself after the reply, it is asked for behind that, and gets only the end of the chat.
 - There is none while an agent works, asks or waits for a yes, while a goal is at work, at a limit, and in a chat that has only begun. Where
   such a request turns out not to come from the cache, the chat asks for no more.
-- What it sends of the chat has the secrets of the project and those for all blacked out, as the memory has. A chat that has one of them
-  in it is not sent as a whole from the cache, for an agent sends that as it is: then the model gets only the end of the chat. If the
+- What it sends of the chat has the secrets of the project and those for all blacked out, as the memory has. What an agent has of the
+  chat it sends as it is. So where there are such secrets, Claude Code and Codex get only the end of the chat, for nobody can look into
+  what they have, and a chat API does if one of them is in it. If the
   value of one of them cannot be read, is gone or is damaged, nothing is asked.
 - "Suggest my next message" under General turns it off, and then nothing is asked.
 

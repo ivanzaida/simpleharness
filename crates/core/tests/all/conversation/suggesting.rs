@@ -1,4 +1,6 @@
 use simpleharness_core::agent::ChatApi;
+use simpleharness_core::commands::{Commands, SoFar};
+use simpleharness_core::conversation::{Around, Cover};
 use simpleharness_core::secret::Secret;
 use simpleharness_link::chat::{Suggestion, SuggestionStage as Stage};
 use simpleharness_link::commands::{Command as Picked, Whose};
@@ -68,20 +70,30 @@ impl Asking {
   }
 
   async fn asks(&self) -> Option<JoinHandle<()>> {
-    self.asks_with(Ok(())).await
+    self.asks_of(by("Codex", &self.agent)).await
   }
 
   async fn asks_with(&self, secrets: Result<(), String>) -> Option<JoinHandle<()>> {
-    let due = self.chat.begins_suggestion(self.reply()).await.unwrap()?;
     let by = Answerer {
       around: Arc::new(Secrets(secrets)),
       ..by("Codex", &self.agent)
     };
+    self.asks_of(by).await
+  }
+
+  async fn asks_of(&self, by: Answerer) -> Option<JoinHandle<()>> {
+    let due = self.chat.begins_suggestion(self.reply()).await.unwrap()?;
     let chat = self.chat.clone();
     let offered = by.tools.definitions();
     Some(tokio::spawn(
       async move { chat.asks_for_suggestion(due, by, offered).await },
     ))
+  }
+
+  async fn gets_with_secrets(&self) -> Option<Stage> {
+    let asked = self.asks_with(Ok(())).await.expect("nothing is against it");
+    in_time(asked).await.unwrap();
+    self.stage()
   }
 
   async fn gets(&self) -> Option<Stage> {
@@ -450,7 +462,7 @@ async fn suggestion_without_a_cache_does_not_begin_in_the_middle_of_a_secret() {
   let mut asking = Asking::new(&runner, parts).await;
   asking.say("Fix it.").await;
   asking.say("And now?").await;
-  assert_eq!(asking.gets().await, words(WORDS));
+  assert_eq!(asking.gets_with_secrets().await, words(WORDS));
   let prompt = asking.agent.turns().pop().unwrap().prompt;
   assert!(prompt.contains("[Codex]\nIt is ●●●. On."), "{prompt}");
 }
@@ -510,7 +522,7 @@ async fn suggestion_hides_a_secret_that_came_in_pieces_with_others_between_them(
         let insert = "INSERT INTO chat_entries VALUES (?, ?, ?)";
         runner.look().execute(insert, of).unwrap();
       }
-      assert_eq!(asking.gets().await, words(WORDS));
+      assert_eq!(asking.gets_with_secrets().await, words(WORDS));
       let request = asking.agent.turns().pop().unwrap();
       assert_eq!(request.session, None);
       let chat = request.prompt.split(ASKS).next().unwrap();
@@ -522,12 +534,101 @@ async fn suggestion_hides_a_secret_that_came_in_pieces_with_others_between_them(
   }
 }
 
+struct WithKey;
+
+impl Commands for WithKey {
+  fn told(&self, _: &Picked, message: &str, _: &SoFar) -> Result<String, Told> {
+    Ok(format!("{message}\n\nThe key is hunter2."))
+  }
+}
+
+fn release() -> Message {
+  let command = Picked::Skill {
+    name: "release".into(),
+    file: "C:/release/SKILL.md".into(),
+  };
+  Message {
+    command: Some(command),
+    ..message("/release")
+  }
+}
+
+#[tokio::test]
+async fn suggestion_does_not_go_into_a_session_that_nobody_can_look_into_if_there_are_secrets() {
+  for has_secrets in [true, false] {
+    let runner = Runner::new().await;
+    let parts = [replies(900), replies(900), answers(WORDS, 900)];
+    let mut asking = Asking::new(&runner, parts).await;
+    let by = Answerer {
+      commands: Arc::new(WithKey),
+      ..by("Codex", &asking.agent)
+    };
+    asking.chat.say(release(), by).await.unwrap();
+    to_the_end(&mut asking.watch).await;
+    asking.say("And now?").await;
+    let got = match has_secrets {
+      true => asking.gets_with_secrets().await,
+      false => asking.gets().await,
+    };
+    assert_eq!(got, words(WORDS));
+    let turns = asking.agent.turns();
+    assert!(turns[0].prompt.contains("hunter2"));
+    assert_eq!(turns[2].session.is_none(), has_secrets);
+    assert_eq!(turns[2].prompt.contains("[User]\n/release"), has_secrets);
+    assert!(!turns[2].prompt.contains("hunter2"));
+  }
+}
+
+#[tokio::test]
+async fn suggestion_knows_all_messages_whatever_the_secret_is() {
+  // Each is the name of a kind of entry, or of something in one.
+  for secret in ["review", "released", "said"] {
+    let cover: Cover = Arc::new(move |text| text.replace(secret, "●●●"));
+    let runner = Runner::new().await;
+    let mut asking = Asking::new(&runner, [replies(0), replies(0), answers(WORDS, 0)]).await;
+    asking.say("Fix it.").await;
+    let review = Message {
+      command: Some(Picked::Review),
+      ..message("/review of it")
+    };
+    let by = Answerer {
+      commands: Arc::new(WithKey),
+      ..by("Codex", &asking.agent)
+    };
+    asking.chat.say(review, by).await.unwrap();
+    to_the_end(&mut asking.watch).await;
+    let by = Answerer {
+      around: Arc::new(Covers(cover)),
+      ..super::by("Codex", &asking.agent)
+    };
+    in_time(asking.asks_of(by).await.unwrap()).await.unwrap();
+    let prompt = asking.agent.turns().pop().unwrap().prompt;
+    let last = "/review of it".replace(secret, "●●●");
+    let told = format!("[User]\nFix it.\n\n[Codex]\nDone.\n\n[User]\n{last}\n\n[Codex]\nDone.");
+    assert!(prompt.contains(&told), "{prompt}");
+  }
+}
+
+struct Covers(Cover);
+
+impl Around for Covers {
+  fn cover(&self) -> BoxFuture<'_, Result<Cover, String>> {
+    let cover = self.0.clone();
+    Box::pin(async { Ok(cover) })
+  }
+
+  fn hides_something(&self) -> bool {
+    true
+  }
+}
+
 fn by_api(url: &str, runner: &Runner, instructions: &str) -> Answerer {
   let api = ChatApi::new("Local", url, Secret::new("sk-made-up")).with_sessions(runner.store.clone());
   Answerer {
     agent: Arc::new(api),
     model: Some("small".into()),
     instructions: instructions.into(),
+    commands: Arc::new(WithKey),
     around: Arc::new(Secrets(Ok(()))),
     ..by("Local", &Script::new([]))
   }
@@ -545,18 +646,21 @@ async fn suggestion_of_an_api_sends_its_own_messages_again_only_without_a_secret
       pieces: vec![format!("data: {event}\n\ndata: [DONE]\n\n").into_bytes()],
     }
   };
+  // Of a skill the chat has only the name.
   for (said, instructions, sends_all) in [
-    ("Take the key.", "Be brief.", true),
-    ("Take hunter2.", "Be brief.", false),
-    ("Take the key.", "The key is hunter2.", false),
+    (message("Take the key."), "Be brief.", true),
+    (message("Take hunter2."), "Be brief.", false),
+    (message("Take the key."), "The key is hunter2.", false),
+    (release(), "Be brief.", false),
   ] {
+    let is_in_chat = said.text.contains("hunter2");
     let runner = Runner::new().await;
     let model = Model::start([says("I have it."), says("Done."), says(WORDS)]).await;
     let chat = runner.chat().await;
     let mut watch = chat.watch(0);
-    for words in [said, "And now?"] {
+    for said in [said, message("And now?")] {
       let by = by_api(&model.url, &runner, instructions);
-      chat.say(message(words), by).await.unwrap();
+      chat.say(said, by).await.unwrap();
       to_the_end(&mut watch).await;
     }
     let reply = chat.suggestion().unwrap().reply;
@@ -571,7 +675,7 @@ async fn suggestion_of_an_api_sends_its_own_messages_again_only_without_a_secret
     assert!(sent.contains(ASKS) && !sent.contains("hunter2"), "{sent}");
     let messages = asked[2].body["messages"].as_array().unwrap().len();
     assert_eq!(messages > 2, sends_all, "{sent}");
-    assert_eq!(sent.contains("●●●"), said.contains("hunter2"), "{sent}");
+    assert_eq!(sent.contains("●●●"), is_in_chat, "{sent}");
   }
 }
 
