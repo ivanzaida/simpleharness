@@ -1,19 +1,20 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde_json::json;
-use simpleharness_link::chat::{Begun, ChatId};
-use simpleharness_link::turn::{Step, Usage, take_back};
+use simpleharness_link::chat::{ChatId, What};
+use simpleharness_link::turn::{Helped, HelperNews, Step, Usage, take_back};
 use simpleharness_link::visible::seen;
 use tokio::time::{Instant, sleep};
 
 use super::{Came, SuggestionDue};
 use crate::agent::{self, Turn};
-use crate::conversation::database::{self, sql};
+use crate::conversation::database;
 use crate::conversation::goal::transcript::Transcript;
-use crate::conversation::memory::Cover;
+use crate::conversation::memory::{Cover, cover_texts};
 use crate::conversation::{Answerer, Chat, ChatError};
 use crate::event::{End, Event};
 use crate::hidden::MARK;
@@ -27,7 +28,6 @@ const LOOKS_AGAIN: Duration = Duration::from_millis(100);
 /// In bytes, some 4,000 tokens.
 const MOST_OF_THE_END: usize = 16_000;
 const MOST_OF_A_RESULT: usize = 600;
-const ENTRIES_OF_THE_END: u32 = 200;
 const NOTHING: &str = "NONE";
 const NOTHING_RUNS: &str = "Nothing was done, for no tool runs now. Answer with the next message of the user alone.";
 
@@ -88,7 +88,7 @@ impl Chat {
   /// It gets `offered` and not the tools of `by`, which the room can change before the agent asks for them.
   pub async fn asks_for_suggestion(&self, due: SuggestionDue, by: Answerer, offered: Vec<ToolDefinition>) {
     let came = match by.around.cover().await {
-      Ok(cover) => match self.known_for_suggestion(&due, cover.clone()).await {
+      Ok(cover) => match self.known_for_suggestion(&due, &by, &offered, cover.clone()).await {
         Ok(knows) => ask(knows, &due, by, offered, &cover).await,
         Err(error) => {
           tracing::warn!(%error, chat = self.id(), "no next message is suggested, for the chat cannot be read");
@@ -107,41 +107,86 @@ impl Chat {
     self.shared.change(|state| state.suggestion_came(&due, came));
   }
 
-  async fn known_for_suggestion(&self, due: &SuggestionDue, cover: Cover) -> Result<Knows, ChatError> {
-    let (chat, by, from_cache) = (self.id(), due.by.clone(), due.from_cache);
+  async fn known_for_suggestion(
+    &self,
+    due: &SuggestionDue,
+    by: &Answerer,
+    offered: &[ToolDefinition],
+    cover: Cover,
+  ) -> Result<Knows, ChatError> {
+    let (chat, begun, from_cache) = (self.id(), due.by.clone(), due.from_cache);
+    let session = self.shared.store.read(move |look| {
+      let session = from_cache.then(|| database::session(look, chat, &begun.agent, &begun.account));
+      Ok(session.transpose()?.flatten().and_then(|session| session.name))
+    });
+    let mut session = session.await?;
+    let mut sent = vec![by.instructions.clone()];
+    sent.extend(
+      offered
+        .iter()
+        .map(|tool| format!("{}\n{}", tool.description, tool.parameters)),
+    );
+    if let Some(name) = &session {
+      match by.agent.sent_again(name).await {
+        Ok(again) => sent.extend(again),
+        Err(error) => {
+          tracing::warn!(%error, chat, "a suggestion gets only the end of the chat, for its session cannot be read");
+          session = None;
+        }
+      }
+    }
+    let begun = due.by.clone();
     let knows = self.shared.store.read(move |look| {
-      if from_cache
-        && let Some(session) = database::session(look, chat, &by.agent, &by.account)?.and_then(|session| session.name)
+      // An agent sends its session as it is, so nothing in that can be hidden.
+      if let Some(session) = session
+        && sent.into_iter().all(|text| cover(text.clone()) == text)
+        && !has_secret(look, chat, &cover)?
       {
         return Ok(Knows::WholeChat { session });
       }
-      end_of(look, chat, &by, cover).map(|transcript| Knows::End { transcript })
+      let mut transcript = Transcript::with(&begun.agent, MOST_OF_A_RESULT, cover);
+      database::between(look, chat, 0, u64::MAX, |entry| transcript.add(entry))?;
+      Ok(Knows::End {
+        transcript: transcript.told_with_last_of_person(MOST_OF_THE_END),
+      })
     });
     Ok(knows.await?)
   }
 }
 
-fn end_of(look: &Connection, chat: ChatId, by: &Begun, cover: Cover) -> rusqlite::Result<String> {
-  // A text comes in pieces, and what begins with one from its middle can begin in the middle of a secret.
-  let first = "SELECT coalesce(max(number), 0) + 1 FROM chat_entries
-    WHERE chat = ?1 AND instr(entry, '\"step\":{\"text\":') = 0 AND number < (
-      SELECT min(number) FROM (SELECT number FROM chat_entries WHERE chat = ?1 ORDER BY number DESC LIMIT ?2)
-    )";
-  let first: i64 = look.query_row(first, (sql(chat), ENTRIES_OF_THE_END), |row| row.get(0))?;
-  let first = first.unsigned_abs();
-  let last_of_person = "SELECT number FROM chat_entries WHERE chat = ? AND instr(entry, '\"said')
-    AND entry ->> '$.planned_by' IS NULL AND coalesce(entry ->> '$.what.said', entry ->> '$.what.said_meanwhile', '') <> '' ORDER BY number DESC LIMIT 1";
-  let last_of_person = look.query_row(last_of_person, [sql(chat)], |row| row.get::<_, i64>(0));
-  let mut transcript = Transcript::with(&by.agent, MOST_OF_A_RESULT, cover);
-  if let Some(last) = last_of_person.optional()?.map(i64::unsigned_abs)
-    && last < first
-  {
-    database::between(look, chat, last - 1, last + 1, |entry| transcript.add(entry))?;
-  }
-  database::between(look, chat, first.saturating_sub(1), u64::MAX, |entry| {
-    transcript.add(entry)
+fn has_secret(look: &Connection, chat: ChatId, cover: &Cover) -> rusqlite::Result<bool> {
+  let is_hidden = |text: &String| cover(text.clone()) != *text;
+  let mut streams: HashMap<(Option<u32>, bool), String> = HashMap::new();
+  let mut found = false;
+  database::between(look, chat, 0, u64::MAX, |entry| {
+    if found {
+      return;
+    }
+    let (helper, step) = match &entry.what {
+      What::Step(step) => (None, Some(step)),
+      What::Helped(Helped {
+        helper,
+        what: HelperNews::Step(step),
+      }) => (Some(*helper), Some(step)),
+      _ => (None, None),
+    };
+    match step {
+      // A secret can have come in several pieces.
+      Some(Step::Text(piece)) => streams.entry((helper, false)).or_default().push_str(piece),
+      Some(Step::Thought(piece)) => streams.entry((helper, true)).or_default().push_str(piece),
+      Some(Step::TakenBack(bytes)) => {
+        if let Some(text) = streams.get_mut(&(helper, false)) {
+          take_back(text, &mut { *bytes });
+        }
+      }
+      step => {
+        let is_in_call = matches!(step, Some(Step::ToolCall(call)) if is_hidden(&call.arguments.to_string()));
+        let entry = serde_json::to_value(&entry);
+        found = is_in_call || entry.map_or(true, |mut entry| cover_texts(&mut entry, cover));
+      }
+    }
   })?;
-  Ok(transcript.told_with_last_of_person(MOST_OF_THE_END))
+  Ok(found || streams.values().any(is_hidden))
 }
 
 async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, offered: Vec<ToolDefinition>, cover: &Cover) -> Came {

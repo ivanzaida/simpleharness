@@ -1,10 +1,11 @@
 use std::collections::HashMap;
+use std::mem::take;
 
 use simpleharness_link::chat::{Entry, What};
 use simpleharness_link::turn::{Helped, HelperNews, Step, take_back};
 
 use super::words::retold;
-use crate::conversation::memory::Cover;
+use crate::conversation::memory::{Cover, covered_entry};
 use crate::conversation::woken::words as woken;
 
 /// In bytes, some 30,000 tokens.
@@ -32,12 +33,12 @@ enum Of {
 
 struct Part {
   who: String,
+  helper: Option<u32>,
   text: String,
   of: Of,
 }
 
 impl Transcript {
-  /// For one that does not begin where a turn does.
   pub fn with(agent: &str, most_of_a_result: usize, cover: Cover) -> Self {
     Self {
       agent: agent.to_owned(),
@@ -48,6 +49,12 @@ impl Transcript {
   }
 
   pub fn add(&mut self, entry: Entry) {
+    // Before anything is cut, for half a secret is not found.
+    let entry = match &self.cover {
+      Some(cover) => covered_entry(&entry, cover),
+      None => Some(entry),
+    };
+    let Some(entry) = entry else { return };
     let agent = self.agent.clone();
     let of = if entry.planned_by.is_none() {
       Of::Person
@@ -58,7 +65,7 @@ impl Transcript {
       What::Said(text) | What::SaidMeanwhile(text) => self.push("User", text, of),
       What::SentBy { script, text } => self.push(&format!("/{}", script.name), text, Of::Else),
       What::Begun(begun) => self.agent = begun.agent,
-      What::Step(step) => self.hears(&agent, step),
+      What::Step(step) => self.hears(&agent, None, step),
       What::Helped(Helped { helper, what }) => match what {
         HelperNews::Begun { by, name, .. } => {
           let who = format!("{name}, a helper with {}", by.agent);
@@ -66,7 +73,7 @@ impl Transcript {
         }
         HelperNews::Step(step) => {
           let who = self.helpers.get(&helper).cloned();
-          self.hears(&who.unwrap_or_else(|| "A helper".into()), step);
+          self.hears(&who.unwrap_or_else(|| "A helper".into()), Some(helper), step);
         }
         _ => {}
       },
@@ -79,31 +86,40 @@ impl Transcript {
     }
   }
 
-  fn hears(&mut self, who: &str, step: Step) {
+  fn hears(&mut self, who: &str, helper: Option<u32>, step: Step) {
     match step {
       Step::Text(piece) => match self
         .parts
         .last_mut()
-        .filter(|last| last.who == who && last.of == Of::Words)
+        .filter(|last| last.who == who && last.helper == helper && last.of == Of::Words)
       {
         Some(last) => last.text.push_str(&piece),
-        None => self.push(who, piece, Of::Words),
+        None => self.parts.push(Part {
+          who: who.to_owned(),
+          helper,
+          text: piece,
+          of: Of::Words,
+        }),
       },
       Step::TakenBack(mut bytes) => {
-        let own = self.parts.iter_mut().rev().filter(|part| part.who == who);
+        let own = self
+          .parts
+          .iter_mut()
+          .rev()
+          .filter(|part| part.who == who && part.helper == helper);
         for part in own.take_while(|part| part.of == Of::Words) {
           take_back(&mut part.text, &mut bytes);
         }
       }
       Step::ToolCall(call) => {
-        // Before it is cut, for half a secret is not found.
+        // Once more, for the names in the arguments are not covered yet.
         let used = self.covered(format!("{} {}", call.tool, call.arguments));
         self.push(&format!("{who} calls"), both_ends(&used, MOST_OF_A_CALL), Of::Else);
       }
       Step::ToolResult { answer, .. } => {
         let most = self.most_of_a_result.unwrap_or(MOST_OF_A_RESULT);
         let how = if answer.failed { "This has failed:\n" } else { "" };
-        let text = format!("{how}{}", both_ends(&self.covered(answer.text), most));
+        let text = format!("{how}{}", both_ends(&answer.text, most));
         self.push(&format!("What {who} got back"), text, Of::Else);
       }
       _ => {}
@@ -112,7 +128,12 @@ impl Transcript {
 
   fn push(&mut self, who: &str, text: String, of: Of) {
     let who = who.to_owned();
-    self.parts.push(Part { who, text, of });
+    self.parts.push(Part {
+      who,
+      helper: None,
+      text,
+      of,
+    });
   }
 
   pub fn told(self) -> String {
@@ -145,23 +166,23 @@ impl Transcript {
 
   fn cover_all(&mut self) {
     let Some(cover) = self.cover.clone() else { return };
-    let mut last: HashMap<String, usize> = HashMap::new();
-    for at in 0..self.parts.len() {
-      let (before, now) = self.parts.split_at_mut(at);
-      let part = &mut now[0];
-      if part.of == Of::Words
-        && let Some(before) = last.insert(part.who.clone(), at).map(|at| &mut before[at])
-      {
-        // Somebody else can have come in between while a secret was written.
-        let both = format!("{}{}", before.text, part.text);
-        let covered = cover(both.clone());
-        if covered != both && covered != format!("{}{}", before.text, cover(part.text.clone())) {
-          before.text.clear();
-          part.text = both;
-        }
+    let mut streams: HashMap<(Option<u32>, &str), Vec<usize>> = HashMap::new();
+    for (at, part) in self.parts.iter().enumerate().filter(|(_, part)| part.of == Of::Words) {
+      streams.entry((part.helper, &part.who)).or_default().push(at);
+    }
+    let streams: Vec<_> = streams.into_values().collect();
+    for places in streams {
+      let mut texts: Vec<_> = places.iter().map(|at| take(&mut self.parts[*at].text)).collect();
+      cover_stream(&mut texts, &cover);
+      for (at, text) in places.into_iter().zip(texts) {
+        self.parts[at].text = text;
       }
-      part.who = cover(std::mem::take(&mut part.who));
-      part.text = cover(std::mem::take(&mut part.text));
+    }
+    for part in &mut self.parts {
+      part.who = cover(take(&mut part.who));
+      if part.of != Of::Words {
+        part.text = cover(take(&mut part.text));
+      }
     }
   }
 
@@ -174,6 +195,39 @@ impl Transcript {
 impl Part {
   fn written(&self) -> String {
     format!("[{}]\n{}", self.who, self.text.trim())
+  }
+}
+
+/// Others can have said something between two of these texts, so a secret can go over several of them. It then stands where it ends.
+fn cover_stream(texts: &mut [String], cover: &Cover) {
+  let joined = texts.concat();
+  let covered = cover(joined.clone());
+  if covered == joined {
+    return;
+  }
+  let each: Vec<_> = texts.iter().map(|text| cover(text.clone())).collect();
+  if each.concat() == covered {
+    texts.clone_from_slice(&each);
+    return;
+  }
+  let is_between_secrets = |at: &usize| {
+    let (before, behind) = texts.split_at(*at);
+    cover(before.concat()) + &cover(behind.concat()) == covered
+  };
+  let mut places: Vec<_> = (1..texts.len()).collect();
+  places.sort_by_key(|at| at.abs_diff(texts.len() / 2));
+  match places.into_iter().find(is_between_secrets) {
+    Some(at) => {
+      let (before, behind) = texts.split_at_mut(at);
+      cover_stream(before, cover);
+      cover_stream(behind, cover);
+    }
+    None => {
+      texts.fill(String::new());
+      if let Some(last) = texts.last_mut() {
+        *last = covered;
+      }
+    }
   }
 }
 
@@ -209,8 +263,10 @@ mod tests {
 
   use serde_json::json;
   use simpleharness_link::chat::Begun;
+  use simpleharness_link::goal::{By, Checked};
   use simpleharness_link::turn::{ToolAnswer, ToolCall};
 
+  use super::super::words::LONGEST_RETOLD;
   use super::*;
 
   fn told(all: Vec<What>) -> String {
@@ -322,6 +378,16 @@ mod tests {
       helped(text(begins)),
       What::Step(text(&format!("{ends}. "))),
       helped(text(ends)),
+      What::Checked(Checked {
+        condition: "It works".into(),
+        by: By::Model {
+          name: "Codex".into(),
+          tokens: 0,
+        },
+        holds: false,
+        said: format!("{}{secret}", "a".repeat(LONGEST_RETOLD - 9)),
+        took: 0,
+      }),
       What::Step(text("Done.")),
     ];
     let mut transcript = Transcript::with("Codex", 600, hides);

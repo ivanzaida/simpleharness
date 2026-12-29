@@ -1,3 +1,4 @@
+use simpleharness_core::keys::Keys;
 use simpleharness_link::chat::{Compacted, Message, SuggestionStage};
 use simpleharness_link::commands::Command;
 use simpleharness_link::turn::{SumsUp, Usage};
@@ -9,6 +10,7 @@ const WORDS: &str = "Commit this and push";
 
 #[derive(Clone, Copy, Debug)]
 enum Way {
+  FromTheCache,
   CompactsByItself,
   AfterCompact,
   OnlyTheEnd,
@@ -18,7 +20,12 @@ enum Way {
 async fn suggestion_sends_no_secret_of_the_project_or_for_all() {
   const OF_PROJECT: &str = "made-up/Project.4711";
   const FOR_ALL: &str = "made-up/Everywhere.0815";
-  for way in [Way::CompactsByItself, Way::AfterCompact, Way::OnlyTheEnd] {
+  for way in [
+    Way::FromTheCache,
+    Way::CompactsByItself,
+    Way::AfterCompact,
+    Way::OnlyTheEnd,
+  ] {
     let office = Office::new(&[]).await;
     let api = NewAccount {
       agent: simpleharness_link::settings::deepseek(),
@@ -30,7 +37,7 @@ async fn suggestion_sends_no_secret_of_the_project_or_for_all() {
     let api = office.parts.settings.change(Change::AddAccount(api)).await;
     let api = api.unwrap().unwrap();
     let (account, cached) = match way {
-      Way::CompactsByItself => (CLAUDE, 900),
+      Way::FromTheCache | Way::CompactsByItself => (CLAUDE, 900),
       Way::AfterCompact => (CLAUDE, 0),
       Way::OnlyTheEnd => (&*api, 0),
     };
@@ -83,7 +90,7 @@ async fn suggestion_sends_no_secret_of_the_project_or_for_all() {
         office.cast.plays(account, does("Done.", 100));
         screen.say(&room, "Go on.", account).await;
       }
-      Way::OnlyTheEnd => {
+      Way::FromTheCache | Way::OnlyTheEnd => {
         office.cast.plays(account, does("Done.", 100));
         screen.say(&room, "Go on.", account).await;
       }
@@ -118,6 +125,33 @@ async fn suggestion_sends_no_secret_of_the_project_or_for_all() {
       "{way:?}\n\n{prompt}"
     );
   }
+}
+
+#[tokio::test]
+async fn suggestion_is_none_if_the_value_of_a_secret_is_gone() {
+  let office = Office::new(&[]).await;
+  let room = with_two_replies(&office).await;
+  let before = office.keys.names();
+  let secret = Change::AddSecret(NewSecret {
+    name: "TOKEN".into(),
+    value: Typed::new("made-up/Value.4711"),
+    purpose: String::new(),
+    project: None,
+  });
+  office.change(secret).await;
+  for key in office.keys.names().iter().filter(|key| !before.contains(key)) {
+    office.keys.remove(key).unwrap();
+  }
+  let id = room.chat().id();
+  room.chat().all_saved().await;
+  drop(room);
+  let log = office.path(&format!("logs/{id}.jsonl"));
+  until(|| ToolLog::open(&log).is_ok()).await;
+  let office = office.restart().await;
+  let room = office.open(id).await;
+  suggests(&room).await;
+  until(|| stage(&room).is_none()).await;
+  assert_eq!(office.cast.given().len(), 2, "nothing went out");
 }
 
 fn replies(words: &'static str) -> Scene {

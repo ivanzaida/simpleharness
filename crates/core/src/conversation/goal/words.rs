@@ -4,7 +4,7 @@ use crate::tools::commands::long;
 use crate::tools::web_fetch::from_outside;
 
 const APP: &str = "[This comes from the app that you are in, and not from the user.]";
-const LONGEST_RETOLD: usize = 300;
+pub(super) const LONGEST_RETOLD: usize = 300;
 
 pub fn told(checked: &Checked) -> String {
   let Checked {

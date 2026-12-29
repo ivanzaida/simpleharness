@@ -4,12 +4,13 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::Value;
 use simpleharness_link::chat::{Begun, ChatId, Entry, Question, Reply, What};
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::{Goal, State as GoalState};
 use simpleharness_link::memory::{About, Background, Memory, SaidBefore, Written};
 use simpleharness_link::question::{PlanReply, ProposedPlan};
-use simpleharness_link::turn::{Helped, HelperNews, Usage};
+use simpleharness_link::turn::{Helped, HelperNews, Step, Usage};
 use simpleharness_link::visible::written_out;
 
 use super::changes::Files;
@@ -136,7 +137,8 @@ pub(super) fn make(look: &Connection, chat: ChatId, parts: Parts, cover: &Cover)
   // What came before the last memory is in that one.
   let mut history = History::of("", "", None, 0, false);
   between(look, chat, last(look, chat)?.saturating_sub(1), u64::MAX, |entry| {
-    history.add(entry);
+    // The history shortens what the app has said, and half a secret is not found.
+    history.add(covered_entry(&entry, cover).unwrap_or(entry));
   })?;
   let StillToTell {
     about,
@@ -192,6 +194,42 @@ pub(super) fn make(look: &Connection, chat: ChatId, parts: Parts, cover: &Cover)
     },
     usage: parts.usage,
   })
+}
+
+/// `None` if it cannot be told without what is hidden. A piece of a text stays as it is, for the secret can go on in the next one.
+pub(super) fn covered_entry(entry: &Entry, cover: &Cover) -> Option<Entry> {
+  let mut value = serde_json::to_value(entry).ok()?;
+  if !is_piece(&entry.what) {
+    cover_texts(&mut value, cover);
+  }
+  serde_json::from_value(value).ok()
+}
+
+fn is_piece(what: &What) -> bool {
+  let (What::Step(step)
+  | What::Helped(Helped {
+    what: HelperNews::Step(step),
+    ..
+  })) = what
+  else {
+    return false;
+  };
+  matches!(step, Step::Text(_) | Step::Thought(_))
+}
+
+/// Whether something had to be hidden. The names of the fields stay.
+pub(super) fn cover_texts(value: &mut Value, cover: &Cover) -> bool {
+  match value {
+    Value::String(text) => {
+      let covered = cover(text.clone());
+      let is_other = covered != *text;
+      *text = covered;
+      is_other
+    }
+    Value::Array(all) => all.iter_mut().fold(false, |had, one| cover_texts(one, cover) | had),
+    Value::Object(all) => all.values_mut().fold(false, |had, one| cover_texts(one, cover) | had),
+    _ => false,
+  }
 }
 
 fn covered(about: About, cover: &Cover) -> About {

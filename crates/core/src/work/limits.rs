@@ -287,6 +287,10 @@ impl Agent for Watched {
     })
   }
 
+  fn sent_again<'a>(&'a self, session: &'a str) -> BoxFuture<'a, Result<Vec<String>, AgentError>> {
+    self.agent.sent_again(session)
+  }
+
   fn takes_messages(&self) -> bool {
     self.agent.takes_messages()
   }

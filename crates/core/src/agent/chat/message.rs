@@ -54,6 +54,25 @@ pub enum Message {
   },
 }
 
+impl Message {
+  pub fn texts(&self) -> Vec<&str> {
+    match self {
+      Self::Person { text, .. } | Self::Told { text, .. } | Self::Tool { text, .. } | Self::App { text } => vec![text],
+      Self::Model {
+        text, reasoning, calls, ..
+      } => {
+        let calls = calls.iter().map(|call| call.arguments.as_str());
+        [text.as_str()]
+          .into_iter()
+          .chain(reasoning.as_deref())
+          .chain(calls)
+          .collect()
+      }
+      Self::Summary { text, last_said } => [text.as_str()].into_iter().chain(last_said.as_deref()).collect(),
+    }
+  }
+}
+
 /// New is what came after the last answer of the model. What the person says now is never left out.
 #[derive(Clone, Copy, Debug)]
 pub struct LeaveOut {

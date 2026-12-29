@@ -63,13 +63,14 @@ impl Secrets {
           hidden.add_any(&value);
           known.insert(secret.key.clone());
         }
-        Err(why) if why.key == "secret.not_read" => {
+        // The person has just removed it.
+        Err(why) if why.key == "secret.gone" => {}
+        Err(why) => {
           let why = why.whole().sentence;
           return Err(format!(
             "Nothing can be told of the chat, for a secret in it could not be hidden. {why}"
           ));
         }
-        Err(_) => {}
       }
     }
     Ok(())

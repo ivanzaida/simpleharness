@@ -1,3 +1,5 @@
+use simpleharness_core::agent::ChatApi;
+use simpleharness_core::secret::Secret;
 use simpleharness_link::chat::{Suggestion, SuggestionStage as Stage};
 use simpleharness_link::commands::{Command as Picked, Whose};
 use simpleharness_link::messages::Until;
@@ -9,6 +11,7 @@ use super::memory::{Secrets, WINDOW, WRITTEN, is_over, makes_room, writes};
 use super::waiting::until as waits_for;
 use super::*;
 use crate::support::clock::Played;
+use crate::support::model::{Model, Say};
 
 const WORDS: &str = "Commit this and push";
 const ASKS: &str = "What will the user most likely want to write next in this chat?";
@@ -450,6 +453,126 @@ async fn suggestion_without_a_cache_does_not_begin_in_the_middle_of_a_secret() {
   assert_eq!(asking.gets().await, words(WORDS));
   let prompt = asking.agent.turns().pop().unwrap().prompt;
   assert!(prompt.contains("[Codex]\nIt is ●●●. On."), "{prompt}");
+}
+
+fn helper_does(step: Step) -> What {
+  What::Helped(Helped {
+    helper: 1,
+    what: HelperNews::Step(step),
+  })
+}
+
+#[tokio::test]
+async fn suggestion_hides_a_secret_that_came_in_pieces_with_others_between_them() {
+  let says = |words: &str| What::Step(text(words));
+  let in_three = vec![
+    says("It is hun"),
+    helper_does(text("I look.")),
+    says("ter"),
+    helper_does(call("1", "read_file", "a.rs")),
+    says("2."),
+  ];
+  // The two hundred newest entries begin with the second half.
+  let far_back = vec![
+    says("It is hunt"),
+    helper_does(call("1", "read_file", "a.rs")),
+    says("er2."),
+  ];
+  let far_back = far_back.into_iter().chain((0..199).map(|_| says(" On."))).collect();
+  let of_helper = vec![
+    helper_does(text("It is hun")),
+    says("I wait."),
+    helper_does(text("ter")),
+    says("Still."),
+    helper_does(text("2.")),
+  ];
+  for (all, pieces) in [
+    (in_three, ["hun", "ter\n", "\n2."]),
+    (far_back, ["hun", "er2", "\n2."]),
+    (of_helper, ["hun", "ter\n", "\n2."]),
+  ] {
+    for cached in [900, 0] {
+      let runner = Runner::new().await;
+      let parts = [replies(cached), replies(cached), answers(WORDS, 0)];
+      let mut asking = Asking::new(&runner, parts).await;
+      asking.say("Fix it.").await;
+      asking.say("And now?").await;
+      asking.chat.all_saved().await;
+      let last = runner.last_saved(&asking.chat);
+      for (number, what) in (last.number + 1..).zip(all.clone()) {
+        let entry = Entry {
+          number,
+          what,
+          ..last.clone()
+        };
+        let entry = serde_json::to_string(&entry).unwrap();
+        let of = (asking.chat.id() as i64, number as i64, entry);
+        let insert = "INSERT INTO chat_entries VALUES (?, ?, ?)";
+        runner.look().execute(insert, of).unwrap();
+      }
+      assert_eq!(asking.gets().await, words(WORDS));
+      let request = asking.agent.turns().pop().unwrap();
+      assert_eq!(request.session, None);
+      let chat = request.prompt.split(ASKS).next().unwrap();
+      assert!(chat.contains("●●●."), "{chat}");
+      for piece in pieces {
+        assert!(!chat.contains(piece), "{piece}\n\n{chat}");
+      }
+    }
+  }
+}
+
+fn by_api(url: &str, runner: &Runner, instructions: &str) -> Answerer {
+  let api = ChatApi::new("Local", url, Secret::new("sk-made-up")).with_sessions(runner.store.clone());
+  Answerer {
+    agent: Arc::new(api),
+    model: Some("small".into()),
+    instructions: instructions.into(),
+    around: Arc::new(Secrets(Ok(()))),
+    ..by("Local", &Script::new([]))
+  }
+}
+
+#[tokio::test]
+async fn suggestion_of_an_api_sends_its_own_messages_again_only_without_a_secret() {
+  let says = |words: &str| {
+    let choices = json!([{"index": 0, "delta": {"content": words}, "finish_reason": "stop"}]);
+    let usage = json!({"prompt_tokens": 1000, "prompt_cache_hit_tokens": 900, "completion_tokens": 5});
+    let event = json!({"id": "a", "model": "small", "choices": choices, "usage": usage});
+    Say::Raw {
+      status: 200,
+      headers: vec![("content-type", "text/event-stream".into())],
+      pieces: vec![format!("data: {event}\n\ndata: [DONE]\n\n").into_bytes()],
+    }
+  };
+  for (said, instructions, sends_all) in [
+    ("Take the key.", "Be brief.", true),
+    ("Take hunter2.", "Be brief.", false),
+    ("Take the key.", "The key is hunter2.", false),
+  ] {
+    let runner = Runner::new().await;
+    let model = Model::start([says("I have it."), says("Done."), says(WORDS)]).await;
+    let chat = runner.chat().await;
+    let mut watch = chat.watch(0);
+    for words in [said, "And now?"] {
+      let by = by_api(&model.url, &runner, instructions);
+      chat.say(message(words), by).await.unwrap();
+      to_the_end(&mut watch).await;
+    }
+    let reply = chat.suggestion().unwrap().reply;
+    let due = chat.begins_suggestion(reply).await.unwrap().unwrap();
+    let by = by_api(&model.url, &runner, instructions);
+    in_time(chat.asks_for_suggestion(due, by, Vec::new())).await;
+    assert_eq!(chat.suggestion().map(|suggestion| suggestion.stage), words(WORDS));
+
+    let asked = model.asked();
+    assert_eq!(asked.len(), 3);
+    let sent = asked[2].body.to_string();
+    assert!(sent.contains(ASKS) && !sent.contains("hunter2"), "{sent}");
+    let messages = asked[2].body["messages"].as_array().unwrap().len();
+    assert_eq!(messages > 2, sends_all, "{sent}");
+    assert_eq!(sent.contains("●●●"), said.contains("hunter2"), "{sent}");
+  }
 }
 
 #[tokio::test]
