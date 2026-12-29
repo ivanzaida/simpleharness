@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use super::just_put::{comes_back, has_just_come_back, is_just_put, is_put};
-use super::through::is_taken_back;
+use super::through::{forgets_presses, is_taken_back};
 use crate::chat::attached::Attaching;
 use crate::chat::attached::queue::{Queue, change};
 use crate::chat::refused::forget_all_refused;
 use crate::desk::Desk;
-use crate::known::{Draft, Editing, Edits, Is, OpenChat, Opening};
+use crate::known::{Draft, Editing, Edits, InQueue, Is, OpenChat, Opening};
 use crate::story::{Key, Says};
 
 pub fn begins_or_ends(desk: &Desk, chat: &OpenChat, message: u64) {
@@ -61,6 +61,7 @@ pub fn ends(desk: &Desk, chat: &OpenChat) {
   if chat.sending.get_untracked() || has_just_come_back(desk, chat) {
     return;
   }
+  forgets_presses(chat);
   leaves(chat);
   chat.caret_goes_back();
   comes_back(&desk.clock, chat);
@@ -78,6 +79,7 @@ pub fn takes_back(desk: &Desk, chat: &OpenChat) {
   if chat.sending.get_untracked() || !is_meant {
     return;
   }
+  forgets_presses(chat);
   if let Some(editing) = chat.stops_editing() {
     change(&Queue::of(chat), |queue| queue.forgets(&editing.draft));
     is_taken_back(chat, &editing);
@@ -97,7 +99,10 @@ pub fn leaves(chat: &OpenChat) {
     }
     match &editing.what {
       Edits::Earlier { .. } | Edits::Sent { .. } => {}
-      Edits::Waiting { row, taken, .. } => chat.put_back(row.clone(), (**taken).clone()),
+      Edits::Waiting { row, before, taken, .. } => {
+        let (row, before) = (row.clone(), before.clone());
+        chat.put_back(InQueue { row, before }, (**taken).clone());
+      }
       Edits::Planned { number, held, .. } => match held.get_untracked().is {
         Is::There { .. } | Is::LeftByTheWindowBefore { .. } => chat.let_go_planned(*number),
         // Another window can have it by now.

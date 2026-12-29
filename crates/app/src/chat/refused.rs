@@ -14,7 +14,7 @@ use simpleharness_ui::theme::Space;
 use crate::chat::attached::{LeftOut, NoLongerKept};
 use crate::chat::going_back::StayAfterAll;
 use crate::desk::Desk;
-use crate::known::{NotDone, OpenChat};
+use crate::known::{Edits, NotDone, OpenChat};
 use crate::story::Key;
 
 const NAMED: usize = 3;
@@ -41,6 +41,7 @@ pub struct Refused {
   close_no_longer_kept: Arc<dyn Fn() + Send + Sync>,
   close_stay: Arc<dyn Fn() + Send + Sync>,
   close_read_already: Arc<dyn Fn() + Send + Sync>,
+  close_missing: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Component for Refused {
@@ -79,6 +80,16 @@ impl Component for Refused {
         places.to_message_box();
       })
     };
+    let close_missing = {
+      let (places, chat) = (places.clone(), chat.clone());
+      Arc::new(move || {
+        let editing = chat.editing.get_untracked();
+        if let Some(Edits::Sent { kept, .. }) = editing.as_deref().map(|editing| &editing.what) {
+          kept.update(|kept| kept.missing = Arc::default());
+        }
+        places.to_message_box();
+      })
+    };
     let stay = chat.own(Key::Entry(0));
     let close_stay = Arc::new(move || {
       set(&stay, StayAfterAll::default());
@@ -90,6 +101,7 @@ impl Component for Refused {
       close_no_longer_kept,
       close_stay,
       close_read_already,
+      close_missing,
     }
   }
 
@@ -131,7 +143,18 @@ impl Component for Refused {
       says: words.t_args("message_box.read_already", [("agent", agent)]),
       on_close: self.close_read_already.clone(),
     });
-    let notices = refused.into_iter().chain(left_out).chain(no_longer_kept);
+    let editing = chat.editing.get();
+    let missing = match editing.as_deref().map(|editing| &editing.what) {
+      Some(Edits::Sent { kept, .. }) => kept.with(|kept| kept.missing.clone()),
+      _ => Arc::default(),
+    };
+    let numbers = missing.iter().map(|number| words.number(*number).to_string());
+    let missing = joined(&words, numbers).map(|numbers| NoticeProps {
+      id: "missing-pictures-close",
+      says: words.t_count_args("message_box.missing_pictures", missing.len(), [("numbers", numbers)]),
+      on_close: self.close_missing.clone(),
+    });
+    let notices = refused.into_iter().chain(left_out).chain(no_longer_kept).chain(missing);
     let notices: Vec<Element> = notices
       .chain(stay)
       .chain(read_already)
@@ -162,14 +185,15 @@ fn why(
 
 fn named(words: &Words, names: &[String]) -> (String, usize) {
   let (named, others) = names.split_at(names.len().min(NAMED));
-  let named = named
-    .iter()
-    .map(|name| written_out(name).into_owned())
-    .reduce(|names, next| {
-      let both = words.t_args("message_box.names", [("names", names), ("next", next)]);
-      both.to_string()
-    });
+  let named = joined(words, named.iter().map(|name| written_out(name).into_owned()));
   (named.unwrap_or_default(), others.len())
+}
+
+fn joined(words: &Words, all: impl Iterator<Item = String>) -> Option<String> {
+  all.reduce(|names, next| {
+    let both = words.t_args("message_box.names", [("names", names), ("next", next)]);
+    both.to_string()
+  })
 }
 
 #[derive(Clone)]

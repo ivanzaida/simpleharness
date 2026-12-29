@@ -5,28 +5,34 @@ use simpleharness_link::chat::{ChatId, Message, Picture, Waiting};
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::OfGoal;
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, With};
-use simpleharness_ui::signals::{set, until};
+use simpleharness_ui::signals::set;
 
 use super::sending::bring_back;
 use super::{list, stand};
 use crate::chat::message_box::{editing, sent};
 use crate::known::connection::{No, asking, until_answered};
-use crate::known::{Known, OpenChat, remembered};
+use crate::known::{InQueue, Known, OpenChat, TookOut, remembered};
 
 /// It takes longer only if an agent is just getting the message. Who has it can then be unsure until the turn ends.
 const PATIENCE: Duration = Duration::from_millis(300);
 
-/// An agent can get it before the window has heard of it.
-const MOST: Duration = Duration::from_secs(1);
-
 /// After `Some` nobody else has it any more.
-type Taken = Result<Option<TakenOut>, Refusal>;
+type HeldPlanned = Result<Option<TakenOut>, Refusal>;
 
 fn of(chat: &OpenChat) -> Option<(Known, ChatId)> {
   chat.known.upgrade().map(Known).zip(chat.number.get_untracked())
 }
 
-fn taken(answer: Result<Reply, No>) -> Taken {
+fn took_out(answer: Result<Reply, No>) -> Result<TookOut, Refusal> {
+  match answer.map_err(No::refusal)? {
+    Reply::TookOut(Some(taken)) => Ok(TookOut::Here(taken.into())),
+    Reply::TookOut(None) => Ok(TookOut::Gone),
+    Reply::AgentHasIt => Ok(TookOut::AgentHasIt),
+    other => unreachable!("the runner answers what it is asked and not {other:?}"),
+  }
+}
+
+fn held_planned(answer: Result<Reply, No>) -> HeldPlanned {
   match answer.map_err(No::refusal)? {
     Reply::TookOut(taken) => Ok(taken),
     other => unreachable!("the runner answers what it is asked and not {other:?}"),
@@ -34,7 +40,7 @@ fn taken(answer: Result<Reply, No>) -> Taken {
 }
 
 /// `then` may hold nothing of the window, which can close before the answer comes.
-pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Taken) + Send + 'static) {
+pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Result<TookOut, Refusal>) + Send + 'static) {
   let Some((known, id)) = of(chat) else {
     return;
   };
@@ -43,7 +49,10 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Taken) + Send +
   let (chat, kept_open) = (chat.clone(), chat.keep_open());
   let then = {
     let chat = chat.clone();
-    move |taken| {
+    move |taken: Result<TookOut, Refusal>| {
+      if taken.is_ok() && chat.given_back.with_untracked(|all| all.contains_key(&waiting)) {
+        chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&waiting));
+      }
       then(taken);
       if let Some(known) = chat.known.upgrade().map(Known) {
         known.has_unsent();
@@ -53,7 +62,7 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Taken) + Send +
   known.spawn(async move {
     tokio::select! {
       biased;
-      answer = &mut asked => return then(taken(answer)),
+      answer = &mut asked => return then(took_out(answer)),
       () = is_late => {}
     }
     // A closing window does not wait for this. The message then stays where it waits.
@@ -63,8 +72,8 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Taken) + Send +
       let answer = asked.await;
       then(match answer {
         // Whoever has pressed is elsewhere by now, and the row itself says that it is not sent.
-        Err(No::Lost(_)) => Ok(None),
-        answer => taken(answer),
+        Err(No::Lost(_)) => Ok(TookOut::Gone),
+        answer => took_out(answer),
       });
       chat
         .asked_back
@@ -74,7 +83,7 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Taken) + Send +
 }
 
 /// `then` may hold nothing of the window, which can close before the answer comes.
-pub fn hold_planned(chat: &OpenChat, planned: u64, then: impl FnOnce(Taken) + Send + 'static) {
+pub fn hold_planned(chat: &OpenChat, planned: u64, then: impl FnOnce(HeldPlanned) + Send + 'static) {
   let Some((known, id)) = of(chat) else {
     return;
   };
@@ -82,7 +91,7 @@ pub fn hold_planned(chat: &OpenChat, planned: u64, then: impl FnOnce(Taken) + Se
   let kept_open = chat.keep_open();
   known.spawn(async move {
     let _kept_open = kept_open;
-    then(taken(held.await));
+    then(held_planned(held.await));
   });
 }
 
@@ -99,7 +108,7 @@ pub fn hold_again(chat: &OpenChat) {
       let held = held.await;
       // The next runner is asked again.
       if !matches!(held, Err(No::Lost(_))) {
-        chat.is_held_again(planned, taken(held));
+        chat.is_held_again(planned, held_planned(held));
       }
     });
   }
@@ -113,8 +122,8 @@ pub fn let_go_planned(chat: &OpenChat, planned: u64) {
   }
 }
 
-pub fn put_back(chat: &OpenChat, row: Arc<Waiting>, taken: TakenOut) {
-  gives_back(chat, row, taken, |chat, waiting, message, with| Ask::PutBack {
+pub fn put_back(chat: &OpenChat, place: InQueue, taken: TakenOut) {
+  gives_back(chat, place, taken, |chat, waiting, message, with| Ask::PutBack {
     chat,
     waiting,
     message,
@@ -122,18 +131,9 @@ pub fn put_back(chat: &OpenChat, row: Arc<Waiting>, taken: TakenOut) {
   });
 }
 
-pub fn put_back_changed(chat: &OpenChat, row: Arc<Waiting>, changed: TakenOut) {
-  let pictures = changed.message.images.iter().map(|image| Picture {
-    name: String::new(),
-    media_type: image.media_type.clone(),
-  });
-  let row = Waiting {
-    words: changed.message.text.clone(),
-    pictures: pictures.collect(),
-    command: changed.message.command.clone(),
-    ..Waiting::clone(&row)
-  };
-  gives_back(chat, row.into(), changed, |chat, waiting, message, with| {
+pub fn put_back_changed(chat: &OpenChat, place: InQueue, changed: TakenOut) {
+  let place = with_message(place, &changed.message);
+  gives_back(chat, place, changed, |chat, waiting, message, with| {
     Ask::PutBackChanged {
       chat,
       waiting,
@@ -143,44 +143,57 @@ pub fn put_back_changed(chat: &OpenChat, row: Arc<Waiting>, changed: TakenOut) {
   });
 }
 
-fn gives_back(
-  chat: &OpenChat,
-  row: Arc<Waiting>,
-  taken: TakenOut,
-  ask: impl FnOnce(ChatId, u64, Message, With) -> Ask,
-) {
+fn with_message(place: InQueue, message: &Message) -> InQueue {
+  let pictures = message.images.iter().map(|image| Picture {
+    name: String::new(),
+    media_type: image.media_type.clone(),
+  });
+  let row = Waiting {
+    words: message.text.clone(),
+    pictures: pictures.collect(),
+    command: message.command.clone(),
+    ..Waiting::clone(&place.row)
+  };
+  InQueue {
+    row: row.into(),
+    ..place
+  }
+}
+
+fn gives_back(chat: &OpenChat, place: InQueue, taken: TakenOut, ask: impl FnOnce(ChatId, u64, Message, With) -> Ask) {
   let Some((known, id)) = of(chat) else {
     return;
   };
   let (chat, kept_open, message) = (chat.clone(), chat.keep_open(), taken.message.clone());
-  let number = row.number;
+  let (number, row) = (place.row.number, place.row.clone());
   let ask = ask(id, number, taken.message, taken.with.fixed());
-  is_told_of(&known, &chat, number);
+  chat.goes_back.update(|all| _ = all.insert(number));
   let when_lost = {
     let chat = chat.clone();
-    move || stand(&chat).change(|stand| stand.goes_back_later(&row))
+    move || {
+      stand(&chat).change(|stand| stand.goes_back_later(&row));
+      chat.goes_back.update(|all| _ = all.remove(&number));
+    }
   };
   until_answered(&known, ask, when_lost, move |known, answer| {
     let _kept_open = kept_open;
     stand(&chat).change(|stand| stand.went_back(number, answer.is_ok()));
-    if let Err(no) = answer {
-      chat.draft.begins_with_message(message);
-      remembered::changed(known);
-      chat.refused.set(Some(no.refusal().into()));
-    }
-  });
-}
-
-fn is_told_of(known: &Known, chat: &OpenChat, number: u64) {
-  chat.goes_back.update(|all| _ = all.insert(number));
-  let (chat, too_long) = (chat.clone(), known.0.clock.after(MOST));
-  known.0.runtime.spawn(async move {
-    tokio::select! {
-      () = until(&chat.waiting, move |rows| rows.iter().any(|row| row.number == number)) => {}
-      () = too_long => {}
+    match answer {
+      Ok(_) => is_given_back(&chat, place),
+      Err(no) => {
+        chat.draft.begins_with_message(message);
+        remembered::changed(known);
+        chat.refused.set(Some(no.refusal().into()));
+      }
     }
     chat.goes_back.update(|all| _ = all.remove(&number));
   });
+}
+
+pub fn is_given_back(chat: &OpenChat, place: InQueue) {
+  chat
+    .given_back
+    .update(|all| _ = Arc::make_mut(all).insert(place.row.number, place));
 }
 
 /// Of a window that closes nobody else knows what it has taken out.

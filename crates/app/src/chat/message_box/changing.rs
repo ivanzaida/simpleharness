@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,14 +11,11 @@ use simpleharness_ui::signals::{set, until};
 
 use super::just_put::{is_just_put, is_put};
 use super::sent::is_taken;
-use super::through::stand_before;
+use super::through::{ahead_in_queue, times_left};
 use crate::chat::refused::{ReadAlready, forget_all_refused};
 use crate::desk::Desk;
-use crate::known::{Attached, Draft, Editing, Edits, Held, OpenChat};
+use crate::known::{Attached, Draft, Editing, Edits, Held, InQueue, OpenChat, TookOut};
 use crate::story::Key;
-
-/// The answer can come before the news of the chat.
-const UNTIL_TOLD: Duration = Duration::from_secs(5);
 
 /// The runner answers each time with the whole message, and may need longer than a double click.
 #[derive(Default)]
@@ -128,14 +125,19 @@ fn brings(clock: &Clock, chat: &OpenChat, waiting: u64, pressed: Duration) {
   let Some(row) = rows.iter().find(|row| row.number == waiting).cloned() else {
     return;
   };
-  let (clock, own, before) = (clock.clone(), chat.clone(), in_box(chat));
-  let stand_before = stand_before(chat, waiting);
+  let (clock, own) = (clock.clone(), chat.clone());
+  let (before, left_before) = (InBox::now(chat), times_left(chat));
+  let place = InQueue {
+    before: ahead_in_queue(chat, waiting),
+    row,
+  };
   chat.take_out(waiting, move |taken| match taken {
-    Ok(Some(taken)) if has_gone_on(&own, waiting, &before) => own.put_back(row, taken),
-    Ok(Some(taken)) => {
-      comes(&clock, &own, pressed, (row, stand_before), taken);
+    Ok(TookOut::Here(taken)) if times_left(&own) != left_before || has_gone_on(&own, waiting, &before) => {
+      own.put_back(place, *taken);
     }
-    Ok(None) => says_who_has_it(&own, &row),
+    Ok(TookOut::Here(taken)) => comes(&clock, &own, pressed, place, *taken),
+    Ok(TookOut::AgentHasIt) => says_who_has_it(&own, &place.row),
+    Ok(TookOut::Gone) => {}
     Err(refusal) => own.refused.set(Some(refusal.into())),
   });
 }
@@ -176,43 +178,35 @@ fn brings_a_planned(clock: &Clock, chat: &OpenChat, planned: u64, pressed: Durat
   }
 }
 
-/// It can also be gone because another window has it, and then there is nothing to say.
 pub fn says_who_has_it(chat: &OpenChat, row: &Waiting) {
-  let (chat, number, agent) = (chat.clone(), row.number, row.by.agent.clone());
-  let Some((runtime, too_long)) = chat.runs_for(UNTIL_TOLD) else {
-    return;
-  };
-  runtime.spawn(async move {
-    tokio::select! {
-      () = until(&chat.entered, move |entered| entered.contains(&number)) => {
-        set(&chat.own(Key::Entry(0)), ReadAlready(Some(agent)));
-      }
-      () = too_long => {}
-    }
-  });
+  set(&chat.own(Key::Entry(0)), ReadAlready(Some(row.by.agent.clone())));
 }
 
-pub type InBox = (Draft, String, Arc<[Attached]>);
+#[derive(PartialEq)]
+pub struct InBox {
+  draft: Draft,
+  text: String,
+  pictures: Arc<[Attached]>,
+}
 
-pub fn in_box(chat: &OpenChat) -> InBox {
-  let draft = chat.in_box_untracked();
-  let (text, pictures) = (draft.text.get_untracked(), draft.pictures.get_untracked());
-  (draft, text, pictures)
+impl InBox {
+  pub fn now(chat: &OpenChat) -> Self {
+    let draft = chat.in_box_untracked();
+    Self {
+      text: draft.text.get_untracked(),
+      pictures: draft.pictures.get_untracked(),
+      draft,
+    }
+  }
 }
 
 /// If it takes long, the person does something else, and the rest of a sentence would go on in the message that comes.
 pub fn has_gone_on(chat: &OpenChat, waiting: u64, before: &InBox) -> bool {
   let is_late = is_asked_back(chat, waiting);
-  chat.sending.get_untracked() || is_late && (!chat.is_shown() || in_box(chat) != *before)
+  chat.sending.get_untracked() || is_late && (!chat.is_shown() || InBox::now(chat) != *before)
 }
 
-fn comes(
-  clock: &Clock,
-  chat: &OpenChat,
-  pressed: Duration,
-  (row, before): (Arc<Waiting>, BTreeSet<u64>),
-  taken: TakenOut,
-) {
+fn comes(clock: &Clock, chat: &OpenChat, pressed: Duration, InQueue { row, before }: InQueue, taken: TakenOut) {
   let TakenOut { message, with, .. } = taken.clone();
   let draft = Draft::of(message);
   let what = Edits::Waiting {
@@ -242,8 +236,8 @@ pub fn removes(desk: &Desk, chat: &OpenChat, waiting: u64) {
   let rows = chat.waiting.get_untracked();
   let row = rows.iter().find(|row| row.number == waiting).cloned();
   chat.take_out(waiting, move |taken| match taken {
-    Ok(Some(_)) => {}
-    Ok(None) => row.iter().for_each(|row| says_who_has_it(&own, row)),
+    Ok(TookOut::Here(_) | TookOut::Gone) => {}
+    Ok(TookOut::AgentHasIt) => row.iter().for_each(|row| says_who_has_it(&own, row)),
     Err(refusal) => own.refused.set(Some(refusal.into())),
   });
   goes_to_the_box(desk, chat);

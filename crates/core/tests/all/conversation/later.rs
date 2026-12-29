@@ -174,7 +174,11 @@ async fn later_message_begins_a_turn_at_its_time() {
     .until(|shown| planned(shown) == [("Look at the log.", millis("2026-12-11T09:00"))])
     .await;
   let said = shown.entries.iter().filter(|entry| matches!(entry.what, What::Said(_)));
-  assert!(said.clone().all(|entry| entry.planned_by.is_none()));
+  assert!(
+    said
+      .clone()
+      .all(|entry| entry.planned_by.is_none() && entry.was_planned)
+  );
   assert_eq!(said.count(), 2);
   assert_eq!(last_words(&agent)[1], "Look at the log.");
 }

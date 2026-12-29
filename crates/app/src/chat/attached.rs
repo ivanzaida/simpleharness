@@ -103,31 +103,66 @@ impl Attaching {
   }
 
   pub fn kept_with_a_message(&self, pictures: &[Picture]) {
-    let Some(number) = self.chat.number.get_untracked().filter(|_| !pictures.is_empty()) else {
-      return;
-    };
+    if let Some(got) = self.looks_up(pictures) {
+      self.reads(pictures.len(), async move {
+        let Kept { pictures, missing } = got.await;
+        Read {
+          pictures: pictures.to_vec(),
+          no_longer_kept: missing.len(),
+          ..Read::default()
+        }
+      });
+    }
+  }
+
+  /// The copy itself says what is missing, for it can be out of the box by the time that this is known.
+  pub fn kept_with_a_copied_message(&self, pictures: &[Picture], kept: Signal<Kept>) {
+    if let Some(got) = self.looks_up(pictures) {
+      self.reads(pictures.len(), async move {
+        let got = got.await;
+        let pictures = got.pictures.to_vec();
+        kept.set(got);
+        Read {
+          pictures,
+          ..Read::default()
+        }
+      });
+    }
+  }
+
+  fn looks_up(&self, pictures: &[Picture]) -> Option<impl Future<Output = Kept> + Send + use<>> {
+    let number = self.chat.number.get_untracked().filter(|_| !pictures.is_empty())?;
     let pictures = pictures.to_vec();
     let (desk, bytes) = (self.desk.clone(), self.chat.own::<Bytes>(Key::Entry(0)).get_untracked());
-    self.reads(pictures.len(), async move {
+    Some(async move {
       let got = pictures
         .iter()
         .map(|picture| look_up(&desk, &bytes, number, &picture.name));
-      let there = join_all(got).await.into_iter().filter_map(|got| match got {
-        Got::There(Image { media_type, bytes }) => {
-          // The box tells its pictures apart by their bytes, and the same one can be in a message twice.
-          let bytes = Arc::from(&*bytes);
-          Some(Attached::from(Image { media_type, bytes }))
+      let (mut there, mut missing) = (Vec::new(), Vec::new());
+      for (at, got) in join_all(got).await.into_iter().enumerate() {
+        match got {
+          Got::There(Image { media_type, bytes }) => {
+            // The box tells its pictures apart by their bytes, and the same one can be in a message twice.
+            let bytes = Arc::from(&*bytes);
+            there.push(Attached::from(Image { media_type, bytes }));
+          }
+          Got::NotYet | Got::Never => missing.push(at + 1),
         }
-        Got::NotYet | Got::Never => None,
-      });
-      let there: Vec<Attached> = there.collect();
-      Read {
-        no_longer_kept: pictures.len() - there.len(),
-        pictures: there,
-        ..Read::default()
       }
-    });
+      Kept {
+        pictures: there.into(),
+        missing: missing.into(),
+      }
+    })
   }
+}
+
+/// Of the pictures of a message in the chat.
+#[derive(Clone, Default, PartialEq)]
+pub struct Kept {
+  pub pictures: Arc<[Attached]>,
+  /// Counted from one, as a person sees them numbered.
+  pub missing: Arc<[usize]>,
 }
 
 #[derive(Clone, Default)]

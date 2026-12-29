@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::database::{Session, sql};
 use super::keeper::{Begin, Order};
-use super::shared::{Running, Shared, State};
+use super::shared::{New, Running, Shared, State};
 use super::{Answerer, Chat, ChatError, Reason};
 use crate::agent::chat::HEADINGS;
 use crate::tools::{ToolAnswer, ToolCall, ToolDefinition, Toolbox};
@@ -29,6 +29,7 @@ pub(super) type Forget = Box<dyn FnOnce() + Send + Sync>;
 
 pub(super) struct Compacts {
   pub keep: String,
+  pub was_planned: bool,
   pub forget_what_was_read: Forget,
 }
 
@@ -121,7 +122,8 @@ impl State {
     self.follows = false;
     self.suggestion_goes();
     let (keep, stop) = (compacts.keep.clone(), CancellationToken::new());
-    let begun = self.append(What::Compacts { by: by.begun(), keep }.into());
+    let what = New::from(What::Compacts { by: by.begun(), keep });
+    let begun = self.append(what.planned_if(compacts.was_planned));
     self.turn = Some(Running::compacting(begun, &by, stop.clone()));
     let begin = Begin {
       begun,
@@ -160,6 +162,7 @@ impl Chat {
       state.can_begin()?;
       let compacts = Compacts {
         keep,
+        was_planned: false,
         forget_what_was_read,
       };
       Ok::<_, ChatError>(self.begin_compacting(state, by, compacts))
@@ -181,11 +184,12 @@ impl Chat {
         return Err(ChatError::Working);
       }
       state.can_be_saved()?;
-      let Some(keep) = state.take_compact(waiting) else {
+      let Some((keep, was_planned)) = state.take_compact(waiting) else {
         return Ok(None);
       };
       let compacts = Compacts {
         keep,
+        was_planned,
         forget_what_was_read,
       };
       let begun = self.begin_compacting(state, by, compacts);

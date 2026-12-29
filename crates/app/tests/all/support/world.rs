@@ -260,6 +260,9 @@ impl World {
       Ask::TakeOut { chat, waiting } => {
         let chat = self.chat_mut(*chat)?;
         let taken = chat.takes_planned_out(*waiting).or_else(|| chat.take_out(*waiting));
+        if taken.is_none() && chat.entered.iter().any(|(entered, _)| entered == waiting) {
+          return Ok(Reply::AgentHasIt);
+        }
         return Ok(Reply::TookOut(taken));
       }
       Ask::PutBack {

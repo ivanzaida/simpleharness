@@ -662,13 +662,14 @@ impl State {
   }
 
   /// `None` if it is not the next one any more.
-  pub fn take_compact(&mut self, number: u64) -> Option<String> {
+  pub fn take_compact(&mut self, number: u64) -> Option<(String, bool)> {
     if !self.follows || self.queue.next() != Some(number) || !self.queue.is_compact(number) {
       return None;
     }
     let letter = self.queue.enter(number)?;
     self.save_queue();
-    Some(Command::Compact.words(&letter.text).unwrap_or_default().to_owned())
+    let keep = Command::Compact.words(&letter.text).unwrap_or_default().to_owned();
+    Some((keep, letter.planned.is_some()))
   }
 
   pub fn enter_as_next(&mut self, number: u64) -> bool {

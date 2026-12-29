@@ -350,6 +350,7 @@ mod tests {
         what,
         pictures: Vec::new(),
         planned_by: None,
+        was_planned: false,
         command: None,
       };
       self.happens(Happened::Entry(Arc::new(entry)))
@@ -749,6 +750,7 @@ mod tests {
       what: What::Ended(Ended::Done),
       pictures: Vec::new(),
       planned_by: None,
+      was_planned: false,
       command: None,
     };
     let ended = Happened::Entry(Arc::new(ended));

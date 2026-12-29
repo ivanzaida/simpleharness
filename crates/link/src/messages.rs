@@ -494,8 +494,10 @@ pub enum Reply {
   DocumentedModels(Vec<Model>),
   Begun(ChatId),
   WentBack(Message),
-  /// `None` if it does not wait any more: an agent has got it, or another window has taken it out.
+  /// `None` if it does not wait any more, for another window has taken it out.
   TookOut(Option<TakenOut>),
+  /// Instead of [`Reply::TookOut`].
+  AgentHasIt,
   /// `false` if none could go.
   SentFirst(bool),
   /// Those that stay come first.

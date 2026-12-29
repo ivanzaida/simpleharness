@@ -137,7 +137,7 @@ impl List {
       let is_done = |id: &ChatId| {
         self.open.get(id).is_none_or(|chat| {
           let is_edited = chat.editing.with_untracked(Option::is_some);
-          !is_edited && !chat.sending.get_untracked() && !chat.is_kept_open() && !chat.has_taken_back()
+          !is_edited && !chat.sending.get_untracked() && !chat.is_kept_open() && !chat.has_words_of_its_own()
         })
       };
       let Some(at) = self.left.iter().position(is_done) else {

@@ -27,6 +27,7 @@ pub enum News {
     text: String,
     pictures: Arc<[Picture]>,
     planned_by: Option<PlannedBy>,
+    was_planned: bool,
     is_meanwhile: bool,
     command: Option<Command>,
   },
@@ -75,6 +76,7 @@ pub enum News {
   Compacts {
     by: Begun,
     keep: String,
+    was_planned: bool,
   },
   Compacted(Compacted),
   Checked(Arc<Checked>),
@@ -115,6 +117,7 @@ impl From<Entry> for Event {
       what,
       pictures,
       planned_by,
+      was_planned,
       command,
       ..
     } = entry;
@@ -122,6 +125,7 @@ impl From<Entry> for Event {
       text,
       pictures: pictures.clone().into(),
       planned_by: planned_by.clone(),
+      was_planned,
       is_meanwhile,
       command: command.clone(),
     };
@@ -175,7 +179,7 @@ impl From<Entry> for Event {
       }
       What::Withdrawn { question } => (None, News::Withdrawn(question)),
       What::Ended(how) => (None, News::Ended(how)),
-      What::Compacts { by, keep } => (None, News::Compacts { by, keep }),
+      What::Compacts { by, keep } => (None, News::Compacts { by, keep, was_planned }),
       What::Compacted(became) => (None, News::Compacted(became)),
       What::Checked(checked) => (None, News::Checked(Arc::new(checked))),
       What::SentBy { script, text } => (None, News::SentBy(script, text)),

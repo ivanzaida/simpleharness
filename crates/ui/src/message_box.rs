@@ -629,7 +629,7 @@ impl Whole {
         "ArrowUp" => 0,
         _ => text.with_untracked(String::len),
       };
-      if let Some(caret) = caret_in_the_row_of(&field, end) {
+      if let Some(caret) = unselected_caret_in_shown_row_of(&field, end) {
         on_press(goes(caret));
       }
     }
@@ -752,8 +752,7 @@ impl Whole {
   }
 }
 
-/// `None` if it stands in another row, as they are shown, or if something is selected.
-fn caret_in_the_row_of(field: &TextInputController, byte: usize) -> Option<usize> {
+fn unselected_caret_in_shown_row_of(field: &TextInputController, byte: usize) -> Option<usize> {
   let selection = field.selection().ok()?;
   let (caret, there) = (field.caret_point(selection.caret).ok()?, field.caret_point(byte).ok()?);
   let is_in_it = (caret.y - there.y).abs() < caret.height / 2.0;

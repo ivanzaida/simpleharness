@@ -716,18 +716,18 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
       what: ScriptNews::Ended(ScriptEnded::Interrupted),
     });
     let given = given.into_iter().map(|letter| {
-      let planned_by = letter.planned_by();
+      let of_plan = (letter.planned_by(), letter.planned.is_some());
       let what = What::SaidMeanwhile(letter.text);
-      (heard, what, letter.pictures, planned_by)
+      (heard, what, letter.pictures, of_plan)
     });
-    let alone = |(at, what)| (at, what, Vec::new(), None);
-    let with_time = |what| (heard, what, Vec::new(), None);
+    let alone = |(at, what)| (at, what, Vec::new(), (None, false));
+    let with_time = |what| (heard, what, Vec::new(), (None, false));
     let before_helpers = calls.chain(questions).chain(woken).map(with_time).chain(given);
     let ends = before_helpers
       .chain(ended.into_iter().map(alone))
       .chain(turn.map(with_time))
       .chain(runs.map(with_time));
-    for ((at, what, pictures, planned_by), number) in ends.zip(first..) {
+    for ((at, what, pictures, (planned_by, was_planned)), number) in ends.zip(first..) {
       let entry = Entry {
         thinking_since: None,
         number,
@@ -735,6 +735,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
         what,
         pictures,
         planned_by,
+        was_planned,
         command: None,
       };
       insert(change, chat, &entry)?;

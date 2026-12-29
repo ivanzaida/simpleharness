@@ -1,5 +1,6 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::iter::successors;
+use std::iter::{from_fn, successors};
 use std::sync::Arc;
 
 use lurq::core::Signal;
@@ -9,14 +10,14 @@ use simpleharness_link::messages::TakenOut;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::words::slash;
 
-use super::changing::{has_gone_on, in_box, says_who_has_it};
+use super::changing::{InBox, has_gone_on, says_who_has_it};
 use super::just_put::is_no_longer_just_put;
-use crate::chat::attached::Attaching;
 use crate::chat::attached::queue::{Queue, change};
+use crate::chat::attached::{Attaching, Kept};
 use crate::chat::refused::forget_all_refused;
 use crate::chat::slash::as_sent;
 use crate::desk::Desk;
-use crate::known::{Attached, Draft, Editing, Edits, OpenChat};
+use crate::known::{Attached, Draft, Editing, Edits, InQueue, OpenChat, TookOut};
 use crate::story::{Key, Line, Says};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -25,73 +26,144 @@ pub enum Way {
   Forward,
 }
 
-/// The number of an entry, and which one it is of those that were taken back while that was the last entry.
-pub type AmongSent = (u64, usize);
+/// Those that were taken back stand behind the entry that was the last one then.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PlaceAmongSent {
+  entry: u64,
+  taken_back: usize,
+}
 
-#[derive(Clone)]
 struct Sent {
-  place: AmongSent,
+  place: PlaceAmongSent,
   text: String,
   command: Option<Command>,
   pictures: Pictures,
 }
 
-#[derive(Clone)]
 enum Pictures {
   Kept(Arc<[Picture]>),
   Here(Arc<[Attached]>),
 }
 
-impl Pictures {
-  fn is_same(&self, other: &Self) -> bool {
-    match (self, other) {
-      (Self::Kept(own), Self::Kept(other)) => {
-        let names = |all: &[Picture]| all.iter().map(|picture| picture.name.clone()).collect::<Vec<_>>();
-        names(own) == names(other)
-      }
-      (Self::Here(own), Self::Here(other)) => own == other,
-      (Self::Kept(kept), Self::Here(here)) | (Self::Here(here), Self::Kept(kept)) => kept.is_empty() && here.is_empty(),
-    }
-  }
+#[derive(Clone, Copy)]
+enum Found<'a> {
+  Said(u64, &'a str, Option<&'a Command>, &'a Arc<[Picture]>),
+  Compacts(u64, &'a str),
+  TakenBack(&'a OneTakenBack),
 }
 
-impl Sent {
-  fn of(line: &Line) -> Option<Self> {
+impl<'a> Found<'a> {
+  fn of(line: &'a Line) -> Option<Self> {
     let Key::Entry(number) = line.key else {
       return None;
     };
-    let (text, command, pictures) = match &line.says {
+    match &line.says {
       Says::You {
         text,
         command,
         pictures,
+        was_planned: false,
         ..
-      } => (text.clone(), command.clone(), pictures.clone()),
-      Says::Compacts(compacts) => {
-        let text = format!("{}{} {}", slash::SIGN, Command::Compact.name(), compacts.keep);
-        (text.trim_end().to_owned(), Some(Command::Compact), Arc::default())
+      } => Some(Self::Said(number, text, command.as_ref(), pictures)),
+      Says::Compacts(compacts) if !compacts.was_planned => Some(Self::Compacts(number, &compacts.keep)),
+      _ => None,
+    }
+  }
+
+  fn place(&self) -> PlaceAmongSent {
+    match self {
+      Self::Said(entry, ..) | Self::Compacts(entry, _) => PlaceAmongSent {
+        entry: *entry,
+        taken_back: 0,
+      },
+      Self::TakenBack(sent) => sent.place,
+    }
+  }
+
+  fn text(&self) -> Cow<'a, str> {
+    match self {
+      Self::Said(_, text, ..) => Cow::Borrowed(text),
+      Self::Compacts(_, keep) => {
+        let text = format!("{}{} {keep}", slash::SIGN, Command::Compact.name());
+        Cow::Owned(text.trim_end().to_owned())
       }
-      _ => return None,
+      Self::TakenBack(sent) => Cow::Borrowed(&sent.text),
+    }
+  }
+
+  fn kept(&self) -> &'a [Picture] {
+    match self {
+      Self::Said(_, _, _, pictures) => pictures,
+      Self::Compacts(..) | Self::TakenBack(_) => &[],
+    }
+  }
+
+  fn has_same_pictures(&self, other: &Self) -> bool {
+    match (self, other) {
+      (Self::TakenBack(own), Self::TakenBack(other)) => own.pictures == other.pictures,
+      (Self::TakenBack(taken_back), said) | (said, Self::TakenBack(taken_back)) => {
+        taken_back.pictures.is_empty() && said.kept().is_empty()
+      }
+      (own, other) => {
+        let names = other.kept().iter().map(|picture| &picture.name);
+        own.kept().iter().map(|picture| &picture.name).eq(names)
+      }
+    }
+  }
+
+  fn to_sent(self) -> Sent {
+    let (command, pictures) = match self {
+      Self::Said(_, _, command, pictures) => (command.cloned(), Pictures::Kept(pictures.clone())),
+      Self::Compacts(..) => (Some(Command::Compact), Pictures::Kept(Arc::default())),
+      Self::TakenBack(sent) => (sent.command.clone(), Pictures::Here(sent.pictures.clone())),
     };
-    Some(Self {
-      place: (number, 0),
-      text,
+    Sent {
+      place: self.place(),
+      text: self.text().into_owned(),
       command,
-      pictures: Pictures::Kept(pictures),
-    })
+      pictures,
+    }
+  }
+}
+
+struct OneTakenBack {
+  place: PlaceAmongSent,
+  text: String,
+  command: Option<Command>,
+  pictures: Arc<[Attached]>,
+}
+
+#[derive(Default)]
+struct TakenBack(Vec<OneTakenBack>);
+
+struct Copy {
+  sent: Sent,
+  draft: Draft,
+  kept: Signal<Kept>,
+}
+
+impl Copy {
+  fn is_changed(&self) -> bool {
+    let kept = self.kept.get_untracked();
+    let as_sent = match &self.sent.pictures {
+      Pictures::Kept(_) => &kept.pictures,
+      Pictures::Here(pictures) => pictures,
+    };
+    let draft = &self.draft;
+    draft.text.with_untracked(|text| *text != self.sent.text)
+      || draft.picked.with_untracked(|picked| *picked != self.sent.command)
+      || draft.pictures.with_untracked(|pictures| pictures != as_sent)
   }
 }
 
 #[derive(Default)]
-struct TakenBack(Vec<Sent>);
-
-#[derive(Default)]
-struct Copies(BTreeMap<AmongSent, Draft>);
+struct Copies(BTreeMap<PlaceAmongSent, Copy>);
 
 #[derive(Default)]
 struct Under {
   awaits_answer_for: Option<u64>,
   pressed_meanwhile: VecDeque<(Way, usize)>,
+  times_left: usize,
 }
 
 enum Next {
@@ -102,6 +174,20 @@ enum Next {
 
 pub fn forgets_copies(chat: &OpenChat) {
   chat.own::<Copies>(Key::Entry(0)).set(Copies::default());
+}
+
+/// What is on its way to the box was asked for from what stood there, and does not come over what stands there now.
+pub fn forgets_presses(chat: &OpenChat) {
+  chat.own::<Under>(Key::Entry(0)).update(|under| {
+    under.pressed_meanwhile.clear();
+    under.times_left += 1;
+  });
+}
+
+pub fn times_left(chat: &OpenChat) -> usize {
+  chat
+    .own::<Under>(Key::Entry(0))
+    .with_untracked(|under| under.times_left)
 }
 
 fn is_blocked(chat: &OpenChat, under: &Under) -> bool {
@@ -166,7 +252,7 @@ fn steps(desk: &Desk, chat: &OpenChat, way: Way, caret: usize) {
       forget_all_refused(chat);
       brings_a_copy(desk, chat, sent, way);
     }
-    Next::Waiting(row) => brings(chat, row, way),
+    Next::Waiting(row) => brings(chat, row, way, caret),
   }
 }
 
@@ -177,53 +263,93 @@ fn is_of_the_row(editing: &Editing) -> bool {
 fn next(chat: &OpenChat, way: Way) -> Option<Next> {
   let held = held_waiting(chat);
   let asked_back = chat.asked_back.get_untracked();
-  let rows = chat.waiting.get_untracked();
-  let can_come = |row: &&Arc<Waiting>| {
+  let can_come = |row: &Arc<Waiting>| {
     let is_of_the_person = row.script.is_none() && !row.was_planned;
     is_of_the_person && !asked_back.contains(&row.number) && !held.contains(&row.number)
   };
-  let rows: Vec<_> = rows.iter().filter(can_come).cloned().collect();
-  let sent = sent_oldest_first(chat);
-  let newest = || sent.last().cloned().map(Next::Sent);
+  let mut rows = rows(chat);
+  rows.retain(can_come);
+  let sent = |which| sent(chat, which).map(Next::Sent);
   let top = chat.editing.get_untracked();
   match (top.as_deref().map(|top| &top.what), way) {
     (Some(Edits::Waiting { before, .. }), Way::Back) => {
       let mut rows = rows.into_iter().rev();
       let row = rows.find(|row| before.contains(&row.number));
-      row.map(Next::Waiting).or_else(newest)
+      row.map(Next::Waiting).or_else(|| sent(Which::Newest))
     }
     (Some(Edits::Waiting { before, .. }), Way::Forward) => {
       let row = rows.into_iter().find(|row| !before.contains(&row.number));
       Some(row.map_or(Next::Before, Next::Waiting))
     }
-    (Some(Edits::Sent { place }), Way::Back) => {
-      let mut earlier = sent.iter().rev().filter(|sent| sent.place < *place);
-      earlier.next().cloned().map(Next::Sent)
-    }
-    (Some(Edits::Sent { place }), Way::Forward) => {
-      let later = sent.iter().find(|sent| sent.place > *place).cloned();
+    (Some(Edits::Sent { place, .. }), Way::Back) => sent(Which::Before(*place)),
+    (Some(Edits::Sent { place, .. }), Way::Forward) => {
       let row = || rows.into_iter().next().map(Next::Waiting);
-      Some(later.map(Next::Sent).or_else(row).unwrap_or(Next::Before))
+      Some(sent(Which::After(*place)).or_else(row).unwrap_or(Next::Before))
     }
     (Some(Edits::Earlier { .. } | Edits::Planned { .. }) | None, Way::Back) => {
-      rows.into_iter().next_back().map(Next::Waiting).or_else(newest)
+      let row = rows.into_iter().next_back().map(Next::Waiting);
+      row.or_else(|| sent(Which::Newest))
     }
     (Some(Edits::Earlier { .. } | Edits::Planned { .. }) | None, Way::Forward) => None,
   }
 }
 
-fn sent_oldest_first(chat: &OpenChat) -> Vec<Sent> {
-  let mut all: Vec<_> = chat
-    .lines
-    .with_untracked(|lines| lines.iter().filter_map(|line| Sent::of(line)).collect());
-  chat
-    .own::<TakenBack>(Key::Entry(0))
-    .with_untracked(|taken| all.extend(taken.0.iter().cloned()));
-  all.sort_by_key(|sent| sent.place);
-  all.reverse();
-  all.dedup_by(|earlier, later| earlier.text == later.text && earlier.pictures.is_same(&later.pictures));
-  all.reverse();
-  all
+/// With those that this window has given back and that the news of the chat do not tell of yet.
+fn rows(chat: &OpenChat) -> Vec<Arc<Waiting>> {
+  let mut rows = chat.waiting.get_untracked().to_vec();
+  let given_back = chat.given_back.get_untracked();
+  let is_told = |number: &u64| rows.iter().any(|row| row.number == *number);
+  let has_entered = |number: &u64| chat.entered.with_untracked(|entered| entered.contains(number));
+  let mut untold: Vec<_> = given_back
+    .iter()
+    .filter(|(number, _)| !is_told(number) && !has_entered(number))
+    .map(|(_, place)| place)
+    .collect();
+  untold.sort_by_key(|place| place.before.len());
+  for InQueue { row, before } in untold {
+    let last_before = rows.iter().rposition(|row| before.contains(&row.number));
+    rows.insert(last_before.map_or(0, |at| at + 1), row.clone());
+  }
+  rows
+}
+
+enum Which {
+  Newest,
+  Before(PlaceAmongSent),
+  After(PlaceAmongSent),
+}
+
+fn sent(chat: &OpenChat, which: Which) -> Option<Sent> {
+  let taken_back = chat.own::<TakenBack>(Key::Entry(0));
+  chat.lines.with_untracked(|lines| {
+    taken_back.with_untracked(|TakenBack(taken_back)| {
+      let mut all = newest_first(lines, taken_back);
+      let found = match which {
+        Which::Newest => all.next(),
+        Which::Before(place) => all.find(|found| found.place() < place),
+        Which::After(place) => all.take_while(|found| found.place() > place).last(),
+      };
+      found.map(Found::to_sent)
+    })
+  })
+}
+
+/// Of several in a row that are the same there is only the last one.
+fn newest_first<'a>(lines: &'a [Arc<Line>], taken_back: &'a [OneTakenBack]) -> impl Iterator<Item = Found<'a>> {
+  let mut said = lines.iter().rev().filter_map(|line| Found::of(line)).peekable();
+  let mut taken_back = taken_back.iter().rev().map(Found::TakenBack).peekable();
+  let all = from_fn(move || {
+    let is_taken_back = |said: &Found<'_>| taken_back.peek().is_some_and(|taken| taken.place() > said.place());
+    match said.peek().is_none_or(is_taken_back) {
+      true => taken_back.next(),
+      false => said.next(),
+    }
+  });
+  let mut later: Option<Found<'_>> = None;
+  all.filter(move |found| {
+    let later = later.replace(*found);
+    later.is_none_or(|later| later.text() != found.text() || !later.has_same_pictures(found))
+  })
 }
 
 fn all_edited(chat: &OpenChat) -> impl Iterator<Item = Arc<Editing>> {
@@ -240,78 +366,110 @@ fn held_waiting(chat: &OpenChat) -> BTreeSet<u64> {
   held.collect()
 }
 
-/// Those that stand before it in the queue, also the ones that are in the box, which has no row for them.
-pub fn stand_before(chat: &OpenChat, number: u64) -> BTreeSet<u64> {
-  let rows = chat.waiting.get_untracked();
-  let rows = rows.iter().map(|row| row.number);
-  let mut before: BTreeSet<_> = rows.take_while(|row| *row != number).collect();
+/// Also the ones that are in the box, which has no row for them.
+pub fn ahead_in_queue(chat: &OpenChat, number: u64) -> BTreeSet<u64> {
+  let rows = rows(chat).into_iter().map(|row| row.number);
+  let mut ahead: BTreeSet<_> = rows.take_while(|row| *row != number).collect();
   for editing in all_edited(chat) {
-    if let Edits::Waiting { row, before: its, .. } = &editing.what
+    if let Edits::Waiting { row, before, .. } = &editing.what
       && row.number != number
     {
-      match its.contains(&number) {
-        true => before.remove(&row.number),
-        false => before.insert(row.number),
+      match before.contains(&number) {
+        true => ahead.remove(&row.number),
+        false => ahead.insert(row.number),
       };
     }
   }
-  before
+  ahead
 }
 
-fn brings(chat: &OpenChat, row: Arc<Waiting>, way: Way) {
+fn brings(chat: &OpenChat, row: Arc<Waiting>, way: Way, caret: usize) {
   let under = chat.own::<Under>(Key::Entry(0));
-  let (own, was_in_box, number) = (chat.clone(), in_box(chat), row.number);
-  let before = stand_before(chat, number);
+  let (own, box_before, number) = (chat.clone(), InBox::now(chat), row.number);
+  let (top_before, left_before) = (chat.editing.get_untracked(), times_left(chat));
+  let is_shown = chat
+    .waiting
+    .with_untracked(|rows| rows.iter().any(|row| row.number == number));
+  let before = ahead_in_queue(chat, number);
   under.update(|under| under.awaits_answer_for = Some(number));
   chat.take_out(number, move |taken| {
+    let top = own.editing.get_untracked();
+    let is_top_as_before = match (&top, &top_before) {
+      (Some(top), Some(before)) => Arc::ptr_eq(top, before),
+      (None, None) => true,
+      _ => false,
+    };
+    let is_wanted = is_top_as_before && times_left(&own) == left_before;
+    let mut goes_past_it = false;
     match taken {
-      Ok(Some(taken)) if has_gone_on(&own, number, &was_in_box) => own.put_back(row, taken),
-      Ok(Some(taken)) => {
+      Ok(TookOut::Here(taken)) if !is_wanted || has_gone_on(&own, number, &box_before) => {
+        own.put_back(InQueue { row, before }, *taken);
+      }
+      Ok(TookOut::Here(taken)) => {
         forget_all_refused(&own);
         let draft = Draft::of(taken.message.clone());
         comes_to_stand(&own, &draft, way);
         let what = |chosen_before| Edits::Waiting {
           row,
           before,
-          taken: taken.into(),
+          taken,
           chosen_before,
         };
         comes_into_the_box(&own, Some((draft, Box::new(what))));
       }
-      Ok(None) => says_who_has_it(&own, &row),
+      Ok(TookOut::AgentHasIt) if is_shown => says_who_has_it(&own, &row),
+      Ok(TookOut::AgentHasIt | TookOut::Gone) => goes_past_it = is_wanted && !is_shown,
       Err(refusal) => own.refused.set(Some(refusal.into())),
     }
     under.update(|under| {
       under.awaits_answer_for.take_if(|awaits| *awaits == number);
+      if goes_past_it {
+        under.pressed_meanwhile.push_front((way, caret));
+      }
     });
   });
 }
 
 fn brings_a_copy(desk: &Desk, chat: &OpenChat, sent: Sent, way: Way) {
   let copies = chat.own::<Copies>(Key::Entry(0));
-  let known = copies.with_untracked(|Copies(all)| all.get(&sent.place).cloned());
-  let is_new = known.is_none();
-  let draft = known.unwrap_or_else(|| {
+  let place = sent.place;
+  let known = copies.with_untracked(|Copies(all)| {
+    let copy = all.get(&place)?;
+    Some((copy.draft.clone(), copy.kept.clone()))
+  });
+  let mut looked_up = None;
+  let (draft, kept) = known.unwrap_or_else(|| {
     let pictures = match &sent.pictures {
-      Pictures::Kept(_) => Arc::default(),
+      Pictures::Kept(pictures) => {
+        looked_up = Some(pictures.clone());
+        Arc::default()
+      }
       Pictures::Here(pictures) => pictures.clone(),
     };
     let draft = Draft::new(sent.text.clone(), pictures);
     draft.picked.set(sent.command.clone());
-    draft
+    let kept = Signal::new(Kept::default());
+    let copy = Copy {
+      sent,
+      draft: draft.clone(),
+      kept: kept.clone(),
+    };
+    copies.update(|Copies(all)| _ = all.insert(place, copy));
+    (draft, kept)
   });
-  if is_new {
-    copies.update(|Copies(all)| _ = all.insert(sent.place, draft.clone()));
-  }
   comes_to_stand(chat, &draft, way);
-  let place = sent.place;
-  comes_into_the_box(chat, Some((draft, Box::new(move |_| Edits::Sent { place }))));
-  if let (true, Pictures::Kept(pictures)) = (is_new, &sent.pictures) {
+  let of_the_box = kept.clone();
+  let what = move |_| Edits::Sent {
+    place,
+    kept: of_the_box,
+  };
+  comes_into_the_box(chat, Some((draft, Box::new(what))));
+  if let Some(pictures) = looked_up {
     let attaching = Attaching {
       desk: desk.clone(),
       chat: chat.clone(),
     };
-    attaching.kept_with_a_message(pictures);
+    attaching.kept_with_a_copied_message(&pictures, kept);
   }
 }
 
@@ -389,21 +547,28 @@ fn changed(chat: &OpenChat, editing: &Editing) -> Changed {
 }
 
 fn goes_to_its_place(chat: &OpenChat, editing: &Editing, changed: Changed) {
-  let Edits::Waiting { row, taken, .. } = &editing.what else {
+  let Edits::Waiting { row, before, taken, .. } = &editing.what else {
     return;
+  };
+  let place = InQueue {
+    row: row.clone(),
+    before: before.clone(),
   };
   change(&Queue::of(chat), |queue| queue.forgets(&editing.draft));
   match changed {
-    Changed::No => chat.put_back(row.clone(), (**taken).clone()),
-    Changed::Yes(now) => chat.put_back_changed(row.clone(), *now),
+    Changed::No => chat.put_back(place, (**taken).clone()),
+    Changed::Yes(now) => chat.put_back_changed(place, *now),
     Changed::IsEmpty => is_taken_back(chat, editing),
   }
 }
 
 pub fn is_taken_back(chat: &OpenChat, editing: &Editing) {
-  let Edits::Waiting { taken, .. } = &editing.what else {
+  let Edits::Waiting { row, taken, .. } = &editing.what else {
     return;
   };
+  if row.was_planned || row.script.is_some() {
+    return;
+  }
   let now = &editing.draft;
   let is_empty = now.text.with_untracked(|text| text.trim().is_empty())
     && now.pictures.with_untracked(|pictures| pictures.is_empty());
@@ -417,20 +582,23 @@ pub fn is_taken_back(chat: &OpenChat, editing: &Editing) {
     entries.max().unwrap_or_default()
   });
   chat.own::<TakenBack>(Key::Entry(0)).update(|TakenBack(all)| {
-    all.push(Sent {
-      place: (entry, all.len() + 1),
+    all.push(OneTakenBack {
+      place: PlaceAmongSent {
+        entry,
+        taken_back: all.len() + 1,
+      },
       text: last.text.get_untracked(),
       command: last.picked.get_untracked(),
-      pictures: Pictures::Here(last.pictures.get_untracked()),
+      pictures: last.pictures.get_untracked(),
     });
   });
 }
 
 impl OpenChat {
-  /// Nobody else has it, so the chat is not let go of then.
-  pub fn has_taken_back(&self) -> bool {
-    let taken = self.own::<TakenBack>(Key::Entry(0));
-    taken.with_untracked(|TakenBack(all)| !all.is_empty())
+  pub fn has_words_of_its_own(&self) -> bool {
+    let (taken_back, copies) = (self.own::<TakenBack>(Key::Entry(0)), self.own::<Copies>(Key::Entry(0)));
+    taken_back.with_untracked(|TakenBack(all)| !all.is_empty())
+      || copies.with_untracked(|Copies(all)| all.values().any(Copy::is_changed))
   }
 
   /// To where it was in what stands in the box now, if the Up key has led away from that.

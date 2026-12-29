@@ -456,6 +456,9 @@ impl Work {
           return Ok(Reply::TookOut(Some(taken_out(message, by, Some(times)))));
         }
         let taken = chat.take_out(waiting, window.gone()).await?;
+        if taken.is_none() && chat.has_entered(waiting) {
+          return Ok(Reply::AgentHasIt);
+        }
         return Ok(Reply::TookOut(taken.map(|(message, by)| taken_out(message, by, None))));
       }
       // Without a room: its project may be gone, and what the person has written must not go with it.

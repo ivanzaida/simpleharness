@@ -517,6 +517,193 @@ fn sent_messages_are_there_once_and_those_of_others_are_not() {
 }
 
 #[test]
+fn up_key_brings_nothing_any_more_once_the_message_was_left_for_the_draft() {
+  for (key, stays) in [("Escape", REVIEW), ("message-does-not-send", "")] {
+    let stage = working();
+    let mut screen = opened(&stage);
+    two_wait(&mut screen);
+    screen.write(DRAFT);
+    screen.key("Up");
+    has_in_the_box(&mut screen, REVIEW);
+    screen.write("Changed. ");
+    let held = stage.holds(is_take_out);
+    screen.key("Up");
+    screen.key("Up");
+    match key {
+      "Escape" => screen.key(key),
+      button => screen.click(button),
+    }
+    screen.settle();
+    assert_eq!(screen.value(TEXT), DRAFT);
+    held.go();
+    stage.rests();
+    screen.settle();
+    assert_eq!(screen.value(TEXT), DRAFT, "{key}");
+    assert!(!screen.is_there(BANNER));
+    let review = (stays, AFTER_CLAUDE);
+    match stays {
+      "" => waits(&mut screen, &[(KEEP, AFTER_CLAUDE)]),
+      _ => waits(&mut screen, &[(KEEP, AFTER_CLAUDE), review]),
+    }
+    screen.key("Up");
+    has_in_the_box(&mut screen, if stays.is_empty() { KEEP } else { REVIEW });
+  }
+}
+
+#[test]
+fn down_key_finds_a_message_that_went_back_before_the_chat_has_told_of_it() {
+  for is_read in [false, true] {
+    let stage = working();
+    let said = first_said(&stage);
+    let mut screen = opened(&stage);
+    sends(&mut screen, REVIEW, with_the_same());
+    screen.write(DRAFT);
+    screen.key("Up");
+    has_in_the_box(&mut screen, REVIEW);
+    waits(&mut screen, &[]);
+    let silent = stage.holds_news();
+    screen.key("Up");
+    has_in_the_box(&mut screen, &said);
+    stage.rests();
+    screen.wait(5 * SECOND);
+    if is_read {
+      stage.chat(CSV, |chat| chat.ends(Ended::Done));
+    }
+    screen.key("Down");
+    has_in_the_box(&mut screen, if is_read { DRAFT } else { REVIEW });
+    silent.go();
+    screen.key("Escape");
+    has_in_the_box(&mut screen, DRAFT);
+  }
+}
+
+#[test]
+fn up_key_finds_a_message_that_was_changed_before_the_chat_has_told_of_it() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  two_wait(&mut screen);
+  screen.key("Up");
+  has_in_the_box(&mut screen, REVIEW);
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE)]);
+  screen.write("Then ");
+  let _silent = stage.holds_news();
+  screen.wait(DOUBLE);
+  screen.key("Enter");
+  has_in_the_box(&mut screen, "");
+  stage.rests();
+  screen.settle();
+  screen.key("Up");
+  has_in_the_box(&mut screen, &format!("Then {REVIEW}"));
+}
+
+#[test]
+fn sent_message_that_was_changed_outlives_a_look_at_many_other_chats() {
+  let stage = working();
+  let said = first_said(&stage);
+  let mut screen = opened(&stage);
+  screen.key("Up");
+  has_in_the_box(&mut screen, &said);
+  screen.write("Again: ");
+  screen.key("Escape");
+  has_in_the_box(&mut screen, "");
+  for number in 200..212 {
+    let chat = Conversation::new(number, NOTES_SITE, "Another", scene::now());
+    stage.change(|world| world.chats.push(chat));
+    screen.open(number);
+  }
+  screen.open(CSV);
+  screen.settle();
+  screen.click(TEXT);
+  screen.key("Up");
+  has_in_the_box(&mut screen, &format!("Again: {said}"));
+}
+
+#[test]
+fn up_key_passes_over_what_was_planned_also_once_it_was_sent_or_taken_back() {
+  let stage = working();
+  let said = first_said(&stage);
+  let missed = stage.chat(CSV, |chat| {
+    let taken = |text: &str| TakenOut {
+      message: Message {
+        text: text.to_owned(),
+        images: Vec::new(),
+        command: None,
+      },
+      with: with_the_same(),
+      times: None,
+    };
+    chat.waits_as_planned(4000, taken("Planned and sent"), scene::claude(), false);
+    chat.ends(Ended::Done);
+    chat.waits_as_planned(4001, taken("Planned and missed"), scene::claude(), true);
+    4001
+  });
+  let mut screen = opened(&stage);
+  assert!(screen.text("lines").contains("Planned and sent"));
+  screen.click(&format!("waiting-{missed}-change"));
+  has_in_the_box(&mut screen, "Planned and missed");
+  screen.wait(DOUBLE);
+  screen.click("message-does-not-send");
+  has_in_the_box(&mut screen, "");
+  screen.key("Up");
+  has_in_the_box(&mut screen, &said);
+}
+
+#[test]
+fn sent_message_says_which_of_its_pictures_is_missing_whenever_it_is_in_the_box() {
+  const MISSING: &str = "Picture 2 of this message was left out, because it is no longer kept.";
+  let stage = working();
+  stage.chat(CSV, |chat| {
+    chat.ends(Ended::Done);
+    chat.said_with("Look at both.", &[scene::picture(), scene::photo()]);
+    let photo = chat.pictures.iter().find(|(_, image)| **image == scene::photo());
+    let photo = photo.unwrap().0.clone();
+    chat.pictures.remove(&photo);
+  });
+  let mut screen = opened(&stage);
+  let held = stage.holds(|ask| matches!(ask, Ask::Picture { .. }));
+  screen.key("Up");
+  has_in_the_box(&mut screen, "Look at both.");
+  screen.key("Down");
+  has_in_the_box(&mut screen, "");
+  screen.open(ROUTES);
+  held.go();
+  stage.rests();
+  screen.settle();
+  assert!(!screen.shows(MISSING));
+  screen.open(CSV);
+  screen.settle();
+  screen.click(TEXT);
+  for _ in 0..2 {
+    assert!(!screen.shows(MISSING));
+    screen.key("Up");
+    has_in_the_box(&mut screen, "Look at both.");
+    screen.awaits(MISSING);
+    assert_eq!(screen.ids("message-picture-").len(), 1);
+    screen.key("Down");
+    has_in_the_box(&mut screen, "");
+  }
+  screen.key("Up");
+  has_in_the_box(&mut screen, "Look at both.");
+  screen.click("missing-pictures-close");
+  screen.settle();
+  assert!(!screen.shows(MISSING) && screen.is_there(BANNER));
+}
+
+#[test]
+fn waiting_message_says_who_has_it_however_late_the_chat_tells_of_it() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  sends(&mut screen, KEEP, with_the_same());
+  screen.write(DRAFT);
+  let _silent = stage.holds_news();
+  stage.chat(CSV, |chat| chat.ends(Ended::Done));
+  screen.key("Up");
+  screen.awaits("Claude Code has read it already");
+  assert_eq!(screen.value(TEXT), DRAFT);
+  assert!(!screen.is_there(BANNER));
+}
+
+#[test]
 fn up_key_does_nothing_in_a_new_chat() {
   let stage = working();
   let mut screen = Screen::on(&stage);

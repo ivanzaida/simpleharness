@@ -246,6 +246,7 @@ pub(super) struct New {
   /// Empty if they are saved already.
   images: Vec<Image>,
   planned_by: Option<PlannedBy>,
+  was_planned: bool,
   command: Option<Command>,
 }
 
@@ -269,8 +270,13 @@ impl New {
       pictures,
       images,
       planned_by: None,
+      was_planned: false,
       command: None,
     }
+  }
+
+  pub fn planned_if(self, was_planned: bool) -> Self {
+    Self { was_planned, ..self }
   }
 
   pub fn said(message: Message, thinking_since: Option<u64>) -> Self {
@@ -307,6 +313,7 @@ impl New {
       pictures: letter.pictures.clone(),
       images: Vec::new(),
       planned_by: letter.planned_by(),
+      was_planned: letter.planned.is_some(),
       command: letter.command.clone(),
     }
   }
@@ -334,6 +341,7 @@ impl Instead {
       what,
       pictures,
       planned_by: None,
+      was_planned: false,
       command,
     };
     let mut begins = entry(begun, What::Begun(self.by.begun()), Vec::new(), None);
@@ -1056,6 +1064,7 @@ impl State {
       pictures,
       images,
       planned_by,
+      was_planned,
       command,
       thinking_since,
     } = new;
@@ -1112,6 +1121,7 @@ impl State {
       what,
       pictures,
       planned_by,
+      was_planned,
       command,
     });
     self.unsaved.push(Unsaved {

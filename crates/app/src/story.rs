@@ -151,6 +151,7 @@ pub enum Says {
     /// In milliseconds since 1970, like `ended`.
     at: u64,
     is_meanwhile: bool,
+    was_planned: bool,
     command: Option<Command>,
   },
   OwnMessage(OwnMessage),
@@ -419,6 +420,7 @@ pub struct End {
 pub struct Compacts {
   pub by: Begun,
   pub keep: String,
+  pub was_planned: bool,
   pub became: Option<Compacted>,
   pub is_last: bool,
 }

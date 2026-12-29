@@ -688,6 +688,7 @@ fn runner_sends_the_first_that_waits_and_says_nothing_if_there_is_none() {
 pub async fn take_out(screen: &Screen, chat: ChatId, waiting: u64) -> Option<TakenOut> {
   match screen.ask(Ask::TakeOut { chat, waiting }).await {
     Ok(Reply::TookOut(taken_out)) => taken_out,
+    Ok(Reply::AgentHasIt) => None,
     other => panic!("{other:?}"),
   }
 }

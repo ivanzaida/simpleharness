@@ -261,7 +261,7 @@ fn message_that_waits_is_asked_for_and_comes_back_whole() {
     ..taken_out.clone()
   };
   let took_out = [Some(taken_out), Some(planned), None].map(Reply::TookOut);
-  for reply in took_out.into_iter().chain([Reply::SentFirst(true)]) {
+  for reply in took_out.into_iter().chain([Reply::SentFirst(true), Reply::AgentHasIt]) {
     let sent = serde_json::to_string(&reply).unwrap();
     assert_eq!(serde_json::from_str::<Reply>(&sent).unwrap(), reply, "{sent}");
   }

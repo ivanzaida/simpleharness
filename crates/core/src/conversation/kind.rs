@@ -240,6 +240,7 @@ mod tests {
           agent: "Codex".into(),
           one_of: Some(OneOf { number: 3, all: 6 }),
         }),
+        was_planned: true,
         command: None,
       };
       let entry = serde_json::to_string(&entry).unwrap();

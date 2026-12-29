@@ -19,7 +19,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::iter::successors;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
 
 use lurq::app::window::WindowHandle;
 use lurq::core::{Effect, Memo, Signal};
@@ -47,7 +46,8 @@ use simpleharness_ui::signals::set;
 use tokio::runtime::Handle;
 use tokio_util::task::{AbortOnDropHandle, TaskTracker};
 
-use crate::chat::message_box::through::AmongSent;
+use crate::chat::attached::Kept;
+use crate::chat::message_box::through::PlaceAmongSent;
 use crate::known::usage::UsedUp;
 use crate::outside::Outside;
 use crate::place::{Place, Places, Side};
@@ -655,6 +655,8 @@ pub struct OpenParts {
   /// Whether an agent has one of these can stay unsure until its turn ends.
   pub asked_back: Signal<Arc<BTreeSet<u64>>>,
   pub goes_back: Signal<BTreeSet<u64>>,
+  /// The runner has them for certain. Its news can come later, or tell only of what has become of them since.
+  pub given_back: Signal<Arc<BTreeMap<u64, InQueue>>>,
   pub entered: Signal<BTreeSet<u64>>,
   /// `None` as long as the runner has not said it.
   pub surroundings: Signal<Option<Arc<Surroundings>>>,
@@ -815,6 +817,18 @@ pub struct Editing {
   pub stood_there_before: Option<Arc<Editing>>,
 }
 
+#[derive(Clone, PartialEq)]
+pub struct InQueue {
+  pub row: Arc<Waiting>,
+  pub before: BTreeSet<u64>,
+}
+
+pub enum TookOut {
+  Here(Box<TakenOut>),
+  AgentHasIt,
+  Gone,
+}
+
 pub enum Edits {
   Earlier {
     entry: u64,
@@ -827,7 +841,8 @@ pub enum Edits {
     chosen_before: Option<With>,
   },
   Sent {
-    place: AmongSent,
+    place: PlaceAmongSent,
+    kept: Signal<Kept>,
   },
   /// The runner keeps it as it was, and holds it back meanwhile.
   Planned {
@@ -945,6 +960,7 @@ impl OpenChat {
       planned: Signal::new(Arc::default()),
       asked_back: Signal::new(Arc::default()),
       goes_back: Signal::new(BTreeSet::new()),
+      given_back: Signal::new(Arc::default()),
       entered: Signal::new(BTreeSet::new()),
       surroundings: Signal::new(None),
       chosen: Signal::new(None),
@@ -1169,7 +1185,7 @@ impl OpenChat {
     chats::stop(self);
   }
 
-  pub fn take_out(&self, waiting: u64, then: impl FnOnce(Result<Option<TakenOut>, Refusal>) + Send + 'static) {
+  pub fn take_out(&self, waiting: u64, then: impl FnOnce(Result<TookOut, Refusal>) + Send + 'static) {
     chats::take_out(self, waiting, then);
   }
 
@@ -1181,11 +1197,11 @@ impl OpenChat {
     chats::let_go_planned(self, planned);
   }
 
-  pub fn put_back(&self, row: Arc<Waiting>, taken: TakenOut) {
+  pub fn put_back(&self, row: InQueue, taken: TakenOut) {
     chats::put_back(self, row, taken);
   }
 
-  pub fn put_back_changed(&self, row: Arc<Waiting>, changed: TakenOut) {
+  pub fn put_back_changed(&self, row: InQueue, changed: TakenOut) {
     chats::put_back_changed(self, row, changed);
   }
 
@@ -1200,11 +1216,6 @@ impl OpenChat {
   /// `then` may hold nothing of the window, which can close before the answer comes.
   pub fn tell_now(&self, untold: u64, with: Option<With>, then: impl FnOnce() + Send + 'static) {
     chats::tell_now(self, untold, with, then);
-  }
-
-  pub fn runs_for(&self, time: Duration) -> Option<(Handle, impl Future<Output = ()> + Send + use<>)> {
-    let known = self.known.upgrade()?;
-    Some((known.runtime.clone(), known.clock.after(time)))
   }
 
   #[must_use]
