@@ -20,7 +20,7 @@ use simpleharness_ui::controls::{quiet, scroll, tip};
 use simpleharness_ui::message_box::agent_picker;
 use simpleharness_ui::reply::{Pressed, Reply, ReplyPictures};
 use simpleharness_ui::rows::cut;
-use simpleharness_ui::sent::{Sent, sent};
+use simpleharness_ui::sent::{Sent, command, sent};
 use simpleharness_ui::step::{State, Word, step};
 use simpleharness_ui::theme::{self, Radius, Shade, Type};
 
@@ -1137,6 +1137,15 @@ fn replies_show_what_a_tool_was_sent_and_what_came_back() {
   screen.click("call-back-copy");
   assert_eq!(screen.copied().as_deref(), Some(read));
   assert_eq!(screen.label("call-back-copy"), "Copied");
+}
+
+#[test]
+fn replies_copy_a_command_with_the_space_at_its_end() {
+  for (given, copied) in [("ls my\\ ", "ls my\\ "), ("cd a\r\nls \\ \r\n\n", "cd a\nls \\ ")] {
+    let mut screen = Screen::of((600, 400), move |_| command("ran", given));
+    screen.click("ran-copy");
+    assert_eq!(screen.copied().as_deref(), Some(copied));
+  }
 }
 
 #[test]

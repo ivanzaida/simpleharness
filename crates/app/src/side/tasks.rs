@@ -40,6 +40,7 @@ struct Row {
   task: Task,
   who: Who,
   begun: u64,
+  has_shell: bool,
 }
 
 pub struct Tasks {
@@ -102,8 +103,8 @@ impl Component for Tasks {
     };
     self.follows.set(Some(follows));
     let label = words.t("helpers.output");
-    let shown = rows.shown.iter().map(|row| &row.task).find(|row| row.id == task);
-    let command = shown.filter(|row| row.says.is_some()).map(|row| row.command.clone());
+    let shown = rows.shown.iter().find(|row| row.task.id == task);
+    let command = shown.filter(|row| row.has_shell).map(|row| row.task.command.clone());
     let props = OutputProps {
       chat,
       task,
@@ -156,6 +157,7 @@ impl Row {
     Self {
       who: task.who.clone(),
       begun: task.begun,
+      has_shell: !task.shell.is_empty(),
       task: Task {
         is_stopping: stops.is_on_its_way(Work::StopTask(task.id), runs_since(&shown)),
         ..shown

@@ -668,7 +668,38 @@ fn helpers_show_the_command_of_a_task_that_has_words_above_its_output() {
   screen.picture("tasks-with-words");
   screen.click("pane-task-2");
   screen.settle();
-  assert!(!screen.is_there("output-of-task-2-command"), "its row has it");
+  assert!(screen.text("output-of-task-2-command").contains("cargo doc"));
+}
+
+#[test]
+fn helpers_show_every_line_of_a_command_without_words_but_no_line_of_a_script() {
+  let lines = "cd pages\ncargo doc";
+  let blank = Task {
+    description: Some(" \n".to_owned()),
+    ..task(1, lines, TaskState::Running)
+  };
+  let of_helper = Task {
+    who: helper("DeepSeek", "Codex", 1),
+    ..task(2, lines, TaskState::Running)
+  };
+  let of_script = Task {
+    who: who("/pages"),
+    shell: String::new(),
+    ..task(3, "git grep \"$HOME\"", TaskState::Running)
+  };
+  let stage = stage_with(with_tasks([blank, of_helper, of_script]));
+  let mut screen = page(&stage, tasks(Some(1)));
+  for task in [1, 2] {
+    screen.click(&format!("pane-task-{task}"));
+    screen.settle();
+    let command = format!("output-of-task-{task}-command");
+    assert!(screen.text(&command).contains(lines), "{}", screen.text(&command));
+    screen.click(&format!("{command}-copy"));
+    assert_eq!(screen.copied().as_deref(), Some(lines));
+  }
+  screen.click("pane-task-3");
+  screen.settle();
+  assert!(screen.is_there("output-of-task-3") && !screen.is_there("output-of-task-3-command"));
 }
 
 #[test]

@@ -15,7 +15,7 @@ has better tools, and is told so. On a Mac there is neither the tool nor the swi
 | Argument | | |
 |---|---|---|
 | `code` | text | a script in JavaScript |
-| `description` | text | what it does, in five to ten words in your language: the line of the step has them, and behind them the programs that were used |
+| `description` | text, optional | what it does, in five to ten words in your language: the line of the step has them, and behind them the programs that were used. Without them the line has only the programs |
 | `timeout` | number, optional | how many seconds it may take |
 
 The script runs in a small engine of ours. It has the functions below and nothing else: no files, no network, no programs. So whatever it

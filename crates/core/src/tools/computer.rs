@@ -227,7 +227,8 @@ impl Chat {
 #[serde(deny_unknown_fields)]
 struct Script {
   code: String,
-  description: String,
+  #[serde(rename = "description")]
+  _description: Option<String>,
   timeout: Option<NonZeroUsize>,
 }
 
@@ -235,7 +236,8 @@ struct Script {
 #[serde(deny_unknown_fields)]
 struct List {
   actions: Vec<Value>,
-  description: String,
+  #[serde(rename = "description")]
+  _description: Option<String>,
   timeout: Option<NonZeroUsize>,
 }
 
@@ -276,32 +278,29 @@ impl Tool for UseComputer {
             "description": format!("How many seconds it may take. {SECONDS} if left out."),
           },
         },
-        "required": [name, "description"],
+        "required": [name],
         "additionalProperties": false,
       }),
     }
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
-    let (work, description, timeout) = match self.form {
+    let (work, timeout) = match self.form {
       Form::Script => {
         let given: Script = arguments(call.arguments)?;
         if given.code.trim().is_empty() {
           return Err("`code` is empty. Give the script to run.".into());
         }
-        (Work::Script(given.code), given.description, given.timeout)
+        (Work::Script(given.code), given.timeout)
       }
       Form::List => {
         let given: List = arguments(call.arguments)?;
         if given.actions.is_empty() {
           return Err("`actions` is empty. Give what is to be done, one after the other.".into());
         }
-        (Work::List(given.actions), given.description, given.timeout)
+        (Work::List(given.actions), given.timeout)
       }
     };
-    if description.trim().is_empty() {
-      return Err("`description` is empty. Say in a few words what it does: the user reads that.".into());
-    }
     let seconds = timeout.map_or(SECONDS, NonZeroUsize::get).min(MOST_SECONDS);
     let run = Run {
       who: call.who.clone(),

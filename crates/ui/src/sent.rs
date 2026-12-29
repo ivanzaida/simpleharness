@@ -40,7 +40,7 @@ pub fn script(id: &str, code: &str) -> Element {
 }
 
 pub fn command(id: &str, command: &str) -> Element {
-  half(id, "sent.command", command.trim_end(), 0)
+  half(id, "sent.command", command.trim_end_matches(['\r', '\n']), 0)
 }
 
 /// Its pictures are not counted: they stand beside it.

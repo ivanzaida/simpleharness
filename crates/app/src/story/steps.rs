@@ -577,7 +577,11 @@ impl Call {
     }
   }
 
+  /// A program that a script has started has no shell: its line is only to be read, and a shell can take it otherwise.
   fn command(&self) -> Option<Arc<str>> {
+    if self.arguments.get("program").is_some() {
+      return None;
+    }
     text(&self.arguments, "command").map(Arc::from)
   }
 

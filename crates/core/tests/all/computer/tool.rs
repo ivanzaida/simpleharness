@@ -508,14 +508,29 @@ async fn computer_takes_a_script_or_a_list_as_it_was_set_up() {
   for (given, wrong) in [
     (json!({"description": "a test"}), "code"),
     (json!({"code": " ", "description": "a test"}), "`code` is empty."),
-    (json!({"code": "1"}), "description"),
-    (json!({"code": "1", "description": ""}), "`description` is empty."),
     (json!({"code": "1", "description": "a test", "timeout": 0}), "timeout"),
     (json!({"code": "1", "description": "a test", "actions": []}), "actions"),
   ] {
     refused(chat.project.call("computer", given).await, wrong);
   }
+  let definition = chat.project.tools.definitions();
+  let computer = definition.iter().find(|tool| tool.name == "computer").unwrap();
+  assert_eq!(computer.parameters["required"], json!(["code"]));
+  for given in [
+    json!({"code": "return 1"}),
+    json!({"code": "return 1", "description": null}),
+    json!({"code": "return 1", "description": " \n"}),
+  ] {
+    assert_eq!(succeeds(chat.project.call("computer", given).await), "1");
+  }
   let chat = Chat::real(Form::List).await;
+  for given in [
+    json!({"actions": [{"do": "walk"}]}),
+    json!({"actions": [{"do": "walk"}], "description": " "}),
+  ] {
+    let answer = chat.project.call("computer", given).await;
+    refused(answer, "Failed in action 1: There is no `walk`.");
+  }
   let list = |actions: Value| json!({"actions": actions, "description": "a test"});
   refused(
     chat.project.call("computer", list(json!([]))).await,

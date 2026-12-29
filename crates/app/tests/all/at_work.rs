@@ -538,7 +538,11 @@ fn at_work_says_what_a_command_does_and_opens_the_command_first() {
   screen.click("at-work");
   screen.awaits("Checking");
   let opened = screen.texts();
-  assert!(opened.find("cargo clippy") < opened.find("Checking"), "{opened}");
+  let (command, output) = (opened.find("cargo clippy"), opened.find("Checking"));
+  assert!(command.unwrap() < output.unwrap(), "{opened}");
+  let copy = screen.ids("step-").into_iter().find(|id| id.ends_with("-command-copy"));
+  screen.click(&copy.expect("the command can be copied"));
+  assert_eq!(screen.copied().as_deref(), Some("cargo clippy"));
   screen.picture("at-work-says");
 }
 

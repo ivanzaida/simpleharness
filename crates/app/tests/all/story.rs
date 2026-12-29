@@ -4816,6 +4816,46 @@ fn story_script_called_by_an_agent_opens_as_one_step_with_its_own_steps() {
   assert!(!lines(&chat).contains(&"/image".to_owned()));
 }
 
+#[test]
+fn story_a_program_of_a_script_opens_what_it_printed_and_no_command_to_copy() {
+  let shown = "git grep \"$HOME\"";
+  let arguments = json!({"command": shown, "program": "git", "args": ["grep", "$HOME"]});
+  for (answer, is_kept) in [
+    ("Exit code 0 after 1.0 s.\n\nfound", true),
+    (
+      "It runs in the background, as task 4. `task_output` reads what it prints, `send_to_task` types into it.",
+      false,
+    ),
+  ] {
+    let mut chat = begun();
+    let run = starts(&mut chat, "/find");
+    of_script(&mut chat, run, ScriptNews::Starts);
+    let call = ToolCall {
+      id: "r".into(),
+      tool: "run_command".into(),
+      arguments: arguments.clone(),
+    };
+    of_script(&mut chat, run, ScriptNews::Step(Step::ToolCall(call)));
+    let what = ScriptNews::Step(Step::ToolResult {
+      id: "r".into(),
+      answer: ToolAnswer::ok(answer),
+    });
+    of_script(&mut chat, run, what);
+    let told = told(&chat);
+    let steps = told.lines.iter().find_map(|line| match &line.says {
+      Says::Script(run) => Some(run.steps.clone()),
+      _ => None,
+    });
+    let steps = steps.expect("the script has a line");
+    assert!(says(&steps[0]).contains(shown), "{}", says(&steps[0]));
+    match step_of(&steps[0]).opens.clone() {
+      Opens::Output { command: None, .. } => assert!(is_kept),
+      Opens::NotKept { command: None } => assert!(!is_kept),
+      other => panic!("{other:?}"),
+    }
+  }
+}
+
 fn starts(chat: &mut Conversation, text: &str) -> u64 {
   chat.add(What::Runs {
     called: None,

@@ -39,7 +39,10 @@ Without one the command itself stands there. The whole command is one step away,
 
 - where the pointer or the focus rests on them, below the name of the agent and its words;
 - once the step is opened, first and with a button that copies it, and then what it printed. A command in the background has both in the
-  pane.
+  pane, also without words.
+
+A program that a script of yours has started runs without a shell. Its line is there to be read, not to be copied: opened, it has only
+what was printed.
 
 An approval has the command first and whole, and the words only where the pointer or the focus rests on it. The log and the search of a
 chat keep the command.
