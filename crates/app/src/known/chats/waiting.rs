@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ use super::sending::bring_back;
 use super::{list, stand};
 use crate::chat::message_box::{editing, sent};
 use crate::known::connection::{No, asking, until_answered};
-use crate::known::{InQueue, Known, OpenChat, TookOut, remembered};
+use crate::known::{GivenBack, InQueue, Known, OpenChat, TookOut, remembered};
 
 /// It takes longer only if an agent is just getting the message. Who has it can then be unsure until the turn ends.
 const PATIENCE: Duration = Duration::from_millis(300);
@@ -50,7 +51,8 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Result<TookOut,
   let then = {
     let chat = chat.clone();
     move |taken: Result<TookOut, Refusal>| {
-      if taken.is_ok() && chat.given_back.with_untracked(|all| all.contains_key(&waiting)) {
+      let is_there = |all: &Arc<BTreeMap<u64, GivenBack>>| all.get(&waiting).is_some_and(|given| given.is_answered);
+      if taken.is_ok() && chat.given_back.with_untracked(is_there) {
         chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&waiting));
       }
       then(taken);
@@ -167,28 +169,34 @@ fn gives_back(chat: &OpenChat, place: InQueue, taken: TakenOut, ask: impl FnOnce
   let (chat, kept_open, message) = (chat.clone(), chat.keep_open(), taken.message.clone());
   let (number, row) = (place.row.number, place.row.clone());
   let ask = ask(id, number, taken.message, taken.with.fixed());
-  chat.goes_back.update(|all| _ = all.insert(number));
+  chat.given_back.update(|all| {
+    let is_answered = false;
+    Arc::make_mut(all).insert(number, GivenBack { place, is_answered });
+  });
   let when_lost = {
     let chat = chat.clone();
     move || {
       stand(&chat).change(|stand| stand.goes_back_later(&row));
-      chat.goes_back.update(|all| _ = all.remove(&number));
+      chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&number));
     }
   };
   until_answered(&known, ask, when_lost, move |known, answer| {
     let _kept_open = kept_open;
     stand(&chat).change(|stand| stand.went_back(number, answer.is_ok()));
     match answer {
-      Ok(_) => chat
-        .given_back
-        .update(|all| _ = Arc::make_mut(all).insert(number, place)),
+      // If an agent has read it meanwhile, it is not there any more.
+      Ok(_) => chat.given_back.update(|all| {
+        if let Some(given) = Arc::make_mut(all).get_mut(&number) {
+          given.is_answered = true;
+        }
+      }),
       Err(no) => {
         chat.draft.begins_with_message(message);
         remembered::changed(known);
         chat.refused.set(Some(no.refusal().into()));
+        chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&number));
       }
     }
-    chat.goes_back.update(|all| _ = all.remove(&number));
   });
 }
 

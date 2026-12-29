@@ -200,10 +200,11 @@ impl InBox {
   }
 }
 
-/// If it takes long, the person does something else, and the rest of a sentence would go on in the message that comes.
+/// What stands in the box can be another message by now, for whoever presses two pencils gets both.
 pub fn has_gone_on(chat: &OpenChat, waiting: u64, before: &InBox) -> bool {
   let is_late = is_asked_back(chat, waiting);
-  chat.sending.get_untracked() || is_late && (!chat.is_shown() || InBox::now(chat) != *before)
+  let is_written_in = before.draft.text.with_untracked(|text| *text != before.text);
+  chat.sending.get_untracked() || !chat.is_shown() || is_written_in || is_late && InBox::now(chat) != *before
 }
 
 fn comes(clock: &Clock, chat: &OpenChat, pressed: Duration, InQueue { row, before }: InQueue, taken: TakenOut) {

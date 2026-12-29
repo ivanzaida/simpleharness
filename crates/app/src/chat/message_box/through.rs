@@ -192,11 +192,9 @@ pub fn times_left(chat: &OpenChat) -> usize {
 
 fn is_blocked(chat: &OpenChat, under: &Under) -> bool {
   let is_asked = |number: u64| !chat.asked_back.with(|asked| asked.contains(&number));
-  let (awaits, goes_back) = (
-    under.awaits_answer_for.is_some_and(is_asked),
-    chat.goes_back.with(BTreeSet::is_empty),
-  );
-  awaits || !goes_back
+  let awaits = under.awaits_answer_for.is_some_and(is_asked);
+  let goes_back = chat.given_back.with(|all| all.values().any(|given| !given.is_answered));
+  awaits || goes_back
 }
 
 pub fn goes(desk: &Desk, chat: &OpenChat, way: Way, caret: usize) {
@@ -209,10 +207,12 @@ pub fn goes(desk: &Desk, chat: &OpenChat, way: Way, caret: usize) {
 }
 
 pub fn goes_on(desk: &Desk, chat: &OpenChat) -> impl Fn() + Send + Sync + use<> {
+  // Those from before the person went to another chat.
+  forgets_presses(chat);
   let (desk, chat, under) = (desk.clone(), chat.clone(), chat.own::<Under>(Key::Entry(0)));
   move || {
     chat.asked_back.with(|_| ());
-    chat.goes_back.with(|_| ());
+    chat.given_back.with(|_| ());
     let goes_on = under.with(|under| !under.pressed_meanwhile.is_empty() && !is_blocked(&chat, under));
     if !goes_on {
       return;
@@ -298,11 +298,10 @@ fn rows_told_or_given_back(chat: &OpenChat) -> Vec<Arc<Waiting>> {
   let mut rows = chat.waiting.get_untracked().to_vec();
   let given_back = chat.given_back.get_untracked();
   let is_told = |number: &u64| rows.iter().any(|row| row.number == *number);
-  let has_entered = |number: &u64| chat.entered.with_untracked(|entered| entered.contains(number));
   let mut untold: Vec<_> = given_back
     .iter()
-    .filter(|(number, _)| !is_told(number) && !has_entered(number))
-    .map(|(_, place)| place)
+    .filter(|(number, _)| !is_told(number))
+    .map(|(_, given)| &given.place)
     .collect();
   untold.sort_by_key(|place| place.before.len());
   for InQueue { row, before } in untold {
@@ -398,10 +397,14 @@ fn brings(chat: &OpenChat, row: Arc<Waiting>, way: Way, caret: usize) {
       (None, None) => true,
       _ => false,
     };
-    let is_wanted = is_top_as_before && times_left(&own) == left_before;
+    let was_left = times_left(&own) != left_before;
+    let is_wanted = is_top_as_before && !was_left && !has_gone_on(&own, number, &box_before);
+    if !is_wanted && !was_left {
+      forgets_presses(&own);
+    }
     let mut goes_past_it = false;
     match taken {
-      Ok(TookOut::Here(taken)) if !is_wanted || has_gone_on(&own, number, &box_before) => {
+      Ok(TookOut::Here(taken)) if !is_wanted => {
         own.put_back(InQueue { row, before }, *taken);
       }
       Ok(TookOut::Here(taken)) => {
@@ -573,7 +576,7 @@ pub fn is_taken_back(chat: &OpenChat, editing: &Editing) {
     && now.pictures.with_untracked(|pictures| pictures.is_empty());
   let as_it_was = Draft::of(taken.message.clone());
   let last = if is_empty { &as_it_was } else { now };
-  let entry = chat.lines.with_untracked(|lines| {
+  let last_entry = chat.lines.with_untracked(|lines| {
     let entries = lines.iter().filter_map(|line| match line.key {
       Key::Entry(number) => Some(number),
       _ => None,
@@ -581,6 +584,10 @@ pub fn is_taken_back(chat: &OpenChat, editing: &Editing) {
     entries.max().unwrap_or_default()
   });
   chat.own::<TakenBack>(Key::Entry(0)).update(|TakenBack(all)| {
+    // Whoever goes back in the chat takes entries away, and what was taken back before stays before this one.
+    let entry = all
+      .last()
+      .map_or(last_entry, |before| before.place.entry.max(last_entry));
     all.push(OneTakenBack {
       place: PlaceAmongSent {
         entry,

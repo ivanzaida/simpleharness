@@ -654,10 +654,8 @@ pub struct OpenParts {
   pub planned: Signal<Arc<[Arc<Planned>]>>,
   /// Whether an agent has one of these can stay unsure until its turn ends.
   pub asked_back: Signal<Arc<BTreeSet<u64>>>,
-  pub goes_back: Signal<BTreeSet<u64>>,
-  /// The runner has them for certain. Its news can come later, or tell only of what has become of them since.
-  pub given_back: Signal<Arc<BTreeMap<u64, InQueue>>>,
-  pub entered: Signal<BTreeSet<u64>>,
+  /// Until an agent reads them or somebody takes them out again. The news of the chat can tell of them later than the runner answers.
+  pub given_back: Signal<Arc<BTreeMap<u64, GivenBack>>>,
   /// `None` as long as the runner has not said it.
   pub surroundings: Signal<Option<Arc<Surroundings>>>,
 
@@ -823,6 +821,12 @@ pub struct InQueue {
   pub before: BTreeSet<u64>,
 }
 
+#[derive(Clone, PartialEq)]
+pub struct GivenBack {
+  pub place: InQueue,
+  pub is_answered: bool,
+}
+
 pub enum TookOut {
   Here(Box<TakenOut>),
   AgentHasIt,
@@ -959,9 +963,7 @@ impl OpenChat {
       mail: Signal::new(Arc::default()),
       planned: Signal::new(Arc::default()),
       asked_back: Signal::new(Arc::default()),
-      goes_back: Signal::new(BTreeSet::new()),
       given_back: Signal::new(Arc::default()),
-      entered: Signal::new(BTreeSet::new()),
       surroundings: Signal::new(None),
       chosen: Signal::new(None),
       chosen_mode: Signal::new(None),
@@ -1240,10 +1242,12 @@ impl OpenChat {
   }
 
   fn read_messages(&self, entered: &[(u64, u64)]) {
-    if !entered.is_empty() {
-      self
-        .entered
-        .update(|all| all.extend(entered.iter().map(|(waiting, _)| *waiting)));
+    let is_known = |all: &Arc<BTreeMap<u64, GivenBack>>| entered.iter().any(|(waiting, _)| all.contains_key(waiting));
+    if self.given_back.with_untracked(is_known) {
+      self.given_back.update(|all| {
+        let all = Arc::make_mut(all);
+        entered.iter().for_each(|(waiting, _)| _ = all.remove(waiting));
+      });
     }
     let mut own = lock(&self.own);
     let fold = TypeId::of::<Fold>();

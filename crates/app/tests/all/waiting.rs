@@ -685,6 +685,100 @@ fn waiting_message_says_who_has_it_however_late_the_chat_tells_of_it() {
 }
 
 #[test]
+fn message_that_was_asked_for_goes_back_once_the_person_is_elsewhere_or_writes_on() {
+  for asks in ["Up", "change"] {
+    for then in ["leaves", "leaves and is back", "writes"] {
+      let stage = working();
+      let mut screen = opened(&stage);
+      two_wait(&mut screen);
+      screen.write(DRAFT);
+      let held = stage.holds(is_take_out);
+      match asks {
+        "Up" => (0..2).for_each(|_| screen.key("Up")),
+        button => presses(&mut screen, REVIEW, button),
+      }
+      match then {
+        "writes" => screen.write("!"),
+        _ => screen.open(ROUTES),
+      }
+      if then == "leaves and is back" {
+        screen.open(CSV);
+      }
+      held.go();
+      stage.rests();
+      screen.settle();
+      let last = asked(&stage).pop();
+      assert_eq!(last, Some("put back"), "{asks}, {then}");
+      if then == "leaves" {
+        screen.open(CSV);
+      }
+      waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
+      assert!(!screen.is_there(BANNER), "{asks}, {then}");
+      let draft = shown(&screen).draft.text.get_untracked();
+      assert_eq!(draft.replace('!', ""), DRAFT);
+      assert_eq!(draft.contains('!'), then == "writes");
+    }
+  }
+}
+
+#[test]
+fn messages_that_were_taken_back_keep_their_order_when_somebody_goes_back_in_between() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  two_wait(&mut screen);
+  screen.click(STOP);
+  waits(&mut screen, &[(KEEP, NOT_SENT), (REVIEW, NOT_SENT)]);
+  changes(&mut screen, KEEP);
+  screen.wait(DOUBLE);
+  screen.click("message-does-not-send");
+  has_in_the_box(&mut screen, "");
+  let first = entries(&stage)[0].number;
+  stage.chat(CSV, |chat| chat.goes_back(first));
+  stage.rests();
+  screen.settle();
+  screen.wait(DOUBLE);
+  changes(&mut screen, REVIEW);
+  screen.wait(DOUBLE);
+  screen.click("message-does-not-send");
+  has_in_the_box(&mut screen, "");
+  for (key, text) in [("Up", REVIEW), ("Up", KEEP), ("Down", REVIEW), ("Down", "")] {
+    screen.key(key);
+    has_in_the_box(&mut screen, text);
+  }
+}
+
+#[test]
+fn waiting_message_that_went_back_is_forgotten_once_an_agent_has_read_it() {
+  for is_read_first in [false, true] {
+    let stage = working();
+    let said = first_said(&stage);
+    let mut screen = opened(&stage);
+    sends(&mut screen, REVIEW, with_the_same());
+    screen.key("Up");
+    has_in_the_box(&mut screen, REVIEW);
+    let held = stage.holds_replies(|ask| matches!(ask, Ask::PutBack { .. }));
+    if is_read_first {
+      stage.chat(CSV, |chat| chat.ends(Ended::Done));
+    }
+    screen.key("Up");
+    has_in_the_box(&mut screen, &said);
+    if is_read_first {
+      screen.until("read", |screen| screen.text("lines").contains(REVIEW));
+    }
+    held.go();
+    stage.rests();
+    screen.settle();
+    let given_back = shown(&screen).given_back.get_untracked().len();
+    assert_eq!(given_back, usize::from(!is_read_first));
+    if !is_read_first {
+      stage.chat(CSV, |chat| chat.ends(Ended::Done));
+      screen.until("read", |screen| screen.text("lines").contains(REVIEW));
+    }
+    assert!(shown(&screen).given_back.get_untracked().is_empty());
+  }
+}
+
+#[test]
 fn up_key_does_nothing_in_a_new_chat() {
   let stage = working();
   let mut screen = Screen::on(&stage);
