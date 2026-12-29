@@ -203,6 +203,60 @@ fn whole_message_whose_change_is_refused_goes_back_as_it_was_and_holds_nothing_u
 }
 
 #[test]
+fn whole_message_goes_back_as_it_was_also_if_another_runner_refuses_its_change() {
+  let computer = Computer::with_the_project();
+  let mut window = Window::open(&computer, Hands::Keys);
+  window.says("command");
+  window.awaits_id("approval");
+  window.paste(ClipboardContent::image(pixels()));
+  has_pictures(&mut window, 1);
+  window.says_meanwhile(CHANGED);
+  waiting(&mut window, CHANGED);
+  window.key("Up");
+  window.awaits_id("message-editing");
+  has_pictures(&mut window, 1);
+  drop(computer.kills_the_runner());
+  window.until("another runner is there", |own| {
+    computer.runners_so_far() == 2 && own.desk.known.is_there()
+  });
+
+  let chat = window.desk.known.shown().get_untracked();
+  let broken = Attached::from(Image {
+    media_type: "image/png".into(),
+    bytes: vec![0; 9].into(),
+  });
+  let draft = chat.in_box_untracked();
+  draft.text.set(FIRST.to_owned());
+  draft.pictures.set([broken].into());
+  window.key("Down");
+  window.until("it is refused", |_| chat.refused.get_untracked().is_some());
+  let refused = chat.refused.get_untracked().unwrap().refusal;
+  assert_eq!(refused.told.key, "chat.picture_not_sent");
+  assert_eq!(window.value("message-text"), FIRST);
+  let is_as_it_was = |_: &mut Window| {
+    chat
+      .waiting
+      .with_untracked(|rows| rows.len() == 1 && rows[0].words == CHANGED && rows[0].pictures.len() == 1)
+  };
+  window.until("it is back as it was", is_as_it_was);
+
+  drop(computer.kills_the_runner());
+  window.until("a third runner is there", |own| {
+    computer.runners_so_far() == 3 && own.desk.known.is_there()
+  });
+  window.until("it is there once", is_as_it_was);
+  chat.draft.is_emptied();
+  let row = waiting(&mut window, CHANGED);
+  window.press(&format!("{row}-send"));
+  window.awaits_that_it_is_gone(&row);
+  window.awaits("The rest looks alike.");
+  window.awaits_the_end();
+  assert!(chat.waiting.get_untracked().is_empty());
+  let lines = window.text("lines");
+  assert_eq!(lines.matches(CHANGED).count(), 1, "{lines}");
+}
+
+#[test]
 fn whole_messages_for_the_same_agent_go_together_and_each_stays_one_of_its_own() {
   with_both_hands(|hands| {
     let computer = Computer::with_the_project();

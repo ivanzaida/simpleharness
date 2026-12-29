@@ -6,7 +6,7 @@ use simpleharness_link::chat::{MOST_BYTES_OF_PICTURES, MOST_PICTURES};
 use crate::known::{Attached, Draft, OpenChat};
 use crate::story::Key;
 
-/// All that is attached is read at the same time, but comes into its draft in the order in which it was attached.
+/// What is attached comes into its draft in the order in which it was attached.
 #[derive(Default)]
 pub struct Queue {
   next: u64,
@@ -47,24 +47,33 @@ pub struct Over {
   pub by_size: usize,
 }
 
-impl Over {
-  fn leaves_out(&mut self, there: &[Attached], new: Vec<Attached>) -> Vec<Attached> {
-    let size = |picture: &Attached| picture.image.bytes.len();
-    let (mut count, mut bytes) = (there.len(), there.iter().map(size).sum::<usize>());
-    let fits = |picture: &Attached| {
-      if count >= MOST_PICTURES {
-        self.by_number += 1;
-        return false;
-      }
-      if bytes + size(picture) > MOST_BYTES_OF_PICTURES {
-        self.by_size += 1;
-        return false;
-      }
-      count += 1;
-      bytes += size(picture);
-      true
-    };
-    new.into_iter().filter(fits).collect()
+pub struct Room {
+  count: usize,
+  bytes: usize,
+  pub over: Over,
+}
+
+impl Room {
+  pub fn beside(there: &[Attached]) -> Self {
+    Self {
+      count: there.len(),
+      bytes: there.iter().map(|picture| picture.image.bytes.len()).sum(),
+      over: Over::default(),
+    }
+  }
+
+  pub fn takes(&mut self, bytes: usize) -> bool {
+    if self.count >= MOST_PICTURES {
+      self.over.by_number += 1;
+      return false;
+    }
+    if self.bytes.saturating_add(bytes) > MOST_BYTES_OF_PICTURES {
+      self.over.by_size += 1;
+      return false;
+    }
+    self.count += 1;
+    self.bytes += bytes;
+    true
   }
 }
 
@@ -114,20 +123,20 @@ impl Queue {
   }
 
   /// Tells whether the message goes now, and so does `sends`. `None` as with `draft_of`.
-  pub fn arrives(&mut self, number: u64, pictures: Vec<Attached>) -> Option<(bool, Over)> {
+  pub fn arrives(&mut self, number: u64, mut pictures: Vec<Attached>) -> Option<(bool, Over)> {
     let own = self.read.iter().find(|reading| reading.number == number)?;
-    let (draft, mut over) = (own.draft.clone(), Over::default());
-    let pictures = match own.comes_from {
-      ComesFrom::ThePerson => over.leaves_out(&draft.pictures.get_untracked(), pictures),
-      ComesFrom::AMessage => pictures,
-    };
+    let draft = own.draft.clone();
+    let mut room = Room::beside(&draft.pictures.get_untracked());
+    if own.comes_from == ComesFrom::ThePerson {
+      pictures.retain(|picture| room.takes(picture.image.bytes.len()));
+    }
     if !pictures.is_empty() {
       draft
         .pictures
         .update(|before| *before = before.iter().cloned().chain(pictures).collect());
     }
     self.read.retain(|reading| reading.number != number);
-    Some((self.goes(), over))
+    Some((self.goes(), room.over))
   }
 
   pub fn forgets(&mut self, draft: &Draft) {
