@@ -39,6 +39,7 @@ impl World {
       Change::Mode(mode) => self.settings.general.mode = mode,
       Change::Theme(theme) => self.settings.general.theme = theme,
       Change::Delegation(on) => self.settings.general.delegation = on,
+      Change::SuggestNext(on) => self.settings.general.suggest_next = on,
       Change::Notify(notify) => self.settings.general.notify = notify,
       Change::LooksForUpdates(on) => {
         self.settings.general.looks_for_updates = on;

@@ -143,6 +143,9 @@ pub struct Waiting {
   /// It could not go at that time by itself, for the computer slept or was off.
   #[serde(default)]
   pub is_missed: bool,
+  /// Also if the person has sent it before its time, when `was_for` is empty.
+  #[serde(default)]
+  pub was_planned: bool,
   /// Such a one always begins a turn of its own.
   #[serde(default)]
   pub command: Option<Command>,
@@ -248,7 +251,23 @@ pub enum Next {
     planned: Vec<Planned>,
     #[serde(default)]
     goal: Option<Box<Goal>>,
+    #[serde(default)]
+    suggestion: Option<Suggestion>,
   },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Suggestion {
+  pub reply: u64,
+  pub stage: SuggestionStage,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SuggestionStage {
+  Wanted,
+  OnItsWay,
+  Words(String),
 }
 
 #[derive(Clone, Debug, Default)]

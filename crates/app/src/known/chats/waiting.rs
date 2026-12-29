@@ -156,6 +156,22 @@ pub fn send_now(chat: &OpenChat, waiting: u64) {
   goes_on(chat, |chat| Ask::SendNow { chat, waiting }, || {});
 }
 
+/// Which one it is and whether there is any, the runner alone knows. So the chat comes out of the archive there as well.
+pub fn send_first(chat: &OpenChat) {
+  let Some((known, id)) = of(chat) else {
+    return;
+  };
+  let before = chat.refused.get_untracked();
+  let (chat, sent) = (chat.clone(), asking(&known, Ask::SendFirst { chat: id }));
+  known.spawn(async move {
+    match sent.await {
+      Ok(Reply::SentFirst(true)) if chat.refused.get_untracked() == before => set(&chat.refused, None),
+      Ok(_) => {}
+      Err(no) => chat.refused.set(Some(no.refusal().into())),
+    }
+  });
+}
+
 pub fn tell_now(chat: &OpenChat, untold: u64, with: Option<With>, then: impl FnOnce() + Send + 'static) {
   goes_on(chat, move |chat| Ask::TellNow { chat, untold, with }, then);
 }

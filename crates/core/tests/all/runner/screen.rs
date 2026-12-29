@@ -5,7 +5,7 @@ use simpleharness_link::agent::{AccountUsage, Limit};
 use simpleharness_link::approval::{Decision, Mode};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{
-  ChatId, Entry, Message, Next, Now, Question, Reply as Answer, Waiting, WaitingParts, What,
+  ChatId, Entry, Message, Next, Now, Question, Reply as Answer, Suggestion, Waiting, WaitingParts, What,
 };
 use simpleharness_link::goal::Goal;
 use simpleharness_link::later::Planned;
@@ -61,6 +61,7 @@ pub struct Opened {
   pub untold: Vec<Untold>,
   pub planned: Vec<Planned>,
   pub goal: Option<Goal>,
+  pub suggestion: Option<Suggestion>,
   pub lost: Option<String>,
   /// Where the runner took entries back.
   pub back: Vec<u64>,
@@ -325,9 +326,11 @@ impl Screen {
             planned,
             entered,
             goal,
+            suggestion,
             ..
           } => {
             open.goal = goal.map(|goal| *goal);
+            open.suggestion = suggestion;
             open.entered.extend(entered);
             open.add(entries);
             (open.waiting, open.untold, open.planned) = (Some(waiting), untold, planned);

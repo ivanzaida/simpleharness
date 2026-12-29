@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
-use lurq::app::events::KeyboardEvent;
+use lurq::app::events::{KeyboardEvent, ScrollEvent};
 use lurq::app::theme::{BorderSize, IconSize, ShadowStyle};
 use lurq::components::{Column, Popup, Row, ScrollVertical, Text, TextInput, TextInputController};
 use lurq::core::{ElementRef, Signal};
@@ -187,6 +187,10 @@ impl Scroll {
 
   pub fn scroll_state(self, state: ScrollState) -> Self {
     Self(self.0.with_scroll_state(state))
+  }
+
+  pub(crate) fn on_scroll(self, hears: impl Fn(ScrollEvent) + Send + Sync + 'static) -> Self {
+    Self(self.0.on_scroll(hears))
   }
 
   /// lurq gives the bar each press within four pixels of its track, and not of its thumb. As wide as the thumb and so far to

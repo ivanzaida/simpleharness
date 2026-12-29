@@ -156,6 +156,12 @@ pub enum Ask {
   /// `None` also while the window is minimized or another program is in front. Holds until the window says something else or
   /// goes.
   LooksAt(Option<ChatId>),
+  /// Nothing comes of it if the runner sees a reason against it.
+  Suggest {
+    chat: ChatId,
+    reply: u64,
+  },
+  StopSuggesting(ChatId),
 
   Begin {
     project: String,
@@ -263,6 +269,11 @@ pub enum Ask {
   SendNow {
     chat: ChatId,
     waiting: u64,
+  },
+  /// As [`Ask::SendNow`], of the first one that can go now by the queue of the runner: one that was not sent, or that the agent at
+  /// work can take. What was planned is passed over. [`Reply::SentFirst`] says whether there was one.
+  SendFirst {
+    chat: ChatId,
   },
   /// The agent hears of all else as well that it has not been told, and it counts as a word from the person. `with` has to be
   /// another account of the same agent. Refused like [`Ask::Say`]. Nothing happens if the agent has been told.
@@ -491,6 +502,8 @@ pub enum Reply {
   WentBack(Message),
   /// `None` if it does not wait any more: an agent has got it, or another window has taken it out.
   TookOut(Option<TakenOut>),
+  /// `false` if none could go.
+  SentFirst(bool),
   /// Those that stay come first.
   FilesOfGoingBack(Vec<Returning>),
   WentBackWithFiles {

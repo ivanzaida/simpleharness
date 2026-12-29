@@ -1292,7 +1292,7 @@ fn message_box_has_a_gap_above_it_only_with_something_there() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage, CSV);
   let above = |screen: &mut Screen<'_>| {
-    let (lines, message) = (screen.bounds("lines"), screen.bounds("message"));
+    let (lines, message) = (screen.bounds("lines-in-sight"), screen.bounds("message"));
     message.y - lines.y - lines.height
   };
   assert_eq!(above(&mut screen), 0.0);

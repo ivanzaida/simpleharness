@@ -37,14 +37,14 @@ pub mod woken;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
+use lurq::components::{Column, Stack};
 use lurq::core::{ElementRef, Memo, Signal};
 use lurq::layout::Alignment;
-use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use lurq::node::{Element, HitTestBehavior};
 use simpleharness_ui::message_box::Drops;
 use simpleharness_ui::signals::set;
-use simpleharness_ui::theme::Space;
+use simpleharness_ui::theme::{Shade, Space};
 
 use crate::chat::asking::{Asking, AskingProps};
 use crate::chat::goal::{GoalOfChat, GoalOfChatProps};
@@ -52,7 +52,8 @@ use crate::chat::making::{MakesWorktree, MakesWorktreeProps, is_made_a_worktree}
 use crate::chat::message_box::{MessageBox, MessageBoxProps};
 use crate::chat::new::{NewChat, NewChatProps};
 use crate::chat::refused::{Refused, RefusedProps};
-use crate::chat::transcript::{Transcript, TranscriptProps};
+use crate::chat::transcript::reading::Reading;
+use crate::chat::transcript::{Transcript, TranscriptProps, reading_of};
 use crate::chat::under_box::{UnderBox, UnderBoxProps};
 use crate::chat::waiting::{WaitingRows, WaitingRowsProps};
 use crate::desk::Desk;
@@ -126,6 +127,9 @@ impl Component for Gap {
 
 pub struct Chat {
   desk: Desk,
+  reading: Reading,
+  below: ElementRef,
+  is_covered_whole: Memo<bool>,
   drops: Drops,
   makes_worktree: Memo<bool>,
   waiting: Part,
@@ -143,7 +147,21 @@ impl Component for Chat {
     ctx.provide(drops.clone());
     let chat = ctx.props::<ChatProps>().chat.clone();
     picture::looks_at_files_again(&chat);
+    let reading = reading_of(&TranscriptProps {
+      chat: chat.clone(),
+      helper: None,
+    });
+    ctx.provide(reading.within().clone());
+    let below = ElementRef::new();
+    below.observe_rect_before_paint({
+      let covered = reading.covered_below().clone();
+      move |rect| set(&covered, rect.height)
+    });
+    let layout = Layout::of(ctx);
     Self {
+      reading,
+      below,
+      is_covered_whole: ctx.memo(move || layout.covers_the_lines()),
       desk: Desk::of(ctx),
       drops,
       makes_worktree: ctx.memo(move || is_made_a_worktree(&chat)),
@@ -165,19 +183,20 @@ impl Component for Chat {
       chat: chat.clone(),
       helper: None,
     };
-    // A pane that lies over the chat covers these, and nothing below them.
+    // Below a pane that covers them all their bar would still be seen.
     let lines = Column::new()
-      .width(ALL)
-      .flex(1.0)
-      .min_height(0.0)
+      .size(ALL, ALL)
+      .opacity(if self.is_covered_whole.get() { 0.0 } else { 1.0 })
       .ref_element(self.desk.side.lines().clone())
       .child(ctx.mount_keyed::<Transcript>("lines", lines));
-    let lines = Column::new()
+    // A pane that lies over the chat covers this, and nothing below it.
+    let in_sight = Column::new()
+      .id("lines-in-sight")
       .width(ALL)
       .flex(1.0)
       .min_height(0.0)
-      .ref_element(Layout::of(ctx).over_anchor().clone())
-      .child(lines);
+      .pointer_events_none()
+      .ref_element(Layout::of(ctx).over_anchor().clone());
     let waiting = ctx.mount_keyed::<WaitingRows>("waiting", WaitingRowsProps { chat: chat.clone() });
     let asking = ctx.mount_keyed::<Asking>("asking", AskingProps { chat: chat.clone() });
     let runner = ctx.mount_keyed::<RunnerLine>("runner", RunnerLineProps { chat: chat.clone() });
@@ -187,6 +206,10 @@ impl Component for Chat {
       .width(ALL)
       .max_width(WIDEST)
       .flex_shrink(1.0)
+      .padding_bottom(Space::Sm)
+      .background(Shade::Panel)
+      .ref_element(self.below.clone())
+      .on_wheel(self.reading.hears_wheel())
       .child(self.waiting.holds(waiting))
       .child(self.asking.holds(asking))
       .child(self.runner.holds(runner))
@@ -204,13 +227,24 @@ impl Component for Chat {
       .flex_shrink(1.0)
       .align_items(Alignment::Center)
       .padding_horizontal(BESIDE)
-      .padding_bottom(Space::Sm)
+      .hit_test(HitTestBehavior::ContentOnly)
       .child(below);
+    let over = Column::new()
+      .size(ALL, ALL)
+      .hit_test(HitTestBehavior::ContentOnly)
+      .child(in_sight)
+      .child(below);
+    let lines = Stack::new()
+      .width(ALL)
+      .flex(1.0)
+      .min_height(0.0)
+      .child(lines)
+      .child(over);
     let makes_worktree = self.makes_worktree.get();
     let makes_worktree = makes_worktree.then(|| {
       let chat = ctx.props::<ChatProps>().chat.clone();
       ctx.mount_keyed::<MakesWorktree>("makes-worktree", MakesWorktreeProps { chat })
     });
-    page.with_children(makes_worktree).child(lines).child(below)
+    page.with_children(makes_worktree).child(lines)
   }
 }

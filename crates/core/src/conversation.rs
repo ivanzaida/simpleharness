@@ -54,6 +54,7 @@ mod pieces;
 mod plan_first;
 mod scripts;
 mod shared;
+mod suggestion;
 mod turns;
 mod waiting;
 mod watch;
@@ -79,6 +80,8 @@ pub use list::{Happened, ListNews, ListWatch, Listener};
 pub(crate) use look_back::{Cover, LookBack, Said as SaidBefore, Search as SearchBack, Words};
 pub(crate) use scripts::Wrote;
 pub use scripts::{NotAnswered, Sent, TurnReply};
+pub(crate) use suggestion::TABLES as SUGGESTIONS;
+pub use suggestion::{Spent, SuggestionDue};
 pub(crate) use turns::TABLES as TURNS;
 pub(crate) use waiting::TABLES as WAITING;
 pub use watch::Watch;
@@ -361,6 +364,12 @@ impl Chats {
     chats.iter().for_each(|chat| chat.goal_is_broken_off());
   }
 
+  pub async fn forget_suggestions(&self) -> Result<(), ChatError> {
+    let chats: Vec<_> = self.chats().values().cloned().collect();
+    chats.iter().for_each(|chat| chat.forgets_suggestion());
+    Ok(self.store.write(suggestion::forget_words).await?)
+  }
+
   pub fn working(&self) -> Vec<Arc<Chat>> {
     let chats = self.chats();
     let working = chats.values().filter(|chat| chat.shared.state().works());
@@ -577,6 +586,15 @@ impl Chat {
   /// `true` if nobody works in the chat, so that somebody has to begin its turn now, as after [`Self::follows`].
   pub fn send_now(&self, waiting: u64) -> Result<bool, ChatError> {
     self.shared.send_now(waiting)
+  }
+
+  pub fn has_first_to_send(&self) -> bool {
+    self.shared.has_first_to_send()
+  }
+
+  /// As [`Self::send_now`], of the first one that has an arrow, and `None` if none has.
+  pub fn send_first(&self) -> Result<Option<bool>, ChatError> {
+    self.shared.send_first()
   }
 
   /// Waits until a turn is over behind which one that waits is to begin its own. `false` once the chat is gone.

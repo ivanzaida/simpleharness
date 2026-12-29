@@ -57,6 +57,7 @@ pub fn checked(checked: &Checked) -> Step {
     },
     lines: None,
     result,
+    pictures: Default::default(),
     opens,
   }
 }
@@ -66,10 +67,4 @@ pub fn of_command(printed: &str, code: i32) -> Vec<Outcome> {
   let tests_failed = tested.is_some_and(|tested| tested.failed > 0);
   let exit = (code != 0 && !tests_failed).then_some(Outcome::Exit { code });
   tested.map(|tested| tested.outcome()).into_iter().chain(exit).collect()
-}
-
-impl Step {
-  pub fn is_check(&self) -> bool {
-    [BY_MODEL, BY_COMMAND, BY_COMMAND_IN].contains(&self.did.key)
-  }
 }

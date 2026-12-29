@@ -21,7 +21,7 @@ use simpleharness_link::settings::Theme;
 
 pub(crate) use self::icon::has_symbol;
 pub use self::icon::{icon, leave_unknown_symbols_empty};
-use crate::marks;
+use crate::{marks, to_the_end};
 
 const UI: &str = "Inter Variable";
 const CODE: &str = "JetBrains Mono";
@@ -670,7 +670,11 @@ pub fn install(app: &mut App) {
   app.set_generic_family(GenericFamily::SansSerif, UI);
   app.set_generic_family(GenericFamily::Monospace, CODE);
   app.theme().apply(definition());
-  for keyframes in [menus::grows()].into_iter().chain(marks::keyframes()) {
+  for keyframes in [menus::grows()]
+    .into_iter()
+    .chain(marks::keyframes())
+    .chain(to_the_end::keyframes())
+  {
     app.theme().set_keyframes(keyframes);
   }
   app.theme().set_reduce_fades(true);

@@ -22,7 +22,7 @@ const LONGEST: usize = 64 * 1024;
 const MOST_WORDS: usize = 3000;
 /// A model that has been told so often that nothing runs now does not write a summary any more.
 const MOST_CALLS: u32 = 8;
-const NOTHING_RUNS: &str =
+pub(super) const NOTHING_RUNS: &str =
   "Nothing was done. You are only to write the summary now, and no tool runs for that. Answer with it.";
 
 pub(super) type Forget = Box<dyn FnOnce() + Send + Sync>;
@@ -52,15 +52,18 @@ impl Compacts {
 }
 
 /// It offers the same tools as in a turn: so the request begins as all others did, and the provider still has that.
-pub(super) struct NoneRuns(pub Arc<dyn Toolbox>);
+pub(super) struct NoneRuns {
+  pub tools: Arc<dyn Toolbox>,
+  pub told: &'static str,
+}
 
 impl Toolbox for NoneRuns {
   fn definitions(&self) -> Vec<ToolDefinition> {
-    self.0.definitions()
+    self.tools.definitions()
   }
 
   fn call<'a>(&'a self, _: &'a str, _: ToolCall) -> BoxFuture<'a, ToolAnswer> {
-    Box::pin(async { ToolAnswer::failed(NOTHING_RUNS) })
+    Box::pin(async { ToolAnswer::failed(self.told) })
   }
 }
 
@@ -116,6 +119,7 @@ impl Summary {
 impl State {
   fn compacts(&mut self, by: Answerer, compacts: Compacts) -> (u64, Begin) {
     self.follows = false;
+    self.suggestion_goes();
     let (keep, stop) = (compacts.keep.clone(), CancellationToken::new());
     let begun = self.append(What::Compacts { by: by.begun(), keep }.into());
     self.turn = Some(Running::compacting(begun, &by, stop.clone()));

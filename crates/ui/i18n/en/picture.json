@@ -1,10 +1,19 @@
 {
   "before": "The picture before",
+  "broken": "It is broken.",
   "cannot_be_shown": "This picture can’t be shown",
   "in_own_size": "Shows it in its own size",
+  "more": {
+    "one": "{{count}} more picture",
+    "other": "{{count}} more pictures"
+  },
   "next": "The next picture",
+  "no_longer_kept": "It is no longer kept.",
   "on_its_way": "The picture is on its way",
   "place": "{{at}} of {{of}}",
+  "plus": "+{{count}}",
   "remove": "Remove {{picture}}",
-  "whole": "Shows all of it"
+  "too_large": "It is too large to be shown.",
+  "whole": "Shows all of it",
+  "why_not": "{{picture}}. It can’t be shown. {{why}}"
 }

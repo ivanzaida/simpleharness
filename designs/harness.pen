@@ -14552,7 +14552,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "Three steps or more between two texts of an agent are one folded line: what was done, the lines changed and the time. When the last step failed it says so in orange and stays folded. Opened, one tool used several times in a row is one line too. Pictures that a step brought stand small at the right end of its line, three at most and then a number; a click opens one over the window. A question, a plan, a helper, a workflow and a background task stand alone, and so does what runs now. Thoughts between the steps divide nothing and are not named; opened, they stand where they were.",
+                  "content": "The steps between two texts of an agent are one folded line from the first one on: a single step says what it was, two or more what was done, the lines changed and the time. When the last step failed it says so in orange and stays folded. Opened, one tool used several times in a row is one line too. Pictures that a step brought stand small at the right end of its line, three at most and then a number; a click opens one over the window. A question, a plan, a helper, a workflow and a background task stand alone. Thoughts between the steps divide nothing and are not named; opened, they stand where they were.",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -14924,6 +14924,155 @@
                       ]
                     }
                   ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "Ac4La",
+              "name": "The line at work Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "GFohK",
+                  "name": "The line at work Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "One line from the message you send to the end of the turn. It is the last in the chat, right above the plan, and never goes or moves: only its words change. What takes less than half a second is not told in it. Several steps at once are one line as well; a click shows them all. At the end of the turn what stands under a reply takes its place, as high as it was.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "id": "ni41L",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Line at work",
+                  "variant": {
+                    "state": "running"
+                  },
+                  "descendants": {
+                    "Ygmdx": {
+                      "content": "Thinking"
+                    },
+                    "PX022": {
+                      "enabled": false
+                    },
+                    "r2zwMN": {
+                      "content": "4 s"
+                    },
+                    "Ql46I": {
+                      "icon": "chevron-right",
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "id": "LiES5",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Line at work",
+                  "variant": {
+                    "state": "running"
+                  },
+                  "descendants": {
+                    "Ygmdx": {
+                      "content": "Running"
+                    },
+                    "PX022": {
+                      "content": "cargo clippy --workspace",
+                      "fontFamily": "$font-code",
+                      "fontSize": "$size-code"
+                    },
+                    "r2zwMN": {
+                      "content": "1 s"
+                    },
+                    "Ql46I": {
+                      "icon": "chevron-right",
+                      "enabled": true
+                    }
+                  }
+                },
+                {
+                  "id": "Nh9LQ",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Line at work",
+                  "variant": {
+                    "state": "running"
+                  },
+                  "descendants": {
+                    "Ygmdx": {
+                      "content": "Running"
+                    },
+                    "PX022": {
+                      "content": "cargo clippy --workspace",
+                      "fontFamily": "$font-code",
+                      "fontSize": "$size-code"
+                    },
+                    "r2zwMN": {
+                      "content": "2 more, 6 s"
+                    },
+                    "Ql46I": {
+                      "icon": "chevron-right",
+                      "enabled": true
+                    }
+                  }
+                },
+                {
+                  "id": "vmnFg",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Line at work",
+                  "variant": {
+                    "state": "running"
+                  },
+                  "descendants": {
+                    "Ygmdx": {
+                      "content": "Reading"
+                    },
+                    "PX022": {
+                      "content": "camera.rs",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-label"
+                    },
+                    "r2zwMN": {
+                      "content": "1 s"
+                    },
+                    "Ql46I": {
+                      "icon": "chevron-right",
+                      "enabled": true
+                    }
+                  }
+                },
+                {
+                  "id": "Z36DEo",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Line at work",
+                  "variant": {
+                    "state": "running"
+                  },
+                  "descendants": {
+                    "Ygmdx": {
+                      "content": "Writing"
+                    },
+                    "PX022": {
+                      "enabled": false
+                    },
+                    "r2zwMN": {
+                      "content": ""
+                    },
+                    "Ql46I": {
+                      "icon": "chevron-right",
+                      "enabled": false
+                    }
+                  }
                 }
               ]
             },
@@ -38983,29 +39132,6 @@
                                           }
                                         },
                                         {
-                                          "id": "kWRm2",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Explored Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Explored"
-                                            },
-                                            "nhFzp": {
-                                              "content": "2 files",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "hwRjb": {
-                                              "enabled": false
-                                            }
-                                          }
-                                        },
-                                        {
                                           "id": "ARtrE",
                                           "type": "ref",
                                           "ref": "egk6Z",
@@ -39018,11 +39144,11 @@
                                               "content": "Edited"
                                             },
                                             "nhFzp": {
-                                              "content": "csv.rs",
+                                              "content": "1 file, explored 2 files",
                                               "fontSize": "$size-label",
                                               "fontFamily": "$font-ui",
                                               "fontWeight": "$weight-regular",
-                                              "fill": "$link"
+                                              "fill": "$soft"
                                             },
                                             "nYAxr": {
                                               "content": "+9",
@@ -39033,7 +39159,8 @@
                                               "enabled": true
                                             },
                                             "hwRjb": {
-                                              "enabled": false
+                                              "enabled": true,
+                                              "content": "4 s"
                                             }
                                           }
                                         },

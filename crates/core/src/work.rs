@@ -46,7 +46,7 @@ use pages::Pages;
 use project::Lists;
 use refusal::refused;
 use room::kit;
-use room::{Agents, NewTool, OfSettings, Parts, Room, begun, can_be_used, prepare_message};
+use room::{Agents, NewTool, OfSettings, Parts, Room, Which, begun, can_be_used, prepare_message};
 use rooms::Rooms;
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
@@ -282,14 +282,43 @@ impl Work {
     stand_still();
   }
 
-  async fn reply(&self, window: &Window<Messages>, ask: Ask) -> Result<Reply, Refusal> {
-    if self.still.lasts() && is_of_somebody_there(&ask) {
+  async fn send_now(&self, chat: ChatId, which: Which) -> Result<bool, Refusal> {
+    let chats = &self.parts.chats;
+    let door = self.rooms.door_to_begin(chat).await?;
+    if !is_to_be_made(&chats.listed(chat).await?) {
+      let send = async |room: &Room, given_up: &CancellationToken| room.send_now(which, given_up).await;
+      return self.rooms.begin_at(door, send).await;
+    }
+    self.has_project(chat).await?;
+    let chat = chats.chat(chat).await?;
+    let begins = which.send(&chat)?;
+    if begins == Some(true) {
+      Rooms::begin_beside(door, chat);
+    }
+    Ok(begins.is_some())
+  }
+
+  fn somebody_is_there(&self, window: &Window<Messages>) {
+    if self.still.lasts() {
       let window = self.windows.number(window);
       self.still.ends_for(window, self.parts.clock.now().timestamp());
     }
-    // It would be ended a moment later, and the window that has said it is about to close.
-    if self.updating.is_installing() && is_of_somebody_there(&ask) && !matches!(ask, Ask::Follow) {
-      return Err(refused(told!("update.installs")));
+  }
+
+  /// It would be ended a moment later, and the window that has said it is about to close.
+  fn is_not_installing(&self) -> Result<(), Refusal> {
+    match self.updating.is_installing() {
+      true => Err(refused(told!("update.installs"))),
+      false => Ok(()),
+    }
+  }
+
+  async fn reply(&self, window: &Window<Messages>, ask: Ask) -> Result<Reply, Refusal> {
+    if is_of_somebody_there(&ask) {
+      self.somebody_is_there(window);
+      if !matches!(ask, Ask::Follow) {
+        self.is_not_installing()?;
+      }
     }
     let Parts {
       chats,
@@ -480,17 +509,18 @@ impl Work {
         chat.put_back(waiting, message, by).await?;
       }
       Ask::SendNow { chat, waiting } => {
-        let door = self.rooms.door_to_begin(chat).await?;
-        if is_to_be_made(&chats.listed(chat).await?) {
-          self.has_project(chat).await?;
-          let chat = chats.chat(chat).await?;
-          if chat.send_now(waiting)? {
-            Rooms::begin_beside(door, chat);
-          }
-        } else {
-          let send = async |room: &Room, given_up: &CancellationToken| room.send_now(waiting, given_up).await;
-          self.rooms.begin_at(door, send).await?;
+        self.send_now(chat, Which::Waiting(waiting)).await?;
+      }
+      Ask::SendFirst { chat } => {
+        if !chats.chat(chat).await?.has_first_to_send() {
+          return Ok(Reply::SentFirst(false));
         }
+        self.is_not_installing()?;
+        self.somebody_is_there(window);
+        if chats.listed(chat).await?.put_away {
+          chats.put_away(chat, false).await?;
+        }
+        return self.send_now(chat, Which::First).await.map(Reply::SentFirst);
       }
       Ask::TellNow { chat, untold, with } => {
         let tell =
@@ -745,6 +775,19 @@ impl Work {
       }
 
       Ask::LooksAt(chat) => self.windows.looks_at(window, chat),
+      Ask::Suggest { chat, reply } => {
+        if settings.now().general.suggest_next && !self.still.lasts() && !self.updating.is_installing() {
+          let rooms = self.rooms.clone();
+          // The first look at a long chat takes a moment, and the window has nothing to wait for.
+          tokio::spawn(async move {
+            let suggests = async |room: &Room, given_up: &CancellationToken| room.suggests(reply, given_up).await;
+            if let Err(why) = rooms.enter(chat, suggests).await {
+              tracing::info!(chat, kind = ?why.kind, "no next message is suggested");
+            }
+          });
+        }
+      }
+      Ask::StopSuggesting(chat) => chats.chat(chat).await?.stops_suggestion(),
 
       Ask::PageSays { call, answer } => self.parts.pages.says(window, call, answer),
       Ask::PageWaits { call, for_person } => self.parts.pages.waits(window, call, for_person),
@@ -847,6 +890,7 @@ impl Work {
       }
       _ => None,
     };
+    let suggests_no_more = matches!(change, Change::SuggestNext(false));
     let removed = match &change {
       Change::RemoveProject(project) => Some(project.clone()),
       _ => None,
@@ -876,6 +920,9 @@ impl Work {
       self.parts.limits.renew(&account);
     }
     self.tell_servers();
+    if suggests_no_more {
+      self.parts.chats.forget_suggestions().await?;
+    }
     if let Some(project) = removed {
       self.rooms.stop_project(&project).await;
       self.parts.trust.take_back_all_of(&project).await?;
@@ -961,7 +1008,7 @@ impl Service for Work {
   }
 }
 
-/// Not what a window does by itself when it closes.
+/// Not what a window does by itself when it closes. [`Ask::SendFirst`] is only if it finds one.
 fn is_of_somebody_there(ask: &Ask) -> bool {
   matches!(
     ask,

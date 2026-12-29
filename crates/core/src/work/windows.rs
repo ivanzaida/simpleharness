@@ -412,6 +412,7 @@ async fn tell_next(window: &Window<Messages>, chat: ChatId, look: u64, next: Nex
     untold: Vec::new(),
     planned: Vec::new(),
     goal: None,
+    suggestion: None,
   };
   let News::Next { mut next, .. } = news else {
     unreachable!()

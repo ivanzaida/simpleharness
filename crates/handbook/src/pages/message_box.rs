@@ -82,6 +82,7 @@ fn boxes() -> Shown {
     id: "message",
     text: "",
     pictures: 0,
+    suggestion: None,
     is_last_refused: false,
     is_last_awaited: false,
     is_edited: false,
@@ -106,6 +107,14 @@ fn boxes() -> Shown {
   let which = "These are all pages of the winter timetable. Which ones miss the last ferry?";
   component("message_box::MessageBox")
     .within(COLUMN, "With the row under it, to try as in a chat", tried(first))
+    .within(
+      COLUMN,
+      "With the next message suggested, which Tab takes",
+      tried(Begins {
+        suggestion: Some("Commit this and push"),
+        ..of("message-suggested", "", 0)
+      }),
+    )
     .within(
       COLUMN,
       "With files that are named",
@@ -268,6 +277,14 @@ fn boxes() -> Shown {
     )
     .within(
       NARROWEST,
+      "The longest suggestion with the least room",
+      tried(Begins {
+        suggestion: Some(LONGEST_SUGGESTION),
+        ..of("message-suggested-narrow", "", 0)
+      }),
+    )
+    .within(
+      NARROWEST,
       "Being edited with the least room",
       tried(Begins {
         is_edited: true,
@@ -275,6 +292,10 @@ fn boxes() -> Shown {
       }),
     )
 }
+
+const LONGEST_SUGGESTION: &str = "Skip blank lines in the nightly import as well, add a test for a file that begins with one, \
+                                  run all tests again, and then commit this with a message that names the ferry at 19:05 and \
+                                  push the branch.";
 
 static LONG: LazyLock<String> = LazyLock::new(|| {
   let lines: Vec<String> = (1..=14)
@@ -322,6 +343,7 @@ struct Begins {
   id: &'static str,
   text: &'static str,
   pictures: usize,
+  suggestion: Option<&'static str>,
   is_last_refused: bool,
   is_last_awaited: bool,
   is_edited: bool,
@@ -466,6 +488,7 @@ impl Component for Tried {
         _ if said.is_empty() => "Describe a task, / for commands, @ for files".to_owned(),
         _ => "Ask for a follow-up".to_owned(),
       },
+      suggestion: begins.suggestion.map(Into::into),
       edits: self.chat.edits.get(),
       pictures: labelled(&self.chat.held.get()),
       sees_no_pictures: self.chat.chosen.get() == BLIND,
@@ -623,7 +646,7 @@ impl Chat {
         self.focus.focus(&self.add);
       }
       Press::StopsEditing | Press::SendLater(_) => self.is_emptied(),
-      Press::ChangesLast => {}
+      Press::ChangesLast | Press::SendWaiting => {}
       Press::LooksFor(letters) => set(&self.names, letters.map(|letters| file_menu::found(&letters))),
     }
   }

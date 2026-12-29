@@ -21,6 +21,9 @@ fn whole_begins_with_a_project() {
     window.says("read what is there");
     window.awaits("The rest looks alike.");
     assert!(window.shows("I look around in the project first."));
+    let group = window.last_with_text("step-", "Explored 4 files");
+    window.awaits_id(&format!("{group}-small-1"));
+    window.press(&group);
     let step = window.last_with_text("step-", "harbour.png");
     // The name of the file is the link, not the whole line.
     window.press(&format!("{step}-0"));
@@ -124,8 +127,13 @@ fn whole_asks_before_a_command_runs() {
     window.awaits_in("under-box-mode", "Autopilot");
     window.says("failing");
     window.awaits("One test fails:");
-    window.last_with_text("step-", "1 failed");
-    window.last_with_text("step-", "test keeps_last_row_without_newline ... FAILED");
+    let failed = window.last_with_text("step-", "1 failed");
+    assert!(!window.is_there(&format!("{failed}-output")));
+    window.press(&failed);
+    window.awaits_in(
+      &format!("{failed}-output"),
+      "test keeps_last_row_without_newline ... FAILED",
+    );
   });
 }
 

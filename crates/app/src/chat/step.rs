@@ -23,7 +23,7 @@ use simpleharness_ui::theme::Space;
 pub(crate) use self::groups::keep_open;
 use self::helper::{HelperIsAt, HelperIsAtProps};
 use self::output::{AnsweredProps, Printing, PrintingProps, forget};
-use crate::chat::picture::small;
+use crate::chat::picture::{AtEnd, AtEndProps, small};
 use crate::chat::title::TitleNow;
 use crate::chat::transcript::reading::Reading;
 use crate::desk::Desk;
@@ -69,22 +69,6 @@ pub struct StepLine {
   on_link: Arc<dyn Fn(usize) + Send + Sync>,
 }
 
-fn is_open(fold: Fold, step: &Step, nested: bool) -> bool {
-  match fold {
-    Fold::Open => true,
-    Fold::Folded => false,
-    Fold::AsItBegins if matches!(&step.opens, Opens::Command { pictures, .. } if !pictures.is_empty()) => true,
-    Fold::AsItBegins if nested || step.is_check() || matches!(step.opens, Opens::Steps(_)) => false,
-    Fold::AsItBegins if let Opens::Message(message) = &step.opens => {
-      matches!(step.state, State::Failed { .. }) || (message.is_question && message.waits.is_some())
-    }
-    Fold::AsItBegins => matches!(
-      (step.state, &step.opens),
-      (State::Failed { .. }, _) | (_, Opens::Pictures(_)) | (State::Running { .. }, Opens::Written(_))
-    ),
-  }
-}
-
 impl Component for StepLine {
   type Props = StepLineProps;
 
@@ -117,7 +101,7 @@ impl Component for StepLine {
           desk.side.open(chat.pane_of(&desk.known, helper, pane));
           return;
         }
-        let was_open = is_open(fold.get_untracked(), step, nested);
+        let was_open = fold.get_untracked() == Fold::Open;
         if was_open {
           forget(&chat, key);
         } else if let Some(reading) = &reading {
@@ -171,7 +155,7 @@ impl Component for StepLine {
       return Column::new();
     };
     let id = format!("step-{}", line.key);
-    let is_open = is_open(self.fold.get(), said, nested);
+    let is_open = self.fold.get() == Fold::Open;
     let shown_as = |pane: &Pane| chat.pane_of(&self.desk.known, helper, pane);
     let opens = match &said.opens {
       Opens::Nothing => drawn::Opens::Nothing,
@@ -201,13 +185,21 @@ impl Component for StepLine {
       .link_in_pane(link_in_pane)
       .on_link(self.on_link.clone());
     let below = match &said.opens {
-      Opens::Used { .. } => used(&chat, said, &id, is_open),
       Opens::Message(message) => self.message(ctx, message, (&id, &named), is_open, shown_as),
       _ if is_open => below(ctx, (&chat, helper), &line, said, (&id, &named)),
       _ => None,
     };
     if let Some(below) = below {
       shown = shown.below(below);
+    }
+    if !said.pictures.is_empty() && opens != (drawn::Opens::Below { is_open: true }) {
+      let props = AtEndProps {
+        chat: chat.clone(),
+        id: id.as_str().into(),
+        pictures: said.pictures.clone(),
+      };
+      let at_end = ctx.mount_keyed::<AtEnd>("at-end", props);
+      shown = shown.at_end(ctx, at_end);
     }
     let helped = match (&said.opens, said.state) {
       (Opens::Pane(Pane::Helpers { helper: Some(helper) }), State::Running { .. }) => {
@@ -286,29 +278,6 @@ fn name(about: &[Word]) -> String {
   about.iter().map(Word::in_one_line).collect::<Vec<_>>().join(" ")
 }
 
-fn used(chat: &OpenChat, step: &Step, id: &str, is_open: bool) -> Option<Element> {
-  let Opens::Used {
-    script: code,
-    back,
-    pictures,
-  } = &step.opens
-  else {
-    return None;
-  };
-  let pictures = (!pictures.is_empty()).then(|| small(chat, id, pictures, Whose::Tool));
-  let back = back.as_ref().filter(|_| is_open);
-  (is_open || pictures.is_some()).then(|| {
-    let used = Column::new()
-      .width(ALL)
-      .overflow_visible()
-      .spacing(Space::Sm)
-      .with_children(is_open.then(|| script(&format!("{id}-script"), code)))
-      .with_children(pictures)
-      .with_children(back.map(|back| came_back(&format!("{id}-back"), back)));
-    used.into()
-  })
-}
-
 fn below(
   ctx: &mut Ctx,
   (chat, helper): (&OpenChat, Option<u32>),
@@ -317,7 +286,7 @@ fn below(
   (id, name): (&str, &str),
 ) -> Option<Element> {
   match &step.opens {
-    Opens::Nothing | Opens::Pane(_) | Opens::Used { .. } | Opens::Message(_) => None,
+    Opens::Nothing | Opens::Pane(_) | Opens::Message(_) => None,
     Opens::Output { task, answer } => {
       let answered = AnsweredProps {
         id: format!("{id}-output").into(),
@@ -342,7 +311,36 @@ fn below(
       Some(in_place_of_output(&format!("{id}-output"), &says))
     }
     Opens::Pictures(pictures) => Some(small(chat, id, pictures, Whose::Tool)),
-    Opens::Sent(of) => Some(sent(&format!("{id}-sent"), of.clone())),
+    Opens::Used {
+      script: code,
+      back,
+      pictures,
+    } => {
+      let pictures = (!pictures.is_empty()).then(|| small(chat, id, pictures, Whose::Tool));
+      let back = back.as_ref().map(|back| came_back(&format!("{id}-back"), back));
+      let used = Column::new()
+        .width(ALL)
+        .overflow_visible()
+        .spacing(Space::Sm)
+        .child(script(&format!("{id}-script"), code))
+        .with_children(pictures)
+        .with_children(back);
+      Some(used.into())
+    }
+    Opens::Sent(of) => {
+      let sent = sent(&format!("{id}-sent"), of.clone());
+      if step.pictures.is_empty() {
+        return Some(sent);
+      }
+      let pictures = step.pictures.iter().map(|brought| brought.picture.clone()).collect();
+      let sent = Column::new()
+        .width(ALL)
+        .overflow_visible()
+        .spacing(Space::Sm)
+        .child(sent)
+        .child(small(chat, id, &pictures, Whose::Tool));
+      Some(sent.into())
+    }
     Opens::Steps(lines) | Opens::Command { steps: lines, .. } => {
       let lines = lines.iter().map(|line| {
         let props = StepLineProps {

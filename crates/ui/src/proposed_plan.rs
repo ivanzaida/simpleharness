@@ -18,6 +18,7 @@ use simpleharness_link::visible::written_out;
 
 use crate::approval::more_wait;
 use crate::clock::Clock;
+use crate::controls::scrolled::WheelWithin;
 use crate::controls::{dimmed_if, focus, growing, icon_button, split_button};
 use crate::i18n::Words;
 use crate::keys::{CTRL_ENTER, Keys, Listening, on_page};
@@ -327,6 +328,7 @@ impl Card {
       .child(text);
     let mut body = ScrollVertical::new(content)
       .middle_button_autoscroll(true)
+      .on_scroll(WheelWithin::takes(ctx))
       .ref_element(room)
       .width(ALL)
       .min_height(height::ROW)

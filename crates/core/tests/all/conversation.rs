@@ -40,6 +40,7 @@ mod long;
 mod meanwhile;
 mod picked;
 mod shortened;
+mod suggesting;
 mod told;
 mod waiting;
 mod woken;

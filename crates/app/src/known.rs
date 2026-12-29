@@ -5,6 +5,7 @@ mod chats;
 pub(crate) mod connection;
 mod looks;
 mod remembered;
+mod suggesting;
 mod usage;
 mod worktrees;
 
@@ -25,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use simpleharness_link::agent::{AccountUsage, Limit, Model, Standing};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Waiting};
+use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Suggestion, Waiting};
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::{Goal, OfGoal};
 use simpleharness_link::later::{Planned, When};
@@ -79,6 +80,7 @@ struct Inner {
   asked: accounts::Asked,
   worktrees: worktrees::OfRunner,
   looking: Mutex<Option<AbortOnDropHandle<()>>>,
+  suggesting: Mutex<Option<AbortOnDropHandle<()>>>,
   rules: Mutex<Vec<Effect>>,
 }
 
@@ -138,6 +140,7 @@ impl Known {
         asked: accounts::Asked::default(),
         worktrees: worktrees::OfRunner::default(),
         looking: Mutex::default(),
+        suggesting: Mutex::default(),
         rules: Mutex::default(),
       }
     }));
@@ -167,7 +170,8 @@ impl Known {
   }
 
   pub(crate) fn is_looked_at_in(&self, window: WindowHandle) {
-    looks::begin(self, window);
+    looks::begin(self, window.clone());
+    suggesting::begin(self, window);
   }
 
   /// `false` also for a chat whose project is not in the list any more.
@@ -649,6 +653,7 @@ pub struct OpenParts {
   pub answers: Signal<Option<Arc<Begun>>>,
   pub takes_messages: Signal<bool>,
   pub goal: Signal<Option<Arc<Goal>>>,
+  pub suggestion: Signal<Option<Suggestion>>,
   pub waiting: Signal<Arc<[Arc<Waiting>]>>,
   pub mail: Signal<Arc<[Arc<Queued>]>>,
   pub planned: Signal<Arc<[Arc<Planned>]>>,
@@ -930,6 +935,7 @@ impl OpenChat {
       answers: Signal::new(None),
       takes_messages: Signal::new(false),
       goal: Signal::new(None),
+      suggestion: Signal::new(None),
       waiting: Signal::new(Arc::default()),
       mail: Signal::new(Arc::default()),
       planned: Signal::new(Arc::default()),
@@ -1174,6 +1180,10 @@ impl OpenChat {
 
   pub fn send_now(&self, waiting: u64) {
     chats::send_now(self, waiting);
+  }
+
+  pub fn send_first(&self) {
+    chats::send_first(self);
   }
 
   /// `then` may hold nothing of the window, which can close before the answer comes.

@@ -287,6 +287,68 @@ async fn later_message_goes_neither_twice_nor_never_when_the_runner_is_killed() 
 }
 
 #[tokio::test]
+async fn later_messages_are_passed_over_for_the_first_that_waits() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  once(&chat, "Missed", "2026-12-10T08:00").await;
+  daily(&chat, "Planned").await;
+  assert!(!looks(&chat, &at("2026-12-10T08:30")).await);
+  shown.until_waiting(&[("Missed", NOT_SENT)]).await;
+  assert_eq!(chat.send_first().unwrap(), None);
+  let first = Script::new([until(&CancellationToken::new())]);
+  chat.say(message("Go."), by("Codex", &first)).await.unwrap();
+  assert!(!looks(&chat, &morning(0)).await);
+  waits(&chat, "Ordinary", "Codex").await;
+  shown
+    .until_waiting(&[
+      ("Missed", NOT_SENT),
+      ("Planned", after("Codex")),
+      ("Ordinary", after("Codex")),
+    ])
+    .await;
+  in_time(chat.stop()).await;
+
+  let (work, mut plays) = Played::new();
+  let second = Script::taking([work]);
+  chat.say(message("Go on."), by("Codex", &second)).await.unwrap();
+  let rows = ["Missed", "Planned", "Ordinary"].map(|words| (words, NOT_SENT));
+  shown.until_waiting(&rows).await;
+  let passed_over = |shown: &Shown| -> Vec<_> {
+    let rows = shown.waiting.iter().flatten();
+    rows.map(|row| row.was_planned).collect()
+  };
+  assert_eq!(passed_over(&shown), [true, true, false]);
+  assert_eq!(chat.send_first().unwrap(), Some(false));
+  shown
+    .until_waiting(&[("Ordinary", Goes::Unread), rows[0].clone(), rows[1].clone()])
+    .await;
+  plays.sends(read("a")).await;
+  plays.takes().await;
+  shown.until_waiting(&rows[..2]).await;
+  assert!(!chat.has_first_to_send() && chat.send_first().unwrap().is_none());
+  assert_eq!(shown.words(), ["Missed", "Planned"]);
+  let by_hand = daily(&chat, "By hand").await;
+  chat.send_now(by_hand).unwrap();
+  drop(plays);
+  in_time(chat.stop()).await;
+  shown
+    .until(|shown| {
+      let rows = shown.waiting.iter().flatten();
+      rows.filter(|row| row.goes == NOT_SENT).count() == 3
+    })
+    .await;
+  let by_hand = shown
+    .waiting
+    .iter()
+    .flatten()
+    .find(|row| row.words == "By hand")
+    .unwrap();
+  assert!(by_hand.was_planned && by_hand.was_for.is_none());
+  assert!(!chat.has_first_to_send());
+}
+
+#[tokio::test]
 async fn later_message_that_waited_when_the_runner_was_killed_comes_with_the_next() {
   let runner = Runner::new().await;
   let chat = runner.chat().await;

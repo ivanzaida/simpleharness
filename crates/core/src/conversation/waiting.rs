@@ -421,12 +421,26 @@ impl Queue {
     self.insert(at, slot);
   }
 
+  /// `takes` is the agent at work, if it takes messages.
+  fn first_to_send(&self, takes: Option<&Begun>) -> Option<u64> {
+    let can_go = |slot: &&Slot| {
+      let is_on_its_way = slot.steers || slot.is_given;
+      let can_steer = || takes.is_some_and(|by| slot.letter.goes_into_a_turn_of(by));
+      slot.letter.planned.is_none() && !is_on_its_way && (!slot.is_sent || can_steer())
+    };
+    self.here().find(can_go).map(|slot| slot.number)
+  }
+
   fn enter(&mut self, number: u64) -> Option<Arc<Letter>> {
     self.find(number)?;
     let slot = self.remove(number)?;
     self.gone.push((number, slot.letter.clone()));
     self.version += 1;
     Some(slot.letter)
+  }
+
+  pub fn is_empty(&self) -> bool {
+    self.slots.is_empty()
   }
 
   pub fn next(&self) -> Option<u64> {
@@ -470,6 +484,7 @@ impl Queue {
       goes,
       was_for: slot.letter.planned.as_ref().and_then(|origin| origin.was_for),
       is_missed: slot.letter.planned.as_ref().is_some_and(|origin| origin.is_missed),
+      was_planned: slot.letter.planned.is_some(),
       command: slot.letter.command.clone(),
       script: slot.letter.script.clone(),
     };
@@ -594,6 +609,29 @@ impl State {
       true => {}
       false => self.enter_given_news(number),
     }
+  }
+
+  fn first_to_send(&self) -> Option<u64> {
+    let takes = self.turn.as_ref().filter(|turn| turn.takes_messages);
+    self.queue.first_to_send(takes.map(|turn| &turn.by))
+  }
+
+  fn send_now(&mut self, number: u64) -> Result<bool, ChatError> {
+    if !self.is_planned(number) && self.queue.find(number).is_none_or(|slot| slot.is_given || slot.steers) {
+      return Ok(false);
+    }
+    let is_answering = self.is_answering();
+    if !is_answering {
+      self.can_begin()?;
+    }
+    let number = self.goes_now(number).unwrap_or(number);
+    if !self.queue.is_compact(number) {
+      self.hears_the_person();
+    }
+    let works = self.turn.as_ref().map(|turn| turn.by.clone());
+    let takes_messages = self.turn.as_ref().is_some_and(|turn| turn.takes_messages);
+    self.change_queue(|queue| queue.send_now(number, works.as_ref(), takes_messages));
+    Ok(!is_answering)
   }
 
   fn change_queue<T>(&mut self, change: impl FnOnce(&mut Queue) -> T) -> T {
@@ -806,22 +844,17 @@ impl Shared {
   }
 
   pub fn send_now(&self, number: u64) -> Result<bool, ChatError> {
+    self.change(|state| state.send_now(number))
+  }
+
+  pub fn has_first_to_send(&self) -> bool {
+    self.state().first_to_send().is_some()
+  }
+
+  pub fn send_first(&self) -> Result<Option<bool>, ChatError> {
     self.change(|state| {
-      if !state.is_planned(number) && state.queue.find(number).is_none_or(|slot| slot.is_given || slot.steers) {
-        return Ok(false);
-      }
-      let is_answering = state.is_answering();
-      if !is_answering {
-        state.can_begin()?;
-      }
-      let number = state.goes_now(number).unwrap_or(number);
-      if !state.queue.is_compact(number) {
-        state.hears_the_person();
-      }
-      let works = state.turn.as_ref().map(|turn| turn.by.clone());
-      let takes_messages = state.turn.as_ref().is_some_and(|turn| turn.takes_messages);
-      state.change_queue(|queue| queue.send_now(number, works.as_ref(), takes_messages));
-      Ok(!is_answering)
+      let first = state.first_to_send();
+      first.map(|first| state.send_now(first)).transpose()
     })
   }
 

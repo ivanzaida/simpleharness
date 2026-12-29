@@ -17,20 +17,21 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::question::{self, ChoiceOption, Picked};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
-use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, summed_up, to_the_end, your_message};
+use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, summed_up, your_message};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::{self, Words};
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::notice::{failed, refused, stopped, working};
-use simpleharness_ui::picture::{Attached, Controls, Got, OpenPicture, Picture, Whose};
+use simpleharness_ui::picture::{Attached, Controls, Got, OpenPicture, Picture, Small, SmallPicture, Whose};
 use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::question::{Answer, Choice, End, Press, Question, Round, answers, choice};
 use simpleharness_ui::screen::{PATIENCE, now};
 use simpleharness_ui::step::{Opens, State, Thought, Word, step, sums_up, unanswered};
 use simpleharness_ui::theme::{self, Shade, Space};
+use simpleharness_ui::to_the_end::ToTheEnd;
 
 use crate::coloured::painted_in;
 use crate::controls::{Paper, rgb};
@@ -86,6 +87,15 @@ fn rendered(renders: &BTreeMap<&'static str, usize>, expected: &[(&str, usize)])
   assert_eq!(renders, expected);
 }
 
+fn way_to_the_end(id: &str, on_press: impl Fn() + Send + Sync + 'static) -> ToTheEnd {
+  ToTheEnd {
+    id: id.into(),
+    works: None,
+    has_new_answer: false,
+    on_press: Arc::new(on_press),
+  }
+}
+
 #[test]
 fn parts_are_as_large_as_drawn() {
   let choice_of = |name: &str, note: Option<&str>| Choice {
@@ -104,7 +114,7 @@ fn parts_are_as_large_as_drawn() {
     let named = |id: &str, part: Element| Row::new().width(656.0).child(part.id(id));
     let row = |id: &str, part: Element| Row::new().child(Column::new().id(id).child(part));
     let again = || [quiet("Try again").on_click(|_| {})];
-    let to_the_end = to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx);
+    let to_the_end = way_to_the_end("to-the-end", || {});
     Column::new()
       .spacing(Space::Xs)
       .child(named("short", message("Run the tests and review the change.")))
@@ -654,6 +664,51 @@ fn parts_a_step_is_opened_by_its_whole_line() {
 }
 
 #[test]
+fn parts_the_room_before_what_stands_at_the_end_of_a_step_opens_it() {
+  let pressed = Pressed::default();
+  let (opens, shows) = (pressed.adds("line"), pressed.adds("picture"));
+  let on_link: Arc<dyn Fn(usize) + Send + Sync> = {
+    let pressed = pressed.clone();
+    Arc::new(move |_| pressed.add("link"))
+  };
+  let mut screen = Screen::of((600, 200), move |ctx| {
+    let pictures = ["one", "two"].map(|id| SmallPicture {
+      id: id.into(),
+      label: id.to_owned(),
+      small: Small::NotYet,
+      on_open: shows.clone(),
+    });
+    let line = step("line", DONE, "Read")
+      .about([link("page.png")])
+      .on_link(on_link.clone())
+      .opens(Opens::Below { is_open: false }, opens.clone())
+      .at_end(ctx, Row::new().spacing(Space::Xs).with_children(pictures));
+    line.into()
+  });
+  let [line, one] = ["line", "one"].map(|id| screen.bounds(id));
+  let end = line.x + line.width;
+  assert!(one.x - end > 300.0);
+  let (top, middle, bottom) = (one.y + 1.0, one.center().1, one.y + one.height - 1.0);
+  let free = [
+    (end + 1.0, middle),
+    ((end + one.x) / 2.0, top),
+    ((end + one.x) / 2.0, bottom),
+    (one.x - 1.0, middle),
+    (line.x + 2.0, top),
+    (line.x + 2.0, middle),
+    (one.x + one.width + 1.0, middle),
+  ];
+  for (x, y) in free {
+    screen.click_at(x, y, MouseButton::Left, 1);
+    assert_eq!(pressed.take(), ["line"], "at {x}, {y}");
+  }
+  for (id, does) in [("one", "picture"), ("two", "picture"), ("line-0", "link")] {
+    screen.click(id);
+    assert_eq!(pressed.take(), [does]);
+  }
+}
+
+#[test]
 fn parts_a_link_of_a_step_does_not_open_its_line() {
   let (pressed, is_open) = (Pressed::default(), Signal::new(false));
   let mut screen = folding(&pressed, &is_open);
@@ -1109,7 +1164,7 @@ fn parts_the_buttons_of_the_chat_can_be_pressed() {
         Lines { added: 1, removed: 0 },
         does("changes"),
       ))
-      .child(to_the_end(&words).id("end").on_click(move |_| end()).mount(ctx))
+      .child(way_to_the_end("end", end))
       .child(fold(&words, "earlier", Fold::Earlier { hidden: 10 }, does("earlier")))
       .child(failed(
         ctx,

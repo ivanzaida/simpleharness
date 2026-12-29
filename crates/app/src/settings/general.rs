@@ -5,7 +5,7 @@ use lurq::core::{Effect, Memo};
 use lurq::node::Element;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::settings::{Change, Notify, Theme};
-use simpleharness_ui::controls::menu_button;
+use simpleharness_ui::controls::{menu_button, switch};
 use simpleharness_ui::dialog;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, item, menu};
@@ -46,6 +46,7 @@ impl Component for GeneralPage {
       .child(heading(&words.t("general.heading"), "", None))
       .child(ctx.mount::<NewChats>(()))
       .child(ctx.mount::<Modes>(()))
+      .child(ctx.mount::<Suggestions>(()))
       .child(ctx.mount::<Notifications>(()))
       .child(ctx.mount::<SearchWith>(()))
       .child(ctx.mount::<Look>(()))
@@ -119,6 +120,45 @@ impl Component for Modes {
     section(&title, None, dialog::choices(&title, modes))
       .with_children(self.choice.refused(&words))
       .child(note(&words.t("general.workspace")))
+  }
+}
+
+struct Suggestions {
+  desk: Desk,
+  is_on: Memo<bool>,
+  turns: Choice<bool>,
+}
+
+impl Component for Suggestions {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let settings = desk.known.settings().clone();
+    Self {
+      is_on: ctx.memo(move || settings.with(|settings| settings.general.suggest_next)),
+      turns: Choice::of(&desk, "suggest-next"),
+      desk,
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let name = words.t("general.suggest_next");
+    let turns = self.turns.clone();
+    let control = self.desk.keys.presses().control("suggest-next");
+    let turn = switch(&name)
+      .id("suggest-next")
+      .on(self.turns.or(self.is_on.get()))
+      .on_change(move |is_on| {
+        if control.hears() {
+          turns.choose(is_on, Change::SuggestNext(is_on), move |settings| {
+            settings.general.suggest_next == is_on
+          });
+        }
+      });
+    let setting = setting(&name, &words.t("general.suggest_next_says"), turn);
+    section(&words.t("general.message_box"), None, settings([setting])).with_children(self.turns.refused(&words))
   }
 }
 

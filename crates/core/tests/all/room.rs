@@ -52,6 +52,7 @@ mod plans;
 mod scripts;
 mod servers;
 mod slash;
+mod suggesting;
 mod waking;
 
 const PATCH: &str = "*** Begin Patch\n*** Add File: c.txt\n+three\n*** End Patch";

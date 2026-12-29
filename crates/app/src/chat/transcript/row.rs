@@ -6,13 +6,14 @@ use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::{ElementRef, Memo};
 use lurq::layout::Alignment;
+use lurq::layout::layout_kind::Sticky;
 use lurq::node::Element;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, SOON_REMOVED, byline, summed_up};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::output;
-use simpleharness_ui::picture::Whose;
+use simpleharness_ui::picture::{SMALL_HIGH, Whose};
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::step::{Thought, sums_up};
 use simpleharness_ui::theme::{Space, height};
@@ -22,7 +23,7 @@ use simpleharness_ui::words::is_on_this_pc;
 
 use super::acts::Standing;
 use super::goes_on::{GoesOn, GoesOnProps};
-use super::lines::{Item, above_part};
+use super::lines::{BELOW_UNREAD, Item, above_part};
 use super::reading::Reading;
 use super::script::{FromScript, FromScriptProps, ScriptLine};
 use super::under::{Part, Pointed, ROW_BELOW, Under, UnderRow};
@@ -134,6 +135,7 @@ pub fn about(says: &Says) -> f32 {
       pairs.sum::<f32>() + (card.answers.len() + 1) as f32 * Space::Md.px()
     }
     Says::ProposedPlan(plan) if plan.begins_open() => ROW + rows(&plan.plan) + 2.0 * Space::Sm.px(),
+    Says::Step(step) if !step.pictures.is_empty() => SMALL_HIGH,
     Says::Agent { .. }
     | Says::OwnMessage(_)
     | Says::Thought(_)
@@ -181,6 +183,58 @@ impl PartialEq for RowProps {
       && self.growing.id() == other.growing.id()
       && Arc::ptr_eq(&self.on_press, &other.on_press)
       && Arc::ptr_eq(&self.on_waiting, &other.on_waiting)
+  }
+}
+
+#[derive(Clone, PartialEq)]
+enum Behind {
+  Room { more: f32 },
+  KeepsClear,
+}
+
+#[derive(Clone, PartialEq)]
+struct BehindTheBoxProps {
+  reading: Reading,
+  has: Behind,
+}
+
+/// By itself, so that a box that gets higher renders no row.
+struct BehindTheBox;
+
+impl Component for BehindTheBox {
+  type Props = BehindTheBoxProps;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let BehindTheBoxProps { reading, has } = ctx.props::<BehindTheBoxProps>().clone();
+    let covered = reading.covered_below().get();
+    let row = Column::new().width(ALL);
+    match has {
+      Behind::Room { more } => row.height(more + covered),
+      // What takes the focus is scrolled by lurq to where nothing that sticks to the edge covers it, and lurq knows of nothing
+      // else that lies there.
+      Behind::KeepsClear => row.height(0.0).sticky(Sticky::bottom(covered)),
+    }
+  }
+}
+
+/// One of the rows that are built has to have it, and only those near the view are. Each that has it costs each time that one
+/// scrolls.
+fn has_what_keeps_clear(item: &Item, line: Option<&Line>) -> bool {
+  const EACH: usize = 3;
+  const CAN_FILL_THE_VIEW: usize = 1000;
+  let is_high = |line: &Line| match &line.says {
+    Says::Text(text) => text.len() > CAN_FILL_THE_VIEW,
+    _ => matches!(line.key, Key::Several(_)),
+  };
+  match item {
+    Item::Line { at, .. } => at % EACH == 0 || line.is_some_and(is_high),
+    // A part of a long thought can fill the view by itself.
+    Item::LiveThought { .. } | Item::Thought { .. } | Item::Unread(..) => true,
+    Item::Under(_) | Item::Bottom(_) | Item::RoomBehindTheBox { .. } => false,
   }
 }
 
@@ -284,6 +338,13 @@ impl Component for LineRow {
     let props = ctx.props::<RowProps>().clone();
     let is_dimmed = self.goes_with_the_edited.as_ref().is_some_and(Memo::get);
     let dims = |row: Column| if is_dimmed { row.opacity(SOON_REMOVED) } else { row };
+    let line = self.line.get();
+    let behind = |ctx: &mut Ctx, has: Behind| {
+      let reading = props.reading.clone();
+      ctx.mount_keyed::<BehindTheBox>("behind", BehindTheBoxProps { reading, has })
+    };
+    let has_what_keeps_clear = props.of.helper.is_none() && has_what_keeps_clear(&props.item, line.as_deref());
+    let keeps_clear = has_what_keeps_clear.then(|| behind(ctx, Behind::KeepsClear));
     let above = match &props.item {
       Item::Line { above, .. } => *above,
       Item::LiveThought { .. } => Space::Sm.px(),
@@ -297,7 +358,9 @@ impl Component for LineRow {
           words,
           nested: false,
         });
-        return dims(around(props.of.helper, self.watched(row))).ref_element(self.element.clone());
+        return dims(around(props.of.helper, self.watched(row)))
+          .with_children(keeps_clear)
+          .ref_element(self.element.clone());
       }
       Item::Under(under) => {
         let row = Column::new()
@@ -328,8 +391,8 @@ impl Component for LineRow {
           .spacing(Space::Sm)
           .child(message)
           .child(line)
-          .padding_bottom(Space::Sm);
-        return around(None, block);
+          .padding_bottom(BELOW_UNREAD);
+        return around(None, block).with_children(keeps_clear);
       }
       Item::Bottom(height) => {
         let bottom = Column::new().width(ALL).min_height(*height).overflow_visible();
@@ -342,8 +405,13 @@ impl Component for LineRow {
           bottom
         };
       }
+      Item::RoomBehindTheBox { more } => {
+        return Column::new()
+          .width(ALL)
+          .child(behind(ctx, Behind::Room { more: *more }));
+      }
     };
-    let Some(line) = self.line.get() else {
+    let Some(line) = line else {
       if !matches!(props.item, Item::LiveThought { .. }) {
         return Column::new();
       }
@@ -355,7 +423,9 @@ impl Component for LineRow {
         },
       );
       let row = Column::new().width(ALL).overflow_visible().child(live);
-      return dims(self.watched(row)).ref_element(self.element.clone());
+      return dims(self.watched(row))
+        .with_children(keeps_clear)
+        .ref_element(self.element.clone());
     };
     let said = self.said(ctx, &props, &line);
     let column = column(props.of.helper, above);
@@ -375,7 +445,9 @@ impl Component for LineRow {
       }
       None => self.watched(column.child(said)),
     };
-    dims(around(props.of.helper, column)).ref_element(self.element.clone())
+    dims(around(props.of.helper, column))
+      .with_children(keeps_clear)
+      .ref_element(self.element.clone())
   }
 
   fn after_layout(&self) {

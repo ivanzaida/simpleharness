@@ -1574,3 +1574,122 @@ fn waiting_ctrl_enter_belongs_to_the_card_even_with_a_draft() {
     assert!(!screen.shows(UNREAD));
   }
 }
+
+const PUSH: &str = "Then push it.";
+
+#[test]
+fn waiting_ctrl_enter_asks_for_the_first_message_only_in_the_empty_box() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  let presses = || {
+    let first = |ask: &Ask| matches!(ask, Ask::SendFirst { chat } if *chat == CSV).then_some(());
+    stage.asked(first).len()
+  };
+  screen.click(TEXT);
+  screen.key("Ctrl+Enter");
+  screen.until("the runner is asked, whatever the window knows", |_| presses() == 1);
+  sends(&mut screen, REVIEW, with(CODEX));
+  for words in [KEEP, PUSH] {
+    sends(&mut screen, words, with_the_same());
+  }
+  screen.write("  ");
+  screen.settle();
+  // The second press comes before the runner has answered the first one.
+  let held = stage.holds(|ask| matches!(ask, Ask::SendFirst { .. }));
+  for asked in [2, 3] {
+    screen.wait(SECOND);
+    screen.key("Ctrl+Enter");
+    screen.until("the runner is asked", |_| presses() == asked);
+  }
+  held.go();
+  waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
+  assert_eq!(screen.value(TEXT), "  ");
+  assert_eq!(screen.focus().as_deref(), Some(TEXT));
+
+  screen.write(DRAFT);
+  screen.key("Ctrl+Enter");
+  screen.until("the draft steers", |screen| screen.text("lines").contains(DRAFT));
+  changes(&mut screen, REVIEW);
+  shown(&screen).in_box_untracked().text.set(String::new());
+  screen.settle();
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(presses(), 3);
+}
+
+#[test]
+fn waiting_ctrl_enter_says_why_the_first_message_could_not_go() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  two_wait(&mut screen);
+  stage.chat(CSV, |chat| chat.ends(Ended::Stopped));
+  waits(&mut screen, &[(KEEP, NOT_SENT), (REVIEW, NOT_SENT)]);
+  stage.refuses(|ask| matches!(ask, Ask::SendFirst { .. }), "The disk is full.");
+  screen.click(TEXT);
+  screen.key("Ctrl+Enter");
+  screen.awaits("The disk is full.");
+  waits(&mut screen, &[(KEEP, NOT_SENT), (REVIEW, NOT_SENT)]);
+  stage.obeys();
+  screen.wait(SECOND);
+  screen.key("Ctrl+Enter");
+  waits(&mut screen, &[(REVIEW, NOT_SENT)]);
+  screen.until("the error goes with it", |screen| !screen.shows("The disk is full."));
+}
+
+#[test]
+fn waiting_ctrl_enter_belongs_to_the_card_also_while_the_box_is_empty() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  sends(&mut screen, KEEP, with_the_same());
+  let arrow = format!("{}-send", row(&mut screen, KEEP));
+  assert!(screen.label(&arrow).starts_with("Steer with the message, "));
+  let plan = ProposedPlan {
+    title: "Skip blank lines".into(),
+    plan: "Move the reader first.".into(),
+  };
+  stage.chat(CSV, |chat| _ = chat.asks(who("Claude Code"), Question::Plan(plan)));
+  screen.awaits_id("proposed-plan");
+  screen.settle();
+  screen.wait(Duration::from_millis(500));
+  assert!(!screen.label(&arrow).contains(", "), "the key is not for the arrow now");
+  screen.click(TEXT);
+  screen.key("Ctrl+Enter");
+  screen.until("it is answered", |screen| !screen.is_there("proposed-plan"));
+  assert!(
+    stage
+      .asked(|ask| matches!(ask, Ask::SendFirst { .. }).then_some(()))
+      .is_empty()
+  );
+  waits(&mut screen, &[(KEEP, "")]);
+}
+
+#[test]
+fn waiting_arrow_names_ctrl_enter_only_at_the_first_row_and_while_the_box_is_empty() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  sends(&mut screen, REVIEW, with(CODEX));
+  sends(&mut screen, KEEP, with_the_same());
+  sends(&mut screen, PUSH, with_the_same());
+  let arrows = [KEEP, PUSH].map(|words| format!("{}-send", row(&mut screen, words)));
+  let named = |screen: &mut Screen<'_>| {
+    screen.settle();
+    arrows
+      .each_ref()
+      .map(|arrow| screen.label(arrow).starts_with("Steer with the message, "))
+  };
+  assert_eq!(named(&mut screen), [true, false]);
+  screen.write(DRAFT);
+  assert_eq!(named(&mut screen), [false, false]);
+  screen.wait(DOUBLE);
+  shown(&screen).draft.text.set(String::new());
+  screen.settle();
+  screen.hover(&arrows[0]);
+  screen.wait(SECOND);
+  let keys = if cfg!(target_os = "macos") {
+    "⌘↩"
+  } else {
+    "Ctrl+Enter"
+  };
+  assert!(screen.shows(&format!("Steer, {keys}")));
+  screen.picture("steer-with-the-key");
+}

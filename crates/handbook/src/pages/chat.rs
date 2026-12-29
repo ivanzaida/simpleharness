@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use lurq::app::ctx::Ctx;
-use lurq::components::{Column, Text};
+use lurq::components::{Column, Row, Text};
 use lurq::core::Signal;
 use lurq::layout::Alignment;
 use lurq::node::Element;
@@ -9,20 +9,21 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::chat::{
   WithCommand, begins, byline, changes_line, file_link, goes_on_from, not_summed_up, summed_up, summed_up_all,
-  sums_up_all, to_the_end, your_message, your_message_with_command,
+  sums_up_all, your_message, your_message_with_command,
 };
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::picture::{Picture, Whose};
+use simpleharness_ui::picture::{MorePictures, Picture, Whose};
 use simpleharness_ui::reply::Reply;
 use simpleharness_ui::step::{Opens, State, Step, Word, step};
 use simpleharness_ui::theme::{Space, Type};
+use simpleharness_ui::to_the_end::ToTheEnd;
 use simpleharness_ui::under_message::{Act, Runs, Shows, Under, UnderMessage};
 
 use crate::pages::Page;
-use crate::pages::pictures::{PRINTED, there};
+use crate::pages::pictures::{PAGE_AFTER, PRINTED, small, there};
 use crate::show::{Shown, all, component, keeps};
 
 pub const PAGE: Page = Page::of("chat", "Chat", draw);
@@ -108,11 +109,33 @@ fn draw(ctx: &mut Ctx) -> Element {
     not_done(ctx),
     goes_on(ctx),
     of_a_command(ctx),
-    component("chat::to_the_end").state(
-      "At rest",
-      to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx),
-    ),
+    way_to_the_end(),
   ])
+}
+
+fn way_to_the_end() -> Shown {
+  let button = |id: &str, works: Option<&str>, has_new_answer| ToTheEnd {
+    id: id.into(),
+    works: works.map(Arc::from),
+    has_new_answer,
+    on_press: Arc::new(|| {}),
+  };
+  component("to_the_end::ToTheEnd")
+    .state("The turn is over", button("to-the-end", None, false))
+    .state("An answer has come", button("to-the-end-answered", None, true))
+    .state("Codex works", button("to-the-end-codex", Some("Codex"), false))
+    .state(
+      "Claude Code works",
+      button("to-the-end-claude", Some("Claude Code"), false),
+    )
+    .state(
+      "Any other agent works",
+      button("to-the-end-deepseek", Some("DeepSeek"), false),
+    )
+    .state(
+      "An answer has come, and Codex works on",
+      button("to-the-end-both", Some("Codex"), true),
+    )
 }
 
 fn with_command() -> Shown {
@@ -463,13 +486,31 @@ fn steps(ctx: &mut Ctx) -> Shown {
     )
     .within(
       COLUMN,
+      "With the pictures that it brought",
+      keeps(false, |ctx, _| with_pictures(ctx, "step-pictures").into()),
+    )
+    .within(
+      NARROW,
+      "With pictures, longer than its room",
+      keeps(false, |ctx, _| with_pictures(ctx, "step-pictures-narrow").into()),
+    )
+    .within(
+      COLUMN,
       "Shown in the pane",
       pane(tests("step-shown", after(6000), "Read"), true),
     )
     .within(
       COLUMN,
       "Failed",
-      below(tests("step-failed", State::Failed { after: Some(6000) }, "Ran"), true),
+      below(tests("step-failed", State::Failed { after: Some(6000) }, "Ran"), false),
+    )
+    .within(
+      COLUMN,
+      "Failed, open in the chat",
+      below(
+        tests("step-failed-open", State::Failed { after: Some(6000) }, "Ran"),
+        true,
+      ),
     );
   more(shown)
 }
@@ -547,6 +588,28 @@ fn more(shown: Shown) -> Shown {
         says: "Runs the tests of the import".to_owned(),
       })]),
     )
+}
+
+fn with_pictures(ctx: &mut Ctx, id: &str) -> Step {
+  let of = |at: usize, image| {
+    let label = format!("Picture {at} of 5");
+    small(&format!("{id}-small-{at}"), image, &label, Arc::new(|| {}))
+  };
+  let more = MorePictures {
+    id: format!("{id}-small-more").into(),
+    many: 2,
+    on_open: Arc::new(|| {}),
+  };
+  let pictures = Row::new()
+    .spacing(Space::Xs)
+    .child(of(1, &PAGE_AFTER))
+    .child(of(2, &PRINTED))
+    .child(of(3, &PAGE_AFTER))
+    .child(more);
+  let took = State::Done { after: Some(6000) };
+  below(step(id, took, "Ran"), false)
+    .about([plain("2 commands, explored 5 files")])
+    .at_end(ctx, pictures)
 }
 
 fn edited(id: &str, file: &str, lines: Lines) -> Step {

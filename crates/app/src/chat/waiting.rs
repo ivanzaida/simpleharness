@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use lurq::app::component::Component;
@@ -11,6 +12,8 @@ use simpleharness_link::messages::Ask;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::waiting::{self as drawn, Message, Missed, OnPress, Press, Sender};
 
+use crate::chat::asking::first;
+use crate::chat::attached::queue::Queue;
 use crate::chat::making::is_made_a_worktree;
 use crate::chat::message_box::changing::{changes, removes, sends_now};
 use crate::chat::transcript::{self, leads_there};
@@ -34,6 +37,7 @@ pub struct WaitingRows {
   on_link: transcript::OnPress,
   can_send_planned: Memo<bool>,
   makes_worktree: Memo<bool>,
+  has_ctrl_enter: Memo<bool>,
 }
 
 impl Component for WaitingRows {
@@ -52,6 +56,10 @@ impl Component for WaitingRows {
       let chat = chat.clone();
       ctx.memo(move || is_made_a_worktree(&chat))
     };
+    let has_ctrl_enter = {
+      let chat = chat.clone();
+      ctx.memo(move || leaves_ctrl_enter_to_the_rows(&chat))
+    };
     let on_link = leads_there(desk.clone(), chat.clone(), None);
     let on_press = on_waiting(desk.clone(), chat);
     Self {
@@ -60,6 +68,7 @@ impl Component for WaitingRows {
       on_link,
       can_send_planned,
       makes_worktree,
+      has_ctrl_enter,
     }
   }
 
@@ -67,15 +76,13 @@ impl Component for WaitingRows {
     let (chat, words) = (ctx.props::<WaitingRowsProps>().chat.clone(), Words::of(ctx));
     let (waiting, works) = (chat.waiting.get(), chat.answers.get());
     let (asked_back, makes_worktree) = (chat.asked_back.get(), self.makes_worktree.get());
-    let takes_messages = chat.takes_messages.get();
+    let works = works.as_deref().filter(|_| chat.takes_messages.get());
+    let first = first_for_ctrl_enter(&waiting, &asked_back, works).map(|row| row.number);
+    // Not in the memo: a picture that is read comes into its draft while the queue is being changed, and the memo would wait for both.
+    let awaits_pictures = Queue::of(&chat).with(|queue| queue.awaited(&chat.draft)) > 0;
+    let ctrl_enter_sends = first.filter(|_| self.has_ctrl_enter.get() && !awaits_pictures);
     let waiting = waiting.iter().filter(|row| row.goes != Goes::Unread).map(|waiting| {
-      let message = message(
-        &words,
-        &chat,
-        waiting,
-        works.as_deref().filter(|_| takes_messages),
-        makes_worktree,
-      );
+      let message = message(&words, &chat, waiting, works, makes_worktree);
       match asked_back.contains(&waiting.number) {
         true => asked(message),
         false => message,
@@ -94,9 +101,38 @@ impl Component for WaitingRows {
     drawn::Waiting {
       id: ID.into(),
       messages: mail.chain(waiting).chain(planned).collect(),
+      ctrl_enter_sends,
       on_press: self.on_press.clone(),
       on_link: self.on_link.clone(),
     }
+  }
+}
+
+fn leaves_ctrl_enter_to_the_rows(chat: &OpenChat) -> bool {
+  // All are read each time, for a memo hears only of what its first run has read.
+  let has_card = first(&chat.asked.get()).is_some();
+  let edits = chat.editing.with(Option::is_some);
+  let has_words = chat.draft.text.with(|text| !text.trim().is_empty());
+  let has_pictures = !chat.draft.pictures.with(|pictures| pictures.is_empty());
+  !(has_card || edits || has_words || has_pictures)
+}
+
+fn first_for_ctrl_enter<'r>(
+  rows: &'r [Arc<Waiting>],
+  asked_back: &BTreeSet<u64>,
+  works: Option<&Begun>,
+) -> Option<&'r Arc<Waiting>> {
+  let mut rows = rows.iter();
+  rows.find(|row| !row.was_planned && !asked_back.contains(&row.number) && has_arrow(row, works))
+}
+
+fn has_arrow(row: &Waiting, works: Option<&Begun>) -> bool {
+  match row.goes {
+    Goes::AfterTurn(_) => {
+      works == Some(&row.by) && row.command.is_none() && row.script.is_none() && row.was_for.is_none()
+    }
+    Goes::NotSent(_) => true,
+    Goes::Now | Goes::Unread | Goes::AfterStep => false,
   }
 }
 
@@ -180,27 +216,22 @@ fn asked(message: Message) -> Message {
 }
 
 fn message(words: &Words, chat: &OpenChat, waiting: &Waiting, works: Option<&Begun>, makes_worktree: bool) -> Message {
-  let is_for_the_agent_at_work = || works == Some(&waiting.by);
-  let (goes, can_go_now) = match &waiting.goes {
-    Goes::Now if makes_worktree => (drawn::Goes::OnceItHasAWorktree, false),
-    Goes::Now => (drawn::Goes::Now, false),
+  let goes = match &waiting.goes {
+    Goes::Now if makes_worktree => drawn::Goes::OnceItHasAWorktree,
+    Goes::Now => drawn::Goes::Now,
     Goes::Unread => unreachable!("unread messages stand in the transcript"),
-    Goes::AfterStep => (drawn::Goes::AfterStep, false),
-    Goes::AfterTurn(agent) => (
-      drawn::Goes::AfterTurn { agent: agent.clone() },
-      is_for_the_agent_at_work() && waiting.command.is_none() && waiting.script.is_none() && waiting.was_for.is_none(),
-    ),
+    Goes::AfterStep => drawn::Goes::AfterStep,
+    Goes::AfterTurn(agent) => drawn::Goes::AfterTurn { agent: agent.clone() },
     Goes::NotSent(refusal) => {
       let why = refusal.as_ref().map(|refusal| words.told(&refusal.told));
-      let goes = match waiting.was_for {
+      match waiting.was_for {
         Some(was_for) => {
           let was_off = waiting.is_missed.then_some(Missed::ComputerWasOff);
           let why = why.map(Missed::Said).or(was_off);
           drawn::Goes::Missed { was_for, why }
         }
         None => drawn::Goes::NotSent { why },
-      };
-      (goes, true)
+      }
     }
   };
   Message {
@@ -221,6 +252,6 @@ fn message(words: &Words, chat: &OpenChat, waiting: &Waiting, works: Option<&Beg
     from: None,
     pictures: waiting.pictures.len(),
     goes,
-    can_go_now,
+    can_go_now: has_arrow(waiting, works),
   }
 }

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use simpleharness_core::update::{ERRANDS, Installer, Ready, Updates};
 use simpleharness_core::work::Means;
-use simpleharness_link::messages::{Ask, Refusal};
+use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::serve::Service;
 use simpleharness_link::settings::{Change, General, Settings};
 use simpleharness_link::told;
@@ -22,7 +22,7 @@ use super::later::{MORNING, plan};
 use super::means;
 use super::near::{Near, near_in, until};
 use super::screen::{Screen, is_a_sentence, say, soon};
-use super::waiting::{Desk, Seats, Set, set};
+use super::waiting::{Desk, NOT_SENT, Seats, Set, set, until_rows};
 use crate::support::clock::Played;
 use crate::support::shipmap::{Is, Shipmap};
 
@@ -867,4 +867,67 @@ fn update_that_is_damaged_while_the_runner_ends_is_not_installed() {
   assert!(!updates.join("installed").exists());
   let record: Value = serde_json::from_slice(&std::fs::read(updates.join("going.json")).unwrap()).unwrap();
   assert_eq!(record["why"]["key"], "update.not_started");
+}
+
+#[test]
+fn update_about_to_be_installed_sends_nothing_that_waits_and_suggests_nothing() {
+  let world = World::with(Some("1.0.2"));
+  world.runs("1.0.0", async |near| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      project,
+      ..
+    } = set(near).await;
+    one.until(|one| offered(one).is_some()).await;
+    for (words, turns) in [("One", 1), ("Two", 2)] {
+      one.say(chat, &account, words).await;
+      world.desk.ends(1);
+      one.until_ended(chat, turns).await;
+    }
+    let wanted = |one: &Screen| one.open[&chat].suggestion.clone();
+    one.until(|one| wanted(one).is_some()).await;
+    let suggests = Ask::Suggest {
+      chat,
+      reply: wanted(&one).unwrap().reply,
+    };
+    let other = one.begin(&project, None).await;
+    one.open(other).await;
+    one.say(other, &account, "Three").await;
+    one.say(other, &account, "Waits").await;
+    one.done(Ask::Stop(other)).await;
+    until_rows(&mut one, other, &[("Waits", NOT_SENT)]).await;
+    until(|| !near.work.works()).await;
+    let is_away = |one: &Screen| one.shown(other).chat.put_away;
+    one
+      .done(Ask::PutAway {
+        chat: other,
+        away: true,
+      })
+      .await;
+    one.until(is_away).await;
+
+    one.done(install("1.0.2")).await;
+    until_stands(&mut one, |stands| matches!(stands, Stands::Installing { .. })).await;
+    let refused = one.refused(Ask::SendFirst { chat: other }).await;
+    assert_eq!(refused.told.key, "update.installs");
+    one.done(suggests.clone()).await;
+    nothing_comes().await;
+    assert!(is_away(&one), "nothing has happened to it");
+    assert_eq!(world.desk.prompts().len(), 3);
+
+    // It is not installed after all.
+    one.change(Change::LooksForUpdates(false)).await;
+    until_stands(&mut one, |stands| *stands == Stands::AtRest).await;
+    one.done(suggests).await;
+    until(|| world.desk.prompts().len() == 4).await;
+    assert_eq!(
+      one.ask(Ask::SendFirst { chat: other }).await,
+      Ok(Reply::SentFirst(true))
+    );
+    until(|| world.desk.prompts().last().is_some_and(|last| last.ends_with("Waits"))).await;
+    world.desk.ends(2);
+    until(|| !near.work.works()).await;
+  });
 }

@@ -266,6 +266,7 @@ fn chat_news_arrive_as_they_were_sent() {
     goes,
     was_for: (number == 9).then_some(1_797_000_000_000),
     is_missed: number == 9,
+    was_planned: number == 9,
     command: None,
     script: None,
   });
@@ -293,6 +294,7 @@ fn chat_news_arrive_as_they_were_sent() {
   let with_list = Next::Waiting {
     more: false,
     goal: None,
+    suggestion: None,
     entered: Vec::new(),
     takes_messages: true,
     entries: entries(),

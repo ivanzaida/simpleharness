@@ -627,6 +627,64 @@ fn runner_stops_a_message_whose_turn_is_about_to_begin() {
   });
 }
 
+#[test]
+fn runner_sends_the_first_that_waits_and_says_nothing_if_there_is_none() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      project,
+      ..
+    } = set(near).await;
+    let is_away = |one: &Screen| one.shown(chat).chat.put_away;
+    one.say(chat, &account, "Zero").await;
+    desk.ends(1);
+    one.until_ended(chat, 1).await;
+    until(|| !near.work.works()).await;
+    one.done(Ask::PutAway { chat, away: true }).await;
+    one.until(is_away).await;
+    one.change(Change::RemoveProject(project.clone())).await;
+    assert_eq!(one.ask(Ask::SendFirst { chat }).await, Ok(Reply::SentFirst(false)));
+    one.change(Change::AddProject(project.clone())).await;
+    one.until(|one| one.now(chat).is_some()).await;
+    assert!(is_away(&one), "nothing has happened");
+
+    for words in ["One", "Two", "Three", "Four"] {
+      one.say(chat, &account, words).await;
+    }
+    until_rows(
+      &mut one,
+      chat,
+      &["Two", "Three", "Four"].map(|words| (words, after_it())),
+    )
+    .await;
+    one.done(Ask::Stop(chat)).await;
+    until_rows(&mut one, chat, &["Two", "Three", "Four"].map(|words| (words, NOT_SENT))).await;
+    until(|| !near.work.works()).await;
+    one.done(Ask::PutAway { chat, away: true }).await;
+    one.until(is_away).await;
+    let twice = [(); 2].map(|()| asks(&one, Ask::SendFirst { chat }));
+    for sent in twice {
+      assert_eq!(sent.reply().await, Ok(Reply::SentFirst(true)));
+    }
+    one.until(|one| !is_away(one)).await;
+    desk.ends(2);
+    one.until_ended(chat, 4).await;
+    until_rows(&mut one, chat, &[("Four", NOT_SENT)]).await;
+    assert_eq!(said(&one, chat), ["Zero", "One", "Two", "Three"]);
+    until(|| !near.work.works()).await;
+
+    let [first, second] = [(); 2].map(|()| asks(&one, Ask::SendFirst { chat }));
+    let both = [first.reply().await, second.reply().await];
+    assert!(both.contains(&Ok(Reply::SentFirst(true))) && both.contains(&Ok(Reply::SentFirst(false))));
+    desk.ends(1);
+    one.until_ended(chat, 5).await;
+    until(|| !near.work.works()).await;
+  });
+}
+
 pub async fn take_out(screen: &Screen, chat: ChatId, waiting: u64) -> Option<TakenOut> {
   match screen.ask(Ask::TakeOut { chat, waiting }).await {
     Ok(Reply::TookOut(taken_out)) => taken_out,
