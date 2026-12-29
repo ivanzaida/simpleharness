@@ -79,7 +79,7 @@ fn step(screen: &mut Screen<'_>, says: &str) -> String {
     number.parse::<u64>().is_ok()
   };
   screen.settle();
-  let folded = screen.ids("step-").into_iter().filter(is_step).last();
+  let folded = screen.ids("step-").into_iter().rfind(is_step);
   if !screen.texts().contains(says) {
     screen.click(&folded.expect("there are steps"));
   }

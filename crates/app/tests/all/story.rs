@@ -8,8 +8,8 @@ use simpleharness::place::Pane;
 use simpleharness::start::TEXTS;
 use simpleharness::story::words::together;
 use simpleharness::story::{
-  self, Answers, Became, CompactsEnd, Context, Does, Happened, HelperIsAt, Key, Line, Opens, ProposedPlan as ShownPlan, Says,
-  Showed, Step as Shown, Story, Told, Woken, WokenBy, Word as Holds,
+  self, Answers, Became, CompactsEnd, Context, Does, Happened, HelperIsAt, Key, Line, Opens, ProposedPlan as ShownPlan,
+  Says, Showed, Step as Shown, Story, Told, Woken, WokenBy, Word as Holds,
 };
 use simpleharness_link::approval::{Approval, Decision, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
@@ -71,7 +71,9 @@ fn of_helper(told: &Told) -> Vec<Arc<Line>> {
 }
 
 fn last_inside(step: &Shown) -> Shown {
-  let Opens::Steps(inside) = &step.opens else { panic!("{step:?}") };
+  let Opens::Steps(inside) = &step.opens else {
+    panic!("{step:?}")
+  };
   step_of(inside.last().unwrap()).clone()
 }
 
@@ -1896,7 +1898,10 @@ fn story_a_command_of_a_helper_has_its_task() {
   let shown = told(&chat);
   assert_eq!(step_of(running(&shown).last().unwrap()).opens, Opens::Nothing);
   let its = of_helper(&shown);
-  assert_eq!(step_of(its.last().unwrap()).opens, Opens::Output { task: 8, answer: None });
+  assert_eq!(
+    step_of(its.last().unwrap()).opens,
+    Opens::Output { task: 8, answer: None }
+  );
 }
 
 #[test]
@@ -2719,7 +2724,10 @@ fn story_a_call_that_waits_has_no_line() {
   let since = chat.at;
   let shown = told(&chat);
   let runs = &running(&shown)[0];
-  assert_eq!((runs.key, step_of(runs).state), (Key::Entry(place), State::Running { since }));
+  assert_eq!(
+    (runs.key, step_of(runs).state),
+    (Key::Entry(place), State::Running { since })
+  );
   chat.wait(2);
   chat.runs(command(&chat, 1, "a", "cargo test --test csv_rows"));
   let begun = chat.at;
@@ -2727,10 +2735,7 @@ fn story_a_call_that_waits_has_no_line() {
   chat.wait(4);
   chat.is_over(1, 0);
   chat.gives("a", "Exit code 0 after 4.0 s.\n\n");
-  assert_eq!(
-    last_inside(&last_step(&chat)).state,
-    State::Done { after: Some(4000) }
-  );
+  assert_eq!(last_inside(&last_step(&chat)).state, State::Done { after: Some(4000) });
 }
 
 #[test]
@@ -2800,7 +2805,11 @@ fn story_a_read_that_asked_joins_the_others() {
   let Opens::Steps(inside) = &step_of(last(&shown)).opens else {
     panic!("{shown:?}");
   };
-  assert_eq!(read(inside), ["Read [a]", "Listed the files", "Read [b]"], "in the order they were over");
+  assert_eq!(
+    read(inside),
+    ["Read [a]", "Listed the files", "Read [b]"],
+    "in the order they were over"
+  );
 }
 
 fn asks_to_change(chat: &mut Conversation, id: &str, who: Who) -> u64 {
@@ -3921,7 +3930,11 @@ fn story_folds_edits_reads_and_a_command_as_it_ends() {
   assert_eq!(says(last(&after)), "Check these.");
   chat.text("All pass.");
   let after = told(&chat);
-  assert_eq!(after.lines.len(), 4, "the line of a thought goes into that of the steps");
+  assert_eq!(
+    after.lines.len(),
+    4,
+    "the line of a thought goes into that of the steps"
+  );
   let Opens::Steps(inside) = &step_of(&after.lines[2]).opens else {
     panic!()
   };

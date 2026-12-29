@@ -144,7 +144,11 @@ fn way_to_the_end_as_much_is_free_below_the_last_block_whatever_it_is() {
   screen.awaits("Thinking");
   screen.settle();
   let (work, read) = (screen.bounds("at-work"), screen.bounds(&read));
-  assert_eq!(work.y, bottom(read) + BETWEEN_STEPS, "it is where the row under a reply comes");
+  assert_eq!(
+    work.y,
+    bottom(read) + BETWEEN_STEPS,
+    "it is where the row under a reply comes"
+  );
   assert_eq!(edge(&mut screen) - bottom(work), BELOW_THE_WORK);
   stage.chat(CSV, |chat| chat.step(Step::Thought("Which file is it?".into())));
   screen.awaits("Which file is it?");

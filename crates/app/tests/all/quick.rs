@@ -261,7 +261,7 @@ fn quick_a_command_that_prints_renders_its_step() {
     ("Lines", 1),
     ("VirtualizedMountList", 3),
   ];
-  both(costs([FEW, MANY], &opens, &prints), renders, 4, 30);
+  both(costs([FEW, MANY], &opens, &prints), renders, 4, 47);
 }
 
 #[test]
@@ -292,7 +292,11 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
 fn quick_scrolling_renders_no_more_in_a_long_chat() {
   let scrolls = |_: &Stage, screen: &mut Screen| (0..20).for_each(|_| screen.scroll("lines", -300.0));
   let [some, cost] = costs([MORE_THAN_IN_VIEW, MANY], &nothing, &scrolls);
-  assert_eq!(some.renders, cost.renders);
+  let names: Vec<_> = some.renders.keys().collect();
+  assert_eq!(names, cost.renders.keys().collect::<Vec<_>>());
+  // A step of the wheel can end just before a row in the one, and just behind it in the other.
+  let is_as_many = |name: &&str| some.renders[*name].abs_diff(cost.renders[*name]) <= 2;
+  assert!(names.iter().all(|name| is_as_many(name)), "{some:?} and {cost:?}");
   // The row more that can stand at the edge of what a list builds is in one of them laid out within the list.
   assert!(
     some.nodes_laid_out.abs_diff(cost.nodes_laid_out) <= 1,

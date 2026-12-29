@@ -146,7 +146,10 @@ fn step(screen: &mut Screen<'_>, says: &str) -> String {
   let find = |screen: &mut Screen<'_>| {
     let steps = all(screen, "step-");
     let at_work = screen.ids("at-work").into_iter().filter(|id| !id.ends_with("-told"));
-    steps.into_iter().chain(at_work).find(|id| screen.text(id).contains(says))
+    steps
+      .into_iter()
+      .chain(at_work)
+      .find(|id| screen.text(id).contains(says))
   };
   screen.settle();
   if find(screen).is_none() {
@@ -2386,7 +2389,11 @@ fn thought_of_two_hundred_thousand_letters_builds_only_what_is_in_view() {
 
   stage.chat(CSV, |chat| chat.ends(Ended::Stopped));
   screen.settle();
-  assert_eq!(parts_built(&screen, id), built, "nobody takes the words away from who reads them");
+  assert_eq!(
+    parts_built(&screen, id),
+    built,
+    "nobody takes the words away from who reads them"
+  );
   screen.scroll("lines", 1_000_000.0);
   screen.awaits("Thought 14 s, stopped");
   screen.settle();
@@ -2414,7 +2421,10 @@ fn thought_that_grows_moves_nobody_who_has_scrolled_up() {
   screen.settle();
   let last = *parts_built(&screen, "step-3").last().unwrap();
   let last = screen.bounds(&format!("step-3-words-{last}"));
-  assert_eq!(last.y + last.height, end(&mut screen) - BELOW_THE_WORK - STEP - BETWEEN_STEPS);
+  assert_eq!(
+    last.y + last.height,
+    end(&mut screen) - BELOW_THE_WORK - STEP - BETWEEN_STEPS
+  );
 
   screen.scroll("lines", -5000.0);
   screen.awaits_id("lines-end");
@@ -2804,7 +2814,10 @@ fn thought_wraps_downwards_and_whole_in_a_narrow_light_window() {
   let came = screen.bounds(&part);
   let line = simpleharness_ui::theme::Type::Label.wrapped_line();
   assert!(came.height > 10.0 * line && came.height % line == 0.0, "{came:?}");
-  assert_eq!(came.y + came.height, end(&mut screen) - BELOW_THE_WORK - STEP - BETWEEN_STEPS);
+  assert_eq!(
+    came.y + came.height,
+    end(&mut screen) - BELOW_THE_WORK - STEP - BETWEEN_STEPS
+  );
   screen.picture("thought-narrow");
 
   stage.chat(CSV, |chat| chat.ends(Ended::Done));
@@ -3049,7 +3062,11 @@ fn transcript_keeps_an_open_group_when_an_earlier_call_joins_or_merges_it() {
     assert_eq!(screen.said(&merged, "a11y_expanded").as_deref(), Some("true"));
     assert!(screen.in_view(&id));
     let up = if earlier == 3 { 0.0 } else { STEP + BETWEEN_STEPS };
-    assert_eq!(screen.bounds(&id).y, y - up, "a line comes below it, and what is read stays");
+    assert_eq!(
+      screen.bounds(&id).y,
+      y - up,
+      "a line comes below it, and what is read stays"
+    );
     if earlier == 3 {
       assert!(screen.shows("report 6"));
     }

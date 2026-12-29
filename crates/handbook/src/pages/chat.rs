@@ -9,7 +9,7 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::memory::{Background, Memory, SaidBefore, Written};
 use simpleharness_link::question::ProposedPlan;
-use simpleharness_ui::at_work::{AtWork, Does};
+use simpleharness_ui::at_work::{self, AtWork, Does};
 use simpleharness_ui::chat::{
   WithCommand, begins, byline, changes_line, file_link, goes_on_from, not_compacted, summed_up, your_message,
   your_message_with_command,
@@ -607,7 +607,7 @@ fn at_work(ctx: &mut Ctx) -> Shown {
       on_link: Arc::new(|_| {}),
       below: None,
     };
-    line.element(&words)
+    at_work::at_work(&words, line)
   };
   let runs = |did: &str, about: Word, more: usize| Does::Runs {
     did: did.to_owned(),
@@ -617,7 +617,7 @@ fn at_work(ctx: &mut Ctx) -> Shown {
   };
   let clippy = |more| runs("Running", code("cargo clippy --workspace"), more);
   let below = |is_open| Opens::Below { is_open };
-  component("at_work::AtWork")
+  component("at_work::at_work")
     .within(COLUMN, "Thinking", line("work-thinks", Does::Thinks, 4, Opens::Nothing))
     .within(
       COLUMN,
@@ -630,7 +630,11 @@ fn at_work(ctx: &mut Ctx) -> Shown {
       line("work-begins", Does::Thinks, 1, Opens::Nothing),
     )
     .within(COLUMN, "A step runs", line("work-runs", clippy(0), 4, below(false)))
-    .within(COLUMN, "Several at once", line("work-several", clippy(2), 6, below(false)))
+    .within(
+      COLUMN,
+      "Several at once",
+      line("work-several", clippy(2), 6, below(false)),
+    )
     .within(
       COLUMN,
       "Several at once, open",

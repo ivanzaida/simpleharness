@@ -167,7 +167,11 @@ mod tests {
   fn says(pace: &mut Pace, now: u64, work: &AtWork) -> (String, u64) {
     let (told, _) = pace.at(now, work);
     let says = match told.now {
-      Now::Runs(steps) => steps.iter().map(|line| line.key.to_string()).collect::<Vec<_>>().join(" "),
+      Now::Runs(steps) => steps
+        .iter()
+        .map(|line| line.key.to_string())
+        .collect::<Vec<_>>()
+        .join(" "),
       now => format!("{now:?}"),
     };
     (says, told.since)

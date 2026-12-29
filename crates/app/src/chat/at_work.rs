@@ -77,6 +77,7 @@ pub struct AtWorkLine {
   asks_again: Signal<u64>,
   _asks: AbortOnDropHandle<()>,
   title: TitleNow,
+  is_of_the_chat: bool,
   element: ElementRef,
   on_press: Arc<dyn Fn() + Send + Sync>,
   on_link: Arc<dyn Fn(usize) + Send + Sync>,
@@ -156,6 +157,7 @@ impl Component for AtWorkLine {
       asks_again,
       _asks: AbortOnDropHandle::new(asks),
       title: TitleNow::default(),
+      is_of_the_chat: of.helper.is_none(),
       element,
       on_press,
       on_link,
@@ -178,7 +180,9 @@ impl Component for AtWorkLine {
     let does = self.does(&told, &words);
     let (read_out, read_out_next) = self.read_out(now, does.in_words(&words).into());
     let next = next.into_iter().chain(read_out_next).min();
-    self.asks_again_at.send_if_modified(|at| std::mem::replace(at, next) != next);
+    self
+      .asks_again_at
+      .send_if_modified(|at| std::mem::replace(at, next) != next);
     let still_run: Vec<_> = steps
       .iter()
       .filter(|line| work.running.iter().any(|running| running.key == line.key))
@@ -246,7 +250,14 @@ impl Component for AtWorkLine {
       .width(ALL)
       .overflow_visible()
       .ref_element(self.element.clone())
-      .child(line.element(&words))
+      .child(drawn::at_work(&words, line))
+  }
+
+  fn on_unmounted(&self) {
+    let has_focus = self.element.focus_visible_within_signal().get_untracked();
+    if has_focus && self.is_of_the_chat && self.work.with(Option::is_none) {
+      self.desk.places.to_message_box();
+    }
   }
 }
 

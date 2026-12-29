@@ -6,7 +6,11 @@ use super::commands::pause;
 use super::files::glance;
 use crate::scene::Scene;
 
-const PLAN: [&str; 3] = ["Look through the project", "Run what takes long", "Look at it once more"];
+const PLAN: [&str; 3] = [
+  "Look through the project",
+  "Run what takes long",
+  "Look at it once more",
+];
 
 pub async fn take(scene: &mut Scene<'_>) {
   scene
@@ -20,7 +24,11 @@ pub async fn take(scene: &mut Scene<'_>) {
     return;
   }
   scene.aloud().await;
-  let all = [("Build the import", 2), ("Check the timetable", 4), ("Compare the weeks", 6)];
+  let all = [
+    ("Build the import", 2),
+    ("Check the timetable", 4),
+    ("Compare the weeks", 6),
+  ];
   let all = all.map(|(what, seconds)| json!({"command": pause(seconds, what), "description": what}));
   let answers = scene.call_at_once("run_command", all.into()).await;
   if let Some(answer) = answers.iter().find(|answer| answer.failed) {

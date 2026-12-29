@@ -36,7 +36,8 @@ impl Screen {
     self.tree.cursor()
   }
 
-  /// Only the tools that lurq has for a model tell what hears a click. Text that can be selected does as well, and is left out.
+  /// Only the tools that lurq has for a model tell what hears a click. Text that can be selected does as well, and a button that
+  /// stays without a press to keep the focus: both are left out.
   #[track_caller]
   pub fn controls(&mut self) -> Vec<Control> {
     self.turn();
@@ -162,7 +163,8 @@ fn gather(element: ElementRef<'_>, around: NodeId, told: &Value, controls: &mut 
   let (at, none) = (controls.len(), Vec::new());
   let says = |name: &str| told[name].as_str().unwrap_or_default().to_owned();
   let all = |name: &str| told[name].as_array().unwrap_or(&none);
-  let is_control = all("actions").iter().any(|action| action == "invoke") && told["role"] != "document";
+  let is_control = all("actions").iter().any(|action| action == "invoke")
+    && ["document", "group"].iter().all(|role| told["role"] != *role);
   if is_control {
     controls.push(Control {
       role: says("role"),

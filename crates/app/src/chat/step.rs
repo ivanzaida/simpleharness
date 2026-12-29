@@ -162,7 +162,14 @@ impl Component for StepLine {
       nested,
       ..
     } = ctx.props::<StepLineProps>().clone();
-    *self.line.lock().unwrap_or_else(PoisonError::into_inner) = line.clone();
+    let before = {
+      let mut own = self.line.lock().unwrap_or_else(PoisonError::into_inner);
+      std::mem::replace(&mut *own, line.clone())
+    };
+    // The line has another id once a second step stands in it, and the focus goes with the old one.
+    if before.key != line.key && self.element.focus_visible_within_signal().get_untracked() {
+      ctx.focus_visible(&self.element);
+    }
     if let Says::Thought(thought) = &line.says {
       return Column::new()
         .width(ALL)

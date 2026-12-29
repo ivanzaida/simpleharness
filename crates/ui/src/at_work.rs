@@ -21,8 +21,6 @@ pub enum Does {
   },
 }
 
-/// One element for as long as an agent works, whatever it does.
-#[must_use = "it is an element once it is put into one"]
 pub struct AtWork {
   pub id: Arc<str>,
   pub does: Does,
@@ -75,27 +73,26 @@ impl Does {
   }
 }
 
-impl AtWork {
-  pub fn element(self, words: &Words) -> Element {
-    let (did, about, result) = self.does.parts(words);
-    let mut line = step(self.id.clone(), State::Running { since: self.since }, &did)
-      .about(about)
-      .result(result)
-      .counts(self.counts)
-      .opens(self.opens, self.on_press)
-      .link_in_pane(self.link_in_pane)
-      .keeps_the_focus()
-      .on_link(self.on_link);
-    if let Some(below) = self.below {
-      line = line.below(below);
-    }
-    let all = Column::new()
-      .width(Dimension::Pct(100.0))
-      .overflow_visible()
-      .describe("a11y_role", "status")
-      .describe("a11y_live", "polite")
-      .describe("a11y_name", &*self.read_out)
-      .child(line);
-    Element::from(all).id(format!("{}-told", self.id))
+/// One element for as long as an agent works, whatever it does.
+pub fn at_work(words: &Words, work: AtWork) -> Element {
+  let (did, about, result) = work.does.parts(words);
+  let mut line = step(work.id.clone(), State::Running { since: work.since }, &did)
+    .about(about)
+    .result(result)
+    .counts(work.counts)
+    .opens(work.opens, work.on_press)
+    .link_in_pane(work.link_in_pane)
+    .keeps_the_focus()
+    .on_link(work.on_link);
+  if let Some(below) = work.below {
+    line = line.below(below);
   }
+  let all = Column::new()
+    .width(Dimension::Pct(100.0))
+    .overflow_visible()
+    .describe("a11y_role", "status")
+    .describe("a11y_live", "polite")
+    .describe("a11y_name", &*work.read_out)
+    .child(line);
+  Element::from(all).id(format!("{}-told", work.id))
 }
