@@ -60,10 +60,7 @@ fn updates(stage: &Stage) -> Vec<bool> {
     Ask::Update {
       version,
       stops_everything,
-      goes_without_way_back,
     } => {
-      let is_said = stage.world(|world| world.update.no_way_back.is_some());
-      assert_eq!(*goes_without_way_back, is_said);
       let offered = stage.world(|world| world.update.offer.as_ref().map(|offer| offer.version.clone()));
       assert_eq!(Some(version), offered.as_ref());
       Some(*stops_everything)
@@ -205,29 +202,6 @@ fn updates_say_which_chats_they_wait_for() {
     screen.text("sidebar-update").contains("Update to 1.1.0")
   });
   assert!(screen.desk.dialogs.all().get_untracked().is_empty());
-}
-
-#[test]
-fn updates_say_before_the_yes_that_there_is_no_way_back() {
-  const SAYS: &str = "There is no package of 1.0.0 on this computer to go back to. If the new version does not start, look for \
-                      an older one at https://harbour.example/versions.";
-  for stage in [idle(), busy()] {
-    let mut screen = Screen::on(&stage);
-    clicks(&mut screen, "sidebar-update");
-    assert!(!screen.shows("to go back to"));
-    update(&stage, |update| {
-      update.no_way_back = Some("https://harbour.example/versions".to_owned());
-    });
-    screen.awaits(SAYS);
-    screen.settle();
-    screen.picture("update-no-way-back");
-    clicks(&mut screen, "update-begin");
-    if is_open(&screen, &waits()) {
-      assert!(screen.shows(SAYS));
-      clicks(&mut screen, "update-when-done");
-    }
-    screen.until("it is asked for", |_| updates(&stage) == [false]);
-  }
 }
 
 #[test]

@@ -690,7 +690,6 @@
     "broken_off": "The installation was broken off.",
     "newer_came": "Version {{newer}} came out meanwhile, so {{version}} was not installed. Read below what is new in {{newer}} before you update.",
     "other_version": "The newest version is {{newest}} now. Look at what is new in it and say it again.",
-    "no_way_back": "The package of {{version}}, to go back to if the new version does not start, is not here any more or was damaged. So nothing was installed yet.",
     "fault": "A fault in simpleharness kept it from being updated."
   }
 }

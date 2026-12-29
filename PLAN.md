@@ -827,8 +827,8 @@ Each step is one module or more.
      - It is looked at once more right before it is installed. Then window, runner and their programs end. That small program is a copy
        of the runner outside the folder of the app: once the runner has ended it starts the installer, and if that fails, it opens the
        old version again, which says why. The package of the version before lies in `updates\previous` in the folder of the data, for a
-       new version that does not start, and has to be byte for byte the one that was signed. If there is none, the window says so before
-       the yes, with the address where older versions can be had. One that is lost after the yes stops the update, and the window asks anew.
+       new version that does not start, and has to be byte for byte the one that was signed. One that is not is thrown away. If there
+       is none, the update goes on as any other.
      - A look that fails by itself says nothing and is tried again an hour later. Pressed by a person, it says why.
    - It has been tried on a PC without Claude Code, Codex, Git or anything else of ours, and says clearly what is missing.
      - "How to install" shows the command that its maker gives, to copy, and the agent is found by itself once it is there. One that is

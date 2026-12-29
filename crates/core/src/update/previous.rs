@@ -8,8 +8,6 @@ use sha2::{Digest, Sha256};
 
 use super::FOLDER;
 
-pub const VERSIONS: &str = "https://github.com/ivanzaida/simpleharness/releases";
-
 const PREVIOUS: &str = "previous";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

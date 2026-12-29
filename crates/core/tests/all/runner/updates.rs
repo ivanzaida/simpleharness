@@ -29,15 +29,6 @@ fn install(version: &str) -> Ask {
   Ask::Update {
     version: version.into(),
     stops_everything: false,
-    goes_without_way_back: true,
-  }
-}
-
-fn install_with_a_way_back(version: &str) -> Ask {
-  Ask::Update {
-    version: version.into(),
-    stops_everything: false,
-    goes_without_way_back: false,
   }
 }
 
@@ -450,7 +441,6 @@ fn update_goes_on_when_the_agent_is_done_or_everything_is_stopped() {
             .done(Ask::Update {
               version,
               stops_everything,
-              goes_without_way_back: true,
             })
             .await;
         }
@@ -533,8 +523,7 @@ fn update_has_the_package_of_the_version_before_for_the_way_back() {
     one.until(|one| offered(one) == Some("1.0.3")).await;
     let kept = package_of("1.0.2", near);
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), "the package of 1.0.2");
-    assert_eq!(now(&one).no_way_back, None);
-    one.done(install_with_a_way_back("1.0.3")).await;
+    one.done(install("1.0.3")).await;
     until_stands(&mut one, |stands| matches!(stands, Stands::Installing { .. })).await;
     drop(one);
     installs(near.work.take_update().unwrap(), near).await;
@@ -546,11 +535,11 @@ fn update_has_the_package_of_the_version_before_for_the_way_back() {
 }
 
 #[test]
-fn update_without_a_way_back_says_so_first_and_is_installed_all_the_same() {
+fn update_goes_on_as_any_other_without_a_whole_package_of_the_version_before() {
   type Loses = fn(&Near);
   let loses: [Loses; 3] = [
     |near| std::fs::remove_file(package_of("1.0.2", near)).unwrap(),
-    |near| std::fs::write(package_of("1.0.2", near), "the package of 1.0.3").unwrap(),
+    |near| std::fs::write(package_of("1.0.2", near), "the pakkage of 1.0.2").unwrap(),
     |near| std::fs::write(package_of("1.0.2", near), "the package of 1.0.1").unwrap(),
   ];
   for loses in loses {
@@ -559,40 +548,19 @@ fn update_without_a_way_back_says_so_first_and_is_installed_all_the_same() {
       let mut one = Screen::following(near).await;
       one.until(|one| offered(one) == Some("1.0.3")).await;
       loses(near);
-      // Nobody has said yes to that.
-      one.done(install_with_a_way_back("1.0.3")).await;
-      until_stands(&mut one, |stands| matches!(stands, Stands::NotInstalled { .. })).await;
-      assert_eq!(why(&one), "update.no_way_back");
-      assert_eq!(world.shipmap.asks_for("package"), 1, "only that of 1.0.2");
-      assert!(now(&one).no_way_back.as_ref().unwrap().starts_with("https://"));
-      assert!(!package_of("1.0.2", near).exists());
       one.done(install("1.0.3")).await;
       until_stands(&mut one, |stands| matches!(stands, Stands::Installing { .. })).await;
+      assert!(!package_of("1.0.2", near).exists(), "nobody is to open a damaged one");
+      assert_eq!(world.shipmap.asks_for("package"), 2, "one of each new version");
+      drop(one);
+      installs(near.work.take_update().unwrap(), near).await;
     });
-    world.runs("1.0.2", async |near| {
-      let one = Screen::following(near).await;
-      assert!(now(&one).no_way_back.is_some(), "the next runner knows it as well");
+    world.runs("1.0.3", async |near| {
+      let changed = now(&Screen::following(near).await).changed.clone().unwrap();
+      assert_eq!((&*changed.from, &*changed.to), ("1.0.2", "1.0.3"));
+      assert!(package_of("1.0.3", near).exists());
     });
   }
-}
-
-#[test]
-fn update_that_loses_its_way_back_while_it_waits_asks_anew() {
-  let world = updated_once();
-  world.runs("1.0.2", async |near| {
-    let Set {
-      mut one, chat, account, ..
-    } = set(near).await;
-    one.until(|one| offered(one) == Some("1.0.3")).await;
-    one.done(say(chat, &account, "Work")).await;
-    one.done(install_with_a_way_back("1.0.3")).await;
-    until_stands(&mut one, |stands| matches!(stands, Stands::WhenDone { .. })).await;
-    std::fs::write(package_of("1.0.2", near), "damaged").unwrap();
-    world.desk.ends(1);
-    until_stands(&mut one, |stands| matches!(stands, Stands::NotInstalled { .. })).await;
-    assert_eq!(why(&one), "update.no_way_back");
-    assert!(near.work.take_update().is_none());
-  });
 }
 
 #[test]

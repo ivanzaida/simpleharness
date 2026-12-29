@@ -99,7 +99,6 @@ pub fn find(data: &Path, version: &Version) -> Option<Became> {
   if let (Became::Installed(_), Some(package), Ok(from)) = (&became, package, from)
     && let Err(error) = previous::keeps(data, &package, &from, version)
   {
-    // The window says so before the next update.
     tracing::warn!(%error, "the package of this version is not kept");
   }
   Some(became)

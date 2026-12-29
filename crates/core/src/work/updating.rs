@@ -22,7 +22,7 @@ use super::windows::Windows;
 use crate::clock::Clock;
 use crate::settings::SettingsStore;
 use crate::store::{Store, StoreError};
-use crate::update::previous::{VERSIONS, is_kept};
+use crate::update::previous::is_kept;
 use crate::update::record::{self, Became};
 use crate::update::{self, Courier, Fault, Found, Program, Ready, Source, Stop, Updates, aside};
 
@@ -51,7 +51,6 @@ pub struct Updating {
   asks: InTurn<()>,
   couriers: Arc<Mutex<Couriers>>,
   stops_everything: AtomicBool,
-  goes_without_way_back: AtomicBool,
   task: Mutex<Option<AbortOnDropHandle<()>>>,
   ready: Mutex<Option<(Ready, Shut)>>,
   /// Of the one that was handed over: nothing begins any more until the runner has ended.
@@ -69,11 +68,6 @@ struct Couriers {
 pub struct Around {
   pub rooms: Arc<Rooms>,
   pub windows: Arc<Windows>,
-}
-
-pub struct Says {
-  pub stops_everything: bool,
-  pub goes_without_way_back: bool,
 }
 
 enum Why {
@@ -113,7 +107,6 @@ impl Updating {
       is_installed: updates.is_some(),
       looked: kept.looked.filter(|_| may_look),
       offer: kept.offer.filter(|offer| may_look && is_newer(offer)),
-      no_way_back: None,
       stands: Stands::AtRest,
       changed: kept.changed.filter(|changed| changed.to == version.to_string()),
       version: version.to_string(),
@@ -143,16 +136,12 @@ impl Updating {
       asks: InTurn::default(),
       couriers: Arc::default(),
       stops_everything: AtomicBool::new(false),
-      goes_without_way_back: AtomicBool::new(false),
       task: Mutex::default(),
       ready: Mutex::default(),
       shut: Mutex::default(),
     });
     if may_look {
       updating.may_send_again();
-    }
-    if updating.now.borrow().wanted().is_some() {
-      updating.sees_way_back().await;
     }
     if updating.save().await {
       record::forget(data);
@@ -196,9 +185,6 @@ impl Updating {
     let period = locked(&self.couriers).period;
     let found = self.courier(Program::that_looks).await?.looks().await;
     let found = found.map_err(|fault| self.or_is_off(fault))?;
-    if found.is_some() {
-      self.sees_way_back().await;
-    }
     if self.hears(period, found.as_ref())? {
       self.save().await;
     }
@@ -275,30 +261,7 @@ impl Updating {
     let _ = ended.await;
   }
 
-  async fn sees_way_back(&self) -> bool {
-    let version = self.now.borrow().version.parse::<semver::Version>();
-    let data = self.data.clone();
-    let is_there = spawn_blocking(move || version.is_ok_and(|version| is_kept(&data, &version)));
-    let is_there = is_there.await.unwrap_or(false);
-    let no_way_back = (!is_there).then(|| VERSIONS.to_owned());
-    self.now.send_if_modified(|now| {
-      let is_new = now.no_way_back != no_way_back;
-      now.no_way_back = no_way_back;
-      is_new
-    });
-    is_there
-  }
-
-  /// It can have been lost since the person was asked, and a yes from before that is none to going without it.
-  async fn may_go_on(&self) -> Result<(), Why> {
-    if self.sees_way_back().await || self.goes_without_way_back.load(Ordering::Relaxed) {
-      return Ok(());
-    }
-    let version = self.now.borrow().version.clone();
-    Err(Why::Failed(told!("update.no_way_back", version)))
-  }
-
-  pub fn update(self: &Arc<Self>, around: Around, version: &str, says: Says) -> Result<(), Refusal> {
+  pub fn update(self: &Arc<Self>, around: Around, version: &str, stops_everything: bool) -> Result<(), Refusal> {
     self.updates().map_err(|fault| refused(fault.told()))?;
     let mut task = locked(&self.task);
     let mut newest = None;
@@ -318,16 +281,10 @@ impl Updating {
       Some(_) => {}
     }
     if !begins {
-      self.stops_everything.fetch_or(says.stops_everything, Ordering::Relaxed);
-      self
-        .goes_without_way_back
-        .fetch_or(says.goes_without_way_back, Ordering::Relaxed);
+      self.stops_everything.fetch_or(stops_everything, Ordering::Relaxed);
       return Ok(());
     }
-    self.stops_everything.store(says.stops_everything, Ordering::Relaxed);
-    self
-      .goes_without_way_back
-      .store(says.goes_without_way_back, Ordering::Relaxed);
+    self.stops_everything.store(stops_everything, Ordering::Relaxed);
     let (updating, version) = (self.clone(), version.to_owned());
     let goes = tokio::spawn(async move {
       if let Err(why) = updating.goes(&around, &version).await {
@@ -365,7 +322,6 @@ impl Updating {
   }
 
   async fn goes(&self, around: &Around, version: &str) -> Result<(), Why> {
-    self.may_go_on().await?;
     let courier = self.courier(Program::that_installs).await?;
     let found = self.still_newest(&courier, |found| found.version == version).await?;
     // One that was withdrawn is offered no more, and can have come back.
@@ -382,9 +338,11 @@ impl Updating {
     };
     let updates = self.updates()?;
     updates.installer.prepares().map_err(Why::Failed)?;
+    let (data, before) = (self.data.clone(), updates.source.version().clone());
+    // Without a whole one the update goes on as any other.
+    let _ = spawn_blocking(move || is_kept(&data, &before)).await;
     let (found, shut) = loop {
       self.waits(around, version).await?;
-      self.may_go_on().await?;
       // It can have been withdrawn while it waited.
       let found = self
         .still_newest(&courier, |newest| newest.release == found.release)
