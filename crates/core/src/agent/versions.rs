@@ -7,7 +7,6 @@ use simpleharness_link::settings::AgentKind;
 
 const FORMAT: u64 = 1;
 
-/// As the branch `versions` of our repository has it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Versions {
   format: u64,
@@ -39,6 +38,7 @@ impl Versions {
     if let Some((_, what)) = of_agent.breaks.iter().find(|(version, _)| is_installed(version)) {
       return Some(Trial::Breaks(what.clone()));
     }
+    // One that was left out between two others is not said to be new.
     let known = of_agent.tried.iter().chain(of_agent.breaks.keys());
     let newest = known.filter_map(|version| Version::parse(version).ok()).max()?;
     (installed > newest).then_some(Trial::NotTried)

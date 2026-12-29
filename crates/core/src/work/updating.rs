@@ -31,7 +31,7 @@ use crate::update::record::{self, Became};
 use crate::update::{self, Courier, Fault, Found, Program, Ready, Source, Stop, Updates, aside};
 
 const NAME: &str = "update";
-const VERSIONS: &str = "tried_versions";
+const TRIED: &str = "tried_versions";
 const DAY: SignedDuration = SignedDuration::from_hours(24);
 const LOOKS_AGAIN: Duration = Duration::from_millis(200);
 /// A window has to save what it remembers before it closes.
@@ -46,11 +46,13 @@ struct Kept {
   packages: Packages,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-struct KeptVersions {
-  /// In milliseconds since 1970.
-  fetched: i64,
-  list: Versions,
+/// Both times are in milliseconds since 1970.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Tried {
+  asked: Option<i64>,
+  came: Option<u64>,
+  list: Option<Versions>,
 }
 
 /// The digest of each version whose package is kept. It does not lie beside them, where both could be taken for those of another one.
@@ -64,7 +66,7 @@ pub struct Updating {
   clock: Arc<dyn Clock>,
   now: watch::Sender<Update>,
   packages: Packages,
-  versions: Mutex<Option<KeptVersions>>,
+  tried: Mutex<Tried>,
   saves: InTurn<()>,
   /// The SDK keeps one file for all that it knows.
   asks: InTurn<()>,
@@ -120,13 +122,14 @@ impl Updating {
       .map_or_else(Source::ours, |updates| updates.source.clone());
     let version = version.version().clone();
     let kept: Kept = remembered::find(&store, NAME).await?.unwrap_or_default();
-    let versions = remembered::find(&store, VERSIONS).await?;
+    let tried: Tried = remembered::find(&store, TRIED).await?.unwrap_or_default();
     let is_newer = |offer: &Offer| semver::Version::parse(&offer.version).is_ok_and(|offered| offered > version);
     let may_look = updates.is_some() && settings.now().general.looks_for_updates;
     let mut now = Update {
       is_installed: updates.is_some(),
       looked: kept.looked.filter(|_| may_look),
       offer: kept.offer.filter(|offer| may_look && is_newer(offer)),
+      versions: tried.came,
       stands: Stands::AtRest,
       changed: kept.changed.filter(|changed| changed.to == version.to_string()),
       version: version.to_string(),
@@ -169,7 +172,7 @@ impl Updating {
       clock,
       now: watch::Sender::new(now),
       packages,
-      versions: Mutex::new(versions),
+      tried: Mutex::new(tried),
       saves: InTurn::default(),
       asks: InTurn::default(),
       couriers: Arc::default(),
@@ -219,15 +222,15 @@ impl Updating {
     if self.now.borrow().stands.is_under_way() {
       return Ok(());
     }
-    let (courier, looked) = {
+    let begun = self.clock.now().timestamp();
+    let (courier, period, looked) = {
       let _turn = self.asks.lock().await;
       let period = locked(&self.couriers).period;
       let courier = self.courier(Program::that_looks).await?;
       let looked = self.hears_from(&courier, period).await;
-      (courier, looked)
+      (courier, period, looked)
     };
-    // One that fails comes again every hour, and the list only once a day.
-    if looked.is_ok() || self.has_old_versions() {
+    if self.may_ask_for_versions(begun, period) {
       self.fetches_versions(&courier).await;
     }
     looked
@@ -241,14 +244,26 @@ impl Updating {
     Ok(())
   }
 
-  fn has_old_versions(&self) -> bool {
+  /// Once a day, whatever comes of it: a look that fails is tried again every hour.
+  fn may_ask_for_versions(&self, begun: Timestamp, period: u64) -> bool {
+    // Held until it is noted: whoever switches it off meanwhile forgets it after that.
+    let couriers = locked(&self.couriers);
+    if !couriers.may_go || couriers.period != period {
+      return false;
+    }
     let now = self.clock.now().timestamp();
-    let fetched = locked(&self.versions).as_ref().map(|kept| kept.fetched);
-    let fetched = fetched.and_then(|fetched| Timestamp::from_millisecond(fetched).ok());
-    !fetched.is_some_and(|fetched| fetched <= now && now.duration_since(fetched) < DAY)
+    let mut tried = locked(&self.tried);
+    let asked = tried.asked.and_then(|asked| Timestamp::from_millisecond(asked).ok());
+    let is_due = asked.is_none_or(|asked| asked > now || now.duration_since(asked) >= DAY);
+    if is_due {
+      // The next look comes a day after this one, and would be a moment too early for anything later.
+      tried.asked = Some(begun.as_millisecond());
+    }
+    is_due
   }
 
   async fn fetches_versions(&self, courier: &Courier) {
+    self.save_tried().await;
     let list = match courier.versions().await {
       Ok(list) => list,
       Err(fault) => {
@@ -257,17 +272,25 @@ impl Updating {
         return;
       }
     };
-    let fetched = self.clock.now().timestamp().as_millisecond();
-    let kept = KeptVersions { fetched, list };
-    let json = serde_json::to_string(&kept).unwrap_or_default();
-    *locked(&self.versions) = Some(kept);
-    if let Err(error) = remembered::keep(&self.store, VERSIONS, json).await {
+    let came = u64::try_from(self.clock.now().timestamp().as_millisecond()).ok();
+    {
+      let mut tried = locked(&self.tried);
+      (tried.came, tried.list) = (came, Some(list));
+    }
+    self.now.send_modify(|now| now.versions = came);
+    self.save_tried().await;
+  }
+
+  async fn save_tried(&self) {
+    let _turn = self.saves.lock().await;
+    let json = serde_json::to_string(&*locked(&self.tried)).unwrap_or_default();
+    if let Err(error) = remembered::keep(&self.store, TRIED, json).await {
       tracing::error!(%error, "the next runner will not know which versions were tried");
     }
   }
 
   pub fn trial(&self, agent: &AgentKind, version: &str) -> Option<Trial> {
-    locked(&self.versions).as_ref()?.list.trial(agent, version)
+    locked(&self.tried).list.as_ref()?.trial(agent, version)
   }
 
   fn hears(&self, period: u64, found: Option<&Found>) -> Result<bool, Fault> {
@@ -523,12 +546,14 @@ impl Updating {
     self.sends_nothing_more().await;
     self.is_off();
     self.save().await;
+    self.save_tried().await;
   }
 
   /// Nothing is left of what was found, so that it is looked for anew once it is switched on again.
   fn is_off(&self) {
     locked(&self.task).take();
     locked(&self.ready).take();
+    locked(&self.tried).asked = None;
     self.now.send_modify(|now| {
       (now.looked, now.offer, now.stands) = (None, None, Stands::AtRest);
     });

@@ -92,7 +92,9 @@ echo Logged in using ChatGPT >&2
         fs::create_dir_all(&folder).unwrap();
         install(&folder, name, here(&in_cmd.replace('\n', "\r\n"), in_sh));
         let answer = screen.ask(ask()).await.unwrap();
-        assert!(matches!(answer,Reply::Standing(s) if s.version.is_some()));
+        assert!(matches!(answer, Reply::Standing(_)));
+        let answer = screen.ask(Ask::Installed(missing.clone())).await.unwrap();
+        assert!(matches!(answer, Reply::Installed(Some(_))));
       }
       "git" => {
         let folder = project(&home);

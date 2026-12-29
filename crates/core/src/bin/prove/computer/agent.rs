@@ -65,8 +65,10 @@ impl About {
   async fn ask_runner(trial: &Trial, actor: &Actor, source: &Source) -> Result<Self, Trouble> {
     let window = Window::open(&local(&trial.data(), &StandIns::default())?).await?;
     let account = window.hire(&[(actor, None)], source).await?.remove(0);
-    let standing = match window.ask(Ask::Standing(account.clone())).await? {
-      Reply::Standing(standing) => standing,
+    // Whoever is signed out hears it here.
+    window.ask(Ask::Standing(account.clone())).await?;
+    let installed = match window.ask(Ask::Installed(account.clone())).await? {
+      Reply::Installed(installed) => installed,
       other => return Err(unexpected(&other)),
     };
     let models = match window.ask(Ask::Models(account)).await? {
@@ -78,7 +80,7 @@ impl About {
       None => models.first(),
     };
     Ok(Self {
-      version: standing.version,
+      version: installed.map(|installed| installed.version),
       model: match (model, &actor.model) {
         (Some(model), _) => name(model),
         (None, Some(id)) => format!("`{id}`"),

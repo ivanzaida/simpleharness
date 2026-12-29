@@ -59,7 +59,6 @@ pub struct ClaudeCode {
   endpoint: Option<Endpoint>,
   path: Option<OsString>,
   browser: Browser,
-  version_wait: Duration,
   usage_wait: Duration,
 }
 
@@ -73,7 +72,6 @@ impl ClaudeCode {
       endpoint: None,
       path: None,
       browser: Browser::nowhere(),
-      version_wait: sign_in::VERSION_WAIT,
       usage_wait: USAGE_WAIT,
     }
   }
@@ -95,11 +93,6 @@ impl ClaudeCode {
 
   pub fn with_browser(mut self, browser: Browser) -> Self {
     self.browser = browser;
-    self
-  }
-
-  pub fn with_version_wait(mut self, wait: Duration) -> Self {
-    self.version_wait = wait;
     self
   }
 
@@ -324,7 +317,11 @@ impl Agent for ClaudeCode {
   }
 
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
-    Box::pin(self.status())
+    Box::pin(self.account())
+  }
+
+  fn version(&self) -> BoxFuture<'_, Option<String>> {
+    Box::pin(self.installed())
   }
 
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {

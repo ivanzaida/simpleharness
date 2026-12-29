@@ -10,6 +10,9 @@ pub struct Update {
   pub looked: Option<u64>,
   /// `None` while nobody may look.
   pub offer: Option<Offer>,
+  /// In milliseconds since 1970: when the last list of tried versions came. Each new one can change what
+  /// [`Ask::Installed`](crate::messages::Ask::Installed) says.
+  pub versions: Option<u64>,
   pub stands: Stands,
   pub changed: Option<Changed>,
 }

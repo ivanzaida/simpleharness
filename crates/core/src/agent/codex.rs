@@ -426,15 +426,15 @@ impl Codex {
   async fn look_at_account(&self) -> Result<Standing, AgentError> {
     let program = self.program()?;
     let (version, login) = tokio::join!(self.ask(&program, ["--version"]), self.login(&program));
-    let version = version?;
-    let number = version.0.split_whitespace().last().map(Into::into);
-    is_new_enough(&program, version)?;
+    is_new_enough(&program, version?)?;
     let (login, home) = (login?, self.home());
-    let standing = blocking(move || login.standing(home.as_deref())).await?;
-    Ok(Standing {
-      version: number,
-      ..standing
-    })
+    blocking(move || login.standing(home.as_deref())).await
+  }
+
+  async fn installed(&self) -> Option<String> {
+    let (said, _) = self.ask(&self.program().ok()?, ["--version"]).await.ok()?;
+    number(&said)?;
+    said.split_whitespace().last().map(Into::into)
   }
 
   async fn list_models(&self) -> Result<Vec<Model>, AgentError> {
@@ -625,6 +625,10 @@ impl Agent for Codex {
 
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
     Box::pin(self.look_at_account())
+  }
+
+  fn version(&self) -> BoxFuture<'_, Option<String>> {
+    Box::pin(self.installed())
   }
 
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {

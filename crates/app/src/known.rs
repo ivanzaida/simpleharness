@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, Weak};
 use lurq::app::window::WindowHandle;
 use lurq::core::{Effect, Memo, Signal};
 use serde::{Deserialize, Serialize};
-use simpleharness_link::agent::{AccountUsage, Limit, Model, Standing};
+use simpleharness_link::agent::{AccountUsage, Installed, Limit, Model, Standing};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Suggestion, Waiting};
@@ -487,14 +487,18 @@ impl Known {
     }
   }
 
-  /// Asks the runner only the first time, and so does `models`: after that it takes `ask_again`,
-  /// `renew_standing` or `keeps_new`.
+  /// Asks the runner only the first time, and so does `models`: after that it takes `ask_again` or `keeps_new`.
   pub fn standing(&self, account: &str) -> Signal<Said<Standing>> {
     accounts::standing(self, account)
   }
 
-  pub fn standing_without_asking(&self, account: &str) -> Signal<Said<Standing>> {
-    accounts::standing_without_asking(self, account)
+  /// Asks the runner only the first time as well, and after that it takes `renew_installed`.
+  pub fn installed(&self, account: &str) -> Signal<Said<Option<Installed>>> {
+    accounts::installed(self, account)
+  }
+
+  pub fn renew_installed(&self) {
+    accounts::renew_installed(self);
   }
 
   pub fn models(&self, account: &str) -> Signal<Said<Arc<[Model]>>> {
@@ -503,11 +507,6 @@ impl Known {
 
   pub fn ask_again(&self, account: &str) {
     accounts::ask_again(self, account);
-  }
-
-  /// What was said before stays until the answer is there.
-  pub fn renew_standing(&self, account: &str) {
-    accounts::renew_standing(self, account);
   }
 
   #[must_use]

@@ -84,6 +84,11 @@ pub trait Agent: Send + Sync + 'static {
     Box::pin(async { Ok(Standing::default()) })
   }
 
+  /// `None` if it has no program, or none that says it.
+  fn version(&self) -> BoxFuture<'_, Option<String>> {
+    Box::pin(async { None })
+  }
+
   /// Whether [`Agent::standing`] fails if the balance is used up. Only then a good one means that some is left.
   fn standing_knows_the_balance(&self) -> bool {
     false

@@ -14,19 +14,19 @@ pub enum LoginMethod {
 pub struct Standing {
   pub name: Option<String>,
   pub plan: Option<String>,
-  #[serde(default)]
-  pub version: Option<String>,
-  /// `None` also if nobody can say.
-  #[serde(default)]
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Installed {
+  pub version: String,
+  /// `None` also while there is no list of the versions that were tried.
   pub trial: Option<Trial>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Trial {
-  /// It is newer than all that were tried.
   NotTried,
-  /// In our own words, which are in English.
   Breaks(String),
 }
 

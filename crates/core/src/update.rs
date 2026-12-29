@@ -126,13 +126,13 @@ impl Source {
       while let Some(bytes) = answer.chunk().await? {
         body.extend_from_slice(&bytes);
         if body.len() > LONGEST_VERSIONS {
-          break;
+          return Ok(None);
         }
       }
-      Ok::<_, reqwest::Error>(body)
+      Ok::<_, reqwest::Error>(Some(body))
     });
     let body = body.map_err(|error| Fault::NotReached(error.to_string()))?;
-    let versions = Versions::read(&body);
+    let versions = body.and_then(|body| Versions::read(&body));
     versions.ok_or_else(|| Fault::Nonsense("it is no list of versions that this one can read".into()))
   }
 }

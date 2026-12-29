@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use lurq::core::{Effect, Signal};
-use simpleharness_link::agent::{Model, Standing};
+use simpleharness_link::agent::{Installed, Model, Standing};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::server::{Server, ServerStatus};
 use simpleharness_link::settings::{Account, Change, NewAccount, Settings};
@@ -25,6 +25,7 @@ const NEW_FOR_MS: u64 = 5 * 60 * 1000;
 #[derive(Default)]
 pub struct Asked {
   standings: Answers<Standing>,
+  installed: Answers<Option<Installed>>,
   models: Answers<Arc<[Model]>>,
   told: OnceLock<Truth<Told, Arc<Settings>>>,
   sign_ins: OnceLock<Truth<SignIns, Arc<[SigningIn]>>>,
@@ -110,6 +111,27 @@ impl Question for ItsStanding {
   }
 }
 
+struct ItsProgram;
+
+impl Question for ItsProgram {
+  type Is = Option<Installed>;
+
+  fn answers(asked: &Asked) -> &Answers<Option<Installed>> {
+    &asked.installed
+  }
+
+  fn ask(account: String) -> Ask {
+    Ask::Installed(account)
+  }
+
+  fn is(reply: Reply) -> Option<Option<Installed>> {
+    match reply {
+      Reply::Installed(installed) => Some(installed),
+      _ => None,
+    }
+  }
+}
+
 struct ItsModels;
 
 impl Question for ItsModels {
@@ -144,20 +166,16 @@ pub fn standing(known: &Known, account: &str) -> Signal<Said<Standing>> {
   want::<ItsStanding>(known, account)
 }
 
+pub fn installed(known: &Known, account: &str) -> Signal<Said<Option<Installed>>> {
+  want::<ItsProgram>(known, account)
+}
+
 pub fn models(known: &Known, account: &str) -> Signal<Said<Arc<[Model]>>> {
   want::<ItsModels>(known, account)
 }
 
-pub fn standing_without_asking(known: &Known, account: &str) -> Signal<Said<Standing>> {
-  without_asking::<ItsStanding>(known, account)
-}
-
 pub fn models_without_asking(known: &Known, account: &str) -> Signal<Said<Arc<[Model]>>> {
-  without_asking::<ItsModels>(known, account)
-}
-
-fn without_asking<Q: Question>(known: &Known, account: &str) -> Signal<Said<Q::Is>> {
-  let mut answers = lock(Q::answers(&known.0.asked));
+  let mut answers = lock(&known.0.asked.models);
   let answer = answers.entry(account.to_owned()).or_insert_with(Answer::new);
   answer.says.clone()
 }
@@ -283,9 +301,11 @@ pub fn ask_again(known: &Known, account: &str) {
   ask_where::<ItsModels>(known, Before::IsGone, |own, _| own == account);
 }
 
-pub fn renew_standing(known: &Known, account: &str) {
-  ask_where::<ItsStanding>(known, Before::StaysUntilAnswered, |own, stand| {
-    own == account && stand.said != Said::Asking
+/// Also where the last question has no answer yet: the program can have been replaced since that was asked.
+pub fn renew_installed(known: &Known) {
+  let settings = known.settings().get_untracked();
+  ask_where::<ItsProgram>(known, Before::StaysUntilAnswered, |own, _| {
+    settings.account(own).is_some()
   });
 }
 
@@ -297,6 +317,9 @@ pub fn broke_off(known: &Known, account: &str, at: u64) {
 
 pub fn ask_what_was_lost(known: &Known) {
   ask_where::<ItsStanding>(known, Before::IsGone, |_, stand| mem::take(&mut stand.is_lost));
+  ask_where::<ItsProgram>(known, Before::StaysUntilAnswered, |_, stand| {
+    mem::take(&mut stand.is_lost)
+  });
   ask_where::<ItsModels>(known, Before::StaysUntilRenewed, |_, stand| {
     mem::take(&mut stand.is_lost)
   });

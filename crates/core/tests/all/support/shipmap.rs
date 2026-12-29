@@ -36,7 +36,7 @@ pub struct Shelf {
   pub is_withdrawn: bool,
   pub history: Vec<(&'static str, &'static str)>,
   /// It is on GitHub, which works whatever Shipmap [`Is`].
-  pub versions: Option<&'static str>,
+  pub versions: Option<String>,
   /// Nobody hears the answer to it until this is something else.
   pub holds: Option<&'static str>,
   asked: Vec<String>,
@@ -115,7 +115,7 @@ async fn answers(State(place): State<Arc<Place>>, uri: Uri, body: String) -> Res
   let (is, answer) = {
     let shelf = place.shelf.lock().unwrap();
     if what == "versions.json" {
-      return match shelf.versions {
+      return match shelf.versions.clone() {
         Some(versions) => says(StatusCode::OK, versions),
         None => says(StatusCode::NOT_FOUND, "404: Not Found"),
       };

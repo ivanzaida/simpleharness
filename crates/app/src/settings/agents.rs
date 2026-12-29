@@ -5,7 +5,8 @@ pub use install::Install;
 pub mod remove;
 pub mod stands;
 
-use std::sync::Arc;
+use std::mem;
+use std::sync::{Arc, Mutex};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -22,9 +23,9 @@ use simpleharness_ui::theme::Space;
 
 use self::group::{AgentGroup, NoAccount, NoAccountProps};
 pub use self::remove::{RemoveAccount, RemoveAccountProps};
-use self::stands::{Answers, Stale};
+use self::stands::{Answers, Broken};
 use crate::desk::Desk;
-use crate::known::{Agent, Known};
+use crate::known::{Agent, Known, lock};
 use crate::place::Dialog;
 use crate::settings::choice::Choice;
 use crate::settings::lines::Lines;
@@ -33,7 +34,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 
 pub struct AgentsPage {
   desk: Desk,
-  stale: Stale,
+  broken: Broken,
   lines: Lines,
 }
 
@@ -43,8 +44,9 @@ impl Component for AgentsPage {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     Answers::provide(ctx);
+    keeps_the_versions_new(ctx, &desk);
     Self {
-      stale: Stale::broken_or_installed(ctx, &desk),
+      broken: Broken::found(ctx, &desk),
       lines: Lines::provide(ctx),
       desk,
     }
@@ -73,8 +75,26 @@ impl Component for AgentsPage {
   }
 
   fn on_mounted(&self) {
-    self.stale.ask_again();
+    self.broken.ask_again();
   }
+}
+
+fn keeps_the_versions_new(ctx: &mut Ctx, desk: &Desk) {
+  let known = desk.known.clone();
+  ctx.watch(desk.places.in_front(), move |is_in_front| {
+    if *is_in_front {
+      known.renew_installed();
+    }
+  });
+  let known = desk.known.clone();
+  let last = Mutex::new(known.update().get_untracked().versions);
+  ctx.watch(desk.known.update(), move |update| {
+    let before = mem::replace(&mut *lock(&last), update.versions);
+    if before != update.versions {
+      known.renew_installed();
+    }
+  });
+  desk.known.renew_installed();
 }
 
 struct Accounts {

@@ -560,6 +560,10 @@ impl Agent for Watched {
     })
   }
 
+  fn version(&self) -> BoxFuture<'_, Option<String>> {
+    self.agent.version()
+  }
+
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
     self.agent.standing()
   }

@@ -13,7 +13,7 @@ use url::Position;
 use super::line::{AccountLine, AccountLineProps};
 use super::stands::{Answers, newest, press, version};
 use crate::desk::Desk;
-use crate::known::Agent;
+use crate::known::{self, Agent};
 use crate::place::Dialog;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -74,7 +74,14 @@ impl Component for AgentGroup {
       _ if needs_update => update,
       _ if is_missing => Some(Said::quiet(&*words.t("agents.not_installed"))),
       AgentKind::Api { address, .. } => Some(Said::quiet(&address[Position::BeforeHost..Position::AfterPort])),
-      AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => version(&answers, &words),
+      AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => {
+        // All accounts of an agent have the same program.
+        let first = accounts.first().map(|first| known.installed(&first.id).get());
+        match first {
+          Some(known::Said::Is(Some(installed))) => Some(version(&installed, &words)),
+          _ => None,
+        }
+      }
     };
     let is_added = matches!(kind, AgentKind::Api { .. }) && kind.name() != deepseek().name();
     let heading = AgentHeading {
