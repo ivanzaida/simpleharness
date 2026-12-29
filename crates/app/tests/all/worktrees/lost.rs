@@ -287,10 +287,10 @@ fn worktrees_a_press_does_not_count_for_an_answer_that_nobody_has_read() {
     let went = |stage: &Stage| deleted(stage).len() + removed(stage).len();
     let answers = |screen: &mut Screen<'_>, looks: Held, expected: &str| {
       screen.wait(SECOND);
-      assert!(is_dimmed(screen, button));
+      assert!(screen.is_dimmed(button));
       looks.go();
       screen.until(expected, |screen| says(screen, question).contains(expected));
-      assert!(!is_dimmed(screen, button));
+      assert!(!screen.is_dimmed(button));
       let before = went(&stage);
       screen.pressed_before(DOUBLE, |screen| screen.click(button));
       screen.settle();

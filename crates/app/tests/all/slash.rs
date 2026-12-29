@@ -149,10 +149,6 @@ fn first_picture() -> Read {
   }
 }
 
-fn awaited(screen: &Screen<'_>) -> usize {
-  screen.ids("message-awaited-").len()
-}
-
 fn goes_into(screen: &mut Screen<'_>, project: &str) {
   screen.click("under-box-project");
   screen.awaits_id("project-menu");

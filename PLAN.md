@@ -502,6 +502,10 @@ What the screens share:
     After three rows they scroll. What is not PNG, JPEG, GIF or WebP is left out, and a line above the box says so.
   - Beside the plus stands "This model can't see pictures" while there are some and the chosen model is known to see none. The
     message can be sent all the same.
+  - From the click on the plus, a paste or a drop until each picture is there, was refused or the choice was called off, the box stays
+    with its message: Enter, Ctrl+Enter, Up, Down, Esc, the cross and "Don't send" do nothing, not later by themselves either, Send is
+    dim, and the box says "Choosing pictures" or "Preparing 2 pictures". You can go on typing and leave the chat; the picture stays
+    with the message for which it was chosen.
   - Before a message with pictures is in the chat, the runner looks at them. That can take seconds: "Preparing 2 pictures". Stop
     gives you the message back.
   - What the runner refuses in a chat stands in orange above the box until you close it, and what you wrote stays in the box. A
