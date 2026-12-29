@@ -1380,8 +1380,10 @@ fn stage_gives_nothing_twice() {
     }
   };
   let first = add();
-  let refused = line.answer(Ask::Standing(first.clone())).unwrap_err();
-  assert_eq!(refused.kind, FailureKind::SignedOut);
+  match line.answer(Ask::Standing(first.clone())) {
+    Ok(Reply::Standing(checked)) => assert_eq!(checked.standing.unwrap_err().kind, FailureKind::SignedOut),
+    other => panic!("{other:?}"),
+  }
   line.asks(Ask::Change(Change::RemoveAccount(first.clone())));
   assert_ne!(add(), first);
 }
@@ -1429,7 +1431,10 @@ fn stage_lets_one_window_sign_in_at_a_time() {
   assert_eq!(one.asks(sign_in()), [shows]);
   stage.signs_in(&SignInTo::Account(NORTHWIND.to_owned()));
   assert_eq!(one.heard(), ["answer"]);
-  assert!(one.answer(Ask::Standing(NORTHWIND.to_owned())).is_ok());
+  assert!(matches!(
+    one.answer(Ask::Standing(NORTHWIND.to_owned())),
+    Ok(Reply::Standing(checked)) if checked.standing.is_ok()
+  ));
   assert!(one.answer(Ask::Models(NORTHWIND.to_owned())).is_ok());
 }
 

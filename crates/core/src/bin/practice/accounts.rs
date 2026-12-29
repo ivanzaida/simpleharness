@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use simpleharness_core::agent::search::{Found, Query, SearchError};
-use simpleharness_core::agent::{Agent, AgentError, Browser, Model, Ran, Source, Standing, Steps, Turn};
+use simpleharness_core::agent::{Agent, AgentError, Browser, Look, Model, Ran, Source, Standing, Steps, Turn};
 use simpleharness_core::event::Step;
 use simpleharness_core::keys::Keys;
 use simpleharness_core::mcp::SignIn;
@@ -193,13 +193,18 @@ impl Agent for Actor {
     Box::pin(async move { self.work(&turn, &steps).await.map(|()| Ran::default()) })
   }
 
-  fn version(&self) -> BoxFuture<'_, Option<String>> {
+  fn look(&self) -> BoxFuture<'_, Look> {
     let version = match &self.account.agent {
       AgentKind::ClaudeCode { .. } => Some("2.1.312"),
-      AgentKind::Codex { .. } => Some("0.164.0"),
-      AgentKind::Api { .. } => None,
+      AgentKind::Codex { .. } if self.place.has_codex() => Some("0.164.0"),
+      AgentKind::Codex { .. } | AgentKind::Api { .. } => None,
     };
-    Box::pin(async move { version.map(Into::into) })
+    Box::pin(async move {
+      Look {
+        version: version.map(Into::into),
+        standing: self.standing().await,
+      }
+    })
   }
 
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {

@@ -3,6 +3,7 @@ use std::pin::pin;
 use std::time::Duration;
 
 use crate::process::{Launch, ProcessError};
+use futures_util::future::{Either, select};
 use serde::Deserialize;
 use simpleharness_link::agent::LoginMethod;
 use simpleharness_link::told;
@@ -10,8 +11,10 @@ use simpleharness_link::told::Told;
 use tokio::time::{MissedTickBehavior, interval, timeout};
 
 use super::{ClaudeCode, PATIENCE, last_words, unwritten, write};
-use crate::agent::{AgentError, Standing};
+use crate::agent::{AgentError, Look, Standing};
 use crate::process::allow_to_run;
+
+pub(super) const VERSION_WAIT: Duration = Duration::from_secs(1);
 
 /// It writes down the address that it is given, with a line end.
 const BROWSER: (&str, &str) = if cfg!(windows) {
@@ -79,9 +82,22 @@ impl ClaudeCode {
       .collect()
   }
 
-  pub(super) async fn installed(&self) -> Option<String> {
+  pub(super) async fn look_at_account(&self) -> Look {
+    match select(pin!(self.account()), pin!(self.version())).await {
+      Either::Left((standing, version)) => Look {
+        version: timeout(self.version_wait, version).await.unwrap_or_default(),
+        standing,
+      },
+      Either::Right((version, standing)) => Look {
+        version,
+        standing: standing.await,
+      },
+    }
+  }
+
+  async fn version(&self) -> Option<String> {
     let mut running = self.program(None).ok()?.arg("--version").start().ok()?;
-    let said = timeout(PATIENCE, running.next_line()).await.ok()?.ok()??;
+    let said = running.next_line().await.ok()??;
     let version = said.split_whitespace().next()?;
     version
       .starts_with(|first: char| first.is_ascii_digit())

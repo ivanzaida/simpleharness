@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
-use crate::agent::{AccountUsage, Installed, Limit, LoginMethod, Model, Standing};
+use crate::agent::{AccountUsage, Checked, Limit, LoginMethod, Model};
 use crate::approval::{FileChange, Mode};
 use crate::changes::{Edited, Returning};
 use crate::chat::{Begun, ChatId, Listed, Message, Next, Reply as Answer};
@@ -96,8 +96,6 @@ pub enum Ask {
 
   Change(Change),
   Standing(String),
-  /// It is known also where nobody is signed in.
-  Installed(String),
   /// The default comes first.
   Models(String),
   /// Answered at once. What the account says comes to all windows, as [`News::Usage`].
@@ -496,9 +494,7 @@ pub enum Reply {
   Done,
   /// The name of what was added, if the runner chose it.
   Changed(Option<String>),
-  Standing(Standing),
-  /// `None` if the account has no program, or none that says its version.
-  Installed(Option<Installed>),
+  Standing(Checked),
   LoginMethods(Vec<LoginMethod>),
   Models(Vec<Model>),
   DocumentedModels(Vec<Model>),

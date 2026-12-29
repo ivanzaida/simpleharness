@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 use simpleharness::known::{Seen, SignInTo};
-use simpleharness_link::agent::{AccountUsage, Installed, Limit, Model, Quota, Said as SaidOfUsage, Standing, Unsaid};
+use simpleharness_link::agent::{
+  AccountUsage, Checked, Installed, Limit, Model, Quota, Said as SaidOfUsage, Standing, Unsaid,
+};
 use simpleharness_link::approval::{Decision, Mode, Offer};
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said, Suggestion, SuggestionStage};
@@ -148,14 +150,7 @@ impl World {
   pub(super) fn answer(&mut self, ask: &Ask, now: u64) -> Answer {
     match ask {
       Ask::ClaudeLogins => return Ok(Reply::LoginMethods(Vec::new())),
-      Ask::Standing(account) => return self.standing(account).map(Reply::Standing),
-      Ask::Installed(account) => {
-        if matches!(self.standing(account), Err(refusal) if refusal.kind == FailureKind::NotInstalled) {
-          return Ok(Reply::Installed(None));
-        }
-        let account = self.settings.account(account).ok_or_else(|| refusal(NO_ACCOUNT))?;
-        return Ok(Reply::Installed(self.installed.get(account.agent.name()).cloned()));
-      }
+      Ask::Standing(account) => return self.checked(account).map(Reply::Standing),
       Ask::Models(account) => return self.models_of(account).map(Reply::Models),
 
       Ask::Reconnect(server) => self.connects_anew(server),
@@ -634,10 +629,16 @@ impl World {
       .ok_or_else(|| refusal("This account is no longer there. Take another one."))
   }
 
-  fn standing(&self, id: &str) -> Result<Standing, Refusal> {
-    self.settings.account(id).ok_or_else(|| refusal(NO_ACCOUNT))?;
+  fn checked(&self, id: &str) -> Result<Checked, Refusal> {
+    let account = self.settings.account(id).ok_or_else(|| refusal(NO_ACCOUNT))?;
     let known = self.standings.get(id).cloned();
-    known.unwrap_or_else(|| Ok(Standing::default()))
+    let standing = known.unwrap_or_else(|| Ok(Standing::default()));
+    let is_missing = matches!(&standing, Err(refusal) if refusal.kind == FailureKind::NotInstalled);
+    let installed = self.installed.get(account.agent.name()).filter(|_| !is_missing);
+    Ok(Checked {
+      installed: installed.cloned(),
+      standing,
+    })
   }
 
   pub fn asks_for_usage(&mut self, id: &str, again: bool, now: u64) {

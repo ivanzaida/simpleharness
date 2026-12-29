@@ -21,7 +21,7 @@ use super::limits::Limits;
 use super::room::Agents;
 use super::{no_browser, remembered};
 use crate::agent::search::{Found, Query, SearchError};
-use crate::agent::{Agent, AgentError, Model, Ran, Source, Standing, Steps, Turn};
+use crate::agent::{Agent, AgentError, Look, Model, Ran, Source, Standing, Steps, Turn};
 use crate::settings::SettingsStore;
 use crate::store::{Store, StoreError};
 use crate::tasks::now;
@@ -560,12 +560,8 @@ impl Agent for Watched {
     })
   }
 
-  fn version(&self) -> BoxFuture<'_, Option<String>> {
-    self.agent.version()
-  }
-
-  fn needs_instead_of(&self, version: &str) -> Option<String> {
-    self.agent.needs_instead_of(version)
+  fn look(&self) -> BoxFuture<'_, Look> {
+    self.agent.look()
   }
 
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {

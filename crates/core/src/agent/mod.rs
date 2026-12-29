@@ -75,6 +75,12 @@ fn installed(program: &str, on_windows: (&str, &str)) -> Result<PathBuf, Process
   })
 }
 
+pub struct Look {
+  /// `None` if it has no program, or none that says it.
+  pub version: Option<String>,
+  pub standing: Result<Standing, AgentError>,
+}
+
 pub trait Agent: Send + Sync + 'static {
   /// Dropping the future stops the turn. Whatever it started, a program or a request, has to end with it.
   fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>>;
@@ -84,14 +90,14 @@ pub trait Agent: Send + Sync + 'static {
     Box::pin(async { Ok(Standing::default()) })
   }
 
-  /// `None` if it has no program, or none that says it.
-  fn version(&self) -> BoxFuture<'_, Option<String>> {
-    Box::pin(async { None })
-  }
-
-  /// The oldest version that it works with, if this one is older.
-  fn needs_instead_of(&self, _version: &str) -> Option<String> {
-    None
+  /// [`Agent::standing`] together with the version that it holds for.
+  fn look(&self) -> BoxFuture<'_, Look> {
+    Box::pin(async {
+      Look {
+        version: None,
+        standing: self.standing().await,
+      }
+    })
   }
 
   /// Whether [`Agent::standing`] fails if the balance is used up. Only then a good one means that some is left.

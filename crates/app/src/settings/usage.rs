@@ -189,10 +189,10 @@ impl Stands {
     known.settings().with(|_| ());
     let signing_in = known.sign_in_of(&SignInTo::Account(account.to_owned()));
     let usage = known.usage_of(account).unwrap_or_default();
-    let mend = match &usage.unsaid {
-      Some(Unsaid::Failed(failure)) => known.mend(account, &failure.kind),
-      Some(Unsaid::Never) | None => None,
-    };
+    // Why there are no numbers can be older than what is known of the account by now.
+    let mend = known
+      .mends(account)
+      .filter(|_| matches!(usage.unsaid, Some(Unsaid::Failed(_))));
     Self {
       usage,
       signing_in,

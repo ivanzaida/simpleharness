@@ -19,8 +19,8 @@ use tempfile::TempDir;
 
 use super::search::{Found, Query, SearchError};
 use super::{
-  Agent, AgentError, Browser, Endpoint, LastLook, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess, Turn,
-  Turns, Unsettled, UsedUpModel, served,
+  Agent, AgentError, Browser, Endpoint, LastLook, Look, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess,
+  Turn, Turns, Unsettled, UsedUpModel, served,
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
@@ -59,6 +59,7 @@ pub struct ClaudeCode {
   endpoint: Option<Endpoint>,
   path: Option<OsString>,
   browser: Browser,
+  version_wait: Duration,
   usage_wait: Duration,
 }
 
@@ -72,6 +73,7 @@ impl ClaudeCode {
       endpoint: None,
       path: None,
       browser: Browser::nowhere(),
+      version_wait: sign_in::VERSION_WAIT,
       usage_wait: USAGE_WAIT,
     }
   }
@@ -93,6 +95,11 @@ impl ClaudeCode {
 
   pub fn with_browser(mut self, browser: Browser) -> Self {
     self.browser = browser;
+    self
+  }
+
+  pub fn with_version_wait(mut self, wait: Duration) -> Self {
+    self.version_wait = wait;
     self
   }
 
@@ -320,8 +327,8 @@ impl Agent for ClaudeCode {
     Box::pin(self.account())
   }
 
-  fn version(&self) -> BoxFuture<'_, Option<String>> {
-    Box::pin(self.installed())
+  fn look(&self) -> BoxFuture<'_, Look> {
+    Box::pin(self.look_at_account())
   }
 
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {

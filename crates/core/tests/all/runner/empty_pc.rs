@@ -61,8 +61,9 @@ fn isolated() {
     let mut screen = Screen::following(near).await;
     match missing.as_str() {
       "claude-code" | "codex" => {
-        let ask = || Ask::Standing(missing.clone());
-        assert_eq!(screen.refused(ask()).await.kind, FailureKind::NotInstalled);
+        let checked = screen.checked(&missing).await;
+        assert_eq!(checked.installed, None);
+        assert_eq!(checked.standing.unwrap_err().kind, FailureKind::NotInstalled);
         let (name, folder, in_cmd, in_sh) = if missing == "claude-code" {
           (
             "claude",
@@ -91,10 +92,8 @@ echo Logged in using ChatGPT >&2
         let folder = home.join(here(folder, ".local/bin"));
         fs::create_dir_all(&folder).unwrap();
         install(&folder, name, here(&in_cmd.replace('\n', "\r\n"), in_sh));
-        let answer = screen.ask(ask()).await.unwrap();
-        assert!(matches!(answer, Reply::Standing(_)));
-        let answer = screen.ask(Ask::Installed(missing.clone())).await.unwrap();
-        assert!(matches!(answer, Reply::Installed(Some(_))));
+        let checked = screen.checked(&missing).await;
+        assert!(checked.installed.is_some() && checked.standing.is_ok(), "{checked:?}");
       }
       "git" => {
         let folder = project(&home);
@@ -130,7 +129,7 @@ echo Logged in using ChatGPT >&2
       }
       "network" => {
         let account = screen.add_account("Local", "http://127.0.0.1:1/v1").await;
-        let error = screen.refused(Ask::Standing(account.clone())).await;
+        let error = screen.standing(&account).await.unwrap_err();
         assert!(error.told.sentence.contains("cannot be reached"), "{error:?}");
         let model = Model::start([Say::text("Back online")]).await;
         screen
@@ -146,10 +145,7 @@ echo Logged in using ChatGPT >&2
             key: Some(Typed::new("test-key")),
           })
           .await;
-        assert!(matches!(
-          screen.ask(Ask::Standing(account.clone())).await,
-          Ok(Reply::Standing(_))
-        ));
+        assert!(screen.standing(&account).await.is_ok());
         let project = screen.add_project(&project(&home)).await;
         let chat = screen.begin(&project, Some(Mode::Read)).await;
         screen.open(chat).await;

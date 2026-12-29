@@ -23,7 +23,7 @@ use simpleharness_ui::theme::Space;
 
 use self::group::{AgentGroup, NoAccount, NoAccountProps};
 pub use self::remove::{RemoveAccount, RemoveAccountProps};
-use self::stands::{Answers, Broken};
+use self::stands::{Broken, what_helps};
 use crate::desk::Desk;
 use crate::known::{Agent, lock};
 use crate::place::Dialog;
@@ -43,10 +43,9 @@ impl Component for AgentsPage {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    Answers::provide(ctx);
-    keeps_the_versions_new(ctx, &desk);
+    hears_of_new_lists(ctx, &desk);
     Self {
-      broken: Broken::found(ctx, &desk),
+      broken: Broken::found_among_all(ctx, &desk),
       lines: Lines::provide(ctx),
       desk,
     }
@@ -79,22 +78,16 @@ impl Component for AgentsPage {
   }
 }
 
-fn keeps_the_versions_new(ctx: &mut Ctx, desk: &Desk) {
-  let known = desk.known.clone();
-  ctx.watch(desk.places.in_front(), move |is_in_front| {
-    if *is_in_front {
-      known.renew_installed();
-    }
-  });
+/// What is said of a version can change with it, whoever is signed in.
+fn hears_of_new_lists(ctx: &mut Ctx, desk: &Desk) {
   let known = desk.known.clone();
   let last = Mutex::new(known.update().get_untracked().versions);
   ctx.watch(desk.known.update(), move |update| {
     let before = mem::replace(&mut *lock(&last), update.versions);
     if before != update.versions {
-      known.renew_installed();
+      known.renew_all_but(&[]);
     }
   });
-  desk.known.renew_installed();
 }
 
 struct Accounts {
@@ -158,12 +151,12 @@ impl Component for Note {
   type Props = NoteProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (known, answers) = (Desk::of(ctx).known.clone(), Answers::of(ctx));
+    let known = Desk::of(ctx).known.clone();
     let accounts = ctx.props::<NoteProps>().accounts.clone();
     Self {
       has_menu: ctx.memo(move || {
         // All are asked, for a memo follows only what its first run has read.
-        let helps: Vec<_> = accounts.iter().map(|id| answers.what_helps(&known, id)).collect();
+        let helps: Vec<_> = accounts.iter().map(|id| what_helps(&known, id)).collect();
         helps.iter().any(Option::is_none)
       }),
     }

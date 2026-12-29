@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use simpleharness_link::agent::{Installed, Trial};
+use simpleharness_link::agent::{Checked, Installed};
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome};
 use simpleharness_link::commands::Command;
@@ -326,22 +326,16 @@ impl Work {
       Ask::Change(change) => return self.change(change).await.map(Reply::Changed),
       Ask::Standing(account) => {
         let agent = self.agent(&account, no_browser()).await?;
-        let standing = while_there(window, async { Ok(agent.standing().await?) });
-        return standing.await.map(Reply::Standing);
-      }
-      Ask::Installed(account) => {
-        let agent = self.agent(&account, no_browser()).await?;
-        let version = while_there(window, async { Ok(agent.version().await) }).await?;
+        let look = while_there(window, async { Ok(agent.look().await) }).await?;
         let settings = settings.now();
-        let of_account = settings.account(&account).zip(version);
-        let installed = of_account.map(|(account, version)| Installed {
-          trial: match agent.needs_instead_of(&version) {
-            Some(oldest) => Some(Trial::TooOld(oldest)),
-            None => self.updating.trial(&account.agent, &version),
-          },
-          version,
-        });
-        return Ok(Reply::Installed(installed));
+        let of_account = settings.account(&account).zip(look.version);
+        return Ok(Reply::Standing(Checked {
+          installed: of_account.map(|(account, version)| Installed {
+            trial: self.updating.trial(&account.agent, &version),
+            version,
+          }),
+          standing: look.standing.map_err(Refusal::from),
+        }));
       }
       Ask::Models(account) => {
         let listing = self

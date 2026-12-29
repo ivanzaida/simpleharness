@@ -1154,11 +1154,35 @@ async fn claude_code_says_which_version_it_is() {
     ("echo error: unknown option>&2\nexit 1", None),
   ] {
     let program = with_version(says);
+    let agent = agent(&program).with_version_wait(Duration::from_secs(60));
+    let look = agent.look().await;
+    assert_eq!(look.version.as_deref(), expected, "{says}");
+    assert_eq!(
+      look.standing.unwrap().name.as_deref(),
+      Some("person@example.com"),
+      "{says}"
+    );
     std::fs::write(program.path().join("status"), SIGNED_OUT_STATUS).unwrap();
-    assert_eq!(agent(&program).version().await.as_deref(), expected, "{says}");
-    assert!(agent(&program).standing().await.is_err(), "{says}");
+    let look = agent.look().await;
+    assert_eq!(look.version.as_deref(), expected, "{says}");
+    assert!(matches!(look.standing, Err(AgentError::SignedOut { .. })), "{says}");
   }
-  assert_eq!(agent(&tempfile::tempdir().unwrap()).version().await, None);
+  let look = agent(&tempfile::tempdir().unwrap()).look().await;
+  assert!(look.version.is_none() && look.standing.is_err());
+}
+
+#[tokio::test]
+async fn claude_code_does_not_wait_for_its_version() {
+  let program = with_version(HANGS);
+  let began = Instant::now();
+  let look = agent(&program).look().await;
+  assert_eq!(
+    (look.standing.unwrap().plan.as_deref(), look.version),
+    (Some("Max"), None)
+  );
+  assert!(began.elapsed() < Duration::from_secs(30), "it waited");
+  let held = program.path().join("held");
+  until(|| !held.exists() || has_let_go(&held)).await;
 }
 
 #[tokio::test]
@@ -2735,10 +2759,11 @@ async fn live_claude_code_knows_its_account_and_its_models() {
   write(".claude.json", json!({"oauthAccount": person}));
   let program = real_alone("");
   let agent = ClaudeCode::new(Some(account.path().into()), program.path()).with_path(program.path());
-  let standing = agent.standing().await.unwrap();
+  let look = agent.look().await;
+  let standing = look.standing.unwrap();
   assert_eq!(standing.name.as_deref(), Some("person@example.com"));
   assert_eq!(standing.plan.as_deref(), Some("Max"));
-  let version = agent.version().await.unwrap();
+  let version = look.version.unwrap();
   assert!(version.split('.').count() == 3 && !version.contains(' '), "{version}");
 
   let models = agent.models().await.unwrap();

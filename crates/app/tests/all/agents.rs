@@ -1,6 +1,6 @@
 use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::presses::DOUBLE;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
@@ -231,13 +231,16 @@ fn has_version(stage: &Stage, agent: &str, version: &str, trial: Option<Trial>) 
   });
 }
 
-fn asks_for_program(ask: &Ask, account: &str) -> bool {
-  matches!(ask, Ask::Installed(id) if id == account)
-}
-
-fn first_of(which: impl Fn(&Ask) -> bool + Send + Sync + 'static) -> impl Fn(&Ask) -> bool + Send + Sync + 'static {
-  let is_next = AtomicBool::new(true);
-  move |ask| which(ask) && is_next.swap(false, Ordering::Relaxed)
+fn the_first_of(accounts: &[&'static str]) -> impl Fn(&Ask) -> bool + Send + Sync + 'static {
+  let left = Mutex::new(accounts.to_vec());
+  move |ask| {
+    let Ask::Standing(asked) = ask else {
+      return false;
+    };
+    let mut left = left.lock().unwrap();
+    let at = left.iter().position(|account| account == asked);
+    at.map(|at| left.remove(at)).is_some()
+  }
 }
 
 fn looks_again(screen: &mut Screen) {
@@ -283,7 +286,7 @@ fn agents_say_what_a_new_list_knows_of_their_versions_while_the_page_is_open() {
   let mut screen = on(&stage);
   // What was asked before the list came is answered after it, and knows nothing of it.
   has_version(&stage, "Codex", "0.190.0", None);
-  let early = stage.holds_replies(first_of(|ask| asks_for_program(ask, CODEX)));
+  let early = stage.holds_replies(the_first_of(&[CODEX, NORTHWIND]));
   looks_again(&mut screen);
   has_version(&stage, "Codex", "0.190.0", breaks());
   stage.change(|world| world.update.versions = Some(1));
@@ -309,8 +312,7 @@ fn agents_say_the_version_where_nobody_is_signed_in() {
 #[test]
 fn agents_say_the_version_that_was_asked_for_last() {
   let stage = as_drawn();
-  let _login = stage.holds(|ask| matches!(ask, Ask::Standing(_)));
-  let old = stage.holds_replies(first_of(|ask| asks_for_program(ask, CODEX)));
+  let old = stage.holds_replies(the_first_of(&[CODEX, NORTHWIND]));
   let mut screen = on(&stage);
   assert_eq!(says(&mut screen, "agent-Codex"), "Codex");
   has_version(&stage, "Codex", "0.190.0", breaks());
@@ -341,12 +343,20 @@ fn agents_say_that_a_program_became_too_old_and_that_it_no_longer_is() {
   let mut screen = on(&stage);
   let update = "how-to-update-agent-Codex";
   assert!(screen.is_there(CODEX) && !screen.is_there(update));
-  let too_old = Some(Trial::TooOld("0.164.0".to_owned()));
-  has_version(&stage, "Codex", "0.137.0", too_old);
+  let of_both = |standing: Result<Standing, Refusal>| {
+    stage.change(|world| {
+      for account in [CODEX, NORTHWIND] {
+        stands(world, account, standing.clone());
+      }
+    });
+  };
+  of_both(Err(too_old()));
+  has_version(&stage, "Codex", "0.137.0", None);
   looks_again(&mut screen);
   assert!(says(&mut screen, "agent-Codex").contains(TOO_OLD));
   assert!(screen.is_there(update) && !screen.is_there(CODEX));
 
+  of_both(Ok(works(None, None)));
   has_version(&stage, "Codex", "0.190.0", breaks());
   looks_again(&mut screen);
   assert_eq!(says(&mut screen, "agent-Codex"), BREAKS);
@@ -354,14 +364,14 @@ fn agents_say_that_a_program_became_too_old_and_that_it_no_longer_is() {
 }
 
 #[test]
-fn agents_ask_again_when_a_late_refusal_is_about_the_program_before() {
+fn agents_pass_over_a_late_refusal_that_is_about_the_program_before() {
   for refused in [too_old(), not_installed()] {
     let stage = as_drawn();
     stage.change(|world| {
       stands(world, CODEX, Err(refused));
       stands(world, NORTHWIND, Ok(works(None, Some("Plus"))));
     });
-    let late = stage.holds_replies(first_of(|ask| matches!(ask, Ask::Standing(id) if id == CODEX)));
+    let late = stage.holds_replies(the_first_of(&[CODEX]));
     let mut screen = on(&stage);
     stage.change(|world| stands(world, CODEX, Ok(works(None, None))));
     has_version(&stage, "Codex", "0.190.0", breaks());
@@ -378,23 +388,36 @@ fn agents_ask_again_when_a_late_refusal_is_about_the_program_before() {
 }
 
 #[test]
-fn agents_ask_for_the_version_again_when_a_later_refusal_contradicts_it() {
-  let stage = as_drawn();
-  let mut screen = on(&stage);
-  let programs = || stage.asked(|ask| asks_for_program(ask, CODEX).then_some(())).len();
-  let before = programs();
-  stage.change(|world| stands(world, CODEX, Err(too_old())));
-  has_version(&stage, "Codex", "0.137.0", Some(Trial::TooOld("0.164.0".to_owned())));
-  screen.desk.known.ask_again(CODEX);
-  screen.settle();
+fn agents_on_the_first_page_go_by_the_same_answer_as_the_settings() {
+  let stage = Stage::new();
+  stage.change(|world| stands(world, "codex", Err(too_old())));
+  has_version(&stage, "Codex", "0.137.0", None);
+  let mut screen = first(&stage);
+  let goes = |screen: &mut Screen, to: Place| {
+    screen.desk.places.go(to);
+    screen.settle();
+  };
+  goes(&mut screen, Place::Settings(Page::Agents));
   assert!(says(&mut screen, "agent-Codex").contains(TOO_OLD));
-  assert_eq!(programs(), before + 1);
+  goes(&mut screen, Place::NewChat { project: None });
+  assert!(says(&mut screen, "agent-Codex").contains(TOO_OLD));
+  assert!(screen.is_there("how-to-update-agent-Codex"));
 
-  // However long the two contradict each other, nobody asks for ever.
-  has_version(&stage, "Codex", "0.190.0", None);
+  stage.change(|world| stands(world, "codex", Err(signed_out())));
+  has_version(&stage, "Codex", "0.190.0", breaks());
   looks_again(&mut screen);
-  screen.wait(REST);
-  assert!(programs() <= before + 3, "{}", programs());
+  let codex = says(&mut screen, "agent-Codex");
+  assert!(codex.contains("Signed out") && !codex.contains("too old"), "{codex}");
+  assert!(!screen.is_there("how-to-update-agent-Codex"));
+  screen.click("sign-in-agent-Codex");
+  screen.awaits("Waiting for your browser");
+  stage.signs_in(&SignInTo::Account("codex".to_owned()));
+  screen.settle();
+  assert!(says(&mut screen, "agent-Codex").contains("Signed in"));
+
+  goes(&mut screen, Place::Settings(Page::Agents));
+  assert_eq!(says(&mut screen, "agent-Codex"), BREAKS);
+  assert!(says(&mut screen, "codex").contains("Signed in"));
 }
 
 #[test]

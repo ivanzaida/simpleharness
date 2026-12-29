@@ -2,11 +2,14 @@ use std::mem;
 use std::sync::{Arc, Mutex};
 
 use lurq::core::{Effect, Memo, Signal};
-use simpleharness_link::agent::{self, AccountUsage, Amount, Quota, UsedLimit};
-use simpleharness_link::messages::{Ask, With};
+use simpleharness_link::agent::{self, AccountUsage, Amount, Quota, Unsaid, UsedLimit};
+use simpleharness_link::messages::{Ask, Refusal, With};
 use simpleharness_link::settings::AgentKind;
+use simpleharness_link::turn::Failure;
+use simpleharness_ui::signals::set;
 use simpleharness_ui::usage::{Allowance, Balance, Credits, ExtraUsage, Limit, Money};
 
+use crate::known::accounts::is_refused_elsewhere;
 use crate::known::connection::asking;
 use crate::known::{AtLimit, Known, SignInTo, lock};
 
@@ -65,6 +68,30 @@ struct SignedIn {
   key: Option<String>,
   agent: AgentKind,
   times: u64,
+}
+
+pub(super) fn told(known: &Known, usage: Vec<AccountUsage>) {
+  let before = known.0.usage.get_untracked();
+  let is_new = |own: &&AccountUsage| {
+    !before
+      .iter()
+      .any(|was| was.account == own.account && was.unsaid == own.unsaid)
+  };
+  let refused: Vec<_> = usage
+    .iter()
+    .filter(is_new)
+    .filter_map(|own| match &own.unsaid {
+      Some(Unsaid::Failed(Failure { kind, told })) => {
+        let (kind, told) = (kind.clone(), told.clone());
+        Some((own.account.clone(), Refusal { kind, told }))
+      }
+      Some(Unsaid::Never) | None => None,
+    })
+    .collect();
+  set(&known.0.usage, usage.into());
+  for (account, refusal) in refused {
+    is_refused_elsewhere(known, &account, &refusal);
+  }
 }
 
 impl Known {

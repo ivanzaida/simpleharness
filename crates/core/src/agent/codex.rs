@@ -19,8 +19,8 @@ use tokio::time::{Instant, sleep, timeout};
 
 use super::search::{Found, Query, SearchError};
 use super::{
-  Agent, AgentError, Browser, Endpoint, LastLook, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess, Turn,
-  Turns, Unsettled, served,
+  Agent, AgentError, Browser, Endpoint, LastLook, Look, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess,
+  Turn, Turns, Unsettled, served,
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
@@ -423,18 +423,19 @@ impl Codex {
     Catalogue::read(&models)
   }
 
-  async fn look_at_account(&self) -> Result<Standing, AgentError> {
-    let program = self.program()?;
-    let (version, login) = tokio::join!(self.ask(&program, ["--version"]), self.login(&program));
-    is_new_enough(&program, version?)?;
-    let (login, home) = (login?, self.home());
-    blocking(move || login.standing(home.as_deref())).await
-  }
-
-  async fn installed(&self) -> Option<String> {
-    let (said, _) = self.ask(&self.program().ok()?, ["--version"]).await.ok()?;
-    number(&said)?;
-    said.split_whitespace().last().map(Into::into)
+  async fn look_at_account(&self) -> Look {
+    let mut version = None;
+    let standing = async {
+      let program = self.program()?;
+      let (said, login) = tokio::join!(self.ask(&program, ["--version"]), self.login(&program));
+      let said = said?;
+      version = number(&said.0).and_then(|_| said.0.split_whitespace().last().map(Into::into));
+      is_new_enough(&program, said)?;
+      let (login, home) = (login?, self.home());
+      blocking(move || login.standing(home.as_deref())).await
+    }
+    .await;
+    Look { version, standing }
   }
 
   async fn list_models(&self) -> Result<Vec<Model>, AgentError> {
@@ -624,15 +625,11 @@ impl Agent for Codex {
   }
 
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
+    Box::pin(async { self.look_at_account().await.standing })
+  }
+
+  fn look(&self) -> BoxFuture<'_, Look> {
     Box::pin(self.look_at_account())
-  }
-
-  fn version(&self) -> BoxFuture<'_, Option<String>> {
-    Box::pin(self.installed())
-  }
-
-  fn needs_instead_of(&self, version: &str) -> Option<String> {
-    (number(version)? < OLDEST).then(|| written(OLDEST))
   }
 
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {
@@ -841,6 +838,7 @@ fn is_new_enough(program: &Path, (version, exit): (String, Exit)) -> Result<(), 
     }));
   };
   if version < OLDEST {
+    let written = |(major, minor, patch)| format!("{major}.{minor}.{patch}");
     let (version, oldest) = (written(version), written(OLDEST));
     return Err(AgentError::Failed(told!(
       "codex.too_old",
@@ -959,10 +957,6 @@ fn quoted(text: &str) -> String {
 }
 
 /// The version can have something like `-alpha.1` behind it.
-fn written((major, minor, patch): (u32, u32, u32)) -> String {
-  format!("{major}.{minor}.{patch}")
-}
-
 fn number(said: &str) -> Option<(u32, u32, u32)> {
   let version = said.split_whitespace().last()?.split('-').next()?;
   let mut parts = version.split('.').map(str::parse);

@@ -14,7 +14,7 @@ use simpleharness_ui::words::{agent_symbol, in_one_line};
 
 use crate::desk::Desk;
 use crate::errand::Errand;
-use crate::known::{Known, Said};
+use crate::known::Known;
 use crate::place::Opened;
 use crate::settings::choice::ask_and_wait;
 
@@ -41,7 +41,7 @@ impl Going {
     let (settings, standing) = (known.settings().get(), known.standing(id).get());
     let account = settings.account(id)?;
     let agent = account.agent.name();
-    let is_signed_out = matches!(&standing, Said::Refused(refusal) if refusal.kind == FailureKind::SignedOut);
+    let is_signed_out = matches!(standing.refusal(), Some(refusal) if refusal.kind == FailureKind::SignedOut);
     let mut others = settings.accounts.iter().filter(|other| other.id != id);
     let is_only = !others.any(|other| other.agent.name() == agent);
     Some(Self {
@@ -57,10 +57,7 @@ impl Going {
         },
       },
       takes_the_api: is_only && matches!(account.agent, AgentKind::Api { .. }) && agent != deepseek().name(),
-      plan: match standing {
-        Said::Is(standing) => standing.plan,
-        Said::Asking | Said::Refused(_) => None,
-      },
+      plan: standing.works().and_then(|standing| standing.plan.clone()),
     })
   }
 
