@@ -42,7 +42,6 @@ impl Said {
         what: What::Said(text),
         pictures,
         planned_by: None,
-        was_planned: false,
         command,
         ..
       }) => Ok(Self {

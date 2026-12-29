@@ -528,7 +528,8 @@ What the screens share:
   - The Up key, with the caret in the first line of the box, goes back through one row: what you are writing, then the messages that wait,
     the last one first, then those that you have sent in this chat, the newest first. Down, in the last line, goes forward again, and what
     you were writing is there as it was. One that waits is that message itself, as with the pencil. One that was sent is a copy: "Sent
-    before. Enter sends it again as a new message." Its pictures come along. In a new chat there is nothing to go back to.
+    before. Enter sends it again as a new message." Its pictures come along, and one that is no longer kept is named by its number. What was
+    planned for a time is not in the row, before it goes or after. In a new chat there is nothing to go back to.
   - "Don't send" beside the cross takes a message that waits, or that the agent has not read yet, back for good; to send it with nothing in
     it does the same. The Up key still finds it among those that were sent. If the agent was faster, it says so and the message stays.
   - After Stop, an error or a limit nothing goes by itself: the rows stay and say "not sent", what was not read leaves the chat for a row

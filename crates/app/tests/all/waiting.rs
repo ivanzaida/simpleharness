@@ -578,25 +578,6 @@ fn down_key_finds_a_message_that_went_back_before_the_chat_has_told_of_it() {
 }
 
 #[test]
-fn up_key_finds_a_message_that_was_changed_before_the_chat_has_told_of_it() {
-  let stage = working();
-  let mut screen = opened(&stage);
-  two_wait(&mut screen);
-  screen.key("Up");
-  has_in_the_box(&mut screen, REVIEW);
-  waits(&mut screen, &[(KEEP, AFTER_CLAUDE)]);
-  screen.write("Then ");
-  let _silent = stage.holds_news();
-  screen.wait(DOUBLE);
-  screen.key("Enter");
-  has_in_the_box(&mut screen, "");
-  stage.rests();
-  screen.settle();
-  screen.key("Up");
-  has_in_the_box(&mut screen, &format!("Then {REVIEW}"));
-}
-
-#[test]
 fn sent_message_that_was_changed_outlives_a_look_at_many_other_chats() {
   let stage = working();
   let said = first_said(&stage);
@@ -678,7 +659,7 @@ fn sent_message_says_which_of_its_pictures_is_missing_whenever_it_is_in_the_box(
     screen.key("Up");
     has_in_the_box(&mut screen, "Look at both.");
     screen.awaits(MISSING);
-    assert_eq!(screen.ids("message-picture-").len(), 1);
+    assert_eq!(shown(&screen).in_box_untracked().pictures.get_untracked().len(), 1);
     screen.key("Down");
     has_in_the_box(&mut screen, "");
   }

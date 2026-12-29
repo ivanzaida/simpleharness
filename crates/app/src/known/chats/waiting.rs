@@ -179,7 +179,9 @@ fn gives_back(chat: &OpenChat, place: InQueue, taken: TakenOut, ask: impl FnOnce
     let _kept_open = kept_open;
     stand(&chat).change(|stand| stand.went_back(number, answer.is_ok()));
     match answer {
-      Ok(_) => is_given_back(&chat, place),
+      Ok(_) => chat
+        .given_back
+        .update(|all| _ = Arc::make_mut(all).insert(number, place)),
       Err(no) => {
         chat.draft.begins_with_message(message);
         remembered::changed(known);
@@ -188,12 +190,6 @@ fn gives_back(chat: &OpenChat, place: InQueue, taken: TakenOut, ask: impl FnOnce
     }
     chat.goes_back.update(|all| _ = all.remove(&number));
   });
-}
-
-pub fn is_given_back(chat: &OpenChat, place: InQueue) {
-  chat
-    .given_back
-    .update(|all| _ = Arc::make_mut(all).insert(place.row.number, place));
 }
 
 /// Of a window that closes nobody else knows what it has taken out.

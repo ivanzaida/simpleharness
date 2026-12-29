@@ -769,6 +769,26 @@ fn runner_gives_a_message_that_waits_to_one_window_and_takes_it_back() {
 }
 
 #[test]
+fn runner_says_that_the_agent_has_a_message_that_a_window_asks_back_too_late() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.say(chat, &account, "One").await;
+    one.say(chat, &account, "Two").await;
+    until_rows(&mut one, chat, &[("Two", after_it())]).await;
+    let two = number(&one, chat, "Two");
+    desk.ends(1);
+    until_rows(&mut one, chat, &[]).await;
+    let asked = |waiting| Ask::TakeOut { chat, waiting };
+    assert_eq!(one.ask(asked(two)).await, Ok(Reply::AgentHasIt));
+    assert_eq!(one.ask(asked(4711)).await, Ok(Reply::TookOut(None)));
+    one.done(Ask::Stop(chat)).await;
+  });
+}
+
+#[test]
 fn runner_that_comes_next_has_what_waits_and_sends_nothing() {
   let folder = tempfile::tempdir().unwrap();
   let desk = Desk::new();

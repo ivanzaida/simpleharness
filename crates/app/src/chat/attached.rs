@@ -157,7 +157,6 @@ impl Attaching {
   }
 }
 
-/// Of the pictures of a message in the chat.
 #[derive(Clone, Default, PartialEq)]
 pub struct Kept {
   pub pictures: Arc<[Attached]>,

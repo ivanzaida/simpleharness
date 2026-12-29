@@ -12,7 +12,6 @@ use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::signals::set;
 use tokio_util::sync::CancellationToken;
 
-use super::waiting::is_given_back;
 use super::{OnItsWay, delete, list, show_again, stand};
 use crate::chat::message_box::editing::goes_into_the_draft;
 use crate::chat::message_box::just_put::is_put;
@@ -21,7 +20,7 @@ use crate::chat::slash::as_sent;
 use crate::known::chats::list::List;
 use crate::known::chats::stand::Stand;
 use crate::known::connection::{No, another, asking};
-use crate::known::{Editing, Edits, InQueue, Inner, Known, OpenChat, lock, remembered};
+use crate::known::{Editing, Edits, Inner, Known, OpenChat, lock, remembered};
 use crate::place::Place;
 
 pub fn waits(chat: &OpenChat, when: Option<When>, steer: bool) -> bool {
@@ -103,7 +102,6 @@ pub fn send(chat: &OpenChat) {
     chat: chat.clone(),
     editing,
     steer,
-    has_time: when.is_some(),
     when,
     begins_no_turn,
     thinking_since,
@@ -121,7 +119,6 @@ struct Sending {
   editing: Option<Arc<Editing>>,
   steer: bool,
   when: Option<When>,
-  has_time: bool,
   begins_no_turn: bool,
   thinking_since: Option<u64>,
   page_before: Option<Place>,
@@ -153,16 +150,10 @@ impl Sending {
     match said {
       Ok(()) => {
         match &self.editing {
-          Some(editing) => {
+          Some(_) => {
             chat.stops_editing();
             forgets_presses(&chat);
-            if let Edits::Waiting { row, before, .. } = &editing.what
-              && !self.has_time
-            {
-              let (row, before) = (row.clone(), before.clone());
-              is_given_back(&chat, InQueue { row, before });
-            }
-            chat.caret_goes_back();
+            chat.caret_goes_where_the_up_key_left_it();
           }
           None => chat.draft.is_emptied(),
         }

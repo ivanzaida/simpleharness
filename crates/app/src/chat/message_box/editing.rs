@@ -63,7 +63,7 @@ pub fn ends(desk: &Desk, chat: &OpenChat) {
   }
   forgets_presses(chat);
   leaves(chat);
-  chat.caret_goes_back();
+  chat.caret_goes_where_the_up_key_left_it();
   comes_back(&desk.clock, chat);
   desk.places.to_message_box();
 }
@@ -86,7 +86,7 @@ pub fn takes_back(desk: &Desk, chat: &OpenChat) {
   }
   forget_all_refused(chat);
   desk.known.has_unsent();
-  chat.caret_goes_back();
+  chat.caret_goes_where_the_up_key_left_it();
   comes_back(&desk.clock, chat);
   desk.places.to_message_box();
 }

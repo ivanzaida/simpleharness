@@ -246,7 +246,7 @@ fn steps(desk: &Desk, chat: &OpenChat, way: Way, caret: usize) {
     Next::Before => {
       forget_all_refused(chat);
       comes_into_the_box(chat, None);
-      chat.caret_goes_back();
+      chat.caret_goes_where_the_up_key_left_it();
     }
     Next::Sent(sent) => {
       forget_all_refused(chat);
@@ -267,7 +267,7 @@ fn next(chat: &OpenChat, way: Way) -> Option<Next> {
     let is_of_the_person = row.script.is_none() && !row.was_planned;
     is_of_the_person && !asked_back.contains(&row.number) && !held.contains(&row.number)
   };
-  let mut rows = rows(chat);
+  let mut rows = rows_told_or_given_back(chat);
   rows.retain(can_come);
   let sent = |which| sent(chat, which).map(Next::Sent);
   let top = chat.editing.get_untracked();
@@ -294,8 +294,7 @@ fn next(chat: &OpenChat, way: Way) -> Option<Next> {
   }
 }
 
-/// With those that this window has given back and that the news of the chat do not tell of yet.
-fn rows(chat: &OpenChat) -> Vec<Arc<Waiting>> {
+fn rows_told_or_given_back(chat: &OpenChat) -> Vec<Arc<Waiting>> {
   let mut rows = chat.waiting.get_untracked().to_vec();
   let given_back = chat.given_back.get_untracked();
   let is_told = |number: &u64| rows.iter().any(|row| row.number == *number);
@@ -368,7 +367,7 @@ fn held_waiting(chat: &OpenChat) -> BTreeSet<u64> {
 
 /// Also the ones that are in the box, which has no row for them.
 pub fn ahead_in_queue(chat: &OpenChat, number: u64) -> BTreeSet<u64> {
-  let rows = rows(chat).into_iter().map(|row| row.number);
+  let rows = rows_told_or_given_back(chat).into_iter().map(|row| row.number);
   let mut ahead: BTreeSet<_> = rows.take_while(|row| *row != number).collect();
   for editing in all_edited(chat) {
     if let Edits::Waiting { row, before, .. } = &editing.what
@@ -601,8 +600,7 @@ impl OpenChat {
       || copies.with_untracked(|Copies(all)| all.values().any(Copy::is_changed))
   }
 
-  /// To where it was in what stands in the box now, if the Up key has led away from that.
-  pub fn caret_goes_back(&self) {
+  pub fn caret_goes_where_the_up_key_left_it(&self) {
     let left_at: Signal<Option<usize>> = self.in_box_untracked().left_at;
     if let Some(caret) = left_at.get_untracked() {
       set(&left_at, None);
