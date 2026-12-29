@@ -169,6 +169,8 @@ pub struct AtWork {
   pub turn: u64,
   pub does: Does,
   pub since: u64,
+  /// When the last of a text came, to half a second.
+  pub wrote: u64,
   /// These alone are told of while there are any. The one that runs longest comes first.
   pub running: Arc<[Arc<Line>]>,
 }

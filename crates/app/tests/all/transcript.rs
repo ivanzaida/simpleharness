@@ -34,8 +34,6 @@ const ROW_AND_REST_BELOW: f32 = 8.0 + 24.0 + 8.0;
 const BELOW_THE_WORK: f32 = 12.0;
 const STEP: f32 = 20.0;
 const BETWEEN_STEPS: f32 = 8.0;
-const ROOM_FOR_STEPS: f32 = STEP + BETWEEN_STEPS;
-const BELOW_A_REPLY: f32 = ROOM_FOR_STEPS + ROW_AND_REST_BELOW;
 
 fn with(chat: Conversation) -> Stage {
   Stage::with(scene::world_with(chat))
@@ -450,7 +448,13 @@ fn transcript_opens_no_step_that_has_failed() {
     screen.awaits(result);
     all_are_folded(&mut screen, &[result]);
     assert_eq!(screen.bounds("at-work"), work, "{call}");
-    assert_eq!(screen.bounds(&read), text, "{call}");
+    // A message to another chat has had its line since it was sent.
+    let up = if call == "mail" { 0.0 } else { STEP + BETWEEN_STEPS };
+    assert_eq!(
+      screen.bounds(&read).y,
+      text.y - up,
+      "its line pushes the text up: {call}"
+    );
     stage.chat(CSV, |chat| chat.ends(Ended::Done));
     all_are_folded(&mut screen, &[result]);
     screen.open(ROUTES);
@@ -516,8 +520,8 @@ fn transcript_leaves_a_command_open_that_fails_after_it_was_opened() {
   let stands = screen.bounds(&output);
   assert_eq!(
     (stands.y, stands.height),
-    (stood.y - ROOM_FOR_STEPS, stood.height),
-    "its line has taken the room"
+    (stood.y, stood.height),
+    "its line stands where the one at work stood"
   );
   stage.chat(CSV, |chat| chat.ends(Ended::Done));
   screen.open(ROUTES);
@@ -1188,7 +1192,7 @@ fn transcript_stays_at_the_end_while_more_comes() {
       let last = screen.bounds(&last);
       assert_eq!(
         last.y + last.height,
-        end(&mut screen) - BELOW_A_REPLY,
+        end(&mut screen) - ROW_AND_REST_BELOW,
         "after {more} answers"
       );
     }
@@ -1200,7 +1204,7 @@ fn transcript_stays_at_the_end_while_more_comes() {
   let last = screen.bounds(&last);
   assert_eq!(
     last.y + last.height,
-    end(&mut screen) - BELOW_A_REPLY,
+    end(&mut screen) - ROW_AND_REST_BELOW,
     "what an agent asks takes from the lines"
   );
 
@@ -1227,7 +1231,7 @@ fn transcript_stays_at_the_end_while_more_comes() {
   screen.settle();
   let last = reply(&mut screen, "A long answer.");
   let last = screen.bounds(&last);
-  assert_eq!(last.y + last.height, end(&mut screen) - BELOW_A_REPLY);
+  assert_eq!(last.y + last.height, end(&mut screen) - ROW_AND_REST_BELOW);
   assert!(!screen.is_there("lines-end"));
   assert_eq!(screen.focus().as_deref(), Some("lines"));
 }
@@ -1400,7 +1404,7 @@ fn transcript_of_five_thousand_lines_opens_at_its_end_and_is_found_again_in_its_
   screen.open(CSV);
   let last = reply(&mut screen, "Answer 1700,");
   let opened = screen.bounds(&last);
-  assert_eq!(opened.y + opened.height, end(&mut screen) - BELOW_A_REPLY);
+  assert_eq!(opened.y + opened.height, end(&mut screen) - ROW_AND_REST_BELOW);
   let before = reply(&mut screen, "Answer 1699,");
   let apart = opened.y - screen.bounds(&before).y;
   let reading = shown(&screen).own::<Reading>(Key::Entry(0)).get_untracked();
@@ -1539,7 +1543,7 @@ fn transcript_leaves_the_end_and_follows_it_again_with_the_wheel_held_down() {
   let last = screen.bounds(&last);
   assert_eq!(
     last.y + last.height,
-    end(&mut screen) - BELOW_A_REPLY,
+    end(&mut screen) - ROW_AND_REST_BELOW,
     "it is followed again"
   );
 }
@@ -2548,7 +2552,7 @@ fn thought_that_grows_moves_nobody_who_has_scrolled_up() {
   let last = screen.bounds(&format!("step-3-words-{last}"));
   assert_eq!(
     last.y + last.height,
-    end(&mut screen) - BELOW_THE_WORK - STEP - BETWEEN_STEPS - ROOM_FOR_STEPS
+    end(&mut screen) - BELOW_THE_WORK - STEP - BETWEEN_STEPS
   );
 
   screen.scroll("lines", -5000.0);
@@ -2685,7 +2689,7 @@ fn thought_folds_and_opens_above_the_line_which_stays_under_the_pointer() {
     let ends = parts.map(|id| screen.bounds(&id)).map(|part| part.y + part.height);
     let ends = ends.fold(0.0, f32::max);
     let work = screen.bounds(&line);
-    assert_eq!(ends + ROOM_FOR_STEPS + BETWEEN_STEPS, work.y);
+    assert_eq!(ends + BETWEEN_STEPS, work.y);
     assert_eq!(work.y + work.height, end(&mut screen) - BELOW_THE_WORK);
   }
 }
@@ -2941,7 +2945,7 @@ fn thought_wraps_downwards_and_whole_in_a_narrow_light_window() {
   assert!(came.height > 10.0 * line && came.height % line == 0.0, "{came:?}");
   assert_eq!(
     came.y + came.height,
-    end(&mut screen) - BELOW_THE_WORK - STEP - BETWEEN_STEPS - ROOM_FOR_STEPS
+    end(&mut screen) - BELOW_THE_WORK - STEP - BETWEEN_STEPS
   );
   screen.picture("thought-narrow");
 

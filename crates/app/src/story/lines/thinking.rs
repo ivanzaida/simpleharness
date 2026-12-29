@@ -15,6 +15,7 @@ pub(crate) struct Activity {
   questions: HashSet<u64>,
   waiting: bool,
   writing: bool,
+  wrote: u64,
   compacts: bool,
   /// `None` while something else stands in place of the line at work.
   does: Option<Does>,
@@ -24,6 +25,9 @@ pub(crate) struct Activity {
   words: String,
   lost: Option<u64>,
 }
+
+/// Each piece of a text would else have the line at work rendered.
+const TOLD_EVERY: u64 = 500;
 
 impl Activity {
   /// A helper begins no turn that is told of like one of the chat.
@@ -123,6 +127,9 @@ impl Activity {
       News::Text(text) if !text.is_empty() => {
         self.waiting = false;
         self.writing |= has_reply_text(text);
+        if self.writing && at >= self.wrote + TOLD_EVERY {
+          self.wrote = at;
+        }
       }
       News::Thought(_)
       | News::TakenBack(_)
@@ -197,6 +204,10 @@ impl Activity {
   pub fn runs(&self) -> Option<(u64, Does, u64)> {
     let turn = self.turn.filter(|_| self.lost.is_none())?;
     Some((turn, Does::Waits, self.does_since))
+  }
+
+  pub fn wrote(&self) -> u64 {
+    self.wrote
   }
 
   /// The turn, what it does and since when.

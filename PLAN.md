@@ -658,8 +658,9 @@ What the screens share:
     there, its step stands in its own place with what it asks, and the line comes back when you are done.
   - At the end of the turn what stands under a reply takes its place, as high as it was. A question, an approval, "No answer yet" and the
     reason why a turn has ended take its place as well.
-  - From a text on there is room above it for the line of the steps that follow, so that nothing moves when that comes. The room stays
-    when the turn ends, until your next message.
+  - Two seconds after the last of a text it says "Thinking" again, for what an agent calls next can take a minute to write.
+  - It stands close below a text, and nothing is kept free there for the steps that follow. In a chat that fills the window their line
+    pushes the text up, and this one stays where it is; in a shorter one it goes down by one row.
   - Whatever the reason for the end of a turn is, its row is as high as the line was, and what stands under a reply is beside its buttons.
   - Steps that you have opened while they run stay in this list until the last of them is over, and are opened nowhere else until then.
   - Only what an agent writes, and what needs you, moves the text up. What you have opened stays open.

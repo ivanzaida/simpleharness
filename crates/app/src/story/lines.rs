@@ -219,6 +219,7 @@ impl SoFar {
 
 pub fn work(does: &Activity, lane: &Lane, is_asked: bool, before: Option<&Arc<AtWork>>) -> Option<Arc<AtWork>> {
   let running = lane.running();
+  let wrote = does.wrote();
   // Other steps can go on while one waits for its answer.
   let (turn, does, since) = match does.does().filter(|_| !is_asked) {
     Some(does) => does,
@@ -228,6 +229,7 @@ pub fn work(does: &Activity, lane: &Lane, is_asked: bool, before: Option<&Arc<At
     turn,
     does,
     since,
+    wrote,
     running: running.into(),
   };
   Some(match before {

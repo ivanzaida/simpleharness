@@ -8,6 +8,8 @@ use crate::story::{AtWork, Does, Line, Says};
 const MOMENT: u64 = 500;
 const LONGEST: u64 = 2 * MOMENT;
 const COUNTS_AFTER: u64 = 3000;
+/// An agent that has written its text can work for a minute on what it calls next, and says nothing of it.
+const WRITES_NO_MORE: u64 = 2000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Now {
@@ -78,17 +80,25 @@ impl Pace {
       .map(|(_, line)| line.clone())
       .collect();
     let waits = work.running.is_empty() && work.does == Does::Waits;
+    let writes_until = Some(work.wrote.max(work.since) + WRITES_NO_MORE);
+    let writes_until = writes_until.filter(|until| work.does == Does::Writes && now < *until);
     let next = steps().map(|(since, _)| since).chain(waits.then_some(work.since));
-    let next = next.filter(|since| !is_long(*since)).min().map(|since| since + MOMENT);
+    let next = next.filter(|since| !is_long(*since)).map(|since| since + MOMENT);
+    let next = next.chain(writes_until).min();
     let first = long.first().and_then(|line| since(line));
     let is = if let Some(since) = first {
       (Now::Runs(long), since)
-    } else if work.does == Does::Writes {
+    } else if writes_until.is_some() {
       (Now::Writes, work.since)
     } else if waits && is_long(work.since) {
       (Now::Waits, work.since)
     } else {
       let began = steps().next().map_or(work.since, |(since, _)| since);
+      let began = if work.does == Does::Writes {
+        work.wrote.max(began)
+      } else {
+        began
+      };
       (Now::Thinks, *self.thinks_since.get_or_insert(began))
     };
     if is.0 != Now::Thinks {
@@ -163,6 +173,7 @@ mod tests {
       turn: 1,
       does,
       since,
+      wrote: since,
       running: running.iter().map(|(number, since)| step(*number, *since)).collect(),
     }
   }
@@ -233,9 +244,27 @@ mod tests {
     says(&mut pace, 900, &work(Does::Waits, 0, &[(5, 0)]));
     let writes = work(Does::Writes, 1000, &[]);
     let (told, next) = pace.at(1000, &writes);
-    assert_eq!((told.now, told.counts, next), (Now::Writes, false, Some(4000)));
+    assert_eq!((told.now, told.counts, next), (Now::Writes, false, Some(3000)));
+    let writes = AtWork { wrote: 3500, ..writes };
     let (told, next) = pace.at(4000, &writes);
-    assert_eq!((told.now, told.counts, next), (Now::Writes, true, None));
+    assert_eq!((told.now, told.counts, next), (Now::Writes, true, Some(5500)));
+  }
+
+  #[test]
+  fn at_work_thinks_again_two_seconds_after_the_last_of_a_text() {
+    let mut pace = Pace::default();
+    let writes = AtWork {
+      wrote: 1500,
+      ..work(Does::Writes, 1000, &[])
+    };
+    assert_eq!(says(&mut pace, 3499, &writes), ("Writes".into(), 1000));
+    assert_eq!(says(&mut pace, 3500, &writes), ("Thinks".into(), 1500));
+    assert_eq!(says(&mut pace, 40_000, &writes), ("Thinks".into(), 1500));
+    let goes_on = AtWork {
+      wrote: 41_000,
+      ..writes
+    };
+    assert_eq!(says(&mut pace, 41_000, &goes_on).0, "Writes");
   }
 
   #[test]
