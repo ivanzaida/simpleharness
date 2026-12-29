@@ -14924,6 +14924,26 @@
                       ]
                     }
                   ]
+                },
+                {
+                  "id": "BZT9I",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Command with its words",
+                  "variant": {
+                    "state": "done"
+                  },
+                  "descendants": {
+                    "mgxcD": {
+                      "content": "Checks the whole workspace for warnings"
+                    },
+                    "nhFzp": {
+                      "enabled": false
+                    },
+                    "hwRjb": {
+                      "content": "7 s"
+                    }
+                  }
                 }
               ]
             },
@@ -14945,7 +14965,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "One line from the message you send to the end of the turn. It is the last in the chat, right above the plan, and never goes or moves: only its words change. What takes less than half a second is not told in it. Several steps at once are one line as well; a click shows them all. At the end of the turn what stands under a reply takes its place, as high as it was.",
+                  "content": "One line from the message you send to the end of the turn. It is the last in the chat, right above the plan, and never goes or moves: only its words change. What takes less than half a second is not told in it. Several steps at once are one line as well; a click shows them all. At the end of the turn what stands under a reply takes its place, as high as it was. A command says in the words of the agent what it does; without such words the command itself stands there.",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -14982,15 +15002,16 @@
                   },
                   "descendants": {
                     "Ygmdx": {
-                      "content": "Running"
+                      "content": "Checks the whole workspace for warnings"
                     },
                     "PX022": {
                       "content": "cargo clippy --workspace",
                       "fontFamily": "$font-code",
-                      "fontSize": "$size-code"
+                      "fontSize": "$size-code",
+                      "enabled": false
                     },
                     "r2zwMN": {
-                      "content": "1 s"
+                      "content": "7 s"
                     },
                     "Ql46I": {
                       "icon": "chevron-right",

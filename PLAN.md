@@ -647,6 +647,9 @@ What the screens share:
 - **Nothing jumps while an agent works.** One line says what it does now, from the message you send to the end of the turn: "Thinking",
   "Running cargo test", "Reading a.rs", "Writing". It is the last in the chat, right above the plan, which is always lowest. It never goes
   or moves, only its words change, after three seconds with the time.
+  - A command says what it does in the words that its agent has written for it, "Checks the whole workspace for warnings 7 s", while it runs
+    and in the line of its step afterwards. The command itself is seen once the step is opened, and in its place where the agent has
+    written nothing. In an approval the command comes first, for what an agent says of it is no proof.
   - Several steps at once are this one line as well, "Running cargo test, 2 more". A click shows them all, and what one of them prints.
   - What takes less than half a second is not told in it, and only counts in the line of those that are done.
   - An agent's commands and edits run one at a time, so the line tells only of the one whose turn it is, and not of those that wait
