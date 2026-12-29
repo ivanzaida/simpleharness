@@ -309,6 +309,11 @@ fn agents() -> Shown {
     .on(Shade::Panel)
     .within(PANE, "It works", of("Codex", At::Works))
     .within(PANE, "It waits while you press, type or scroll", of("Codex", At::Waits))
+    .within(
+      PANE,
+      "The page has asked you something",
+      of("Codex", At::WaitsForAnswer),
+    )
     .within(PANE, "You have taken over", of("Codex", At::Out))
     .within(NARROW, "In a narrow pane", of("Claude Code", At::Waits))
 }
@@ -688,6 +693,7 @@ impl Component for InUseToTry {
       .on_click(move |_| comes.set(true));
     let box_over = self.is_there.get().then(|| InUse {
       uses,
+      asks_for_focus: 0,
       on_press: self.on_press.clone(),
     });
     Stack::new()

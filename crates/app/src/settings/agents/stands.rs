@@ -1,9 +1,8 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use lurq::app::ctx::Ctx;
 use lurq::core::Memo;
-use simpleharness_link::agent::Standing;
+use simpleharness_link::agent::{Checked, Installed, Standing, Trial};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::settings::{Account, AgentKind};
 use simpleharness_link::turn::FailureKind;
@@ -12,103 +11,64 @@ use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 
 use crate::desk::Desk;
-use crate::known::{self, Agent, AtLimit, Known, Mend, SignInTo};
+use crate::known::{self, Agent, AtLimit, Known, Mend, SignInTo, too_old};
 
-#[derive(Clone, Default)]
-pub struct Answers(Arc<Mutex<Heard>>);
-
-#[derive(Default)]
-struct Heard {
-  accounts: HashMap<String, Answered>,
-  answers: u64,
-}
-
-type Answer = Result<Standing, Refusal>;
-
-#[derive(Clone, Default)]
+/// The last answer of an account. While it is asked again it still counts, or a button would go and come back each time that the
+/// window comes to the front.
+#[derive(Clone, PartialEq)]
 pub struct Answered {
-  /// While it is asked again this one still counts, or a button would go and come back each time that the window comes to the
-  /// front.
-  last: Option<Answer>,
-  /// 0 for what was known before the page was there: nobody can say which of those came first.
-  number: u64,
+  last: Option<known::Said<Checked>>,
   pub is_asked: bool,
 }
 
-impl Answers {
-  pub fn provide(ctx: &mut Ctx) {
-    ctx.provide(Self::default());
-  }
-
-  pub fn of(ctx: &mut Ctx) -> Self {
-    ctx
-      .use_context::<Self>()
-      .expect("the page of the accounts provides them")
-  }
-
-  pub fn about(&self, known: &Known, account: &str) -> Answered {
-    let answer = match known.standing(account).get() {
-      known::Said::Asking => None,
-      known::Said::Is(standing) => Some(Ok(standing)),
-      known::Said::Refused(refusal) => Some(Err(refusal)),
-    };
-    let mut heard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-    let Heard { accounts, answers } = &mut *heard;
-    let own = accounts.entry(account.to_owned()).or_default();
-    match answer {
-      Some(answer) => {
-        if own.is_asked || own.last.as_ref().is_some_and(|last| *last != answer) {
-          *answers += 1;
-          own.number = *answers;
-        }
-        own.last = Some(answer);
-        own.is_asked = false;
-      }
-      None => own.is_asked = true,
-    }
-    own.clone()
-  }
-
-  pub fn lacks_its_program(&self, known: &Known, agent: &Agent) -> bool {
-    let accounts = agent.accounts.iter();
-    let answers: Vec<_> = accounts.map(|account| self.about(known, &account.id)).collect();
-    newest(&answers).is_some_and(Answered::is_missing)
-  }
-
-  pub fn what_helps(&self, known: &Known, account: &str) -> Option<Help> {
-    let signing_in = known.sign_in_of(&SignInTo::Account(account.to_owned()));
-    let answer = self.about(known, account);
-    if signing_in.is_some_and(|own| own.refused.is_none()) {
-      return Some(Help::Cancel);
-    }
-    let refusal = answer.last?.err()?;
-    if too_old(&refusal).is_some() {
-      return Some(Help::HowToUpdate);
-    }
-    known.mend(account, &refusal.kind).map(|mend| match mend {
-      Mend::SignIn => Help::SignIn,
-      Mend::ReplaceKey => Help::ReplaceKey,
-      Mend::AddKey => Help::AddKey,
-      Mend::Install => Help::HowToInstall,
-    })
+pub fn about(known: &Known, account: &str) -> Answered {
+  let is_asked = known.standing(account).get() == known::Said::Asking;
+  let last = known.last_standing(account).get();
+  Answered {
+    last: last.map(|last| last.said),
+    is_asked,
   }
 }
 
-/// An account that works is not asked again, so an older answer says nothing about a program that came or went since.
-pub fn newest(of_an_agent: &[Answered]) -> Option<&Answered> {
-  let answered = of_an_agent.iter().filter(|account| account.last.is_some());
-  answered.max_by_key(|account| (account.number, account.is_missing()))
+/// All accounts of an agent have the same program, and what is known of it is what the newest answer says.
+pub fn newest(known: &Known, agent: &Agent) -> Option<Answered> {
+  let answers = agent.accounts.iter().filter_map(|account| {
+    let (answer, last) = (about(known, &account.id), known.last_standing(&account.id).get());
+    last
+      .filter(|last| matches!(last.said, known::Said::Is(_)))
+      .map(|last| (last.number, answer))
+  });
+  answers.max_by_key(|(number, _)| *number).map(|(_, answer)| answer)
 }
 
-fn too_old(refusal: &Refusal) -> Option<(&str, &str)> {
-  use simpleharness_link::told::Value;
-  let told = &refusal.told;
-  if told.key != "codex.too_old" {
-    return None;
+pub fn lacks_its_program(known: &Known, agent: &Agent) -> bool {
+  newest(known, agent).is_some_and(|newest| newest.is_missing())
+}
+
+pub fn what_helps(known: &Known, account: &str) -> Option<Help> {
+  let signing_in = known.sign_in_of(&SignInTo::Account(account.to_owned()));
+  let answer = about(known, account);
+  if signing_in.is_some_and(|own| own.refused.is_none()) {
+    return Some(Help::Cancel);
   }
-  match (told.values.get("version")?, told.values.get("oldest")?) {
-    (Value::Text(version), Value::Text(oldest)) => Some((version, oldest)),
-    _ => None,
+  let refusal = answer.last.as_ref()?.refusal()?;
+  if too_old(refusal).is_some() {
+    return Some(Help::HowToUpdate);
+  }
+  known.mend(account, &refusal.kind).map(|mend| match mend {
+    Mend::SignIn => Help::SignIn,
+    Mend::ReplaceKey => Help::ReplaceKey,
+    Mend::AddKey => Help::AddKey,
+    Mend::Install => Help::HowToInstall,
+  })
+}
+
+fn version(Installed { version, trial }: &Installed, words: &Words) -> Said {
+  let version = ("version", &**version);
+  match trial {
+    None => Said::quiet(&*words.t_args("agents.version", [version])),
+    Some(Trial::NotTried) => Said::quiet(&*words.t_args("agents.version_not_tried", [version])),
+    Some(Trial::Breaks(what)) => Said::trouble(&*words.t_args("agents.version_breaks", [version, ("what", &**what)])),
   }
 }
 
@@ -117,16 +77,25 @@ fn update(words: &Words, (version, oldest): (&str, &str)) -> Said {
 }
 
 impl Answered {
-  pub fn update(&self, words: &Words) -> Option<Said> {
-    too_old(self.last.as_ref()?.as_ref().err()?).map(|versions| update(words, versions))
+  pub fn program(&self, words: &Words) -> Option<Said> {
+    let last = self.last.as_ref()?;
+    if let Some(versions) = last.refusal().and_then(too_old) {
+      return Some(update(words, versions));
+    }
+    match last {
+      known::Said::Is(checked) => checked.installed.as_ref().map(|installed| version(installed, words)),
+      known::Said::Asking | known::Said::Refused(_) => None,
+    }
+  }
+
+  pub fn is_too_old(&self) -> bool {
+    let refusal = self.last.as_ref().and_then(known::Said::refusal);
+    refusal.and_then(too_old).is_some()
   }
 
   pub fn is_missing(&self) -> bool {
-    matches!(&self.last, Some(Err(refusal)) if refusal.kind == FailureKind::NotInstalled)
-  }
-
-  pub fn version(&self) -> Option<&str> {
-    self.last.as_ref()?.as_ref().ok()?.version.as_deref()
+    let refusal = self.last.as_ref().and_then(known::Said::refusal);
+    refusal.is_some_and(|refusal| refusal.kind == FailureKind::NotInstalled)
   }
 }
 
@@ -139,11 +108,24 @@ pub struct Broken {
 
 impl Broken {
   pub fn found(ctx: &mut Ctx, desk: &Desk) -> Self {
+    Self::looks(ctx, desk, |_| {})
+  }
+
+  /// Those that work are asked again as well, but nobody sees it before their answer.
+  pub fn found_among_all(ctx: &mut Ctx, desk: &Desk) -> Self {
+    let broken = Self::looks(ctx, desk, Self::renew_the_others);
+    broken.renew_the_others();
+    broken
+  }
+
+  fn looks(ctx: &mut Ctx, desk: &Desk, first: fn(&Self)) -> Self {
     let known = desk.known.clone();
     // An effect would follow all that is read while it asks, and ask again with every answer.
     ctx.watch(desk.places.in_front(), move |is_in_front| {
       if *is_in_front {
-        Self::now(&known).ask_again();
+        let broken = Self::now(&known);
+        first(&broken);
+        broken.ask_again();
       }
     });
     Self::now(&desk.known)
@@ -151,12 +133,19 @@ impl Broken {
 
   fn now(known: &Known) -> Self {
     let settings = known.settings().get_untracked();
-    let is_broken = |id: &String| matches!(known.standing(id).get_untracked(), known::Said::Refused(_));
+    let is_broken = |id: &String| {
+      let last = known.last_standing(id).get_untracked();
+      last.is_some_and(|last| last.said.refusal().is_some())
+    };
     let accounts = settings.accounts.iter().map(|account| account.id.clone());
     Self {
       known: known.clone(),
       accounts: accounts.filter(is_broken).collect(),
     }
+  }
+
+  fn renew_the_others(&self) {
+    self.known.renew_all_but(&self.accounts);
   }
 
   pub fn ask_again(&self) {
@@ -184,25 +173,25 @@ enum Now {
 
 impl Stands {
   pub fn watched(ctx: &mut Ctx, desk: &Desk, account: &str) -> Memo<Self> {
-    let (desk, answers, account) = (desk.clone(), Answers::of(ctx), account.to_owned());
-    ctx.memo(move || Self::of(&desk, &answers, &account))
+    let (desk, account) = (desk.clone(), account.to_owned());
+    ctx.memo(move || Self::of(&desk, &account))
   }
 
-  fn of(desk: &Desk, answers: &Answers, account: &str) -> Self {
+  fn of(desk: &Desk, account: &str) -> Self {
     let known = &desk.known;
     // All are read before anything is decided, the time as well: a memo follows only what its first run has read.
     desk.clock.by_the_minute();
     let limit = known.used_up(account, None);
-    let helps = answers.what_helps(known, account);
+    let helps = what_helps(known, account);
     let signing_in = known.sign_in_of(&SignInTo::Account(account.to_owned()));
     let refused = signing_in.and_then(|own| own.refused);
-    let answer = answers.about(known, account);
+    let standing = known.standing(account).get();
     Self {
-      now: match answer.last {
+      now: match (standing.works(), standing.refusal()) {
         _ if helps == Some(Help::Cancel) => Now::SignsIn,
-        Some(Ok(standing)) if !answer.is_asked => Now::Works(standing),
-        Some(Err(refusal)) if !answer.is_asked => Now::Fails(refusal),
-        _ => Now::IsAsked,
+        (Some(standing), _) => Now::Works(standing.clone()),
+        (None, Some(refusal)) => Now::Fails(refusal.clone()),
+        (None, None) => Now::IsAsked,
       },
       limit,
       helps,
@@ -233,7 +222,7 @@ impl Stands {
   }
 
   fn works(&self, standing: &Standing, account: &Account, clock: &Clock, words: &Words) -> Said {
-    let Standing { name, plan, .. } = standing;
+    let Standing { name, plan } = standing;
     let said = match (&self.limit, plan) {
       (Some(limit), _) => Said::trouble(&*at_limit(limit, plan.as_deref(), clock, words)),
       (None, Some(plan)) => Said::quiet(&*words.t_args("agents.plan", [("plan", plan)])),

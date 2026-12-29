@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde_json::{Value as Json, json};
 use simpleharness::known::{Attached, Seen};
-use simpleharness_link::agent::{Limit, Model, Standing};
+use simpleharness_link::agent::{Installed, Limit, Model, Standing, Trial};
 use simpleharness_link::approval::{Approval, Decision, FileChange, Mode, Need, Offer, Part};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, ChatId, Now, Outcome, Question, Reply};
@@ -119,6 +119,9 @@ pub fn world_with(csv: Conversation) -> World {
       ),
     ],
     standings: standings(),
+    installed: [("Claude Code", "2.1.312"), ("Codex", "0.164.0")]
+      .map(|(agent, version)| (agent.to_owned(), installed(version, None)))
+      .into(),
     models: models(),
     surroundings: BTreeMap::from([
       (
@@ -430,25 +433,28 @@ const PLAYWRIGHT_TOOLS: [(&str, &str); 4] = [
   ("browser_take_screenshot", "Take a screenshot of the current page"),
 ];
 
+pub fn installed(version: &str, trial: Option<Trial>) -> Installed {
+  let version = version.to_owned();
+  Installed { version, trial }
+}
+
 fn standings() -> BTreeMap<String, Result<Standing, Refusal>> {
-  let standing = |name: Option<&str>, plan: Option<&str>, version: Option<&str>| {
+  let standing = |name: Option<&str>, plan: Option<&str>| {
     Ok(Standing {
       name: name.map(str::to_owned),
       plan: plan.map(str::to_owned),
-      version: version.map(str::to_owned),
     })
   };
-  let claude = Some("2.1.312");
   BTreeMap::from(
     [
-      (PERSONAL, standing(Some("personal@example.com"), Some("Max"), claude)),
-      (CLAUDE, standing(Some("work@example.com"), Some("Team"), claude)),
-      (CODEX, standing(Some("work@example.com"), None, Some("0.164.0"))),
+      (PERSONAL, standing(Some("personal@example.com"), Some("Max"))),
+      (CLAUDE, standing(Some("work@example.com"), Some("Team"))),
+      (CODEX, standing(Some("work@example.com"), None)),
       (NORTHWIND, Err(signed_out("Codex"))),
-      (DEEPSEEK, standing(None, None, None)),
+      (DEEPSEEK, standing(None, None)),
       (TEAM, Err(key_refused())),
-      (OPENROUTER, standing(None, None, None)),
-      (OLLAMA, standing(None, None, None)),
+      (OPENROUTER, standing(None, None)),
+      (OLLAMA, standing(None, None)),
     ]
     .map(|(id, standing)| (id.to_owned(), standing)),
   )

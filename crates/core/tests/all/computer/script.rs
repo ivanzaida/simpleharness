@@ -2,7 +2,8 @@ use std::cell::Cell;
 use std::mem;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use simpleharness_core::hands::{Action, Button, Mark, Offer, Point, Target, Window, Wish};
+use simpleharness_core::hands::{Action, Button, CameOut, Mark, Offer, Point, Target, Window, Wish};
+use simpleharness_link::on_screen::Act;
 
 use super::*;
 use crate::hands::engine::NAMES;
@@ -389,6 +390,27 @@ fn computer_asks_for_an_app_when_the_script_comes_to_it() {
   assert_eq!(*hands.listening.asked.borrow(), [Wish::App(app), Wish::App(other)]);
   let went_on = hands.says("try { computer.open('Mail') } catch (error) { return error.message }");
   assert_eq!(went_on, "The user has said no.");
+}
+
+#[test]
+fn computer_waits_for_the_screen_between_looks_at_an_open_window() {
+  let (world, _) = notes();
+  let mut hands = Hands::new(&world);
+  let listening = hands.listening.clone();
+  let seen = Rc::new(Cell::new(false));
+  let again = seen.clone();
+  world.once_looked_at(move |world| {
+    let hidden = Rc::new(Cell::new(true));
+    let loses = hidden.clone();
+    *listening.is_unseen.borrow_mut() = Some(Box::new(move || loses.replace(false)));
+    let again = again.clone();
+    world.once_looked_at(move |_| {
+      assert!(!hidden.get());
+      again.set(true);
+    });
+  });
+  hands.says(&format!("{WINDOW} win.look(); show(win.look())"));
+  assert!(seen.get());
 }
 
 #[test]
@@ -1197,6 +1219,56 @@ fn computer_says_that_an_app_hangs_and_asks_it_no_more() {
 }
 
 #[test]
+fn computer_says_which_text_came_out_differently() {
+  let (world, _) = notes();
+  let mut hands = Hands::new(&world);
+  let one = |meant: &str, is: &str| CameOut {
+    meant: meant.into(),
+    is: is.into(),
+  };
+  assert!(!hands.says(&format!("{WINDOW} win.type('monday')")).contains("came out"));
+  world.types_otherwise([one("monday", "Monday"), one("(a", "(a)\n")]);
+  let said = hands.says(&format!("{WINDOW}\nwin.type('monday')"));
+  assert!(
+    said.contains(
+      r#"What was typed in line 2 came out differently. Typed: "monday". In the field: "Monday".
+What was typed in line 2 came out differently. Typed: "(a". In the field: "(a)\n".
+The app may have changed that by itself"#
+    ),
+    "{said}"
+  );
+  world.types_otherwise((0..7).map(|_| one("a", "b")));
+  let said = hands.says(&format!("{WINDOW} win.type('a')"));
+  assert!(said.contains("So did 2 more texts."), "{said}");
+  assert_eq!(said.matches("came out differently").count(), 5);
+}
+
+#[test]
+fn computer_asks_an_app_no_more_that_hangs_while_text_is_typed() {
+  let (world, app) = notes();
+  world.needs_input(&app);
+  let hangs = Trouble::HangsWhileTyping {
+    app: "Notes".into(),
+    done: 2,
+    all: 4,
+  };
+  world.fails_once_sent("Save", hangs);
+  let mut hands = Hands::new(&world);
+  let said = hands.fails(&format!("{WINDOW} win.look();\nwin.click(3)"));
+  assert!(
+    said.contains("Notes does not answer") && said.contains("2 of the 4 signs"),
+    "{said}"
+  );
+  let after_a_hang = world.reads();
+
+  let (world, app) = notes();
+  world.needs_input(&app);
+  world.fails_once_sent("Save", Trouble::Refused("No.".into()));
+  Hands::new(&world).fails(&format!("{WINDOW} win.look();\nwin.click(3)"));
+  assert!(after_a_hang < world.reads(), "{after_a_hang}");
+}
+
+#[test]
 fn computer_ends_when_it_is_stopped_whatever_the_script_does() {
   for (why, said) in [(Why::Esc, "The user pressed Esc"), (Why::Gone, "Nobody waits")] {
     for more in ["", "try { win.press(3) } catch {}\nshow('on');"] {
@@ -1211,9 +1283,30 @@ fn computer_ends_when_it_is_stopped_whatever_the_script_does() {
       );
       assert!(end.text.contains("Done before that: line 2 press 3."), "{}", end.text);
       assert_eq!((world.done().len(), end.pictures.len()), (1, 1));
+      assert_eq!(end.by_esc, why == Why::Esc);
       assert_eq!(world.hands_given_back(), 1);
     }
   }
+}
+
+#[test]
+fn computer_tells_which_window_a_script_uses_also_if_it_only_looks() {
+  let (world, app) = notes();
+  let other = world.window(&app, "Secret plans", [button("Send")]);
+  let front = world.window(&app, "b.txt", []);
+  let mut hands = Hands::new(&world);
+  let uses = |window: &Window| Act::Uses {
+    window: window.handle.0 as i64,
+    app: "Notes".into(),
+  };
+  hands.says("computer.apps(); computer.open('Notes').windows()");
+  assert_eq!(*hands.listening.told.borrow(), []);
+  hands.says(WINDOW);
+  assert_eq!(hands.listening.told.take(), [uses(&front)]);
+  hands.says("computer.open('Notes').windows()[1].look()");
+  assert_eq!(hands.listening.told.take(), [uses(&other)]);
+  hands.fails(&format!("{WINDOW} win.press(99)"));
+  assert_eq!(hands.listening.told.take(), [uses(&front), uses(&front)]);
 }
 
 fn is_stopped_after_send(why: Why, while_it_lets_go: bool, then: &str) -> End {
@@ -1248,7 +1341,7 @@ fn computer_ends_when_it_is_stopped_while_it_tells_what_has_changed() {
     for (then, at) in [("", ""), ("win.press(99)", " in line 2")] {
       let end = is_stopped_after_send(Why::Esc, while_it_lets_go, then);
       let said = format!("Failed{at}: The user pressed Esc, and that ends the call.");
-      assert!(end.failed && end.text.starts_with(&said), "{end:?}");
+      assert!(end.failed && end.by_esc && end.text.starts_with(&said), "{end:?}");
     }
   }
 }

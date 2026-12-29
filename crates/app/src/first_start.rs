@@ -21,7 +21,7 @@ use crate::errand::Errand;
 use crate::known::Agent;
 use crate::projects;
 use crate::settings::agents::group::{NoAccount, NoAccountProps, OnPress, id_of};
-use crate::settings::agents::stands::{Answers, Broken, Stands, press};
+use crate::settings::agents::stands::{Broken, Stands, press};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 560.0;
@@ -36,7 +36,6 @@ impl Component for FirstStart {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    Answers::provide(ctx);
     Self {
       broken: Broken::found(ctx, &desk),
       desk,

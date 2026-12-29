@@ -32,9 +32,13 @@ pub fn processes_in(folder: &Path) -> Vec<String> {
 }
 
 pub fn has_the_pages_fall(folder: &Path) {
+  falls(folder, |_, command| command.contains("--type=renderer"));
+}
+
+pub fn falls(folder: &Path, which: impl Fn(u32, &str) -> bool) {
   for process in processes_in(folder) {
     let (number, command) = process.split_once(' ').unwrap();
-    if command.contains("--type=renderer") {
+    if which(number.parse().unwrap(), command) {
       let ends = Command::new("taskkill").args(["/F", "/PID", number]).output();
       assert!(ends.is_ok());
     }

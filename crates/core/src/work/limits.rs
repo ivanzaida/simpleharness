@@ -12,8 +12,9 @@ use tokio_util::task::AbortOnDropHandle;
 
 use super::remembered;
 use crate::agent::search::{Found, Query, SearchError};
-use crate::agent::{Agent, AgentError, Model, Ran, Source, Standing, Steps, Turn};
+use crate::agent::{Agent, AgentError, Look, Model, Ran, Source, Standing, Steps, Turn};
 use crate::event::since_1970;
+use crate::hands::Largest;
 use crate::settings::SettingsStore;
 use crate::store::{Store, StoreError};
 use crate::tasks::now;
@@ -216,6 +217,14 @@ struct Watched {
 }
 
 impl Watched {
+  fn hears(&self, standing: &Result<Standing, AgentError>, begun: Instant) {
+    match standing {
+      Ok(_) if self.agent.standing_knows_the_balance() => self.has_money(begun),
+      Ok(_) => {}
+      Err(error) => self.failed(error),
+    }
+  }
+
   fn failed(&self, error: &AgentError) {
     let (model, until) = match error {
       AgentError::AtLimit { model, until, .. } => (model.as_ref(), until.as_ref()),
@@ -253,15 +262,20 @@ impl Agent for Watched {
     })
   }
 
+  fn look(&self) -> BoxFuture<'_, Look> {
+    Box::pin(async {
+      let begun = Instant::now();
+      let look = self.agent.look().await;
+      self.hears(&look.standing, begun);
+      look
+    })
+  }
+
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
     Box::pin(async {
       let begun = Instant::now();
       let standing = self.agent.standing().await;
-      match &standing {
-        Ok(_) if self.agent.standing_knows_the_balance() => self.has_money(begun),
-        Ok(_) => {}
-        Err(error) => self.failed(error),
-      }
+      self.hears(&standing, begun);
       standing
     })
   }
@@ -285,6 +299,10 @@ impl Agent for Watched {
       }
       usage
     })
+  }
+
+  fn sight(&self, model: Option<&str>) -> Option<Largest> {
+    self.agent.sight(model)
   }
 
   fn takes_messages(&self) -> bool {

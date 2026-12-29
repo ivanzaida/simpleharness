@@ -5,11 +5,12 @@ It runs Claude Code and Codex, and connects to DeepSeek and other APIs that supp
 You can ask one agent to trace a bug, switch to another in the same chat to fix it, and review the changes together.
 When an agent runs out of room, it writes a memory of the chat, from which all its agents go on. You keep the whole chat.
 The agents share tools for reading files, editing them and running commands.
+On Windows they can also [use the programs on your PC](#let-agents-use-programs), once you switch that on.
 With `/goal All tests pass` an agent works on by itself, turn after turn, until a command or a model says that this holds.
 It has no limit of time or cost, so look at it now and then; you can pause or end it at any moment.
 
 **There is no finished download yet.** You can build and install the app from this repository on Windows 11 x64.
-On a Mac it runs as a preview: there is no browser pane and no computer use yet.
+On a Mac it runs as a preview: there is no browser pane, and agents cannot use your programs.
 
 ## What you need
 
@@ -89,12 +90,21 @@ and the window opens again with your chats, keys and settings. Only a package si
 
 What is sent to `shipmap.lurq.dev` is a random number for this installation, its version, and the kind of system and installer, such as an MSI
 for Windows on x64. As with every website, it also sees the address you connect from. Nothing is sent about you, your projects, your chats or your
-accounts. To send nothing at all, switch off **Look for updates once a day** in Settings under General.
+accounts. With the same look the app reads a public list on GitHub that says which versions of Claude Code and Codex were tried with it.
+Nothing is sent for that but the request itself. To send nothing at all, switch off **Look for updates once a day** in Settings under General.
 
 If an update fails, the old version opens again and says why. If a new version is installed but does not start, go back to the one before.
 First find its package in `%LOCALAPPDATA%\simpleharness\updates\previous`: it has the older version in its name. Only if it is there, remove
 **simpleharness** under Installed apps and open the package. Your chats, keys and settings stay. The app puts the package of each version
 there that it installs, and before the next update looks whether it still is, byte for byte, the one that was signed.
+
+## Let agents use programs
+
+On Windows an agent can look at the window of a program, click and type in it, with any model. This is off until you turn on
+**Let agents use programs** under Settings, General. An agent then asks before it first uses a program in a chat, but **in Autopilot
+it does not ask**. While it works you see its cursor, a frame around the window and a sign with **Stop**. Where it needs your mouse and
+keyboard the sign says so, and Esc stops it. It types into no field for a password.
+What stands in a window can mislead an agent, and a program has your sign-ins: [what it can and cannot do](docs/tools/computer.md).
 
 ## Give commands a token
 

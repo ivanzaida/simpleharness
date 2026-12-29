@@ -13,9 +13,11 @@ use simpleharness_core::hands::{
   Stop, Target, Trouble, Wanted, Way, Why, Window, Wish, World,
 };
 use simpleharness_core::question::Who;
+use simpleharness_link::on_screen::Act as Told;
 use windows::Win32::UI::Accessibility::{
   IUIAutomationElement, TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_NamePropertyId,
 };
+use windows::Win32::UI::Controls::EM_SETPASSWORDCHAR;
 use windows::Win32::UI::HiDpi::{
   DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_CONTEXT_UNAWARE, SetThreadDpiAwarenessContext,
 };
@@ -24,7 +26,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
   CB_ADDSTRING, CB_GETCOUNT, CB_GETCURSEL, CB_GETEDITSEL, CB_MSGMAX, CB_SETCURSEL, CBN_SELCHANGE, GetDesktopWindow,
-  GetForegroundWindow, IsIconic, SW_SHOWMINNOACTIVE, ShowWindow, WM_COMMAND,
+  GetForegroundWindow, IsIconic, SW_SHOWMINNOACTIVE, ShowWindow, WM_CHAR, WM_COMMAND,
 };
 use windows::core::{BSTR, w};
 
@@ -33,10 +35,15 @@ use desk::MadeUpDesk;
 use made::{Made, compile};
 use own::{Child, Own, ask, ask_with, automation, element, middle, place, text};
 
+mod behind;
+mod came_out;
 mod desk;
+mod layout;
 mod live;
 mod made;
 mod own;
+mod reads;
+mod told;
 
 const MINUTE: Duration = Duration::from_secs(60);
 const A_WHILE: Duration = Duration::from_secs(3);
@@ -767,18 +774,14 @@ fn hands_take_the_mouse_only_when_they_may_and_give_it_back() {
     Way::Real
   );
   assert_eq!(room.act_with(&mut *hand, write("a\nb")).unwrap().way, Way::Real);
-  let ctrl_s = [
-    Event::Press(VK_CONTROL),
-    Event::Press(VK_S),
-    Event::Lift(VK_S),
-    Event::Lift(VK_CONTROL),
-  ];
   let sent = room.desk.sent();
-  assert_eq!(sent[2], ctrl_s);
+  assert_eq!(sent[2], [Event::Press(VK_CONTROL), Event::Press(VK_S)]);
+  assert_eq!(sent[3], [Event::Lift(VK_S), Event::Lift(VK_CONTROL)]);
   let notch = vec![Event::Wheel { down: 1, right: 0 }];
-  assert_eq!(sent[4..6], [notch.clone(), notch]);
-  let enter = vec![Event::Press(VK_RETURN), Event::Lift(VK_RETURN)];
-  assert_eq!(sent[6..], [vec![Event::Sign('a')], enter, vec![Event::Sign('b')]]);
+  assert_eq!(sent[5..7], [notch.clone(), notch]);
+  let [a, b] = ['a', 'b'].map(|sign| vec![Event::Sign(sign)]);
+  let [press, lift] = [Event::Press(VK_RETURN), Event::Lift(VK_RETURN)].map(|event| vec![event]);
+  assert_eq!(sent[7..], [a, press, lift, b]);
   // No window has got any of it.
   assert_eq!(ask(draws, own::COUNTS_INPUT, 0, 0), 0);
   // The window was in front already for all but the first.
@@ -1417,6 +1420,16 @@ impl Runner for Thinks {
   fn did(&self, did: &Did) {
     panic!("{did:?}");
   }
+
+  fn does(&self, _: &Told) {}
+
+  fn is_watched(&self) -> bool {
+    false
+  }
+
+  fn has_lost_sight(&self) -> bool {
+    false
+  }
 }
 
 #[test]
@@ -1514,7 +1527,7 @@ fn hands_look_for_the_person_right_before_a_key_and_a_drag() {
     assert!(touched.elapsed() >= PACE.person_pauses);
   });
   assert_eq!(room.act(key("ctrl+s")), done(Way::Real, true));
-  assert_eq!(room.desk.sent().len(), 1);
+  assert_eq!(room.desk.sent().len(), 2);
 
   let (_own, room) = takes_only_real_input();
   room.desk.when_brought(|desk, count| {
@@ -1542,7 +1555,7 @@ fn hands_look_for_the_person_right_before_a_key_and_a_drag() {
 #[test]
 fn hands_go_on_where_the_app_has_led_them() {
   // Enter leads to the next field, and the person moves the mouse, at once or later.
-  for moves_at in [2, 3] {
+  for moves_at in [2, 4] {
     let (_own, room) = takes_only_real_input();
     let (world, window) = (room.world.clone(), room.window.clone());
     room.desk.when_sent(move |desk, count| {
@@ -1559,7 +1572,8 @@ fn hands_go_on_where_the_app_has_led_them() {
   }
 
   // The next field is for a password, and the app does not answer when it is asked what has the focus.
-  let (_own, room) = takes_only_real_input();
+  let (own, room) = takes_only_real_input();
+  room.desk.does_not_say_what_has_the_focus_in(own.child("draws"));
   let (world, window) = (room.world.clone(), room.window.clone());
   room.desk.when_sent(move |_, count| {
     if count == 3 {
@@ -1932,6 +1946,29 @@ fn hands_type_no_password() {
     assert!(why(room.act(action)).contains("password"));
   }
   assert!(room.desk.sent().is_empty());
+}
+
+#[test]
+fn hands_write_nothing_more_into_a_field_that_has_become_one_for_a_password() {
+  // An emoji goes there in two halves.
+  for (typed, says) in [("1234", "1 of the 4 signs"), ("😀", "field for a password")] {
+    let own = Own::new(vec![child("field", w!("EDIT"), 0, 0)]);
+    let (room, field) = (Room::new(own.handle), own.child("field"));
+    room
+      .world
+      .focuses(own::aim(own.handle, Some(element(field)), middle(field)));
+    let came = Arc::new(AtomicU32::new(0));
+    let counts = came.clone();
+    own::when_told(field, move |message, _| {
+      if message == WM_CHAR {
+        counts.fetch_add(1, Ordering::SeqCst);
+        ask(field, EM_SETPASSWORDCHAR, usize::from(b'*'), 0);
+      }
+    });
+    let refused = why(room.act(write(typed)));
+    assert!(refused.contains("password") && refused.contains(says), "{refused}");
+    assert_eq!(came.load(Ordering::SeqCst), 1, "{typed}");
+  }
 }
 
 #[test]
@@ -2353,9 +2390,10 @@ fn hands_press_no_key_that_belongs_to_windows() {
     ("f12", vec![], VIRTUAL_KEY(0x7B)),
   ] {
     room.act_with(&mut *hand, key(said)).unwrap();
-    let press = held.iter().copied().chain([pressed]).map(Event::Press);
-    let lift = [pressed].into_iter().chain(held.iter().rev().copied()).map(Event::Lift);
-    assert_eq!(*room.desk.sent().last().unwrap(), press.chain(lift).collect::<Vec<_>>());
+    let press: Vec<_> = held.iter().copied().chain([pressed]).map(Event::Press).collect();
+    let lift = [pressed].into_iter().chain(held.iter().rev().copied());
+    let lift: Vec<_> = lift.map(Event::Lift).collect();
+    assert!(room.desk.sent().ends_with(&[press, lift]), "{said}");
   }
 }
 
@@ -2449,6 +2487,52 @@ fn hands_wait_until_a_window_has_settled_but_not_for_good() {
   assert!((4..9).contains(&took), "{took}");
   world.closes(&window);
   assert_eq!(room.hand().settle(&mut *look, &window), Err(Trouble::Closed));
+}
+
+#[test]
+fn hands_see_a_window_quiet_for_long_enough_also_if_the_first_picture_was_slow() {
+  let (_own, room) = takes_only_real_input();
+  let mut look = room.world.look().unwrap();
+  let taken: Rc<RefCell<Vec<Instant>>> = Rc::default();
+  let takes = taken.clone();
+  room.world.watch(&room.window, move || {
+    if takes.borrow().is_empty() {
+      thread::sleep(Duration::from_millis(300));
+    }
+    takes.borrow_mut().push(Instant::now());
+    String::new()
+  });
+  room.hand().settle(&mut *look, &room.window).unwrap();
+  let taken = taken.borrow();
+  let quiet = *taken.last().unwrap() - taken[0];
+  assert!(quiet >= Duration::from_millis(200), "{quiet:?}");
+}
+
+#[test]
+fn hands_rest_after_a_choice_until_an_app_has_filled_in_what_belongs_to_it() {
+  let own = Own::new(vec![child("combo", w!("COMBOBOX"), 0x3, 0)]);
+  let combo = own.child("combo");
+  for item in ["Dahl", "Zeck"] {
+    ask_with(combo, CB_ADDSTRING, 0, item);
+  }
+  let room = Room::new(own.handle);
+  let since_chosen: Rc<RefCell<Vec<Instant>>> = Rc::default();
+  let seen = since_chosen.clone();
+  room.world.watch(&room.window, move || {
+    let chosen = ask(combo, CB_GETCURSEL, 0, 0);
+    if chosen == 1 {
+      seen.borrow_mut().push(Instant::now());
+    }
+    chosen.to_string()
+  });
+  let zeck = Action::Set {
+    target: room.control(combo),
+    value: "Zeck".into(),
+  };
+  assert_eq!(room.act(zeck), done(Way::Message, true));
+  let seen = since_chosen.borrow();
+  let quiet = *seen.last().unwrap() - seen[0];
+  assert!(quiet >= Duration::from_millis(200), "{quiet:?}");
 }
 
 #[test]
@@ -2550,6 +2634,10 @@ impl Look for Finds {
     self.world.has_written(window, field, text, replaces_all)
   }
 
+  fn last_place(&self, window: &Window, target: Target) -> Option<(Handle, Point)> {
+    self.world.last_place(window, target)
+  }
+
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble> {
     self.world.aim(window, target)
   }
@@ -2581,6 +2669,8 @@ fn hands_start_an_app_that_does_not_end_with_them() {
   let gone = room.hand().start(&mut look, &app(Path::new(r"C:\gone\gone.exe")));
   assert!(matches!(gone, Err(Trouble::Refused(why)) if why.contains("not installed any more")));
   assert!(room.did().is_empty());
+  let starts = Told::Starts { app: "Starts".into() };
+  assert_eq!(room.listening.told.take(), [starts.clone(), Told::Rests]);
 
   let shows = app(&compile(folder.path(), "shows", &shows, &[]));
   // It comes to the front only some time after its window is there.
@@ -2595,6 +2685,11 @@ fn hands_start_an_app_that_does_not_end_with_them() {
   assert_eq!(room.desk.brought(), [persons()]);
   let window = look.windows(&shows).unwrap().remove(0);
   let ends = own::Ends(window.handle);
+  let uses = Told::Uses {
+    window: window.handle.0 as i64,
+    app: "Starts".into(),
+  };
+  assert_eq!(room.listening.told.take(), [starts.clone(), uses]);
   assert_eq!(own::program_of_the_parent(window.handle), "explorer.exe");
   let start = Did {
     app: "Starts".into(),
@@ -2613,4 +2708,5 @@ fn hands_start_an_app_that_does_not_end_with_them() {
   look.world = MadeUp::new();
   let none = hand.start(&mut look, &nothing);
   assert!(matches!(none, Err(Trouble::Refused(why)) if why.contains("no window for 2 seconds")));
+  assert_eq!(room.listening.told.take(), [starts, Told::Rests]);
 }

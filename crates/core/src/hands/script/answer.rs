@@ -14,10 +14,12 @@ const MOST_PAST: usize = 20;
 /// Of those that a script takes, also if it shows none of them.
 const MOST_TAKEN: usize = 20;
 const LONGEST_TITLE: usize = 200;
+const MOST_CAME_OUT: usize = 5;
 
 pub struct Failure {
   pub at: Option<u32>,
   pub why: String,
+  pub refusal: Option<u32>,
 }
 
 #[derive(Default)]
@@ -140,6 +142,7 @@ impl Session {
     let failure = self.judged(failure, false);
     let mut parts = Vec::new();
     let failed = failure.is_some();
+    let refusal = failure.as_ref().and_then(|failure| failure.refusal);
     parts.extend(failure.map(|failure| self.failed(failure)));
     let shown = &self.shown;
     if !shown.text.is_empty() {
@@ -153,6 +156,7 @@ impl Session {
     }
     parts.extend(changes);
     parts.extend(self.ways());
+    parts.extend(self.typed_otherwise());
     parts.extend(picture);
     let memory = memory.unwrap_or_else(|why| {
       parts.push(why);
@@ -180,6 +184,8 @@ impl Session {
       text: parts.join("\n\n"),
       pictures: pictures.map(|&at| self.shown.taken[at].picture.image.clone()).collect(),
       failed,
+      refusal,
+      by_esc: self.stopped == Some(Why::Esc),
       memory,
     }
   }
@@ -194,12 +200,13 @@ impl Session {
     }
     let Some(why) = self.stopped else { return failure };
     Some(Failure {
+      refusal: None,
       at: failure.and_then(|failure| failure.at),
       why: why.to_string(),
     })
   }
 
-  fn failed(&self, Failure { at, why }: Failure) -> String {
+  fn failed(&self, Failure { at, why, .. }: Failure) -> String {
     let mut said = match at {
       Some(at) => format!("Failed in {} {at}: {why}", self.counts_in),
       None => format!("Failed: {why}"),
@@ -234,6 +241,22 @@ impl Session {
       0 => last,
       more => format!("{more} others and then {last}"),
     }
+  }
+
+  fn typed_otherwise(&self) -> Option<String> {
+    let told = self.came_out.iter().take(MOST_CAME_OUT).map(|(at, text)| {
+      let place = at.map(|at| format!(" in {} {at}", self.counts_in)).unwrap_or_default();
+      let [meant, is] = [&text.meant, &text.is].map(|text| Value::from(text.as_str()));
+      format!("What was typed{place} came out differently. Typed: {meant}. In the field: {is}.")
+    });
+    let mut told: Vec<_> = told.collect();
+    let more = self.came_out.len().saturating_sub(MOST_CAME_OUT);
+    if more > 0 {
+      told.push(format!("So did {more} more texts."));
+    }
+    let advice = "The app may have changed that by itself, or may have mixed up what was typed. Nothing was typed again: \
+                  look, and mend it if it is wrong.";
+    (!told.is_empty()).then(|| [&told[..], &[advice.into()]].concat().join("\n"))
   }
 
   fn ways(&self) -> Option<String> {

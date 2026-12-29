@@ -11,7 +11,7 @@ use simpleharness_core::tools::ToolCall;
 use simpleharness_core::work::room::Agents;
 use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::{ChatId, Message};
-use simpleharness_link::messages::{Ask, Reply, With};
+use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::settings::{Change, Typed};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
@@ -244,8 +244,8 @@ impl<'a> Ground<'a> {
 
   async fn asks_for_standing(&self, account: &str, does: Does) -> bool {
     self.accounts.next(account, does);
-    match self.screen.ask(Ask::Standing(account.into())).await {
-      Ok(Reply::Standing(_)) => true,
+    match self.screen.standing(account).await {
+      Ok(_) => true,
       Err(refusal) if matches!(refusal.kind, FailureKind::AtLimit { .. }) => false,
       other => panic!("{other:?}"),
     }

@@ -3,9 +3,16 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 use std::{env, fs, io};
 
+use tokio::time::{Instant, sleep};
+
 pub const ID: &str = "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App";
+
+const PAUSE: Duration = Duration::from_millis(50);
+const AT_REST: Duration = Duration::from_secs(1);
+const LONGEST: Duration = Duration::from_secs(15);
 
 const PACKAGE: &str = "Microsoft.WindowsNotepad_8wekyb3d8bbwe";
 
@@ -35,12 +42,65 @@ impl Kept {
     self.0.iter().filter(is_tab).count()
   }
 
-  pub fn has_all_of(&self, now: &Self) -> bool {
-    now.0.is_subset(&self.0)
+  /// Notepad writes its tabs down only once its window is gone, and one that ran before can go on after that. So this waits until
+  /// nothing new has come for a while. `None` if there was nothing.
+  pub async fn take_away_what_is_new(
+    &self,
+    now: impl Fn() -> Self,
+    make_folder: impl Fn() -> io::Result<PathBuf>,
+  ) -> Option<io::Result<PathBuf>> {
+    let ends = Instant::now() + LONGEST;
+    let mut since = Instant::now();
+    let mut last = BTreeSet::new();
+    let mut folder = None;
+    let mut failed = None;
+    loop {
+      let now = now();
+      let new = self.new_in(&now);
+      if new != last {
+        (since, last) = (Instant::now(), new);
+      }
+      let is_over = Instant::now() >= ends;
+      if since.elapsed() >= AT_REST || is_over {
+        if last.is_empty() {
+          break;
+        }
+        let to = match folder.take() {
+          Some(folder) => Ok(folder),
+          None => make_folder(),
+        };
+        failed = match to {
+          Ok(to) => {
+            let moved = self.move_what_is_new(&now, &to);
+            folder = Some(to);
+            moved.err()
+          }
+          Err(why) => Some(why),
+        };
+        if is_over {
+          break;
+        }
+        since = Instant::now();
+      }
+      sleep(PAUSE).await;
+    }
+    failed.map(Err).or(folder.map(Ok))
+  }
+
+  fn new_in(&self, now: &Self) -> BTreeSet<(PathBuf, Option<(u64, SystemTime)>)> {
+    let state = |file: &PathBuf| {
+      let about = fs::metadata(file).ok()?;
+      Some((about.len(), about.modified().ok()?))
+    };
+    now
+      .0
+      .difference(&self.0)
+      .map(|file| (file.clone(), state(file)))
+      .collect()
   }
 
   /// One of them can be a tab that the person has opened meanwhile, with a text that is saved nowhere else.
-  pub fn move_what_is_new(&self, now: &Self, to: &Path) -> io::Result<()> {
+  fn move_what_is_new(&self, now: &Self, to: &Path) -> io::Result<()> {
     for new in now.0.difference(&self.0) {
       let [Some(folder), Some(name)] = [new.parent().and_then(Path::file_name), new.file_name()] else {
         continue;
@@ -69,14 +129,14 @@ mod tests {
     fs::write(tabs.join("a-1.0.bin"), "left").unwrap();
     let before = Kept::of(state.path());
     assert_eq!(before.tabs(), 0);
-    assert!(before.has_all_of(&Kept::of(state.path())));
+    assert!(before.new_in(&Kept::of(state.path())).is_empty());
 
     fs::write(tabs.join("b-2.bin"), "a tab").unwrap();
     fs::write(tabs.join("b-2.0.bin"), "its state").unwrap();
     fs::write(windows.join("c-3.0.bin"), "a window").unwrap();
     let after = Kept::of(state.path());
     assert_eq!(after.tabs(), 1);
-    assert!(!before.has_all_of(&after));
+    assert_eq!(before.new_in(&after).len(), 3);
     let moved = tempfile::tempdir().unwrap();
     before.move_what_is_new(&after, moved.path()).unwrap();
     assert_eq!(Kept::of(state.path()).0, before.0);
@@ -86,5 +146,34 @@ mod tests {
       (&*read("TabState/b-2.bin"), &*read("WindowState/c-3.0.bin")),
       ("a tab", "a window")
     );
+  }
+
+  #[tokio::test]
+  async fn prove_computer_takes_away_a_tab_that_notepad_writes_down_late_and_none_from_before() {
+    let state = tempfile::tempdir().unwrap();
+    let tabs = state.path().join("TabState");
+    fs::create_dir(&tabs).unwrap();
+    fs::write(tabs.join("theirs.bin"), "from before").unwrap();
+    let results = tempfile::tempdir().unwrap();
+    let to = results.path().join("notepad");
+    let before = Kept::of(state.path());
+    let take = || before.take_away_what_is_new(|| Kept::of(state.path()), || fs::create_dir(&to).map(|()| to.clone()));
+    assert!(take().await.is_none());
+    assert!(!to.exists());
+
+    let writes = async {
+      sleep(AT_REST / 2).await;
+      fs::write(tabs.join("ours.bin"), "a t").unwrap();
+      sleep(AT_REST / 2).await;
+      fs::write(tabs.join("ours.bin"), "a tab").unwrap();
+      sleep(AT_REST + AT_REST / 2).await;
+      fs::write(tabs.join("ours.0.bin"), "its state").unwrap();
+    };
+    let (taken, ()) = tokio::join!(take(), writes);
+    assert_eq!(taken.unwrap().unwrap(), to);
+    assert_eq!(Kept::of(state.path()).0, before.0);
+    assert_eq!(fs::read_to_string(tabs.join("theirs.bin")).unwrap(), "from before");
+    let read = |file: &str| fs::read_to_string(to.join("TabState").join(file)).unwrap();
+    assert_eq!((&*read("ours.bin"), &*read("ours.0.bin")), ("a tab", "its state"));
   }
 }

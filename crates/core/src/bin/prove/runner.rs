@@ -19,11 +19,12 @@ use simpleharness_core::work::{Means, program};
 use simpleharness_link::local::Local;
 
 use super::arguments::Who;
-use super::computer::{Terms, tool};
+use super::computer::{self, Terms};
 use super::keys::MemoryKeys;
 use super::model::Model;
 
 pub const RUNNER: &str = "runner";
+pub const SCREEN: &str = "screen";
 const CLAUDE: &str = "--claude";
 const CODEX: &str = "--codex";
 const SEARCH: &str = "--search";
@@ -132,11 +133,11 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
     searchers: instead
       .search
       .map(|words| Arc::new(MadeUp { words }) as Arc<dyn Searchers>),
-    more_tools: instead.computer.map(tool).transpose()?.into_iter().collect(),
     usage_not_twice_within: NOT_TWICE_WITHIN,
     notifier: Arc::new(Nobody),
     clock: Arc::new(SystemClock::default()),
     git: None,
+    computer: instead.computer.map(computer::means).transpose()?.unwrap_or_default(),
     updates: None,
   })
 }
@@ -216,10 +217,11 @@ impl Agents for Scripted {
 #[cfg(test)]
 mod tests {
   use simpleharness_core::hands::{Largest, Program};
+  use simpleharness_core::tools::computer::{Form, Means as ComputerMeans};
 
   use super::*;
 
-  fn tools(computer: Option<Terms>) -> Vec<String> {
+  fn read_again(computer: Option<Terms>) -> ComputerMeans {
     let folder = tempfile::tempdir().unwrap();
     let instead = StandIns {
       computer,
@@ -233,14 +235,13 @@ mod tests {
     let given = given.chain([folder.path().into()]).collect();
     let (data, read) = read(given).unwrap();
     assert_eq!((&*data, &read), (folder.path(), &instead));
-    let new = means(&data, read).unwrap().more_tools;
-    new.iter().map(|new| new().definition().name).collect()
+    means(&data, read).unwrap().computer
   }
 
   #[test]
   fn prove_gives_its_runner_the_tool_for_apps_only_on_its_terms() {
-    assert!(tools(None).is_empty());
-    let terms = Terms {
+    assert!(read_again(None).proof.is_none());
+    let terms = |without_input| Terms {
       apps: vec![
         Program::File(r"C:\Windows\a form.exe".into()),
         Program::AppId("Contoso.Notes_8wekyb3d8bbwe!App".into()),
@@ -250,8 +251,13 @@ mod tests {
         side: 1300,
         pixels: 1300 * 1300,
       }),
-      without_input: false,
+      without_input,
     };
-    assert_eq!(tools(Some(terms)), ["computer"]);
+    let computer = read_again(Some(terms(false)));
+    let proof = computer.proof.unwrap();
+    assert_eq!((proof.form, proof.sees.unwrap().side), (Form::List, 1300));
+    assert!(computer.screen.program.ends_with("simpleharness.exe"));
+    let unseen = read_again(Some(terms(true)));
+    assert_eq!(unseen.screen.arguments, [SCREEN]);
   }
 }

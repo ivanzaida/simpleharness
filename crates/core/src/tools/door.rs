@@ -17,7 +17,7 @@ use tokio_util::task::TaskTracker;
 use tokio_util::task::task_tracker::TaskTrackerToken;
 use url::Url;
 
-use super::approval::{Approval, Grant, Mode, Need, Request, Verdict};
+use super::approval::{Approval, Grant, Mode, Need, NotAllowed, Request, Verdict};
 use super::change::{Changes, FileChange, Ready};
 use super::changing::{Changing, door_of};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
@@ -223,7 +223,7 @@ impl Desk {
     }
   }
 
-  async fn ask(self: &Arc<Self>, who: &Who, request: &Request) -> Result<Allowed, String> {
+  async fn ask(self: &Arc<Self>, who: &Who, request: &Request) -> Result<Allowed, NotAllowed> {
     if who.script.is_some() {
       if let Some(grant @ Grant::Secrets(_)) = self.approval.ask(who, request).await? {
         self.approval.keep(grant, &self.workspace);
@@ -569,8 +569,10 @@ impl Visit {
             Ok(Allowed::Meanwhile) => None,
             Ok(Allowed::ByAnswer(_)) => Some((request, Ok(()))),
             Err(no) => {
-              self.aside().why_not = Some(WhyNot::Denied("You have said no to this step.".into()));
-              Some((request, Err(no)))
+              if matches!(no, NotAllowed::Denied(_)) {
+                self.aside().why_not = Some(WhyNot::Denied("You have said no to this step.".into()));
+              }
+              Some((request, Err(no.to_string())))
             }
           };
         }
@@ -986,8 +988,16 @@ impl Asks {
     &self.visit.who
   }
 
+  pub fn call(&self) -> &str {
+    &self.call.id
+  }
+
   pub fn workspace(&self) -> &Workspace {
     &self.visit.door.desk.workspace
+  }
+
+  pub(super) fn hidden(&self) -> &Hidden {
+    &self.visit.door.desk.hidden
   }
 
   /// What these files with keys hold can be in the answer too, from an earlier call.
@@ -997,10 +1007,10 @@ impl Asks {
 
   /// An error is the no, or the reason why nobody could be asked.
   pub async fn allow(&self, need: Need) -> Result<(), String> {
-    self.allow_and_more(need).await.map(drop)
+    self.permission(need).await.map(drop).map_err(|error| error.to_string())
   }
 
-  pub(crate) async fn allow_and_more(&self, need: Need) -> Result<Yes, String> {
+  pub(crate) async fn permission(&self, need: Need) -> Result<Yes, NotAllowed> {
     let asks = self.clone();
     let looked = tokio::task::spawn_blocking(move || {
       asks.files_with_keys().extend(with_keys(std::slice::from_ref(&need)));
@@ -1010,12 +1020,12 @@ impl Asks {
         Verdict::Asks(offers) => {
           let call = ToolCall::clone(&asks.call);
           let request = Request::new(call, needs, Arc::default(), offers, asks.workspace().root());
-          Ok(Some(request.with_hidden(asks.visit.door.desk.hidden.clone())))
+          Ok(Some(request.with_hidden(asks.hidden().clone())))
         }
-        Verdict::Refuses(why) => Err(why.into()),
+        Verdict::Refuses(why) => Err(NotAllowed::Rule(why)),
       }
     });
-    let Some(request) = looked.await.unwrap_or_else(|error| Err(broke(&error)))? else {
+    let Some(request) = looked.await.map_err(|error| NotAllowed::Failed(broke(&error)))?? else {
       return Ok(Yes::NotAsked);
     };
     let answer = self.visit.door.desk.ask(&self.visit.who, &request).await;
@@ -1025,7 +1035,9 @@ impl Asks {
       Err(_) => (self.clone(), Decided::Refused),
     };
     let noted = tokio::task::spawn_blocking(move || asks.decided(&request.needs[0], decided));
-    let noted = noted.await.unwrap_or_else(|error| Err(broke(&error)));
+    let noted = noted
+      .await
+      .unwrap_or_else(|error| Err(NotAllowed::Failed(broke(&error))));
     let allowed = answer?;
     noted.map(|()| match allowed {
       Allowed::ByAnswer(grant) => Yes::OfThePerson(grant),
@@ -1038,7 +1050,7 @@ impl Asks {
   }
 
   /// Before it is done, as with every other call.
-  fn decided(&self, need: &Need, decided: Decided) -> Result<(), String> {
+  fn decided(&self, need: &Need, decided: Decided) -> Result<(), NotAllowed> {
     let about = About {
       with: self.visit.with.clone(),
       call: self.call.clone(),
@@ -1049,7 +1061,7 @@ impl Asks {
     };
     let record = Record::on_the_way(&self.visit.who, &about, need.logged());
     match self.visit.door.desk.write_down(record, || Ok(())) {
-      Err(NotDone::Record(error)) => Err(not_logged(&error).text),
+      Err(NotDone::Record(error)) => Err(NotAllowed::Failed(not_logged(&error).text)),
       _ => Ok(()),
     }
   }

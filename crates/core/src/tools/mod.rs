@@ -10,7 +10,7 @@ mod changing;
 pub(crate) mod chat_history;
 pub mod chats;
 pub mod commands;
-#[cfg(windows)]
+#[cfg_attr(not(windows), path = "computer/none.rs")]
 pub mod computer;
 pub mod delegate;
 pub(crate) mod door;

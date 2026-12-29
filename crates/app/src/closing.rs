@@ -4,7 +4,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::core::{Memo, Signal};
 use lurq::node::Element;
-use simpleharness_link::chat::Listed;
+use simpleharness_link::chat::{ChatId, Listed, Question};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::clock::Clock;
@@ -15,18 +15,22 @@ use simpleharness_ui::rows::{Entry, Mark, card, folding, row};
 
 use crate::desk::Desk;
 use crate::errand::Errand;
-use crate::known::{Busy, Connection, Known};
+use crate::known::{Busy, Connection};
 use crate::place::{Dialog, Opened};
+use crate::story::Asked;
+use crate::web::pages::Use;
 
 const AT_FIRST: usize = 3;
 
 pub fn ask(desk: &Desk) {
-  if !GoesOn::now(&desk.known).is_asked_about {
+  if !GoesOn::now(desk).is_asked_about {
     close(desk);
     return;
   }
   desk.window.set_minimized(false);
   desk.dialogs.open_over(Dialog::Closing);
+  // This one question is about all of it.
+  desk.pages.asks_nothing_more();
 }
 
 pub fn watch(desk: &Desk) {
@@ -45,8 +49,8 @@ pub(crate) fn close(desk: &Desk) {
   desk.window.close();
 }
 
-pub(crate) fn busy_chats(known: &Known) -> Vec<ChatThatGoesOn> {
-  let mut chats = GoesOn::now(known).chats;
+pub(crate) fn busy_chats(desk: &Desk) -> Vec<ChatThatGoesOn> {
+  let mut chats = GoesOn::now(desk).chats;
   chats.retain(|chat| matches!(chat.what, What::IsBusy(_)));
   chats
 }
@@ -55,6 +59,7 @@ pub(crate) fn busy_chats(known: &Known) -> Vec<ChatThatGoesOn> {
 struct GoesOn {
   chats: Vec<ChatThatGoesOn>,
   have_planned: usize,
+  agent_of_each_page_in_use: Vec<String>,
   is_asked_about: bool,
 }
 
@@ -63,6 +68,7 @@ pub(crate) struct ChatThatGoesOn {
   chat: Listed,
   project: String,
   what: What,
+  waits_only_in_a_page: bool,
 }
 
 /// The order counts.
@@ -73,9 +79,19 @@ enum What {
 }
 
 impl GoesOn {
-  fn now(known: &Known) -> Self {
+  fn now(desk: &Desk) -> Self {
+    let known = &desk.known;
     // All are read before anything is decided: a memo follows only what its first run has read.
     let (settings, chats, connection) = (known.settings().get(), known.chats().get(), known.connection().get());
+    let (used, shown) = (desk.pages.used().get(), known.shown().get());
+    let is_another = |asked: &Arc<Asked>| !matches!(asked.question, Question::InPage(_));
+    let shown_asks_more = shown.asked.with(|asked| asked.iter().any(is_another));
+    let shown = shown.number.get();
+    // Of a chat that is not shown the window knows only its own pages.
+    let waits_only_in_a_page = |chat: ChatId| {
+      let asks = |used: &Use| used.chat == Some(chat) && used.waits_for_you;
+      used.iter().any(asks) && !(shown == Some(chat) && shown_asks_more)
+    };
     // What ran in a runner went with it. What is planned goes with the next one, and that is being started already.
     let is_there = connection == Connection::There;
     let has_runner = !matches!(connection, Connection::Gone { .. });
@@ -94,19 +110,30 @@ impl GoesOn {
         chat: chat.clone(),
         project: written_out(project).into_owned(),
         what: what.or(next.map(|next| What::HasPlanned { next }))?,
+        waits_only_in_a_page: waits_only_in_a_page(chat.id),
       })
     });
     let mut chats: Vec<_> = goes_on.collect();
     chats.sort_by_key(|chat| chat.what);
+    let in_use = used.iter().filter(|used| used.is_named_at_the_page && is_there);
     Self {
       chats,
       have_planned,
+      agent_of_each_page_in_use: in_use.map(|used| used.who.agent.clone()).collect(),
       is_asked_about,
     }
   }
 
+  fn says_of_pages(&self, words: &Words) -> Option<Arc<str>> {
+    match &*self.agent_of_each_page_in_use {
+      [] => None,
+      [agent] => Some(words.t_args("closing.in_page", [("agent", written_out(agent))])),
+      all => Some(words.t_count("closing.in_pages", all.len())),
+    }
+  }
+
   fn says(&self, words: &Words) -> Option<Arc<str>> {
-    let is_waited_for = |chat: &ChatThatGoesOn| chat.what == What::IsBusy(Busy::Waits);
+    let is_waited_for = |chat: &ChatThatGoesOn| chat.what == What::IsBusy(Busy::Waits) && !chat.waits_only_in_a_page;
     let waits = self.chats.iter().any(is_waited_for).then(|| words.t("closing.waits"));
     let planned = (self.have_planned > 0).then(|| words.t_count("closing.planned", self.have_planned));
     match (waits, planned) {
@@ -158,10 +185,10 @@ impl Component for Closing {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let known = desk.known.clone();
+    let now = desk.clone();
     Self {
       desk,
-      goes_on: ctx.memo(move || GoesOn::now(&known)),
+      goes_on: ctx.memo(move || GoesOn::now(&now)),
       has_all: ctx.signal(false),
       stopping: Errand::default(),
     }
@@ -193,6 +220,7 @@ impl Component for Closing {
     question(ctx, &opened, &words.t("closing.title"))
       .id("closing")
       .children(card)
+      .children(goes_on.says_of_pages(&words).map(|what| says(&what)))
       .children(goes_on.says(&words).map(|what| says(&what)))
       .children(refusal.map(|refusal| refused(&words.told(&refusal.told))))
       .footer(buttons([stop, keep]))

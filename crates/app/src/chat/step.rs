@@ -1,5 +1,6 @@
 mod groups;
 mod helper;
+mod in_page;
 pub mod output;
 pub mod thought;
 
@@ -22,6 +23,7 @@ use simpleharness_ui::theme::Space;
 
 pub(crate) use self::groups::keep_open;
 use self::helper::{HelperIsAt, HelperIsAtProps};
+use self::in_page::{InPage, is_beside};
 use self::output::{AnsweredProps, Printing, PrintingProps, forget};
 use crate::chat::picture::{AtEnd, AtEndProps, small};
 use crate::chat::title::TitleNow;
@@ -101,6 +103,11 @@ impl Component for StepLine {
           desk.side.open(chat.pane_of(&desk.known, helper, pane));
           return;
         }
+        if let Some(used) = is_beside(&desk, &chat, helper, step) {
+          desk.pages.bring_to_front(&chat, used.tab);
+          desk.side.open(Pane::Browser);
+          return;
+        }
         let was_open = fold.get_untracked() == Fold::Open;
         if was_open {
           forget(&chat, key);
@@ -171,6 +178,14 @@ impl Component for StepLine {
       .link()
       .is_some_and(|pane| self.link.get(&self.desk.side, &shown_as(pane)));
     let words = Words::of(ctx);
+    let in_page = InPage::of(&self.desk, &chat, helper, said);
+    if let Some(in_page) = in_page {
+      return Column::new()
+        .width(ALL)
+        .overflow_visible()
+        .ref_element(self.element.clone())
+        .child(in_page.step(&id, said, &words, &self.desk.clock, self.on_press.clone()));
+    }
     let did = match said.did.chat() {
       Some(chat) => &said.did.with_chat(self.title.get(&self.desk.known, chat)),
       None => &said.did,
@@ -315,6 +330,7 @@ fn below(
       script: code,
       back,
       pictures,
+      ..
     } => {
       let pictures = (!pictures.is_empty()).then(|| small(chat, id, pictures, Whose::Tool));
       let back = back.as_ref().map(|back| came_back(&format!("{id}-back"), back));

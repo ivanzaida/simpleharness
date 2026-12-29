@@ -2,6 +2,7 @@ pub mod explored;
 pub mod goal;
 mod looked_back;
 pub mod mail;
+pub mod programs;
 mod ran;
 mod scheduled;
 pub mod tested;
@@ -12,6 +13,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use simpleharness_link::changes::{Edited, Lines};
 use simpleharness_link::helper::Stage;
+use simpleharness_link::question::AskedInPage;
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, ToolAnswer};
 use simpleharness_ui::sent::Sent;
@@ -22,10 +24,11 @@ use crate::story::asked::{Asking, Permit};
 use crate::story::lines::event::{Back, Called};
 use crate::story::steps::explored::Looks;
 use crate::story::steps::mail::{OfMail, held_by_another};
+use crate::story::steps::programs::Programs;
 use crate::story::steps::ran::{How, Ran};
 use crate::story::steps::tested::Tested;
 use crate::story::steps::words::{Form, command, did, one_line, text};
-use crate::story::{Brought, Goes, Opens, Outcome, Says, Step, Word};
+use crate::story::{Brought, Goes, InBrowser, Opens, Outcome, Says, Step, Word};
 
 /// The runner counts its commands from 1: it has none with this number, so the answer of the call is shown.
 const FORGOTTEN: u32 = 0;
@@ -38,6 +41,7 @@ pub struct Call {
   pub looks: Option<Looks>,
   pub permit: Permit,
   pub asking: Option<Asking>,
+  pub in_page: Option<(u64, AskedInPage)>,
   pub changes: Vec<Edited>,
   pub handed: Option<Handed>,
   pub script: Option<Arc<crate::story::Run>>,
@@ -45,6 +49,7 @@ pub struct Call {
   pub aims: Option<Word>,
   pub mail: OfMail,
   pub back: Option<(u64, Back)>,
+  pub programs: Programs,
   ran: Option<Ran>,
 }
 
@@ -103,6 +108,7 @@ impl Call {
       looks: Looks::of(&called.tool, &called.arguments),
       permit: Permit::default(),
       asking: None,
+      in_page: None,
       changes: Vec::new(),
       handed: None,
       script: None,
@@ -110,6 +116,7 @@ impl Call {
       aims: None,
       mail: OfMail::default(),
       back: None,
+      programs: Programs::default(),
       ran: None,
     }
   }
@@ -216,6 +223,11 @@ impl Call {
     self.back.is_none() && is_asked
   }
 
+  pub fn asks_in_page(&self) -> Option<&AskedInPage> {
+    let asks = self.in_page.as_ref().filter(|_| self.back.is_none());
+    asks.map(|(_, asked)| asked)
+  }
+
   fn has_pictures(&self) -> bool {
     self.back.as_ref().is_some_and(|(_, back)| !back.pictures.is_empty())
   }
@@ -236,6 +248,7 @@ impl Call {
     let from = match &*self.tool {
       "read_file" => text(&self.arguments, "path")?.rsplit(['/', '\\']).next(),
       "browser" => return self.sites(),
+      "computer" => return self.programs.names(),
       "web_fetch" => text(&self.arguments, "url"),
       "chat_history" => text(&self.arguments, "picture"),
       "use_command" => {
@@ -258,6 +271,9 @@ impl Call {
   }
 
   fn step(&self, stands: Stands) -> Step {
+    if !self.programs.is_empty() {
+      return self.programs.step(self.opens(stands.state), self.brought(), stands);
+    }
     let Stands {
       state,
       mut result,
@@ -307,7 +323,7 @@ impl Call {
       lines,
       result,
       pictures: self.brought(),
-      opens: if form == Form::Wants && !self.is("send_message") {
+      opens: if form == Form::Wants && !self.is("send_message") && !self.is("computer") {
         Opens::Nothing
       } else {
         self.opens(state)
@@ -319,8 +335,15 @@ impl Call {
   fn stands(&self, over: Option<&Ended>) -> Stands {
     // Once it has its answer, how its turn ends says nothing of it any more.
     let over = over.filter(|_| self.back.is_none());
+    if self.is("computer") && self.permit.is_withdrawn && self.back.as_ref().is_none_or(|(_, back)| back.answer.failed)
+    {
+      return Stands {
+        form: Form::Wants,
+        ..Stands::stopped(None, over)
+      };
+    }
     // A script has done something before it asks, and can go on after a no.
-    let asks_on_its_way = self.is("browser");
+    let asks_on_its_way = self.is("browser") || self.is("computer");
     if self.permit.is_denied && !asks_on_its_way {
       return Stands {
         state: State::Done { after: None },
@@ -355,7 +378,7 @@ impl Call {
     match (&self.back, over) {
       (Some((at, back)), _) => {
         let after = self.takes_time().then(|| at.saturating_sub(since));
-        if back.answer.failed && self.permit.is_denied {
+        if back.answer.failed && self.permit.is_denied && self.programs.is_empty() {
           Stands {
             result: vec![Outcome::Denied],
             ..Stands::failed(after)
@@ -487,12 +510,17 @@ impl Call {
         let helper = self.handed.as_ref().map(|handed| handed.helper);
         Opens::Pane(Pane::Helpers { helper })
       }
-      ("browser", _) => {
+      ("browser" | "computer", _) => {
         let pictures = self.back.as_ref().map(|(_, back)| back.pictures.clone());
         Opens::Used {
           script: text(&self.arguments, "code").unwrap_or_default().into(),
           back: self.answer_with_what_is_around_the_frame(),
           pictures: pictures.unwrap_or_default(),
+          asks: self.asks_in_page().map(|asked| InBrowser {
+            call: asked.call,
+            words: asked.words.as_str().into(),
+          }),
+          is_computer: self.is("computer"),
         }
       }
       (_, State::Failed { .. }) => sent(),
@@ -586,6 +614,9 @@ impl Call {
 
   /// Until the answer says it, it is only what the script begins with.
   fn sites(&self) -> Option<String> {
+    if let Some(asked) = self.asks_in_page() {
+      return Some(one_line(without_scheme(&asked.site)));
+    }
     let answer = self.back.as_ref().and_then(|(_, back)| in_frame(&back.answer.text));
     // The runner puts a site that a page has chosen into no sentence of its own, but into the last line of the frame.
     let said = answer.and_then(
@@ -597,7 +628,9 @@ impl Call {
     let sites = match said {
       Some(sites) => Some(sites.to_owned()),
       None => self.permit.site.clone().or_else(|| {
-        let (_, rest) = text(&self.arguments, "code")?.split_once("page.goto(")?;
+        let code = text(&self.arguments, "code")?;
+        let opens = ["page.goto(", "browser.show("].into_iter();
+        let (_, rest) = code.split_at(opens.filter_map(|opens| Some(code.find(opens)? + opens.len())).min()?);
         let quote = rest.chars().next().filter(|quote| "\"'`".contains(*quote))?;
         let address = rest[1..].split(quote).next()?;
         let (scheme, rest) = address.split_once("://")?;
@@ -676,6 +709,10 @@ impl Stands {
       form: Form::Did,
     }
   }
+}
+
+fn without_scheme(site: &str) -> &str {
+  site.split_once("://").map_or(site, |(_, site)| site)
 }
 
 fn only(text: &str, of: &ToolAnswer) -> Option<Arc<ToolAnswer>> {

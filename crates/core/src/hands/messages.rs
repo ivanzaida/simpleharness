@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use simpleharness_link::on_screen::Act;
 
 use super::{App, Did, Largest};
 use crate::question::Who;
@@ -14,7 +15,23 @@ use crate::tools::Image;
 pub enum Order {
   Run(Box<Run>),
   /// To the last [`News::Asks`]. The refusal is for the model.
-  Answer(Result<(), String>),
+  Answer(Result<(), Refused>),
+  /// It can come at any time, also between two runs. Until the first one the hands wait for no cursor. After a `false` they do
+  /// nothing until the next `true`, for nobody would see it.
+  Watched(bool),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Refused {
+  pub why: String,
+  // Only for a permission decision. Waiting for the mouse or losing the overlay can fail too.
+  pub decision: Option<u32>,
+}
+
+impl From<String> for Refused {
+  fn from(why: String) -> Self {
+    Self { why, decision: None }
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -48,6 +65,9 @@ pub enum News {
   /// Before this it may take long: Windows looks through a program that is new to it.
   Ready,
   Asks(Wish),
+  /// For the screen, where others may look on: no typed text, no title of a window and no name of a control is in it. The
+  /// hands stand still while nobody reads it, so whoever passes it on must not wait for the program that shows it.
+  Does(Act),
   Did(Did),
   End(End),
 }
@@ -72,6 +92,10 @@ pub struct End {
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub pictures: Vec<Image>,
   pub failed: bool,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub refusal: Option<u32>,
+  /// Esc has to do what Stop does, and this ends only the call.
+  pub by_esc: bool,
   /// `None` if it is to stay as it was.
   pub memory: Option<Value>,
 }
@@ -82,6 +106,8 @@ impl End {
       text: why.to_string(),
       pictures: Vec::new(),
       failed: true,
+      refusal: None,
+      by_esc: false,
       memory: None,
     }
   }

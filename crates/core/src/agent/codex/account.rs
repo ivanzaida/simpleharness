@@ -95,7 +95,6 @@ fn claimed(home: &Path) -> Option<Standing> {
   Some(Standing {
     name: claims.email.or_else(|| claims.profile?.email),
     plan: claims.auth.and_then(|auth| auth.chatgpt_plan_type).map(plan),
-    version: None,
   })
 }
 

@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Messages, News};
-use simpleharness_link::pages::{AllowedPage, Does, PageAnswer};
+use simpleharness_link::pages::{AllowedPage, Does, PageAnswer, PersonHas};
 use simpleharness_link::question::Who;
 use simpleharness_link::serve::{Untold, Window};
 use tokio::sync::mpsc;
@@ -30,10 +30,17 @@ struct Open {
   heard: mpsc::UnboundedSender<Heard>,
 }
 
+#[derive(Clone, Copy)]
+pub struct Asking<'a> {
+  pub chat: ChatId,
+  pub who: &'a Who,
+  pub turn: Option<u64>,
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Heard {
   Says(Box<PageAnswer>),
-  Waits { for_person: bool },
+  Waits { for_person: bool, until: Option<PersonHas> },
 }
 
 /// Dropped without an answer, it is given up in the window as well.
@@ -110,10 +117,10 @@ impl Pages {
     }
   }
 
-  pub fn waits(&self, window: &Window<Messages>, call: u64, for_person: bool) {
+  pub fn waits(&self, window: &Window<Messages>, call: u64, for_person: bool, until: Option<PersonHas>) {
     let inner = self.inner();
     if inner.is_asked(window, call) {
-      let _ = inner.calls[&call].heard.send(Heard::Waits { for_person });
+      let _ = inner.calls[&call].heard.send(Heard::Waits { for_person, until });
     }
   }
 
@@ -148,8 +155,7 @@ impl Pages {
   pub async fn ask(
     self: &Arc<Self>,
     window: u64,
-    chat: ChatId,
-    who: &Who,
+    Asking { chat, who, turn }: Asking<'_>,
     page: Option<AllowedPage>,
     does: Does,
   ) -> Option<Call> {
@@ -173,6 +179,7 @@ impl Pages {
       call: call.number,
       chat,
       who: who.clone(),
+      turn,
       page,
       does,
     };
@@ -225,13 +232,19 @@ mod tests {
 
   const CHAT: ChatId = 7;
 
-  fn who() -> Who {
-    Who {
+  async fn lists(pages: &Arc<Pages>, window: u64) -> Option<Call> {
+    let who = Who {
       agent: "Codex".into(),
       helper_of: None,
       helper: None,
       script: None,
-    }
+    };
+    let codex = Asking {
+      chat: CHAT,
+      who: &who,
+      turn: Some(12),
+    };
+    pages.ask(window, codex, None, Does::List).await
   }
 
   fn closed() -> PageAnswer {
@@ -239,7 +252,7 @@ mod tests {
   }
 
   async fn asks(pages: &Arc<Pages>, window: u64) -> Call {
-    pages.ask(window, CHAT, &who(), None, Does::List).await.unwrap()
+    lists(pages, window).await.unwrap()
   }
 
   async fn until(is_so: impl Fn() -> bool) {
@@ -275,7 +288,7 @@ mod tests {
     assert_eq!(pages.choose(CHAT, &[3]), Some(1));
     drop((first, second));
     until(|| pages.all().is_empty()).await;
-    assert!(pages.ask(1, CHAT, &who(), None, Does::List).await.is_none());
+    assert!(lists(&pages, 1).await.is_none());
   }
 
   #[tokio::test]
@@ -292,7 +305,11 @@ mod tests {
     asked.says(number, Err(WhyNot::Closed)).await;
     asked.says(number, closed()).await;
     asked.waits(number, false).await;
-    assert_eq!(soon(call.next()).await, Some(Heard::Waits { for_person: true }));
+    let waits = Heard::Waits {
+      for_person: true,
+      until: None,
+    };
+    assert_eq!(soon(call.next()).await, Some(waits));
     assert_eq!(soon(call.next()).await, Some(Heard::Says(Err(WhyNot::Closed).into())));
     assert_eq!(soon(call.next()).await, None);
     drop(call);

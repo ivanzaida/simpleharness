@@ -4,6 +4,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
+use simpleharness_link::tools::BUILT_IN;
 use simpleharness_ui::accounts::Said;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::output::Printed;
@@ -67,7 +68,7 @@ fn draw(ctx: &mut Ctx) -> Element {
       "Below the command of a server that ended",
       what_it_said(&words, "what-it-said", Printed::whole(PRINTED)),
     ),
-    component("servers::built_in_tools").within(COLUMN, "By when they ask", built_in_tools(&words)),
+    component("servers::built_in_tools").within(COLUMN, "By when they ask", built_in_tools(&words, &BUILT_IN)),
   ])
 }
 

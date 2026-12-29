@@ -268,7 +268,7 @@ impl OfRoom {
         text: text.into(),
         may_do_more,
       };
-      let yes = asks.allow_and_more(need).await?;
+      let yes = asks.permission(need).await.map_err(|no| no.to_string())?;
       let (now, _) = more().await?;
       if now.is_some() && now != may_do_more {
         // The yes was not about a chat that may do so much.
@@ -292,15 +292,16 @@ impl OfRoom {
     let other = self.parts.chats.chat(to).await.map_err(|why| in_words(&why))?;
     let its_agent = other.last_agent().await.map_err(|why| in_words(&why))?;
     let its_agent = main_agent(&its_agent.map(|by| by.agent).unwrap_or_default());
-    let about = |chat: Listed| AskedToGoOn {
+    let about = |chat: Listed, is_asked_here| AskedToGoOn {
       with: chat.id,
       title: chat.title,
       messages: MOST_WITHOUT_A_WORD,
+      is_asked_here,
     };
     let (questions, its_questions) = (here.questions(), other.questions());
     let answer = tokio::select! {
-      answer = questions.may_go_on(asks.who(), about(there)) => answer,
-      answer = its_questions.may_go_on(&its_agent, about(own)) => answer,
+      answer = questions.may_go_on(asks.who(), about(there, true)) => answer,
+      answer = its_questions.may_go_on(&its_agent, about(own, false)) => answer,
       may_write = self.between().is_decided(self.id, to) => {
         return may_write.then_some(()).ok_or_else(|| STOPPED.into());
       }

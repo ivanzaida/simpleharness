@@ -5,7 +5,8 @@ pub use install::Install;
 pub mod remove;
 pub mod stands;
 
-use std::sync::Arc;
+use std::mem;
+use std::sync::{Arc, Mutex};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -22,9 +23,9 @@ use simpleharness_ui::theme::Space;
 
 use self::group::{AgentGroup, NoAccount, NoAccountProps};
 pub use self::remove::{RemoveAccount, RemoveAccountProps};
-use self::stands::{Answers, Broken};
+use self::stands::{Broken, what_helps};
 use crate::desk::Desk;
-use crate::known::{Agent, Known};
+use crate::known::{Agent, lock};
 use crate::place::Dialog;
 use crate::settings::choice::Choice;
 use crate::settings::lines::Lines;
@@ -42,9 +43,9 @@ impl Component for AgentsPage {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    Answers::provide(ctx);
+    hears_of_new_lists(ctx, &desk);
     Self {
-      broken: Broken::found(ctx, &desk),
+      broken: Broken::found_among_all(ctx, &desk),
       lines: Lines::provide(ctx),
       desk,
     }
@@ -75,6 +76,18 @@ impl Component for AgentsPage {
   fn on_mounted(&self) {
     self.broken.ask_again();
   }
+}
+
+/// What is said of a version can change with it, whoever is signed in.
+fn hears_of_new_lists(ctx: &mut Ctx, desk: &Desk) {
+  let known = desk.known.clone();
+  let last = Mutex::new(known.update().get_untracked().versions);
+  ctx.watch(desk.known.update(), move |update| {
+    let before = mem::replace(&mut *lock(&last), update.versions);
+    if before != update.versions {
+      known.renew_all_but(&[]);
+    }
+  });
 }
 
 struct Accounts {
@@ -121,7 +134,7 @@ impl Component for Accounts {
       .width(ALL)
       .spacing(Space::Sm)
       .child(card(agents))
-      .child(Element::component::<Note>(note))
+      .child(Element::component_keyed::<Note>(note.accounts.join(" "), note))
   }
 }
 
@@ -131,25 +144,27 @@ struct NoteProps {
 }
 
 struct Note {
-  known: Known,
-  answers: Answers,
+  has_menu: Memo<bool>,
 }
 
 impl Component for Note {
   type Props = NoteProps;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let known = Desk::of(ctx).known.clone();
+    let accounts = ctx.props::<NoteProps>().accounts.clone();
     Self {
-      known: Desk::of(ctx).known.clone(),
-      answers: Answers::of(ctx),
+      has_menu: ctx.memo(move || {
+        // All are asked, for a memo follows only what its first run has read.
+        let helps: Vec<_> = accounts.iter().map(|id| what_helps(&known, id)).collect();
+        helps.iter().any(Option::is_none)
+      }),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
-    let mut accounts = ctx.props::<NoteProps>().accounts.iter();
-    let has_menu = |account: &String| self.answers.what_helps(&self.known, account).is_none();
-    note(&match accounts.any(has_menu) {
+    note(&match self.has_menu.get() {
       true => words.t("agents.model_on_the_right"),
       false => words.t("agents.first_account_helps"),
     })

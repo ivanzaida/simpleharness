@@ -334,11 +334,8 @@ impl Opened {
       if !windows::of(&open.program).is_empty() {
         closed.still_open.push(open.name);
       } else if let Some(kept) = &open.kept {
-        let now = Kept::now();
-        if !kept.has_all_of(&now) {
-          let folder = results::make("notepad", "", |path| fs::create_dir(path));
-          closed.tabs = Some(folder.and_then(|(folder, ())| kept.move_what_is_new(&now, &folder).map(|()| folder)));
-        }
+        let folder = || results::make("notepad", "", |path| fs::create_dir(path)).map(|(folder, ())| folder);
+        closed.tabs = kept.take_away_what_is_new(Kept::now, folder).await;
       }
     }
     closed

@@ -171,7 +171,7 @@ impl Component for WhatIsNew {
     };
     let begin = {
       let (desk, asking, opened) = (self.desk.clone(), self.asking.clone(), opened.clone());
-      let begins = move || match busy_chats(&desk.known).is_empty() {
+      let begins = move || match busy_chats(&desk).is_empty() {
         true => asks_to_update(&desk, &asking, &opened, &wanted, false),
         false => desk.dialogs.open(Dialog::UpdateWaits {
           version: wanted.clone(),
@@ -210,7 +210,7 @@ impl Component for UpdateWaits {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let (update, known) = (desk.known.update().clone(), desk.known.clone());
+    let (update, watched) = (desk.known.update().clone(), desk.clone());
     let wanted = ctx.memo(move || {
       update.with(|now| {
         now.wanted().map(|version| Wanted {
@@ -232,7 +232,7 @@ impl Component for UpdateWaits {
     Self {
       desk,
       wanted,
-      chats: ctx.memo(move || busy_chats(&known)),
+      chats: ctx.memo(move || busy_chats(&watched)),
       has_all: ctx.signal(false),
       asking: Errand::default(),
     }

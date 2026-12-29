@@ -7,11 +7,11 @@ use lurq::core::{Effect, Signal};
 use serde_json::json;
 use simpleharness::desk::Desk;
 use simpleharness::known::{Mend, Said, SignInTo};
-use simpleharness_link::agent::{Model, Standing};
+use simpleharness_link::agent::{Checked, Model, Standing, Unsaid};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::server::Server;
 use simpleharness_link::settings::{Account, AgentKind, Change, NewAccount, deepseek};
-use simpleharness_link::turn::FailureKind;
+use simpleharness_link::turn::{Failure, FailureKind};
 use url::Url;
 
 use super::{Writes, closes, comes_back, hidden_window, is_there};
@@ -147,9 +147,13 @@ fn known_passes_over_an_answer_that_is_older_than_the_last_question() {
   stage.answers(move |ask| {
     matches!(ask, Ask::Standing(_)).then(|| {
       let name = Some(format!("Number {}", count.fetch_add(1, Ordering::Relaxed)));
-      Ok(Reply::Standing(Standing {
+      let standing = Ok(Standing {
         name,
         ..Standing::default()
+      });
+      Ok(Reply::Standing(Checked {
+        installed: None,
+        standing,
       }))
     })
   });
@@ -157,7 +161,7 @@ fn known_passes_over_an_answer_that_is_older_than_the_last_question() {
   stage.until("it is asked", || asked(&stage, CLAUDE).0 == 1);
   stage.settle();
   desk.known.ask_again(CLAUDE);
-  let is_last = || matches!(standing.get_untracked(), Said::Is(is) if is.name.as_deref() == Some("Number 1"));
+  let is_last = || matches!(standing.get_untracked(), said if said.works().is_some_and(|is| is.name.as_deref() == Some("Number 1")));
   stage.until("the second one is there", is_last);
   older.go();
   stage.settle();
@@ -324,6 +328,68 @@ fn known_asks_whether_somebody_is_signed_in_when_the_models_are_refused_for_it()
   shown.open_after(&stage, Duration::from_secs(1));
   stage.until("it is told", || desk.known.mends(CLAUDE) == Some(Mend::SignIn));
   assert_eq!((asked(&stage, CLAUDE), shown.names()), ((2, 2), before));
+}
+
+#[test]
+fn known_asks_how_an_account_stands_when_something_else_is_refused_for_it() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let (standing, models) = (desk.known.standing(CLAUDE), desk.known.models(CLAUDE));
+  let works = || standing.get_untracked().works().is_some();
+  stage.until("it is known", || {
+    works() && matches!(models.get_untracked(), Said::Is(_))
+  });
+
+  let refused = is_signed_out();
+  stage.change(|world| {
+    world.standings.insert(CLAUDE.to_owned(), Err(refused.clone()));
+    world.usage_of(CLAUDE, |own| {
+      let Refusal { kind, told } = refused.clone();
+      own.unsaid = Some(Unsaid::Failed(Failure { kind, told }));
+    });
+  });
+  stage.until("it is told", || desk.known.mends(CLAUDE) == Some(Mend::SignIn));
+  stage.settle();
+  assert_eq!(asked(&stage, CLAUDE), (2, 1));
+
+  stage.change(|world| {
+    world.models.insert(CLAUDE.to_owned(), Err(refused));
+  });
+  desk.known.ask_again(CLAUDE);
+  stage.until("the models are refused", || {
+    matches!(models.get_untracked(), Said::Refused(_))
+  });
+  stage.settle();
+  assert_eq!(asked(&stage, CLAUDE), (3, 2));
+  let there = Stage::drawn();
+  let (list, standing) = there.world(|world| (world.models[CLAUDE].clone(), world.standings[CLAUDE].clone()));
+  stage.change(|world| {
+    world.models.insert(CLAUDE.to_owned(), list);
+    world.standings.insert(CLAUDE.to_owned(), standing);
+  });
+  desk.known.renew_all_but(&[]);
+  stage.until("somebody has signed in elsewhere", || {
+    works() && matches!(models.get_untracked(), Said::Is(_))
+  });
+  assert_eq!(asked(&stage, CLAUDE), (4, 3));
+}
+
+#[test]
+fn known_does_not_ask_for_ever_where_the_models_are_refused_though_the_account_stands_well() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  stage.change(|world| {
+    world.models.insert(DEEPSEEK.to_owned(), Err(is_signed_out()));
+  });
+  let (standing, models) = (desk.known.standing(DEEPSEEK), desk.known.models(DEEPSEEK));
+  stage.until("both are known", || {
+    standing.get_untracked() != Said::Asking && models.get_untracked() != Said::Asking
+  });
+  stage.settle();
+  let (standings, lists) = asked(&stage, DEEPSEEK);
+  assert!(standings <= 2 && lists <= 2, "{standings} and {lists}");
+  assert!(standing.get_untracked().works().is_some());
+  assert_eq!(desk.known.mends(DEEPSEEK), None);
 }
 
 #[test]

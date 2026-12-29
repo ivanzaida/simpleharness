@@ -15,6 +15,7 @@ use simpleharness_core::hands::{
 };
 use simpleharness_core::process::{Exit, Launch, Running};
 use simpleharness_core::question::Who;
+use simpleharness_link::on_screen::Act;
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 use windows::Win32::Foundation::HANDLE;
@@ -67,6 +68,13 @@ fn play(world: &MadeUp, run: &Run, call: &Call) -> Result<End, Trouble> {
       call.did(&did("press 3"));
       stopped?;
     }
+    "tells" => {
+      call.does(&Act::WaitsForThePerson(call.is_watched()));
+      return Ok(End {
+        failed: false,
+        ..End::failed("")
+      });
+    }
     _ => {}
   }
   let mut look = world.look()?;
@@ -85,6 +93,8 @@ fn play(world: &MadeUp, run: &Run, call: &Call) -> Result<End, Trouble> {
     text: seen.text,
     pictures: seen.picture.into_iter().map(|picture| picture.image).collect(),
     failed: false,
+    by_esc: false,
+    refusal: None,
     memory: Some(json!({"before": run.memory})),
   })
 }
@@ -218,7 +228,7 @@ async fn hands_answer_a_script_and_go_on() {
 async fn hands_ask_in_the_middle_of_a_script_and_say_what_they_do() {
   let mut hands = Hands::made_up().await;
   // Nobody has asked yet, so this is no answer to the question that comes.
-  hands.tell(&Order::Answer(Err("Not that one.".into()))).await;
+  hands.tell(&Order::Answer(Err("Not that one.".to_owned().into()))).await;
   hands.run("notes").await;
   assert_eq!(hands.next().await, Some(News::Asks(Wish::App(notes()))));
   hands.tell(&Order::Answer(Ok(()))).await;
@@ -240,10 +250,32 @@ async fn hands_ask_in_the_middle_of_a_script_and_say_what_they_do() {
 
   hands.run("notes").await;
   assert_eq!(hands.next().await, Some(News::Asks(Wish::App(notes()))));
-  hands.tell(&Order::Answer(Err("The user has said no.".into()))).await;
+  hands
+    .tell(&Order::Answer(Err("The user has said no.".to_owned().into())))
+    .await;
   let refused = End::failed("The user has said no.");
   assert_eq!(hands.next().await, Some(News::End(refused)));
   assert_eq!(hands.finish().await.code, Some(0));
+}
+
+#[tokio::test]
+async fn hands_hear_at_any_time_whether_somebody_shows_what_they_tell() {
+  let mut hands = Hands::made_up().await;
+  for (says, is_watched) in [
+    (None, false),
+    (Some(true), true),
+    (None, true),
+    (Some(false), false),
+    (Some(true), true),
+  ] {
+    if let Some(says) = says {
+      hands.tell(&Order::Watched(says)).await;
+    }
+    hands.run("tells").await;
+    let told = News::Does(Act::WaitsForThePerson(is_watched));
+    assert_eq!(hands.next().await, Some(told));
+    assert!(matches!(hands.next().await, Some(News::End(_))));
+  }
 }
 
 #[tokio::test]
@@ -467,7 +499,8 @@ fn hands_say_the_same_after_a_way_through_json() {
       last_number: 1_000_000,
     })),
     Order::Answer(Ok(())),
-    Order::Answer(Err("two\nlines".into())),
+    Order::Answer(Err("two\nlines".to_owned().into())),
+    Order::Watched(true),
   ] {
     let line = serde_json::to_string(&order).unwrap();
     assert!(!line.contains('\n'), "{line}");
@@ -481,6 +514,7 @@ fn hands_say_the_same_after_a_way_through_json() {
       what: "start".into(),
       done: None,
     }),
+    News::Does(Act::HasTheMouse(true)),
     News::End(End::failed("two\nlines")),
   ] {
     let line = serde_json::to_string(&news).unwrap();

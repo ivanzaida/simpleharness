@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::json;
+use simpleharness_core::tools::computer;
 use simpleharness_core::tools::log::Record;
 use simpleharness_core::work::Means;
 use simpleharness_core::work::room::OfSettings;
@@ -13,6 +14,7 @@ use super::means;
 use super::near::{Near, near_in, until};
 use super::screen::{Screen, soon};
 use crate::computer::tool::{did, that_acts_after_a_stop};
+use crate::support::computer::Drawn;
 use crate::support::model::Say;
 
 pub fn log(near: &Near, chat: ChatId) -> PathBuf {
@@ -29,9 +31,15 @@ fn has_let_go(near: &Near, chat: ChatId) -> bool {
 #[test]
 fn runner_waits_until_the_hands_have_let_go_of_what_they_hold() {
   let folder = tempfile::tempdir().unwrap();
-  let (new, mut asked) = that_acts_after_a_stop();
+  let (hands, proof, mut asked) = that_acts_after_a_stop();
   let means = Means {
-    more_tools: vec![new],
+    computer: computer::Means {
+      simulated_apps: true,
+      hands,
+      screen: Drawn::in_folder(folder.path()).start(),
+      proof: Some(proof),
+      ..computer::Means::default()
+    },
     ..means(Arc::new(OfSettings))
   };
   near_in(folder.path(), means, async |near| {

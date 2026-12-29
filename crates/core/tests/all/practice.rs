@@ -45,6 +45,9 @@ use crate::support::files::quiet;
 use crate::support::program::here;
 use crate::support::repository::{commit, git};
 
+#[cfg(windows)]
+mod programs;
+
 // It belongs to the tests of the runner, which keep it for themselves.
 #[path = "runner/screen.rs"]
 #[allow(dead_code, clippy::duplicate_mod)]
@@ -53,7 +56,7 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 58] = [
+const WORDS: [&str; 60] = [
   "tally",
   "read",
   "edit",
@@ -97,6 +100,8 @@ const WORDS: [&str; 58] = [
   "browser",
   "link",
   "pane",
+  "computer",
+  "programs",
   "search",
   "server",
   "broken",
@@ -432,10 +437,7 @@ async fn models(screen: &Screen, account: &str) -> Vec<String> {
 }
 
 async fn plan_of(screen: &Screen, account: &str) -> Option<String> {
-  match screen.ask(Ask::Standing(account.into())).await {
-    Ok(Reply::Standing(standing)) => standing.plan,
-    other => panic!("{other:?}"),
-  }
+  screen.standing(account).await.unwrap().plan
 }
 
 #[tokio::test]
@@ -468,7 +470,7 @@ async fn practice_begins_with_the_accounts_and_servers_of_the_drawings() {
   );
   assert_eq!(plan_of(&screen, &id("DeepSeek", "Main")).await, None);
   assert_eq!(plan_of(&screen, &id("OpenRouter", "Main")).await, None);
-  let refusal = |account: String| screen.refused(Ask::Standing(account));
+  let refusal = async |account: String| screen.standing(&account).await.unwrap_err();
   let signed_out = refusal(id("Claude Code", "Northwind client")).await;
   assert_eq!(signed_out.kind, FailureKind::SignedOut);
   assert_eq!(refusal(id("Codex", "Work")).await.kind, FailureKind::NotInstalled);
@@ -603,7 +605,7 @@ async fn practice_logs_nothing_of_an_agent_that_is_not_installed_or_signed_out()
     ("Claude Code", "Northwind client", FailureKind::SignedOut),
   ] {
     let id = account(settings, agent, name);
-    assert_eq!(screen.refused(Ask::Standing(id.clone())).await.kind, kind);
+    assert_eq!(screen.standing(&id).await.unwrap_err().kind, kind);
     assert_eq!(screen.refused(Ask::Models(id)).await.kind, kind);
   }
   let by_key = account(settings, "DeepSeek", "Main");
@@ -626,14 +628,13 @@ async fn practice_signs_in_when_its_page_is_opened() {
     effort: None,
   };
   let third = screen.change(Change::AddAccount(third)).await.unwrap();
-  let refused = |account: &String| screen.refused(Ask::Standing(account.clone()));
-  assert_eq!(refused(&third).await.kind, FailureKind::SignedOut);
+  assert_eq!(screen.standing(&third).await.unwrap_err().kind, FailureKind::SignedOut);
 
   let (page, done) = sign_in(&mut screen, Ask::SignIn(northwind.clone())).await;
   browse(Url::parse(&format!("{page}&refuse")).unwrap()).await;
   is_a_sentence(&done.await.unwrap().unwrap_err());
   assert_eq!(
-    screen.refused(Ask::Standing(northwind.clone())).await.kind,
+    screen.standing(&northwind).await.unwrap_err().kind,
     FailureKind::SignedOut
   );
   let (page, done) = sign_in(&mut screen, Ask::SignIn(northwind.clone())).await;
@@ -641,7 +642,7 @@ async fn practice_signs_in_when_its_page_is_opened() {
   assert!(status == 200 && shown.contains("signed in"), "{status} {shown}");
   assert_eq!(done.await.unwrap(), Ok(Reply::Done));
   assert_eq!(plan_of(&screen, &northwind).await.as_deref(), Some("Team"));
-  assert_eq!(screen.refused(Ask::Standing(third)).await.kind, FailureKind::SignedOut);
+  assert_eq!(screen.standing(&third).await.unwrap_err().kind, FailureKind::SignedOut);
   let personal = account(screen.settings.as_ref().unwrap(), "DeepSeek", "Main");
   is_a_sentence(&screen.refused(Ask::SignIn(personal)).await);
 
@@ -672,12 +673,7 @@ async fn practice_refuses_what_is_called_wrong() {
     };
     screen.change(Change::AddAccount(account)).await.unwrap()
   };
-  let kind = async |account: &str| {
-    screen
-      .ask(Ask::Standing(account.into()))
-      .await
-      .map_err(|refusal| refusal.kind)
-  };
+  let kind = async |account: &str| screen.standing(account).await.map_err(|refusal| refusal.kind);
   let team = add("Team", deepseek(), Some("a-wrong-key")).await;
   assert_eq!(kind(&team).await, Err(FailureKind::KeyRefused));
   for (key, is_good) in [(Some("another"), true), (None, false), (Some("wrong"), false)] {
@@ -701,7 +697,7 @@ async fn practice_refuses_what_is_called_wrong() {
   assert!(kind(&studio).await.is_ok());
   assert_eq!(models(&screen, &studio).await, [""; 0]);
   let nowhere = add("Main", api("Nowhere", "http://wrong.example/v1"), None).await;
-  let refusal = screen.refused(Ask::Standing(nowhere)).await;
+  let refusal = screen.standing(&nowhere).await.unwrap_err();
   is_a_sentence(&refusal);
   assert_eq!(refusal.kind, FailureKind::Other);
 }
@@ -1643,6 +1639,7 @@ async fn practice_shows_a_page_beside_the_chat_and_asks_for_something_there() {
       address: url,
       title: "Tickets".into(),
       let_in: false,
+      by_way_of: Vec::new(),
       problems: Vec::new(),
       happened: Vec::new(),
     };
@@ -1667,7 +1664,13 @@ async fn practice_shows_a_page_beside_the_chat_and_asks_for_something_there() {
     let (call, does) = in_page(&mut chatting.screen).await;
     assert!(matches!(does, Does::Ask(_)), "{does:?}");
     let for_person = true;
-    chatting.screen.done(Ask::PageWaits { call, for_person }).await;
+    let until = None;
+    let waits = Ask::PageWaits {
+      call,
+      for_person,
+      until,
+    };
+    chatting.screen.done(waits).await;
     let chat = chatting.chat;
     let asked = |screen: &Screen| {
       let mut entries = screen.open[&chat].entries.iter();

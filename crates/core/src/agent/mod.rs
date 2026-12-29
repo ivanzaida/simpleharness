@@ -17,6 +17,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::event::{End, Event, Step};
+use crate::hands::Largest;
 use crate::process::ProcessError;
 use crate::secret::Secret;
 use crate::server::ToolServer;
@@ -29,12 +30,27 @@ mod codex;
 pub mod search;
 mod turns;
 mod usage;
+pub mod versions;
 
 pub use chat::ChatApi;
 pub use claude_code::ClaudeCode;
 pub use codex::Codex;
 pub use simpleharness_link::agent::{LoginMethod, Model, Standing};
 pub(crate) use turns::Turns;
+
+/// `modules/computer-use.md` says under "Pictures" where the sizes are from.
+pub const SIGHT_OF_CLAUDE: Largest = Largest {
+  side: 1920,
+  pixels: 1920 * 1080,
+};
+pub const SIGHT_OF_OPENAI: Largest = Largest {
+  side: 1600,
+  pixels: 1600 * 900,
+};
+pub const SIGHT_OF_DEEPSEEK: Largest = Largest {
+  side: 1920,
+  pixels: 1300 * 1300,
+};
 
 /// Whoever has pressed Stop waits for it.
 const LONGEST_LAST_LOOK: Duration = Duration::from_secs(6);
@@ -74,6 +90,12 @@ fn installed(program: &str, on_windows: (&str, &str)) -> Result<PathBuf, Process
   })
 }
 
+pub struct Look {
+  /// `None` if it has no program, or none that says it.
+  pub version: Option<String>,
+  pub standing: Result<Standing, AgentError>,
+}
+
 pub trait Agent: Send + Sync + 'static {
   /// Dropping the future stops the turn. Whatever it started, a program or a request, has to end with it.
   fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>>;
@@ -81,6 +103,15 @@ pub trait Agent: Send + Sync + 'static {
   /// It asks no model and costs nothing.
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
     Box::pin(async { Ok(Standing::default()) })
+  }
+
+  fn look(&self) -> BoxFuture<'_, Look> {
+    Box::pin(async {
+      Look {
+        version: None,
+        standing: self.standing().await,
+      }
+    })
   }
 
   /// Whether [`Agent::standing`] fails if the balance is used up. Only then a good one means that some is left.
@@ -121,6 +152,11 @@ pub trait Agent: Send + Sync + 'static {
   /// Not needed where the model calls our own names rightly, as that of Codex does.
   fn tool_name(&self, tool: &str) -> String {
     tool.into()
+  }
+
+  /// The largest picture that this model takes as it is, or its default one. `None` if it sees none.
+  fn sight(&self, _model: Option<&str>) -> Option<Largest> {
+    None
   }
 
   /// Whether it asks [`Steps::mail`] after its calls. Of all others, what a person writes meanwhile waits for the end of the
