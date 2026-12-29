@@ -401,6 +401,7 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
   desk.change(Change::SuggestNext(false)).await;
   desk.change(Change::SearchWith(Some(work.clone()))).await;
   desk.change(Change::Notify(Notices::OnlyNeeds)).await;
+  desk.change(Change::LooksForUpdates(false)).await;
   let model = Change::AccountModel {
     account: work.clone(),
     model: Some("opus".into()),
@@ -455,6 +456,7 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
     delegation: false,
     search_with: Some(work.clone()),
     notify: Notices::OnlyNeeds,
+    looks_for_updates: false,
     suggest_next: false,
   };
   assert_eq!(settings.general, general);

@@ -27,6 +27,7 @@ mod slash;
 #[allow(dead_code, unused_imports)]
 mod stage;
 mod standstill;
+mod updates;
 mod usage;
 mod waiting;
 mod waking;
@@ -69,6 +70,7 @@ fn means_with(agents: Arc<dyn Agents>, keys: Arc<dyn Keys>) -> Means {
     notifier: Arc::new(Nobody),
     clock: crate::support::clock::Played::anywhere(),
     git: None,
+    updates: None,
   }
 }
 

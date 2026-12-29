@@ -17,6 +17,7 @@ use simpleharness_link::settings::{Account, AgentKind, Settings, deepseek};
 use simpleharness_link::task::Printed;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Failure, FailureKind, Image};
+use simpleharness_link::update::{Stands, Update};
 use simpleharness_link::visible::seen;
 use simpleharness_link::worktree::{Stage, Worktrees};
 
@@ -43,6 +44,7 @@ pub struct World {
   /// An account that is not in it never says anything.
   pub quotas: BTreeMap<String, Quota>,
   pub usage: Vec<AccountUsage>,
+  pub update: Update,
   pub chats: Vec<Conversation>,
   pub trees: Vec<Tree>,
   /// One that is not in it has what its branch says.
@@ -101,6 +103,11 @@ impl World {
           account("codex", AgentKind::Codex { own_folder: false }),
         ],
         ..Settings::default()
+      },
+      update: Update {
+        version: "1.0.0".to_owned(),
+        is_installed: true,
+        ..Update::default()
       },
       ..Self::default()
     }
@@ -426,6 +433,21 @@ impl World {
       }
       Ask::StopAll => self.chats.iter_mut().for_each(|chat| chat.stops_all(now)),
       Ask::KeepWorking => {}
+      Ask::LookForUpdate => self.update.looked = Some(now),
+      Ask::Update { version, .. } => {
+        if self.update.offer.is_none() {
+          return refused("There is no newer version now.");
+        }
+        self.update.stands = Stands::Downloading {
+          version: version.clone(),
+        };
+      }
+      Ask::DoNotUpdate => self.update.stands = Stands::AtRest,
+      Ask::SawWhatChanged => {
+        if let Some(changed) = &mut self.update.changed {
+          changed.is_seen = true;
+        }
+      }
 
       Ask::Follow
       | Ask::Change(_)

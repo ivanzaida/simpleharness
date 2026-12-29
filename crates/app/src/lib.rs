@@ -30,4 +30,5 @@ pub mod side;
 pub mod sidebar;
 pub mod start;
 pub mod story;
+mod updates;
 pub mod web;

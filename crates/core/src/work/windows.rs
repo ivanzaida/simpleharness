@@ -9,6 +9,7 @@ use simpleharness_link::chat::{ChatId, Listed, Next};
 use simpleharness_link::messages::{Messages, News, Refusal, Shown};
 use simpleharness_link::serve::{Untold, Window};
 use simpleharness_link::told;
+use simpleharness_link::update::Update;
 use simpleharness_link::wire::{LONGEST, WireError};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -27,6 +28,7 @@ pub struct Windows {
   parts: Arc<Parts>,
   commands: watch::Receiver<Commands>,
   notices: Arc<Notices>,
+  updates: watch::Receiver<Update>,
   all: Mutex<Vec<Arc<Seat>>>,
   last: AtomicU64,
 }
@@ -113,11 +115,17 @@ impl Telling {
 }
 
 impl Windows {
-  pub fn new(parts: Arc<Parts>, commands: watch::Receiver<Commands>, notices: Arc<Notices>) -> Arc<Self> {
+  pub fn new(
+    parts: Arc<Parts>,
+    commands: watch::Receiver<Commands>,
+    notices: Arc<Notices>,
+    updates: watch::Receiver<Update>,
+  ) -> Arc<Self> {
     Arc::new(Self {
       parts,
       commands,
       notices,
+      updates,
       all: Mutex::default(),
       last: AtomicU64::new(0),
     })
@@ -130,6 +138,7 @@ impl Windows {
       // Before the list is read, so that no change is missed.
       commands: self.commands.clone(),
       usage: self.parts.usage.follow(),
+      updates: self.updates.clone(),
       told: HashMap::new(),
     };
     self.parts.pages.comes(window);
@@ -176,6 +185,12 @@ impl Windows {
     }
   }
 
+  pub fn is_anybody_there(&self) -> bool {
+    // One that has gone a moment ago can still have its seat.
+    let is_there = |seat: &Arc<Seat>| seat.window.gone().now_or_never().is_none();
+    locked(&self.all).iter().any(is_there)
+  }
+
   pub fn leave_all(&self) {
     locked(&self.all).clear();
   }
@@ -210,6 +225,7 @@ struct Overview {
   parts: Arc<Parts>,
   commands: watch::Receiver<Commands>,
   usage: watch::Receiver<Vec<AccountUsage>>,
+  updates: watch::Receiver<Update>,
   told: HashMap<ChatId, u32>,
 }
 
@@ -229,6 +245,8 @@ impl Overview {
     let mut held = self.parts.chats.between().held();
     let now = held.borrow_and_update().clone();
     self.say(News::Held(now)).await?;
+    let now = self.updates.borrow_and_update().clone();
+    self.say(News::Update(now)).await?;
     self.told = self.commands.borrow_and_update().running();
     let chats = chats.into_iter().map(|chat| self.shown(chat)).collect();
     self.say(News::Chats(chats)).await?;
@@ -253,6 +271,10 @@ impl Overview {
         Ok(()) = held.changed() => {
           let now = held.borrow_and_update().clone();
           self.say(News::Held(now)).await?;
+        }
+        Ok(()) = self.updates.changed() => {
+          let now = self.updates.borrow_and_update().clone();
+          self.say(News::Update(now)).await?;
         }
         Ok(()) = self.commands.changed() => self.tell_of_commands().await?,
         changed = list.next() => match changed {

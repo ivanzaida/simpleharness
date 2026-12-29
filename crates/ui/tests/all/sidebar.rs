@@ -14,6 +14,7 @@ use simpleharness_ui::rows::{ChatRow, Mark, ProjectRow, button};
 use simpleharness_ui::screen::{time, written_with_ctrl, zone};
 use simpleharness_ui::sidebar::{Near, Pressed, Shows, Sidebar, WIDTH};
 use simpleharness_ui::signals::set;
+use simpleharness_ui::update::{Line, Stands};
 
 use crate::controls::Paper;
 use crate::support::Screen;
@@ -69,6 +70,7 @@ impl Component for Holds {
       filter: self.filter.clone(),
       is_adding: false,
       refused: None,
+      update: None,
       rows: Vec::new(),
       on_press: self.on_press.clone(),
     });
@@ -138,6 +140,31 @@ fn sidebar_says_what_was_pressed() {
   assert!(stage.screen.text("side-new-chat").contains(&written_with_ctrl("N")));
   assert!(stage.screen.text("side-search").contains(&written_with_ctrl("K")));
   assert!(!stage.screen.is_there("side-back"));
+}
+
+#[test]
+fn sidebar_tells_of_an_update_above_the_settings() {
+  let states = [
+    (Stands::Offered, "Update to 1.1.0"),
+    (Stands::Downloading, "Downloading 1.1.0"),
+    (Stands::WhenDone, "Updates when all is done"),
+    (Stands::NotInstalled, "1.1.0 wasn’t installed"),
+  ];
+  for (stands, says) in states {
+    let mut stage = Stage::of(move |sidebar| Sidebar {
+      update: Some(Line {
+        version: "1.1.0".into(),
+        stands,
+      }),
+      ..sidebar
+    });
+    assert!(stage.screen.text("side-update").contains(says));
+    let (line, settings) = (stage.screen.bounds("side-update"), stage.screen.bounds("side-settings"));
+    assert_eq!((line.x, line.y + line.height), (settings.x, settings.y));
+    stage.screen.click("side-update");
+    assert_eq!(stage.pressed(), [Pressed::Update]);
+  }
+  assert!(!Stage::of(|sidebar| sidebar).screen.is_there("side-update"));
 }
 
 #[test]

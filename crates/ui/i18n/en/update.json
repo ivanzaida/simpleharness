@@ -1,0 +1,8 @@
+{
+  "downloading": "Downloading {{version}}",
+  "not_installed": "{{version}} wasn’t installed",
+  "nothing_said": "Nothing was written about this version.",
+  "offered": "Update to {{version}}",
+  "older": "What changed in older versions is not known here.",
+  "when_done": "Updates when all is done"
+}

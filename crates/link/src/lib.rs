@@ -29,6 +29,7 @@ pub mod task;
 pub mod told;
 pub mod tools;
 pub mod turn;
+pub mod update;
 pub mod visible;
 pub mod window;
 pub mod wire;

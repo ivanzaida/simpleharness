@@ -71,14 +71,29 @@ python installer/build.py
 
 It lies in `target\installer`. Open it, or run `msiexec /i <file> /quiet`, or `/passive` to see its progress. The app goes into
 `%LOCALAPPDATA%\Programs\simpleharness`. For another folder add `INSTALLFOLDER="D:\apps\simpleharness"` the first time; updates stay there.
-Install a newer version the same way, and it opens when it is there. While simpleharness or one of its programs runs, the installer
-changes nothing and says so. An older version is refused: remove the newer one first.
+Install a newer version the same way, or let the app do it as below, and it opens when it is there. While simpleharness or one of its
+programs runs, the installer changes nothing and says so. An older version is refused: remove the newer one first.
 
 Remove **simpleharness** under Installed apps in the settings of Windows. That leaves what is yours, and a new install finds it again:
 
 - **Chats and settings** lie in `%LOCALAPPDATA%\simpleharness`. To take them away too, delete this folder.
 - **Keys and tokens** are in Windows Credential Manager, under Windows Credentials. Their names begin with `simpleharness/`: open each
   and choose Remove.
+
+### Updates
+
+A copy that came from the installer looks for a newer version once a day. If there is one, a line above **Settings** says so. A press shows
+what is new, and only **Update** downloads it. The update waits until no agent works. Then the window closes, the new version is installed,
+and the window opens again with your chats, keys and settings. Only a package signed with the key of simpleharness is started.
+
+What is sent to `shipmap.lurq.dev` is a random number for this installation, its version, and the kind of system and installer, such as an MSI
+for Windows on x64. As with every website, it also sees the address you connect from. Nothing is sent about you, your projects, your chats or your
+accounts. To send nothing at all, switch off **Look for updates once a day** in Settings under General.
+
+If an update fails, the old version opens again and says why. If a new version is installed but does not start, go back to the one before.
+First find its package in `%LOCALAPPDATA%\simpleharness\updates\previous`: it has the older version in its name. Only if it is there, remove
+**simpleharness** under Installed apps and open the package. Your chats, keys and settings stay. The app puts the package of each version
+there that it installs, and before the next update looks whether it still is, byte for byte, the one that was signed.
 
 ## Give commands a token
 

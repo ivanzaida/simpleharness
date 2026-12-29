@@ -10,6 +10,7 @@ use tokio::time::timeout;
 
 use super::{Means, Work, log};
 use crate::process::{Limit, leave_no_crash_report, limit_this_program, show_no_box};
+use crate::update::Ready;
 
 /// A window that comes meanwhile has to wait this long for the next runner.
 const FAREWELL: Duration = Duration::from_secs(10);
@@ -41,26 +42,31 @@ pub fn run(folder: &Path, means: Means, path: Result<(), String>) -> ExitCode {
     // Work goes on: only a child that is just being made when we are killed would be left.
     tracing::warn!(%error, "what the runner starts may not end with it");
   }
-  let code = runtime.block_on(serve(&mut pipe, folder, means));
+  let (code, update) = runtime.block_on(serve(&mut pipe, folder, means));
   runtime.shutdown_timeout(FAREWELL);
+  if let Some(update) = update {
+    tracing::info!("an update is installed");
+    update.installs(folder);
+  }
   tracing::info!("the runner ends");
   // Last of all: the next runner starts now.
   drop(pipe);
   code
 }
 
-async fn serve(pipe: &mut Pipe, folder: &Path, means: Means) -> ExitCode {
+async fn serve(pipe: &mut Pipe, folder: &Path, means: Means) -> (ExitCode, Option<Ready>) {
   let work = match Work::open(folder, means).await {
     Ok(work) => Arc::new(work),
     Err(why) => {
       tracing::error!(error = %why, "the runner cannot work");
       local::refuse::<Messages>(pipe, &why).await;
-      return ExitCode::FAILURE;
+      return (ExitCode::FAILURE, None);
     }
   };
   local::serve(pipe, work.clone()).await;
+  let update = work.take_update();
   if timeout(FAREWELL, work.close()).await.is_err() {
     tracing::warn!("something does not end, and is cut off");
   }
-  ExitCode::SUCCESS
+  (ExitCode::SUCCESS, update)
 }
