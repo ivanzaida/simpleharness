@@ -241,6 +241,8 @@ pub(super) type TellAgent = Box<dyn FnOnce() + Send>;
 
 pub(super) struct New {
   pub thinking_since: Option<u64>,
+  /// `None` is now.
+  at: Option<u64>,
   what: What,
   pictures: Vec<Picture>,
   /// Empty if they are saved already.
@@ -266,6 +268,7 @@ impl New {
     let (pictures, images) = named(images).into_iter().unzip();
     Self {
       thinking_since: None,
+      at: None,
       what,
       pictures,
       images,
@@ -306,6 +309,7 @@ impl New {
     let text = letter.text.clone();
     Self {
       thinking_since: None,
+      at: letter.sent_at,
       what: match letter.script.clone() {
         Some(script) => What::SentBy { script, text },
         None => what(text),
@@ -1060,6 +1064,7 @@ impl State {
 
   pub fn append(&mut self, new: New) -> u64 {
     let New {
+      at,
       what,
       pictures,
       images,
@@ -1117,7 +1122,7 @@ impl State {
     let entry = Arc::new(Entry {
       thinking_since,
       number: self.last,
-      at: since_1970(),
+      at: at.unwrap_or_else(since_1970),
       what,
       pictures,
       planned_by,

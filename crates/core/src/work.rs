@@ -483,15 +483,6 @@ impl Work {
         }
         let holder = self.windows.number(window);
         let taken = chat.take_into_box(waiting, holder, window.gone()).await?;
-        if taken.is_some() {
-          let (window, chat) = (window.clone(), chat.clone());
-          tokio::spawn(async move {
-            tokio::select! {
-              () = window.gone() => chat.let_go(waiting, Some(holder)),
-              () = chat.is_no_longer_in_box(waiting, holder) => {}
-            }
-          });
-        }
         if taken.is_none() && chat.has_entered(waiting) {
           return Ok(Reply::AgentHasIt);
         }

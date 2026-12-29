@@ -11,10 +11,12 @@ use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::scripts::Script;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall, take_back};
+use simpleharness_link::wire::LONGEST_MESSAGE;
 use simpleharness_link::woken::Became;
 
 use super::goal::words as goal;
 use super::memory::{Cover, SpelledOut, cover_stream, cover_what_the_app_tells};
+use super::waiting::size_of_text;
 use super::woken::words;
 use super::{later, memory};
 use crate::agent::{CHAT_BEGINS, Part};
@@ -50,6 +52,7 @@ const TURN_GOES_ON: &str = "This comes from the app that you are in: your contex
                             none of it a second time.";
 const SINCE_THEN: &str =
   "Here is what was said in this chat since then, the oldest first, and which tools were used on what.";
+const UNREAD: &str = "Here is what the user had written before, and what no agent has begun with yet.";
 const AGAIN: &str = "Your last turn ended before you had said or done anything, and nobody has worked in this chat since. \
                      Here is what the user had written, in case it did not arrive.";
 const CUT_OFF: &str = "Your last answer was cut off before it was finished.";
@@ -61,9 +64,6 @@ const NOTHING_YET: &str = "Your last turn ended before you had said or done anyt
 const LEFT_OUT: &str = "(What came before this is left out, because it is too long.)\n\n";
 const NEW_MESSAGE: &str = "This is the user's new message to you:";
 const NEW_PLANNED: &str = "This is the new message to you:";
-const NEW_MESSAGES: &str = "These are the user's new messages to you, in the order in which they were sent. Each stands in <message>, \
-                            word for word. Read all of them before you begin. Where two of them contradict each other, the later \
-                            one counts:";
 const LATER_COUNTS: &str = "Your turn is about several messages of the user, in the order in which they were sent. Where two of them \
                             contradict each other, the later one counts.";
 const NUMBERED: &str = " The pictures are numbered in the order in which you get them with this.";
@@ -93,6 +93,8 @@ pub(super) struct History {
   /// All with which the turn begins. Empty if the agent has them already.
   messages: Vec<Item>,
   are_messages_open: bool,
+  /// No turn has begun with what stands in `before`.
+  is_before_unread: bool,
   app_said_last: Option<Item>,
   is_planned: bool,
   since: Vec<Item>,
@@ -138,6 +140,7 @@ struct Item {
   /// Apart, for the text of a command begins with its name.
   said_first: Option<String>,
   is_check: bool,
+  goes_alone: bool,
 }
 
 pub(super) struct StillToTell {
@@ -192,6 +195,7 @@ impl Item {
       command: None,
       said_first: None,
       is_check: false,
+      goes_alone: false,
     }
   }
 
@@ -319,6 +323,7 @@ impl History {
       app_said: None,
       messages: Vec::new(),
       are_messages_open: false,
+      is_before_unread: false,
       app_said_last: None,
       is_planned: false,
       since: Vec::new(),
@@ -385,9 +390,11 @@ impl History {
     match entry.what {
       What::Said(text) => {
         self.is_planned = entry.planned_by.is_some();
+        let goes_alone = self.is_planned || entry.was_planned || entry.command.is_some();
         let text = later::told(entry.planned_by.as_ref(), text);
         self.is_new_message(Item {
           number: entry.number,
+          goes_alone,
           ..Item::of_person(text, entry.pictures).with(entry.command)
         });
       }
@@ -396,6 +403,7 @@ impl History {
         self.is_new_message(Item {
           number: entry.number,
           said_first: Some(sent_by(&script)),
+          goes_alone: true,
           ..Item::of_person(text, entry.pictures).with(entry.command)
         });
       }
@@ -485,6 +493,13 @@ impl History {
     }
     self.messages.push(message);
     self.are_messages_open = true;
+    // Those of one turn always fit. After going back, others that nobody has answered can stand in front of them.
+    let apart = self.messages.len() - fit_together(&self.messages);
+    if apart > 0 {
+      self.is_before_unread |= self.before.is_empty();
+      self.before.extend(self.app_said.take());
+      self.before.extend(self.messages.drain(..apart));
+    }
   }
 
   fn begins_with(&mut self, begins: Begins) {
@@ -659,6 +674,7 @@ impl History {
   }
 
   fn is_all_over(&mut self) {
+    self.is_before_unread = self.are_messages_open && (self.before.is_empty() || self.is_before_unread);
     self.about = None;
     self.before.extend(self.app_said.take());
     self.before.append(&mut self.messages);
@@ -706,7 +722,9 @@ impl History {
   }
 
   fn tell_about(&mut self, about: About) -> Vec<Part<Picture>> {
-    let marked = |text: String| format!("{ABOUT}\n\n<message>\n{text}\n</message>");
+    let texts = about.messages.iter().chain(&about.app_said);
+    let mark = mark_for(texts.map(|item| &*item.text));
+    let marked = |text: String| format!("{ABOUT}\n\n{}", between(&mark, &text));
     let app_said = about.app_said.map(|said| from_app(marked(said.text)));
     let mut messages = about.messages;
     if let Some(last) = messages.last_mut().filter(|_| about.pictures_are_told) {
@@ -834,6 +852,7 @@ impl History {
         _ if self.begins.is_some() => format!("{SINCE_THEN} {LOOK_AGAIN}"),
         (false, _) => format!("{NEW_HERE} {LOOK_AGAIN}"),
         (true, true) => format!("{BACK_AGAIN} {LOOK_AGAIN}"),
+        (true, false) if self.is_before_unread => UNREAD.into(),
         (true, false) => AGAIN.into(),
       };
       let gap = if cut_off.is_empty() { "" } else { "\n\n" };
@@ -850,14 +869,9 @@ impl History {
         ..earlier(cut_off)
       });
     }
+    let mark = mark_for(self.messages.iter().map(|item| &*item.text));
     let new_message = match self.is_planned {
-      _ if are_several => {
-        let intro = NEW_MESSAGES.trim_end_matches(':');
-        match order[2] {
-          "" => NEW_MESSAGES.to_owned(),
-          numbered => format!("{intro}.{numbered}"),
-        }
-      }
+      _ if are_several => new_messages(&mark, order[2]),
       true => NEW_PLANNED.into(),
       false => NEW_MESSAGE.into(),
     };
@@ -872,7 +886,7 @@ impl History {
     }
     let mut app_said = self.app_said.map(|item| from_app(item.text));
     let messages = self.messages.into_iter().map(|item| match are_several {
-      true => new(format!("<message>\n{}\n</message>", item.text), item.pictures),
+      true => new(between(&mark, &item.text), item.pictures),
       false => new(item.text, item.pictures),
     });
     let mut messages: Vec<_> = messages.collect();
@@ -912,6 +926,46 @@ impl History {
     parts.extend(new);
     parts
   }
+}
+
+/// How many of the last ones can go into one turn.
+fn fit_together(messages: &[Item]) -> usize {
+  let (mut size, mut pictures) = (0, 0);
+  let fits = |item: &&Item| {
+    size += size_of_text(&item.text);
+    pictures += item.pictures.len();
+    !item.goes_alone && size <= LONGEST_MESSAGE && pictures <= MOST_PICTURES
+  };
+  match messages.len() {
+    0 | 1 => messages.len(),
+    _ => messages.iter().rev().take_while(fits).count().max(1),
+  }
+}
+
+/// None of the texts has it, so what a person has pasted cannot end their message or begin another one.
+fn mark_for<'a>(texts: impl Iterator<Item = &'a str> + Clone) -> String {
+  const PLAIN: &str = "message";
+  let is_in_one = |mark: &str| {
+    let marks = [format!("<{mark}"), format!("</{mark}")];
+    texts.clone().any(|text| marks.iter().any(|mark| text.contains(mark)))
+  };
+  if !is_in_one(PLAIN) {
+    return PLAIN.into();
+  }
+  let mut others = (2_u64..).map(|nth| format!("{PLAIN}-{nth}"));
+  others.find(|mark| !is_in_one(mark)).unwrap_or_default()
+}
+
+fn between(mark: &str, text: &str) -> String {
+  format!("<{mark}>\n{text}\n</{mark}>")
+}
+
+fn new_messages(mark: &str, numbered: &str) -> String {
+  let ends = if numbered.is_empty() { ":" } else { "." };
+  format!(
+    "These are the user's new messages to you, in the order in which they were sent. Each stands in <{mark}>, word for word. \
+     Read all of them before you begin. Where two of them contradict each other, the later one counts{ends}{numbered}"
+  )
 }
 
 fn pictures(items: &[Item]) -> Vec<Picture> {

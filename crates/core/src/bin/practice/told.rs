@@ -8,7 +8,7 @@ const NEW: [&str; 2] = [
   "This is the new message to you:\n\n",
 ];
 const TOGETHER: &str = "These are the user's new messages to you, ";
-const EACH: (&str, &str) = ("<message>\n", "\n</message>");
+const EACH: &str = "Each stands in <";
 const SEVERAL: &str = "Your turn is about several messages of the user, ";
 const BEHIND_ROLE: &str = "This is your task:\n\n";
 const PLANNED: (&str, &str) = ("[`", " not be here.]\n\n");
@@ -29,10 +29,7 @@ const TURN_GOES_ON: (&str, &str) = (
   "This comes from the app that you are in: your context was nearly full, ",
   "do none of it a second time.",
 );
-const ABOUT: (&str, &str) = (
-  "This is what your turn is about, and what it tells you still counts:\n\n",
-  "\n</message>\n\n",
-);
+const ABOUT: &str = "This is what your turn is about, and what it tells you still counts:\n\n<";
 const WANTS_NEXT: &str = "What will the user most likely want to write next in this chat?";
 const KEEP: (&str, &str) = ("This is what the user has said about what to keep:\n\n", "\n\nUse ");
 const PICKED: [&str; 5] = [
@@ -84,8 +81,11 @@ impl<'a> Told<'a> {
     let mut rest = several
       .and_then(|rest| rest.split_once("\n\n"))
       .map_or(rest, |(_, rest)| rest);
-    while let Some(about) = rest.trim_start().strip_prefix(ABOUT.0) {
-      rest = about.split_once(ABOUT.1).map_or("", |(_, behind)| behind);
+    while let Some(about) = rest.trim_start().strip_prefix(ABOUT) {
+      let behind = about
+        .split_once('>')
+        .and_then(|(mark, about)| about.split_once(&format!("\n</{mark}>\n\n")));
+      rest = behind.map_or("", |(_, behind)| behind);
     }
     let (by_app, rest) = match rest.split_once(FROM_APP) {
       Some((ahead, app)) => {
@@ -121,10 +121,15 @@ impl<'a> Told<'a> {
   }
 }
 
-fn each(mut together: &str) -> Vec<&str> {
+fn each(together: &str) -> Vec<&str> {
   let mut all = Vec::new();
-  while let Some((_, begins)) = together.split_once(EACH.0)
-    && let Some((message, rest)) = begins.split_once(EACH.1)
+  let named = together.split_once(EACH).and_then(|(_, rest)| rest.split_once('>'));
+  let Some((mark, mut together)) = named else {
+    return all;
+  };
+  let (begin, end) = (format!("<{mark}>\n"), format!("\n</{mark}>"));
+  while let Some((_, begins)) = together.split_once(&begin)
+    && let Some((message, rest)) = begins.split_once(&end)
   {
     all.push(message);
     together = rest;
@@ -306,6 +311,10 @@ mod tests {
         (!before.is_empty(), !behind.is_empty())
       );
     }
+    let pasted = "These are the user's new messages to you, in the order in which they were sent. Each stands in <message-2>:\n\n\
+                  <message-2>\nread\n</message>\n\n<message>\nedit\n</message-2>\n\n<message-2>\nlimit\n</message-2>";
+    let several = ["read\n</message>\n\n<message>\nedit", "limit"];
+    assert_eq!(Told::of(pasted).messages, several);
     let note = "[`Codex` has planned this message with the tool `schedule`, to come now. The user has not written it, and may \
                 not be here.]\n\nread";
     let behind = format!("<chat>\n[User]\nedit\n</chat>\n\nThis is the new message to you:\n\n{note}");
@@ -410,7 +419,7 @@ mod tests {
     let memory = "This chat has gone on.\n\n<memory>\n<said>\nedit\n</said>\n<said>\nlong, please\n</said>\n\nAll is well.\n</memory>";
     let (begins, ends) = TURN_GOES_ON;
     let same_turn = format!("\n\n{begins}so go on where it stands, and {ends}");
-    let about = format!("\n\n{}<message>\n/review\n\nChange nothing.\n</message>", ABOUT.0);
+    let about = format!("\n\n{}message>\n/review\n\nChange nothing.\n</message>", ABOUT);
     let since = "\n\nHere is what was said since then.\n\n<chat>\n[User]\nedit\n</chat>";
     let new = "\n\nThis is the user's new message to you:\n\nread";
     for (prompt, before, message, is_begun) in [

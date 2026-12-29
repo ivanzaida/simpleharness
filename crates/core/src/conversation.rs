@@ -381,6 +381,11 @@ impl Chats {
     working.cloned().collect()
   }
 
+  pub fn window_is_gone(&self, window: u64) {
+    let all: Vec<_> = self.chats().values().cloned().collect();
+    all.iter().for_each(|chat| chat.shared.let_go_all_of(window));
+  }
+
   fn enter(&self, id: ChatId, make: impl FnOnce() -> Shared) -> Arc<Chat> {
     let mut chats = self.chats();
     chats.entry(id).or_insert_with(|| Arc::new(Chat::new(make()))).clone()
@@ -593,10 +598,6 @@ impl Chat {
   /// `None` for whichever window has it.
   pub fn let_go(&self, waiting: u64, window: Option<u64>) {
     self.shared.let_go(waiting, window);
-  }
-
-  pub async fn is_no_longer_in_box(&self, waiting: u64, window: u64) {
-    self.shared.is_no_longer_in_box(waiting, window).await;
   }
 
   /// Then it has to wait at its place, also if nobody works.

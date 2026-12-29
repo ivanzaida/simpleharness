@@ -19,7 +19,7 @@ use super::database::{json, raw, sql};
 use super::history::MOST_PICTURES;
 use super::kind::names_pictures;
 use super::later::{self, Origin, Plan};
-use super::shared::{New, Running, Shared, State, named};
+use super::shared::{New, Running, Shared, State, named, since_1970};
 use super::woken::words;
 use crate::agent::Meanwhile;
 use crate::tools::Image;
@@ -64,35 +64,44 @@ pub(super) struct Letter {
   /// As [`size`]. 0 if a runner before this one has kept it without.
   #[serde(default)]
   pub size: usize,
+  /// `None` of one that was planned, and of one that a runner before this one has kept without.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub sent_at: Option<u64>,
+}
+
+struct Count(usize);
+
+impl io::Write for Count {
+  fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+    self.0 += bytes.len();
+    Ok(bytes.len())
+  }
+
+  fn flush(&mut self) -> io::Result<()> {
+    Ok(())
+  }
+}
+
+fn size_as_json(value: &impl Serialize) -> usize {
+  let mut count = Count(0);
+  serde_json::to_writer(&mut count, value).map_or(usize::MAX, |()| count.0)
+}
+
+pub(super) fn size_of_text(text: &str) -> usize {
+  const QUOTES: usize = 2;
+  size_as_json(&text) - QUOTES
 }
 
 /// As a window sends it: escaped, and with its pictures as Base64.
 pub(crate) fn size(message: &Message) -> usize {
-  struct Count(usize);
-
-  impl io::Write for Count {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-      self.0 += bytes.len();
-      Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-      Ok(())
-    }
-  }
-
-  const QUOTES: usize = 2;
-  let mut count = Count(0);
-  let written = serde_json::to_writer(&mut count, &message.text).and_then(|()| {
-    if let Some(command) = &message.command {
-      serde_json::to_writer(&mut count, command)?;
-    }
-    if !message.images.is_empty() {
-      serde_json::to_writer(&mut count, &message.images)?;
-    }
-    Ok(())
-  });
-  written.map_or(usize::MAX, |()| count.0 - QUOTES)
+  let command = message.command.as_ref().map_or(0, size_as_json);
+  let images = match message.images.is_empty() {
+    true => 0,
+    false => size_as_json(&message.images),
+  };
+  size_of_text(&message.text)
+    .saturating_add(command)
+    .saturating_add(images)
 }
 
 impl Letter {
@@ -320,7 +329,7 @@ impl Queue {
       let letter = &slot.letter;
       size += letter.size;
       pictures += letter.pictures.len();
-      let fits = size <= LONGEST_MESSAGE && (letter.pictures.is_empty() || pictures <= MOST_PICTURES);
+      let fits = size <= LONGEST_MESSAGE && pictures <= MOST_PICTURES;
       if slot.goes_alone() || letter.by != first.letter.by || !fits {
         break;
       }
@@ -343,11 +352,6 @@ impl Queue {
     self.slots.iter().any(is_held) && self.slots.iter().any(is_other)
   }
 
-  fn is_in_box_of(&self, number: u64, window: u64) -> bool {
-    let mut slots = self.slots.iter();
-    slots.any(|slot| slot.number == number && slot.in_box_of == Some(window))
-  }
-
   /// `None` for whichever window has it.
   fn let_go(&mut self, number: u64, window: Option<u64>) {
     let is_it = |slot: &&mut Slot| {
@@ -360,20 +364,27 @@ impl Queue {
     }
   }
 
+  fn let_go_all_of(&mut self, window: u64) {
+    let its = self.slots.iter_mut().filter(|slot| slot.in_box_of == Some(window));
+    let count = its.map(|slot| slot.in_box_of = None).count();
+    self.version += u64::from(count > 0);
+  }
+
   fn find(&self, number: u64) -> Option<&Slot> {
     self.here().find(|slot| slot.number == number)
   }
 
   fn has_for(&self, by: &Begun) -> bool {
     self
-      .sent()
+      .in_line()
       .take_while(|slot| slot.steers || slot.goes_after_step(by))
       .any(|slot| !slot.is_given && slot.goes_after_step(by))
   }
 
   fn give(&mut self, by: &Begun) -> Vec<(u64, Arc<Letter>)> {
-    let sent = self.slots.iter_mut().filter(|slot| slot.is_sent && !slot.is_taken_out);
-    let for_it = sent.take_while(|slot| slot.steers || slot.goes_after_step(by));
+    let ahead = self.slots.iter_mut().take_while(|slot| !slot.holds_others_back());
+    let line = ahead.filter(|slot| slot.is_sent && !slot.is_taken_out);
+    let for_it = line.take_while(|slot| slot.steers || slot.goes_after_step(by));
     let given = for_it
       .filter(|slot| !slot.is_given && slot.goes_after_step(by))
       .map(|slot| {
@@ -423,7 +434,7 @@ impl Queue {
     let at = self.slots.iter().position(taken_out);
     let previous = at.map(|at| self.slots.remove(at)).filter(|slot| slot.steers);
     self.last += 1;
-    let letter = self.keep(message, by, None, script);
+    let letter = self.keep(message, by, None, script, Some(since_1970()));
     // Another agent may have begun a turn while this message was in the box.
     let keeps_place = previous
       .as_ref()
@@ -450,7 +461,14 @@ impl Queue {
     self.last
   }
 
-  fn keep(&mut self, message: Message, by: Begun, planned: Option<Origin>, script: Option<Script>) -> Arc<Letter> {
+  fn keep(
+    &mut self,
+    message: Message,
+    by: Begun,
+    planned: Option<Origin>,
+    script: Option<Script>,
+    sent_at: Option<u64>,
+  ) -> Arc<Letter> {
     let size = size(&message);
     let images = named(message.images);
     let pictures = images.iter().map(|(picture, _)| picture.clone()).collect();
@@ -463,6 +481,7 @@ impl Queue {
       command: message.command,
       script,
       size,
+      sent_at,
     })
   }
 
@@ -490,24 +509,29 @@ impl Queue {
   /// Without a place of its own, after a new start, it stands where its number says and is not sent.
   fn put_back(&mut self, number: u64, message: Message, by: Begun) {
     let at = self.slots.iter().position(|slot| slot.number == number);
-    let (at, is_sent, steered, why, planned, script) = match at {
+    let (at, is_sent, is_sent_alone, steered, why, before) = match at {
       Some(at) => {
         let Slot {
           is_sent,
+          is_sent_alone,
           steers,
           why,
           letter,
           ..
         } = self.slots.remove(at);
         let steered = steers.then(|| letter.by.clone());
-        (at, is_sent, steered, why, letter.planned.clone(), letter.script.clone())
+        (at, is_sent, is_sent_alone, steered, why, Some(letter))
       }
       None => {
         let behind = self.slots.iter().position(|slot| slot.number > number);
-        (behind.unwrap_or(self.slots.len()), false, None, None, None, None)
+        (behind.unwrap_or(self.slots.len()), false, false, None, None, None)
       }
     };
-    let letter = self.keep(message, by, planned, script);
+    let (planned, script, sent_at) = match before.as_deref() {
+      Some(before) => (before.planned.clone(), before.script.clone(), before.sent_at),
+      None => (None, None, Some(since_1970())),
+    };
+    let letter = self.keep(message, by, planned, script, sent_at);
     // Changed, it can be for another agent, or a command.
     let steers = steered.as_ref().is_some_and(|by| letter.goes_into_a_turn_of(by));
     let at = match steered.is_some() && !steers {
@@ -522,7 +546,7 @@ impl Queue {
         is_taken_out: false,
         in_box_of: None,
         is_sent,
-        is_sent_alone: false,
+        is_sent_alone,
         steers,
         is_given: false,
         why,
@@ -546,11 +570,9 @@ impl Queue {
       let for_it = sent.take_while(|(_, slot)| slot.letter.goes_into_a_turn_of(by));
       at = for_it.last().map_or(at, |(at, _)| at + 1);
     }
-    slot.is_sent_alone = !slot.steers;
-    if !slot.steers {
-      at = at.min(self.first_held());
-    }
-    self.insert(at, slot);
+    // Also if it is to be read in the middle of the turn, for that can end before.
+    slot.is_sent_alone = true;
+    self.insert(at.min(self.first_held()), slot);
   }
 
   /// `takes` is the agent at work, if it takes messages.
@@ -979,9 +1001,12 @@ impl Shared {
     self.change(|state| state.change_queue(|queue| queue.let_go(number, window)));
   }
 
-  pub async fn is_no_longer_in_box(&self, number: u64, window: u64) {
-    let is_out = |state: &mut State| (state.gone || !state.queue.is_in_box_of(number, window)).then_some(());
-    self.until(is_out).await;
+  pub fn let_go_all_of(&self, window: u64) {
+    self.change(|state| {
+      if state.queue.slots.iter().any(|slot| slot.in_box_of == Some(window)) {
+        state.change_queue(|queue| queue.let_go_all_of(window));
+      }
+    });
   }
 
   pub fn is_among_others(&self, number: u64) -> bool {

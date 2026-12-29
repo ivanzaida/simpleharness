@@ -2486,3 +2486,27 @@ async fn chat_runs_several_tasks_of_one_step_at_the_same_time_and_nothing_else()
   ];
   assert!(answers.values().eq(expected));
 }
+
+#[tokio::test]
+async fn chat_keeps_messages_of_the_person_apart_where_a_server_takes_parts() {
+  let person = |text: &str| Part {
+    is_earlier: false,
+    ..told(text, Vec::new())
+  };
+  for sees in [true, false] {
+    let desk = Desk::with([]);
+    let model = Model::start([Say::text("Both.")]).await;
+    let turn = Turn {
+      parts: vec![person("Alpha."), person("Beta.")],
+      ..turn("Alpha.\n\nBeta.", desk, None)
+    };
+    let (_, end) = finish(Kept::new().api(&model.url).with_sight(sees), turn).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let expected = match sees {
+      true => json!([{"type": "text", "text": "Alpha."}, {"type": "text", "text": "Beta."}]),
+      false => json!("Alpha.\n\nBeta."),
+    };
+    let sent = &model.asked()[0].body["messages"];
+    assert_eq!(sent.as_array().unwrap().last().unwrap()["content"], expected);
+  }
+}

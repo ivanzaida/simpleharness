@@ -504,7 +504,7 @@ async fn conversation_steering_precedes_the_queue_even_if_the_step_was_the_last(
   let chat = runner.chat().await;
   let mut shown = Shown::of(&chat);
   let (first, mut plays) = Played::new();
-  let agent = Script::taking([first, answers("Yes.")]);
+  let agent = Script::taking([first, answers("Yes."), answers("Done.")]);
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
   waits(&chat, "Queued", "Codex").await;
   waits(&chat, "Promote", "Codex").await;
@@ -528,15 +528,15 @@ async fn conversation_steering_precedes_the_queue_even_if_the_step_was_the_last(
   plays.has(&given[0]).await;
   drop(plays);
   shown.until_ended(1).await;
-  shown
-    .until_waiting(&[("Promote", Goes::Unread), ("Queued", Goes::Now)])
-    .await;
+  shown.until_waiting(&rows[1..]).await;
   begins_next(&chat, by("Codex", &agent)).await;
   shown.until_ended(2).await;
+  begins_next(&chat, by("Codex", &agent)).await;
+  shown.until_ended(3).await;
   let prompts = agent.prompts();
-  assert_eq!(prompts.len(), 2);
-  let both = "<message>\nPromote\n</message>\n\n<message>\nQueued\n</message>";
-  assert!(prompts[1].ends_with(both), "{}", prompts[1]);
+  assert_eq!(prompts.len(), 3);
+  assert!(prompts[1].ends_with("Promote") && !prompts[1].contains("Queued"));
+  assert!(prompts[2].ends_with("Queued"));
 }
 
 #[tokio::test]
@@ -659,4 +659,50 @@ async fn conversation_steering_keeps_its_place_across_an_agent_switch_during_an_
     let both = format!("<message>\n{first}\n</message>\n\n<message>\nLater\n</message>");
     assert!(prompts[2].contains(&both), "{}", prompts[2]);
   }
+}
+
+#[tokio::test]
+async fn conversation_steering_gives_nothing_that_stands_behind_one_in_a_box() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let (first, mut plays) = Played::new();
+  let agent = Script::taking([first]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  for words in ["Before", "Changed", "Behind"] {
+    steers(&chat, words, "Codex").await;
+  }
+  shown
+    .until(|shown| shown.words() == ["Before", "Changed", "Behind"])
+    .await;
+  let changed = shown.number("Changed");
+  let (taken, who) = chat.take_into_box(changed, 7, pending()).await.unwrap().unwrap();
+  let given = plays.looks().await;
+  assert_eq!(words(&given), ["Before"]);
+  plays.has(&given[0]).await;
+  assert!(plays.looks().await.is_empty());
+  chat.put_back(changed, taken, who).await.unwrap();
+  assert_eq!(words(&plays.looks().await), ["Changed", "Behind"]);
+}
+
+#[tokio::test]
+async fn conversation_first_that_was_sent_goes_alone_if_the_agent_is_done_before_it_reads_it() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let (first, plays) = Played::new();
+  let agent = Script::taking([first, answers("One."), answers("The rest.")]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  for words in ["1", "2", "3"] {
+    waits(&chat, words, "Codex").await;
+  }
+  assert_eq!(chat.send_first().unwrap(), Some(false));
+  drop(plays);
+  for turn in 2..=3 {
+    begins_next(&chat, by("Codex", &agent)).await;
+    shown.until_ended(turn).await;
+  }
+  let prompts = agent.prompts();
+  assert!(prompts[1].ends_with("\n\n1"), "{}", prompts[1]);
+  assert!(prompts[2].ends_with("<message>\n2\n</message>\n\n<message>\n3\n</message>"));
 }

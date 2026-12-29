@@ -516,7 +516,9 @@ What the screens share:
     wait. Those that stand one after the other for the same agent, account, model and effort go together, in one turn: each stands in the
     chat as a message of its own, and the agent answers below the last. A command goes alone, and so does what was planned for a time.
     Together they are no longer than one message may be and have no more than 20 pictures: what does not fit waits for the next turn. The
-    agent is told them apart, and that the later one counts where two contradict each other. The arrow of a row sends that one alone.
+    agent is told them apart, and that the later one counts where two contradict each other. The arrow of a row sends that one alone,
+    also if it steers and the agent is done before it reads it. One message with more than 20 pictures goes alone. Each has the time at
+    which you sent it.
   - Ctrl+Enter steers: the message stands in the chat at once, below what the agent does, and says "Claude Code hasn't read this yet".
     The agent gets it after its step, before the queue, or begins the next turn with it if it is done first. Then that line goes, and
     the agent goes on below under its name. The cornered arrow in a row, "Steer", does the same with one from the queue.

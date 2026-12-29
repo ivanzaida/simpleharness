@@ -212,6 +212,7 @@ impl Windows {
     tokio::spawn(async move {
       window.gone().await;
       if let Some(windows) = windows.upgrade() {
+        windows.parts.chats.window_is_gone(number);
         locked(&windows.all).retain(|seat| !seat.window.is(&window));
         windows.notices.looks_at(number, None);
       }

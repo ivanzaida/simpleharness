@@ -254,6 +254,7 @@ impl Later {
       script: None,
       // It goes alone, whatever its size.
       size: 0,
+      sent_at: None,
     }
   }
 
