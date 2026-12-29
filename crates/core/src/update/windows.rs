@@ -2,7 +2,7 @@ use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
-use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -29,9 +29,6 @@ use windows::core::{PWSTR, w};
 use super::Installer;
 use super::record::Ended;
 use crate::process::let_children_outlive_this_program;
-
-#[path = "windows/previous.rs"]
-mod previous;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const WINDOW: &str = "simpleharness.exe";
@@ -63,12 +60,12 @@ impl Installer for Msi {
     Ok(program)
   }
 
-  fn prepares(&self, folder: &Path) -> Result<(), Told> {
+  fn prepares(&self) -> Result<(), Told> {
     // The SDK finds the installer of Windows by this variable.
-    if !is_folder_of_windows(env::var_os("SystemRoot")) {
-      return Err(told!("update.other_windows"));
+    match is_folder_of_windows(env::var_os("SystemRoot")) {
+      true => Ok(()),
+      false => Err(told!("update.other_windows")),
     }
-    previous::keeps(folder, &self.folder).map_err(|error| told!("update.no_way_back", why = &error))
   }
 
   fn lets_go(&self) -> Result<(), Told> {
@@ -103,7 +100,6 @@ pub fn shows_no_window(command: &mut Command) {
 pub struct Running(OwnedHandle);
 
 impl Running {
-  /// `false` if it still runs after that.
   pub fn ends_within(&self, patience: Duration) -> bool {
     ends(&self.0, patience).is_some()
   }
@@ -247,10 +243,6 @@ fn is_folder_of_windows(said: Option<OsString>) -> bool {
 fn until_zero(units: &[u16]) -> OsString {
   let end = units.iter().position(|unit| *unit == 0).unwrap_or(units.len());
   OsString::from_wide(&units[..end])
-}
-
-fn wide(text: &str) -> Vec<u16> {
-  OsString::from(text).encode_wide().chain([0]).collect()
 }
 
 #[cfg(test)]

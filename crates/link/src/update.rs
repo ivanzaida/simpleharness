@@ -10,6 +10,8 @@ pub struct Update {
   pub looked: Option<u64>,
   /// `None` while nobody may look.
   pub offer: Option<Offer>,
+  /// Where older versions can be had, if no whole package of this one is kept on this computer.
+  pub no_way_back: Option<String>,
   pub stands: Stands,
   pub changed: Option<Changed>,
 }

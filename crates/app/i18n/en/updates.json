@@ -21,6 +21,7 @@
     "says": "You have {{version}}. The window closes for a moment and opens again here. Chats, keys and settings stay.",
     "update": "Update"
   },
+  "no_way_back": "There is no package of {{version}} on this computer to go back to. If the new version does not start, look for an older one at {{address}}.",
   "not_installed": {
     "stays": "You still have {{version}}. Chats, keys and settings are as they were.",
     "title": "{{version}} wasn’t installed"

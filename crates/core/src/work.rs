@@ -52,7 +52,7 @@ use searching::Searching;
 use sign_ins::{SignIns, To, Way};
 use standstill::Standstill;
 use timekeeper::Timekeeper;
-use updating::{Around, Updating};
+use updating::{Around, Says, Updating};
 use usage::Usage;
 use windows::Windows;
 use worktrees::is_to_be_made;
@@ -759,6 +759,7 @@ impl Work {
       Ask::Update {
         version,
         stops_everything,
+        goes_without_way_back,
       } => {
         // So that it is known as one that is there.
         self.windows.number(window);
@@ -766,7 +767,11 @@ impl Work {
           rooms: self.rooms.clone(),
           windows: self.windows.clone(),
         };
-        self.updating.update(around, &version, stops_everything)?;
+        let says = Says {
+          stops_everything,
+          goes_without_way_back,
+        };
+        self.updating.update(around, &version, says)?;
       }
       Ask::DoNotUpdate => self.updating.take_back(),
       Ask::SawWhatChanged => self.updating.saw_what_changed().await,

@@ -1,7 +1,7 @@
 use std::io;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -29,6 +29,15 @@ fn install(version: &str) -> Ask {
   Ask::Update {
     version: version.into(),
     stops_everything: false,
+    goes_without_way_back: true,
+  }
+}
+
+fn install_with_a_way_back(version: &str) -> Ask {
+  Ask::Update {
+    version: version.into(),
+    stops_everything: false,
+    goes_without_way_back: false,
   }
 }
 
@@ -38,7 +47,6 @@ const DAY: i64 = 24 * 60;
 struct Shop {
   let_go: Mutex<usize>,
   opened: Mutex<usize>,
-  no_way_back: Mutex<Option<Told>>,
   fails: Mutex<Option<Told>>,
 }
 
@@ -51,8 +59,8 @@ impl Installer for Shop {
     self.program()
   }
 
-  fn prepares(&self, _: &Path) -> Result<(), Told> {
-    self.no_way_back.lock().unwrap().clone().map_or(Ok(()), Err)
+  fn prepares(&self) -> Result<(), Told> {
+    Ok(())
   }
 
   fn lets_go(&self) -> Result<(), Told> {
@@ -442,6 +450,7 @@ fn update_goes_on_when_the_agent_is_done_or_everything_is_stopped() {
             .done(Ask::Update {
               version,
               stops_everything,
+              goes_without_way_back: true,
             })
             .await;
         }
@@ -495,8 +504,8 @@ fn update_is_looked_for_in_the_settings_of_an_earlier_version() {
   assert!(settings.general.looks_for_updates && General::default().looks_for_updates);
 }
 
-#[test]
-fn update_keeps_the_package_for_the_way_back_from_the_next_one() {
+/// Leaves a runner of 1.0.2 with its package behind, to which 1.0.3 is offered.
+fn updated_once() -> World {
   let world = World::with(Some("1.0.2"));
   world.runs("1.0.0", async |near| {
     let mut one = Screen::following(near).await;
@@ -506,23 +515,83 @@ fn update_keeps_the_package_for_the_way_back_from_the_next_one() {
     drop(one);
     installs(near.work.take_update().unwrap(), near).await;
   });
+  world.shipmap.becomes(|shelf| shelf.newest = Some("1.0.3"));
+  world.clock.passes(DAY + 1);
+  world
+}
+
+fn package_of(version: &str, near: &Near) -> PathBuf {
+  let previous = near.data().join("updates/previous");
+  previous.join(format!("simpleharness-{version}-x64.msi"))
+}
+
+#[test]
+fn update_has_the_package_of_the_version_before_for_the_way_back() {
+  let world = updated_once();
   world.runs("1.0.2", async |near| {
-    let kept = near.data().join("updates/previous/simpleharness-1.0.2-x64.msi");
-    assert_eq!(std::fs::read_to_string(kept).unwrap(), "the package of 1.0.2");
+    let mut one = Screen::following(near).await;
+    one.until(|one| offered(one) == Some("1.0.3")).await;
+    let kept = package_of("1.0.2", near);
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "the package of 1.0.2");
+    assert_eq!(now(&one).no_way_back, None);
+    one.done(install_with_a_way_back("1.0.3")).await;
+    until_stands(&mut one, |stands| matches!(stands, Stands::Installing { .. })).await;
+    drop(one);
+    installs(near.work.take_update().unwrap(), near).await;
+    assert!(kept.exists());
+  });
+  world.runs("1.0.3", async |near| {
+    assert!(package_of("1.0.2", near).exists() && package_of("1.0.3", near).exists());
   });
 }
 
 #[test]
-fn update_without_a_way_back_is_not_installed() {
-  let world = World::with(Some("1.0.2"));
-  *world.shop.no_way_back.lock().unwrap() = Some(told!("update.no_way_back", why = "it is gone"));
-  world.runs("1.0.0", async |near| {
-    let mut one = Screen::following(near).await;
-    one.until(|one| offered(one).is_some()).await;
-    one.done(install("1.0.2")).await;
+fn update_without_a_way_back_says_so_first_and_is_installed_all_the_same() {
+  type Loses = fn(&Near);
+  let loses: [Loses; 3] = [
+    |near| std::fs::remove_file(package_of("1.0.2", near)).unwrap(),
+    |near| std::fs::write(package_of("1.0.2", near), "the package of 1.0.3").unwrap(),
+    |near| std::fs::write(package_of("1.0.2", near), "the package of 1.0.1").unwrap(),
+  ];
+  for loses in loses {
+    let world = updated_once();
+    world.runs("1.0.2", async |near| {
+      let mut one = Screen::following(near).await;
+      one.until(|one| offered(one) == Some("1.0.3")).await;
+      loses(near);
+      // Nobody has said yes to that.
+      one.done(install_with_a_way_back("1.0.3")).await;
+      until_stands(&mut one, |stands| matches!(stands, Stands::NotInstalled { .. })).await;
+      assert_eq!(why(&one), "update.no_way_back");
+      assert_eq!(world.shipmap.asks_for("package"), 1, "only that of 1.0.2");
+      assert!(now(&one).no_way_back.as_ref().unwrap().starts_with("https://"));
+      assert!(!package_of("1.0.2", near).exists());
+      one.done(install("1.0.3")).await;
+      until_stands(&mut one, |stands| matches!(stands, Stands::Installing { .. })).await;
+    });
+    world.runs("1.0.2", async |near| {
+      let one = Screen::following(near).await;
+      assert!(now(&one).no_way_back.is_some(), "the next runner knows it as well");
+    });
+  }
+}
+
+#[test]
+fn update_that_loses_its_way_back_while_it_waits_asks_anew() {
+  let world = updated_once();
+  world.runs("1.0.2", async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.until(|one| offered(one) == Some("1.0.3")).await;
+    one.done(say(chat, &account, "Work")).await;
+    one.done(install_with_a_way_back("1.0.3")).await;
+    until_stands(&mut one, |stands| matches!(stands, Stands::WhenDone { .. })).await;
+    std::fs::write(package_of("1.0.2", near), "damaged").unwrap();
+    world.desk.ends(1);
     until_stands(&mut one, |stands| matches!(stands, Stands::NotInstalled { .. })).await;
     assert_eq!(why(&one), "update.no_way_back");
-    assert!(near.work.take_update().is_none() && !near.work.ends_with_its_windows());
+    assert!(near.work.take_update().is_none());
   });
 }
 
@@ -706,8 +775,16 @@ fn update_begins_nothing_between_the_runner_and_its_end() {
   });
 }
 
-#[test]
-fn update_begins_the_installer_only_once_the_runner_has_ended() {
+struct HandedOver {
+  world: World,
+  courier: Child,
+  input: ChildStdin,
+  _output: BufReader<ChildStdout>,
+  runner: Child,
+  package: PathBuf,
+}
+
+fn hands_over() -> HandedOver {
   let world = World::with(Some("1.0.2"));
   let source = json!({"From": {
     "address": world.shipmap.address,
@@ -724,8 +801,7 @@ fn update_begins_the_installer_only_once_the_runner_has_ended() {
       .unwrap()
   };
   // Any program will do. This one ends when its input does.
-  let mut runner = starts();
-  let mut courier = starts();
+  let (runner, mut courier) = (starts(), starts());
   let mut input = courier.stdin.take().unwrap();
   let mut output = BufReader::new(courier.stdout.take().unwrap());
   let mut does = |errand: Value| -> Value {
@@ -736,9 +812,31 @@ fn update_begins_the_installer_only_once_the_runner_has_ended() {
     said.get("Ok").unwrap_or_else(|| panic!("{said}")).clone()
   };
   does(source);
-  let release = does(json!("Look"))["release"].clone();
-  does(json!({"Fetch": {"release": release, "into": world.folder.path()}}));
+  let found = does(json!("Look"));
+  let release = &found["release"];
+  let package = does(json!({"Fetch": {"release": release, "into": world.folder.path()}}));
+  let updates = world.folder.path().join("updates");
+  std::fs::write(updates.join("going.json"), found["record"].to_string()).unwrap();
   does(json!({"Install": {"release": release, "runner": runner.id(), "window": "nothing"}}));
+  HandedOver {
+    package: package["file"].as_str().unwrap().into(),
+    world,
+    courier,
+    input,
+    _output: output,
+    runner,
+  }
+}
+
+#[test]
+fn update_begins_the_installer_only_once_the_runner_has_ended() {
+  let HandedOver {
+    world,
+    mut courier,
+    input,
+    mut runner,
+    ..
+  } = hands_over();
   let installed = world.folder.path().join("updates/installed");
   let mut nothing_is_installed = || {
     std::thread::sleep(Duration::from_millis(300));
@@ -752,4 +850,27 @@ fn update_begins_the_installer_only_once_the_runner_has_ended() {
   runner.wait().unwrap();
   assert!(courier.wait().unwrap().success());
   assert_eq!(std::fs::read_to_string(installed).unwrap(), "the package of 1.0.2");
+}
+
+#[test]
+fn update_that_is_damaged_while_the_runner_ends_is_not_installed() {
+  let HandedOver {
+    world,
+    mut courier,
+    input,
+    mut runner,
+    package,
+    ..
+  } = hands_over();
+  drop(input);
+  std::thread::sleep(Duration::from_millis(300));
+  assert!(courier.try_wait().unwrap().is_none());
+  std::fs::write(package, "the package of 1.0.9").unwrap();
+  drop(runner.stdin.take());
+  runner.wait().unwrap();
+  courier.wait().unwrap();
+  assert!(!world.folder.path().join("updates/installed").exists());
+  world.runs("1.0.0", async |near| {
+    assert_eq!(why(&Screen::following(near).await), "update.not_started");
+  });
 }

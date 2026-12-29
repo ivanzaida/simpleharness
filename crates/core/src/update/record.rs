@@ -9,10 +9,10 @@ use simpleharness_link::told::Told;
 use simpleharness_link::update::{Changed, Release};
 
 use super::FOLDER;
+use super::previous::{self, Package};
 
 const FILE: &str = "going.json";
 pub(super) const LOG: &str = "install.log";
-pub(super) const PREVIOUS: &str = "previous";
 
 const CANCELLED: u32 = 1602;
 const ANOTHER_INSTALLS: u32 = 1618;
@@ -28,7 +28,7 @@ pub struct Record {
   #[serde(default)]
   pub why: Option<Told>,
   #[serde(default)]
-  pub package: Option<PathBuf>,
+  pub package: Option<Package>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,26 +94,15 @@ impl Record {
 pub fn find(data: &Path, version: &Version) -> Option<Became> {
   let folder = data.join(FOLDER);
   let mut record: Record = serde_json::from_slice(&fs::read(folder.join(FILE)).ok()?).ok()?;
-  let package = record.package.take();
+  let (package, from) = (record.package.take(), Version::parse(&record.from));
   let became = record.became(folder.join(LOG), version)?;
-  if let (Became::Installed(_), Some(package)) = (&became, package)
-    && let Err(error) = keep_package(&folder, &package, version)
+  if let (Became::Installed(_), Some(package), Ok(from)) = (&became, package, from)
+    && let Err(error) = previous::keeps(data, &package, &from, version)
   {
-    // The next update looks for another one of this version, and is not installed if there is none.
+    // The window says so before the next update.
     tracing::warn!(%error, "the package of this version is not kept");
   }
   Some(became)
-}
-
-pub(super) fn name_of_package(version: &Version) -> String {
-  format!("simpleharness-{version}-x64.msi")
-}
-
-fn keep_package(folder: &Path, package: &Path, version: &Version) -> io::Result<()> {
-  let (folder, new) = (folder.join(PREVIOUS), "new");
-  fs::create_dir_all(&folder)?;
-  fs::copy(package, folder.join(new))?;
-  fs::rename(folder.join(new), folder.join(name_of_package(version)))
 }
 
 pub fn forget(data: &Path) {
@@ -153,8 +142,9 @@ mod tests {
     let folder = data.path().join(FOLDER);
     let package = data.path().join("downloaded.msi");
     fs::write(&package, "the package of 1.0.2").unwrap();
+    let digest = previous::digest_of(&package).unwrap();
     let kept = Record {
-      package: Some(package),
+      package: Some(Package { file: package, digest }),
       ..record()
     };
     kept.keep(&folder).unwrap();
@@ -165,8 +155,7 @@ mod tests {
     assert_eq!(changed.releases, record().releases);
     assert!(!changed.is_seen);
     // It is the way back from the version that comes after this one.
-    let package = folder.join(PREVIOUS).join("simpleharness-1.0.2-x64.msi");
-    assert_eq!(fs::read_to_string(package).unwrap(), "the package of 1.0.2");
+    assert!(previous::is_kept(data.path(), &Version::new(1, 0, 2)));
     assert_eq!(find(data.path(), &Version::new(2, 0, 0)), None);
     forget(data.path());
     assert_eq!(find(data.path(), &Version::new(1, 0, 2)), None);

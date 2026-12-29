@@ -90,8 +90,9 @@ accounts. To send nothing at all, switch off **Look for updates once a day** in 
 
 If an update fails, the old version opens again and says why. If a new version is installed but does not start, go back to the one before:
 remove **simpleharness** under Installed apps, then open its package in `%LOCALAPPDATA%\simpleharness\updates\previous`, which has the
-older version in its name. Your chats, keys and settings stay. The app puts that package there and looks whether it holds the
-very programs that are installed before it installs an update. If it can find none, it installs nothing and says so. You can then still install the new version by hand.
+older version in its name. Your chats, keys and settings stay. The app puts the package of each version there that it installs, and before the
+next update looks whether it still is, byte for byte, the one that was signed. For a version that you installed yourself there is none. Then the
+window says so before you press **Update**, and names the place for older versions: [the releases on GitHub](https://github.com/ivanzaida/simpleharness/releases).
 
 ## Give commands a token
 

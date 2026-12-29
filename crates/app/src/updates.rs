@@ -100,6 +100,7 @@ impl Shows {
 
 pub struct WhatIsNew {
   desk: Desk,
+  no_way_back: Memo<Option<String>>,
   shows: Memo<Shows>,
   has: Memo<String>,
   asking: Errand,
@@ -118,6 +119,7 @@ impl Component for WhatIsNew {
       move || shows.with(|shows| *shows == Shows::Nothing)
     });
     Self {
+      no_way_back: no_way_back(ctx, &desk),
       desk,
       shows,
       has: ctx.memo(move || has.with(|now| now.version.clone())),
@@ -162,6 +164,7 @@ impl Component for WhatIsNew {
       }
       Shows::Nothing => Vec::new(),
     };
+    let no_way_back = self.no_way_back.get();
     let presses = self.desk.keys.presses();
     let later = {
       let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());
@@ -171,8 +174,13 @@ impl Component for WhatIsNew {
     };
     let begin = {
       let (desk, asking, opened) = (self.desk.clone(), self.asking.clone(), opened.clone());
+      let yes = Yes {
+        version: wanted.clone(),
+        stops_everything: false,
+        goes_without_way_back: no_way_back.is_some(),
+      };
       let begins = move || match busy_chats(&desk.known).is_empty() {
-        true => asks_to_update(&desk, &asking, &opened, &wanted, false),
+        true => asks_to_update(&desk, &asking, &opened, yes.clone()),
         false => desk.dialogs.open(Dialog::UpdateWaits {
           version: wanted.clone(),
         }),
@@ -186,6 +194,7 @@ impl Component for WhatIsNew {
     question(ctx, &opened, &title)
       .id("update")
       .children(body)
+      .children(says_no_way_back(&words, &self.has.get(), no_way_back.as_deref()))
       .children(self.asking.refused().map(|refusal| refused(&words.told(&refusal.told))))
       .footer(buttons([later, begin]))
   }
@@ -199,6 +208,8 @@ struct Wanted {
 
 pub struct UpdateWaits {
   desk: Desk,
+  has: Memo<String>,
+  no_way_back: Memo<Option<String>>,
   wanted: Memo<Option<Wanted>>,
   chats: Memo<Vec<ChatThatGoesOn>>,
   has_all: Signal<bool>,
@@ -229,7 +240,10 @@ impl Component for UpdateWaits {
         is_another || (was_under_way && is_under_way == Some(false))
       }
     });
+    let has = desk.known.update().clone();
     Self {
+      has: ctx.memo(move || has.with(|now| now.version.clone())),
+      no_way_back: no_way_back(ctx, &desk),
       desk,
       wanted,
       chats: ctx.memo(move || busy_chats(&known)),
@@ -255,10 +269,15 @@ impl Component for UpdateWaits {
     let is_busy = !rows.is_empty();
     let waits_for = is_busy.then(|| card().child(folding(ctx, "update-more", &self.has_all, AT_FIRST, rows)));
     let presses = self.desk.keys.presses();
-    let press = |id: &'static str, does: fn(&Desk, &Errand, &Opened, &str)| {
+    let no_way_back = self.no_way_back.get();
+    let press = |id: &'static str, does: fn(&Desk, &Errand, &Opened, Yes)| {
       let (desk, asking, opened) = (self.desk.clone(), self.asking.clone(), opened.clone());
-      let version = version.clone();
-      presses.once(id, move || does(&desk, &asking, &opened, &version))
+      let yes = Yes {
+        version: version.clone(),
+        stops_everything: id == "update-stop",
+        goes_without_way_back: no_way_back.is_some(),
+      };
+      presses.once(id, move || does(&desk, &asking, &opened, yes.clone()))
     };
     let take_back = is_under_way.then(|| {
       quiet(&words.t("updates.waits.take_back"))
@@ -273,9 +292,7 @@ impl Component for UpdateWaits {
       quiet(&words.t("updates.waits.stop"))
         .id("update-stop")
         .disabled(is_asking || is_away)
-        .on_click(press("update-stop", |desk, asking, opened, version| {
-          asks_to_update(desk, asking, opened, version, true);
-        }))
+        .on_click(press("update-stop", asks_to_update))
     });
     let wait = match is_under_way {
       true => main(&words.t("updates.waits.keep"))
@@ -284,9 +301,7 @@ impl Component for UpdateWaits {
       false => main(&words.t("updates.waits.when_done"))
         .id("update-when-done")
         .disabled(is_asking || is_away)
-        .on_click(press("update-when-done", |desk, asking, opened, version| {
-          asks_to_update(desk, asking, opened, version, false);
-        })),
+        .on_click(press("update-when-done", asks_to_update)),
     };
     let what = match is_busy {
       true => "updates.waits.says",
@@ -296,16 +311,36 @@ impl Component for UpdateWaits {
       .id("update-waits")
       .children(waits_for)
       .child(says(&words.t(what)))
+      .children(says_no_way_back(&words, &self.has.get(), no_way_back.as_deref()))
       .children(self.asking.refused().map(|refusal| refused(&words.told(&refusal.told))))
       .footer(buttons(take_back.into_iter().chain(stop).chain([wait])))
   }
 }
 
-fn asks_to_update(desk: &Desk, asking: &Errand, opened: &Opened, version: &str, stops_everything: bool) {
+fn no_way_back(ctx: &mut Ctx, desk: &Desk) -> Memo<Option<String>> {
+  let update = desk.known.update().clone();
+  ctx.memo(move || update.with(|now| now.no_way_back.clone()))
+}
+
+fn says_no_way_back(words: &Words, has: &str, address: Option<&str>) -> Option<Element> {
+  let args = [("version", has), ("address", address?)];
+  Some(says(&words.t_args("updates.no_way_back", args)).into())
+}
+
+/// To what was shown when it was pressed.
+#[derive(Clone)]
+struct Yes {
+  version: String,
+  stops_everything: bool,
+  goes_without_way_back: bool,
+}
+
+fn asks_to_update(desk: &Desk, asking: &Errand, opened: &Opened, yes: Yes) {
   let (dialogs, opened) = (desk.dialogs.clone(), opened.clone());
   let update = Ask::Update {
-    version: version.to_owned(),
-    stops_everything,
+    version: yes.version,
+    stops_everything: yes.stops_everything,
+    goes_without_way_back: yes.goes_without_way_back,
   };
   asking.ask(desk, update, move |_| dialogs.close(&opened));
 }

@@ -9,12 +9,13 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use shipmap_sdk::{UpdateOffer, VerifiedArtifact};
+use shipmap_sdk::{SdkError, UpdateOffer, VerifiedArtifact};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tempfile::TempDir;
 use tokio::sync::oneshot;
 
+use super::previous::{Package, digest_of};
 use super::record::{Ended, LOG, Record};
 use super::{FOLDER, Fault, Found, PACKAGES, Source, Updates, system};
 
@@ -173,7 +174,7 @@ impl Courier {
     self.does(Errand::Look).await
   }
 
-  pub async fn fetches(&self, found: &Found) -> Result<PathBuf, Fault> {
+  pub async fn fetches(&self, found: &Found) -> Result<Package, Fault> {
     let into = self.folder.as_ref().ok_or(Fault::Ours)?.path().to_owned();
     let release = found.release.clone();
     self.does(Errand::Fetch { release, into }).await
@@ -290,12 +291,14 @@ impl Errands {
     Ok(self.offer.as_ref().map(|offer| Found::of(offer, self.source.version())))
   }
 
-  fn fetches(&mut self, release: &str, into: &Path) -> Result<PathBuf, Fault> {
+  fn fetches(&mut self, release: &str, into: &Path) -> Result<Package, Fault> {
     let offer = self.offer.as_ref().filter(|offer| offer.release_id() == release);
     let package = self.source.fetch(&self.data, offer.ok_or(Fault::Ours)?, into)?;
-    let file = package.path().to_owned();
+    let (file, digest) = (package.path().to_owned(), digest_of(package.path())?);
+    // The SDK does not give the digest that was signed. Checked after ours was taken, that is the same one.
+    package.reverify().map_err(SdkError::from)?;
     self.package = Some(package);
-    Ok(file)
+    Ok(Package { file, digest })
   }
 
   fn takes_over(&mut self, release: &str, runner: u32) -> Result<(VerifiedArtifact, system::Running), Fault> {
@@ -330,8 +333,14 @@ impl Errands {
   fn installer(&self, package: &VerifiedArtifact, folder: &Path) -> Ended {
     #[cfg(feature = "testing")]
     if self.source.is_on_this_computer {
-      let copied = fs::copy(package.path(), folder.join("installed"));
-      return copied.map_or_else(|error| Ended::NotBegun(Told::said(error.to_string())), |_| Ended::Well);
+      let installs = || {
+        package.reverify().map_err(|error| error.to_string())?;
+        fs::copy(package.path(), folder.join("installed")).map_err(|error| error.to_string())
+      };
+      return match installs() {
+        Ok(_) => Ended::Well,
+        Err(why) => Ended::NotBegun(told!("update.not_started", why)),
+      };
     }
     system::installs(package, &folder.join(LOG))
   }

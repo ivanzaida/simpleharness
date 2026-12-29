@@ -1,4 +1,5 @@
 mod courier;
+pub mod previous;
 pub mod record;
 #[cfg_attr(target_os = "macos", path = "update/mac.rs")]
 #[cfg_attr(windows, path = "update/windows.rs")]
@@ -21,6 +22,7 @@ use simpleharness_link::told::Told;
 use simpleharness_link::update::{Offer, Release};
 
 pub use courier::{Courier, ERRANDS, Program, Stop, aside, runs_errands};
+use previous::Package;
 use record::Record;
 
 const ADDRESS: &str = "https://shipmap.lurq.dev";
@@ -234,7 +236,7 @@ pub trait Installer: Send + Sync + 'static {
   fn program_beside(&self, folder: &Path) -> io::Result<PathBuf>;
 
   /// Called while everything still runs. Nothing is installed if it fails.
-  fn prepares(&self, folder: &Path) -> Result<(), Told>;
+  fn prepares(&self) -> Result<(), Told>;
 
   /// Called when all that the runner has started is gone, but for the courier. From then on that one may outlive the runner.
   fn lets_go(&self) -> Result<(), Told>;
@@ -263,7 +265,7 @@ pub struct Ready {
   pub updates: Updates,
   pub courier: Courier,
   pub found: Found,
-  pub package: PathBuf,
+  pub package: Package,
 }
 
 impl Ready {

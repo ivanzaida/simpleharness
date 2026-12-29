@@ -421,10 +421,12 @@ pub enum Ask {
   /// [`News::Update`].
   LookForUpdate,
   /// Answered at once. It is installed as soon as nothing works any more, and asked again it can still stop everything. Refused for
-  /// any `version` but the one that is offered, and none but this one is installed.
+  /// any `version` but the one that is offered, and none but this one is installed. If no package of the version before is kept,
+  /// nothing is installed unless the person was told so and `goes_without_way_back`.
   Update {
     version: String,
     stops_everything: bool,
+    goes_without_way_back: bool,
   },
   /// Without effect once the windows were told to close.
   DoNotUpdate,

@@ -27,7 +27,6 @@ pub fn running(number: u32) -> io::Result<Running> {
 }
 
 impl Running {
-  /// `false` if it still runs after that.
   pub fn ends_within(&self, patience: Duration) -> bool {
     let begun = Instant::now();
     loop {
