@@ -41,13 +41,13 @@ impl Typed {
     // What was typed there first no longer says how all of it should be.
     self.fields.retain(|field| field.which != which);
     let since = Instant::now();
-    if let Some((before, selected)) = automation.text_and_selected(element) {
+    if let Some(before) = automation.text(element) {
       self.fields.push(Field {
         which,
         since,
         element: element.clone(),
         before,
-        selected,
+        selected: automation.selected(element),
         meant: String::new(),
       });
       self.is_in_the_last = true;
@@ -135,7 +135,8 @@ fn differs(before: Before, meant: &[char], now: &[char]) -> Option<CameOut> {
   }
   let ends_with_enter = without_enter.len() < meant.len();
   // A field with lines keeps the Enter. In any other the app has gone on, and can have made something else of the rest.
-  let has_gone_on = ends_with_enter && (!now.contains(&'\n') || without_last_lines(now).is_empty());
+  let has_lines = [before.text, now].iter().any(|text| text.contains(&'\n'));
+  let has_gone_on = ends_with_enter && (!has_lines || without_last_lines(now).is_empty());
   let is_there = match has_gone_on {
     true => now.is_empty() || without_last_lines(now).is_empty() || has(now, without_enter),
     // Some apps leave out a line break at the very end of a field, and only there.
@@ -332,6 +333,8 @@ mod tests {
     assert_eq!(is("", "onex\n\ntwo"), None);
     assert_eq!(is("", "onex\ntwo"), Some(("x\n".into(), "x".into())));
     assert_eq!(is("\n", "onex\ntwo"), None);
+    assert_eq!(is("\n", "onextwo"), Some(("x\n".into(), "x".into())));
+    assert_eq!(is("\n", ""), None);
     assert_eq!(is("one\ntwo", "x\n"), None);
     assert_eq!(is("", "one\ntwox\n"), None);
     assert_eq!(is("", "one\ntwox"), None);
