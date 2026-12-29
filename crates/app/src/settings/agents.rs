@@ -25,7 +25,7 @@ use self::group::{AgentGroup, NoAccount, NoAccountProps};
 pub use self::remove::{RemoveAccount, RemoveAccountProps};
 use self::stands::{Answers, Broken};
 use crate::desk::Desk;
-use crate::known::{Agent, Known, lock};
+use crate::known::{Agent, lock};
 use crate::place::Dialog;
 use crate::settings::choice::Choice;
 use crate::settings::lines::Lines;
