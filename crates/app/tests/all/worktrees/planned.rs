@@ -120,7 +120,7 @@ fn worktrees_a_planned_message_stays_beside_one_that_comes_to_nothing() {
     screen.wait(SECOND);
     assert_eq!(why.is_some_and(|why| screen.shows(why)), why.is_some());
 
-    let planned = own["waiting-".len()..].parse().unwrap();
+    let planned: u64 = own["waiting-".len()..].parse().unwrap();
     let held = stage.holds_replies(move |ask| matches!(ask, Ask::TakeOut { waiting, .. } if *waiting == planned));
     screen.click(&format!("{own}-remove"));
     screen.until("the chat tells it first", |screen| !screen.is_there(&own));
