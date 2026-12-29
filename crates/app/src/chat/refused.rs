@@ -5,12 +5,14 @@ use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_link::chat::{MOST_BYTES_OF_PICTURES, MOST_PICTURES};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::notice;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 
+use crate::chat::attached::queue::Over;
 use crate::chat::attached::{LeftOut, NoLongerKept};
 use crate::chat::going_back::StayAfterAll;
 use crate::desk::Desk;
@@ -22,6 +24,7 @@ const NAMED: usize = 3;
 pub fn forget_all_refused(chat: &OpenChat) {
   set(&chat.refused, None);
   set(&chat.own(Key::Entry(0)), LeftOut::default());
+  set(&chat.own(Key::Entry(0)), Over::default());
   set(&chat.own(Key::Entry(0)), NoLongerKept::default());
   set(&chat.own(Key::Entry(0)), StayAfterAll::default());
   set(&chat.own(Key::Entry(0)), ReadAlready::default());
@@ -38,6 +41,7 @@ pub struct RefusedProps {
 pub struct Refused {
   close: Arc<dyn Fn() + Send + Sync>,
   close_left_out: Arc<dyn Fn() + Send + Sync>,
+  close_over: Arc<dyn Fn() + Send + Sync>,
   close_no_longer_kept: Arc<dyn Fn() + Send + Sync>,
   close_stay: Arc<dyn Fn() + Send + Sync>,
   close_read_already: Arc<dyn Fn() + Send + Sync>,
@@ -61,6 +65,14 @@ impl Component for Refused {
       let places = places.clone();
       Arc::new(move || {
         set(&left_out, LeftOut::default());
+        places.to_message_box();
+      })
+    };
+    let over = chat.own(Key::Entry(0));
+    let close_over = {
+      let places = places.clone();
+      Arc::new(move || {
+        set(&over, Over::default());
         places.to_message_box();
       })
     };
@@ -98,6 +110,7 @@ impl Component for Refused {
     Self {
       close,
       close_left_out,
+      close_over,
       close_no_longer_kept,
       close_stay,
       close_read_already,
@@ -121,6 +134,19 @@ impl Component for Refused {
         (named, more) => words.t_count_args("message_box.more_left_out", more, [("names", named)]),
       },
       on_close: self.close_left_out.clone(),
+    });
+    let over: Over = chat.own(Key::Entry(0)).get();
+    let (key, most) = match over.by_number {
+      0 => (
+        "message_box.over_the_size",
+        words.size(MOST_BYTES_OF_PICTURES as u64).to_string(),
+      ),
+      _ => ("message_box.over_the_number", words.number(MOST_PICTURES)),
+    };
+    let over = (over != Over::default()).then(|| NoticeProps {
+      id: "over-close",
+      says: words.t_count_args(key, over.all(), [("most", most)]),
+      on_close: self.close_over.clone(),
     });
     let NoLongerKept(many) = chat.own(Key::Entry(0)).get();
     let no_longer_kept = (many > 0).then(|| NoticeProps {
@@ -154,7 +180,12 @@ impl Component for Refused {
       says: words.t_count_args("message_box.missing_pictures", missing.len(), [("numbers", numbers)]),
       on_close: self.close_missing.clone(),
     });
-    let notices = refused.into_iter().chain(left_out).chain(no_longer_kept).chain(missing);
+    let notices = refused
+      .into_iter()
+      .chain(left_out)
+      .chain(over)
+      .chain(no_longer_kept)
+      .chain(missing);
     let notices: Vec<Element> = notices
       .chain(stay)
       .chain(read_already)

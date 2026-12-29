@@ -169,23 +169,29 @@ pub fn let_go_planned(chat: &OpenChat, planned: u64) {
 }
 
 pub fn put_back(chat: &OpenChat, place: InQueue, taken: TakenOut) {
-  gives_back(chat, place, taken, |chat, waiting, message, with| Ask::PutBack {
+  let ask = |chat, waiting, message, with| Ask::PutBack {
     chat,
     waiting,
     message,
     with,
+  };
+  gives_back(chat, place, taken, ask, move |chat, number| {
+    chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&number));
+    chat.let_go(number);
   });
 }
 
-pub fn put_back_changed(chat: &OpenChat, place: InQueue, changed: TakenOut) {
-  let place = with_message(place, &changed.message);
-  gives_back(chat, place, changed, |chat, waiting, message, with| {
-    Ask::PutBackChanged {
-      chat,
-      waiting,
-      message,
-      with,
-    }
+/// Refused, it goes back `as_it_was`, for nothing behind it goes as long as its place is empty.
+pub fn put_back_changed(chat: &OpenChat, place: InQueue, changed: TakenOut, as_it_was: TakenOut) {
+  let ask = |chat, waiting, message, with| Ask::PutBackChanged {
+    chat,
+    waiting,
+    message,
+    with,
+  };
+  let changed_place = with_message(place.clone(), &changed.message);
+  gives_back(chat, changed_place, changed, ask, move |chat, _| {
+    put_back(chat, place, as_it_was);
   });
 }
 
@@ -206,7 +212,13 @@ fn with_message(place: InQueue, message: &Message) -> InQueue {
   }
 }
 
-fn gives_back(chat: &OpenChat, place: InQueue, taken: TakenOut, ask: impl FnOnce(ChatId, u64, Message, With) -> Ask) {
+fn gives_back(
+  chat: &OpenChat,
+  place: InQueue,
+  taken: TakenOut,
+  ask: impl FnOnce(ChatId, u64, Message, With) -> Ask,
+  when_refused: impl FnOnce(&OpenChat, u64) + Send + 'static,
+) {
   let Some((known, id)) = of(chat) else {
     return;
   };
@@ -238,7 +250,7 @@ fn gives_back(chat: &OpenChat, place: InQueue, taken: TakenOut, ask: impl FnOnce
         chat.draft.begins_with_message(message);
         remembered::changed(known);
         chat.refused.set(Some(no.refusal().into()));
-        chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&number));
+        when_refused(&chat, number);
       }
     }
   });

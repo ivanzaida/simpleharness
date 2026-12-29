@@ -25,6 +25,14 @@
     "one": "{{count}} picture of this message was left out, because it is no longer kept.",
     "other": "{{count}} pictures of this message were left out, because they are no longer kept."
   },
+  "over_the_number": {
+    "one": "{{most}} pictures at most. {{count}} was left out.",
+    "other": "{{most}} pictures at most. {{count}} were left out."
+  },
+  "over_the_size": {
+    "one": "{{most}} of pictures at most. {{count}} was left out.",
+    "other": "{{most}} of pictures at most. {{count}} were left out."
+  },
   "read_already": "{{agent}} has read it already",
   "picture": "{{number}} of {{all}}",
   "runs": "{{command}} is running",

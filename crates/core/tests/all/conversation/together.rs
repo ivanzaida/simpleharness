@@ -523,3 +523,32 @@ async fn together_one_with_too_many_pictures_goes_to_nobody_and_keeps_all_of_the
   assert_eq!(taken, many);
   assert_eq!(agent.turns().len(), 1);
 }
+
+#[tokio::test]
+async fn together_one_of_an_older_runner_with_too_many_pictures_says_so_and_lets_the_others_pass() {
+  let go = CancellationToken::new();
+  let agent = Script::new([until(&go, vec![])]);
+  let (runner, chat, shown) = working(&agent).await;
+  let many = Message {
+    images: (0..21).map(|nth| image(&[nth])).collect(),
+    ..message("Look.")
+  };
+  waits_with(&chat, many).await;
+  waits(&chat, "And?", "Codex").await;
+  let id = chat.id();
+  drop((chat, shown));
+  let runner = runner.crash().await;
+  let chat = runner.chats.chat(id).await.unwrap();
+  let mut shown = Shown::of(&chat);
+  let why = Goes::NotSent(Some(Refusal {
+    kind: FailureKind::Other,
+    told: ChatError::TooManyPictures.told(),
+  }));
+  shown.until_waiting(&[("Look.", why.clone()), ("And?", NOT_SENT)]).await;
+  chat.send_now(shown.number("And?")).unwrap();
+  let again = Script::new([answers("Yes.")]);
+  begins_next(&chat, by("Codex", &again)).await;
+  shown.until_ended(2).await;
+  assert_eq!(turns(&shown.entries).last().unwrap(), "And?");
+  shown.until_waiting(&[("Look.", why)]).await;
+}

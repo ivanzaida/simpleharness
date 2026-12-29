@@ -7,14 +7,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use futures_util::future::join_all;
 use lurq::app::events::ClipboardImage;
 use lurq::core::Signal;
-use simpleharness_link::chat::Picture;
+use simpleharness_link::chat::{MOST_PICTURES, Picture};
 use simpleharness_link::turn::Image;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::picture::{self as drawn, Got};
 use simpleharness_ui::signals::{set, until};
 use tokio::task::spawn_blocking;
 
-use self::queue::{ComesFrom, Queue, change};
+use self::queue::{ComesFrom, Over, Queue, change};
 use crate::chat::message_box::sent::{RefusedPicture, forget_refused, goes};
 use crate::chat::picture::bytes::{Bytes, look_up};
 use crate::desk::Desk;
@@ -92,12 +92,17 @@ impl Attaching {
         pictures,
         others,
         no_longer_kept,
+        not_read,
       } = read;
-      let Some(goes_now) = change(&queue, |queue| queue.arrives(number, pictures)) else {
+      let Some((goes_now, mut over)) = change(&queue, |queue| queue.arrives(number, pictures)) else {
         return;
       };
       if !others.is_empty() {
         set(&own.chat.own(Key::Entry(0)), LeftOut(others.into()));
+      }
+      over.by_number += not_read;
+      if over != Over::default() {
+        set(&own.chat.own(Key::Entry(0)), over);
       }
       if no_longer_kept > 0 {
         set(&own.chat.own(Key::Entry(0)), NoLongerKept(no_longer_kept));
@@ -175,6 +180,8 @@ pub struct Read {
   pub pictures: Vec<Attached>,
   pub others: Vec<String>,
   pub no_longer_kept: usize,
+  /// There is no room for that many, whatever is in the box.
+  pub not_read: usize,
 }
 
 fn pictures_among(files: &[PathBuf]) -> usize {
@@ -197,11 +204,12 @@ fn attached(media_type: &str, bytes: Vec<u8>, name: Option<String>) -> Attached 
 }
 
 fn read(files: &[PathBuf]) -> Read {
-  let (mut pictures, mut others) = (Vec::new(), Vec::new());
+  let (mut pictures, mut others, mut not_read) = (Vec::new(), Vec::new(), 0);
   for file in files {
     let name = file.file_name().unwrap_or(file.as_os_str());
     let name = name.to_string_lossy().into_owned();
     match media_type(file).filter(|_| file.is_file()) {
+      Some(_) if pictures.len() == MOST_PICTURES => not_read += 1,
       Some(media_type) => {
         // One that cannot be read is as good as broken, and is shown so.
         let bytes = fs::read(file).unwrap_or_default();
@@ -213,6 +221,7 @@ fn read(files: &[PathBuf]) -> Read {
   Read {
     pictures,
     others,
+    not_read,
     ..Read::default()
   }
 }

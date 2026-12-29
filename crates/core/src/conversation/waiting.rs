@@ -6,17 +6,17 @@ use std::sync::Arc;
 use futures_util::FutureExt;
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
-use simpleharness_link::chat::{Begun, ChatId, Entry, Goes, Message, Picture, Waiting, What};
+use simpleharness_link::chat::{Begun, ChatId, Entry, Goes, MOST_PICTURES, Message, Picture, Waiting, What};
 use simpleharness_link::commands::Command;
 use simpleharness_link::later::PlannedBy;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::scripts::Script;
+use simpleharness_link::turn::FailureKind;
 use simpleharness_link::wire::LONGEST_MESSAGE;
 
 use super::ChatError;
 use super::alone::Reason;
 use super::database::{json, raw, sql};
-use super::history::MOST_PICTURES;
 use super::kind::names_pictures;
 use super::later::{self, Origin, Plan};
 use super::shared::{New, Running, Shared, State, named, since_1970};
@@ -147,6 +147,14 @@ impl Slot {
 
   fn has_too_many_pictures(&self) -> bool {
     self.letter.pictures.len() > MOST_PICTURES
+  }
+
+  fn why(&self) -> Option<Refusal> {
+    let too_many = || Refusal {
+      kind: FailureKind::Other,
+      told: ChatError::TooManyPictures.told(),
+    };
+    self.why.clone().or_else(|| self.has_too_many_pictures().then(too_many))
   }
 
   fn goes_after_step(&self, by: &Begun) -> bool {
@@ -662,7 +670,7 @@ impl Queue {
     let mut all = Vec::new();
     for (at, slot) in self.slots.iter().enumerate().filter(|(_, slot)| !slot.is_taken_out) {
       if !slot.is_sent || works.is_none() && at > held {
-        all.push(shown(slot, Goes::NotSent(slot.why.clone())));
+        all.push(shown(slot, Goes::NotSent(slot.why())));
         continue;
       }
       if !slot.steers && next.contains(&slot.number) {

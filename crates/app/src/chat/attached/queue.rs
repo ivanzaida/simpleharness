@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 
 use lurq::core::Signal;
+use simpleharness_link::chat::{MOST_BYTES_OF_PICTURES, MOST_PICTURES};
 
 use crate::known::{Attached, Draft, OpenChat};
 use crate::story::Key;
@@ -38,6 +39,38 @@ pub enum Message {
   OnItsWay,
   /// The runner answers as soon as it is saved, and says only after that in the list that an agent works.
   Taken,
+}
+
+/// How many of them there was no room for.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct Over {
+  pub by_number: usize,
+  pub by_size: usize,
+}
+
+impl Over {
+  pub fn all(self) -> usize {
+    self.by_number + self.by_size
+  }
+
+  fn leaves_out(&mut self, there: &[Attached], new: Vec<Attached>) -> Vec<Attached> {
+    let size = |picture: &Attached| picture.image.bytes.len();
+    let (mut count, mut bytes) = (there.len(), there.iter().map(size).sum::<usize>());
+    let fits = |picture: &Attached| {
+      if count >= MOST_PICTURES {
+        self.by_number += 1;
+        return false;
+      }
+      if bytes + size(picture) > MOST_BYTES_OF_PICTURES {
+        self.by_size += 1;
+        return false;
+      }
+      count += 1;
+      bytes += size(picture);
+      true
+    };
+    new.into_iter().filter(fits).collect()
+  }
 }
 
 impl Queue {
@@ -86,15 +119,20 @@ impl Queue {
   }
 
   /// Tells whether the message goes now, and so does `sends`. `None` as with `draft_of`.
-  pub fn arrives(&mut self, number: u64, pictures: Vec<Attached>) -> Option<bool> {
-    let draft = self.draft_of(number)?;
+  pub fn arrives(&mut self, number: u64, pictures: Vec<Attached>) -> Option<(bool, Over)> {
+    let own = self.read.iter().find(|reading| reading.number == number)?;
+    let (draft, mut over) = (own.draft.clone(), Over::default());
+    let pictures = match own.comes_from {
+      ComesFrom::ThePerson => over.leaves_out(&draft.pictures.get_untracked(), pictures),
+      ComesFrom::AMessage => pictures,
+    };
     if !pictures.is_empty() {
       draft
         .pictures
         .update(|before| *before = before.iter().cloned().chain(pictures).collect());
     }
     self.read.retain(|reading| reading.number != number);
-    Some(self.goes())
+    Some((self.goes(), over))
   }
 
   pub fn forgets(&mut self, draft: &Draft) {
@@ -153,11 +191,17 @@ impl Queue {
 
   /// Without those of the next message.
   pub fn awaited(&self, draft: &Draft) -> usize {
-    let own = self.read.iter().filter(|reading| reading.draft == *draft);
-    match self.message {
-      Message::OnItsWay => 0,
-      _ => own.map(|reading| reading.pictures).sum(),
+    let count = |comes_from| {
+      let own = self.read.iter().filter(|reading| reading.draft == *draft);
+      let own = own.filter(|reading| reading.comes_from == comes_from);
+      own.map(|reading| reading.pictures).sum::<usize>()
+    };
+    if self.message == Message::OnItsWay {
+      return 0;
     }
+    let of_a_message = count(ComesFrom::AMessage);
+    let there = draft.pictures.with_untracked(|pictures| pictures.len()) + of_a_message;
+    of_a_message + count(ComesFrom::ThePerson).min(MOST_PICTURES.saturating_sub(there))
   }
 }
 

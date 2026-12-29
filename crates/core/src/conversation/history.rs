@@ -3,7 +3,7 @@ use std::{iter, mem};
 
 use serde_json::Value;
 use simpleharness_link::approval::Decision;
-use simpleharness_link::chat::{Compacted, Entry, Picture, Question, Reply, What};
+use simpleharness_link::chat::{Compacted, Entry, MOST_PICTURES, Picture, Question, Reply, What};
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::goal::Checked;
 use simpleharness_link::memory::{self as link, Memory, SaidBefore};
@@ -30,8 +30,6 @@ const MOST_REFUSED: u32 = 2;
 const MOST_TOLD_SHORTENED: usize = 20_000;
 const LONGEST_SHORTENED: usize = 2_000;
 const LONGEST_RESULT: usize = 10_000;
-/// The APIs have a limit for all pictures of a request together.
-pub(crate) const MOST_PICTURES: usize = 20;
 const LONGEST_TARGET: usize = 200;
 
 const NEW_HERE: &str = "This chat went on before you came to it. Here is what was said so far, the oldest first, and which \

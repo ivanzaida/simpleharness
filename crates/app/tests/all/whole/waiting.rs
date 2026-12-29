@@ -1,3 +1,6 @@
+use lurq::app::events::{ClipboardContent, ClipboardImage};
+use simpleharness::known::Attached;
+use simpleharness_link::turn::Image;
 use simpleharness_ui::presses::DOUBLE;
 
 use super::computer::Computer;
@@ -108,6 +111,84 @@ fn whole_keeps_messages_until_the_agent_can_have_them() {
     assert_eq!(chat.matches(CHANGED).count(), 1, "{chat}");
     assert!(!chat.contains(FIRST) && !chat.contains(SECOND));
   });
+}
+
+fn pixels() -> ClipboardImage {
+  ClipboardImage::from_rgba(2, 1, vec![255; 8]).unwrap()
+}
+
+fn has_pictures(window: &mut Window, count: usize) {
+  let chat = window.desk.known.shown().get_untracked();
+  window.until(&format!("{count} pictures are in the box"), |_| {
+    chat
+      .in_box_untracked()
+      .pictures
+      .with_untracked(|all| all.len() == count)
+  });
+}
+
+#[test]
+fn whole_queue_goes_on_after_a_picture_too_many_for_a_message_that_waits() {
+  let computer = Computer::with_the_project();
+  let mut window = Window::open(&computer, Hands::Keys);
+  window.says("command");
+  window.awaits_id("approval");
+  window.says_meanwhile(CHANGED);
+  window.key("Up");
+  window.awaits_id("message-editing");
+  for count in 1..=20 {
+    window.paste(ClipboardContent::image(pixels()));
+    has_pictures(&mut window, count);
+  }
+  window.paste(ClipboardContent::image(pixels()));
+  window.awaits("20 pictures at most. 1 was left out.");
+  has_pictures(&mut window, 20);
+  window.key("Down");
+  window.awaits_that_it_is_gone("message-editing");
+  waiting(&mut window, CHANGED);
+  window.says_meanwhile(SECOND);
+  window.denies();
+  window.awaits("I got 2 messages together");
+  window.awaits("The rest looks alike.");
+  window.awaits("three new tests");
+  window.awaits_the_end();
+  let chat = window.desk.known.shown().get_untracked();
+  assert!(chat.refused.get_untracked().is_none());
+}
+
+#[test]
+fn whole_message_whose_change_the_runner_refuses_goes_back_as_it_was_and_holds_nothing_up() {
+  let computer = Computer::with_the_project();
+  let mut window = Window::open(&computer, Hands::Keys);
+  window.says("command");
+  window.awaits_id("approval");
+  window.says_meanwhile(CHANGED);
+  window.key("Up");
+  window.awaits_id("message-editing");
+  let chat = window.desk.known.shown().get_untracked();
+  // A window of an older version does not count them.
+  let png = pixels().to_png().unwrap();
+  let one = || {
+    Attached::from(Image {
+      media_type: "image/png".into(),
+      bytes: png.clone().into(),
+    })
+  };
+  let all = (0..21).map(|_| one()).collect();
+  chat.in_box_untracked().pictures.set(all);
+  window.key("Down");
+  window.awaits("A message can have 20 pictures at most.");
+  waiting(&mut window, CHANGED);
+  assert_eq!(window.value("message-text"), CHANGED);
+  has_pictures(&mut window, 21);
+  let row = chat.waiting.get_untracked()[0].clone();
+  assert!(row.pictures.is_empty(), "{row:?}");
+  chat.draft.is_emptied();
+  window.says_meanwhile(SECOND);
+  window.denies();
+  window.awaits("I got 2 messages together");
+  window.awaits("three new tests");
+  window.awaits_the_end();
 }
 
 #[test]

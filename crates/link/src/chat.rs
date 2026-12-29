@@ -14,6 +14,11 @@ use crate::turn::{Ended, Failure, Helped, HelperNews, Image, Step};
 use crate::woken::{Became, Untold};
 use crate::worktree::Worktree;
 
+/// The APIs have a limit for all pictures of a request together.
+pub const MOST_PICTURES: usize = 20;
+/// As Base64, with room for a text beside them, they are no longer than [`crate::wire::LONGEST_MESSAGE`].
+pub const MOST_BYTES_OF_PICTURES: usize = 45_000_000;
+
 /// The one of a deleted chat is not given to another.
 pub type ChatId = u64;
 

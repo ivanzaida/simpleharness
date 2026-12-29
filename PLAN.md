@@ -500,6 +500,8 @@ What the screens share:
   menu with the server switches. Autopilot is orange for as long as it is on.
   - Pictures come by the plus, by pasting and by dropping them. They stand above your text, each with a cross; a click opens one.
     After three rows they scroll. What is not PNG, JPEG, GIF or WebP is left out, and a line above the box says so.
+    The box takes 20 pictures at most, and 45 MB of them, also while a message is changed in it: what is over is left out, and the line
+    says "20 pictures at most".
   - Beside the plus stands "This model can't see pictures" while there are some and the chosen model is known to see none. The
     message can be sent all the same.
   - From the click on the plus, a paste or a drop until each picture is there, was refused or the choice was called off, the box stays
@@ -518,8 +520,9 @@ What the screens share:
     Together they are no longer than one message may be and have no more than 20 pictures: what does not fit waits for the next turn. The
     agent is told them apart, and that the later one counts where two contradict each other. The arrow of a row sends that one alone,
     also if it steers and the agent is done before it reads it. Each has the time at which you sent it.
-  - A message can have 20 pictures at most. With more the runner refuses it, and it stays in the box. Pictures from earlier in the chat
-    go along only as far as the new messages leave room for them, in number and in size.
+  - Pictures from earlier in the chat go along only as far as the new messages leave room for them, in number and in size. A message
+    that waits from an older version with more than 20 stays, says so and lets the others pass. If the runner refuses what you have
+    changed in a message that waits, that goes back as it was, and what you wrote is in the box.
   - Ctrl+Enter steers: the message stands in the chat at once, below what the agent does, and says "Claude Code hasn't read this yet".
     The agent gets it after its step, before the queue, or begins the next turn with it if it is done first. Then that line goes, and
     the agent goes on below under its name. The cornered arrow in a row, "Steer", does the same with one from the queue.

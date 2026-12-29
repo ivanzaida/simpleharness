@@ -1213,8 +1213,8 @@ impl OpenChat {
     chats::put_back(self, row, taken);
   }
 
-  pub fn put_back_changed(&self, row: InQueue, changed: TakenOut) {
-    chats::put_back_changed(self, row, changed);
+  pub fn put_back_changed(&self, row: InQueue, changed: TakenOut, as_it_was: TakenOut) {
+    chats::put_back_changed(self, row, changed, as_it_was);
   }
 
   pub fn send_now(&self, waiting: u64) {
