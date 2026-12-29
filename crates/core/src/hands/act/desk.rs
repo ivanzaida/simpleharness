@@ -374,7 +374,7 @@ fn wait_for_desktop(
   let mut left = 10;
   loop {
     let state = check();
-    let part = match state {
+    match state {
       Desktop::Free => return Ok(()),
       Desktop::Locked => return Err(Trouble::Refused(
         "The screen is locked. Nothing was pressed in this step. Ask the user to unlock it, then look again.".into(),
@@ -385,11 +385,9 @@ fn wait_for_desktop(
       Desktop::Unavailable(code) if left == 0 => return Err(Trouble::Refused(format!(
         "Windows did not let the input desktop be checked ({code:?}). Nothing was pressed in this step. Ask the user whether it is safe to continue, then look again."
       ))),
-      Desktop::Consent => "consent",
-      Desktop::Unavailable(_) => "desktop",
-    };
+      Desktop::Consent | Desktop::Unavailable(_) => {}
+    }
     left -= 1;
-    let _part = super::timing::start(part);
     pause()?;
   }
 }

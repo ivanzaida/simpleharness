@@ -75,7 +75,7 @@ fn hands_tell_a_text_that_came_out_differently_and_type_nothing_again() {
   ask_with(own.child("first"), EM_REPLACESEL, 0, "Before. ");
   assert_eq!(told(&room, "Größe\n12 😀"), [came_out("Größe\n12 😀", "Grrße\n12 😀")]);
   assert_eq!(text(own.child("first")), "Before. Grrße\r\n12 😀");
-  assert_eq!(room.desk.sent().len(), 10);
+  assert_eq!(room.desk.sent().len(), 11);
 }
 
 #[test]

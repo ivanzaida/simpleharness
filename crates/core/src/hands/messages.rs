@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -70,7 +69,6 @@ pub enum News {
   /// hands stand still while nobody reads it, so whoever passes it on must not wait for the program that shows it.
   Does(Act),
   Did(Did),
-  PartsUs(BTreeMap<String, u64>),
   End(End),
 }
 

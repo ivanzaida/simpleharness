@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::mem::take;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -82,7 +81,6 @@ struct Noted(Mutex<NotedContents>);
 struct NotedContents {
   did: Vec<Did>,
   end: Option<End>,
-  parts_us: BTreeMap<String, u64>,
 }
 
 type End = Box<dyn FnOnce(Vec<Did>) + Send>;
@@ -92,19 +90,8 @@ impl Actions {
     self.0.lock().did.push(did);
   }
 
-  pub fn note_parts_us(&self, parts: BTreeMap<String, u64>) {
-    let mut noted = self.0.lock();
-    for (name, took) in parts {
-      *noted.parts_us.entry(name).or_default() += took;
-    }
-  }
-
   pub(super) fn so_far(&self) -> Vec<Did> {
     self.0.lock().did.clone()
-  }
-
-  pub(super) fn parts_us(&self) -> BTreeMap<String, u64> {
-    self.0.lock().parts_us.clone()
   }
 
   /// `end` must not hold a clone of this, or it never comes.
@@ -121,7 +108,7 @@ impl Noted {
 
 impl Drop for Noted {
   fn drop(&mut self) {
-    let NotedContents { did, end, .. } = take(&mut *self.lock());
+    let NotedContents { did, end } = take(&mut *self.lock());
     if let Some(end) = end {
       end(did);
     }

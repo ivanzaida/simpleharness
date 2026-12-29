@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::ops::Deref;
 use std::rc::Rc;
 use std::time::Duration;
@@ -51,10 +50,6 @@ impl Call {
 
   pub fn did(&self, did: &Did) {
     self.runner.did(did);
-  }
-
-  pub fn parts_us(&self, parts: &BTreeMap<String, u64>) {
-    self.runner.parts_us(parts);
   }
 
   pub fn does(&self, act: &on_screen::Act) {

@@ -23,7 +23,6 @@ use self::controls::{Asker, Found, Limits, Silence, Slow, USUAL_LIMITS};
 use self::picture::{Camera, Compared, NoPicture, Tiles};
 use self::tree::{Controls, HOLDS_OTHERS, Known, Part, is_row};
 pub use self::tree::{Node, Tree};
-use super::timing;
 use super::window::{place_in_sight, root};
 use super::{
   Aim, Allowed, App, Area, Handle, Look, Mark, Offer, Picture, Point, Seen, Since, Stands, Stop, Target, Tells,
@@ -260,7 +259,6 @@ impl Look for Eyes {
   }
 
   fn look(&mut self, window: &Window, wanted: &Wanted) -> Result<Seen, Trouble> {
-    let _part = timing::start("look");
     let known = wanted
       .inside
       .map(|number| self.numbers.find(&self.who, window.handle, number));
@@ -326,7 +324,6 @@ impl Look for Eyes {
   }
 
   fn since(&mut self, window: &Window, seen: Option<Mark>) -> Result<Since, Trouble> {
-    let _part = timing::start("since");
     let then = seen.and_then(|seen| self.then(window, seen).ok());
     let (now, moment) = match self.settled_just_now(window) {
       Some(Settled { now, tiles, .. }) => {
@@ -350,21 +347,18 @@ impl Look for Eyes {
   }
 
   fn mark(&mut self, window: &Window) -> Result<Mark, Trouble> {
-    let _part = timing::start("mark");
     let now = self.glance(window)?;
     let moment = self.moment(&now)?;
     Ok(self.keep(moment))
   }
 
   fn has_changed(&mut self, window: &Window, since: Mark) -> Result<bool, Trouble> {
-    let _part = timing::start("changed");
     let then = self.then(window, since)?;
     let now = self.glance(window)?;
     Ok(then.has_changed_to(&self.moment(&now)?))
   }
 
   fn has_moved(&mut self, window: &Window) -> Result<bool, Trouble> {
-    let _part = timing::start("moved");
     let now = self.glance(window)?;
     let now = self.moment(&now)?;
     let then = self.last_at_rest.take().filter(|then| then.window == now.window);
@@ -385,8 +379,6 @@ impl Look for Eyes {
     let mut last: Option<(Vec<Handle>, Rc<Tiles>)> = None;
     let mut watch = None;
     loop {
-      let part = timing::start("moved");
-      let picture = timing::start("picture");
       stop.check()?;
       let attached = popups(window)?;
       if last.is_none() && attached.is_empty() {
@@ -413,8 +405,6 @@ impl Look for Eyes {
           Rc::new(scene.tiles())
         }
       };
-      drop(picture);
-      let compare = timing::start("compare");
       let moved = last.as_ref().is_some_and(|(previous, pixels)| {
         *previous != attached || (!Rc::ptr_eq(pixels, &tiles) && pixels.differ(&tiles))
       });
@@ -422,11 +412,9 @@ impl Look for Eyes {
         .as_ref()
         .and_then(|then| then.tiles.as_ref())
         .is_some_and(|before| before.differ(&tiles));
-      drop((compare, part));
       if rested(moved, changed)? {
         drop(watch);
         let Some(then) = then else { return Ok(false) };
-        let _part = timing::start("changed");
         let now = self.glance(window)?;
         let has_changed = changed || then.tree.has_changed_to(&now.tree);
         self.once_settled = self.is_read_at_once(window.handle).then(|| Settled {
@@ -452,7 +440,6 @@ impl Look for Eyes {
   }
 
   fn has_written(&mut self, window: &Window, field: u32, text: &str, replaces_all: bool) -> Result<(), Trouble> {
-    let _part = timing::start("written");
     let handle = window.handle;
     let tree = match self.read.get(&handle) {
       Some(read) => read.tree.clone(),
@@ -549,7 +536,6 @@ impl Eyes {
     window: &Window,
     targets: [Target; N],
   ) -> Result<[Result<Aim, Trouble>; N], Trouble> {
-    let _part = timing::start("aim");
     self.last_aim = None;
     self.once_settled = None;
     let began = Instant::now();

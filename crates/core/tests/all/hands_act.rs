@@ -773,18 +773,14 @@ fn hands_take_the_mouse_only_when_they_may_and_give_it_back() {
     Way::Real
   );
   assert_eq!(room.act_with(&mut *hand, write("a\nb")).unwrap().way, Way::Real);
-  let ctrl_s = [
-    Event::Press(VK_CONTROL),
-    Event::Press(VK_S),
-    Event::Lift(VK_S),
-    Event::Lift(VK_CONTROL),
-  ];
   let sent = room.desk.sent();
-  assert_eq!(sent[2], ctrl_s);
+  assert_eq!(sent[2], [Event::Press(VK_CONTROL), Event::Press(VK_S)]);
+  assert_eq!(sent[3], [Event::Lift(VK_S), Event::Lift(VK_CONTROL)]);
   let notch = vec![Event::Wheel { down: 1, right: 0 }];
-  assert_eq!(sent[4..6], [notch.clone(), notch]);
-  let enter = vec![Event::Press(VK_RETURN), Event::Lift(VK_RETURN)];
-  assert_eq!(sent[6..], [vec![Event::Sign('a')], enter, vec![Event::Sign('b')]]);
+  assert_eq!(sent[5..7], [notch.clone(), notch]);
+  let [a, b] = ['a', 'b'].map(|sign| vec![Event::Sign(sign)]);
+  let [press, lift] = [Event::Press(VK_RETURN), Event::Lift(VK_RETURN)].map(|event| vec![event]);
+  assert_eq!(sent[7..], [a, press, lift, b]);
   // No window has got any of it.
   assert_eq!(ask(draws, own::COUNTS_INPUT, 0, 0), 0);
   // The window was in front already for all but the first.
@@ -1530,7 +1526,7 @@ fn hands_look_for_the_person_right_before_a_key_and_a_drag() {
     assert!(touched.elapsed() >= PACE.person_pauses);
   });
   assert_eq!(room.act(key("ctrl+s")), done(Way::Real, true));
-  assert_eq!(room.desk.sent().len(), 1);
+  assert_eq!(room.desk.sent().len(), 2);
 
   let (_own, room) = takes_only_real_input();
   room.desk.when_brought(|desk, count| {
@@ -1558,7 +1554,7 @@ fn hands_look_for_the_person_right_before_a_key_and_a_drag() {
 #[test]
 fn hands_go_on_where_the_app_has_led_them() {
   // Enter leads to the next field, and the person moves the mouse, at once or later.
-  for moves_at in [2, 3] {
+  for moves_at in [2, 4] {
     let (_own, room) = takes_only_real_input();
     let (world, window) = (room.world.clone(), room.window.clone());
     room.desk.when_sent(move |desk, count| {
@@ -2369,9 +2365,10 @@ fn hands_press_no_key_that_belongs_to_windows() {
     ("f12", vec![], VIRTUAL_KEY(0x7B)),
   ] {
     room.act_with(&mut *hand, key(said)).unwrap();
-    let press = held.iter().copied().chain([pressed]).map(Event::Press);
-    let lift = [pressed].into_iter().chain(held.iter().rev().copied()).map(Event::Lift);
-    assert_eq!(*room.desk.sent().last().unwrap(), press.chain(lift).collect::<Vec<_>>());
+    let press: Vec<_> = held.iter().copied().chain([pressed]).map(Event::Press).collect();
+    let lift = [pressed].into_iter().chain(held.iter().rev().copied());
+    let lift: Vec<_> = lift.map(Event::Lift).collect();
+    assert!(room.desk.sent().ends_with(&[press, lift]), "{said}");
   }
 }
 

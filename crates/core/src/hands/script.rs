@@ -54,7 +54,6 @@ impl Scripts {
       call.clone(),
     );
     let session = Rc::new(RefCell::new(session));
-    super::timing::begin();
     let (failure, memory) = match &work {
       Work::Script(code) => engine::run(&session, code, &memory),
       Work::List(actions) => (list::run(&mut session.borrow_mut(), actions), Ok(None)),
@@ -66,10 +65,6 @@ impl Scripts {
     }
     let end = session.end(failure, memory);
     self.kept = take(&mut session.kept);
-    let parts = super::timing::take();
-    if !parts.is_empty() {
-      call.parts_us(&parts);
-    }
     end
   }
 }

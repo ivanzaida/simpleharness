@@ -39,6 +39,8 @@ struct State {
   holds_ctrl_until: Option<Instant>,
   meanwhile: Option<Meanwhile>,
   sent: Vec<Vec<Event>>,
+  sent_at: Vec<Instant>,
+  takes_not: Option<usize>,
   layout: Option<SaysLayout>,
   brought: Vec<Handle>,
   stays: bool,
@@ -214,6 +216,14 @@ impl MadeUpDesk {
     self.0.borrow().sent.clone()
   }
 
+  pub fn sent_at(&self) -> Vec<Instant> {
+    self.0.borrow().sent_at.clone()
+  }
+
+  pub fn does_not_take(&self, count: usize) {
+    self.0.borrow_mut().takes_not = Some(count);
+  }
+
   pub fn brought(&self) -> Vec<Handle> {
     self.0.borrow().brought.clone()
   }
@@ -357,6 +367,10 @@ impl Desk for MadeUpDesk {
         }
       }
       state.sent.push(events.to_vec());
+      state.sent_at.push(Instant::now());
+      if state.takes_not == Some(state.sent.len()) {
+        return Err(Trouble::Refused("Windows did not take it.".into()));
+      }
       (state.when_sent.clone(), state.sent.len())
     };
     if let Some(happens) = happens {

@@ -7,9 +7,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use simpleharness_core::hands::act::{ALT_GR, Event, Layout, SHIFT};
-use simpleharness_core::hands::{Trouble, Way, Why};
+use simpleharness_core::hands::{Action, Button, Done, Trouble, Way, Why};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-  VIRTUAL_KEY, VK_E, VK_LCONTROL, VK_OEM_7, VK_RETURN, VK_RMENU, VK_SHIFT,
+  VIRTUAL_KEY, VK_A, VK_CONTROL, VK_E, VK_LCONTROL, VK_OEM_7, VK_RETURN, VK_RMENU, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::WM_APP;
 
@@ -154,21 +154,133 @@ fn hands_write_exactly_into_an_app_that_is_behind() {
 fn hands_hold_shift_and_alt_gr_only_for_the_sign_that_needs_them() {
   let behind = Behind::new(at_once);
   assert_eq!(behind.room.act(write("Ä€")), done(Way::Real, true));
-  let shifted = [
-    Event::Press(VK_SHIFT),
-    Event::Press(VK_OEM_7),
-    Event::Lift(VK_OEM_7),
-    Event::Lift(VK_SHIFT),
+  let sent = [
+    press(&[VK_SHIFT, VK_OEM_7]),
+    lift(&[VK_OEM_7, VK_SHIFT]),
+    press(&[VK_LCONTROL, VK_RMENU, VK_E]),
+    lift(&[VK_E, VK_RMENU, VK_LCONTROL]),
   ];
-  let with_alt_gr = [
-    Event::Press(VK_LCONTROL),
-    Event::Press(VK_RMENU),
-    Event::Press(VK_E),
-    Event::Lift(VK_E),
-    Event::Lift(VK_RMENU),
-    Event::Lift(VK_LCONTROL),
-  ];
-  assert_eq!(behind.room.desk.sent(), [shifted.to_vec(), with_alt_gr.to_vec()]);
+  assert_eq!(behind.room.desk.sent(), sent);
+}
+
+fn press(keys: &[VIRTUAL_KEY]) -> Vec<Event> {
+  keys.iter().copied().map(Event::Press).collect()
+}
+
+fn lift(keys: &[VIRTUAL_KEY]) -> Vec<Event> {
+  keys.iter().copied().map(Event::Lift).collect()
+}
+
+#[test]
+fn hands_hold_a_key_for_12_ms_and_wait_8_ms_before_the_next_one() {
+  let behind = Behind::new(at_once);
+  assert_eq!(behind.room.act(write("aÄ€\nb")), done(Way::Real, true));
+  behind.has_read("aÄ€\nb");
+  let (sent, sent_at) = (behind.room.desk.sent(), behind.room.desk.sent_at());
+  assert_eq!(sent.len(), 10);
+  for (at, pair) in sent_at.windows(2).enumerate() {
+    let is_held = at % 2 == 0;
+    assert_eq!(matches!(sent[at][0], Event::Press(_)), is_held, "{sent:?}");
+    let least = Duration::from_millis(if is_held { 12 } else { 8 });
+    assert!(pair[1] - pair[0] >= least, "{at}: {:?}", pair[1] - pair[0]);
+  }
+}
+
+/// On a busy computer each look can come late, so it has to be quick only once.
+fn lifts_at_once(happens: impl Fn(&Behind) -> Box<dyn Fn(&MadeUpDesk)>, ends: impl Fn(Result<Done, Trouble>)) {
+  let mut quickest = MINUTE;
+  for _ in 0..30 {
+    let behind = Behind::new(at_once);
+    let happens = happens(&behind);
+    behind.also_when_sent(move |desk, count| {
+      if count == 3 {
+        happens(desk);
+      }
+    });
+    ends(behind.room.act(write("aÄb")));
+    let sent = [
+      press(&[VK_A]),
+      lift(&[VK_A]),
+      press(&[VK_SHIFT, VK_OEM_7]),
+      lift(&[VK_OEM_7, VK_SHIFT]),
+    ];
+    assert_eq!(behind.room.desk.sent(), sent);
+    let at = behind.room.desk.sent_at();
+    quickest = quickest.min(at[3] - at[2]);
+    if quickest < Duration::from_millis(9) {
+      return;
+    }
+  }
+  panic!("it was held for {quickest:?} at least");
+}
+
+#[test]
+fn hands_lift_the_keys_at_once_when_the_call_ends() {
+  for how in [Why::Esc, Why::Gone, Why::Late] {
+    lifts_at_once(
+      |behind| {
+        let stop = behind.room.call.stop.clone();
+        Box::new(move |_| stop.now(how))
+      },
+      |went| assert_eq!(went, Err(Trouble::Stopped(how))),
+    );
+  }
+}
+
+#[test]
+fn hands_lift_the_keys_at_once_when_the_person_clicks() {
+  lifts_at_once(
+    |behind| {
+      let (world, window) = (behind.room.world.clone(), behind.room.window.clone());
+      Box::new(move |desk| {
+        desk.person_clicks(window.handle);
+        world.removes(&window, "focus");
+      })
+    },
+    |went| {
+      let moved = why(went);
+      assert!(moved.contains("2 of the 3 signs"), "{moved}");
+    },
+  );
+}
+
+#[test]
+fn hands_lift_the_keys_also_when_nobody_sees_them_any_more() {
+  let behind = Behind::new(at_once);
+  let (stop, listening) = (behind.room.call.stop.clone(), behind.room.listening.clone());
+  behind.also_when_sent(move |_, _| {
+    *listening.is_unseen.borrow_mut() = Some(Box::new(|| true));
+    stop.now(Why::Gone);
+  });
+  assert_eq!(behind.room.act(write("Äb")), Err(Trouble::Stopped(Why::Gone)));
+  let sent = [press(&[VK_SHIFT, VK_OEM_7]), lift(&[VK_OEM_7, VK_SHIFT])];
+  assert_eq!(behind.room.desk.sent(), sent);
+}
+
+#[test]
+fn hands_lift_the_keys_of_which_windows_has_not_taken_all() {
+  let (pressed, lifted) = (press(&[VK_SHIFT, VK_OEM_7]), lift(&[VK_OEM_7, VK_SHIFT]));
+  // The second time it is the lift that is not taken, and then it is tried again at the end.
+  for (count, sent) in [
+    (1, vec![pressed.clone(), lifted.clone()]),
+    (2, vec![pressed, lifted.clone(), lifted]),
+  ] {
+    let behind = Behind::new(at_once);
+    behind.room.desk.does_not_take(count);
+    assert!(why(behind.room.act(write("Äb"))).contains("did not take"));
+    assert_eq!(behind.room.desk.sent(), sent);
+  }
+
+  let (own, room) = takes_only_real_input();
+  let ctrl_click = Action::Click {
+    target: room.at(own.child("draws")),
+    button: Button::Left,
+    times: 1,
+    keys: "ctrl".into(),
+  };
+  room.desk.does_not_take(2);
+  assert!(why(room.act(ctrl_click)).contains("did not take"));
+  assert_eq!(room.desk.sent()[2], lift(&[VK_CONTROL]));
 }
 
 #[test]
@@ -182,7 +294,7 @@ fn hands_write_the_same_whatever_becomes_of_caps_lock_meanwhile() {
   };
   behind.layout.set(with_caps_lock(true));
   let layout = behind.layout.clone();
-  behind.also_when_sent(move |_, count| layout.set(with_caps_lock(count % 7 < 4)));
+  behind.also_when_sent(move |_, count| layout.set(with_caps_lock(count % 14 < 8)));
   let text = "Größe ÄÖÜ äöü 1! ß? a@b.de 5 € AbCdEfGhIj";
   assert_eq!(behind.room.act(write(text)), done(Way::Real, true));
   behind.has_read(text);
@@ -213,8 +325,8 @@ fn hands_go_by_the_layout_that_is_there_when_they_come_to_a_sign() {
   let layout = behind.layout.clone();
   behind.also_when_sent(move |_, count| {
     layout.set(match count {
-      0..3 => Some(GERMAN_LAYOUT),
-      3..6 => Some(MadeUpLayout {
+      0..6 => Some(GERMAN_LAYOUT),
+      6..10 => Some(MadeUpLayout {
         has_german_signs: false,
         ..GERMAN_LAYOUT
       }),
@@ -246,7 +358,7 @@ fn hands_leave_the_person_who_clicks_while_an_app_is_behind() {
   let behind = Behind::new(|_| Duration::from_millis(300));
   let (room, world, window) = (&behind.room, behind.room.world.clone(), behind.room.window.clone());
   behind.also_when_sent(move |desk, count| {
-    if count == 2 {
+    if count == 4 {
       desk.person_clicks(window.handle);
       world.removes(&window, "focus");
     }
@@ -256,12 +368,12 @@ fn hands_leave_the_person_who_clicks_while_an_app_is_behind() {
     moved.contains("another place") && moved.contains("2 of the 4 signs"),
     "{moved}"
   );
-  assert_eq!(room.desk.sent().len(), 2);
+  assert_eq!(room.desk.sent().len(), 4);
 }
 
 #[test]
 fn hands_send_nothing_more_once_another_control_with_a_password_has_the_focus() {
-  for text in ["ab", "😀b"] {
+  for (text, sent) in [("ab", 2), ("😀b", 1)] {
     let behind = Behind::new(at_once);
     let (desk, field) = (&behind.room.desk, behind.room.window.handle);
     desk.focuses_control(field, 1);
@@ -271,7 +383,7 @@ fn hands_send_nothing_more_once_another_control_with_a_password_has_the_focus() 
       refused.contains("password") && refused.contains("1 of the 2 signs"),
       "{refused}"
     );
-    assert_eq!(desk.sent().len(), 1);
+    assert_eq!(desk.sent().len(), sent);
   }
 }
 

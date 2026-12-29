@@ -5,10 +5,11 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::POINT;
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, GetKeyboardLayout, VK_MENU, VK_RETURN, VK_TAB};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+  GetDoubleClickTime, GetKeyboardLayout, VIRTUAL_KEY, VK_MENU, VK_RETURN, VK_TAB,
+};
 
 use super::patience::{Free, LONGEST_ANSWER, answers, aside};
-use super::timing;
 use super::{
   Act, Action, Aim, Allowed, App, Area, Button, Call, CameOut, Did, Done, Handle, Look, Mark, Point, Target, Trouble,
   Way, Window, window,
@@ -41,8 +42,12 @@ use typed::Typed;
 
 const BEAT: Duration = Duration::from_millis(50);
 const SHORT: Duration = Duration::from_millis(10);
-/// The new Notepad mixes up what is typed faster, as others have found.
-const KEY: Duration = Duration::from_millis(5);
+/// The new Notepad loses and mixes up signs whose keys are lifted at once or follow each other faster.
+const KEY_IS_DOWN: Duration = Duration::from_millis(12);
+const BETWEEN_KEYS: Duration = Duration::from_millis(8);
+/// So long a key can stay down after Esc or a click of the person.
+const KEY_IS_LOOKED_AFTER: Duration = Duration::from_millis(1);
+const BETWEEN_NOTCHES: Duration = Duration::from_millis(5);
 /// Such a sign is not in the message of its key. The app asks Windows for it when it comes to that key, and gets the last
 /// one that was sent, so the next has to come later than that. Longer than an app takes to draw, at 60 pictures a second.
 const SIGN_WITHOUT_A_KEY: Duration = Duration::from_millis(20);
@@ -129,6 +134,7 @@ pub fn begin_on(call: &Call, desk: Box<dyn Desk>, pace: Pace) -> Result<Box<dyn 
     waited_for_the_sign: Duration::ZERO,
     asked_for_them: None,
     dragged_from: None,
+    down: Vec::new(),
     front: Front::default(),
     used: Vec::new(),
     moved: None,
@@ -205,6 +211,8 @@ struct Hand {
   waited_for_the_sign: Duration,
   asked_for_them: Option<Instant>,
   dragged_from: Option<Spot>,
+  /// The keys that are down, the last one first.
+  down: Vec<VIRTUAL_KEY>,
   front: Front,
   /// Those of all windows that were used. Without a look it is only known by them whose window is in front.
   used: Vec<u32>,
@@ -255,7 +263,6 @@ impl Act for Hand {
   }
 
   fn act(&mut self, look: &mut dyn Look, window: &Window, action: &Action) -> Result<Done, Trouble> {
-    let _part = timing::start("act");
     self.sent = None;
     self.waited_for_them = Duration::ZERO;
     self.waited_for_the_sign = Duration::ZERO;
@@ -293,7 +300,6 @@ impl Hand {
     wait_for_change: Duration,
     long_enough: Duration,
   ) -> Result<bool, Trouble> {
-    let _part = timing::start("settle");
     self.call.stop.check()?;
     let began = Instant::now();
     let mut quiet_since = None;
@@ -311,7 +317,6 @@ impl Hand {
       {
         return Ok(true);
       }
-      let _part = timing::start("quiet");
       let left = long_enough.saturating_sub(quiet_since.map_or(Duration::ZERO, |since| since.elapsed()));
       // The picture that tells whether it was quiet for long enough begins as soon as that can be told.
       let is_last = !quiet && left <= BEAT * 2;
@@ -908,11 +913,16 @@ impl Hand {
         Sign::Enter => Some(VK_RETURN.into()),
         Sign::Tab => Some(VK_TAB.into()),
       };
-      let (events, pause) = match (stroke, sign) {
-        (None, Sign::Of(sign)) => (vec![Event::Sign(*sign)], SIGN_WITHOUT_A_KEY),
-        (stroke, _) => (stroke.as_ref().map(events_of).unwrap_or_default(), KEY),
+      let pause = match (stroke, sign) {
+        (None, Sign::Of(sign)) => {
+          self.send(&[Event::Sign(*sign)])?;
+          SIGN_WITHOUT_A_KEY
+        }
+        (stroke, _) => {
+          stroke.map_or(Ok(()), |stroke| self.strike(&stroke))?;
+          BETWEEN_KEYS
+        }
       };
-      self.send(&events)?;
       self.has_typed(*sign, done);
       thread::sleep(pause);
       if !matches!(sign, Sign::Of(_)) && *done < signs.len() {
@@ -1016,8 +1026,37 @@ impl Hand {
     self.call.input(&window.app)?;
     let mut place = self.place(look, window)?;
     self.wait_in_place(look, window, &mut place)?;
-    self.send(&events_of(&stroke))?;
+    self.strike(&stroke)?;
     Ok(Went::NotTold)
+  }
+
+  fn strike(&mut self, stroke: &Stroke) -> Result<(), Trouble> {
+    let keys = stroke.held.iter().copied().chain([stroke.key]);
+    let presses: Vec<_> = keys.map(Event::Press).collect();
+    let since = Instant::now();
+    self.send(&presses)?;
+    self.hold_the_keys(since);
+    self.lift_the_keys()
+  }
+
+  /// Not by [`Desk::idle`]: while Shift is down it takes ours for that of the person. What has cut it short ends the call or
+  /// lets it wait before the next key.
+  fn hold_the_keys(&mut self, since: Instant) {
+    let ends = Instant::now() + KEY_IS_DOWN;
+    while Instant::now() < ends && self.call.stop.check().is_ok() && !self.have_they_left(since) {
+      thread::sleep(KEY_IS_LOOKED_AFTER);
+    }
+  }
+
+  /// Whatever has happened meanwhile, also if nobody sees any more where we work.
+  fn lift_the_keys(&mut self) -> Result<(), Trouble> {
+    if self.down.is_empty() {
+      return Ok(());
+    }
+    let lifts: Vec<_> = self.down.iter().copied().map(Event::Lift).collect();
+    self.desk.send(&lifts)?;
+    self.down.clear();
+    Ok(())
   }
 
   fn scroll(
@@ -1120,7 +1159,7 @@ impl Hand {
       stands = Some((aim, area));
       self.lands(look, window, at)?;
       self.send(&[Event::Wheel { down, right }])?;
-      thread::sleep(KEY);
+      thread::sleep(BETWEEN_NOTCHES);
     }
     Ok(Went::NotTold)
   }
@@ -1604,7 +1643,18 @@ impl Hand {
     }
     self.sent = Some(Way::Real);
     self.front.sends_input();
-    self.desk.send(events)
+    for event in events {
+      if let Event::Press(key) = event {
+        self.down.insert(0, *key);
+      }
+    }
+    let sent = self.desk.send(events);
+    match sent {
+      Ok(()) => self.down.retain(|key| !events.contains(&Event::Lift(*key))),
+      // Windows can have taken the first of them.
+      Err(_) => drop(self.lift_the_keys()),
+    }
+    sent
   }
 
   fn move_to(&mut self, point: Point) -> Result<(), Trouble> {
@@ -1648,6 +1698,7 @@ impl Hand {
 
 impl Drop for Hand {
   fn drop(&mut self) {
+    let _ = self.lift_the_keys();
     self.let_go();
     if !self.used.is_empty() {
       self.look_for_pushed_back(|_| false);
@@ -1682,13 +1733,6 @@ fn seen_spot(aim: &Aim) -> Spot {
       y: at.y.clamp(y, y + (height - 1).max(0)),
     },
   }
-}
-
-fn events_of(stroke: &Stroke) -> Vec<Event> {
-  let mut events: Vec<_> = stroke.held.iter().map(|key| Event::Press(*key)).collect();
-  events.extend([Event::Press(stroke.key), Event::Lift(stroke.key)]);
-  events.extend(stroke.held.iter().rev().map(|key| Event::Lift(*key)));
-  events
 }
 
 fn refused(why: &str) -> Trouble {
