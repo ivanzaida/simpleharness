@@ -19,8 +19,8 @@ use tokio::time::{Instant, sleep, timeout};
 
 use super::search::{Found, Query, SearchError};
 use super::{
-  Agent, AgentError, Browser, Endpoint, Fullness, LastLook, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess,
-  Turn, Turns, Unsettled, served,
+  Agent, AgentError, Browser, Endpoint, Fullness, LastLook, Look, Meanwhile, Model, Ran, Source, Standing, Steps,
+  ToolAccess, Turn, Turns, Unsettled, served,
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
@@ -455,18 +455,19 @@ impl Codex {
     Catalogue::read(&models)
   }
 
-  async fn look_at_account(&self) -> Result<Standing, AgentError> {
-    let program = self.program()?;
-    let (version, login) = tokio::join!(self.ask(&program, ["--version"]), self.login(&program));
-    let version = version?;
-    let number = version.0.split_whitespace().last().map(Into::into);
-    is_new_enough(&program, version)?;
-    let (login, home) = (login?, self.home());
-    let standing = blocking(move || login.standing(home.as_deref())).await?;
-    Ok(Standing {
-      version: number,
-      ..standing
-    })
+  async fn look_at_account(&self) -> Look {
+    let mut version = None;
+    let standing = async {
+      let program = self.program()?;
+      let (said, login) = tokio::join!(self.ask(&program, ["--version"]), self.login(&program));
+      let said = said?;
+      version = number(&said.0).and_then(|_| said.0.split_whitespace().last().map(Into::into));
+      is_new_enough(&program, said)?;
+      let (login, home) = (login?, self.home());
+      blocking(move || login.standing(home.as_deref())).await
+    }
+    .await;
+    Look { version, standing }
   }
 
   async fn list_models(&self) -> Result<Vec<Model>, AgentError> {
@@ -656,6 +657,10 @@ impl Agent for Codex {
   }
 
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
+    Box::pin(async { self.look_at_account().await.standing })
+  }
+
+  fn look(&self) -> BoxFuture<'_, Look> {
     Box::pin(self.look_at_account())
   }
 

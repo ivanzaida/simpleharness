@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use simpleharness_core::agent::search::{Found, Query, SearchError};
-use simpleharness_core::agent::{Agent, AgentError, Browser, Model, Ran, Source, Standing, Steps, Turn};
+use simpleharness_core::agent::{Agent, AgentError, Browser, Look, Model, Ran, Source, Standing, Steps, Turn};
 use simpleharness_core::event::Step;
 use simpleharness_core::keys::Keys;
 use simpleharness_core::mcp::SignIn;
@@ -202,22 +202,35 @@ impl Agent for Actor {
     Box::pin(async move { self.work(&turn, &steps).await.map(|()| Ran::default()) })
   }
 
+  fn look(&self) -> BoxFuture<'_, Look> {
+    let version = match &self.account.agent {
+      AgentKind::ClaudeCode { .. } => Some("2.1.312"),
+      AgentKind::Codex { .. } if self.place.has_codex() => Some("0.164.0"),
+      AgentKind::Codex { .. } | AgentKind::Api { .. } => None,
+    };
+    Box::pin(async move {
+      Look {
+        version: version.map(Into::into),
+        standing: self.standing().await,
+      }
+    })
+  }
+
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
     Box::pin(async {
       self.check()?;
       let account = &self.account.name;
-      let (plan, version) = match (&self.account.agent, account.as_str()) {
-        // A key has no name and no plan, and an API no version.
+      let plan = match (&self.account.agent, account.as_str()) {
+        // A key has no name and no plan.
         (AgentKind::Api { .. }, _) => return Ok(Standing::default()),
-        (AgentKind::ClaudeCode { .. }, "Personal") => ("Max", "2.1.312"),
-        (AgentKind::ClaudeCode { .. }, _) => ("Team", "2.1.312"),
-        (AgentKind::Codex { .. }, _) => ("Plus", "0.164.0"),
+        (AgentKind::ClaudeCode { .. }, "Personal") => "Max",
+        (AgentKind::ClaudeCode { .. }, _) => "Team",
+        (AgentKind::Codex { .. }, _) => "Plus",
       };
       let mailbox = account.to_lowercase().replace(' ', ".");
       Ok(Standing {
         name: Some(format!("{mailbox}@practice.example")),
         plan: Some(plan.into()),
-        version: Some(version.into()),
       })
     })
   }

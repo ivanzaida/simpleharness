@@ -532,7 +532,7 @@ fn hear(known: &Known, all: Vec<News>) {
     set(&inner.limits, limits.into());
   }
   if let Some(usage) = usage {
-    set(&inner.usage, usage.into());
+    super::usage::told(known, usage);
   }
   if let Some(update) = update {
     set(&inner.update, Arc::new(update));

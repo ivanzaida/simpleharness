@@ -65,10 +65,11 @@ impl About {
   async fn ask_runner(trial: &Trial, actor: &Actor, source: &Source) -> Result<Self, Trouble> {
     let window = Window::open(&local(&trial.data(), &StandIns::default())?).await?;
     let account = window.hire(&[(actor, None)], source).await?.remove(0);
-    let standing = match window.ask(Ask::Standing(account.clone())).await? {
-      Reply::Standing(standing) => standing,
+    let checked = match window.ask(Ask::Standing(account.clone())).await? {
+      Reply::Standing(checked) => checked,
       other => return Err(unexpected(&other)),
     };
+    checked.standing.map_err(|refusal| refusal.told.sentence)?;
     let models = match window.ask(Ask::Models(account)).await? {
       Reply::Models(models) | Reply::DocumentedModels(models) => models,
       other => return Err(unexpected(&other)),
@@ -78,7 +79,7 @@ impl About {
       None => models.first(),
     };
     Ok(Self {
-      version: standing.version,
+      version: checked.installed.map(|installed| installed.version),
       model: match (model, &actor.model) {
         (Some(model), _) => name(model),
         (None, Some(id)) => format!("`{id}`"),

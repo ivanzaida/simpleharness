@@ -89,7 +89,8 @@ and the window opens again with your chats, keys and settings. Only a package si
 
 What is sent to `shipmap.lurq.dev` is a random number for this installation, its version, and the kind of system and installer, such as an MSI
 for Windows on x64. As with every website, it also sees the address you connect from. Nothing is sent about you, your projects, your chats or your
-accounts. To send nothing at all, switch off **Look for updates once a day** in Settings under General.
+accounts. With the same look the app reads a public list on GitHub that says which versions of Claude Code and Codex were tried with it.
+Nothing is sent for that but the request itself. To send nothing at all, switch off **Look for updates once a day** in Settings under General.
 
 If an update fails, the old version opens again and says why. If a new version is installed but does not start, go back to the one before.
 First find its package in `%LOCALAPPDATA%\simpleharness\updates\previous`: it has the older version in its name. Only if it is there, remove

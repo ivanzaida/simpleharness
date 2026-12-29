@@ -9,6 +9,7 @@ mod suggesting;
 mod usage;
 mod worktrees;
 
+pub use accounts::{Last, too_old};
 pub use busy::Busy;
 pub use changing::{Held, Is};
 pub use usage::{Room, allowances};
@@ -23,7 +24,7 @@ use std::sync::{Arc, Mutex, Weak};
 use lurq::app::window::WindowHandle;
 use lurq::core::{Effect, Memo, Signal};
 use serde::{Deserialize, Serialize};
-use simpleharness_link::agent::{AccountUsage, Limit, Model, Standing};
+use simpleharness_link::agent::{AccountUsage, Checked, Limit, Model, Standing};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Suggestion, Waiting};
@@ -102,6 +103,23 @@ pub enum Said<T> {
   Asking,
   Is(T),
   Refused(Refusal),
+}
+
+impl Said<Checked> {
+  pub fn works(&self) -> Option<&Standing> {
+    match self {
+      Self::Is(checked) => checked.standing.as_ref().ok(),
+      Self::Asking | Self::Refused(_) => None,
+    }
+  }
+
+  pub fn refusal(&self) -> Option<&Refusal> {
+    match self {
+      Self::Is(checked) => checked.standing.as_ref().err(),
+      Self::Refused(refusal) => Some(refusal),
+      Self::Asking => None,
+    }
+  }
 }
 
 impl Known {
@@ -369,10 +387,8 @@ impl Known {
   }
 
   pub fn mends(&self, account: &str) -> Option<Mend> {
-    match self.standing(account).get() {
-      Said::Refused(refusal) => self.mend(account, &refusal.kind),
-      _ => None,
-    }
+    let standing = self.standing(account).get();
+    self.mend(account, &standing.refusal()?.kind)
   }
 
   pub fn mend(&self, account: &str, failure: &FailureKind) -> Option<Mend> {
@@ -490,8 +506,16 @@ impl Known {
   }
 
   /// Asks the runner only the first time, and so does `models`: after that it takes `ask_again` or `keeps_new`.
-  pub fn standing(&self, account: &str) -> Signal<Said<Standing>> {
+  pub fn standing(&self, account: &str) -> Signal<Said<Checked>> {
     accounts::standing(self, account)
+  }
+
+  pub fn last_standing(&self, account: &str) -> Signal<Option<Last<Checked>>> {
+    accounts::last_standing(self, account)
+  }
+
+  pub fn renew_all_but(&self, others: &[String]) {
+    accounts::renew_all_but(self, others);
   }
 
   pub fn models(&self, account: &str) -> Signal<Said<Arc<[Model]>>> {

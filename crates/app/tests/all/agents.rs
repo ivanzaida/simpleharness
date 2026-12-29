@@ -1,5 +1,6 @@
 use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::presses::DOUBLE;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
@@ -11,14 +12,14 @@ use simpleharness::place::{Dialog, Page, Place};
 use simpleharness::settings::agents::AgentsPage;
 use simpleharness::settings::agents::line::choose;
 use simpleharness::settings::choice::Choice;
-use simpleharness_link::agent::{Limit, Standing};
+use simpleharness_link::agent::{Limit, Standing, Trial};
 use simpleharness_link::messages::{Ask, Refusal, With};
 use simpleharness_link::settings::{Account, AgentKind, Change, Project, deepseek};
 use simpleharness_link::turn::FailureKind;
 use url::Url;
 
 use crate::support::scene::{
-  self, CLAUDE, CODEX, DEEPSEEK, FERRY_TIMES, NORTHWIND, OLLAMA, OPENROUTER, PERSONAL, TEAM, now,
+  self, CLAUDE, CODEX, DEEPSEEK, FERRY_TIMES, NORTHWIND, OLLAMA, OPENROUTER, PERSONAL, TEAM, installed, now,
 };
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, SIGN_IN_PAGE, Stage};
@@ -71,7 +72,6 @@ fn works(name: Option<&str>, plan: Option<&str>) -> Standing {
   Standing {
     name: name.map(str::to_owned),
     plan: plan.map(str::to_owned),
-    version: None,
   }
 }
 
@@ -93,11 +93,7 @@ fn account<'w>(world: &'w mut World, id: &str) -> &'w mut Account {
 pub fn as_drawn() -> Stage {
   let stage = Stage::drawn();
   stage.change(|world| {
-    let codex = Standing {
-      version: Some("0.164.0".to_owned()),
-      ..works(None, None)
-    };
-    stands(world, CODEX, Ok(codex));
+    stands(world, CODEX, Ok(works(None, None)));
   });
   stage
 }
@@ -229,12 +225,238 @@ fn agents_stand_with_their_accounts_and_what_the_runner_says_of_them() {
   }
 }
 
+fn has_version(stage: &Stage, agent: &str, version: &str, trial: Option<Trial>) {
+  stage.change(|world| {
+    world.installed.insert(agent.to_owned(), installed(version, trial));
+  });
+}
+
+fn the_first_of(accounts: &[&'static str]) -> impl Fn(&Ask) -> bool + Send + Sync + 'static {
+  let left = Mutex::new(accounts.to_vec());
+  move |ask| {
+    let Ask::Standing(asked) = ask else {
+      return false;
+    };
+    let mut left = left.lock().unwrap();
+    let at = left.iter().position(|account| account == asked);
+    at.map(|at| left.remove(at)).is_some()
+  }
+}
+
+fn looks_again(screen: &mut Screen) {
+  screen.desk.places.in_front().set(false);
+  screen.desk.places.in_front().set(true);
+  screen.settle();
+}
+
+fn breaks() -> Option<Trial> {
+  Some(Trial::Breaks("Pictures don’t reach it. The rest works.".to_owned()))
+}
+
+const NOT_TRIED: &str = "Claude Code version 2.2.0, not tried with simpleharness yet";
+const BREAKS: &str = "Codex version 0.190.0. Pictures don’t reach it. The rest works.";
+
+#[test]
+fn agents_say_which_version_was_not_tried_and_what_breaks() {
+  let stage = as_drawn();
+  let mut screen = on(&stage);
+  assert_eq!(says(&mut screen, "agent-Claude Code"), "Claude Code version 2.1.312");
+  has_version(&stage, "Claude Code", "2.2.0", Some(Trial::NotTried));
+  has_version(&stage, "Codex", "0.190.0", breaks());
+  looks_again(&mut screen);
+  assert_eq!(says(&mut screen, "agent-Claude Code"), NOT_TRIED);
+  assert_eq!(says(&mut screen, "agent-Codex"), BREAKS);
+  assert!(says(&mut screen, CODEX).contains("Signed in with ChatGPT"));
+  screen.picture("settings-agents-versions");
+  screen.resize(900, 600);
+  screen.settle();
+  assert_eq!(screen.sticks_out_of("settings-page"), [""; 0]);
+
+  has_version(&stage, "Claude Code", "2.2.1", None);
+  screen.desk.places.go(Place::Settings(Page::General));
+  screen.settle();
+  screen.desk.places.go(Place::Settings(Page::Agents));
+  screen.settle();
+  assert_eq!(says(&mut screen, "agent-Claude Code"), "Claude Code version 2.2.1");
+}
+
+#[test]
+fn agents_say_what_a_new_list_knows_of_their_versions_while_the_page_is_open() {
+  let stage = as_drawn();
+  let mut screen = on(&stage);
+  // What was asked before the list came is answered after it, and knows nothing of it.
+  has_version(&stage, "Codex", "0.190.0", None);
+  let early = stage.holds_replies(the_first_of(&[CODEX, NORTHWIND]));
+  looks_again(&mut screen);
+  has_version(&stage, "Codex", "0.190.0", breaks());
+  stage.change(|world| world.update.versions = Some(1));
+  screen.settle();
+  assert_eq!(says(&mut screen, "agent-Codex"), BREAKS);
+  early.go();
+  screen.settle();
+  assert_eq!(says(&mut screen, "agent-Codex"), BREAKS);
+}
+
+#[test]
+fn agents_say_the_version_that_an_account_has_told_which_was_added_while_the_page_was_open() {
+  let stage = as_drawn();
+  let mut added = None;
+  stage.change(|world| {
+    added = Some(account(world, NORTHWIND).clone());
+    world.settings.accounts.retain(|account| account.id != NORTHWIND);
+  });
+  let mut screen = on(&stage);
+  assert!(screen.is_there(CODEX) && !screen.is_there(NORTHWIND));
+  stage.change(|world| {
+    stands(world, NORTHWIND, Ok(works(None, Some("Plus"))));
+    world.settings.accounts.extend(added);
+  });
+  screen.awaits_id(NORTHWIND);
+  screen.settle();
+  stage.change(|world| world.settings.accounts.retain(|account| account.id != CODEX));
+  screen.settle();
+  assert!(screen.is_there(NORTHWIND) && !screen.is_there(CODEX));
+
+  has_version(&stage, "Codex", "0.190.0", breaks());
+  looks_again(&mut screen);
+  assert_eq!(says(&mut screen, "agent-Codex"), BREAKS);
+
+  stage.change(|world| stands(world, NORTHWIND, Err(not_installed())));
+  looks_again(&mut screen);
+  assert!(says(&mut screen, "agent-Codex").contains("Not installed"));
+  assert!(!screen.is_there(NORTHWIND));
+}
+
+#[test]
+fn agents_say_the_version_where_nobody_is_signed_in() {
+  let stage = as_drawn();
+  stage.change(|world| stands(world, CODEX, Err(signed_out())));
+  has_version(&stage, "Codex", "0.190.0", breaks());
+  let mut screen = on(&stage);
+  assert_eq!(says(&mut screen, "agent-Codex"), BREAKS);
+  for account in [CODEX, NORTHWIND] {
+    assert!(screen.is_there(&format!("sign-in-{account}")));
+  }
+}
+
+#[test]
+fn agents_say_the_version_that_was_asked_for_last() {
+  let stage = as_drawn();
+  let old = stage.holds_replies(the_first_of(&[CODEX, NORTHWIND]));
+  let mut screen = on(&stage);
+  assert_eq!(says(&mut screen, "agent-Codex"), "Codex");
+  has_version(&stage, "Codex", "0.190.0", breaks());
+  looks_again(&mut screen);
+  assert_eq!(says(&mut screen, "agent-Codex"), BREAKS);
+  old.go();
+  screen.settle();
+  assert_eq!(says(&mut screen, "agent-Codex"), BREAKS);
+}
+
+const TOO_OLD: &str = "version 0.137.0 is too old. It has to be 0.164.0 or newer.";
+
+fn too_old() -> Refusal {
+  Refusal {
+    kind: FailureKind::Other,
+    told: simpleharness_link::told!(
+      "codex.too_old",
+      version = "0.137.0",
+      oldest = "0.164.0",
+      path = r"C:\tools\codex.exe"
+    ),
+  }
+}
+
+#[test]
+fn agents_say_that_a_program_became_too_old_and_that_it_no_longer_is() {
+  let stage = as_drawn();
+  let mut screen = on(&stage);
+  let update = "how-to-update-agent-Codex";
+  assert!(screen.is_there(CODEX) && !screen.is_there(update));
+  let of_both = |standing: Result<Standing, Refusal>| {
+    stage.change(|world| {
+      for account in [CODEX, NORTHWIND] {
+        stands(world, account, standing.clone());
+      }
+    });
+  };
+  of_both(Err(too_old()));
+  has_version(&stage, "Codex", "0.137.0", None);
+  looks_again(&mut screen);
+  assert!(says(&mut screen, "agent-Codex").contains(TOO_OLD));
+  assert!(screen.is_there(update) && !screen.is_there(CODEX));
+
+  of_both(Ok(works(None, None)));
+  has_version(&stage, "Codex", "0.190.0", breaks());
+  looks_again(&mut screen);
+  assert_eq!(says(&mut screen, "agent-Codex"), BREAKS);
+  assert!(screen.is_there(CODEX) && !screen.is_there(update));
+}
+
+#[test]
+fn agents_pass_over_a_late_refusal_that_is_about_the_program_before() {
+  for refused in [too_old(), not_installed()] {
+    let stage = as_drawn();
+    stage.change(|world| {
+      stands(world, CODEX, Err(refused));
+      stands(world, NORTHWIND, Ok(works(None, Some("Plus"))));
+    });
+    let late = stage.holds_replies(the_first_of(&[CODEX]));
+    let mut screen = on(&stage);
+    stage.change(|world| stands(world, CODEX, Ok(works(None, None))));
+    has_version(&stage, "Codex", "0.190.0", breaks());
+    looks_again(&mut screen);
+    assert_eq!(says(&mut screen, "agent-Codex"), BREAKS);
+    late.go();
+    screen.settle();
+    assert_eq!(says(&mut screen, "agent-Codex"), BREAKS);
+    let account = says(&mut screen, CODEX);
+    assert!(account.contains("Signed in with ChatGPT"), "{account}");
+    let asked = standings_asked(&stage);
+    assert_eq!(asked.iter().filter(|id| *id == CODEX).count(), 2);
+  }
+}
+
+#[test]
+fn agents_on_the_first_page_go_by_the_same_answer_as_the_settings() {
+  let stage = Stage::new();
+  stage.change(|world| stands(world, "codex", Err(too_old())));
+  has_version(&stage, "Codex", "0.137.0", None);
+  let mut screen = first(&stage);
+  let goes = |screen: &mut Screen, to: Place| {
+    screen.desk.places.go(to);
+    screen.settle();
+  };
+  goes(&mut screen, Place::Settings(Page::Agents));
+  assert!(says(&mut screen, "agent-Codex").contains(TOO_OLD));
+  goes(&mut screen, Place::NewChat { project: None });
+  assert!(says(&mut screen, "agent-Codex").contains(TOO_OLD));
+  assert!(screen.is_there("how-to-update-agent-Codex"));
+
+  stage.change(|world| stands(world, "codex", Err(signed_out())));
+  has_version(&stage, "Codex", "0.190.0", breaks());
+  looks_again(&mut screen);
+  let codex = says(&mut screen, "agent-Codex");
+  assert!(codex.contains("Signed out") && !codex.contains("too old"), "{codex}");
+  assert!(!screen.is_there("how-to-update-agent-Codex"));
+  screen.click("sign-in-agent-Codex");
+  screen.awaits("Waiting for your browser");
+  stage.signs_in(&SignInTo::Account("codex".to_owned()));
+  screen.settle();
+  assert!(says(&mut screen, "agent-Codex").contains("Signed in"));
+
+  goes(&mut screen, Place::Settings(Page::Agents));
+  assert_eq!(says(&mut screen, "agent-Codex"), BREAKS);
+  assert!(says(&mut screen, "codex").contains("Signed in"));
+}
+
 #[test]
 fn agents_have_the_name_where_no_plan_is_known() {
   let stage = Stage::drawn();
   stage.change(|world| {
     stands(world, CLAUDE, Ok(works(None, None)));
     stands(world, PERSONAL, Ok(works(Some("kim@example.com"), None)));
+    world.installed.clear();
     world.limits.clear();
   });
   let mut screen = on(&stage);
@@ -373,20 +595,7 @@ fn empty_pc_first_start_and_update_instructions() {
 
   let stage = Stage::new();
   stage.change(|world| {
-    let told = simpleharness_link::told!(
-      "codex.too_old",
-      version = "0.137.0",
-      oldest = "0.164.0",
-      path = r"C:\tools\codex.exe"
-    );
-    stands(
-      world,
-      "codex",
-      Err(Refusal {
-        kind: FailureKind::Other,
-        told,
-      }),
-    );
+    stands(world, "codex", Err(too_old()));
   });
   let mut screen = on(&stage);
   assert!(
@@ -628,11 +837,27 @@ fn agents_wait_for_the_browser_and_are_asked_afterwards() {
   assert!(screen.is_there(&format!("model-{row}")));
 }
 
+fn sorted<const N: usize>(mut accounts: [&'static str; N]) -> [&'static str; N] {
+  accounts.sort_unstable();
+  accounts
+}
+
+/// The chat before has asked for its account, but its program can be another by now.
+fn all_and_that_of_the_chat() -> [&'static str; 9] {
+  sorted([
+    PERSONAL, CLAUDE, CLAUDE, CODEX, NORTHWIND, DEEPSEEK, TEAM, OPENROUTER, OLLAMA,
+  ])
+}
+
+fn broken_or_with_a_program() -> [&'static str; 5] {
+  sorted([PERSONAL, CLAUDE, CODEX, NORTHWIND, TEAM])
+}
+
 #[test]
 fn agents_that_do_not_work_are_asked_again_when_somebody_looks() {
   let stage = Stage::drawn();
   let mut screen = on(&stage);
-  assert_eq!(standings_asked(&stage).len(), 8, "each of them once");
+  assert_eq!(standings_asked(&stage), all_and_that_of_the_chat());
   stage.forget_asked();
   let in_front = screen.desk.places.in_front().clone();
   in_front.set(false);
@@ -650,7 +875,7 @@ fn agents_that_do_not_work_are_asked_again_when_somebody_looks() {
   assert!(says(&mut screen, DEEPSEEK).contains("Key saved"));
   held.go();
   screen.settle();
-  assert_eq!(standings_asked(&stage), [NORTHWIND, TEAM]);
+  assert_eq!(standings_asked(&stage), broken_or_with_a_program());
 
   stage.change(|world| stands(world, NORTHWIND, Ok(works(None, Some("Plus")))));
   screen.desk.places.go(Place::Settings(Page::General));
@@ -658,7 +883,7 @@ fn agents_that_do_not_work_are_asked_again_when_somebody_looks() {
   stage.forget_asked();
   screen.desk.places.go(Place::Settings(Page::Agents));
   screen.settle();
-  assert_eq!(standings_asked(&stage), [NORTHWIND, TEAM]);
+  assert_eq!(standings_asked(&stage), broken_or_with_a_program());
   assert!(says(&mut screen, NORTHWIND).contains("Plus plan"));
 }
 
@@ -667,7 +892,7 @@ fn agents_are_all_asked_at_once_and_a_slow_one_keeps_nobody_waiting() {
   let stage = Stage::drawn();
   let slow = stage.holds(|ask| matches!(ask, Ask::Standing(account) if account == PERSONAL));
   let mut screen = on(&stage);
-  assert_eq!(standings_asked(&stage).len(), 8);
+  assert_eq!(standings_asked(&stage), all_and_that_of_the_chat());
   assert!(says(&mut screen, PERSONAL).contains("Checking"));
   assert!(says(&mut screen, CLAUDE).contains("Team plan"));
   assert!(says(&mut screen, "agent-Claude Code").contains("version 2.1.312"));

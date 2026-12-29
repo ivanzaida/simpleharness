@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::messages::Refusal;
 use crate::turn::Failure;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,8 +15,28 @@ pub enum LoginMethod {
 pub struct Standing {
   pub name: Option<String>,
   pub plan: Option<String>,
-  #[serde(default)]
-  pub version: Option<String>,
+}
+
+/// Both are of one look, so that they never tell different things.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Checked {
+  /// `None` if the account has no program, or none that says its version.
+  pub installed: Option<Installed>,
+  pub standing: Result<Standing, Refusal>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Installed {
+  pub version: String,
+  /// `None` also while there is no list of the versions that were tried.
+  pub trial: Option<Trial>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Trial {
+  NotTried,
+  Breaks(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

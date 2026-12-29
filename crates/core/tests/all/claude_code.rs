@@ -1105,7 +1105,6 @@ async fn claude_code_says_who_is_signed_in_and_on_which_plan() {
     Standing {
       name: Some("person@example.com".into()),
       plan: Some("Max".into()),
-      version: None,
     }
   );
   let by_use = r#"{"loggedIn": true, "authMethod": "api_key", "email": "person@example.com", "mood": "good"}"#;
@@ -1156,18 +1155,31 @@ async fn claude_code_says_which_version_it_is() {
   ] {
     let program = with_version(says);
     let agent = agent(&program).with_version_wait(Duration::from_secs(60));
-    let standing = agent.standing().await.unwrap();
-    assert_eq!(standing.version.as_deref(), expected, "{says}");
-    assert_eq!(standing.name.as_deref(), Some("person@example.com"), "{says}");
+    let look = agent.look().await;
+    assert_eq!(look.version.as_deref(), expected, "{says}");
+    assert_eq!(
+      look.standing.unwrap().name.as_deref(),
+      Some("person@example.com"),
+      "{says}"
+    );
+    std::fs::write(program.path().join("status"), SIGNED_OUT_STATUS).unwrap();
+    let look = agent.look().await;
+    assert_eq!(look.version.as_deref(), expected, "{says}");
+    assert!(matches!(look.standing, Err(AgentError::SignedOut { .. })), "{says}");
   }
+  let look = agent(&tempfile::tempdir().unwrap()).look().await;
+  assert!(look.version.is_none() && look.standing.is_err());
 }
 
 #[tokio::test]
 async fn claude_code_does_not_wait_for_its_version() {
   let program = with_version(HANGS);
   let began = Instant::now();
-  let standing = agent(&program).standing().await.unwrap();
-  assert_eq!((standing.plan.as_deref(), standing.version), (Some("Max"), None));
+  let look = agent(&program).look().await;
+  assert_eq!(
+    (look.standing.unwrap().plan.as_deref(), look.version),
+    (Some("Max"), None)
+  );
   assert!(began.elapsed() < Duration::from_secs(30), "it waited");
   let held = program.path().join("held");
   until(|| !held.exists() || has_let_go(&held)).await;
@@ -2748,10 +2760,11 @@ async fn live_claude_code_knows_its_account_and_its_models() {
   write(".claude.json", json!({"oauthAccount": person}));
   let program = real_alone("");
   let agent = ClaudeCode::new(Some(account.path().into()), program.path()).with_path(program.path());
-  let standing = agent.standing().await.unwrap();
+  let look = agent.look().await;
+  let standing = look.standing.unwrap();
   assert_eq!(standing.name.as_deref(), Some("person@example.com"));
   assert_eq!(standing.plan.as_deref(), Some("Max"));
-  let version = standing.version.unwrap();
+  let version = look.version.unwrap();
   assert!(version.split('.').count() == 3 && !version.contains(' '), "{version}");
 
   let models = agent.models().await.unwrap();

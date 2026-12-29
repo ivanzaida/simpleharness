@@ -11,7 +11,7 @@ use simpleharness_ui::i18n::Words;
 use url::Position;
 
 use super::line::{AccountLine, AccountLineProps};
-use super::stands::{Answers, newest, press};
+use super::stands::{Answered, newest, press};
 use crate::desk::Desk;
 use crate::known::Agent;
 use crate::place::Dialog;
@@ -27,7 +27,6 @@ pub fn id_of(agent: &str) -> Arc<str> {
 
 pub struct AgentGroup {
   desk: Desk,
-  answers: Answers,
   on_press: OnPress,
 }
 
@@ -49,35 +48,24 @@ impl Component for AgentGroup {
         }
       })
     };
-    Self {
-      desk,
-      answers: Answers::of(ctx),
-      on_press,
-    }
+    Self { desk, on_press }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Agent { kind, accounts } = ctx.props::<Agent>().clone();
+    let agent = ctx.props::<Agent>().clone();
     let words = Words::of(ctx);
-    let known = &self.desk.known;
-    let answers: Vec<_> = accounts
-      .iter()
-      .map(|account| self.answers.about(known, &account.id))
-      .collect();
-    let latest = newest(&answers);
-    let update = latest.and_then(|answer| answer.update(&words));
-    let needs_update = update.is_some();
+    let has_program = matches!(agent.kind, AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. });
+    // No memo: accounts come and go while the page is open, and a memo follows only those that its first run has read.
+    let latest = has_program.then(|| newest(&self.desk.known, &agent)).flatten();
+    let (Agent { kind, accounts }, latest) = (agent, latest.as_ref());
+    let needs_update = latest.is_some_and(Answered::is_too_old);
     let missing = latest.filter(|newest| newest.is_missing());
     let is_missing = missing.is_some();
     let said = match &kind {
       _ if missing.is_some_and(|newest| newest.is_asked) => Some(Said::waits(&*words.t("agents.checking"))),
-      _ if needs_update => update,
       _ if is_missing => Some(Said::quiet(&*words.t("agents.not_installed"))),
       AgentKind::Api { address, .. } => Some(Said::quiet(&address[Position::BeforeHost..Position::AfterPort])),
-      AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => {
-        let version = answers.iter().find_map(|answer| answer.version());
-        version.map(|version| Said::quiet(&*words.t_args("agents.version", [("version", version)])))
-      }
+      AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => latest.and_then(|newest| newest.program(&words)),
     };
     let is_added = matches!(kind, AgentKind::Api { .. }) && kind.name() != deepseek().name();
     let heading = AgentHeading {

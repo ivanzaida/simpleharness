@@ -20,8 +20,8 @@ use tokio::time::{Instant, sleep_until};
 
 use super::search::{Found, Query, SearchError};
 use super::{
-  Agent, AgentError, Browser, Endpoint, Fullness, LastLook, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess,
-  Turn, Turns, Unsettled, UsedUpModel, served,
+  Agent, AgentError, Browser, Endpoint, Fullness, LastLook, Look, Meanwhile, Model, Ran, Source, Standing, Steps,
+  ToolAccess, Turn, Turns, Unsettled, UsedUpModel, served,
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
@@ -352,7 +352,11 @@ impl Agent for ClaudeCode {
   }
 
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
-    Box::pin(self.status())
+    Box::pin(self.account())
+  }
+
+  fn look(&self) -> BoxFuture<'_, Look> {
+    Box::pin(self.look_at_account())
   }
 
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {

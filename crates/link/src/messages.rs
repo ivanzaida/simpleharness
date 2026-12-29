@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
-use crate::agent::{AccountUsage, Limit, LoginMethod, Model, Standing};
+use crate::agent::{AccountUsage, Checked, Limit, LoginMethod, Model};
 use crate::approval::{FileChange, Mode};
 use crate::changes::{Edited, Returning};
 use crate::chat::{Begun, ChatId, Listed, Message, Next, Reply as Answer};
@@ -502,7 +502,7 @@ pub enum Reply {
   Done,
   /// The name of what was added, if the runner chose it.
   Changed(Option<String>),
-  Standing(Standing),
+  Standing(Checked),
   LoginMethods(Vec<LoginMethod>),
   Models(Vec<Model>),
   DocumentedModels(Vec<Model>),

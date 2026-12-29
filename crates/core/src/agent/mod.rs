@@ -29,6 +29,7 @@ mod codex;
 pub mod search;
 mod turns;
 mod usage;
+pub mod versions;
 
 pub use chat::ChatApi;
 pub use claude_code::ClaudeCode;
@@ -74,6 +75,12 @@ fn installed(program: &str, on_windows: (&str, &str)) -> Result<PathBuf, Process
   })
 }
 
+pub struct Look {
+  /// `None` if it has no program, or none that says it.
+  pub version: Option<String>,
+  pub standing: Result<Standing, AgentError>,
+}
+
 pub trait Agent: Send + Sync + 'static {
   /// Dropping the future stops the turn. Whatever it started, a program or a request, has to end with it.
   fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>>;
@@ -81,6 +88,15 @@ pub trait Agent: Send + Sync + 'static {
   /// It asks no model and costs nothing.
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
     Box::pin(async { Ok(Standing::default()) })
+  }
+
+  fn look(&self) -> BoxFuture<'_, Look> {
+    Box::pin(async {
+      Look {
+        version: None,
+        standing: self.standing().await,
+      }
+    })
   }
 
   /// Whether [`Agent::standing`] fails if the balance is used up. Only then a good one means that some is left.

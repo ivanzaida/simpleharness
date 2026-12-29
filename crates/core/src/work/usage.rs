@@ -21,7 +21,7 @@ use super::limits::Limits;
 use super::room::Agents;
 use super::{no_browser, remembered};
 use crate::agent::search::{Found, Query, SearchError};
-use crate::agent::{Agent, AgentError, Model, Ran, Source, Standing, Steps, Turn};
+use crate::agent::{Agent, AgentError, Look, Model, Ran, Source, Standing, Steps, Turn};
 use crate::settings::SettingsStore;
 use crate::store::{Store, StoreError};
 use crate::tasks::now;
@@ -558,6 +558,10 @@ impl Agent for Watched {
       let _asks = AfterTurn(self);
       self.agent.search(query).await
     })
+  }
+
+  fn look(&self) -> BoxFuture<'_, Look> {
+    self.agent.look()
   }
 
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
