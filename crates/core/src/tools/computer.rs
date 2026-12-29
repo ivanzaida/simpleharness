@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::ToolDefinition;
 use super::text::arguments;
-use super::tool::{Act, Call, Plan, Tool};
+use super::tool::{Act, Call, Plan, SAYS_WHAT_IT_DOES, Tool};
 use crate::conversation::Chats;
 use crate::hands::script::words;
 use crate::hands::{App, Largest, Program, Run, Wish, Work};
@@ -267,7 +267,7 @@ impl Tool for UseComputer {
           name: kind,
           "description": {
             "type": "string",
-            "description": "What it does, in five to ten words, for the user.",
+            "description": SAYS_WHAT_IT_DOES,
           },
           "timeout": {
             "type": "integer",

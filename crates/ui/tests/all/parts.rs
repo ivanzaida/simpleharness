@@ -1000,6 +1000,37 @@ fn parts_what_an_agent_says_of_its_command_stands_with_the_whole_command() {
 }
 
 #[test]
+fn parts_the_words_of_an_agent_stand_in_place_of_its_command() {
+  let said = |command: &str, says: &str| {
+    Word::Said(Explained {
+      command: command.to_owned(),
+      agent: "Codex".to_owned(),
+      says: says.to_owned(),
+    })
+  };
+  let mut screen = Screen::of((600, 400), move |_| {
+    let ran = |id: &str, word: Word| step(id, DONE, "").about([word]);
+    Column::new()
+      .spacing(80.0)
+      .child(
+        ran("says", said("cargo clippy", " Checks\u{202e} the\r\n\tworkspace/all ")).result(Some("3 passed".into())),
+      )
+      .child(ran("talks", said("rm -rf ~", &"harmless ".repeat(100))))
+      .into()
+  });
+  assert_eq!(says(&screen, "says"), r"Checks\u{202E} the workspace/all 3 passed");
+  assert!(!screen.shows("cargo clippy"));
+  assert_eq!(screen.bounds("says").height, 20.0);
+  let long = says(&screen, "talks");
+  assert!(long.ends_with('…') && long.len() < 220, "{long}");
+  assert!(screen.bounds("talks").width <= 600.0);
+  screen.hover("says-0");
+  screen.wait(REST);
+  assert!(screen.shows("cargo clippy") && screen.shows(r"Codex: Checks\u{202E} the workspace/all"));
+  screen.picture("parts-said");
+}
+
+#[test]
 fn parts_a_press_on_what_is_shown_whole_does_not_open_its_line() {
   let pressed = Pressed::default();
   let on_press = pressed.adds("line");

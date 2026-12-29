@@ -47,12 +47,14 @@ pub enum State {
   Stopped { after: Option<u64> },
 }
 
-/// Characters that hide something are written out already, but not in a [`Word::Command`].
+/// Characters that hide something are written out already, but not in what is [`Explained`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Word {
   Plain(String),
   Code(String),
   Command(Explained),
+  /// What the agent says of its command stands in place of it.
+  Said(Explained),
   Link(String),
 }
 
@@ -61,11 +63,15 @@ impl Word {
     match self {
       Self::Plain(says) | Self::Code(says) | Self::Link(says) => says,
       Self::Command(explained) => &explained.command,
+      Self::Said(explained) => &explained.says,
     }
   }
 
   pub fn in_one_line(&self) -> String {
-    written_out(&joined(self.says())).into_owned()
+    match self {
+      Self::Said(explained) => explained.says_in_one_line(),
+      _ => written_out(&joined(self.says())).into_owned(),
+    }
   }
 
   fn is_path(&self) -> bool {
@@ -76,6 +82,7 @@ impl Word {
         has_slash && !says.contains(char::is_whitespace)
       }
       Self::Link(_) => true,
+      Self::Said(_) => false,
     }
   }
 }
@@ -470,17 +477,17 @@ impl Component for StepLine {
 
 fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
   let says = word.says();
-  let of = if matches!(word, Word::Code(_) | Word::Command(_)) {
-    Type::Code
-  } else {
-    Type::Label
+  let of = match word {
+    Word::Code(_) | Word::Command(_) => Type::Code,
+    Word::Said(_) => Type::Name,
+    Word::Plain(_) | Word::Link(_) => Type::Label,
   };
   let (shown, id) = (word.in_one_line(), format!("{}-{at}", line.id));
   let mut text = cut(Text::new(&shown).variant(of).nowrap());
   if word.is_path() {
     text = text.text_overflow(TextOverflow::ElipsisMiddle);
   }
-  if let Word::Command(explained) = word {
+  if let Word::Command(explained) | Word::Said(explained) = word {
     // The focus on the line would else have to show it, over what stands below, for each line that it comes by.
     let shown = held(&id, &shown, text, true);
     return explained.mount(ctx, &id, false, shown);

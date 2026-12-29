@@ -39,6 +39,10 @@ pub fn script(id: &str, code: &str) -> Element {
   half(id, "sent.script", code, 0)
 }
 
+pub fn command(id: &str, command: &str) -> Element {
+  half(id, "sent.command", command.trim_end(), 0)
+}
+
 /// Its pictures are not counted: they stand beside it.
 pub fn came_back(id: &str, back: &ToolAnswer) -> Element {
   half(id, "sent.came_back", &json::indented(&back.text), 0)

@@ -41,13 +41,13 @@ async fn step(scene: &mut Scene<'_>, all: u32, anew: bool) {
   if scene.try_to("write_file", write).await.is_none() {
     return;
   }
-  let run = json!({"command": counts(all), "description": "Count the steps"});
+  let run = json!({"command": counts(all), "description": "Counts the steps"});
   let _ = scene.call("run_command", run).await;
   scene.say(&format!("Step {} is done.", done + 1)).await;
 }
 
 async fn stuck(scene: &mut Scene<'_>) {
-  let run = json!({"command": FAILING, "description": "Run the tests for CSV files"});
+  let run = json!({"command": FAILING, "description": "Runs the tests for CSV files"});
   let _ = scene.call("run_command", run).await;
   scene.say("The same test fails as before, and I change nothing.").await;
 }

@@ -303,6 +303,7 @@ pub enum Word {
   Plain(String),
   Code(String),
   Command(Explained),
+  Said(Explained),
   Link { name: String, opens: Pane },
   Chat { chat: ChatId, title: Option<String> },
   Task { number: String },
@@ -325,6 +326,7 @@ pub struct Goes {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
   AtSite(String),
+  InPrograms(String),
   WithoutBrowser,
   NeedsBrowser,
   Offline,
@@ -370,8 +372,14 @@ pub enum Opens {
     task: u32,
     /// For when the runner has the output no longer.
     answer: Option<Arc<ToolAnswer>>,
+    command: Option<Arc<str>>,
   },
-  NotKept,
+  NotKept {
+    command: Option<Arc<str>>,
+  },
+  NotRun {
+    command: Arc<str>,
+  },
   Pictures(Arc<[Picture]>),
   Sent(Sent),
   Command {

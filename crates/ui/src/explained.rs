@@ -32,6 +32,11 @@ pub struct Explained {
 }
 
 impl Explained {
+  pub(crate) fn says_in_one_line(&self) -> String {
+    let words = self.says.split_whitespace().collect::<Vec<_>>().join(" ");
+    begin(&words, MOST_SAID)
+  }
+
   /// Tab goes on into a command that has to be scrolled, unless `is_there_whole` already.
   pub(crate) fn mount(&self, ctx: &mut Ctx, id: &str, is_there_whole: bool, shown: impl Into<Element>) -> Element {
     let explains = Explains {

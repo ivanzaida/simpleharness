@@ -78,6 +78,10 @@ impl Did {
           drawn.extend(whole(&mut plain));
           drawn.push(Drawn::Command(explained.clone()));
         }
+        Some(Word::Said(explained)) => {
+          drawn.extend(whole(&mut plain));
+          drawn.push(Drawn::Said(explained.clone()));
+        }
         Some(Word::Link { name, .. }) if helper.is_none() => {
           drawn.extend(whole(&mut plain));
           drawn.push(Drawn::Link(name.clone()));
@@ -144,7 +148,7 @@ impl Outcome {
       Self::NeedsBrowser => words.t("steps.result.needs_browser"),
       Self::Offline => words.t("steps.result.offline"),
       Self::Unreachable => words.t("steps.result.unreachable"),
-      Self::AtSite(site) => site.as_str().into(),
+      Self::AtSite(names) | Self::InPrograms(names) => names.as_str().into(),
       Self::Denied => words.t("steps.result.denied"),
       Self::NotAllowed => words.t("steps.result.not_allowed_for_agents"),
       Self::DeniedInput => words.t("steps.result.denied_input"),

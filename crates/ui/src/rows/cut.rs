@@ -152,6 +152,11 @@ impl Entry {
     self
   }
 
+  pub(crate) fn whole_code(mut self, says: impl Into<Arc<str>>) -> Self {
+    self.is_whole_code = true;
+    self.whole(says)
+  }
+
   /// Without `whole` it is not shown.
   pub(crate) fn said(mut self, said: Option<Arc<str>>) -> Self {
     self.said = said;

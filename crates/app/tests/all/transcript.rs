@@ -382,7 +382,9 @@ fn transcript_keeps_what_is_opened_and_folded() {
   assert_eq!(screen.said(&passed, "a11y_expanded").as_deref(), Some("true"));
   let box_of_it = screen.bounds(&format!("{passed}-output"));
   let line = screen.bounds(&passed);
-  assert_eq!(box_of_it.y, line.y + line.height + 8.0);
+  let command = screen.bounds(&format!("{passed}-command"));
+  assert_eq!(command.y, line.y + line.height + 8.0);
+  assert_eq!(box_of_it.y, command.y + command.height + 8.0);
   screen.click(&failed);
   screen.until("it is folded", |screen| !screen.shows("one warning"));
 

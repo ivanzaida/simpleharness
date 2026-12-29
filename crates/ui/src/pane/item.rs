@@ -42,6 +42,7 @@ pub struct Says {
   pub(super) detail: String,
   /// Only of what is shortened or joined in `name` or `detail` already: a text that only the row cuts has a tip by itself.
   pub(super) whole: Option<String>,
+  pub(super) is_whole_code: bool,
   /// With it `whole` is there as well.
   pub(super) said: Option<Arc<str>>,
   pub(super) lines: Option<Lines>,
@@ -252,6 +253,7 @@ impl File {
         let lines = [self.path.clone()].into_iter().chain(was_whole);
         lines.map(|line| in_one_line(&line)).collect::<Vec<_>>().join("\n")
       }),
+      is_whole_code: false,
       said: None,
       lines: self.lines.filter(|lines| lines.added + lines.removed > 0),
       runs: None,
@@ -298,6 +300,7 @@ impl Item for Helper {
       is_code: false,
       detail: from_the_left(agent),
       whole,
+      is_whole_code: false,
       said: None,
       runs: Some(Runs {
         // In a card its lines say that it works, and there is no room for both.
@@ -334,7 +337,7 @@ impl Item for Task {
       Room::Pane => in_one_line(&self.agent),
       Room::Card => String::new(),
     };
-    let (name, whole) = named(&self.command);
+    let (command, whole) = named(&self.command);
     let said = self.says.as_ref().map(|says| said(words, &self.agent, says));
     let runs = matches!(self.state, State::Running { .. });
     let quiet = |key| Note::Quiet(words.t(key));
@@ -349,10 +352,11 @@ impl Item for Task {
     Says {
       symbol: "square-terminal",
       read_as: None,
-      is_code: true,
+      is_code: self.says.is_none(),
       detail,
-      whole: whole.or_else(|| said.is_some().then(|| name.clone())),
-      name,
+      whole: whole.or_else(|| said.is_some().then(|| command.clone())),
+      is_whole_code: true,
+      name: self.says.as_deref().map_or(command, in_one_line),
       said,
       lines: None,
       runs: Some(Runs {

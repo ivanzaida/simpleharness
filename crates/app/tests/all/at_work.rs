@@ -522,6 +522,40 @@ fn at_work_several_at_once_open_together_and_stay_open_while_one_runs() {
 }
 
 #[test]
+fn at_work_says_what_a_command_does_and_opens_the_command_first() {
+  let stage = begun("Look.");
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits_id("at-work");
+  goes_to(&stage, 0, |chat| {
+    let run = json!({"command": "cargo clippy", "description": "Checks for\n warnings"});
+    chat.calls("a", "run_command", run);
+    chat.runs(Task {
+      id: 1,
+      who: who("Codex"),
+      call: "a".to_owned(),
+      command: "cargo clippy".to_owned(),
+      shell: "PowerShell".to_owned(),
+      folder: FERRY_TIMES.to_owned(),
+      description: Some("Checks for\n warnings".to_owned()),
+      background: false,
+      begun: chat.at,
+      state: TaskState::Running,
+    });
+    chat.prints(1, "Checking\n");
+  });
+  screen.settle();
+  screen.wait(Duration::from_millis(500));
+  screen.awaits("Checks for warnings");
+  assert!(!screen.shows("cargo clippy") && !screen.shows("Running"));
+  screen.click("at-work");
+  screen.awaits("Checking");
+  let opened = screen.texts();
+  assert!(opened.find("cargo clippy") < opened.find("Checking"), "{opened}");
+  screen.picture("at-work-says");
+}
+
+#[test]
 fn at_work_what_stands_under_the_reply_takes_the_place_of_the_line() {
   let stage = begun("Look.");
   let mut screen = Screen::on(&stage);

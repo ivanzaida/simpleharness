@@ -38,7 +38,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `cleanup` | adds `practice-cleanup.txt` with a patch and asks for a command to delete it |
 | `commit` | changes `practice.md`, and asks for a command that commits all that is changed with git: in a chat with a worktree it is on the branch of that |
 | `project` | changes `practice.md` in the project's own folder; from a worktree it asks for that |
-| `command` | asks for a command of one line, which prints for two seconds and passes |
+| `command` | asks for a command of one line, which prints for two seconds and passes. Its line in the chat says "Runs the tests for CSV files"; opened, it has the command and what that printed |
 | `long` | asks for a command of thirty lines |
 | `secret` | asks for a command with the secret `FERRY_API_KEY`, which prints it: you see `[hidden]`. Add that one in the settings first, with any value; without it the agent says that it is not there. In Autopilot it asks too |
 | `failing` | asks for a command in which one test fails, with exit code 101 |

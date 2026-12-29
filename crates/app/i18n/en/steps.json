@@ -319,6 +319,18 @@
     "did": "Ran {{command}} with {{secrets}}",
     "helper": "{{helper}} is running {{command}} with {{secrets}}"
   },
+  "said": {
+    "wants": "{{words}}",
+    "does": "{{words}}",
+    "did": "{{words}}",
+    "helper": "{{helper}}: {{words}}"
+  },
+  "said_with": {
+    "wants": "{{words}} with {{secrets}}",
+    "does": "{{words}} with {{secrets}}",
+    "did": "{{words}} with {{secrets}}",
+    "helper": "{{helper}}: {{words}} with {{secrets}}"
+  },
   "search": {
     "wants": "Search for {{pattern}}",
     "does": "Searching for {{pattern}}",

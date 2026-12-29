@@ -120,6 +120,7 @@ pub struct Entry {
   is_code: bool,
   detail: Option<String>,
   whole: Option<Arc<str>>,
+  is_whole_code: bool,
   said: Option<Arc<str>>,
   read_as: Option<Arc<str>>,
   lines: Option<Lines>,
@@ -336,7 +337,7 @@ impl From<Entry> for Element {
       says,
       said: entry.said.clone(),
       name: entry.name.as_str().into(),
-      is_code: entry.is_code,
+      is_code: entry.is_code || entry.is_whole_code,
       is_tip_disabled: entry.is_tip_disabled,
     });
     let read_as = entry.read_as.unwrap_or_else(|| entry.name.into());

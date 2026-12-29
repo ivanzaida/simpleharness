@@ -647,6 +647,30 @@ fn helpers_say_that_an_output_is_no_longer_there() {
 }
 
 #[test]
+fn helpers_show_the_command_of_a_task_that_has_words_above_its_output() {
+  let says = Task {
+    description: Some("Starts the server".to_owned()),
+    ..task(1, SERVER, TaskState::Running)
+  };
+  let mut chat = with_tasks([says, task(2, "cargo doc", TaskState::Running)]);
+  chat.prints(1, "Listening\n");
+  let stage = stage_with(chat);
+  let mut screen = page(&stage, tasks(Some(1)));
+  screen.awaits("Listening");
+  assert!(screen.text("pane-task-1").contains("Starts the server"));
+  let (command, output) = (
+    screen.bounds("output-of-task-1-command"),
+    screen.bounds("output-of-task-1"),
+  );
+  assert!(screen.text("output-of-task-1-command").contains(SERVER));
+  assert!(command.y + command.height <= output.y && output.height > 100.0);
+  screen.picture("tasks-with-words");
+  screen.click("pane-task-2");
+  screen.settle();
+  assert!(!screen.is_there("output-of-task-2-command"), "its row has it");
+}
+
+#[test]
 fn helpers_and_what_they_do_have_room_with_names_of_any_length() {
   let long = format!("cargo test{}", " --test csv_rows".repeat(250));
   assert!(long.len() > 4000);

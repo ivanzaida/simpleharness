@@ -10,7 +10,7 @@ use super::approval::Need;
 use super::path::{Place, plain, shortened};
 use super::search;
 use super::text::arguments;
-use super::tool::{Act, Answer, Call, Plan, Tool};
+use super::tool::{Act, Answer, Call, Plan, SAYS_WHAT_IT_DOES, Tool};
 use crate::hidden::Hidden;
 use crate::process::{Launch, find};
 use crate::question::Who;
@@ -120,7 +120,7 @@ impl Tool for RunCommand {
           "command": {"type": "string"},
           "description": {
             "type": "string",
-            "description": "What it does, in five to ten words, for the user: \"Runs the tests of the parser\".",
+            "description": SAYS_WHAT_IT_DOES,
           },
           "workdir": {
             "type": "string",
