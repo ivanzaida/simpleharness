@@ -155,6 +155,24 @@ impl Rooms {
     self.enter_at(&self.at_door(chat, None).await, false, can, work).await
   }
 
+  /// An update waits until the agent has answered, for its program must not start while the runner ends. While one is about to be
+  /// installed nothing is asked.
+  pub async fn suggests(self: &Arc<Self>, chat: ChatId, reply: u64) -> Result<(), Refusal> {
+    let Some(_pass) = self.gate.enters() else {
+      return Ok(());
+    };
+    let asked = {
+      let can = async |_: &Place| Ok(());
+      let suggests = async |room: &Room, given_up: &CancellationToken| room.suggests(reply, given_up).await;
+      let door = self.at_door(chat, None).await;
+      self.enter_at(&door, false, can, suggests).await?
+    };
+    if let Some(asked) = asked {
+      let _ = asked.await;
+    }
+    Ok(())
+  }
+
   /// For what lets an agent work. It is refused where nobody would see what the agent does.
   pub async fn begin(
     self: &Arc<Self>,

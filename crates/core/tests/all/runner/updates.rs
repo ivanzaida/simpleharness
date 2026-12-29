@@ -5,6 +5,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use simpleharness_core::update::{ERRANDS, Installer, Ready, Updates};
@@ -929,5 +930,74 @@ fn update_about_to_be_installed_sends_nothing_that_waits_and_suggests_nothing() 
     until(|| world.desk.prompts().last().is_some_and(|last| last.ends_with("Waits"))).await;
     world.desk.ends(2);
     until(|| !near.work.works()).await;
+  });
+}
+
+#[test]
+fn update_waits_for_a_message_that_brings_back_its_chat() {
+  let world = World::with(Some("1.0.2"));
+  world.runs("1.0.0", async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.until(|one| offered(one).is_some()).await;
+    one.say(chat, &account, "One").await;
+    one.say(chat, &account, "Waits").await;
+    one.done(Ask::Stop(chat)).await;
+    until_rows(&mut one, chat, &[("Waits", NOT_SENT)]).await;
+    until(|| !near.work.works()).await;
+    one.done(Ask::PutAway { chat, away: true }).await;
+    one.until(|one| one.shown(chat).chat.put_away).await;
+
+    // Nobody can write now, so the chat stays put away for as long as this lasts.
+    let database = Connection::open(near.data().join("simpleharness.db")).unwrap();
+    database.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let two = Screen::following(near).await;
+    let sends = two.ask(Ask::SendFirst { chat });
+    let meanwhile = async {
+      nothing_comes().await;
+      one.done(install("1.0.2")).await;
+      until_stands(&mut one, |stands| matches!(stands, Stands::WhenDone { .. })).await;
+      nothing_comes().await;
+      until_stands(&mut one, |stands| matches!(stands, Stands::WhenDone { .. })).await;
+      assert_eq!(world.desk.prompts().len(), 1);
+      database.execute_batch("ROLLBACK").unwrap();
+    };
+    let (sent, ()) = tokio::join!(sends, meanwhile);
+    assert_eq!(sent, Ok(Reply::SentFirst(true)));
+    until(|| world.desk.prompts().last().is_some_and(|last| last.ends_with("Waits"))).await;
+    one.until(|one| !one.shown(chat).chat.put_away).await;
+    world.desk.ends(1);
+    until_stands(&mut one, |stands| matches!(stands, Stands::Installing { .. })).await;
+  });
+}
+
+#[test]
+fn update_waits_for_a_suggestion_that_is_asked_for() {
+  let world = World::with(Some("1.0.2"));
+  world.runs("1.0.0", async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.until(|one| offered(one).is_some()).await;
+    for (words, turns) in [("One", 1), ("Two", 2)] {
+      one.say(chat, &account, words).await;
+      world.desk.ends(1);
+      one.until_ended(chat, turns).await;
+    }
+    let wanted = |one: &Screen| one.open[&chat].suggestion.clone();
+    one.until(|one| wanted(one).is_some()).await;
+    let reply = wanted(&one).unwrap().reply;
+    until(|| !near.work.works()).await;
+
+    // Both are asked at once: what has only begun counts as well as what the agent has already heard.
+    one.done(Ask::Suggest { chat, reply }).await;
+    one.done(install("1.0.2")).await;
+    until(|| world.desk.prompts().len() == 3).await;
+    nothing_comes().await;
+    until_stands(&mut one, |stands| matches!(stands, Stands::WhenDone { .. })).await;
+    world.desk.ends(1);
+    until_stands(&mut one, |stands| matches!(stands, Stands::Installing { .. })).await;
+    assert_eq!(world.desk.prompts().len(), 3);
   });
 }
