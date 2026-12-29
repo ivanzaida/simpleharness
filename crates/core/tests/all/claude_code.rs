@@ -1105,7 +1105,7 @@ async fn claude_code_says_who_is_signed_in_and_on_which_plan() {
     Standing {
       name: Some("person@example.com".into()),
       plan: Some("Max".into()),
-      version: None,
+      ..Standing::default()
     }
   );
   let by_use = r#"{"loggedIn": true, "authMethod": "api_key", "email": "person@example.com", "mood": "good"}"#;

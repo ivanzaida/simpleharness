@@ -11,7 +11,7 @@ use simpleharness_ui::i18n::Words;
 use url::Position;
 
 use super::line::{AccountLine, AccountLineProps};
-use super::stands::{Answers, newest, press};
+use super::stands::{Answers, newest, press, version};
 use crate::desk::Desk;
 use crate::known::Agent;
 use crate::place::Dialog;
@@ -74,10 +74,7 @@ impl Component for AgentGroup {
       _ if needs_update => update,
       _ if is_missing => Some(Said::quiet(&*words.t("agents.not_installed"))),
       AgentKind::Api { address, .. } => Some(Said::quiet(&address[Position::BeforeHost..Position::AfterPort])),
-      AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => {
-        let version = answers.iter().find_map(|answer| answer.version());
-        version.map(|version| Said::quiet(&*words.t_args("agents.version", [("version", version)])))
-      }
+      AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => version(&answers, &words),
     };
     let is_added = matches!(kind, AgentKind::Api { .. }) && kind.name() != deepseek().name();
     let heading = AgentHeading {

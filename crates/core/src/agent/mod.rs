@@ -29,6 +29,7 @@ mod codex;
 pub mod search;
 mod turns;
 mod usage;
+pub mod versions;
 
 pub use chat::ChatApi;
 pub use claude_code::ClaudeCode;

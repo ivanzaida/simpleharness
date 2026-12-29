@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::ctx::Ctx;
 use lurq::core::Memo;
-use simpleharness_link::agent::Standing;
+use simpleharness_link::agent::{Standing, Trial};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::settings::{Account, AgentKind};
 use simpleharness_link::turn::FailureKind;
@@ -94,10 +94,24 @@ impl Answers {
   }
 }
 
-/// An account that works is not asked again, so an older answer says nothing about a program that came or went since.
+/// Accounts are asked at different times, so an older answer says nothing about a program that came or went since.
 pub fn newest(of_an_agent: &[Answered]) -> Option<&Answered> {
   let answered = of_an_agent.iter().filter(|account| account.last.is_some());
   answered.max_by_key(|account| (account.number, account.is_missing()))
+}
+
+pub fn version(of_an_agent: &[Answered], words: &Words) -> Option<Said> {
+  let named = of_an_agent.iter().filter(|account| account.version().is_some());
+  let newest = named.max_by_key(|account| account.number)?;
+  let (version, trial) = (newest.version()?, &newest.standing()?.trial);
+  Some(match trial {
+    None => Said::quiet(&*words.t_args("agents.version", [("version", version)])),
+    Some(Trial::NotTried) => Said::quiet(&*words.t_args("agents.version_not_tried", [("version", version)])),
+    Some(Trial::Breaks(what)) => {
+      let values = [("version", version), ("what", &**what)];
+      Said::trouble(&*words.t_args("agents.version_breaks", values))
+    }
+  })
 }
 
 fn too_old(refusal: &Refusal) -> Option<(&str, &str)> {
@@ -125,43 +139,68 @@ impl Answered {
     matches!(&self.last, Some(Err(refusal)) if refusal.kind == FailureKind::NotInstalled)
   }
 
-  pub fn version(&self) -> Option<&str> {
-    self.last.as_ref()?.as_ref().ok()?.version.as_deref()
+  fn standing(&self) -> Option<&Standing> {
+    self.last.as_ref()?.as_ref().ok()
+  }
+
+  fn version(&self) -> Option<&str> {
+    self.standing()?.version.as_deref()
   }
 }
 
 /// Found as a page is made and asked again once it is there, for that changes what others have drawn. By then a quick runner
-/// can have refused some that were never asked about before, and those need no second question.
-pub struct Broken {
+/// can have answered for some that were never asked about before, and those need no second question.
+pub struct Stale {
   known: Known,
-  accounts: Vec<String>,
+  broken: Vec<String>,
+  installed: Vec<String>,
 }
 
-impl Broken {
-  pub fn found(ctx: &mut Ctx, desk: &Desk) -> Self {
+impl Stale {
+  pub fn broken(ctx: &mut Ctx, desk: &Desk) -> Self {
+    Self::found(ctx, desk, |_| false)
+  }
+
+  /// Claude Code and Codex can be replaced at any time, and then have another version.
+  pub fn broken_or_installed(ctx: &mut Ctx, desk: &Desk) -> Self {
+    Self::found(ctx, desk, |agent| {
+      matches!(agent, AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. })
+    })
+  }
+
+  fn found(ctx: &mut Ctx, desk: &Desk, is_installed: fn(&AgentKind) -> bool) -> Self {
     let known = desk.known.clone();
     // An effect would follow all that is read while it asks, and ask again with every answer.
     ctx.watch(desk.places.in_front(), move |is_in_front| {
       if *is_in_front {
-        Self::now(&known).ask_again();
+        Self::now(&known, is_installed).ask_again();
       }
     });
-    Self::now(&desk.known)
+    Self::now(&desk.known, is_installed)
   }
 
-  fn now(known: &Known) -> Self {
-    let settings = known.settings().get_untracked();
-    let is_broken = |id: &String| matches!(known.standing(id).get_untracked(), known::Said::Refused(_));
-    let accounts = settings.accounts.iter().map(|account| account.id.clone());
+  fn now(known: &Known, is_installed: fn(&AgentKind) -> bool) -> Self {
+    let (mut broken, mut installed) = (Vec::new(), Vec::new());
+    for account in &known.settings().get_untracked().accounts {
+      match known.standing(&account.id).get_untracked() {
+        known::Said::Refused(_) => broken.push(account.id.clone()),
+        known::Said::Is(_) if is_installed(&account.agent) => installed.push(account.id.clone()),
+        _ => {}
+      }
+    }
     Self {
       known: known.clone(),
-      accounts: accounts.filter(is_broken).collect(),
+      broken,
+      installed,
     }
   }
 
   pub fn ask_again(&self) {
-    for account in &self.accounts {
+    for account in &self.broken {
       self.known.ask_again(account);
+    }
+    for account in &self.installed {
+      self.known.renew_standing(account);
     }
   }
 }

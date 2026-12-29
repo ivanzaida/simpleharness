@@ -21,14 +21,14 @@ use crate::errand::Errand;
 use crate::known::Agent;
 use crate::projects;
 use crate::settings::agents::group::{NoAccount, NoAccountProps, OnPress, id_of};
-use crate::settings::agents::stands::{Answers, Broken, Stands, press};
+use crate::settings::agents::stands::{Answers, Stale, Stands, press};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 560.0;
 
 pub struct FirstStart {
   desk: Desk,
-  broken: Broken,
+  stale: Stale,
 }
 
 impl Component for FirstStart {
@@ -38,7 +38,7 @@ impl Component for FirstStart {
     let desk = Desk::of(ctx);
     Answers::provide(ctx);
     Self {
-      broken: Broken::found(ctx, &desk),
+      stale: Stale::broken(ctx, &desk),
       desk,
     }
   }
@@ -67,7 +67,7 @@ impl Component for FirstStart {
   }
 
   fn on_mounted(&self) {
-    self.broken.ask_again();
+    self.stale.ask_again();
   }
 }
 

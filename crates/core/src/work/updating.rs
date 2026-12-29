@@ -4,9 +4,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
+use simpleharness_link::agent::Trial;
 use simpleharness_link::messages::Refusal;
+use simpleharness_link::settings::AgentKind;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::update::{Changed, Offer, Stands, Update};
@@ -20,6 +22,7 @@ use super::refusal::refused;
 use super::remembered;
 use super::rooms::Rooms;
 use super::windows::Windows;
+use crate::agent::versions::Versions;
 use crate::clock::Clock;
 use crate::settings::SettingsStore;
 use crate::store::{Store, StoreError};
@@ -28,6 +31,8 @@ use crate::update::record::{self, Became};
 use crate::update::{self, Courier, Fault, Found, Program, Ready, Source, Stop, Updates, aside};
 
 const NAME: &str = "update";
+const VERSIONS: &str = "tried_versions";
+const DAY: SignedDuration = SignedDuration::from_hours(24);
 const LOOKS_AGAIN: Duration = Duration::from_millis(200);
 /// A window has to save what it remembers before it closes.
 const WINDOWS_HAVE: Duration = Duration::from_secs(60);
@@ -41,6 +46,13 @@ struct Kept {
   packages: Packages,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+struct KeptVersions {
+  /// In milliseconds since 1970.
+  fetched: i64,
+  list: Versions,
+}
+
 /// The digest of each version whose package is kept. It does not lie beside them, where both could be taken for those of another one.
 type Packages = BTreeMap<String, String>;
 
@@ -52,6 +64,7 @@ pub struct Updating {
   clock: Arc<dyn Clock>,
   now: watch::Sender<Update>,
   packages: Packages,
+  versions: Mutex<Option<KeptVersions>>,
   saves: InTurn<()>,
   /// The SDK keeps one file for all that it knows.
   asks: InTurn<()>,
@@ -107,6 +120,7 @@ impl Updating {
       .map_or_else(Source::ours, |updates| updates.source.clone());
     let version = version.version().clone();
     let kept: Kept = remembered::find(&store, NAME).await?.unwrap_or_default();
+    let versions = remembered::find(&store, VERSIONS).await?;
     let is_newer = |offer: &Offer| semver::Version::parse(&offer.version).is_ok_and(|offered| offered > version);
     let may_look = updates.is_some() && settings.now().general.looks_for_updates;
     let mut now = Update {
@@ -155,6 +169,7 @@ impl Updating {
       clock,
       now: watch::Sender::new(now),
       packages,
+      versions: Mutex::new(versions),
       saves: InTurn::default(),
       asks: InTurn::default(),
       couriers: Arc::default(),
@@ -204,14 +219,55 @@ impl Updating {
     if self.now.borrow().stands.is_under_way() {
       return Ok(());
     }
-    let _turn = self.asks.lock().await;
-    let period = locked(&self.couriers).period;
-    let found = self.courier(Program::that_looks).await?.looks().await;
-    let found = found.map_err(|fault| self.or_is_off(fault))?;
+    let (courier, looked) = {
+      let _turn = self.asks.lock().await;
+      let period = locked(&self.couriers).period;
+      let courier = self.courier(Program::that_looks).await?;
+      let looked = self.hears_from(&courier, period).await;
+      (courier, looked)
+    };
+    // One that fails comes again every hour, and the list only once a day.
+    if looked.is_ok() || self.has_old_versions() {
+      self.fetches_versions(&courier).await;
+    }
+    looked
+  }
+
+  async fn hears_from(&self, courier: &Courier, period: u64) -> Result<(), Fault> {
+    let found = courier.looks().await.map_err(|fault| self.or_is_off(fault))?;
     if self.hears(period, found.as_ref())? {
       self.save().await;
     }
     Ok(())
+  }
+
+  fn has_old_versions(&self) -> bool {
+    let now = self.clock.now().timestamp();
+    let fetched = locked(&self.versions).as_ref().map(|kept| kept.fetched);
+    let fetched = fetched.and_then(|fetched| Timestamp::from_millisecond(fetched).ok());
+    !fetched.is_some_and(|fetched| fetched <= now && now.duration_since(fetched) < DAY)
+  }
+
+  async fn fetches_versions(&self, courier: &Courier) {
+    let list = match courier.versions().await {
+      Ok(list) => list,
+      Err(fault) => {
+        let fault = self.or_is_off(fault);
+        tracing::info!(%fault, "the list of the versions that were tried stays as it is");
+        return;
+      }
+    };
+    let fetched = self.clock.now().timestamp().as_millisecond();
+    let kept = KeptVersions { fetched, list };
+    let json = serde_json::to_string(&kept).unwrap_or_default();
+    *locked(&self.versions) = Some(kept);
+    if let Err(error) = remembered::keep(&self.store, VERSIONS, json).await {
+      tracing::error!(%error, "the next runner will not know which versions were tried");
+    }
+  }
+
+  pub fn trial(&self, agent: &AgentKind, version: &str) -> Option<Trial> {
+    locked(&self.versions).as_ref()?.list.trial(agent, version)
   }
 
   fn hears(&self, period: u64, found: Option<&Found>) -> Result<bool, Fault> {

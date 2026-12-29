@@ -326,7 +326,13 @@ impl Work {
       Ask::Standing(account) => {
         let agent = self.agent(&account, no_browser()).await?;
         let standing = while_there(window, async { Ok(agent.standing().await?) });
-        return standing.await.map(Reply::Standing);
+        let mut standing = standing.await?;
+        let settings = settings.now();
+        standing.trial = settings
+          .account(&account)
+          .zip(standing.version.as_deref())
+          .and_then(|(account, version)| self.updating.trial(&account.agent, version));
+        return Ok(Reply::Standing(standing));
       }
       Ask::Models(account) => {
         let listing = self

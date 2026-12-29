@@ -209,6 +209,7 @@ impl Agent for Actor {
         name: Some(format!("{mailbox}@practice.example")),
         plan: Some(plan.into()),
         version: Some(version.into()),
+        ..Standing::default()
       })
     })
   }

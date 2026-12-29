@@ -487,7 +487,8 @@ impl Known {
     }
   }
 
-  /// Asks the runner only the first time, and so does `models`: after that it takes `ask_again` or `keeps_new`.
+  /// Asks the runner only the first time, and so does `models`: after that it takes `ask_again`,
+  /// `renew_standing` or `keeps_new`.
   pub fn standing(&self, account: &str) -> Signal<Said<Standing>> {
     accounts::standing(self, account)
   }
@@ -498,6 +499,11 @@ impl Known {
 
   pub fn ask_again(&self, account: &str) {
     accounts::ask_again(self, account);
+  }
+
+  /// What was said before stays until the answer is there.
+  pub fn renew_standing(&self, account: &str) {
+    accounts::renew_standing(self, account);
   }
 
   #[must_use]

@@ -11,7 +11,7 @@ use simpleharness::place::{Dialog, Page, Place};
 use simpleharness::settings::agents::AgentsPage;
 use simpleharness::settings::agents::line::choose;
 use simpleharness::settings::choice::Choice;
-use simpleharness_link::agent::{Limit, Standing};
+use simpleharness_link::agent::{Limit, Standing, Trial};
 use simpleharness_link::messages::{Ask, Refusal, With};
 use simpleharness_link::settings::{Account, AgentKind, Change, Project, deepseek};
 use simpleharness_link::turn::FailureKind;
@@ -71,7 +71,7 @@ fn works(name: Option<&str>, plan: Option<&str>) -> Standing {
   Standing {
     name: name.map(str::to_owned),
     plan: plan.map(str::to_owned),
-    version: None,
+    ..Standing::default()
   }
 }
 
@@ -227,6 +227,56 @@ fn agents_stand_with_their_accounts_and_what_the_runner_says_of_them() {
   ] {
     assert_eq!(screen.label(&id), spoken);
   }
+}
+
+#[test]
+fn agents_say_which_version_was_not_tried_and_what_breaks() {
+  let stage = as_drawn();
+  let has = |accounts: &[&str], version: &str, trial: Option<Trial>| {
+    stage.change(|world| {
+      for account in accounts {
+        let Some(Ok(standing)) = world.standings.get_mut(*account) else {
+          panic!("{account} works");
+        };
+        (standing.version, standing.trial) = (Some(version.to_owned()), trial.clone());
+      }
+    });
+  };
+  let mut screen = on(&stage);
+  let looks_again = |screen: &mut Screen| {
+    screen.desk.places.in_front().set(false);
+    screen.desk.places.in_front().set(true);
+    screen.settle();
+  };
+  assert_eq!(says(&mut screen, "agent-Claude Code"), "Claude Code version 2.1.312");
+
+  // Both were replaced while the window was behind another one.
+  let what = "Pictures don’t reach it. The rest works.";
+  has(&[PERSONAL, CLAUDE], "2.2.0", Some(Trial::NotTried));
+  has(&[CODEX], "0.190.0", Some(Trial::Breaks(what.to_owned())));
+  looks_again(&mut screen);
+  assert_eq!(
+    says(&mut screen, "agent-Claude Code"),
+    "Claude Code version 2.2.0, not tried with simpleharness yet"
+  );
+  assert_eq!(
+    says(&mut screen, "agent-Codex"),
+    "Codex version 0.190.0. Pictures don’t reach it. The rest works."
+  );
+  assert!(says(&mut screen, CODEX).contains("Signed in with ChatGPT"));
+  screen.picture("settings-agents-versions");
+  screen.resize(900, 600);
+  screen.settle();
+  assert_eq!(screen.sticks_out_of("settings-page"), [""; 0]);
+
+  // One of the two has answered already, and the other has only what was true before.
+  has(&[PERSONAL, CLAUDE], "2.2.1", None);
+  let slow = stage.holds(|ask| matches!(ask, Ask::Standing(account) if account == PERSONAL));
+  looks_again(&mut screen);
+  assert_eq!(says(&mut screen, "agent-Claude Code"), "Claude Code version 2.2.1");
+  slow.go();
+  screen.settle();
+  assert_eq!(says(&mut screen, "agent-Claude Code"), "Claude Code version 2.2.1");
 }
 
 #[test]
@@ -647,10 +697,14 @@ fn agents_that_do_not_work_are_asked_again_when_somebody_looks() {
     asked.contains("Checking") && screen.is_there(&format!("replace-key-{TEAM}")),
     "its button stays: {asked}"
   );
-  assert!(says(&mut screen, DEEPSEEK).contains("Key saved"));
+  for (account, said) in [(DEEPSEEK, "Key saved"), (CLAUDE, "Team plan")] {
+    assert!(says(&mut screen, account).contains(said));
+  }
   held.go();
   screen.settle();
-  assert_eq!(standings_asked(&stage), [NORTHWIND, TEAM]);
+  let mut again = [NORTHWIND, TEAM, PERSONAL, CLAUDE, CODEX];
+  again.sort_unstable();
+  assert_eq!(standings_asked(&stage), again, "and those whose program can be another one");
 
   stage.change(|world| stands(world, NORTHWIND, Ok(works(None, Some("Plus")))));
   screen.desk.places.go(Place::Settings(Page::General));
@@ -658,7 +712,7 @@ fn agents_that_do_not_work_are_asked_again_when_somebody_looks() {
   stage.forget_asked();
   screen.desk.places.go(Place::Settings(Page::Agents));
   screen.settle();
-  assert_eq!(standings_asked(&stage), [NORTHWIND, TEAM]);
+  assert_eq!(standings_asked(&stage), again);
   assert!(says(&mut screen, NORTHWIND).contains("Plus plan"));
 }
 

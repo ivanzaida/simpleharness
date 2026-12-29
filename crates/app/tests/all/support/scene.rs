@@ -436,6 +436,7 @@ fn standings() -> BTreeMap<String, Result<Standing, Refusal>> {
       name: name.map(str::to_owned),
       plan: plan.map(str::to_owned),
       version: version.map(str::to_owned),
+      ..Standing::default()
     })
   };
   let claude = Some("2.1.312");

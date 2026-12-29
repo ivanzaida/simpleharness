@@ -5,11 +5,16 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures_util::future::BoxFuture;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use simpleharness_core::agent::{self, Agent, ClaudeCode, Codex};
+use simpleharness_core::settings::{SettingsError, SettingsStore};
 use simpleharness_core::update::{ERRANDS, Installer, Ready, Updates};
 use simpleharness_core::work::Means;
+use simpleharness_core::work::room::Agents;
+use simpleharness_link::agent::{Standing, Trial};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::serve::Service;
 use simpleharness_link::settings::{Change, General, Settings};
@@ -25,6 +30,7 @@ use super::near::{Near, near_in, until};
 use super::screen::{Screen, is_a_sentence, say, soon};
 use super::waiting::{Desk, NOT_SENT, Seats, Set, set, until_rows};
 use crate::support::clock::Played;
+use crate::support::program::{here, install, types};
 use crate::support::shipmap::{Is, Shipmap};
 
 fn install(version: &str) -> Ask {
@@ -101,13 +107,17 @@ impl World {
   }
 
   fn runs(&self, version: &str, test: impl AsyncFnOnce(&Near)) {
+    self.runs_with(Arc::new(Seats(self.desk.clone())), version, test);
+  }
+
+  fn runs_with(&self, agents: Arc<dyn Agents>, version: &str, test: impl AsyncFnOnce(&Near)) {
     let means = Means {
       clock: self.clock.clone(),
       updates: Some(Updates {
         source: self.shipmap.source(version),
         installer: self.shop.clone(),
       }),
-      ..means(Arc::new(Seats(self.desk.clone())))
+      ..means(agents)
     };
     near_in(self.folder.path(), means, test);
   }
@@ -1001,5 +1011,181 @@ fn update_waits_for_a_suggestion_that_is_asked_for() {
     world.desk.ends(1);
     until_stands(&mut one, |stands| matches!(stands, Stands::Installing { .. })).await;
     assert_eq!(world.desk.prompts().len(), 3);
+  });
+}
+
+const VERSIONS: &str = r#"{"format": 1,
+  "claude_code": {"tried": ["2.1.312"], "breaks": {}},
+  "codex": {"tried": ["0.180.0"], "breaks": {"0.190.0": "Pictures don’t reach it."}}}"#;
+const LATER_VERSIONS: &str = r#"{"format": 1,
+  "claude_code": {"tried": ["2.1.312", "2.2.0"], "breaks": {}},
+  "codex": {"tried": ["0.180.0", "0.190.0"], "breaks": {}}}"#;
+
+struct Installed(tempfile::TempDir);
+
+impl Installed {
+  fn with(claude_code: &str, codex: &str) -> Arc<Self> {
+    let installed = Self(tempfile::tempdir().unwrap());
+    for (name, says) in [
+      ("claude", r#"echo {"loggedIn":true}"#),
+      ("codex", "echo Logged in using ChatGPT 1>&2"),
+    ] {
+      let version = types(&format!("{name}.txt"));
+      let does = here(
+        &format!("@echo off\r\nif \"%~1\"==\"--version\" goto version\r\n{says}\r\nexit /b 0\r\n:version\r\n{version}"),
+        &format!("if [ \"$1\" = --version ]; then {version}exit 0; fi\n{}\n", says.replace("{\"loggedIn\":true}", "'{\"loggedIn\":true}'")),
+      )
+      .to_owned();
+      install(installed.0.path(), name, &does);
+    }
+    installed.becomes(claude_code, codex);
+    Arc::new(installed)
+  }
+
+  fn becomes(&self, claude_code: &str, codex: &str) {
+    std::fs::write(self.0.path().join("claude.txt"), format!("{claude_code} (Claude Code)\n")).unwrap();
+    std::fs::write(self.0.path().join("codex.txt"), format!("codex-cli {codex}\n")).unwrap();
+  }
+}
+
+impl Agents for Installed {
+  fn agent<'a>(
+    &'a self,
+    _: &'a SettingsStore,
+    account: &'a str,
+    _: agent::Browser,
+  ) -> BoxFuture<'a, Result<Arc<dyn Agent>, SettingsError>> {
+    let (folder, home) = (self.0.path(), Some(self.0.path().join("home")));
+    let agent: Arc<dyn Agent> = match account {
+      "codex" => Arc::new(Codex::new(home, folder).with_path(folder)),
+      _ => {
+        let claude_code = ClaudeCode::new(home, folder).with_path(folder);
+        Arc::new(claude_code.with_version_wait(Duration::from_secs(60)))
+      }
+    };
+    Box::pin(async { Ok(agent) })
+  }
+}
+
+async fn standing(screen: &Screen, account: &str) -> Standing {
+  match screen.ask(Ask::Standing(account.into())).await {
+    Ok(Reply::Standing(standing)) => standing,
+    other => panic!("{other:?}"),
+  }
+}
+
+async fn trials(screen: &Screen) -> [Option<Trial>; 2] {
+  [
+    standing(screen, "claude-code").await.trial,
+    standing(screen, "codex").await.trial,
+  ]
+}
+
+async fn until_trials(screen: &Screen, are: [Option<Trial>; 2]) {
+  soon(async {
+    while trials(screen).await != are {
+      sleep(Duration::from_millis(10)).await;
+    }
+  })
+  .await;
+}
+
+fn breaks() -> Option<Trial> {
+  Some(Trial::Breaks("Pictures don’t reach it.".into()))
+}
+
+#[test]
+fn update_look_brings_the_versions_that_were_tried_once_a_day() {
+  let world = World::with(None);
+  let lists = || world.shipmap.asks_for("versions.json");
+  world.shipmap.becomes(|shelf| shelf.versions = Some(VERSIONS));
+  let installed = Installed::with("2.2.0", "0.190.0");
+  world.runs_with(installed.clone(), "1.0.0", async |near| {
+    let one = Screen::following(near).await;
+    until_trials(&one, [Some(Trial::NotTried), breaks()]).await;
+    installed.becomes("2.1.312", "0.191.0");
+    let claude_code = standing(&one, "claude-code").await;
+    assert_eq!((claude_code.version.as_deref(), claude_code.trial), (Some("2.1.312"), None));
+    let codex = standing(&one, "codex").await;
+    assert_eq!((codex.version.as_deref(), codex.trial), (Some("0.191.0"), Some(Trial::NotTried)));
+    installed.becomes("2.2.0", "0.190.0");
+    world.clock.passes(DAY - 1);
+    nothing_comes().await;
+    assert_eq!(lists(), 1);
+
+    // It cannot be fetched, and then it can no longer be read.
+    for (times, versions) in [(2, None), (3, Some("<html>Welcome</html>"))] {
+      world.shipmap.becomes(|shelf| shelf.versions = versions);
+      world.clock.passes(DAY + 1);
+      until(|| lists() == times).await;
+      nothing_comes().await;
+      assert_eq!(trials(&one).await, [Some(Trial::NotTried), breaks()]);
+    }
+    world.shipmap.becomes(|shelf| shelf.versions = Some(LATER_VERSIONS));
+    world.clock.passes(DAY + 1);
+    until_trials(&one, [None, None]).await;
+    installed.becomes("2.2.1", "0.190.0");
+  });
+  // The next runner knows it without asking.
+  let before = lists();
+  world.runs_with(installed, "1.0.0", async |near| {
+    let one = Screen::following(near).await;
+    assert_eq!(trials(&one).await, [Some(Trial::NotTried), None]);
+    assert_eq!(lists(), before);
+  });
+}
+
+#[test]
+fn update_look_that_fails_every_hour_brings_the_versions_only_once() {
+  let world = World::with(None);
+  world.shipmap.becomes(|shelf| {
+    shelf.is = Is::Broken;
+    shelf.versions = Some(VERSIONS);
+  });
+  world.runs_with(Installed::with("2.2.0", "0.180.0"), "1.0.0", async |near| {
+    let one = Screen::following(near).await;
+    until_trials(&one, [Some(Trial::NotTried), None]).await;
+    let before = world.shipmap.asked().len();
+    world.clock.passes(61);
+    until(|| world.shipmap.asked().len() > before).await;
+    nothing_comes().await;
+    assert_eq!(world.shipmap.asks_for("versions.json"), 1);
+  });
+}
+
+#[test]
+fn update_look_without_a_list_says_nothing_about_versions() {
+  let world = World::with(None);
+  world.runs_with(Installed::with("9.0.0", "9.0.0"), "1.0.0", async |near| {
+    let one = Screen::following(near).await;
+    until(|| world.shipmap.asks_for("versions.json") == 1).await;
+    nothing_comes().await;
+    for account in ["claude-code", "codex"] {
+      let standing = standing(&one, account).await;
+      assert_eq!((standing.version.as_deref(), standing.trial), (Some("9.0.0"), None));
+    }
+  });
+}
+
+#[test]
+fn update_look_that_is_switched_off_brings_no_versions() {
+  let world = World::with(None);
+  world.shipmap.becomes(|shelf| {
+    shelf.versions = Some(VERSIONS);
+    shelf.holds = Some("versions.json");
+  });
+  let installed = Installed::with("2.2.0", "0.190.0");
+  world.runs_with(installed, "1.0.0", async |near| {
+    let one = Screen::following(near).await;
+    until(|| world.shipmap.asks_for("versions.json") == 1).await;
+    one.change(Change::LooksForUpdates(false)).await;
+    world.shipmap.becomes(|shelf| shelf.holds = None);
+    let before = world.shipmap.asked().len();
+    world.clock.passes(3 * DAY);
+    nothing_comes().await;
+    assert_eq!(trials(&one).await, [None, None]);
+    assert_eq!(world.shipmap.asked().len(), before);
+    one.change(Change::LooksForUpdates(true)).await;
+    until_trials(&one, [Some(Trial::NotTried), breaks()]).await;
   });
 }

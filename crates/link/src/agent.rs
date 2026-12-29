@@ -16,6 +16,18 @@ pub struct Standing {
   pub plan: Option<String>,
   #[serde(default)]
   pub version: Option<String>,
+  /// `None` also if nobody can say.
+  #[serde(default)]
+  pub trial: Option<Trial>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Trial {
+  /// It is newer than all that were tried.
+  NotTried,
+  /// In our own words, which are in English.
+  Breaks(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

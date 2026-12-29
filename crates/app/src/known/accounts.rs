@@ -275,6 +275,12 @@ pub fn ask_again(known: &Known, account: &str) {
   ask_where::<ItsModels>(known, Before::IsGone, |own, _| own == account);
 }
 
+pub fn renew_standing(known: &Known, account: &str) {
+  ask_where::<ItsStanding>(known, Before::StaysUntilAnswered, |own, stand| {
+    own == account && stand.said != Said::Asking
+  });
+}
+
 /// Unless it was asked for after that already: the whole of a chat is read once more when it is opened.
 pub fn broke_off(known: &Known, account: &str, at: u64) {
   ask_where::<ItsStanding>(known, Before::IsGone, |own, stand| own == account && stand.at <= at);

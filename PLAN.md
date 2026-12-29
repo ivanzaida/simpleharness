@@ -837,6 +837,8 @@ Each step is one module or more.
        new version that does not start, and has to be byte for byte the one that was signed. One that is not is thrown away. If there
        is none, the update goes on as any other.
      - A look that fails by itself says nothing and is tried again an hour later. Pressed by a person, it says why.
+     - With that look comes the list of the versions of Claude Code and Codex that were tried, from the branch `versions` on GitHub, once
+       a day. If it does not come, the last one stays. While the look is switched off, GitHub is asked for nothing either.
    - It has been tried on a PC without Claude Code, Codex, Git or anything else of ours, and says clearly what is missing.
      - "How to install" shows the command that its maker gives, to copy, and the agent is found by itself once it is there. One that is
        too old says so, with "How to update".

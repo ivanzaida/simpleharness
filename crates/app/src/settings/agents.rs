@@ -22,7 +22,7 @@ use simpleharness_ui::theme::Space;
 
 use self::group::{AgentGroup, NoAccount, NoAccountProps};
 pub use self::remove::{RemoveAccount, RemoveAccountProps};
-use self::stands::{Answers, Broken};
+use self::stands::{Answers, Stale};
 use crate::desk::Desk;
 use crate::known::{Agent, Known};
 use crate::place::Dialog;
@@ -33,7 +33,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 
 pub struct AgentsPage {
   desk: Desk,
-  broken: Broken,
+  stale: Stale,
   lines: Lines,
 }
 
@@ -44,7 +44,7 @@ impl Component for AgentsPage {
     let desk = Desk::of(ctx);
     Answers::provide(ctx);
     Self {
-      broken: Broken::found(ctx, &desk),
+      stale: Stale::broken_or_installed(ctx, &desk),
       lines: Lines::provide(ctx),
       desk,
     }
@@ -73,7 +73,7 @@ impl Component for AgentsPage {
   }
 
   fn on_mounted(&self) {
-    self.broken.ask_again();
+    self.stale.ask_again();
   }
 }
 

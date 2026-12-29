@@ -123,7 +123,7 @@ impl ClaudeCode {
     Ok(Standing {
       name: status.email,
       plan: status.subscription_type.map(|plan| capitalized(&plan)),
-      version: None,
+      ..Standing::default()
     })
   }
 
