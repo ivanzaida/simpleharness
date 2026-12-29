@@ -298,6 +298,36 @@ fn agents_say_what_a_new_list_knows_of_their_versions_while_the_page_is_open() {
 }
 
 #[test]
+fn agents_say_the_version_that_an_account_has_told_which_was_added_while_the_page_was_open() {
+  let stage = as_drawn();
+  let mut added = None;
+  stage.change(|world| {
+    added = Some(account(world, NORTHWIND).clone());
+    world.settings.accounts.retain(|account| account.id != NORTHWIND);
+  });
+  let mut screen = on(&stage);
+  assert!(screen.is_there(CODEX) && !screen.is_there(NORTHWIND));
+  stage.change(|world| {
+    stands(world, NORTHWIND, Ok(works(None, Some("Plus"))));
+    world.settings.accounts.extend(added);
+  });
+  screen.awaits_id(NORTHWIND);
+  screen.settle();
+  stage.change(|world| world.settings.accounts.retain(|account| account.id != CODEX));
+  screen.settle();
+  assert!(screen.is_there(NORTHWIND) && !screen.is_there(CODEX));
+
+  has_version(&stage, "Codex", "0.190.0", breaks());
+  looks_again(&mut screen);
+  assert_eq!(says(&mut screen, "agent-Codex"), BREAKS);
+
+  stage.change(|world| stands(world, NORTHWIND, Err(not_installed())));
+  looks_again(&mut screen);
+  assert!(says(&mut screen, "agent-Codex").contains("Not installed"));
+  assert!(!screen.is_there(NORTHWIND));
+}
+
+#[test]
 fn agents_say_the_version_where_nobody_is_signed_in() {
   let stage = as_drawn();
   stage.change(|world| stands(world, CODEX, Err(signed_out())));

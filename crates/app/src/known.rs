@@ -508,12 +508,10 @@ impl Known {
     accounts::standing(self, account)
   }
 
-  /// It is there also while a newer one is waited for, and is not asked for.
   pub fn last_standing(&self, account: &str) -> Signal<Option<Last<Checked>>> {
     accounts::last_standing(self, account)
   }
 
-  /// Asks for the accounts anew that have a program, but not for `others`.
   pub fn renew_all_but(&self, others: &[String]) {
     accounts::renew_all_but(self, others);
   }

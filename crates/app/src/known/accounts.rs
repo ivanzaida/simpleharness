@@ -171,7 +171,6 @@ pub fn standing(known: &Known, account: &str) -> Signal<Said<Checked>> {
   want::<ItsStanding>(known, account)
 }
 
-/// Without asking for it.
 pub fn last_standing(known: &Known, account: &str) -> Signal<Option<Last<Checked>>> {
   let mut answers = lock(&known.0.asked.standings);
   let answer = answers.entry(account.to_owned()).or_insert_with(Answer::new);

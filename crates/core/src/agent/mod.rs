@@ -90,7 +90,6 @@ pub trait Agent: Send + Sync + 'static {
     Box::pin(async { Ok(Standing::default()) })
   }
 
-  /// [`Agent::standing`] together with the version that it holds for.
   fn look(&self) -> BoxFuture<'_, Look> {
     Box::pin(async {
       Look {

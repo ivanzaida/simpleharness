@@ -31,10 +31,8 @@ pub fn about(known: &Known, account: &str) -> Answered {
 }
 
 /// All accounts of an agent have the same program, and what is known of it is what the newest answer says.
-pub fn newest(known: &Known, agent: &str) -> Option<Answered> {
-  let settings = known.settings().get();
-  let accounts = settings.accounts.iter().filter(|account| account.agent.name() == agent);
-  let answers = accounts.filter_map(|account| {
+pub fn newest(known: &Known, agent: &Agent) -> Option<Answered> {
+  let answers = agent.accounts.iter().filter_map(|account| {
     let (answer, last) = (about(known, &account.id), known.last_standing(&account.id).get());
     last
       .filter(|last| matches!(last.said, known::Said::Is(_)))
@@ -44,7 +42,7 @@ pub fn newest(known: &Known, agent: &str) -> Option<Answered> {
 }
 
 pub fn lacks_its_program(known: &Known, agent: &Agent) -> bool {
-  newest(known, agent.kind.name()).is_some_and(|newest| newest.is_missing())
+  newest(known, agent).is_some_and(|newest| newest.is_missing())
 }
 
 pub fn what_helps(known: &Known, account: &str) -> Option<Help> {
@@ -79,7 +77,6 @@ fn update(words: &Words, (version, oldest): (&str, &str)) -> Said {
 }
 
 impl Answered {
-  /// What the newest answer says of the program.
   pub fn program(&self, words: &Words) -> Option<Said> {
     let last = self.last.as_ref()?;
     if let Some(versions) = last.refusal().and_then(too_old) {

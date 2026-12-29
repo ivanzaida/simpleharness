@@ -3,7 +3,6 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Memo;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::{AgentKind, deepseek};
@@ -27,7 +26,7 @@ pub fn id_of(agent: &str) -> Arc<str> {
 }
 
 pub struct AgentGroup {
-  latest: Memo<Option<Answered>>,
+  desk: Desk,
   on_press: OnPress,
 }
 
@@ -36,10 +35,6 @@ impl Component for AgentGroup {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let latest = {
-      let (known, name) = (desk.known.clone(), ctx.props::<Agent>().kind.name().to_owned());
-      ctx.memo(move || newest(&known, &name))
-    };
     let on_press = {
       let (desk, name) = (desk.clone(), ctx.props::<Agent>().kind.name().to_owned());
       Arc::new(move |help| match help {
@@ -53,15 +48,16 @@ impl Component for AgentGroup {
         }
       })
     };
-    Self { latest, on_press }
+    Self { desk, on_press }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Agent { kind, accounts } = ctx.props::<Agent>().clone();
+    let agent = ctx.props::<Agent>().clone();
     let words = Words::of(ctx);
-    let latest = self.latest.get();
-    let has_program = matches!(kind, AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. });
-    let latest = latest.as_ref().filter(|_| has_program);
+    let has_program = matches!(agent.kind, AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. });
+    // No memo: accounts come and go while the page is open, and a memo follows only those that its first run has read.
+    let latest = has_program.then(|| newest(&self.desk.known, &agent)).flatten();
+    let (Agent { kind, accounts }, latest) = (agent, latest.as_ref());
     let needs_update = latest.is_some_and(Answered::is_too_old);
     let missing = latest.filter(|newest| newest.is_missing());
     let is_missing = missing.is_some();
