@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::rc::Rc;
 
-use serde::{Deserialize, Serialize};
+use simpleharness_link::on_screen;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
 
@@ -14,6 +14,7 @@ use crate::question::Who;
 use crate::tools::Image;
 
 pub mod act;
+mod app;
 mod call;
 mod did;
 pub mod look;
@@ -24,9 +25,10 @@ mod serve;
 mod stop;
 mod window;
 
+pub use app::{App, Largest, Program};
 pub use call::{Allowed, Call};
 pub use did::{Did, Done, Way};
-pub use messages::{End, News, Order, Run, Wish, Work};
+pub use messages::{End, News, Order, Refused, Run, Wish, Work};
 pub use serve::{Play, serve, serve_with};
 pub use stop::{Stop, Why};
 
@@ -34,6 +36,8 @@ pub use stop::{Stop, Why};
 pub enum Trouble {
   #[error("{0}")]
   Refused(String),
+  #[error("{why}")]
+  Denied { why: String, decision: u32 },
   #[error("The window is closed.")]
   Closed,
   #[error("The window has changed in that place since you looked at it. Look again.")]
@@ -47,26 +51,23 @@ pub enum Trouble {
   Renumbered(String),
   #[error("{app} does not answer. Wait and look again, or tell the user that it hangs.")]
   Hangs { app: String },
+  #[error(
+    "{app} does not answer. Wait and look again, or tell the user that it hangs. Before that {done} of the {all} signs \
+     were typed."
+  )]
+  HangsWhileTyping { app: String, done: usize, all: usize },
   /// A script that catches it ends all the same.
   #[error("{0}")]
   Stopped(Why),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct App {
-  /// From Windows' own list of apps, else from the version information of the file, else the file's name. Whatever
-  /// decides goes by the others.
-  pub name: String,
-  pub program: Program,
-  /// Only of a signature that Windows has found to be valid.
-  pub signer: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Program {
-  File(String),
-  AppId(String),
+impl Trouble {
+  fn refusal(&self) -> Option<u32> {
+    match self {
+      Self::Denied { decision, .. } => Some(*decision),
+      _ => None,
+    }
+  }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -179,13 +180,6 @@ pub struct Picture {
   pub height: u32,
 }
 
-/// A picture keeps within both.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Largest {
-  pub side: u32,
-  pub pixels: u32,
-}
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Wanted {
   pub picture: Option<Largest>,
@@ -212,6 +206,13 @@ pub enum Target {
   },
   /// Whatever has it in the window, also while the window is not the front one.
   Focus,
+}
+
+/// Of a text that was typed and what stands there now, only what differs with a little around it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CameOut {
+  pub meant: String,
+  pub is: String,
 }
 
 #[derive(Clone, Debug)]
@@ -254,6 +255,10 @@ pub trait Look {
   /// The front one first. Dialogs and menus are among them.
   fn windows(&mut self, app: &Allowed) -> Result<Vec<Window>, Trouble>;
 
+  fn window(&mut self, app: &Allowed, handle: Handle) -> Result<Option<Window>, Trouble> {
+    Ok(self.windows(app)?.into_iter().find(|window| window.handle == handle))
+  }
+
   /// Asked before every key, so it has to be quick. `window` can be any on the screen, also one inside another.
   fn is_of(&mut self, app: &App, window: Handle) -> Result<bool, Trouble>;
 
@@ -273,17 +278,42 @@ pub trait Look {
   /// The same since it was last asked this, several times a second, and of no use the first time. It makes no mark.
   fn has_moved(&mut self, window: &Window) -> Result<bool, Trouble>;
 
+  fn watch_until(
+    &mut self,
+    window: &Window,
+    before: Option<Mark>,
+    rested: &mut dyn FnMut(bool, bool) -> Result<bool, Trouble>,
+  ) -> Result<bool, Trouble> {
+    while !rested(self.has_moved(window)?, false)? {}
+    before.map_or(Ok(false), |mark| self.has_changed(window, mark))
+  }
+
   /// Before an action that writes. Gives the [`Aim::which`] of the field, for [what comes after it](Self::has_written).
   fn will_write(&mut self, window: &Window, target: Target) -> Result<Option<u32>, Trouble>;
 
   /// If just that stands there now, the numbers near it stay.
   fn has_written(&mut self, window: &Window, field: u32, text: &str, replaces_all: bool) -> Result<(), Trouble>;
 
+  /// No app is asked for it. `None` if nobody knows, or if it was out of sight when the window was last read.
+  fn last_place(&self, window: &Window, target: Target) -> Option<(Handle, Point)>;
+
   /// A control is aimed at where it is by now, and only while the same stands near it: else [`Trouble::Renumbered`], or
   /// [`Trouble::LooksDifferent`] if all of it is still there and only more has come. A point is refused with
   /// [`Trouble::Changed`] if there is something else in its place than at the mark, and with [`Trouble::LooksDifferent`] if only
   /// the colours are others.
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble>;
+
+  fn aim_pair(&mut self, window: &Window, targets: [Target; 2]) -> [Result<Aim, Trouble>; 2] {
+    targets.map(|target| self.aim(window, target))
+  }
+
+  fn for_hover(&mut self, _window: &Window, _target: Target) -> Option<Aim> {
+    None
+  }
+
+  fn aim_mark(&self, _window: &Window) -> Option<Mark> {
+    None
+  }
 }
 
 /// Made for one call. Its drop lifts every key and button that it holds, and puts the front window and the pointer back.
@@ -302,6 +332,11 @@ pub trait Act {
 
   /// Until nothing has changed for a moment, or a limit is reached. [`Act::act`] ends with it.
   fn settle(&mut self, look: &mut dyn Look, window: &Window) -> Result<(), Trouble>;
+
+  /// Since it was last asked, and only where a field says what stands in it.
+  fn came_out_differently(&mut self) -> Vec<CameOut> {
+    Vec::new()
+  }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -378,6 +413,13 @@ pub trait Runner {
   fn may(&self, wish: &Wish) -> Result<(), Trouble>;
 
   fn did(&self, did: &Did);
+
+  fn does(&self, act: &on_screen::Act);
+
+  fn is_watched(&self) -> bool;
+
+  /// It was watched, and is not any more.
+  fn has_lost_sight(&self) -> bool;
 }
 
 fn has(text: &str, part: &str) -> bool {

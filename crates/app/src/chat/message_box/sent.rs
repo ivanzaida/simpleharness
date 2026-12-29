@@ -59,7 +59,7 @@ pub fn send(desk: &Desk, chat: &OpenChat, when: Option<When>, steer: bool) {
       desk: desk.clone(),
       chat: chat.clone(),
     };
-    attaching.reads(0, async move {
+    attaching.looks_up_first(0, async move {
       told.await;
       Read::default()
     });

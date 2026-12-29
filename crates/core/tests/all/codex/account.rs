@@ -36,12 +36,28 @@ fn standing(name: Option<&str>, plan: Option<&str>) -> Standing {
   Standing {
     name: name.map(str::to_owned),
     plan: plan.map(str::to_owned),
-    version: Some("0.164.0".into()),
   }
 }
 
 fn is_signed_out(error: &AgentError) -> bool {
   matches!(error, AgentError::SignedOut { agent: "Codex", .. })
+}
+
+#[tokio::test]
+async fn codex_says_which_version_it_is_without_an_account() {
+  for (says, expected) in [
+    ("codex-cli 0.190.0\n", Some("0.190.0")),
+    ("codex-cli 0.191.0-alpha.1\n", Some("0.191.0-alpha.1")),
+    ("codex-cli 0.137.0\n", Some("0.137.0")),
+    ("something else\n", None),
+  ] {
+    let fake = Fake::new()
+      .with("version.txt", says)
+      .with("login.txt", "Not logged in\n");
+    let look = fake.agent().look().await;
+    assert_eq!(look.version.as_deref(), expected, "{says}");
+    assert!(look.standing.is_err(), "{says}");
+  }
 }
 
 #[tokio::test]
@@ -576,17 +592,15 @@ async fn live_codex_says_who_is_signed_in() {
 
   let file = folder.path().join("auth.json");
   std::fs::write(&file, auth(claims("plus"))).unwrap();
-  let numbered = |mut found: Standing| {
-    let version = found.version.replace("0.164.0".into()).unwrap();
-    assert!(version.starts_with(|first: char| first.is_ascii_digit()), "{version}");
-    found
-  };
-  let found = numbered(agent.standing().await.unwrap());
+  let look = agent.look().await;
+  let version = look.version.unwrap();
+  assert!(version.starts_with(|first: char| first.is_ascii_digit()), "{version}");
+  let found = look.standing.unwrap();
   assert_eq!(found, standing(Some("somebody@example.com"), Some("Plus")));
 
   let key = json!({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-proj-madeup1234567890"});
   std::fs::write(&file, key.to_string()).unwrap();
-  let found = numbered(agent.standing().await.unwrap());
+  let found = agent.standing().await.unwrap();
   assert_eq!(found, standing(Some("API key sk-proj-***67890"), None));
 
   let agent = Codex::new(Some(folder.path().join("not-there")), folder.path());

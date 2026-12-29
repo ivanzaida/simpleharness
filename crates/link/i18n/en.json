@@ -358,7 +358,9 @@
     "not_https": "only addresses that begin with `https://` are opened",
     "no_page": "only pages on the web are opened",
     "no_page_for_sign_in": "the address for it is no page on the web",
-    "fault": "simpleharness has a fault there"
+    "fault": "simpleharness has a fault there",
+    "waits_for_answer": "The page has a question for you. {{agent}} goes on once you have answered it.",
+    "waits_until_left": "You are still in the page. {{agent}} goes on once you click somewhere else, such as into the chat."
   },
   "agent": {
     "signed_out": "{{agent}} is signed out. Sign in with `{{command}}`",
@@ -434,7 +436,8 @@
     "search_web": "Wants to search the web for {{query}}",
     "start": "Wants to start {{command}} in the background",
     "type": "Wants to type into {{command}}",
-    "use": "Wants to use {{tool}}"
+    "use": "Wants to use {{tool}}",
+    "use_mouse": "Wants to use your mouse and keyboard"
   },
   "usage": {
     "not_known": "{{agent}} didn’t say how much of this account is used",

@@ -126,7 +126,7 @@ impl Component for AccountLine {
     // This row is there because another account has found the program since.
     let helps = stands
       .helps
-      .filter(|help| !(stands.is_asked() && *help == Help::HowToInstall));
+      .filter(|help| !(stands.is_asked() && matches!(help, Help::HowToInstall | Help::HowToUpdate)));
     let has_model = helps.is_none();
     let models = has_model.then(|| {
       let props = ModelMenuProps {

@@ -11,10 +11,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
   INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
   MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput, VK_ESCAPE,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, SetCursorPos, SetForegroundWindow};
+use windows::Win32::UI::WindowsAndMessaging::{
+  GA_ROOT, GetAncestor, GetCursorPos, GetForegroundWindow, SetCursorPos, SetForegroundWindow, WindowFromPoint,
+};
 use windows::core::w;
 
-use super::own::{Ends, FIELD, Own, ask, disables, middle, of_apps, text};
+use super::own::{Ends, FIELD, Own, ask, comes_before_all, disables, middle, of_apps, text};
 use super::{Finds, Room, child, click, done, key, write};
 
 const LINE: &str =
@@ -39,7 +41,15 @@ fn send_as_the_person(inputs: &[INPUT]) {
   assert_eq!(sent as usize, inputs.len());
 }
 
-fn click_as_the_person() {
+fn lies_at(at: Point) -> Handle {
+  // SAFETY: both only ask, and what is no window has none around it.
+  unsafe { GetAncestor(WindowFromPoint(POINT { x: at.x, y: at.y }), GA_ROOT) }.into()
+}
+
+/// Whatever else lies there is not of this test, and a click could do anything in it.
+#[track_caller]
+fn click_as_the_person(on: Handle) {
+  assert!(lies_at(pointer()) == on, "the window of somebody else lies there");
   let button = |flags| INPUT {
     r#type: INPUT_MOUSE,
     Anonymous: INPUT_0 {
@@ -52,11 +62,12 @@ fn click_as_the_person() {
   send_as_the_person(&[button(MOUSEEVENTF_LEFTDOWN), button(MOUSEEVENTF_LEFTUP)]);
 }
 
+#[track_caller]
 fn click_there_as_the_person(window: Handle) {
   let at = middle(window);
   // SAFETY: it only moves the pointer.
   unsafe { SetCursorPos(at.x, at.y) }.unwrap();
-  click_as_the_person();
+  click_as_the_person(window);
 }
 
 #[track_caller]
@@ -166,7 +177,8 @@ fn live_hands_leave_the_person_in_a_window_that_they_have_clicked() {
   let mut hand = begin(&room.call).unwrap();
   room.act_with(&mut *hand, click(room.at(field))).unwrap();
 
-  let clicks = when_written(field, 20, click_as_the_person);
+  let window = own.handle;
+  let clicks = when_written(field, 20, move || click_as_the_person(window));
   room.act_with(&mut *hand, write(LINE)).unwrap();
   clicks.join().unwrap();
   let at = pointer();
@@ -181,6 +193,17 @@ fn live_hands_know_where_the_person_was_before_an_app_came_over_it() {
   let longer_than_a_click_counts = Duration::from_millis(1500);
   let own = Own::shown(vec![child("check", w!("BUTTON"), 0x3, 0)]);
   let third = Own::shown_at((1000, 200), Vec::new());
+  // On 25 December the window of another program lay over it when it was clicked. If it does so already here, that came with
+  // the start, and else only when the press gave that window the front back.
+  let is_covered = lies_at(middle(third.handle)) != third.handle;
+  println!("Before the first press something else lies over the window of the person: {is_covered}");
+  for window in [own.handle, third.handle] {
+    comes_before_all(window);
+    assert!(
+      lies_at(middle(window)) == window,
+      "something lies over it that is before all as well"
+    );
+  }
   let room = Room::new(own.handle);
   let check = own.child("check");
   room
@@ -201,7 +224,7 @@ fn live_hands_know_where_the_person_was_before_an_app_came_over_it() {
   is_soon_in_front(third.handle);
 
   // What they open themselves stays, however late the next action is.
-  click_as_the_person();
+  click_as_the_person(third.handle);
   // SAFETY: as above.
   let _ = unsafe { SetForegroundWindow(own.handle.into()) };
   is_soon_in_front(own.handle);
@@ -219,6 +242,9 @@ fn live_hands_leave_a_dialog_that_the_person_has_clicked_on_the_window_of() {
   let third = Own::shown_at((1000, 200), Vec::new());
   let dialog = Own::dialog_shown_at((200, 950), own.handle, vec![child("check", w!("BUTTON"), 0x3, 0)]);
   disables(own.handle);
+  for window in [own.handle, third.handle, dialog.handle] {
+    comes_before_all(window);
+  }
   let room = Room::new(dialog.handle);
   let check = dialog.child("check");
   room

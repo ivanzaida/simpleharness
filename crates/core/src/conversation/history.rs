@@ -330,7 +330,7 @@ impl History {
       self.silent &= match &entry.what {
         What::Step(step) => !shows_that_it_was_told(step),
         // These can come before the step of their call, and after a stop that does not come any more.
-        What::Asked { .. } | What::Changed(_) => false,
+        What::Asked { .. } | What::Changed(_) | What::Program(_) => false,
         // It is taken after a call.
         What::SaidMeanwhile(_) | What::WokenMeanwhile(_) => false,
         // Only that it begins. The rest can come late, from a helper of the turn before.
@@ -450,7 +450,7 @@ impl History {
       What::Compacted(Compacted::Done { summary }) if self.is_summing_up => {
         self.begins_with(Begins::FromOwnSummary(summary));
       }
-      What::Compacted(_) | What::Changed(_) | What::Withdrawn { .. } | What::GoesOnFrom { .. } => {}
+      What::Compacted(_) | What::Changed(_) | What::Program(_) | What::Withdrawn { .. } | What::GoesOnFrom { .. } => {}
       // What a command shows and asks is for the person. If an agent were told, one that may not tell it anything could.
       What::Runs { .. } | What::OfScript { .. } => {}
       What::Ended(ended) => {
@@ -1220,6 +1220,7 @@ mod tests {
         what,
         pictures: Vec::new(),
         planned_by: None,
+        was_planned: false,
         command: None,
       });
     }
@@ -1255,6 +1256,7 @@ mod tests {
         what: What::Step(step),
         pictures: Vec::new(),
         planned_by: None,
+        was_planned: false,
         command: None,
       });
     }
@@ -1291,6 +1293,7 @@ mod tests {
         what,
         pictures: Vec::new(),
         planned_by: None,
+        was_planned: false,
         command: None,
       });
     }
@@ -1331,6 +1334,7 @@ mod tests {
           what,
           pictures: Vec::new(),
           planned_by: None,
+          was_planned: false,
           command: None,
         });
       }
@@ -1418,6 +1422,7 @@ mod tests {
           what,
           pictures: Vec::new(),
           planned_by: None,
+          was_planned: false,
           command: None,
         });
       }
@@ -1533,6 +1538,7 @@ mod tests {
           what,
           pictures: Vec::new(),
           planned_by: None,
+          was_planned: false,
           command: None,
         });
       }

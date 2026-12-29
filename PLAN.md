@@ -39,7 +39,7 @@ You pick the agent for each message, and any agent can hand a subtask to another
 | Shared components | Defined in a crate of their own, `ui`, with all that our look changes in lurq's. A demo window, `handbook`, shows every one of them; it and the desktop app link to `ui` | you |
 | Text in the app | All that a person reads comes from i18n, a folder of texts for each language. English is the only one for now; the handbook may keep its labels in the code | you |
 | Searching the web and reading pages | With a headless Chromium, no search service and no key | you; that it is the installed Edge or Chrome is proposed |
-| Computer use | One generic method for every model, not worse than that of Codex, Claude and DeepSeek's harness. No live video, as OpenAI's Skydive has it | you; that it is a script which works on one app's window is proposed |
+| Computer use | One generic method for every model, not worse than that of Codex, Claude and DeepSeek's harness. No live video, as OpenAI's Skydive has it. A script of the agent works on one app's window. On Windows only | you |
 | Storage | One SQLite database for chats and settings, built so that ten chats at once never find it locked | you; one writer thread is proposed |
 | A crash of the window | The work goes on: a runner of its own does it, and the window only shows it | you |
 | Window and runner | They talk only through messages (IPC), and the runner is abstract, so that one on another computer, over SSH for example, can follow without rewriting the app | you |
@@ -137,7 +137,7 @@ each does, takes and refuses.
   and `chat_history`, with which an agent looks up what was said earlier in its chat.
 - **Step 4, those that need the window or a service of their own:** `edit_notebook`, `code_info`, `browser`, `computer`, `generate_image`,
   `worktree`, `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
-  and calls them through `call_tool`, so that not every request carries thirty descriptions. A helper does not have `schedule` either.
+  and calls them through `call_tool`, so that not every request carries thirty descriptions. Only `computer` is offered directly, while it is switched on. A helper does not have `schedule` either.
 
 ### Modes and trusted folders
 
@@ -502,6 +502,10 @@ What the screens share:
     After three rows they scroll. What is not PNG, JPEG, GIF or WebP is left out, and a line above the box says so.
   - Beside the plus stands "This model can't see pictures" while there are some and the chosen model is known to see none. The
     message can be sent all the same.
+  - From the click on the plus, a paste or a drop until each picture is there, was refused or the choice was called off, the box stays
+    with its message: Enter, Ctrl+Enter, Up, Down, Esc, the cross and "Don't send" do nothing, not later by themselves either, Send is
+    dim, and the box says "Choosing pictures" or "Preparing 2 pictures". You can go on typing and leave the chat; the picture stays
+    with the message for which it was chosen.
   - Before a message with pictures is in the chat, the runner looks at them. That can take seconds: "Preparing 2 pictures". Stop
     gives you the message back.
   - What the runner refuses in a chat stands in orange above the box until you close it, and what you wrote stays in the box. A
@@ -519,16 +523,17 @@ What the screens share:
   - Where nothing can be steered, Ctrl+Enter does what Enter does, and a row has no such arrow: for another agent or model, for a
     command, and when no agent works. While an approval, a question or a plan waits, Ctrl+Enter belongs to it, also with words in the
     box. "Ctrl+Enter to steer" stands beside the clock once something is in the box, but in none of these cases, nor without room for it.
-  - The pencil puts a message that waits or is not read yet into the box to change it, as the Up key in the empty box does with the last
-    one; what you had typed there comes back once it is sent. Meanwhile it is in neither row nor chat. Enter puts it back where it was,
-    and Ctrl+Enter steers it. Its cross and Esc put it back as it was, and so does closing the window. The cross in the row or below the
-    message removes it. If the agent was faster, the message stays in the chat and your box as it is. As long as nobody can say which
-    of you was, it says "asking if Claude Code has it", which can last until the agent is done. If you have written something else by
-    then, or are in another chat, the message stays where it was.
+  - The pencil puts a message that waits or is not read yet into the box to change it, as the Up key does; what you had typed there
+    comes back once it is sent. Meanwhile it is in neither row nor chat. Enter puts it back where it was, and Ctrl+Enter steers it. Its
+    cross and Esc put it back as it was, and so does closing the window. The cross in the row or below the message removes it. If the
+    agent was faster, the message stays in the chat and your box as it is. As long as nobody can say which of you was, it says "asking if
+    Claude Code has it", which can last until the agent is done. If you have written something else by then, or are in another chat, the
+    message stays where it was.
   - The Up key, with the caret in the first line of the box, goes back through one row: what you are writing, then the messages that wait,
     the last one first, then those that you have sent in this chat, the newest first. Down, in the last line, goes forward again, and what
     you were writing is there as it was. One that waits is that message itself, as with the pencil. One that was sent is a copy: "Sent
-    before. Enter sends it again as a new message." Its pictures come along. In a new chat there is nothing to go back to.
+    before. Enter sends it again as a new message." Its pictures come along, and one that is no longer kept is named by its number. What was
+    planned for a time is not in the row, before it goes or after. In a new chat there is nothing to go back to.
   - "Don't send" beside the cross takes a message that waits, or that the agent has not read yet, back for good; to send it with nothing in
     it does the same. The Up key still finds it among those that were sent. If the agent was faster, it says so and the message stays.
   - After Stop, an error or a limit nothing goes by itself: the rows stay and say "not sent", what was not read leaves the chat for a row
@@ -731,7 +736,7 @@ for a while. The `browser` tool uses the same one, and its pages stay open betwe
 
 ### Computer use
 
-`computer` lets an agent work in the apps on your PC. What it does and when it asks is in `docs/tools/computer.md`.
+`computer` lets an agent work in the apps on your PC, on Windows only: on a Mac nothing offers it. It is off until you switch it on. What it does and when it asks is in `docs/tools/computer.md`.
 
 - The agent writes a short script that works on one app's window, and gets back what has changed. So one call does many steps. DeepSeek's
   harness has the same built in, Codex works much like it as far as reports of its users show, and OpenAI recommends it for its own API.
@@ -739,6 +744,9 @@ for a while. The `browser` tool uses the same one, and its pages stay open betwe
   nothing of its controls with the picture.
 - The script and all that touches other windows run in a program of its own, `simpleharness-hands.exe`, beside the runner. An app that hangs
   then does not hold up the runner, and Stop ends it at once. The runner decides what is allowed.
+- What shows you where an agent works is drawn by the app, which the runner starts for that once more, as `simpleharness.exe --on-screen`. So it
+  is there without a window too, and while it is not, the hands do nothing.
+- Neither `simpleharness-hands.exe` nor what draws on the screen starts before an agent calls the tool for the first time.
 - Whether it is good enough is measured, not claimed: about ten real tasks, each with the same model in its maker's app and in ours. It is
   done when no model does worse with us.
 
@@ -841,6 +849,8 @@ Each step is one module or more.
        new version that does not start, and has to be byte for byte the one that was signed. One that is not is thrown away. If there
        is none, the update goes on as any other.
      - A look that fails by itself says nothing and is tried again an hour later. Pressed by a person, it says why.
+     - With that look comes the list of the versions of Claude Code and Codex that were tried, from the branch `versions` on GitHub, once
+       a day. If it does not come, the last one stays. While the look is switched off, GitHub is asked for nothing either.
    - It has been tried on a PC without Claude Code, Codex, Git or anything else of ours, and says clearly what is missing.
      - "How to install" shows the command that its maker gives, to copy, and the agent is found by itself once it is there. One that is
        too old says so, with "How to update".
@@ -859,7 +869,7 @@ Each step is one module or more.
 
 Decided on 2026-12-25, but for the messages between agents. All are drawn before they are built.
 
-**Computer use:** an agent works in programs on your screen that you have allowed. It is drawn on the page `Computer Use`.
+**Computer use, for Windows only:** an agent works in programs on your screen that you have allowed. It is there since 2026-12-29 and is drawn on the page `Computer Use`.
 
 - It asks before it first uses a program, and your yes holds for the whole chat. A switch in the settings turns all of it on; at first it
   is off, for in Autopilot no program asks.
@@ -883,9 +893,27 @@ system has: that of Edge on Windows, WebKit on a Mac. It is drawn on the page `S
   F6 leads from the message box to the page, to its address and back, and Ctrl+Enter in the pane allows nothing in the chat.
 - An address that you type stays in its tab as long as it is the same kind of page. From a server on this PC to the web or back it gets a
   tab of its own beside it. A page of a new chat goes with it into another project, with the sign-ins of that one.
-- An agent in a page waits while you click, type or scroll there. "Take over" puts it out until you give the page back.
-- Closing the pane or a tab while an agent is using a page asks first, in the pane. If it is closed anyway, the agent is told and goes on
-  without the page. Where no agent is using one, closing the pane only puts it away, and its pages stay on the card `Browser`.
+- A page that closes itself waits while you have the keyboard in its address, and stays if you send it elsewhere.
+- An agent in a page waits while you click, type or scroll there, and for two seconds after it, and as long as the page asks you
+  something or has a menu or a list of yours open. "Take over" puts it out until you give the page back. Meanwhile it neither does nor
+  reads anything there.
+- No agent takes the keyboard from you. While you have it in a field of a page, at a button that you have come to with Tab, or in the
+  address, whatever would lead it away waits until you have left that place, also if you pause: a press, a key, a text, closing the page.
+  An agent can still look and scroll. If you come back with F6, you are where you had left the page, wherever an agent has been since.
+- While an agent does something in a page, what the page asks is refused and told to it. A list, a file dialog or a window that a page
+  opens later, after a press of an agent, is not opened either.
+- When an agent waits in a page for something that only you can end, the chat says so after a moment as with any question, with the dot
+  and the notice of Windows: a question of the page itself comes into sight, or you still have the keyboard there. It takes that back as
+  soon as it is no longer what the agent waits for, such as after "Take over".
+- What you type into a field for a password or a code gets to no agent, however readable the page makes it. While something stands in
+  such a field, an agent gets no picture of it.
+- A page of yours is open to agents only for the site where you have let them in. They cannot take it elsewhere, and once it goes there
+  they are out.
+- A page that an agent opens comes to the front beside the chat. It never takes the focus, stays behind the page or the address in which
+  you have the keyboard, and does not lay itself over the chat in a narrow window: there the step leads to it.
+- Closing the pane or a tab with its cross while an agent is using a page asks first, in the pane: "Close anyway" or "Keep open". If it is
+  closed anyway, the agent is told and goes on without the page. Where no agent is using one, closing the pane only puts it away, and its
+  pages stay on the card `Browser`. So does Esc in a narrow window.
 - For what is yours to do, such as signing in, it asks you and waits. No script of an agent runs in a page of the pane, for it could read
   a password while you type it.
 - An agent has two kinds of page and says which it wants: hidden ones of its own, as before, for its checks, and those in the pane for what
@@ -1190,7 +1218,7 @@ comparing files; clipboard, files dragged into the window, input of other script
 | Notices, and the address `simpleharness://` | macOS takes notices only from the signed app, and asks you before the first one whether you want any. It starts no second program for an address or a press on a notice, but tells the window |
 | Title bar | the system's three buttons at the left |
 | Reading web pages, and the `browser` tool | a Mac has no Chromium of its own, so Chrome or Edge has to be installed |
-| The browser in the side pane | `lurq_browser` has WebKit there in place of Edge, which does not tell as much. With 0.90 a page never asks for the place or for notices, nor whether you want to leave it with something written in it, and of an address with a `#` nobody hears why it did not come. The tests `browser::real` run on both and leave out on a Mac what waits for lurq. In `simpleharness.app` a page gets no camera and no microphone, for the app does not say to macOS that it wants them |
+| The browser in the side pane | `lurq_browser` has WebKit there in place of Edge, which does not tell as much. With 0.90 a page never asks for the place or for notices, nor whether you want to leave it with something written in it, and of an address with a `#` nobody hears why it did not come. The tests `browser::real` run on both and leave out on a Mac what waits for lurq. Agents do not work in its pages there, for they need the DevTools that only Edge has. In `simpleharness.app` a page gets no camera and no microphone, for the app does not say to macOS that it wants them |
 | Computer use | other ways to see, press and draw over programs, and two permissions that you give in the system's settings |
 | Installing and updating | the app bundle is there and is signed. For other people Apple has to check it, and the licences of what only a Mac takes have to be listed |
 

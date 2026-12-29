@@ -121,6 +121,7 @@ fn entry(chat: ChatId, look: u64, number: u64) -> News {
     what: What::Said(number.to_string()),
     pictures: Vec::new(),
     planned_by: None,
+    was_planned: false,
     command: None,
   };
   let next = Next::Entries(vec![entry]);
@@ -205,7 +206,7 @@ fn a_thousand_times(does: impl Fn(&Handle, &Desk, &Played, u64) + Sync) {
         let played = Played::default();
         let clock = Clock::standing(scene::now(), scene::zone());
         let (runner, outside) = (Arc::new(played.clone()), Arc::new(played.clone()));
-        let web = Arc::<web::Played>::default();
+        let web = Arc::new(web::Played::new(clock.clone(), runtime.clone()));
         let desk = Desk::new(runner, clock, outside, web, hidden_window(), runtime.clone());
         until("the runner is there", || desk.known.is_there());
         (1..=TIMES / WINDOWS).for_each(|round| does(&runtime, &desk, &played, round));

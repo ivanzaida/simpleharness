@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use super::database::{Session, sql};
 use super::keeper::Order;
 use super::memory::{self, Cover, Parts, SpelledOut};
-use super::shared::{Running, Shared, State};
+use super::shared::{New, Running, Shared, State};
 use super::{Answerer, Chat, ChatError};
 use crate::tools::{ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 
@@ -121,14 +121,14 @@ pub(super) fn failed(told: Told) -> Compacted {
 }
 
 impl State {
-  fn compacts(&mut self, by: Answerer, keep: String, alone: bool) -> Compacts {
+  fn compacts(&mut self, by: Answerer, keep: String, was_planned: bool, alone: bool) -> Compacts {
     self.follows = false;
     match alone {
       true => self.suggestion_stops(),
       false => self.suggestion_goes(),
     }
     let stop = CancellationToken::new();
-    let begun = self.append_compacts(&by, keep.clone(), alone);
+    let begun = self.append_compacts(&by, keep.clone(), was_planned, alone);
     self.turn = Some(Running::compacting(begun, &by, stop.clone()));
     Compacts {
       begun,
@@ -140,9 +140,10 @@ impl State {
     }
   }
 
-  fn append_compacts(&mut self, by: &Answerer, keep: String, alone: bool) -> u64 {
+  fn append_compacts(&mut self, by: &Answerer, keep: String, was_planned: bool, alone: bool) -> u64 {
     let by = by.begun();
-    self.append(What::Compacts { by, keep, alone }.into())
+    let what = New::from(What::Compacts { by, keep, alone });
+    self.append(what.planned_if(was_planned))
   }
 
   /// `None` if the turn is over by now or is to end.
@@ -153,7 +154,7 @@ impl State {
       return None;
     }
     Some(Compacts {
-      begun: self.append_compacts(&by, String::new(), true),
+      begun: self.append_compacts(&by, String::new(), false, true),
       by,
       keep: String::new(),
       alone: true,
@@ -166,7 +167,7 @@ impl State {
   pub fn compacts_after_turn(&mut self, by: Answerer) -> Option<Compacts> {
     let waits = self.queue.next().is_some_and(|next| self.queue.is_compact(next));
     let is_free = self.turn.is_none() && !self.goes_back && !waits && !self.asks_the_person();
-    (is_free && self.can_be_saved().is_ok()).then(|| self.compacts(by, String::new(), true))
+    (is_free && self.can_be_saved().is_ok()).then(|| self.compacts(by, String::new(), false, true))
   }
 }
 
@@ -187,7 +188,7 @@ impl Chat {
   pub async fn compact(&self, keep: String, by: Answerer) -> Result<(), ChatError> {
     let begun = self.shared.change(|state| {
       state.can_begin()?;
-      Ok::<_, ChatError>(self.begin_compacting(state, by, keep))
+      Ok::<_, ChatError>(self.begin_compacting(state, by, keep, false))
     })?;
     let _ = self.shared.saved(begun).await;
     Ok(())
@@ -200,10 +201,10 @@ impl Chat {
         return Err(ChatError::Working);
       }
       state.can_be_saved()?;
-      let Some(keep) = state.take_compact(waiting) else {
+      let Some((keep, was_planned)) = state.take_compact(waiting) else {
         return Ok(None);
       };
-      let begun = self.begin_compacting(state, by, keep);
+      let begun = self.begin_compacting(state, by, keep, was_planned);
       state.has_entered(waiting, begun);
       Ok(Some(begun))
     })?;
@@ -220,8 +221,8 @@ impl Chat {
     });
   }
 
-  fn begin_compacting(&self, state: &mut State, by: Answerer, keep: String) -> u64 {
-    let compacts = state.compacts(by, keep, false);
+  fn begin_compacting(&self, state: &mut State, by: Answerer, keep: String, was_planned: bool) -> u64 {
+    let compacts = state.compacts(by, keep, was_planned, false);
     let begun = compacts.begun;
     let _ = self.orders.send(Order::Compact(compacts.into()));
     begun

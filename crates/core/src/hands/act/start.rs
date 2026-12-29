@@ -23,6 +23,12 @@ pub fn start(app: &App) -> Result<(), Trouble> {
           app.name
         )));
       }
+      if !crate::hands::look::at_original_path(path) {
+        return Err(Trouble::Refused(format!(
+          "{} is not at the verified location any more. Open it again.",
+          app.name
+        )));
+      }
       by_explorer(path)
     }
     Program::AppId(id) => by_its_id(id),

@@ -18,6 +18,8 @@ use crate::worktrees::of_helpers::forget_helpers;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Forgotten {
+  /// In milliseconds since 1970, when the first of what is gone was in the chat.
+  pub since: u64,
   pub gone: Vec<u32>,
   pub still_there: Vec<u32>,
   pub(crate) last: BTreeMap<u32, (Begun, Option<String>)>,
@@ -143,6 +145,7 @@ pub(super) fn go_back(
       what,
       pictures: Vec::new(),
       planned_by: None,
+      was_planned: false,
       command: None,
     };
     insert(change, chat, &ended)?;
@@ -160,6 +163,7 @@ pub(super) fn go_back(
     .collect();
   Ok(Left {
     helpers: Forgotten {
+      since: undone_time.start,
       gone,
       still_there,
       last,

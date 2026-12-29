@@ -108,11 +108,12 @@ impl Watch {
           (entries, queue)
         }
       };
-      let is_news = queue.as_ref().is_some_and(|new| new.is_news_after(self.queue.as_ref()));
+      let entered = self.chat.state().queue.entered_between(after, self.after);
+      // One that waited for no longer than a moment leaves the queue as it was told.
+      let is_news = !entered.is_empty() || queue.as_ref().is_some_and(|new| new.is_news_after(self.queue.as_ref()));
       self.queue = queue.or(self.queue.take());
       self.has_told |= !entries.is_empty();
       if let Some(queue) = self.queue.as_ref().filter(|_| is_news) {
-        let entered = self.chat.state().queue.entered_between(after, self.after);
         return Ok(Next::Waiting {
           entered,
           more: false,

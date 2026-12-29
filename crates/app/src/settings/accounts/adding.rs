@@ -26,7 +26,7 @@ use crate::chat::models::instead::all_look_again;
 use crate::desk::Desk;
 use crate::known::Agent;
 use crate::place::Opened;
-use crate::settings::agents::stands::Answers;
+use crate::settings::agents::stands::lacks_its_program;
 
 const NO_AGENT: &str = "globe";
 
@@ -107,7 +107,6 @@ struct Inner {
   address: Signal<String>,
   sees: Signal<bool>,
   own: Mutex<HashMap<Choice, Own>>,
-  answers: Answers,
   attempt: Attempt,
 }
 
@@ -138,7 +137,6 @@ impl Adding {
       address: Signal::new(String::new()),
       sees: Signal::new(false),
       own: Mutex::default(),
-      answers: Answers::default(),
       attempt: Attempt::default(),
     }))
   }
@@ -187,7 +185,7 @@ impl Inner {
   }
 
   fn lacks_its_program(&self, agent: &Agent) -> bool {
-    self.answers.lacks_its_program(&self.desk.known, agent)
+    lacks_its_program(&self.desk.known, agent)
   }
 
   fn own(&self, agent: Option<&Agent>) -> Own {

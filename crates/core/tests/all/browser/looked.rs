@@ -93,6 +93,17 @@ async fn live_browser_never_shows_a_password_even_when_the_page_makes_it_readabl
 
 #[tokio::test]
 #[ignore = "needs a browser"]
+async fn live_browser_never_shows_a_code_however_the_page_writes_its_kind() {
+  let page = "<input aria-label=Code autocomplete='section-a ONE-TIME-CODE' value=hidden-code>";
+  let site = Site::of(&[("/", page)]).await;
+  let chat = Chat::new(Mode::Write);
+  let answer = chat.shows(&(goto(&site, "/") + "show(await page.look());")).await;
+  assert!(answer.contains("\"Code\" filled"), "{answer}");
+  assert!(!answer.contains("hidden-code"), "{answer}");
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
 async fn live_browser_never_shows_a_password_that_it_has_not_seen_as_one() {
   let field = "<input id=word aria-label=Word type=password value=hidden-words>";
   let button = "<button id=show onclick=\"word.type = 'text'\">Show</button>";

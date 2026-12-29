@@ -1,6 +1,6 @@
 use simpleharness_ui::signals::set;
 
-use crate::known::{Known, Mend, OpenChat, Said, SignInTo};
+use crate::known::{Known, Mend, OpenChat, SignInTo};
 use crate::story::Key;
 
 #[derive(Clone, PartialEq)]
@@ -13,7 +13,7 @@ struct Since {
 /// That an account stands well proves nothing by itself: many an API lists its models whatever the key, and a program can
 /// count as signed in that is refused. So something has to have happened since this end was seen first.
 pub fn is_mended(known: &Known, chat: &OpenChat, line: Key, account: &str, mend: Mend) -> bool {
-  let stands_well = matches!(known.standing(account).get(), Said::Is(_));
+  let stands_well = known.standing(account).get().works().is_some();
   if mend == Mend::Install {
     return stands_well;
   }

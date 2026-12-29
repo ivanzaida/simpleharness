@@ -11,6 +11,7 @@
   "model": "Choose agent, model and effort",
   "new": "Start a new chat",
   "not_now": {
+    "awaits_pictures": "a picture is still being prepared",
     "changes_a_message": "a message is being changed",
     "has_instructions": "{{file}} is there",
     "no_account": "no account yet",

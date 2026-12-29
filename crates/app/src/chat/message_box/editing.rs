@@ -1,15 +1,16 @@
 use std::sync::Arc;
 
 use super::just_put::{comes_back, has_just_come_back, is_just_put, is_put};
+use super::through::{forgets_presses, is_taken_back};
 use crate::chat::attached::Attaching;
-use crate::chat::attached::queue::{Queue, change};
+use crate::chat::attached::queue::{Queue, change, is_on_its_way};
 use crate::chat::refused::forget_all_refused;
 use crate::desk::Desk;
-use crate::known::{Draft, Editing, Edits, Is, OpenChat, Opening};
+use crate::known::{Draft, Editing, Edits, InQueue, Is, OpenChat, Opening};
 use crate::story::{Key, Says};
 
 pub fn begins_or_ends(desk: &Desk, chat: &OpenChat, message: u64) {
-  if chat.sending.get_untracked() || is_just_put(desk, chat) {
+  if chat.sending.get_untracked() || is_just_put(desk, chat) || is_on_its_way(chat) {
     return;
   }
   let is_edited = chat
@@ -60,17 +61,48 @@ pub fn ends(desk: &Desk, chat: &OpenChat) {
   if chat.sending.get_untracked() || has_just_come_back(desk, chat) {
     return;
   }
+  forgets_presses(chat);
   leaves(chat);
+  chat.caret_goes_where_the_up_key_left_it();
+  comes_back(&desk.clock, chat);
+  desk.places.to_message_box();
+}
+
+pub fn takes_back(desk: &Desk, chat: &OpenChat) {
+  let is_waiting = |editing: &Option<Arc<Editing>>| {
+    matches!(
+      editing.as_ref().map(|editing| &editing.what),
+      Some(Edits::Waiting { .. })
+    )
+  };
+  let is_meant = chat.editing.with_untracked(is_waiting) && !has_just_come_back(desk, chat);
+  if chat.sending.get_untracked() || !is_meant {
+    return;
+  }
+  forgets_presses(chat);
+  if let Some(editing) = chat.stops_editing() {
+    change(&Queue::of(chat), |queue| queue.forgets(&editing.draft));
+    is_taken_back(chat, &editing);
+  }
+  forget_all_refused(chat);
+  desk.known.has_unsent();
+  chat.caret_goes_where_the_up_key_left_it();
   comes_back(&desk.clock, chat);
   desk.places.to_message_box();
 }
 
 pub fn leaves(chat: &OpenChat) {
   if let Some(editing) = chat.stops_editing() {
-    change(&Queue::of(chat), |queue| queue.forgets(&editing.draft));
+    // A copy gets its pictures also while it is not in the box.
+    if !matches!(editing.what, Edits::Sent { .. }) {
+      change(&Queue::of(chat), |queue| queue.forgets(&editing.draft));
+    }
     match &editing.what {
-      Edits::Earlier { .. } => {}
-      Edits::Waiting { row, taken, .. } => chat.put_back(row.clone(), (**taken).clone()),
+      Edits::Earlier { .. } | Edits::Sent { .. } => {}
+      Edits::Waiting { row, before, taken, .. } => {
+        let (row, before) = (row.clone(), before.clone());
+        chat.put_back(InQueue { row, before }, (**taken).clone());
+      }
       Edits::Planned { number, held, .. } => match held.get_untracked().is {
         Is::There { .. } | Is::LeftByTheWindowBefore { .. } => chat.let_go_planned(*number),
         // Another window can have it by now.
@@ -102,7 +134,7 @@ pub fn outlives_its_message(chat: &OpenChat) -> impl Fn() + Send + Sync + use<> 
         Is::GoneOrChanged { has_own_words: false } => leaves(&chat),
         Is::There { .. } | Is::LeftByTheWindowBefore { .. } => {}
       },
-      Edits::Earlier { .. } | Edits::Waiting { .. } => {}
+      Edits::Earlier { .. } | Edits::Waiting { .. } | Edits::Sent { .. } => {}
     }
   }
 }
@@ -123,6 +155,7 @@ pub fn goes_into_the_draft(chat: &OpenChat, editing: &Arc<Editing>) {
   if editing.stood_there_before.is_some() {
     chat.chooses_as_before(editing);
   }
-  chat.draft.begins_with_draft(&editing.draft);
-  change(&Queue::of(chat), |queue| queue.moves(&editing.draft, &chat.draft));
+  chat.draft.begins_with(&editing.draft.text.get_untracked(), &[]);
+  chat.draft.begins_with_command(editing.draft.picked.get_untracked());
+  change(&Queue::of(chat), |queue| queue.hands_over(&editing.draft, &chat.draft));
 }

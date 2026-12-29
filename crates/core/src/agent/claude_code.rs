@@ -20,11 +20,12 @@ use tokio::time::{Instant, sleep_until};
 
 use super::search::{Found, Query, SearchError};
 use super::{
-  Agent, AgentError, Browser, Endpoint, Fullness, LastLook, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess,
-  Turn, Turns, Unsettled, UsedUpModel, served,
+  Agent, AgentError, Browser, Endpoint, Fullness, LastLook, Look, Meanwhile, Model, Ran, SIGHT_OF_CLAUDE, Source,
+  Standing, Steps, ToolAccess, Turn, Turns, Unsettled, UsedUpModel, served,
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
+use crate::hands::Largest;
 use crate::process::{Launch, ProcessError, Running, find_in};
 use crate::tools::path::plain;
 use crate::tools::{Image, ToolAnswer, ToolCall};
@@ -352,7 +353,11 @@ impl Agent for ClaudeCode {
   }
 
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
-    Box::pin(self.status())
+    Box::pin(self.account())
+  }
+
+  fn look(&self) -> BoxFuture<'_, Look> {
+    Box::pin(self.look_at_account())
   }
 
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {
@@ -384,6 +389,10 @@ impl Agent for ClaudeCode {
 
   fn tool_name(&self, tool: &str) -> String {
     names::whole(tool)
+  }
+
+  fn sight(&self, _model: Option<&str>) -> Option<Largest> {
+    Some(SIGHT_OF_CLAUDE)
   }
 
   fn takes_messages(&self) -> bool {

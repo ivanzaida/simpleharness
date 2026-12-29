@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 use simpleharness::known::{Seen, SignInTo};
-use simpleharness_link::agent::{AccountUsage, Limit, Model, Quota, Said as SaidOfUsage, Standing, Unsaid};
+use simpleharness_link::agent::{
+  AccountUsage, Checked, Installed, Limit, Model, Quota, Said as SaidOfUsage, Standing, Unsaid,
+};
 use simpleharness_link::approval::{Decision, Mode, Offer};
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said, Suggestion, SuggestionStage};
@@ -50,6 +52,8 @@ pub struct World {
   /// One that is not in it has what its branch says.
   pub can_have: BTreeMap<String, Worktrees>,
   pub standings: BTreeMap<String, Result<Standing, Refusal>>,
+  /// By the name of the agent.
+  pub installed: BTreeMap<String, Installed>,
   pub models: BTreeMap<String, Result<Vec<Model>, Refusal>>,
   pub surroundings: BTreeMap<String, Surroundings>,
   pub pages: Vec<Page>,
@@ -146,7 +150,7 @@ impl World {
   pub(super) fn answer(&mut self, ask: &Ask, now: u64) -> Answer {
     match ask {
       Ask::ClaudeLogins => return Ok(Reply::LoginMethods(Vec::new())),
-      Ask::Standing(account) => return self.standing(account).map(Reply::Standing),
+      Ask::Standing(account) => return self.checked(account).map(Reply::Standing),
       Ask::Models(account) => return self.models_of(account).map(Reply::Models),
 
       Ask::Reconnect(server) => self.connects_anew(server),
@@ -267,6 +271,9 @@ impl World {
       Ask::TakeOut { chat, waiting } => {
         let chat = self.chat_mut(*chat)?;
         let taken = chat.takes_planned_out(*waiting).or_else(|| chat.take_out(*waiting));
+        if taken.is_none() && chat.entered.iter().any(|(entered, _)| entered == waiting) {
+          return Ok(Reply::AgentHasIt);
+        }
         return Ok(Reply::TookOut(taken));
       }
       Ask::PutBack {
@@ -279,6 +286,22 @@ impl World {
           Some(by) => by,
           None => self.begun(with)?,
         };
+        let taken = TakenOut {
+          message: message.clone(),
+          with: with.clone(),
+          times: None,
+        };
+        let chat = self.chat_mut(*chat)?;
+        chat.at = now;
+        chat.put_back(*waiting, taken, by);
+      }
+      Ask::PutBackChanged {
+        chat,
+        waiting,
+        message,
+        with,
+      } => {
+        let by = self.begun(with)?;
         let taken = TakenOut {
           message: message.clone(),
           with: with.clone(),
@@ -625,15 +648,15 @@ impl World {
       .ok_or_else(|| refusal("This account is no longer there. Take another one."))
   }
 
-  fn standing(&self, id: &str) -> Result<Standing, Refusal> {
+  fn checked(&self, id: &str) -> Result<Checked, Refusal> {
     let account = self.settings.account(id).ok_or_else(|| refusal(NO_ACCOUNT))?;
     let known = self.standings.get(id).cloned();
-    known.unwrap_or_else(|| {
-      let other = self.of_the_others(&account.agent, &self.standings);
-      Ok(Standing {
-        version: other.and_then(|other| other.version.clone()),
-        ..Standing::default()
-      })
+    let standing = known.unwrap_or_else(|| Ok(Standing::default()));
+    let is_missing = matches!(&standing, Err(refusal) if refusal.kind == FailureKind::NotInstalled);
+    let installed = self.installed.get(account.agent.name()).filter(|_| !is_missing);
+    Ok(Checked {
+      installed: installed.cloned(),
+      standing,
     })
   }
 

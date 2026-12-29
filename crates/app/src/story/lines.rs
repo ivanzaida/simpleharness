@@ -8,7 +8,8 @@ use std::mem;
 use std::sync::Arc;
 
 use serde_json::Value;
-use simpleharness_link::chat::{Begun, Entry, Next, Picture, Reply};
+use simpleharness_link::approval::{Decision, Need};
+use simpleharness_link::chat::{Begun, Entry, Next, Picture, Question, Reply};
 use simpleharness_link::commands::Command;
 use simpleharness_link::mail::Mail;
 use simpleharness_link::scripts::ScriptNews;
@@ -306,9 +307,9 @@ impl Chat {
       News::Asked(asked) => {
         self.asked.insert(number, asked.clone());
         if let Some(running) = asked.who.script.as_ref().and_then(|s| self.scripts.get_mut(&s.run)) {
-          running.steps.asks(asked);
+          running.steps.asks(asked, at);
         } else if let Some(lane) = self.lane(helper) {
-          lane.asks(asked);
+          lane.asks(asked, at);
         }
       }
       News::Answered { question, reply } => self.answered(*question, at, Some(reply)),
@@ -353,6 +354,7 @@ impl Chat {
               pictures: Arc::default(),
               at,
               is_meanwhile: false,
+              was_planned: false,
               command: Some(command),
             };
             ScriptPlace::InChat(lane.started(says, run.clone()))
@@ -385,6 +387,7 @@ impl Chat {
         text,
         pictures,
         planned_by,
+        was_planned,
         is_meanwhile,
         command,
       } => {
@@ -394,6 +397,7 @@ impl Chat {
             pictures: pictures.clone(),
             at,
             is_meanwhile: *is_meanwhile,
+            was_planned: *was_planned,
             command: command.clone(),
           },
           Some(by) => Says::OwnMessage(OwnMessage {
@@ -472,7 +476,12 @@ impl Chat {
         lane.goes_on();
         lane.has_summed_up(number);
       }
-      News::Compacts { by, keep, alone } => lane.compacts(number, at, by, keep, *alone),
+      News::Compacts {
+        by,
+        keep,
+        was_planned,
+        alone,
+      } => lane.compacts(number, at, by, keep, *was_planned, *alone),
       News::Compacted(end) => {
         lane.compacted(at, end);
         if let CompactsEnd::Memory { memory, .. } = end {
@@ -494,6 +503,7 @@ impl Chat {
           self.lane.hands(helping.now());
         }
       }
+      News::Program { call, name, became } => lane.programs(number, call, |programs| programs.add(name, *became)),
       News::GoesOnFrom { chat, title } => {
         let (chat, title) = (*chat, title.clone());
         lane.says(number, Key::Entry(number), Says::GoesOnFrom { chat, title });
@@ -549,15 +559,31 @@ impl Chat {
   }
 
   fn answered(&mut self, question: u64, at: u64, reply: Option<&Arc<Reply>>) {
-    let asked = self.asked.remove(&question);
-    if let Some(running) = asked
+    let Some(asked) = self.asked.remove(&question) else {
+      return;
+    };
+    let lane = if let Some(running) = asked
+      .who
+      .script
       .as_ref()
-      .and_then(|a| a.who.script.as_ref())
-      .and_then(|s| self.scripts.get_mut(&s.run))
+      .and_then(|script| self.scripts.get_mut(&script.run))
     {
-      running.steps.answered(question, at, reply);
-    } else if let Some(lane) = asked.and_then(|asked| self.lane(asked.who.helper)) {
-      lane.answered(question, at, reply);
+      &mut running.steps
+    } else if let Some(lane) = self.lane(asked.who.helper) {
+      lane
+    } else {
+      return;
+    };
+    lane.answered(question, at, reply);
+    // Unlike a refused app, a refused request for input has no program event.
+    if let Some(Reply::Decision(Decision::Deny { .. })) = reply.map(Arc::as_ref)
+      && let Question::Approval(approval) = &asked.question
+      && approval
+        .needs
+        .iter()
+        .any(|need| matches!(need, Need::MouseAndKeyboard { .. }))
+    {
+      lane.programs(question, &approval.call.id, |programs| programs.denied_input = true);
     }
   }
 

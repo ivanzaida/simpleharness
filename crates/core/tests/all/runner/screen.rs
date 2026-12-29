@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
-use simpleharness_link::agent::{AccountUsage, Limit};
+use simpleharness_link::agent::{AccountUsage, Checked, Limit, Standing};
 use simpleharness_link::approval::{Decision, Mode};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{
@@ -176,6 +176,17 @@ impl Screen {
 
   pub async fn done(&self, ask: Ask) {
     assert_eq!(self.ask(ask).await, Ok(Reply::Done));
+  }
+
+  pub async fn checked(&self, account: &str) -> Checked {
+    match self.ask(Ask::Standing(account.into())).await {
+      Ok(Reply::Standing(checked)) => checked,
+      other => panic!("{other:?}"),
+    }
+  }
+
+  pub async fn standing(&self, account: &str) -> Result<Standing, Refusal> {
+    self.checked(account).await.standing
   }
 
   pub async fn refused(&self, ask: Ask) -> Refusal {

@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use self::lists::LOOK_LIKE_TEXTS;
+use self::lists::{FOR_NO_PERSON, LOOK_LIKE_TEXTS};
 use self::source::{Found, Key};
 use super::{COUNT, ENGLISH, Part, Texts, form, parts, places};
 
@@ -120,10 +120,11 @@ fn code(folder: &Path, name: &str) -> Files {
       if is_for_tests(&name) {
         continue;
       }
-      match entry.rsplit_once('.') {
-        Some((_, "rs")) => drop(code.insert(name.clone(), content(&folder.join(&name)))),
-        Some(_) => {}
-        None => folders.push(name),
+      let path = folder.join(&name);
+      if path.is_dir() {
+        folders.push(name);
+      } else if name.ends_with(".rs") {
+        code.insert(name, content(&path));
       }
     }
   }
@@ -193,6 +194,9 @@ impl Key<'_> {
 }
 
 fn in_the_code(file: &str, texts: &[(usize, &str)]) -> Vec<String> {
+  if FOR_NO_PERSON.contains(&file) {
+    return Vec::new();
+  }
   let for_nobody = LOOK_LIKE_TEXTS.iter().filter(|(other, _)| *other == file);
   let for_nobody: Vec<&str> = for_nobody.flat_map(|(_, texts)| *texts).copied().collect();
   let texts = texts.iter().filter(|(_, text)| !for_nobody.contains(text));

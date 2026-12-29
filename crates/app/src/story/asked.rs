@@ -6,14 +6,16 @@ use simpleharness_link::question::{Picked, PlanReply};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::question::Answer;
 
-use crate::story::steps::Call;
 use crate::story::steps::words::text;
+use crate::story::steps::{Call, is_a_change};
 use crate::story::{Answers, Asked, Became, Outcome, ProposedPlan};
 
 #[derive(Default)]
 pub struct Permit {
   open: Vec<u64>,
   since: Option<u64>,
+  pub was_asked: bool,
+  is_for_a_change: bool,
   pub is_denied: bool,
   pub is_withdrawn: bool,
   pub server_tool: Option<(String, String)>,
@@ -23,6 +25,8 @@ pub struct Permit {
 impl Permit {
   pub fn asks(&mut self, question: u64, approval: &Approval) {
     self.open.push(question);
+    self.was_asked = true;
+    self.is_for_a_change = is_a_change(&approval.call.tool);
     self.is_withdrawn = false;
     self.server_tool = approval.needs.iter().find_map(|need| match need {
       Need::ServerTool { server, tool, .. } => Some((server.clone(), tool.clone())),
@@ -37,6 +41,10 @@ impl Permit {
 
   pub fn open(&self) -> &[u64] {
     &self.open
+  }
+
+  pub fn asks_for_a_change(&self) -> bool {
+    self.is_for_a_change && !self.open.is_empty()
   }
 
   pub fn answered(&mut self, question: u64, at: u64, reply: &Reply) {

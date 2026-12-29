@@ -27,6 +27,9 @@ const LONGEST_VALUE: usize = 64 * 1024;
 /// In units of UTF-16. Of a field of Win32, the old rich ones first, UI Automation gives no more as its value, and does not
 /// say that there is more.
 const CUT_BY_WINDOWS: [usize; 2] = [4095, 4096];
+/// To find all that have a value, an app goes through each of its controls once more. So those that it tells of in this time are
+/// asked one by one.
+const FEW_VALUES: Duration = Duration::from_millis(100);
 /// Each costs a question of its own.
 const MOST_READ_AS_TEXT: usize = 8;
 
@@ -415,8 +418,16 @@ impl Asker {
     let began = Instant::now();
     let until = last.min(began + self.limits.one_by_one);
     let has_time = || Instant::now() < until;
+    let mut told = match one_by_one {
+      true => Vec::new(),
+      false => values_told_soon(found, until.min(began + FEW_VALUES)),
+    };
+    told.resize(found.raws.len(), None);
+    let is_left = |(raw, told): (&Raw, &Option<_>)| !raw.is_password && has_value(raw) && told.is_none();
+    let are_left = found.raws.iter().zip(&told).any(is_left);
     let mut values: HashMap<Vec<i32>, Option<String>> = HashMap::new();
-    for (condition, is_text) in [(&self.has_value, true), (&self.has_amount, false)] {
+    let conditions = [(&self.has_value, true), (&self.has_amount, false)];
+    for (condition, is_text) in conditions.into_iter().filter(|_| are_left) {
       let wanted = found.raws.iter().filter(|raw| match is_text {
         true => raw.has_value,
         false => raw.range.is_some(),
@@ -452,13 +463,14 @@ impl Asker {
       .map(|raw| !raw.id.is_empty() && times[&*raw.id] == 1)
       .collect();
     let mut read = 0;
-    for ((raw, element), is_alone) in found.raws.iter_mut().zip(&found.elements).zip(is_alone) {
+    let elements = found.elements.iter().zip(told);
+    for ((raw, (element, told)), is_alone) in found.raws.iter_mut().zip(elements).zip(is_alone) {
       let has_value = has_value(raw);
       if raw.is_password || !may_have_a_value(raw) {
         continue;
       }
       // Windows Forms gives the same ID to a menu and to a cell of a table.
-      let known = if is_alone { values.remove(&raw.id) } else { None };
+      let known = told.or_else(|| values.remove(&raw.id).filter(|_| is_alone));
       let mut ask = || {
         if !has_time() || !has_value && read == MOST_READ_AS_TEXT {
           return Err(is_not_asked());
@@ -693,6 +705,26 @@ fn amount(element: &IUIAutomationElement, what: UIA_PROPERTY_ID) -> Option<f64> 
   f64::try_from(&property(element, what)?)
     .ok()
     .filter(|amount| amount.is_finite())
+}
+
+fn values_told_soon(found: &mut Found, until: Instant) -> Vec<Option<Option<String>>> {
+  let mut told = Vec::new();
+  for (raw, element) in found.raws.iter_mut().zip(&found.elements) {
+    if Instant::now() >= until {
+      break;
+    }
+    if raw.is_password || !has_value(raw) {
+      told.push(None);
+      continue;
+    }
+    // SAFETY: a control that is gone is an error like any other.
+    let is_password = unsafe { element.CurrentIsPassword() };
+    // It has become one since it was found.
+    raw.is_password = is_password.as_ref().is_ok_and(|is| is.as_bool());
+    let may_be_asked = is_password.is_ok() && !raw.is_password;
+    told.push(may_be_asked.then(|| value_of(element, raw.has_value).ok()).flatten());
+  }
+  told
 }
 
 fn text(element: &IUIAutomationElement, what: UIA_PROPERTY_ID) -> Option<String> {

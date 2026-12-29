@@ -750,6 +750,7 @@ async fn conversation_of_ten_chats_at_once_stays_whole() {
           what,
           pictures: pictures.clone(),
           planned_by: None,
+          was_planned: false,
           command: None,
         })
         .collect();

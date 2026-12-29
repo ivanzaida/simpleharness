@@ -18,6 +18,7 @@ use tokio::sync::oneshot;
 use super::previous::{Package, digest_of};
 use super::record::{Ended, LOG, Record};
 use super::{FOLDER, Fault, Found, PACKAGES, Source, Updates, system};
+use crate::agent::versions::Versions;
 
 pub const ERRANDS: &str = "--errands-of-updates";
 
@@ -32,6 +33,7 @@ enum Errand {
     version: String,
   },
   Look,
+  Versions,
   Fetch {
     release: String,
     into: PathBuf,
@@ -174,6 +176,10 @@ impl Courier {
     self.does(Errand::Look).await
   }
 
+  pub async fn versions(&self) -> Result<Versions, Fault> {
+    self.does(Errand::Versions).await
+  }
+
   pub async fn fetches(&self, found: &Found) -> Result<Package, Fault> {
     let into = self.folder.as_ref().ok_or(Fault::Ours)?.path().to_owned();
     let release = found.release.clone();
@@ -256,6 +262,7 @@ pub fn runs_errands(mut given: impl Iterator<Item = OsString>) -> ExitCode {
         says(&Ok(()))
       }
       Errand::Look => says(&errands.looks()),
+      Errand::Versions => says(&errands.source.versions()),
       Errand::Fetch { release, into } => says(&errands.fetches(&release, &into)),
       Errand::Install {
         release,

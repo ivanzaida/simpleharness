@@ -7,7 +7,7 @@ use lurq::app::events::{EditCommand, TextInputEvent};
 use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use lurq::ui::Field;
-use simpleharness_link::messages::{Ask, Refusal};
+use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::settings::NewAccount;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::FailureKind;
@@ -293,7 +293,10 @@ async fn try_account(known: &Known, account: NewAccount) -> Result<Trying, Wrong
 }
 
 pub async fn stands(known: &Known, account: &str) -> Result<(), Refusal> {
-  known.ask(Ask::Standing(account.to_owned())).await.map(drop)
+  match known.ask(Ask::Standing(account.to_owned())).await? {
+    Reply::Standing(checked) => checked.standing.map(drop),
+    other => unreachable!("the runner says how an account stands, and not {other:?}"),
+  }
 }
 
 async fn sign_in(known: &Known, account: &str, method: Option<LoginMethod>) -> Result<(), Refusal> {

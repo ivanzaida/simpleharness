@@ -1,15 +1,20 @@
+use std::time::Duration;
+
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
-  CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationElement, UIA_E_TIMEOUT,
-  UIA_IsPasswordPropertyId,
+  CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationElement,
+  IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_E_TIMEOUT, UIA_IsPasswordPropertyId, UIA_TextPatternId,
+  UIA_ValuePatternId,
 };
-use windows::core::{self, BOOL, Interface};
+use windows::core::{self, BOOL, BSTR, Interface};
 
 use super::hangs;
 use crate::hands::patience::{Free, LONGEST_ANSWER, within};
 use crate::hands::{App, Handle, Stop, Trouble, window};
 
 const LONGEST: u32 = 3_000; // milliseconds
+const LONGEST_READ: Duration = Duration::from_secs(1);
+const LONGEST_TEXT: usize = 100_000;
 pub const ANCESTORS: usize = 24;
 
 /// A slow app takes seconds for each answer, and many are asked for one press. So whoever waits for one hears a stop.
@@ -107,6 +112,16 @@ impl Automation {
     self.is(app, element, |element| unsafe { element.CurrentIsPassword() })
   }
 
+  /// `None` if it does not have the focus itself, for then something inside it may.
+  pub fn is_password_with_the_focus(&self, app: &App, element: &IUIAutomationElement) -> Result<Option<bool>, Trouble> {
+    let answer = self.ask(app, element, |element| {
+      // SAFETY: only calls of COM.
+      let (has_focus, is_password) = unsafe { (element.CurrentHasKeyboardFocus()?, element.CurrentIsPassword()?) };
+      Ok(has_focus.as_bool().then(|| is_password.as_bool()))
+    })?;
+    Ok(answer.flatten())
+  }
+
   pub fn is_out_of_sight(&self, app: &App, element: &IUIAutomationElement) -> Result<bool, Trouble> {
     // SAFETY: only calls of COM.
     self.is(app, element, |element| unsafe { element.CurrentIsOffscreen() })
@@ -120,6 +135,32 @@ impl Automation {
   ) -> Result<bool, Trouble> {
     let answer = self.ask(app, element, question)?;
     Ok(answer.is_some_and(|is| is.as_bool()))
+  }
+
+  /// `None` as well if it takes long, if there is more than we take, and for a password.
+  pub fn text(&self, element: &IUIAutomationElement) -> Option<String> {
+    self.read(element, text_in)
+  }
+
+  /// Empty where nothing is selected, and `None` where the app does not say. It can take long where the text does not, so it
+  /// is asked by itself.
+  pub fn selected(&self, element: &IUIAutomationElement) -> Option<String> {
+    self.read(element, selected_in)
+  }
+
+  fn read(
+    &self,
+    element: &IUIAutomationElement,
+    what: fn(&IUIAutomationElement) -> core::Result<Option<BSTR>>,
+  ) -> Option<String> {
+    let element = Free::new(element.clone());
+    let text = within(LONGEST_READ, &self.stop, move || {
+      // SAFETY: only calls of COM.
+      let is_password = unsafe { element.CurrentIsPassword() }.ok()?.as_bool();
+      let text = if is_password { None } else { what(&element).ok()? };
+      text.map(|text| (text.len() <= LONGEST_TEXT).then(|| String::from_utf16_lossy(&text)))
+    });
+    text.flatten().flatten()
   }
 
   pub fn focused(&self, last: Option<IUIAutomationElement>) -> Option<Focused> {
@@ -146,6 +187,32 @@ pub struct Focused {
   pub element: IUIAutomationElement,
   pub is_password: bool,
   pub is_as_before: bool,
+}
+
+fn text_in(element: &IUIAutomationElement) -> core::Result<Option<BSTR>> {
+  // SAFETY: only calls of COM.
+  let text = unsafe {
+    match element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) {
+      Ok(pattern) => pattern.DocumentRange()?.GetText(LONGEST_TEXT as i32 + 1)?,
+      Err(_) => {
+        let pattern: IUIAutomationValuePattern = element.GetCurrentPatternAs(UIA_ValuePatternId)?;
+        pattern.CurrentValue()?
+      }
+    }
+  };
+  Ok(Some(text))
+}
+
+fn selected_in(element: &IUIAutomationElement) -> core::Result<Option<BSTR>> {
+  // SAFETY: only calls of COM.
+  unsafe {
+    let pattern: IUIAutomationTextPattern = element.GetCurrentPatternAs(UIA_TextPatternId)?;
+    let all = pattern.GetSelection()?;
+    match all.Length()? {
+      1 => all.GetElement(0)?.GetText(LONGEST_TEXT as i32 + 1).map(Some),
+      _ => Ok(None),
+    }
+  }
 }
 
 fn own_window(element: &IUIAutomationElement) -> core::Result<Option<Handle>> {

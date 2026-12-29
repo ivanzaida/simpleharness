@@ -52,5 +52,7 @@
   "signed_in_with_chatgpt": "Signed in with ChatGPT",
   "signed_out": "Signed out",
   "title": "Agents",
-  "version": "version {{version}}"
+  "version": "version {{version}}",
+  "version_breaks": "version {{version}}. {{what}}",
+  "version_not_tried": "version {{version}}, not tried with simpleharness yet"
 }

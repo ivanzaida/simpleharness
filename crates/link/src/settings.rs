@@ -94,6 +94,8 @@ pub struct General {
   /// While it is off, nothing at all is sent to the place where updates come from.
   pub looks_for_updates: bool,
   pub suggest_next: bool,
+  /// Whether agents may use the programs of the runner's computer.
+  pub programs: bool,
 }
 
 impl Default for General {
@@ -109,6 +111,7 @@ impl Default for General {
       notify: Notify::default(),
       looks_for_updates: true,
       suggest_next: true,
+      programs: false,
     }
   }
 }
@@ -267,6 +270,8 @@ pub enum Change {
   SuggestNext(bool),
   SearchWith(Option<String>),
   Notify(Notify),
+  /// On counts from the next message on. Off counts at once: what an agent does in a program just then is ended.
+  Programs(bool),
   LooksForUpdates(bool),
 
   AddAccount(NewAccount),

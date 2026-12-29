@@ -1,6 +1,6 @@
 # Computer use
 
-State: merged on 2026-12-26, as one commit. Only `prove` gives an agent the tool; no chat of the app has it yet, see part 3.
+State: merged on 2026-12-26, as one commit. The chats have the tool since task 104 of `modules/everyday.md`, once it is switched on.
 
 **It belongs to the first version of the app:** the user decided so on 2026-12-25. Until then it was an experiment.
 
@@ -78,7 +78,8 @@ handbook is an app like any other.
 **Each action is in the log** as a line of its own in the record of the call: the app, what was done, which way, whether it arrived. It is noted when it happens, so it is there also after a stop. Neither what a window
 shows nor what was typed or set is in it.
 
-**The runner gets the tool only from `prove`,** in `Means::more_tools`, like the other stand-ins in `bin/prove/runner.rs`. `work/room/kit.rs` does not name it for anybody else.
+**`prove` has its own yes,** in `Means::computer` with a `Proof`: the tool is then on whatever the settings say, and `Named` answers in place of the person. All else is as in a chat, also what is drawn on the screen,
+but for a proof in windows that nobody sees.
 
 **New dependencies,** in `[workspace.dependencies]`, then `warm`:
 
@@ -333,13 +334,113 @@ person before something is sent, bought, deleted for good, installed or shared; 
 
 Filled in by whoever runs the module: a table for each agent, script against list, ours against the app of its maker, and what follows from it.
 
+### 106: the time of each part
+
+These runs used the scripted model and two off-screen test windows. In PowerShell, run
+`$env:SIMPLEHARNESS_UNSEEN = "1"` and then `python scripts/dev.py prove computer deepseek --fake 6 7 --yes`.
+That mode refuses mouse and keyboard input and uses the fallback for pictures. It cannot measure the continuous
+capture session on a visible desktop.
+
+The first run measured seconds across all the inputs of each task. `act` includes the time to aim and settle.
+`settle` includes `moved` and the pauses between checks. `since` measures the final comparison for the answer.
+
+| task | seconds | act | look | since | mark | aim | moved | settle | changed | written |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 6. Form: fill it in and send it | 51 | 40.94 | 5.98 | 0.46 | 9.19 | 3.82 | 18.12 | 19.07 | 8.69 | 0.85 |
+| 7. Table: sort it and change a cell | 39 | 28.77 | 7.25 | 1.19 | 5.55 | 4.63 | 11.79 | 12.08 | 5.86 | 0.74 |
+
+Originally each input read the window six to eight times. Reusing the aim as the mark and the last reading for
+`written` brought the form to 34 s and the table to 25 s. Watching pixels between reads brought them to 30 s and
+19 s in one run, 32 s and 23 s in another. After each look began asking about just its window, times ranged
+from 30 to 39 s for the form and 19 to 24 s for the table.
+
+After review, the form used 17 messages and the table used five control actions. Both passed in one call each.
+The last control read now falls inside `settle` and is also timed as `changed`.
+
+| task | seconds | act | look | since | mark | aim | moved | settle | changed | written |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 6. Form | 28 | 20.51 | 4.27 | 0.40 | 0 | 7.66 | 9.14 | 12.16 | 2.03 | 0.00 |
+| 7. Table | 20 | 13.63 | 5.08 | 0.81 | 0 | 3.92 | 3.08 | 8.51 | 3.82 | 0.00 |
+
+A second off-screen run after the capture and focus fixes took 22 s on the form and 18 s on the table.
+Both finished in one call with no real input. The form saved 29 s and the table 21 s against the first run.
+These times vary between runs. The visible desktop still needs its own measurement.
+
+After the canvas and popup fixes, two off-screen runs took 33 s and 32 s for the form, 54 s and 27 s for
+the table. Both tasks finished in one call each time with no real input. Other builds were active. The table
+spent 17.28 s in `look` on the first run and 6.98 s on the repeat. Neither run met both time targets.
+
+After the missing-frame fix, a run with no concurrent build observed in 143 samples took 26 s for the
+form and 20 s for the table. That saved 25 s and 19 s against the first off-screen run. Both tasks passed
+in one call each, with 17 messages on the form, five control actions on the table and no real input.
+Three other runs overlapped builds and took 28/20 s, 44/68 s and 26/26 s respectively.
+
+| task | seconds | act | look | since | mark | aim | moved | settle | changed | written |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 6. Form | 26 | 19.58 | 3.96 | 0.39 | 0 | 7.17 | 8.86 | 11.79 | 1.90 | 0.00 |
+| 7. Table | 20 | 13.40 | 5.23 | 0.82 | 0 | 3.94 | 3.16 | 8.26 | 3.58 | 0.00 |
+
+With the production reader and a simulated mouse, an unchanged message click reads the controls twice.
+Ctrl+click, a plain click on a control that takes no message, and a drag each take three reads including the
+final comparison. A fixed owned popup clear of the targets also took three reads for a drag or a wheel turn.
+A drag checks both ends against the same control tree just before pressing. Points that depend on pixels
+share a picture taken after that read. When a change of foreground makes the name of a button decisive,
+the name is checked after capture.
+If the person intervenes or the target moves, the hands aim again. A field set takes at most three reads
+including the script's look.
+
+The test window used to be covered before it painted. `made::colour` now requests a paint immediately.
+Both `look_does_not_take_an_old_picture_of_a_covered_window` and `hands_look::covered` saw the new colour
+after a covered test window changed. The menu case on the real screen still needs a live check.
+
+### SH-114: where the seconds of settling go
+
+Middle of five runs each, as a release, off the screen, with no other build on the PC:
+`$env:SIMPLEHARNESS_UNSEEN = "1"`, then `simpleharness-prove computer deepseek --fake 6 7 --yes --times 5`. `quiet` is the time spent
+waiting, `picture` capturing, `compare` comparing the pixels, and `changed` reading the controls once it is quiet. The four make up `settle`.
+
+| task | seconds | act | look | since | aim | settle | quiet | picture | compare | changed |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 6. Form | 17 | 13.25 | 2.23 | 0.20 | 3.98 | 7.99 | 2.85 | 2.54 | 0.00 | 2.59 |
+| 7. Table | 37 | 23.00 | 11.03 | 1.76 | 8.73 | 12.82 | 1.49 | 3.32 | 0.00 | 8.11 |
+
+For each of the 17 inputs of the form that is 0.17 s of waiting, 0.15 s of capturing and 0.15 s of reading. For each of the 5 of the
+table it is 0.30, 0.66 and 1.62 s. So the table is slow because its controls are read, wherever that happens: `look`, `since`, `aim`
+and `changed` together are 30 of its 37 seconds.
+
+What each step made of it, again the middle of five runs. From the third line on other builds ran on the PC now and then, and the
+same program took up to 5 s more or less for the table. So less than a second is no result there.
+
+| after | form | table | what it saved |
+|---|---:|---:|---|
+| nothing | 17 | 37 | |
+| `4d0993b58`: few values are asked for one by one | 12 | 20 | `look`, `since`, `aim` and `changed` no longer search the window for values |
+| `86e7c27ce`: the quiet counts between the beginnings of two pictures | 12 | 24 | 0.4 s of `quiet` in the form; the table ran beside other builds |
+| `862c35bfe`: what was read once the window had settled is not read again | 11 | 16 | nearly all of `look` and `since`: 1.3 s and 6.4 s |
+| `f8e0ab688`: 50 ms of rest and not 200 once a set value was read back | 10 and 11 | 17 and 19 | 0.6 s of `quiet` in the form; the table sets one cell |
+| `975ca4ca9`: the quiet counts from the end of a picture, and a choice rests for 200 ms | 9 and 9 | 13 and 15 | nothing: these ran on a quieter PC, but for the 15 s |
+
+The step before the last had the quiet count from the beginning of the first picture. In a window that is on the screen that one opens
+the capture and can take long, so the quiet was over before any was seen. All of this was measured off the screen, where that does not
+show.
+
+Tried and taken out again: to read only the card of a control before an act that needs no place on the screen, if the pixels are the
+same. The table took 16 to 20 s with it and 16 to 21 s without.
+
+With no other build on the PC the table takes 13 s and not 12. Each of its 5 acts reads all 375 controls twice, just before it and once it is quiet. WPF takes 0.5
+to 1 s for that, and at least 0.2 s even if only one property is asked for. What would save more, and what it costs:
+
+- Before an act read only the control and what holds it, and trust the pixels for the rest: up to 4 s. Then nobody sees that the
+  number stands beside another name than before if that is not in sight.
+- After an act leave out the reading if the pixels changed: nothing here, for the next look needs it. An agent that does not look
+  would save 1 s for each act, but hear less of what changed.
+- 50 ms of rest after every act: about 0.1 s for each. A list that fills after a moment would be read half full.
+
 ## Left out
 
 For the third part, found while this one was built:
 
-- A tool cannot learn yet whether the model sees, and how large a picture it takes. Here `prove` says it. Task 104.
-- `dev.py open` does not copy `simpleharness-hands`. Task 104.
 - **Going back in a chat, and `/compact`.** After either the agent does not know any more what a window has told it, and the door forgets which files it has read. The hands do not: the numbers that they have given count on,
-  each for what stood near it, and so does `memory`.
+  each for what stood near it. `memory` is empty after going back, and stays with `/compact`.
 - **An allowed app can start programs.** In Explorer, and in the box of nearly every app for opening a file, a command typed into the line with the address is run. So whoever allows an app allows more than what its
   window shows. The question has to say so, and somebody has to think about what can be done against it.

@@ -4,10 +4,11 @@ use std::time::Duration;
 use lurq::layout::render_list::GlyphCmd;
 use serde_json::json;
 use simpleharness::known::OpenChat;
-use simpleharness_link::chat::Begun;
+use simpleharness_link::approval::{Approval, Decision};
+use simpleharness_link::chat::{Begun, Question, Reply};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told::Told;
-use simpleharness_link::turn::{Ended, Failure, FailureKind, Step};
+use simpleharness_link::turn::{Ended, Failure, FailureKind, Step, ToolCall};
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES};
@@ -32,10 +33,17 @@ fn shown(screen: &Screen<'_>) -> OpenChat {
   screen.desk.known.shown().get_untracked()
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Moves {
+  Nothing,
+  Thoughts,
+  /// A text, a step of the plan or something that needs the person.
+  All,
+}
+
 struct Beat {
   at: u64,
-  /// A text, a step of the plan or something that needs the person.
-  moves: bool,
+  moves: Moves,
   plays: Box<dyn Fn(&mut Conversation)>,
 }
 
@@ -47,7 +55,7 @@ struct Score {
 }
 
 impl Score {
-  fn beat(&mut self, at: u64, moves: bool, plays: impl Fn(&mut Conversation) + 'static) {
+  fn beat(&mut self, at: u64, moves: Moves, plays: impl Fn(&mut Conversation) + 'static) {
     let plays = Box::new(plays);
     self.beats.push(Beat { at, moves, plays });
   }
@@ -55,7 +63,7 @@ impl Score {
   fn thinks(&mut self, pieces: u64) {
     for piece in 0..pieces {
       let words = format!("Clue {piece} of {} says that a row is lost.\n", self.steps);
-      self.beat(self.at + 300 * piece, false, move |chat| {
+      self.beat(self.at + 300 * piece, Moves::Thoughts, move |chat| {
         chat.step(Step::Thought(words.clone()));
       });
     }
@@ -69,10 +77,10 @@ impl Score {
       let kind = if *time <= 500 { "short" } else { "long" };
       let path = format!("{kind}-{}.rs", self.steps);
       let begun = id.clone();
-      self.beat(self.at, false, move |chat| {
+      self.beat(self.at, Moves::Nothing, move |chat| {
         chat.calls(&begun, "read_file", json!({ "path": path }));
       });
-      self.beat(self.at + time, false, move |chat| chat.gives(&id, "1"));
+      self.beat(self.at + time, Moves::Nothing, move |chat| chat.gives(&id, "1"));
     }
     self.at += times.iter().max().unwrap() + TICK;
   }
@@ -88,7 +96,7 @@ impl Score {
       json!({ "step": format!("Part {step}"), "status": state })
     });
     let steps = steps.collect::<Vec<_>>();
-    self.beat(at, true, move |chat| {
+    self.beat(at, Moves::All, move |chat| {
       chat.uses(&id, "update_plan", json!({ "plan": steps }), "Done.")
     });
     self.at += 200;
@@ -96,18 +104,18 @@ impl Score {
 
   fn writes(&mut self) {
     let words = format!("After {} steps this is known.", self.steps);
-    self.beat(self.at, true, move |chat| chat.text(&words));
+    self.beat(self.at, Moves::All, move |chat| chat.text(&words));
     self.at += 700;
   }
 }
 
-fn thirty_steps(thinks: bool) -> Score {
+fn thirty_steps() -> Score {
   let mut score = Score {
     at: 600,
     ..Score::default()
   };
   for round in 0..5 {
-    if thinks && round % 2 == 0 {
+    if round % 2 == 0 {
       score.thinks(3);
     }
     score.runs_at_once(&[200]);
@@ -116,7 +124,7 @@ fn thirty_steps(thinks: bool) -> Score {
       score.plans(round);
     }
     score.runs_at_once(&[100, 800, 2300]);
-    if thinks && round % 2 == 1 {
+    if round % 2 == 1 {
       score.thinks(4);
     }
     score.runs_at_once(&[300]);
@@ -147,13 +155,30 @@ impl Painted {
         .zip(&other.below)
         .all(|(one, other)| is_same(one, other))
   }
+
+  fn is_lower_than(&self, other: &Self) -> f32 {
+    self.work - other.work
+  }
+
+  /// The line at work and all that is below it, by the same.
+  fn moved_as_one(&self, other: &Self) -> bool {
+    let lower = self.is_lower_than(other);
+    let back = Self {
+      work: self.work - lower,
+      below: self.below.iter().map(|y| y - lower).collect(),
+      rows: self.rows,
+    };
+    back.stands_as(other)
+  }
 }
 
 fn painted(screen: &mut Screen<'_>) -> Painted {
   let view = screen.bounds("lines-in-sight");
   let chat = shown(screen);
   let list = screen.drawn();
-  let of_chat = |glyph: &&GlyphCmd| glyph.x >= view.x && (view.y..view.y + view.height).contains(&glyph.y);
+  let of_chat = |glyph: &&GlyphCmd| {
+    (view.x..view.x + view.width).contains(&glyph.x) && (view.y..view.y + view.height).contains(&glyph.y)
+  };
   let turning = list.glyphs.iter().filter(of_chat);
   let turning = turning.filter(|glyph| glyph.transform != [1.0, 0.0, 0.0, 1.0]);
   // It turns around its first corner and is put where its middle stays.
@@ -182,15 +207,16 @@ fn begun_by(by: &Begun, mut chat: Conversation) -> Stage {
 }
 
 fn plays_at_the_end(by: &Begun) {
-  plays(by, long_before(), thirty_steps(true), false);
+  plays(by, long_before(), false);
 }
 
 fn plays_in_a_short_chat(by: &Begun) {
   let chat = Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0);
-  plays(by, chat, thirty_steps(false), true);
+  plays(by, chat, true);
 }
 
-fn plays(by: &Begun, chat: Conversation, score: Score, is_short: bool) {
+fn plays(by: &Begun, chat: Conversation, is_short: bool) {
+  let score = thirty_steps();
   let stage = begun_by(by, chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
@@ -207,19 +233,35 @@ fn plays(by: &Begun, chat: Conversation, score: Score, is_short: bool) {
   let mut beats = score.beats.iter().peekable();
   let mut stood = painted(&mut screen);
   let mut told = BTreeSet::new();
+  // Folding takes 160 ms.
+  let (mut thinks, mut folds_until, mut pushed) = (false, 0, false);
   for now in (0..score.at).step_by(TICK as usize) {
     stage.chat(CSV, |chat| chat.at = scene::now() + now);
     let mut may_move = false;
     while let Some(beat) = beats.next_if(|beat| beat.at <= now) {
       stage.chat(CSV, |chat| (beat.plays)(chat));
-      may_move |= beat.moves;
+      may_move |= beat.moves == Moves::All;
+      if thinks && beat.moves != Moves::Thoughts {
+        folds_until = now + 3 * TICK;
+      }
+      thinks = beat.moves == Moves::Thoughts;
     }
+    let folds = now < folds_until;
+    let stands_well = |stands: &Painted, stood: &Painted| {
+      let lower = stands.is_lower_than(stood);
+      let by_thoughts = is_short && (thinks && lower > 0.0 || folds && lower < 0.0);
+      stands.stands_as(stood) || by_thoughts && stands.moved_as_one(stood)
+    };
     for _ in 0..3 {
       stage.backstage.settle();
       screen.turn();
       let stands = painted(&mut screen);
       if !may_move {
-        assert!(stands.stands_as(&stood), "after {now} ms: {stands:?}, before {stood:?}");
+        pushed |= !stands.stands_as(&stood);
+        assert!(
+          stands_well(&stands, &stood),
+          "after {now} ms: {stands:?}, before {stood:?}"
+        );
         assert!(
           stands.rows >= stood.rows,
           "after {now} ms: {stands:?}, before {stood:?}"
@@ -244,13 +286,14 @@ fn plays(by: &Begun, chat: Conversation, score: Score, is_short: bool) {
     screen.wait(Duration::from_millis(TICK));
     let stands = painted(&mut screen);
     assert!(
-      may_move || stands.stands_as(&stood),
+      may_move || stands_well(&stands, &stood),
       "after {now} ms: {stands:?}, before {stood:?}"
     );
     stood = stands;
   }
   assert!(beats.next().is_none());
   assert!(told.len() > 10, "{told:?}");
+  assert_eq!(pushed, is_short, "only there thoughts push the line down");
   if is_short {
     assert_eq!(screen.bounds(&asked), stood_at_first, "it still fits");
   }
@@ -273,7 +316,7 @@ fn plays_for_who_has_scrolled_up(by: &Begun) {
     .filter(|(at, _)| at.y >= view.y && at.y + at.height <= view.y + view.height)
     .collect();
   assert!(seen.len() > 2);
-  let score = thirty_steps(true);
+  let score = thirty_steps();
   let mut beats = score.beats.iter().peekable();
   for now in (0..score.at).step_by(TICK as usize) {
     stage.chat(CSV, |chat| chat.at = scene::now() + now);
@@ -711,9 +754,13 @@ fn at_work_what_opened_steps_have_printed_stays_until_the_last_is_over() {
   assert_eq!(screen.said(&line, "a11y_expanded").as_deref(), Some("false"));
 }
 
-/// Whether the reply has moved in any frame, by how much the middle of the reason is lower than that of the line, and how
-/// high the reason is.
-fn ends_after(begins: impl FnOnce(&mut Conversation), how: &Ended) -> (Vec<f32>, f32, f32) {
+struct AtTheEnd {
+  reply_stood_at: Vec<f32>,
+  reason_is_lower_by: f32,
+  reason_is_high: f32,
+}
+
+fn ends_after(begins: impl FnOnce(&mut Conversation), how: &Ended) -> AtTheEnd {
   let stage = begun("Look.");
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
@@ -754,7 +801,11 @@ fn ends_after(begins: impl FnOnce(&mut Conversation), how: &Ended) -> (Vec<f32>,
     screen.picture(&format!("at-work-ended-{width}"));
     assert_eq!(screen.sticks_out_of("lines"), Vec::<String>::new(), "{how:?}");
   }
-  (stood, moved, end.height)
+  AtTheEnd {
+    reply_stood_at: stood,
+    reason_is_lower_by: moved,
+    reason_is_high: end.height,
+  }
 }
 
 #[test]
@@ -861,9 +912,10 @@ fn at_work_why_a_turn_has_ended_takes_the_place_of_the_line_whatever_the_reason(
       },
       &how,
     );
-    for (stood, moved, height) in [after_a_text, after_a_step] {
+    for end in [after_a_text, after_a_step] {
+      let stood = end.reply_stood_at;
       assert_eq!(stood.len(), 1, "the reply has moved: {stood:?} {how:?}");
-      assert_eq!((moved, height), (0.0, 28.0), "{how:?}");
+      assert_eq!((end.reason_is_lower_by, end.reason_is_high), (0.0, 28.0), "{how:?}");
     }
   }
 }
@@ -886,4 +938,45 @@ fn at_work_the_first_step_that_is_over_moves_nothing() {
   assert_eq!((screen.bounds(&asked), screen.bounds("at-work")), stood);
   let done = screen.bounds(&done);
   assert_eq!(done.y + done.height + 8.0, stood.1.y);
+}
+
+#[test]
+fn at_work_commands_that_are_not_allowed_yet_wait_and_their_time_begins_with_the_yes() {
+  let stage = begun("Look.");
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits_id("at-work");
+  let given = |id: &str| ToolCall {
+    id: id.to_owned(),
+    tool: "run_command".to_owned(),
+    arguments: json!({ "command": id }),
+  };
+  let mut question = 0;
+  goes_to(&stage, 0, |chat| {
+    for id in ["build", "check", "test"] {
+      chat.step(Step::ToolCall(given(id)));
+    }
+    let approval = Approval {
+      call: given("build"),
+      needs: Vec::new(),
+      changes: Vec::new(),
+      offers: Vec::new(),
+    };
+    question = chat.asks(who("Codex"), Question::Approval(approval));
+  });
+  for _ in 0..8 {
+    screen.settle();
+    screen.wait(Duration::from_millis(500));
+  }
+  assert!(!screen.is_there("at-work"), "{}", screen.texts());
+  assert!(!screen.shows("Running"), "{}", screen.texts());
+  goes_to(&stage, 4000, |chat| {
+    chat.answered(question, Reply::Decision(Decision::Allow { offer: None }));
+  });
+  screen.settle();
+  screen.wait(Duration::from_millis(500));
+  screen.awaits("Running");
+  let says = screen.text("at-work");
+  assert!(says.contains("build") && !says.contains("more"), "{says}");
+  assert!(!says.contains(" s"), "it has only begun: {says}");
 }

@@ -150,10 +150,6 @@ fn first_picture() -> Read {
   }
 }
 
-fn awaited(screen: &Screen<'_>) -> usize {
-  screen.ids("message-awaited-").len()
-}
-
 fn goes_into(screen: &mut Screen<'_>, project: &str) {
   screen.click("under-box-project");
   screen.awaits_id("project-menu");
@@ -764,6 +760,71 @@ fn slash_waits_for_the_skills_before_it_sends_what_could_be_one() {
 }
 
 #[test]
+fn slash_forgets_an_enter_that_was_pressed_while_a_picture_was_on_its_way() {
+  for (text, is_drawn) in [("/zzzz", true), ("/zzzz", false), ("/harb", true)] {
+    let stage = Stage::drawn();
+    let held = stage.holds_replies(is_commands);
+    let mut screen = opened(&stage);
+    writes(&mut screen, text);
+    assert!(!screen.is_there(MENU));
+    let read = reads_slowly(&screen, 1, first_picture());
+    if is_drawn {
+      screen.settle();
+    }
+    screen.key("Enter");
+    screen.settle();
+    drop(read);
+    let draft = shown(&screen).draft.clone();
+    screen.until("it is read", |_| draft.pictures.with_untracked(|all| !all.is_empty()));
+    screen.settle();
+    drop(held);
+    stage.rests();
+    screen.settle();
+    assert!(said(&stage).is_empty(), "{text}: it does not go by itself");
+    assert_eq!(screen.value(TEXT), text, "and nothing is taken from the menu");
+    if text == "/zzzz" {
+      screen.key("Enter");
+      screen.settle();
+      let [said] = &said(&stage)[..] else {
+        panic!("it goes once");
+      };
+      assert_eq!((&*said.text, said.images.len()), (text, 1));
+    }
+  }
+}
+
+#[test]
+fn slash_menu_does_nothing_by_enter_while_a_picture_is_on_its_way() {
+  for (text, waits_for_the_list) in [("/compact", false), ("/harb", true)] {
+    let stage = Stage::drawn();
+    let held = waits_for_the_list.then(|| stage.holds_replies(is_commands));
+    let mut screen = opened(&stage);
+    writes(&mut screen, text);
+    assert_eq!(screen.is_there(MENU), !waits_for_the_list);
+    if waits_for_the_list {
+      screen.key("Enter");
+      screen.settle();
+    }
+    let read = reads_slowly(&screen, 1, first_picture());
+    if !waits_for_the_list {
+      screen.key("Enter");
+      screen.settle();
+      screen.key("Enter");
+    }
+    drop(held);
+    stage.rests();
+    screen.settle();
+    drop(read);
+    let draft = shown(&screen).draft.clone();
+    screen.until("it is read", |_| draft.pictures.with_untracked(|all| !all.is_empty()));
+    stage.rests();
+    screen.settle();
+    assert_eq!(screen.value(TEXT), text);
+    assert!(said(&stage).is_empty(), "{text}");
+  }
+}
+
+#[test]
 fn slash_menu_takes_with_enter_a_skill_that_is_told_only_then() {
   let stage = Stage::drawn();
   let held = stage.holds_replies(is_commands);
@@ -856,7 +917,7 @@ fn slash_new_takes_words_pictures_and_named_files_along() {
 }
 
 #[test]
-fn slash_new_takes_a_picture_along_that_is_still_read() {
+fn slash_new_waits_for_a_picture_that_is_still_read() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage);
   let before = shown(&screen);
@@ -864,23 +925,22 @@ fn slash_new_takes_a_picture_along_that_is_still_read() {
   let read = reads_slowly(&screen, 1, first_picture());
   screen.key("Ctrl+Home");
   writes(&mut screen, "/new");
+  assert_eq!(
+    rows(&screen),
+    ["/new Start a new chat a picture is still being prepared"]
+  );
+  screen.key("Enter");
+  screen.settle();
+  assert!(shown(&screen) == before);
+  drop(read);
+  let pictures = before.draft.pictures.clone();
+  screen.until("it is read", |_| !pictures.with_untracked(|all| all.is_empty()));
+  writes(&mut screen, " ");
   screen.key("Enter");
   screen.settle();
   let new = shown(&screen);
-  assert!(new != before);
-  assert_eq!(awaited(&screen), 1, "its place is there already");
-  screen.wait(DOUBLE);
-  screen.key("Enter");
-  screen.settle();
-  assert!(said(&stage).is_empty() && new.sending.get_untracked());
-  drop(read);
-  screen.settle();
-  let [said] = &said(&stage)[..] else {
-    panic!("it goes once");
-  };
-  assert_eq!(said.text, "What is wrong here?");
-  assert_eq!(said.images, [both()[0].image.clone()]);
-  assert!(before.draft.is_empty() && new.draft.is_empty());
+  assert!(new != before && before.draft.is_empty());
+  has(&new, "What is wrong here?", both().into_iter().take(1));
 }
 
 #[test]
@@ -990,10 +1050,9 @@ fn slash_new_waits_for_a_new_chat_that_is_on_its_way() {
   screen.click(TEXT);
   let before = shown(&screen);
   writes(&mut screen, "/new the second one");
-  let read = reads_slowly(&screen, 1, first_picture());
-  screen.key("Enter");
+  before.draft.pictures.set(first_picture().pictures.into());
   screen.settle();
-  drop(read);
+  screen.key("Enter");
   screen.settle();
   assert!(before.draft.is_empty(), "the picture goes along as well");
   drop(held);

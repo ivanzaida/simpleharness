@@ -7,7 +7,7 @@ use simpleharness_link::chat::{Listed, Message, Now, Question, Reply as Answer, 
 use simpleharness_link::later::{Every, First, Times, When};
 use simpleharness_link::messages::{Ask, News, Reply, TakenOut, Until, With};
 use simpleharness_link::pages::{
-  AllowedPage, Does, Happened, On, PageNow, Problem, Refused, Said as PageSaid, Shot, WhyNot,
+  AllowedPage, Does, Happened, On, PageNow, PersonHas, Problem, Refused, Said as PageSaid, Shot, WhyNot,
 };
 use simpleharness_link::question::{AskedInPage, Who};
 use simpleharness_link::told::Told;
@@ -116,6 +116,8 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
     mode: Mode::Write,
     now: Now::Idle,
     ended: None,
+    over_before: 0,
+    still_open: Vec::new(),
     next_planned: None,
     agent_has_planned: false,
     missed: None,
@@ -196,7 +198,7 @@ fn message_of_going_back_is_not_taken_for_something_else_by_an_older_version() {
   assert!(read(serde_json::to_value(meanwhile).unwrap()).is_err());
 }
 
-fn of_waiting() -> [Ask; 9] {
+fn of_waiting() -> [Ask; 10] {
   let when = |first, every| When { first, every };
   [
     Ask::Plan {
@@ -223,6 +225,12 @@ fn of_waiting() -> [Ask; 9] {
     Ask::LetGoPlanned { chat: 3, planned: 8 },
     Ask::TakeOut { chat: 3, waiting: 8 },
     Ask::PutBack {
+      chat: 3,
+      waiting: 8,
+      message: message(),
+      with: with(),
+    },
+    Ask::PutBackChanged {
       chat: 3,
       waiting: 8,
       message: message(),
@@ -255,7 +263,7 @@ fn message_that_waits_is_asked_for_and_comes_back_whole() {
     ..taken_out.clone()
   };
   let took_out = [Some(taken_out), Some(planned), None].map(Reply::TookOut);
-  for reply in took_out.into_iter().chain([Reply::SentFirst(true)]) {
+  for reply in took_out.into_iter().chain([Reply::SentFirst(true), Reply::AgentHasIt]) {
     let sent = serde_json::to_string(&reply).unwrap();
     assert_eq!(serde_json::from_str::<Reply>(&sent).unwrap(), reply, "{sent}");
   }
@@ -432,6 +440,7 @@ fn message_to_a_page_arrives_whole() {
       call: u64::MAX,
       chat: 7,
       who: who.clone(),
+      turn: Some(12),
       page: (!matches!(does, Does::Show(_) | Does::List)).then(|| page.clone()),
       does,
     });
@@ -454,6 +463,7 @@ fn message_from_a_page_arrives_whole() {
     address: there.clone(),
     title: "Harbour office".into(),
     let_in: true,
+    by_way_of: vec!["https://login.example".into()],
     problems: vec![Problem {
       number: 9,
       site: "https://harbour-office.example".into(),
@@ -465,6 +475,7 @@ fn message_from_a_page_arrives_whole() {
       happened(Refused::Window(there.clone())),
       happened(Refused::Download(there.clone())),
       happened(Refused::Program(address("mailto:a@b.example"))),
+      happened(Refused::Site("https://login.example".into())),
     ],
   };
   let answers = [
@@ -487,7 +498,11 @@ fn message_from_a_page_arrives_whole() {
     Err(WhyNot::Closed),
     Err(WhyNot::OnlyTheirs),
     Err(WhyNot::OnlyTheyClose),
-    Err(WhyNot::Elsewhere(there)),
+    Err(WhyNot::Elsewhere {
+      address: there,
+      by_way_of: vec!["https://login.example".into()],
+    }),
+    Err(WhyNot::Unclear),
     Err(WhyNot::TooLate),
     Err(WhyNot::Failed("There is no \"Save\".".into())),
   ];
@@ -495,7 +510,17 @@ fn message_from_a_page_arrives_whole() {
     .into_iter()
     .map(|answer| Ask::PageSays { call: u64::MAX, answer })
     .collect();
-  asks.extend([true, false].map(|for_person| Ask::PageWaits { call: 1, for_person }));
+  let waits = [
+    (false, None),
+    (true, None),
+    (true, Some(PersonHas::AnsweredThePage)),
+    (true, Some(PersonHas::LeftThePage)),
+  ];
+  asks.extend(waits.map(|(for_person, until)| Ask::PageWaits {
+    call: 1,
+    for_person,
+    until,
+  }));
   for ask in asks {
     let sent = serde_json::to_string(&ask).unwrap();
     let heard: Ask = serde_json::from_str(&sent).unwrap();

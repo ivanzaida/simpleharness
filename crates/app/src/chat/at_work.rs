@@ -18,6 +18,7 @@ use tokio::sync::watch;
 use tokio_util::task::AbortOnDropHandle;
 
 use self::pace::{Now, Pace, Told};
+use crate::chat::step::in_page::{InPage, is_beside};
 use crate::chat::step::output::forget;
 use crate::chat::step::{StepLine, StepLineProps, below, name, thought};
 use crate::chat::title::TitleNow;
@@ -25,6 +26,7 @@ use crate::chat::transcript::TranscriptProps;
 use crate::chat::transcript::reading::Reading;
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat, lock};
+use crate::place::Pane;
 use crate::story::{AtWork, Key, Line, Opens, Says, Step};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -154,6 +156,13 @@ impl Component for AtWorkLine {
           desk.side.open(of.chat.pane_of(&desk.known, of.helper, pane));
           return;
         }
+        if let [only] = &*steps
+          && let Some(used) = step_of(only).and_then(|step| is_beside(&desk, &of.chat, of.helper, step))
+        {
+          desk.pages.bring_to_front(&of.chat, used.tab);
+          desk.side.open(Pane::Browser);
+          return;
+        }
         let was_open = is_open(&of.chat, of.helper, &steps);
         if let Some(reading) = reading.as_ref().filter(|_| !was_open) {
           reading.opens(&element);
@@ -230,7 +239,9 @@ impl Component for AtWorkLine {
       Now::Runs(steps) => steps.clone(),
       _ => Arc::default(),
     };
-    let does = self.does(&told, &words);
+    let first = steps.first().and_then(|line| step_of(line));
+    let in_page = first.and_then(|step| InPage::of(&self.desk, &of.chat, of.helper, step));
+    let does = self.does(&told, in_page.as_ref(), &words);
     self
       .asks_again_at
       .send_if_modified(|at| std::mem::replace(at, next) != next);
@@ -243,6 +254,7 @@ impl Component for AtWorkLine {
     let opens = match &*listed {
       [] => self.opens_the_thought(&of, &steps),
       [only] => match step_of(only).map(|step| &step.opens) {
+        _ if in_page.is_some() => in_page.as_ref().map_or(Marks::Nothing, InPage::opens),
         None | Some(Opens::Nothing) => Marks::Nothing,
         Some(Opens::Pane(_)) => Marks::Pane { is_open: false },
         Some(_) => Marks::Below {
@@ -296,7 +308,7 @@ impl Component for AtWorkLine {
       },
       does,
       since: told.since,
-      counts: told.counts,
+      counts: told.counts && in_page.as_ref().is_none_or(InPage::counts),
       opens,
       link_in_pane: false,
       on_press: self.on_press.clone(),
@@ -347,7 +359,7 @@ impl AtWorkLine {
     }
   }
 
-  fn does(&self, told: &Told, words: &Words) -> Does {
+  fn does(&self, told: &Told, in_page: Option<&InPage>, words: &Words) -> Does {
     let steps = match &told.now {
       Now::Thinks => return Does::Thinks,
       Now::Writes => return Does::Writes,
@@ -357,6 +369,16 @@ impl AtWorkLine {
     let Some(step) = steps.first().and_then(|line| step_of(line)) else {
       return Does::Waits;
     };
+    let more = steps.len() - 1;
+    if let Some(in_page) = in_page {
+      let (did, about, result) = in_page.says(step, words, &self.desk.clock);
+      return Does::Runs {
+        did,
+        about: about.into(),
+        result,
+        more,
+      };
+    }
     let did = match step.did.chat() {
       Some(chat) => &step.did.with_chat(self.title.get(&self.desk.known, chat)),
       None => &step.did,
@@ -366,7 +388,7 @@ impl AtWorkLine {
       did,
       about: about.into(),
       result: step.result(words),
-      more: steps.len() - 1,
+      more,
     }
   }
 

@@ -8,6 +8,7 @@ use simpleharness_link::goal::Checked;
 use simpleharness_link::helper::{Stage, Stopper, Terms};
 use simpleharness_link::later::PlannedBy;
 use simpleharness_link::mail::Mail;
+use simpleharness_link::tools::Became as ProgramBecame;
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, SumsUp, ToolAnswer};
 use simpleharness_link::woken::Became;
 
@@ -27,6 +28,7 @@ pub enum News {
     text: String,
     pictures: Arc<[Picture]>,
     planned_by: Option<PlannedBy>,
+    was_planned: bool,
     is_meanwhile: bool,
     command: Option<Command>,
   },
@@ -75,6 +77,7 @@ pub enum News {
   Compacts {
     by: Begun,
     keep: String,
+    was_planned: bool,
     alone: bool,
   },
   Compacted(CompactsEnd),
@@ -83,6 +86,11 @@ pub enum News {
   Changed {
     call: String,
     files: Arc<[Edited]>,
+  },
+  Program {
+    call: String,
+    name: String,
+    became: ProgramBecame,
   },
   Asked(Arc<Asked>),
   Answered {
@@ -118,6 +126,7 @@ impl From<Entry> for Event {
       what,
       pictures,
       planned_by,
+      was_planned,
       command,
       ..
     } = entry;
@@ -125,6 +134,7 @@ impl From<Entry> for Event {
       text,
       pictures: pictures.clone().into(),
       planned_by: planned_by.clone(),
+      was_planned,
       is_meanwhile,
       command: command.clone(),
     };
@@ -178,7 +188,15 @@ impl From<Entry> for Event {
       }
       What::Withdrawn { question } => (None, News::Withdrawn(question)),
       What::Ended(how) => (None, News::Ended(how)),
-      What::Compacts { by, keep, alone } => (None, News::Compacts { by, keep, alone }),
+      What::Compacts { by, keep, alone } => {
+        let compacts = News::Compacts {
+          by,
+          keep,
+          was_planned,
+          alone,
+        };
+        (None, compacts)
+      }
       What::Compacted(became) => (None, News::Compacted(ended(became))),
       What::Checked(checked) => (None, News::Checked(Arc::new(checked))),
       What::SentBy { script, text } => (None, News::SentBy(script, text)),
@@ -210,6 +228,14 @@ impl From<Entry> for Event {
         };
         (None, news)
       }
+      What::Program(of) => (
+        of.helper,
+        News::Program {
+          call: of.call,
+          name: of.name,
+          became: of.became,
+        },
+      ),
       What::GoesOnFrom { chat, title } => (None, News::GoesOnFrom { chat, title }),
     };
     Self {

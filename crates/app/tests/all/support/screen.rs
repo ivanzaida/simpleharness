@@ -117,6 +117,13 @@ impl<'s> Screen<'s> {
   }
 
   #[track_caller]
+  pub fn is_dimmed(&mut self, id: &str) -> bool {
+    let own = self.controls().into_iter().find(|control| control.id == id);
+    let own = own.unwrap_or_else(|| panic!("nobody can press {id}"));
+    own.is_unavailable || self.points_at(&own).iter().all(|at| at.is_disabled)
+  }
+
+  #[track_caller]
   pub fn until(&mut self, what: &str, holds: impl FnMut(&mut Self) -> bool) {
     self.until_within(PATIENCE, what, holds);
   }

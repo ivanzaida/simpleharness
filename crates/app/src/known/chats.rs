@@ -9,7 +9,8 @@ pub use sending::{send, stop, try_again, waits, waits_no_more};
 pub use stand::OfLook;
 use waiting::hold_again;
 pub use waiting::{
-  change_goal, compact, hold_planned, let_go_planned, put_back, put_back_all, send_first, send_now, take_out, tell_now,
+  change_goal, compact, hold_planned, let_go_planned, put_back, put_back_all, put_back_changed, remove, send_first,
+  send_now, take_out, tell_now,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -165,6 +166,10 @@ fn written_in(known: &Known, new: &OpenChat) -> Option<String> {
 pub fn project_of_draft(known: &Known) -> Option<String> {
   let chat = list(known).change(|list| list.new_chat());
   written_in(known, &chat)
+}
+
+pub fn chat(known: &Known, id: ChatId) -> OpenChat {
+  list(known).change(|list| list.beside(id, known))
 }
 
 pub fn new_chat(known: &Known) -> OpenChat {
@@ -423,7 +428,7 @@ async fn for_script(known: &Known, project: String) -> Result<(OpenChat, Place),
       simpleharness_ui::signals::until(&chat.sending, |sending| !*sending).await;
       continue;
     }
-    if chat.draft.is_empty() && Queue::of(&chat).with_untracked(|queue| queue.awaited(&chat.draft)) == 0 {
+    if chat.draft.is_empty() && !Queue::of(&chat).with_untracked(|queue| queue.has_any(&chat.draft)) {
       goes_into(&chat, project.clone());
       return Ok((chat, Place::NewChat { project: Some(project) }));
     }

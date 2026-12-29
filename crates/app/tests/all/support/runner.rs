@@ -163,7 +163,7 @@ impl Queue {
       .is_none_or(|known| {
         let told = (&known.waiting, &known.untold, &known.planned);
         let is_same = (&known.goal, &known.suggestion) == (&chat.goal, &chat.suggestion);
-        told != (&waiting, &chat.untold, &planned) || !is_same
+        told != (&waiting, &chat.untold, &planned) || !is_same || known.entered != chat.entered.len()
       })
       .then(|| Next::Waiting {
         more: false,
@@ -225,6 +225,7 @@ struct Known {
   waiting: Vec<Waiting>,
   untold: Vec<Untold>,
   planned: Vec<Planned>,
+  entered: usize,
   goal: Option<Goal>,
   suggestion: Option<Suggestion>,
 }
@@ -239,6 +240,7 @@ impl Before {
       waiting: chat.waiting(),
       untold: chat.untold.clone(),
       planned: chat.planned(),
+      entered: chat.entered.len(),
       goal: chat.goal.clone(),
       suggestion: chat.suggestion.clone(),
     };
@@ -763,6 +765,7 @@ impl Here {
       | Ask::TryAgain { .. }
       | Ask::TakeOut { .. }
       | Ask::PutBack { .. }
+      | Ask::PutBackChanged { .. }
       | Ask::Stop(_)
       | Ask::StopAll => {
         let _nobody = match &ask {

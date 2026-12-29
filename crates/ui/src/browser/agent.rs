@@ -22,6 +22,7 @@ use crate::words::agent_symbol;
 pub enum At {
   Works,
   Waits,
+  WaitsForAnswer,
   Out,
 }
 
@@ -60,6 +61,7 @@ impl Component for InPage {
     let (sign, says, does) = match at {
       At::Works => (agent_symbol(&agent), "browser.agent.uses", "browser.agent.take_over"),
       At::Waits => ("pause", "browser.agent.waits", "browser.agent.take_over"),
+      At::WaitsForAnswer => ("pause", "browser.agent.waits_for_answer", "browser.agent.take_over"),
       At::Out => (agent_symbol(&agent), "browser.agent.is_out", "browser.agent.give_back"),
     };
     let presses = Keys::of(ctx).presses().once("browser-take-over", move || on_press());
@@ -80,7 +82,7 @@ impl Component for InPage {
       .describe("a11y_role", "status")
       .child(symbol(sign).size(IconSize::Sm))
       .child(says)
-      .child(Row::new().flex_shrink(0.0).child(button))
+      .child(button)
   }
 }
 

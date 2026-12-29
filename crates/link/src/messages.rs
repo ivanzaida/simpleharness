@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
-use crate::agent::{AccountUsage, Limit, LoginMethod, Model, Standing};
+use crate::agent::{AccountUsage, Checked, Limit, LoginMethod, Model};
 use crate::approval::{FileChange, Mode};
 use crate::changes::{Edited, Returning};
 use crate::chat::{Begun, ChatId, Listed, Message, Next, Reply as Answer};
@@ -13,7 +13,7 @@ use crate::goal::{OfGoal, Run};
 use crate::helper::WorktreeOfChat;
 use crate::later::{Times, When};
 use crate::mail::HeldFile;
-use crate::pages::{AllowedPage, Does, PageAnswer};
+use crate::pages::{AllowedPage, Does, PageAnswer, PersonHas};
 use crate::project::{Folder, Found, Page, Surroundings};
 use crate::question::Who;
 use crate::runner::Talk;
@@ -263,6 +263,14 @@ pub enum Ask {
     message: Message,
     with: With,
   },
+  /// As [`Ask::PutBack`], of one that the person has changed: then `with` counts as well. It is no more sent by this than it was
+  /// before.
+  PutBackChanged {
+    chat: ChatId,
+    waiting: u64,
+    message: Message,
+    with: With,
+  },
   /// If an agent works, one for it comes to the front. One for another, or with a command, is the next after this turn.
   /// Otherwise its turn begins at once, and this is refused like [`Ask::Say`]. Nothing happens if it does not wait any more.
   /// One that is planned goes now and not at its time. If it repeats, it goes now as well.
@@ -422,6 +430,10 @@ pub enum Ask {
   PageWaits {
     call: u64,
     for_person: bool,
+    /// With it the chat asks them for that until the call no longer waits, or says something else here. Without it the chat asks
+    /// for nothing, and takes back what it has asked before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    until: Option<PersonHas>,
   },
 
   /// It lasts until somebody opens a window, begins something in another one or says [`Ask::KeepWorking`].
@@ -494,14 +506,16 @@ pub enum Reply {
   Done,
   /// The name of what was added, if the runner chose it.
   Changed(Option<String>),
-  Standing(Standing),
+  Standing(Checked),
   LoginMethods(Vec<LoginMethod>),
   Models(Vec<Model>),
   DocumentedModels(Vec<Model>),
   Begun(ChatId),
   WentBack(Message),
-  /// `None` if it does not wait any more: an agent has got it, or another window has taken it out.
+  /// `None` if it does not wait any more, for another window has taken it out.
   TookOut(Option<TakenOut>),
+  /// Instead of [`Reply::TookOut`].
+  AgentHasIt,
   /// `false` if none could go.
   SentFirst(bool),
   /// Those that stay come first.
@@ -609,6 +623,8 @@ pub enum News {
     call: u64,
     chat: ChatId,
     who: Who,
+    /// By its first entry. `None` for a helper of a turn that was stopped, which can ask later.
+    turn: Option<u64>,
     /// `None` for [`Does::Show`] and [`Does::List`].
     page: Option<AllowedPage>,
     does: Does,

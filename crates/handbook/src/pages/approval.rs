@@ -435,6 +435,62 @@ fn kinds() -> Vec<(&'static str, Asks)> {
       "A long command, folded to its beginning and end",
       command("long", &script(40)),
     ),
+    (
+      "A program that reaches far",
+      asks(
+        "program-far",
+        [want(
+          "Use",
+          About::Program {
+            name: "Explorer".to_owned(),
+            by: Some("Microsoft".to_owned()),
+            file: None,
+            warning: Some("It can open, move and delete any of your files, and start other programs.".to_owned()),
+            note: None,
+            script: Some("const win = computer.open(\"Explorer\").window();\nshow(win.look());".to_owned()),
+          },
+        )],
+        [],
+      ),
+    ),
+    (
+      "A program of an unknown maker",
+      asks(
+        "program-unknown",
+        [want(
+          "Use",
+          About::Program {
+            name: "Parcel Label Printer Professional".to_owned(),
+            by: Some("maker unknown".to_owned()),
+            file: Some(r"C:\Tools\labels\label-printer.exe".to_owned()),
+            warning: None,
+            note: Some("It can then do anything in this program, and start others from it.".to_owned()),
+            script: Some("show(computer.open(\"Parcel Label Printer\").window().look());".to_owned()),
+          },
+        )],
+        [],
+      ),
+    ),
+    (
+      "Your mouse and keyboard",
+      asks(
+        "mouse",
+        [want(
+          "Use",
+          About::Program {
+            name: "your mouse and keyboard".to_owned(),
+            by: None,
+            file: None,
+            warning: None,
+            note: Some(
+              "In every program that you allow in this chat. It waits when you use them. Esc stops it.".to_owned(),
+            ),
+            script: None,
+          },
+        )],
+        [],
+      ),
+    ),
   ]
 }
 

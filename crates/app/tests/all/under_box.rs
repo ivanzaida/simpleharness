@@ -67,6 +67,7 @@ fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
       delivery: Default::default(),
       agent_works: false,
       focus: desk.places.message_box().clone(),
+      caret: Signal::new(None),
       names_files: true,
       names: Signal::new(None),
       agent: agent.clone(),
@@ -595,6 +596,22 @@ fn under_box_has_its_own_tools_without_any_server() {
   let (own, manage) = (screen.bounds("built-in-tools"), screen.bounds("manage-servers"));
   let between = manage.y - (own.y + own.height);
   assert!(between < own.height, "{between} are between the two lines");
+}
+
+#[test]
+fn under_box_counts_programs_only_while_they_are_on() {
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    world.settings.servers.clear();
+    world.servers.clear();
+  });
+  let mut screen = begun(&stage);
+  assert_eq!(says(&screen, "under-box-tools"), "30 tools on");
+  stage.change(|world| world.settings.general.programs = true);
+  screen.settle();
+  assert_eq!(says(&screen, "under-box-tools"), "31 tools on");
+  screen.click("under-box-tools");
+  assert!(screen.shows("Built-in tools") && screen.shows("31 always on") && screen.shows("Manage servers"));
 }
 
 #[test]

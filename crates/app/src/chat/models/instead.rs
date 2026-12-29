@@ -3,7 +3,9 @@ use std::sync::Arc;
 use lurq::app::ctx::Ctx;
 use lurq::node::Element;
 use lurq::ui::{Button, MenuItem};
+use simpleharness_link::messages::Refusal;
 use simpleharness_link::settings::Account;
+use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::agent_menu::{trouble, waiting};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
@@ -14,19 +16,13 @@ use simpleharness_ui::words::in_one_line;
 
 use crate::chat::models::choice::back;
 use crate::desk::Desk;
-use crate::known::{AtLimit, Known, Mend, Room, Said, SignInTo, SigningIn};
+use crate::known::{AtLimit, Known, Mend, Room, Said, SignInTo, SigningIn, too_old};
 
-/// A list alone proves nothing: Claude Code gives one while it is signed out, and many an API whatever its key is.
-fn mend(known: &Known, account: &str) -> Option<Mend> {
-  known.mends(account).or_else(|| match known.models(account).get() {
-    Said::Refused(refusal) => known.mend(account, &refusal.kind),
-    Said::Asking | Said::Is(_) => None,
-  })
-}
-
-/// What is not installed is looked for each time: it is installed outside the app, and nobody tells it.
+/// A program is looked for each time that is missing or too old: it is installed outside the app, and nobody tells it.
 pub fn looks_again(known: &Known, account: &str) {
-  if mend(known, account) == Some(Mend::Install) {
+  let standing = known.standing(account).get_untracked();
+  let of_the_program = |refusal: &Refusal| refusal.kind == FailureKind::NotInstalled || too_old(refusal).is_some();
+  if standing.refusal().is_some_and(of_the_program) {
     known.ask_again(account);
   }
 }
@@ -50,7 +46,9 @@ pub fn instead_of_models(ctx: &Ctx, desk: &Desk, menu: &Handle, account: &Accoun
       .on_click(presses.once("cancel-sign-in", move || cancels.cancel(&to)));
     return Some(waiting(&words.t("common.waiting_for_browser"), [cancel]));
   }
-  if let Some(mend) = mend(known, &account.id) {
+  // A list alone proves nothing: Claude Code gives one while it is signed out, and many an API whatever its key is.
+  let standing = known.standing(&account.id).get();
+  if let Some(mend) = known.mends(&account.id) {
     let agent = in_one_line(account.agent.name());
     let refused = signing_in.and_then(|signing_in| signing_in.refused);
     let why = match (mend, refused) {
@@ -62,9 +60,12 @@ pub fn instead_of_models(ctx: &Ctx, desk: &Desk, menu: &Handle, account: &Accoun
     };
     return Some(trouble(&why, [helps(&words, desk, menu, account, mend)]));
   }
-  match known.models(&account.id).get() {
+  let models = known.models(&account.id).get();
+  let too_old = standing.refusal().filter(|refusal| too_old(refusal).is_some()).cloned();
+  match too_old.map_or(models, Said::Refused) {
     Said::Is(_) => None,
     Said::Asking => Some(waiting(&words.t("agent_menu.asking"), [])),
+    Said::Refused(_) if standing == Said::Asking => Some(waiting(&words.t("agent_menu.asking"), [])),
     Said::Refused(refusal) => {
       let (known, id) = (known.clone(), account.id.clone());
       let again = quiet(&words.t("common.try_again"))
@@ -96,7 +97,7 @@ fn helps(words: &Words, desk: &Desk, menu: &Handle, account: &Account, mend: Men
 }
 
 pub fn trouble_of(words: &Words, known: &Known, account: &str) -> Option<Arc<str>> {
-  let says = match mend(known, account)? {
+  let says = match known.mends(account)? {
     Mend::SignIn => "agent_menu.account.signed_out",
     Mend::ReplaceKey => "agent_menu.account.key_refused",
     Mend::AddKey => "agent_menu.account.no_key",

@@ -8,7 +8,7 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::signals::set;
 
 use crate::chat::models::choice::{filled, first};
-use crate::known::{Connection, Known, OpenChat, Said};
+use crate::known::{Connection, Known, OpenChat};
 use crate::story::{End, Key};
 
 pub fn next(known: &Known, chat: &OpenChat, end: &End) -> Option<With> {
@@ -94,9 +94,7 @@ fn all_behind(before: &With, mut accounts: Vec<Account>) -> Vec<Account> {
 
 fn first_free(known: &Known, before: &With, accounts: Vec<Account>) -> Option<With> {
   accounts.into_iter().find_map(|account| {
-    if !matches!(known.standing(&account.id).get(), Said::Is(_)) {
-      return None;
-    }
+    known.standing(&account.id).get().works()?;
     let with = known.with_account(before, &account.id);
     (!is_used_up(known, &with)).then_some(with)
   })

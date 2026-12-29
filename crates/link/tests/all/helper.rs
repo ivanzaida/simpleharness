@@ -148,6 +148,7 @@ fn entry(what: What) -> Entry {
     what,
     pictures: Vec::new(),
     planned_by: None,
+    was_planned: false,
     command: None,
   }
 }

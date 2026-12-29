@@ -72,6 +72,7 @@ pub(super) fn begin_from(
       what,
       pictures: Vec::new(),
       planned_by: None,
+      was_planned: false,
       command: None,
     };
     insert(change, new, &entry)?;

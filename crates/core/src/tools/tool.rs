@@ -75,34 +75,40 @@ impl Call<'_> {
 pub struct Actions(Arc<Noted>);
 
 #[derive(Default)]
-struct Noted(Mutex<(Vec<Did>, Option<End>)>);
+struct Noted(Mutex<NotedContents>);
+
+#[derive(Default)]
+struct NotedContents {
+  did: Vec<Did>,
+  end: Option<End>,
+}
 
 type End = Box<dyn FnOnce(Vec<Did>) + Send>;
 
 impl Actions {
   pub fn note(&self, did: Did) {
-    self.0.lock().0.push(did);
+    self.0.lock().did.push(did);
   }
 
   pub(super) fn so_far(&self) -> Vec<Did> {
-    self.0.lock().0.clone()
+    self.0.lock().did.clone()
   }
 
   /// `end` must not hold a clone of this, or it never comes.
   pub(super) fn at_the_end(&self, end: impl FnOnce(Vec<Did>) + Send + 'static) {
-    self.0.lock().1 = Some(Box::new(end));
+    self.0.lock().end = Some(Box::new(end));
   }
 }
 
 impl Noted {
-  fn lock(&self) -> MutexGuard<'_, (Vec<Did>, Option<End>)> {
+  fn lock(&self) -> MutexGuard<'_, NotedContents> {
     self.0.lock().unwrap_or_else(PoisonError::into_inner)
   }
 }
 
 impl Drop for Noted {
   fn drop(&mut self) {
-    let (did, end) = take(&mut *self.lock());
+    let NotedContents { did, end } = take(&mut *self.lock());
     if let Some(end) = end {
       end(did);
     }

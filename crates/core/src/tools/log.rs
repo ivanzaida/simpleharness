@@ -99,7 +99,11 @@ impl Record {
         }
       }
     }
-    let mut text = answer.text.as_str();
+    let mut text = if about.call.tool == super::computer::NAME {
+      ""
+    } else {
+      answer.text.as_str()
+    };
     let note = left_out(&about.keys);
     if let Some(note) = &note {
       leave_out_texts(&mut arguments);
@@ -171,6 +175,10 @@ impl Record {
     self.needed = self.needed.map(|needed| hidden.text(needed));
     for change in &mut self.changes {
       change.path = hidden.text(std::mem::take(&mut change.path));
+    }
+    for did in &mut self.actions {
+      did.app = hidden.text(std::mem::take(&mut did.app));
+      did.what = hidden.text(std::mem::take(&mut did.what));
     }
     self
   }

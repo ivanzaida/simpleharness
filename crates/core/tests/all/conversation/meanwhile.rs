@@ -540,6 +540,47 @@ async fn conversation_steering_precedes_the_queue_even_if_the_step_was_the_last(
 }
 
 #[tokio::test]
+async fn conversation_message_that_comes_back_changed_keeps_its_place_and_steers_only_its_own_agent() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let (codex, _plays) = Played::new();
+  let agent = Script::taking([codex]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  waits(&chat, "Queued", "Codex").await;
+  steers(&chat, "First", "Codex").await;
+  steers(&chat, "Second", "Codex").await;
+  shown
+    .until(|shown| shown.words() == ["First", "Second", "Queued"])
+    .await;
+  let first = shown.number("First");
+  chat.take_out(first, pending()).await.unwrap().unwrap();
+  chat
+    .put_back(first, message("First, but"), begun_by("Codex"))
+    .await
+    .unwrap();
+  let rows = [
+    ("First, but", Goes::Unread),
+    ("Second", Goes::Unread),
+    ("Queued", after("Codex")),
+  ];
+  shown.until_waiting(&rows).await;
+  assert_eq!(shown.number("First, but"), first);
+
+  chat.take_out(first, pending()).await.unwrap().unwrap();
+  chat
+    .put_back(first, message("For another"), begun_by("Claude Code"))
+    .await
+    .unwrap();
+  let rows = [
+    ("Second", Goes::Unread),
+    ("Queued", after("Codex")),
+    ("For another", after("Codex")),
+  ];
+  shown.until_waiting(&rows).await;
+}
+
+#[tokio::test]
 async fn conversation_presses_steer_with_one_after_the_other_that_the_agent_can_take() {
   let runner = Runner::new().await;
   let chat = runner.chat().await;

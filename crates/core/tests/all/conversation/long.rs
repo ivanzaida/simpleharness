@@ -43,6 +43,7 @@ fn put_entries(runner: &Runner, chat: ChatId) {
       what: what(place),
       pictures: Vec::new(),
       planned_by: None,
+      was_planned: false,
       command: None,
     };
     let entry = serde_json::to_string(&entry).unwrap();

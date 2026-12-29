@@ -7,13 +7,15 @@ use lurq::core::Signal;
 use simpleharness_link::chat::Waiting;
 use simpleharness_link::messages::{TakenOut, With};
 use simpleharness_ui::clock::Clock;
-use simpleharness_ui::signals::until;
+use simpleharness_ui::signals::{set, until};
 
 use super::just_put::{is_just_put, is_put};
 use super::sent::is_taken;
-use crate::chat::refused::forget_all_refused;
+use super::through::{ahead_in_queue, times_left};
+use crate::chat::attached::queue::is_on_its_way;
+use crate::chat::refused::{ReadAlready, forget_all_refused};
 use crate::desk::Desk;
-use crate::known::{Attached, Draft, Editing, Edits, Held, OpenChat};
+use crate::known::{Attached, Draft, Editing, Edits, Held, InQueue, OpenChat, TookOut};
 use crate::story::Key;
 
 /// The runner answers each time with the whole message, and may need longer than a double click.
@@ -49,7 +51,8 @@ impl Press {
   }
 
   fn has_gone_on(&self, chat: &OpenChat) -> bool {
-    chat.sending.get_untracked() || !chat.is_shown() || !self.is_box_as_before(chat)
+    let is_kept = chat.sending.get_untracked() || !chat.is_shown() || is_on_its_way(chat);
+    is_kept || !self.is_box_as_before(chat)
   }
 }
 
@@ -68,7 +71,7 @@ impl AskedFor {
 }
 
 pub fn changes(desk: &Desk, chat: &OpenChat, waiting: u64) {
-  if is_just_put(desk, chat) || is_asked_back(chat, waiting) {
+  if is_just_put(desk, chat) || is_asked_back(chat, waiting) || is_on_its_way(chat) {
     return;
   }
   let pressed = desk.clock.passed();
@@ -124,11 +127,19 @@ fn brings(clock: &Clock, chat: &OpenChat, waiting: u64, pressed: Duration) {
   let Some(row) = rows.iter().find(|row| row.number == waiting).cloned() else {
     return;
   };
-  let (clock, own, before) = (clock.clone(), chat.clone(), in_box(chat));
+  let (clock, own) = (clock.clone(), chat.clone());
+  let (before, left_before) = (InBox::now(chat), times_left(chat));
+  let place = InQueue {
+    before: ahead_in_queue(chat, waiting),
+    row,
+  };
   chat.take_out(waiting, move |taken| match taken {
-    Ok(Some(taken)) if has_gone_on(&own, waiting, &before) => own.put_back(row, taken),
-    Ok(Some(taken)) => comes(&clock, &own, pressed, row, taken),
-    Ok(None) => {}
+    Ok(TookOut::Here(taken)) if times_left(&own) != left_before || has_gone_on(&own, waiting, &before) => {
+      own.put_back(place, *taken);
+    }
+    Ok(TookOut::Here(taken)) => comes(&clock, &own, pressed, place, *taken),
+    Ok(TookOut::AgentHasIt) => says_who_has_it(&own, &place.row),
+    Ok(TookOut::Gone) => {}
     Err(refusal) => own.refused.set(Some(refusal.into())),
   });
 }
@@ -169,34 +180,42 @@ fn brings_a_planned(clock: &Clock, chat: &OpenChat, planned: u64, pressed: Durat
   }
 }
 
-pub fn changes_the_last(desk: &Desk, chat: &OpenChat) {
-  let last = chat
-    .waiting
-    .with_untracked(|waiting| waiting.iter().map(|row| row.number).max());
-  if let Some(last) = last {
-    changes(desk, chat, last);
+pub fn says_who_has_it(chat: &OpenChat, row: &Waiting) {
+  set(&chat.own(Key::Entry(0)), ReadAlready(Some(row.by.agent.clone())));
+}
+
+#[derive(PartialEq)]
+pub struct InBox {
+  draft: Draft,
+  text: String,
+  pictures: Arc<[Attached]>,
+}
+
+impl InBox {
+  pub fn now(chat: &OpenChat) -> Self {
+    let draft = chat.in_box_untracked();
+    Self {
+      text: draft.text.get_untracked(),
+      pictures: draft.pictures.get_untracked(),
+      draft,
+    }
   }
 }
 
-type InBox = (Draft, String, Arc<[Attached]>);
-
-fn in_box(chat: &OpenChat) -> InBox {
-  let draft = chat.in_box_untracked();
-  let (text, pictures) = (draft.text.get_untracked(), draft.pictures.get_untracked());
-  (draft, text, pictures)
-}
-
-/// If it takes long, the person does something else, and the rest of a sentence would go on in the message that comes.
-fn has_gone_on(chat: &OpenChat, waiting: u64, before: &InBox) -> bool {
+/// What stands in the box can be another message by now, for whoever presses two pencils gets both.
+pub fn has_gone_on(chat: &OpenChat, waiting: u64, before: &InBox) -> bool {
   let is_late = is_asked_back(chat, waiting);
-  chat.sending.get_untracked() || is_late && (!chat.is_shown() || in_box(chat) != *before)
+  let is_written_in = before.draft.text.with_untracked(|text| *text != before.text);
+  let is_kept = chat.sending.get_untracked() || !chat.is_shown() || is_on_its_way(chat);
+  is_kept || is_written_in || is_late && InBox::now(chat) != *before
 }
 
-fn comes(clock: &Clock, chat: &OpenChat, pressed: Duration, row: Arc<Waiting>, taken: TakenOut) {
+fn comes(clock: &Clock, chat: &OpenChat, pressed: Duration, InQueue { row, before }: InQueue, taken: TakenOut) {
   let TakenOut { message, with, .. } = taken.clone();
   let draft = Draft::of(message);
   let what = Edits::Waiting {
     row,
+    before,
     taken: taken.into(),
     chosen_before: chat.chosen.get_untracked(),
   };
@@ -218,10 +237,12 @@ fn is_in_box(clock: &Clock, chat: &OpenChat, draft: Draft, with: With, what: Edi
 
 pub fn removes(desk: &Desk, chat: &OpenChat, waiting: u64) {
   let own = chat.clone();
-  chat.take_out(waiting, move |taken| {
-    if let Err(refusal) = taken {
-      own.refused.set(Some(refusal.into()));
-    }
+  let rows = chat.waiting.get_untracked();
+  let row = rows.iter().find(|row| row.number == waiting).cloned();
+  chat.remove(waiting, move |taken| match taken {
+    Ok(TookOut::Here(_) | TookOut::Gone) => {}
+    Ok(TookOut::AgentHasIt) => row.iter().for_each(|row| says_who_has_it(&own, row)),
+    Err(refusal) => own.refused.set(Some(refusal.into())),
   });
   goes_to_the_box(desk, chat);
 }

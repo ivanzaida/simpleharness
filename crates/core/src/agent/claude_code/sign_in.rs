@@ -11,7 +11,7 @@ use simpleharness_link::told::Told;
 use tokio::time::{MissedTickBehavior, interval, timeout};
 
 use super::{ClaudeCode, PATIENCE, last_words, unwritten, write};
-use crate::agent::{AgentError, Standing};
+use crate::agent::{AgentError, Look, Standing};
 use crate::process::allow_to_run;
 
 pub(super) const VERSION_WAIT: Duration = Duration::from_secs(1);
@@ -82,12 +82,17 @@ impl ClaudeCode {
       .collect()
   }
 
-  pub(super) async fn status(&self) -> Result<Standing, AgentError> {
-    let (standing, version) = match select(pin!(self.account()), pin!(self.version())).await {
-      Either::Left((standing, version)) => (standing?, timeout(self.version_wait, version).await.unwrap_or_default()),
-      Either::Right((version, standing)) => (standing.await?, version),
-    };
-    Ok(Standing { version, ..standing })
+  pub(super) async fn look_at_account(&self) -> Look {
+    match select(pin!(self.account()), pin!(self.version())).await {
+      Either::Left((standing, version)) => Look {
+        version: timeout(self.version_wait, version).await.unwrap_or_default(),
+        standing,
+      },
+      Either::Right((version, standing)) => Look {
+        version,
+        standing: standing.await,
+      },
+    }
   }
 
   async fn version(&self) -> Option<String> {
@@ -123,7 +128,6 @@ impl ClaudeCode {
     Ok(Standing {
       name: status.email,
       plan: status.subscription_type.map(|plan| capitalized(&plan)),
-      version: None,
     })
   }
 

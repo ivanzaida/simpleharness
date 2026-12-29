@@ -262,6 +262,7 @@ fn i18n_changes_the_words_that_are_shown_and_nothing_that_was_written() {
       delivery: Default::default(),
       agent_works: false,
       focus: focus.clone(),
+      caret: Signal::new(None),
       names_files: true,
       names: Signal::new(None),
       agent: agent.clone(),

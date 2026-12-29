@@ -127,6 +127,7 @@ impl Draft {
       delivery: self.delivery.clone(),
       agent_works: self.works.get(),
       focus: self.focus.clone(),
+      caret: Signal::new(None),
       names_files: true,
       names: self.names.clone(),
       agent: agent.clone(),
@@ -837,7 +838,7 @@ fn message_box_stops_nothing_with_a_second_press_on_send() {
 }
 
 #[test]
-fn message_box_changes_the_last_message_with_up_only_while_it_is_empty() {
+fn message_box_goes_through_the_messages_from_its_first_and_last_row() {
   let _alone = alone();
   let draft = Draft::new("", 0);
   let mut screen = draft.screen();
@@ -846,7 +847,7 @@ fn message_box_changes_the_last_message_with_up_only_while_it_is_empty() {
   screen.key("Up");
   assert_eq!(draft.taken(), [], "the caret is not in it");
   screen.click("message-text");
-  for other in ["Shift+Up", "Ctrl+Up", "Alt+Up", "Down"] {
+  for other in ["Shift+Up", "Ctrl+Up", "Alt+Up", "Shift+Down", "Ctrl+Down"] {
     screen.key(other);
     assert_eq!(draft.taken(), [], "{other}");
   }
@@ -854,21 +855,130 @@ fn message_box_changes_the_last_message_with_up_only_while_it_is_empty() {
     draft.works.set(works);
     screen.settle();
     screen.hold("Up", 5);
-    assert_eq!(draft.taken(), [Press::ChangesLast], "a held one does it once");
+    assert_eq!(draft.taken(), [Press::GoesBack(0)], "a held one does it once");
+    screen.key("Down");
+    assert_eq!(draft.taken(), [Press::GoesForward(0)]);
   }
-  screen.write(" ");
+
+  screen.write(&"night bus ".repeat(12));
+  screen.key("Shift+Enter");
+  screen.write("last");
   screen.key("Up");
-  assert_eq!(draft.taken(), [], "there is something in it");
-  draft.text.set(String::new());
-  draft.edits.set(Some(Edits::Waiting));
-  screen.settle();
+  assert_eq!(draft.taken(), [], "it goes one line up");
+  screen.key("Down");
+  assert_eq!(draft.taken(), []);
+  screen.key("Down");
+  assert!(matches!(draft.taken()[..], [Press::GoesForward(_)]));
+  let mut ups = 0;
+  while draft.taken().is_empty() {
+    ups += 1;
+    assert!(ups < 6, "it never comes to the first row");
+    screen.key("Up");
+  }
+  assert_eq!(ups, 3, "two rows of the first line and one of the last");
+  screen.key("Ctrl+A");
   screen.key("Up");
-  assert_eq!(draft.taken(), [], "one is being changed already");
-  draft.edits.set(None);
+  assert_eq!(draft.taken(), [], "something is selected");
+}
+
+#[test]
+fn message_box_puts_the_caret_where_it_is_told_in_another_draft() {
+  let _alone = alone();
+  for (caret, expected) in [(Some(0), "x1\n2"), (Some(1), "1x\n2"), (None, "1\n2x")] {
+    let (draft, agent) = (Draft::new("before", 0), Draft::new("", 0).agent());
+    let on_press = draft.on_press();
+    let (other, shown) = (Signal::new("1\n2".to_owned()), Signal::new(false));
+    let caret_goes_to = Signal::new(None);
+    let mut screen = {
+      let (own, other, shown, caret) = (draft.clone(), other.clone(), shown.clone(), caret_goes_to.clone());
+      Screen::of((WIDTH, 700), move |_| {
+        let text = if shown.get() { other.clone() } else { own.text.clone() };
+        let message = MessageBox {
+          caret: caret.clone(),
+          ..own.message(text, &agent, &on_press)
+        };
+        message.into()
+      })
+    };
+    screen.settle();
+    screen.click("message-text");
+    caret_goes_to.set(caret);
+    shown.set(true);
+    screen.settle();
+    screen.write("x");
+    assert_eq!(other.get_untracked(), expected);
+    assert_eq!(caret_goes_to.get_untracked(), None);
+  }
+}
+
+#[test]
+fn message_box_takes_a_waiting_message_back_with_its_button_and_with_nothing_in_it() {
+  let _alone = alone();
+  let draft = Draft::new("Run all tests.", 0);
+  let mut screen = draft.screen();
+  for (edits, is_there) in [
+    (None, false),
+    (Some(Edits::Earlier), false),
+    (Some(Edits::Sent), false),
+    (Some(Edits::Waiting), true),
+  ] {
+    draft.edits.set(edits.clone());
+    screen.settle();
+    assert_eq!(screen.is_there("message-does-not-send"), is_there, "{edits:?}");
+  }
+  assert_eq!(screen.label("message-does-not-send"), "Don’t send");
+  let (button, cross) = (
+    screen.bounds("message-does-not-send"),
+    screen.bounds("message-stop-editing"),
+  );
+  assert!(button.x + button.width <= cross.x);
+  about(button.center().1, cross.center().1, "the middle of the button");
+  screen.click("message-does-not-send");
+  assert_eq!(draft.taken(), [Press::DoesNotSend]);
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+
+  draft.text.set("  ".to_owned());
+  for works in [false, true] {
+    draft.works.set(works);
+    screen.settle();
+    for key in ["Enter", "Ctrl+Enter"] {
+      screen.key(key);
+      assert_eq!(draft.taken(), [Press::DoesNotSend], "{key}");
+    }
+    screen.wait(DOUBLE);
+    assert_eq!(screen.label("message-send"), "Don’t send");
+    screen.click("message-send");
+    assert_eq!(draft.taken(), [Press::DoesNotSend]);
+  }
   draft.attach(1);
   screen.settle();
-  screen.key("Up");
-  assert_eq!(draft.taken(), [], "a picture is something as well");
+  screen.click("message-text");
+  screen.key("Enter");
+  assert_eq!(draft.taken(), [Press::Send], "a picture is something as well");
+
+  let draft = Draft::new("Run all tests.", 0);
+  draft.edits.set(Some(Edits::Waiting));
+  let mut screen = draft.shown((320, 700));
+  assert!(screen.sticks_out_of("message").is_empty());
+}
+
+#[test]
+fn message_box_with_a_copy_says_that_it_goes_again() {
+  let draft = Draft::new("Run all tests.", 0);
+  draft.edits.set(Some(Edits::Sent));
+  let mut screen = draft.screen();
+  assert_eq!(
+    says(&screen, "message-editing"),
+    "Sent before. Enter sends it again as a new message."
+  );
+  assert_eq!(
+    screen.label("message-stop-editing"),
+    "Back to what you were writing, Esc"
+  );
+  screen.click("message-text");
+  screen.key("Enter");
+  screen.key("Escape");
+  assert_eq!(draft.taken(), [Press::Send, Press::StopsEditing]);
 }
 
 #[test]
@@ -877,11 +987,9 @@ fn message_box_that_changes_a_waiting_message_says_that_it_is_not_sent_yet() {
   draft.edits.set(Some(Edits::Waiting));
   draft.works.set(true);
   let mut screen = draft.screen();
-  assert_eq!(
-    says(&screen, "message-editing"),
-    "Changing a message that waits. It isn’t sent until you are done."
-  );
-  assert_eq!(screen.label("message-stop-editing"), "Put it back as it was");
+  let banner = says(&screen, "message-editing");
+  assert!(banner.starts_with("Changing a message that waits. It isn’t sent until you are done."));
+  assert_eq!(screen.label("message-stop-editing"), "Leave it as it was, Esc");
   screen.click("message-stop-editing");
   screen.click("message-text");
   screen.key("Escape");

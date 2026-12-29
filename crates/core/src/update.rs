@@ -9,8 +9,10 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use jiff::Timestamp;
+use reqwest::{Client, redirect};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use shipmap_sdk::{
@@ -20,10 +22,14 @@ use shipmap_updater::UpdateError;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::update::{Offer, Release};
+use url::Url;
 
 pub use courier::{Courier, ERRANDS, Program, Stop, aside, runs_errands};
 use previous::Package;
 use record::Record;
+
+use crate::agent::versions::Versions;
+use crate::here::past_proxy;
 
 const ADDRESS: &str = "https://shipmap.lurq.dev";
 const APPLICATION: &str = "c47651c8-fd2a-4acd-9c5a-0ae96600a4de";
@@ -34,10 +40,15 @@ pub const FOLDER: &str = "updates";
 const PACKAGES: &str = "packages";
 const LONGEST_NOTES: usize = 20_000;
 
+const VERSIONS: &str = "https://raw.githubusercontent.com/ivanzaida/simpleharness/versions/versions.json";
+const VERSIONS_WAIT: Duration = Duration::from_secs(10);
+const LONGEST_VERSIONS: usize = 1024 * 1024;
+
 #[derive(Clone)]
 pub struct Source {
   address: String,
   key: String,
+  versions: String,
   version: Version,
   is_on_this_computer: bool,
 }
@@ -47,6 +58,7 @@ impl Source {
     Self {
       address: ADDRESS.into(),
       key: KEY.into(),
+      versions: VERSIONS.into(),
       version: Version::parse(env!("CARGO_PKG_VERSION")).expect("cargo takes no other version"),
       is_on_this_computer: false,
     }
@@ -57,6 +69,7 @@ impl Source {
     Self {
       address: address.into(),
       key: key.into(),
+      versions: format!("{address}/versions.json"),
       version: Version::parse(version).expect("a test gives a version"),
       is_on_this_computer: true,
     }
@@ -83,7 +96,7 @@ impl Source {
     Ok(client)
   }
 
-  /// This and the next one block, and only [`runs_errands`] calls them: nothing else can end them before a server has answered.
+  /// This and the next two block, and only [`runs_errands`] calls them: nothing else can end them before a server has answered.
   fn look(&self, data: &Path) -> Result<Option<UpdateOffer>, Fault> {
     let checked = self.client(&data.join(FOLDER))?.check_for_update();
     match checked {
@@ -97,6 +110,30 @@ impl Source {
 
   fn fetch(&self, data: &Path, offer: &UpdateOffer, into: &Path) -> Result<VerifiedArtifact, Fault> {
     Ok(self.client(&data.join(FOLDER))?.download(offer, into)?)
+  }
+
+  fn versions(&self) -> Result<Versions, Fault> {
+    let nonsense = |error: url::ParseError| Fault::Nonsense(error.to_string());
+    let address = Url::parse(&self.versions).map_err(nonsense)?;
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let body = runtime.block_on(async {
+      let client = Client::builder()
+        .timeout(VERSIONS_WAIT)
+        .redirect(redirect::Policy::none());
+      let client = past_proxy(client, &address).build()?;
+      let mut answer = client.get(address).send().await?.error_for_status()?;
+      let mut body = Vec::new();
+      while let Some(bytes) = answer.chunk().await? {
+        body.extend_from_slice(&bytes);
+        if body.len() > LONGEST_VERSIONS {
+          return Ok(None);
+        }
+      }
+      Ok::<_, reqwest::Error>(Some(body))
+    });
+    let body = body.map_err(|error| Fault::NotReached(error.to_string()))?;
+    let versions = body.and_then(|body| Versions::read(&body));
+    versions.ok_or_else(|| Fault::Nonsense("it is no list of versions that this one can read".into()))
   }
 }
 
