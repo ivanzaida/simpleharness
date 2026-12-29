@@ -867,7 +867,9 @@ fn slash_new_waits_for_a_picture_that_is_still_read() {
   screen.settle();
   assert!(shown(&screen) == before);
   drop(read);
-  screen.until("it can go", |screen| !rows(screen)[0].contains("prepared"));
+  let pictures = before.draft.pictures.clone();
+  screen.until("it is read", |_| !pictures.with_untracked(|all| all.is_empty()));
+  writes(&mut screen, " ");
   screen.key("Enter");
   screen.settle();
   let new = shown(&screen);

@@ -1,4 +1,5 @@
 use std::future::pending;
+use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -782,7 +783,9 @@ fn box_stays_with_its_message_while_a_picture_is_on_its_way() {
     screen.write(DRAFT);
     changes(&mut screen, REVIEW);
     screen.wait(DOUBLE);
+    let before = asked(&stage);
     let comes = brings_a_picture(&stage, &mut screen, way);
+    screen.key("Enter");
     screen.settle();
     let note = if way == Way::Attach {
       "Choosing pictures"
@@ -791,11 +794,10 @@ fn box_stays_with_its_message_while_a_picture_is_on_its_way() {
     };
     assert!(screen.shows(note), "{way:?}");
     assert!(screen.is_dimmed(SEND), "{way:?}");
-    let before = asked(&stage);
     let keep = row(&mut screen, KEEP);
     let pencil = format!("{keep}-change");
     let keys = ["Enter", STEERS, "Up", "Down", "Escape"].map(|key| (true, key));
-    let buttons = [CROSS, "message-does-not-send", &pencil].map(|button| (false, button));
+    let buttons = [SEND, CROSS, "message-does-not-send", &pencil].map(|button| (false, button));
     for (is_key, press) in keys.into_iter().chain(buttons) {
       screen.wait(DOUBLE);
       screen.click(TEXT);
@@ -831,6 +833,29 @@ fn box_stays_with_its_message_while_a_picture_is_on_its_way() {
     let pictures: Vec<_> = rows.iter().map(|row| row.pictures.len()).collect();
     assert_eq!(pictures, [0, 1], "{way:?}");
     assert!(shown(&screen).draft.pictures.get_untracked().is_empty());
+  }
+}
+
+#[test]
+fn box_goes_on_once_the_choice_is_called_off_or_nothing_of_it_is_a_picture() {
+  for chosen in [Vec::new(), vec![PathBuf::from("notes.txt")]] {
+    let stage = working();
+    let mut screen = opened(&stage);
+    two_wait(&mut screen);
+    changes(&mut screen, REVIEW);
+    screen.wait(DOUBLE);
+    let picker = stage.picks_pictures_later();
+    screen.click("message-attach");
+    screen.key("Escape");
+    screen.settle();
+    assert!(screen.is_there(BANNER) && screen.is_dimmed(SEND));
+    let is_refused = !chosen.is_empty();
+    picker.send(chosen).unwrap();
+    screen.until("the box is free", |screen| !screen.is_dimmed(SEND));
+    assert_eq!(screen.shows("notes.txt was left out."), is_refused);
+    assert!(screen.is_there(BANNER), "Esc is not done later");
+    screen.key("Escape");
+    waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
   }
 }
 
