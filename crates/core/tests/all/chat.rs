@@ -2009,9 +2009,10 @@ async fn chat_leaves_out_an_answer_without_anything_in_it() {
     turn("Are you there?", Desk::with([]), Some(&session(&steps))),
   )
   .await;
+  let parts = ["Hello.", "Are you there?"].map(|text| json!({"type": "text", "text": text}));
   assert_eq!(
     model.asked()[1].body["messages"],
-    json!([user("Hello.\n\nAre you there?")])
+    json!([{"role": "user", "content": parts}])
   );
 }
 

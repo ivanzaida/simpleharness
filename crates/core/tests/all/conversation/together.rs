@@ -420,12 +420,15 @@ async fn together_one_that_was_left_by_going_back_is_only_told_to_what_cannot_go
     let own: Vec<_> = turn.parts.iter().filter(|part| !part.is_earlier).collect();
     assert_eq!(own.len(), 1, "only the new one is what it is asked for");
     assert_eq!(own[0].images.len(), count);
-    assert_eq!(turn.images.len(), if count == 20 { 20 } else { 1 });
+    let has_room = is_command;
+    assert_eq!(turn.images.len(), count + usize::from(has_room));
     assert_eq!(own[0].text.contains("<review>"), is_command);
     let earlier = turn.parts.iter().find(|part| part.is_earlier).unwrap();
     let begins = "Here is what the user had written before";
     assert!(earlier.text.starts_with(begins), "{}", earlier.text);
     assert!(earlier.text.contains("[User]\nAlpha."), "{}", earlier.text);
+    let is_left_out = earlier.text.contains("(with a picture that is not here)");
+    assert_eq!(is_left_out, !has_room, "{}", earlier.text);
   }
 }
 

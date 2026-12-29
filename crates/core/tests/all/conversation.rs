@@ -2414,12 +2414,12 @@ async fn conversation_tells_of_many_pictures_and_gives_the_newest() {
   }
   window.ask("Which one is the best?", by("Claude Code", &claude)).await;
   let turn = &claude.turns()[0];
-  assert_eq!(turn.images, [pictures(9), pictures(18), pictures(27)].concat());
+  assert_eq!(turn.images, [pictures(18), pictures(27)].concat());
   for told in [
     "Album 0.\n(with 9 pictures that are not here)\n",
-    "Album 1.\n(with pictures 1 to 9)\n",
-    "Album 2.\n(with pictures 10 to 18)\n",
-    "Album 3.\n(with pictures 19 to 27)\n",
+    "Album 1.\n(with 9 pictures that are not here)\n",
+    "Album 2.\n(with pictures 1 to 9)\n",
+    "Album 3.\n(with pictures 10 to 18)\n",
   ] {
     assert!(turn.prompt.contains(told), "{}", turn.prompt);
   }

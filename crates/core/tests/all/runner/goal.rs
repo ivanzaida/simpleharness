@@ -217,8 +217,11 @@ fn goal_goes_on_with_all_that_waits_in_one_turn() {
     assert_eq!(asked.len(), 3);
     let messages = asked[1].body["messages"].as_array().unwrap();
     let last = messages.last().unwrap();
-    let both = "<message>\nMake it red.\n</message>\n\n<message>\nMake it blue.\n</message>";
+    let both = ["red", "blue"].map(|colour| {
+      let text = format!("<message>\nMake it {colour}.\n</message>");
+      json!({"type": "text", "text": text})
+    });
     assert_eq!(last["role"], "user");
-    assert!(last["content"].as_str().unwrap().ends_with(both), "{messages:#?}");
+    assert!(last["content"].as_array().unwrap().ends_with(&both), "{messages:#?}");
   });
 }
