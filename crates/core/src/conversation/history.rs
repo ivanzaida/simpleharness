@@ -494,7 +494,7 @@ impl History {
     self.messages.push(message);
     self.are_messages_open = true;
     // Those of one turn always fit. After going back, others that nobody has answered can stand in front of them.
-    let apart = self.messages.len() - fit_together(&self.messages);
+    let apart = self.messages.len() - count_of_last_that_fit_together(&self.messages);
     if apart > 0 {
       self.is_before_unread |= self.before.is_empty();
       self.before.extend(self.app_said.take());
@@ -928,8 +928,7 @@ impl History {
   }
 }
 
-/// How many of the last ones can go into one turn.
-fn fit_together(messages: &[Item]) -> usize {
+fn count_of_last_that_fit_together(messages: &[Item]) -> usize {
   let (mut size, mut pictures) = (0, 0);
   let fits = |item: &&Item| {
     size += size_of_text(&item.text);
