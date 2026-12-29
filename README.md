@@ -88,10 +88,10 @@ What is sent to `shipmap.lurq.dev` is a random number for this installation, its
 for Windows on x64. As with every website, it also sees the address you connect from. Nothing is sent about you, your projects, your chats or your
 accounts. To send nothing at all, switch off **Look for updates once a day** in Settings under General.
 
-If an update fails, the old version opens again and says why. If a new version is installed but does not start, go back to the one before:
-remove **simpleharness** under Installed apps, then open its package in `%LOCALAPPDATA%\simpleharness\updates\previous`, which has the
-older version in its name. Your chats, keys and settings stay. The app puts the package of each version there that it installs, and before the
-next update looks whether it still is, byte for byte, the one that was signed.
+If an update fails, the old version opens again and says why. If a new version is installed but does not start, go back to the one before.
+First find its package in `%LOCALAPPDATA%\simpleharness\updates\previous`: it has the older version in its name. Only if it is there, remove
+**simpleharness** under Installed apps and open the package. Your chats, keys and settings stay. The app puts the package of each version
+there that it installs, and before the next update looks whether it still is, byte for byte, the one that was signed.
 
 ## Give commands a token
 

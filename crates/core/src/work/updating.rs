@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -22,7 +23,7 @@ use super::windows::Windows;
 use crate::clock::Clock;
 use crate::settings::SettingsStore;
 use crate::store::{Store, StoreError};
-use crate::update::previous::is_kept;
+use crate::update::previous::{is_kept, throws_away};
 use crate::update::record::{self, Became};
 use crate::update::{self, Courier, Fault, Found, Program, Ready, Source, Stop, Updates, aside};
 
@@ -37,7 +38,11 @@ struct Kept {
   looked: Option<u64>,
   offer: Option<Offer>,
   changed: Option<Changed>,
+  packages: Packages,
 }
+
+/// The digest of each version whose package is kept. It does not lie beside them, where both could be taken for those of another one.
+type Packages = BTreeMap<String, String>;
 
 pub struct Updating {
   updates: Option<Updates>,
@@ -46,6 +51,7 @@ pub struct Updating {
   settings: Arc<SettingsStore>,
   clock: Arc<dyn Clock>,
   now: watch::Sender<Update>,
+  packages: Packages,
   saves: InTurn<()>,
   /// The SDK keeps one file for all that it knows.
   asks: InTurn<()>,
@@ -111,14 +117,30 @@ impl Updating {
       changed: kept.changed.filter(|changed| changed.to == version.to_string()),
       version: version.to_string(),
     };
-    let folder = data.to_owned();
-    let became = spawn_blocking(move || {
+    let (folder, mut packages) = (data.to_owned(), kept.packages);
+    let begins = spawn_blocking(move || {
       let became = record::find(&folder, &version);
       update::sweep(&folder);
-      became
+      if let Some(Became::Installed {
+        changed,
+        digest: Some(digest),
+      }) = &became
+      {
+        packages.insert(changed.to.clone(), digest.clone());
+        // Also that of the version before: this one can start and still be of no use.
+        packages.retain(|other, _| {
+          let stays = *other == changed.to || *other == changed.from;
+          if !stays && let Ok(old) = other.parse() {
+            throws_away(&folder, &old);
+          }
+          stays
+        });
+      }
+      (became, packages)
     });
-    match became.await.ok().flatten() {
-      Some(Became::Installed(changed)) => now.changed = Some(changed),
+    let (became, packages) = begins.await.unwrap_or_default();
+    match became {
+      Some(Became::Installed { changed, .. }) => now.changed = Some(changed),
       Some(Became::NotInstalled { version, why }) => {
         let why = why.whole();
         now.stands = Stands::NotInstalled { version, why };
@@ -132,6 +154,7 @@ impl Updating {
       settings,
       clock,
       now: watch::Sender::new(now),
+      packages,
       saves: InTurn::default(),
       asks: InTurn::default(),
       couriers: Arc::default(),
@@ -338,9 +361,12 @@ impl Updating {
     };
     let updates = self.updates()?;
     updates.installer.prepares().map_err(Why::Failed)?;
-    let (data, before) = (self.data.clone(), updates.source.version().clone());
-    // Without a whole one the update goes on as any other.
-    let _ = spawn_blocking(move || is_kept(&data, &before)).await;
+    let before = updates.source.version().clone();
+    if let Some(digest) = self.packages.get(&before.to_string()).cloned() {
+      let data = self.data.clone();
+      // Without a whole one the update goes on as any other.
+      let _ = spawn_blocking(move || is_kept(&data, &before, &digest)).await;
+    }
     let (found, shut) = loop {
       self.waits(around, version).await?;
       // It can have been withdrawn while it waited.
@@ -477,6 +503,7 @@ impl Updating {
         looked: now.looked,
         offer: now.offer.clone(),
         changed: now.changed.clone(),
+        packages: self.packages.clone(),
       }
     };
     let json = serde_json::to_string(&kept).unwrap_or_default();

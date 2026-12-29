@@ -33,8 +33,15 @@ pub struct Record {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Became {
-  Installed(Changed),
-  NotInstalled { version: String, why: Told },
+  Installed {
+    changed: Changed,
+    /// Of the package that is kept.
+    digest: Option<String>,
+  },
+  NotInstalled {
+    version: String,
+    why: Told,
+  },
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -65,13 +72,16 @@ impl Record {
   fn became(self, log: PathBuf, version: &Version) -> Option<Became> {
     let is = |other: &str| Version::parse(other).is_ok_and(|other| other == *version);
     if is(&self.to) {
-      return Some(Became::Installed(Changed {
-        from: self.from,
-        to: self.to,
-        releases: self.releases,
-        is_cut: self.is_cut,
-        is_seen: false,
-      }));
+      return Some(Became::Installed {
+        changed: Changed {
+          from: self.from,
+          to: self.to,
+          releases: self.releases,
+          is_cut: self.is_cut,
+          is_seen: false,
+        },
+        digest: None,
+      });
     }
     if !is(&self.from) {
       return None;
@@ -94,12 +104,13 @@ impl Record {
 pub fn find(data: &Path, version: &Version) -> Option<Became> {
   let folder = data.join(FOLDER);
   let mut record: Record = serde_json::from_slice(&fs::read(folder.join(FILE)).ok()?).ok()?;
-  let (package, from) = (record.package.take(), Version::parse(&record.from));
-  let became = record.became(folder.join(LOG), version)?;
-  if let (Became::Installed(_), Some(package), Ok(from)) = (&became, package, from)
-    && let Err(error) = previous::keeps(data, &package, &from, version)
-  {
-    tracing::warn!(%error, "the package of this version is not kept");
+  let package = record.package.take();
+  let mut became = record.became(folder.join(LOG), version)?;
+  if let (Became::Installed { digest, .. }, Some(package)) = (&mut became, package) {
+    match previous::keeps(data, &package, version) {
+      Ok(()) => *digest = Some(package.digest),
+      Err(error) => tracing::warn!(%error, "the package of this version is not kept"),
+    }
   }
   Some(became)
 }
@@ -147,14 +158,14 @@ mod tests {
       ..record()
     };
     kept.keep(&folder).unwrap();
-    let Some(Became::Installed(changed)) = find(data.path(), &Version::new(1, 0, 2)) else {
+    let Some(Became::Installed { changed, digest }) = find(data.path(), &Version::new(1, 0, 2)) else {
       panic!("it is there");
     };
     assert_eq!((&*changed.from, &*changed.to), ("1.0.0", "1.0.2"));
     assert_eq!(changed.releases, record().releases);
     assert!(!changed.is_seen);
     // It is the way back from the version that comes after this one.
-    assert!(previous::is_kept(data.path(), &Version::new(1, 0, 2)));
+    assert!(previous::is_kept(data.path(), &Version::new(1, 0, 2), &digest.unwrap()));
     assert_eq!(find(data.path(), &Version::new(2, 0, 0)), None);
     forget(data.path());
     assert_eq!(find(data.path(), &Version::new(1, 0, 2)), None);

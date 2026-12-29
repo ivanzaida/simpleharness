@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use simpleharness_core::update::{ERRANDS, Installer, Ready, Updates};
 use simpleharness_core::work::Means;
 use simpleharness_link::messages::{Ask, Refusal};
@@ -528,19 +529,44 @@ fn update_has_the_package_of_the_version_before_for_the_way_back() {
     drop(one);
     installs(near.work.take_update().unwrap(), near).await;
     assert!(kept.exists());
+    std::fs::write(kept.with_file_name("notes.txt"), "Mine.").unwrap();
+    std::fs::write(package_of("0.9.0", near), "somebody has put it there").unwrap();
   });
   world.runs("1.0.3", async |near| {
     assert!(package_of("1.0.2", near).exists() && package_of("1.0.3", near).exists());
+  });
+  world.shipmap.becomes(|shelf| shelf.newest = Some("1.0.4"));
+  world.clock.passes(DAY + 1);
+  world.runs("1.0.3", async |near| {
+    let mut one = Screen::following(near).await;
+    one.until(|one| offered(one) == Some("1.0.4")).await;
+    one.done(install("1.0.4")).await;
+    until_stands(&mut one, |stands| matches!(stands, Stands::Installing { .. })).await;
+    drop(one);
+    installs(near.work.take_update().unwrap(), near).await;
+  });
+  world.runs("1.0.4", async |near| {
+    let is_there = |version| package_of(version, near).exists();
+    assert!(!is_there("1.0.2"), "two are enough");
+    assert!(is_there("1.0.3") && is_there("1.0.4"));
+    // Only what the app has put there is its own to throw away.
+    assert!(is_there("0.9.0") && package_of("1.0.4", near).with_file_name("notes.txt").exists());
   });
 }
 
 #[test]
 fn update_goes_on_as_any_other_without_a_whole_package_of_the_version_before() {
   type Loses = fn(&Near);
-  let loses: [Loses; 3] = [
+  let loses: [Loses; 4] = [
     |near| std::fs::remove_file(package_of("1.0.2", near)).unwrap(),
     |near| std::fs::write(package_of("1.0.2", near), "the pakkage of 1.0.2").unwrap(),
     |near| std::fs::write(package_of("1.0.2", near), "the package of 1.0.1").unwrap(),
+    |near| {
+      let (package, holds) = (package_of("1.0.2", near), "the package of 1.0.1");
+      std::fs::write(&package, holds).unwrap();
+      let digest: String = Sha256::digest(holds).iter().map(|byte| format!("{byte:02x}")).collect();
+      std::fs::write(package.with_added_extension("sha256"), digest).unwrap();
+    },
   ];
   for loses in loses {
     let world = updated_once();
