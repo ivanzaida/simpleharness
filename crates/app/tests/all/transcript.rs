@@ -16,9 +16,11 @@ use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Question, Reply as Answer, What};
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::question::{Choice, Picked};
+use simpleharness_link::settings::Theme;
 use simpleharness_link::task::{Printed, Task, TaskState};
 use simpleharness_link::tools::Became as ProgramBecame;
 use simpleharness_link::turn::{Ended, Step, SumsUp, ToolAnswer};
+use simpleharness_ui::theme::Shade;
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, ROUTES};
@@ -622,6 +624,28 @@ fn transcript_keeps_the_line_of_a_step_in_view_whatever_comes_late() {
   stage.chat(CSV, |chat| chat.said("Go on."));
   screen.settle();
   assert_eq!(screen.bounds(&last), line, "nothing moves where somebody has scrolled");
+}
+
+#[test]
+fn transcript_has_no_frame_when_the_keys_scroll_it() {
+  let stage = with(long(40));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.settle();
+  screen.click("lines");
+  screen.key("PageUp");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("lines"));
+  let has_frame = |screen: &mut Screen<'_>| {
+    let focus = Shade::Focus.value(Theme::Dark);
+    let edges = screen.painted().into_iter().filter_map(|quad| quad.border?.top);
+    edges.into_iter().any(|edge| edge.color == focus)
+  };
+  assert!(!has_frame(&mut screen));
+  screen.picture("lines-with-the-focus");
+  screen.key("Tab");
+  screen.settle();
+  assert!(has_frame(&mut screen), "what Tab leads to in it has one");
 }
 
 #[test]
