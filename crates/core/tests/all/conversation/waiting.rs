@@ -33,6 +33,7 @@ pub(super) struct Shown {
   /// `None` until it was told of it.
   takes_messages: bool,
   pub waiting: Option<Vec<Waiting>>,
+  entered: Vec<(u64, u64)>,
   pub untold: Vec<Untold>,
   pub planned: Vec<Planned>,
   suggestion: Option<Suggestion>,
@@ -45,6 +46,7 @@ impl Shown {
       entries: Vec::new(),
       takes_messages: false,
       waiting: None,
+      entered: Vec::new(),
       untold: Vec::new(),
       planned: Vec::new(),
       suggestion: None,
@@ -63,10 +65,12 @@ impl Shown {
             planned,
             takes_messages,
             suggestion,
+            entered,
             ..
           } => {
             self.entries.extend(entries);
-            let is_same = self.takes_messages == takes_messages
+            let is_same = entered.is_empty()
+              && self.takes_messages == takes_messages
               && self.waiting.as_ref() == Some(&waiting)
               && self.untold == untold
               && self.planned == planned
@@ -75,6 +79,7 @@ impl Shown {
             assert!(!is_same, "it is no news");
             (self.waiting, self.untold, self.planned) = (Some(waiting), untold, planned);
             self.suggestion = suggestion;
+            self.entered.extend(entered);
           }
           Next::Back(to) => self.entries.retain(|entry| entry.number <= to),
         },
@@ -430,6 +435,29 @@ async fn conversation_first_that_was_not_sent_goes_and_one_in_the_box_does_not()
   assert_eq!(begins_next(&chat, by("Codex", &agent)).await, first);
   shown.until_ended(3).await;
   shown.until_waiting(&[("3", NOT_SENT), ("4", NOT_SENT)]).await;
+}
+
+#[tokio::test]
+async fn conversation_message_that_went_back_and_was_read_at_once_is_told_as_read() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([hangs(vec![]), answers("Two.")]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  waits(&chat, "1", "Codex").await;
+  in_time(chat.stop()).await;
+  shown.until_waiting(&[("1", NOT_SENT)]).await;
+  let first = shown.number("1");
+  let (taken, who) = chat.take_out(first, pending()).await.unwrap().unwrap();
+  shown.until_waiting(&[]).await;
+
+  chat.put_back(first, taken, who).await.unwrap();
+  assert_eq!(chat.send_first().unwrap(), Some(true), "a turn begins");
+  assert_eq!(begins_next(&chat, by("Codex", &agent)).await, first);
+  shown.until_ended(2).await;
+  let is_it = |entry: &&Entry| matches!(&entry.what, What::Said(text) if text == "1");
+  let entry = shown.entries.iter().find(is_it).unwrap().number;
+  assert_eq!(shown.entered, [(first, entry)]);
 }
 
 #[tokio::test]

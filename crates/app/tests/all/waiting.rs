@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 use lurq::app::events::{ClipboardContent, MouseButton};
 use lurq::core::Effect;
 use simpleharness::chat::attached::{Attaching, Read};
-use simpleharness::chat::message_box::changing;
 use simpleharness::known::{OpenChat, Said};
 use simpleharness_link::chat::{Begun, Entry, Message, Question, What};
 use simpleharness_link::messages::{Ask, TakenOut, With};
@@ -1374,7 +1373,7 @@ fn waiting_message_is_changed_on_when_its_chat_is_opened_again() {
 }
 
 #[test]
-fn waiting_message_that_comes_while_another_chat_is_open_takes_no_focus() {
+fn waiting_message_that_comes_while_another_chat_is_open_waits_on_and_takes_no_focus() {
   let stage = working();
   let mut screen = opened(&stage);
   sends(&mut screen, KEEP, with_the_same());
@@ -1389,8 +1388,9 @@ fn waiting_message_that_comes_while_another_chat_is_open_takes_no_focus() {
   screen.settle();
   assert_eq!(screen.focus(), before);
   screen.open(CSV);
-  screen.awaits_id(BANNER);
-  assert_eq!(screen.value(TEXT), KEEP);
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE)]);
+  assert!(!screen.is_there(BANNER));
+  assert_eq!(screen.value(TEXT), "");
 }
 
 #[test]
@@ -1446,29 +1446,16 @@ fn waiting_message_that_waits_for_its_picture_goes_back_when_the_window_closes()
 }
 
 #[test]
-fn waiting_message_that_came_into_a_chat_that_is_not_shown_is_remembered() {
+fn waiting_message_that_is_changed_in_a_chat_that_was_left_is_remembered() {
   let stage = working();
   let mut screen = opened(&stage);
   two_wait(&mut screen);
-  let (chat, number) = (shown(&screen), shown(&screen).waiting.get_untracked()[0].number);
-  let kept = |at: &str| {
-    let kept = stage.world(|world| world.remembered.clone()).unwrap_or_default();
-    kept[at].clone()
-  };
+  changes(&mut screen, KEEP);
   screen.open(ROUTES);
-  screen.until("the page is remembered", |screen| {
-    screen.wait(SECOND);
-    kept("page").to_string().contains(&ROUTES.to_string())
-  });
-  // One more can still be on its way.
-  screen.wait(SECOND);
-  screen.wait(SECOND);
-  changing::changes(&screen.desk, &chat, number);
-  // If the clock went on before that, it would come too late, and go back into its row.
-  screen.until("it is in the box", |_| chat.editing.with_untracked(Option::is_some));
   screen.until("the message is remembered", |screen| {
     screen.wait(SECOND);
-    kept("unsent")[CSV.to_string()] == *KEEP
+    let kept = stage.world(|world| world.remembered.clone()).unwrap_or_default();
+    kept["unsent"][CSV.to_string()] == *KEEP
   });
   drop(screen);
   let mut screen = opened(&stage);
