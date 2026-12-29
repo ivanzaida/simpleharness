@@ -4291,3 +4291,65 @@ fn story_agent_that_has_said_nothing_yet_is_named_only_after_the_command() {
   chat.text("Hello.");
   assert_eq!(lines(&chat), ["> Go", "> /poster", "ran /poster", "@Codex", "Hello."]);
 }
+
+#[test]
+fn story_a_helper_goes_on_once_its_question_is_answered_or_withdrawn() {
+  for is_answered in [true, false] {
+    let mut chat = begun();
+    chat.calls("d", "delegate", json!({"name": "tests"}));
+    let helped = HelperNews::Begun {
+      by: scene::deepseek_flash(),
+      name: "tests".to_owned(),
+      task: "Write them.".to_owned(),
+      call: "d".to_owned(),
+      terms: Default::default(),
+    };
+    chat.helps(1, helped);
+    let run = call("r", "run_command", json!({"command": "deploy"}));
+    chat.as_helper(1, |chat| {
+      chat.step(Step::ToolCall(run.clone()));
+    });
+    let mut question = 0;
+    chat.as_helper(1, |chat| {
+      question = chat.asks(helper("DeepSeek", "Codex", 1), runs(run, "deploy", false));
+    });
+    let does = |chat: &Conversation| told(chat).helpers[0].work.as_ref().map(|work| work.does);
+    assert_eq!(does(&chat), None);
+    match is_answered {
+      true => chat.answered(question, Reply::Decision(Decision::Allow { offer: None })),
+      false => _ = chat.add(What::Withdrawn { question }),
+    }
+    chat.as_helper(1, |chat| chat.gives("r", "Exit code 0 after 1.0 s."));
+    assert_eq!(does(&chat), Some(story::Does::Thinks), "answered: {is_answered}");
+    chat.as_helper(1, |chat| chat.text("It is there."));
+    assert_eq!(does(&chat), Some(story::Does::Writes), "answered: {is_answered}");
+  }
+}
+
+#[test]
+fn story_steps_are_orange_if_the_one_that_was_over_last_has_failed() {
+  for failed_is_last in [true, false] {
+    let mut chat = begun();
+    chat.calls("a", "GitHub__create_issue", json!({}));
+    chat.calls("b", "Linear__create_issue", json!({}));
+    match failed_is_last {
+      true => {
+        chat.gives("b", "{}");
+        chat.fails("a", "gone");
+      }
+      false => {
+        chat.fails("a", "gone");
+        chat.gives("b", "{}");
+      }
+    }
+    let mut step_by_step = Story::default();
+    for entry in &chat.entries {
+      step_by_step.take(Next::Entries(vec![entry.clone()]));
+    }
+    for told in [told(&chat), step_by_step.told()] {
+      let step = step_of(last(&told));
+      let is_orange = matches!(step.state, State::Failed { .. });
+      assert_eq!(is_orange, failed_is_last, "{step:?}");
+    }
+  }
+}

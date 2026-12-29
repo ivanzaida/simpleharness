@@ -597,7 +597,6 @@ fn at_work(ctx: &mut Ctx) -> Shown {
   let line = |id: &str, does: Does, seconds: u64, opens: Opens| {
     let line = AtWork {
       id: id.into(),
-      read_out: does.in_words(&words).into(),
       does,
       since: now - seconds * 1000,
       counts: seconds >= 3,

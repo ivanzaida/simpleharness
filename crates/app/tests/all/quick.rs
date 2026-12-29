@@ -250,8 +250,9 @@ fn quick_a_command_that_prints_renders_its_step() {
     screen.wait(SECOND);
     screen.click("at-work");
     screen.settle();
-    // After a press the list renders once more by itself.
-    prints(stage, screen);
+    // After a press the list renders once more by itself. With the fourth line no row leaves the edge of the list, which would
+    // lay it out once more.
+    (0..3).for_each(|_| prints(stage, screen));
   };
   let renders = [
     ("LineRow", 1),
@@ -261,7 +262,7 @@ fn quick_a_command_that_prints_renders_its_step() {
     ("Lines", 1),
     ("VirtualizedMountList", 3),
   ];
-  both(costs([FEW, MANY], &opens, &prints), renders, 4, 47);
+  both(costs([FEW, MANY], &opens, &prints), renders, 4, 30);
 }
 
 #[test]
@@ -282,10 +283,10 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   let leaves = |_: &Stage, screen: &mut Screen| screen.open(ROUTES);
   let opens = |_: &Stage, screen: &mut Screen| screen.open(CSV);
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &leaves, &opens));
-  at_most(&cost, 3, 834);
+  at_most(&cost, 3, 831);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 351, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 349, "{cost:?}");
 }
 
 #[test]
@@ -331,7 +332,7 @@ fn quick_the_pointer_over_the_sidebar_renders_nothing() {
 #[test]
 fn quick_a_second_renders_what_counts_it() {
   let waits = |_: &Stage, screen: &mut Screen| screen.wait(SECOND);
-  // By then the line at work tells of the command, how long that runs, and a screen reader has heard of it.
+  // By then the line at work tells of the command and how long that runs.
   let has_waited = |_: &Stage, screen: &mut Screen| screen.wait(6 * SECOND);
   for cost in costs([FEW, MANY], &has_waited, &waits) {
     // On a busy computer not all that count hear of the second in time for the same frame.
@@ -390,6 +391,24 @@ fn all_ends(stage: &Stage, screen: &mut Screen) {
   screen.settle();
   // Until then Send is dimmed.
   screen.wait(DOUBLE);
+}
+
+#[test]
+fn quick_a_command_that_begins_to_run_renders_the_line_at_work_only_when_it_says_another_thing() {
+  let begins = |stage: &Stage, screen: &mut Screen| {
+    stage.chat(CSV, |chat| {
+      chat.gives("call-2", "Exit code 0 after 1.0 s.");
+      runs(chat, 3, "cargo clippy", false);
+    });
+    screen.settle();
+  };
+  let waits = |_: &Stage, screen: &mut Screen| (0..40).for_each(|_| screen.wait(SECOND / 4));
+  for cost in costs([FEW, MANY], &begins, &waits) {
+    // It names the command, and later counts how long that runs.
+    assert!(cost.renders["AtWorkLine"] <= 2, "{cost:?}");
+    assert!(!cost.renders.contains_key("Lines"), "{cost:?}");
+    assert!(!cost.renders.contains_key("LineRow"), "{cost:?}");
+  }
 }
 
 #[test]
@@ -481,7 +500,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
   assert_eq!(cost.renders["LineRow"], 5, "{cost:?}");
   // `StepLine` is there twice, in the app and in `ui`, and draws the line at work as well.
   assert_eq!(cost.renders["StepLine"], 3, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 100, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 98, "{cost:?}");
 
   let opens = |_: &Stage, screen: &mut Screen| screen.click("title-bar-changes");
   for cost in costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens) {
@@ -511,7 +530,7 @@ fn quick_a_narrower_window_renders_only_what_the_room_changes() {
     renders
   };
   assert_eq!(but_what_each_third_row_has(&few), but_what_each_third_row_has(&many));
-  assert!(many.renders.values().sum::<usize>() <= 36, "{many:?}");
+  assert!(many.renders.values().sum::<usize>() <= 34, "{many:?}");
   at_most(&many, 3, 446);
 }
 

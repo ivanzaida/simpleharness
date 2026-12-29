@@ -5,9 +5,11 @@ use lurq::layout::render_list::GlyphCmd;
 use serde_json::json;
 use simpleharness::known::OpenChat;
 use simpleharness_link::chat::Begun;
-use simpleharness_link::turn::{Ended, Step};
+use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::told::Told;
+use simpleharness_link::turn::{Ended, Failure, FailureKind, Step};
 
-use crate::support::conversation::Conversation;
+use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
@@ -99,13 +101,13 @@ impl Score {
   }
 }
 
-fn thirty_steps() -> Score {
+fn thirty_steps(thinks: bool) -> Score {
   let mut score = Score {
     at: 600,
     ..Score::default()
   };
   for round in 0..5 {
-    if round % 2 == 0 {
+    if thinks && round % 2 == 0 {
       score.thinks(3);
     }
     score.runs_at_once(&[200]);
@@ -114,7 +116,7 @@ fn thirty_steps() -> Score {
       score.plans(round);
     }
     score.runs_at_once(&[100, 800, 2300]);
-    if round % 2 == 1 {
+    if thinks && round % 2 == 1 {
       score.thinks(4);
     }
     score.runs_at_once(&[300]);
@@ -172,8 +174,7 @@ fn painted(screen: &mut Screen<'_>) -> Painted {
   }
 }
 
-fn begun_by(by: &Begun) -> Stage {
-  let mut chat = long_before();
+fn begun_by(by: &Begun, mut chat: Conversation) -> Stage {
   chat.said("Now all of it.");
   chat.begins(by);
   chat.ends_at(scene::now());
@@ -181,14 +182,31 @@ fn begun_by(by: &Begun) -> Stage {
 }
 
 fn plays_at_the_end(by: &Begun) {
-  let stage = begun_by(by);
+  plays(by, long_before(), thirty_steps(true), false);
+}
+
+fn plays_in_a_short_chat(by: &Begun) {
+  let chat = Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0);
+  plays(by, chat, thirty_steps(false), true);
+}
+
+/// Where all fits, nothing scrolls. What an agent writes pushes the line down then, and so does the room for steps once it has
+/// written it.
+fn plays(by: &Begun, chat: Conversation, score: Score, is_short: bool) {
+  let stage = begun_by(by, chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.awaits_id("at-work");
   screen.settle();
   screen.hold_still();
-  let score = thirty_steps();
   assert_eq!(score.steps, 30);
+  let asked = screen
+    .ids("message-")
+    .into_iter()
+    .rfind(|id| screen.text(id).contains("Now all of it."));
+  let asked = asked.expect("the message is there");
+  let stood_at_first = screen.bounds(&asked);
+  let mut has_written = false;
   let mut beats = score.beats.iter().peekable();
   let mut stood = painted(&mut screen);
   let mut told = BTreeSet::new();
@@ -197,7 +215,8 @@ fn plays_at_the_end(by: &Begun) {
     let mut may_move = false;
     while let Some(beat) = beats.next_if(|beat| beat.at <= now) {
       stage.chat(CSV, |chat| (beat.plays)(chat));
-      may_move |= beat.moves;
+      may_move |= beat.moves || is_short && has_written;
+      has_written = beat.moves;
     }
     for _ in 0..3 {
       stage.backstage.settle();
@@ -236,10 +255,13 @@ fn plays_at_the_end(by: &Begun) {
   }
   assert!(beats.next().is_none());
   assert!(told.len() > 10, "{told:?}");
+  if is_short {
+    assert_eq!(screen.bounds(&asked), stood_at_first, "it still fits");
+  }
 }
 
 fn plays_for_who_has_scrolled_up(by: &Begun) {
-  let stage = begun_by(by);
+  let stage = begun_by(by, long_before());
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.awaits_id("at-work");
@@ -255,7 +277,7 @@ fn plays_for_who_has_scrolled_up(by: &Begun) {
     .filter(|(at, _)| at.y >= view.y && at.y + at.height <= view.y + view.height)
     .collect();
   assert!(seen.len() > 2);
-  let score = thirty_steps();
+  let score = thirty_steps(true);
   let mut beats = score.beats.iter().peekable();
   for now in (0..score.at).step_by(TICK as usize) {
     stage.chat(CSV, |chat| chat.at = scene::now() + now);
@@ -286,6 +308,21 @@ fn at_work_nothing_jumps_for_codex() {
 #[test]
 fn at_work_nothing_jumps_for_a_chat_api() {
   plays_at_the_end(&scene::deepseek_flash());
+}
+
+#[test]
+fn at_work_nothing_jumps_in_a_short_chat_with_claude_code() {
+  plays_in_a_short_chat(&scene::claude());
+}
+
+#[test]
+fn at_work_nothing_jumps_in_a_short_chat_with_codex() {
+  plays_in_a_short_chat(&scene::codex());
+}
+
+#[test]
+fn at_work_nothing_jumps_in_a_short_chat_with_a_chat_api() {
+  plays_in_a_short_chat(&scene::deepseek_flash());
 }
 
 #[test]
@@ -428,13 +465,14 @@ fn at_work_several_at_once_open_together_and_stay_open_while_one_runs() {
   };
   assert_eq!(own(&screen), [true; 3], "{}", screen.texts());
   assert_eq!(screen.said("at-work", "a11y_expanded").as_deref(), Some("true"));
-  goes_to(&stage, 600, |chat| chat.gives("first", "a.rs:1: first"));
+  goes_to(&stage, 500, |chat| chat.gives("first", "a.rs:1: first"));
   screen.settle();
+  screen.wait(Duration::from_millis(500));
   screen.awaits("1 more");
   assert!(screen.text("at-work").contains("second"));
   assert_eq!(screen.said("at-work", "a11y_expanded").as_deref(), Some("true"));
   assert_eq!(screen.bounds("at-work").height, high);
-  goes_to(&stage, 700, |chat| {
+  goes_to(&stage, 1000, |chat| {
     chat.gives("second", "b.rs:2: second");
     chat.gives("third", "c.rs:3: third");
   });
@@ -483,36 +521,6 @@ fn at_work_what_stands_under_the_reply_takes_the_place_of_the_line() {
   assert_eq!(screen.bounds(&reply), stood);
   let under = under(&screen).expect("something stands under the reply");
   assert_eq!(screen.bounds(&under).y, work.y);
-}
-
-#[test]
-fn at_work_a_screen_reader_hears_of_it_every_five_seconds_at_most() {
-  let stage = begun("Look.");
-  let mut screen = Screen::on(&stage);
-  screen.open(CSV);
-  screen.awaits_id("at-work");
-  screen.settle();
-  let mut heard = vec![screen.said("at-work-told", "a11y_name")];
-  let mut changed = Vec::new();
-  for tick in 0..60 {
-    let now = tick * 250;
-    let (round, id) = (tick % 8, format!("file-{}", tick / 8));
-    goes_to(&stage, now, |chat| match round {
-      0 => reads(chat, &id),
-      6 => chat.gives(&id, "1"),
-      _ => {}
-    });
-    screen.settle();
-    let says = screen.said("at-work-told", "a11y_name");
-    if heard.last() != Some(&says) {
-      heard.push(says);
-      changed.push(now);
-    }
-    screen.wait(Duration::from_millis(250));
-  }
-  assert!(changed.len() > 1, "{heard:?}");
-  let between = changed.windows(2).map(|at| at[1] - at[0]);
-  assert!(between.min() >= Some(4750), "{heard:?} at {changed:?}");
 }
 
 fn clues() -> String {
@@ -638,7 +646,149 @@ fn at_work_the_line_stands_between_the_steps_and_the_plan_in_every_window() {
     let plan = screen.bounds(&plan);
     assert!(done.y < work.y && work.y < plan.y, "{name}: {done:?} {work:?} {plan:?}");
     assert_eq!(work.height, done.height);
-    assert_eq!(screen.sticks_out_of("at-work-told"), Vec::<String>::new());
+    assert_eq!(screen.sticks_out_of("at-work"), Vec::<String>::new());
     screen.picture(&format!("at-work-{name}"));
   }
+}
+
+fn prints(chat: &mut Conversation, task: u32, command: &str) {
+  let call = format!("call-{task}");
+  chat.calls(&call, "run_command", json!({ "command": command }));
+  chat.runs(Task {
+    id: task,
+    who: who("Codex"),
+    call,
+    command: command.to_owned(),
+    shell: "PowerShell".to_owned(),
+    folder: FERRY_TIMES.to_owned(),
+    description: None,
+    background: false,
+    begun: chat.at,
+    state: TaskState::Running,
+  });
+  chat.prints(task, &format!("{command} says this\n"));
+}
+
+fn is_done(chat: &mut Conversation, task: u32) {
+  chat.is_over(task, 0);
+  chat.gives(&format!("call-{task}"), "Exit code 0 after 1.0 s.");
+}
+
+#[test]
+fn at_work_what_opened_steps_have_printed_stays_until_the_last_is_over() {
+  let stage = begun("Look.");
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits_id("at-work");
+  goes_to(&stage, 0, |chat| {
+    prints(chat, 1, "build");
+    prints(chat, 2, "check");
+    prints(chat, 3, "test");
+  });
+  screen.settle();
+  screen.wait(Duration::from_millis(500));
+  screen.awaits("2 more");
+  screen.click("at-work");
+  for command in ["build", "check", "test"] {
+    screen.awaits(&format!("{command} says this"));
+  }
+  for (task, at) in [(1, 500), (3, 1000)] {
+    goes_to(&stage, at, |chat| is_done(chat, task));
+    screen.settle();
+    screen.wait(Duration::from_millis(500));
+    screen.settle();
+    for command in ["build", "check", "test"] {
+      assert!(
+        screen.shows(&format!("{command} says this")),
+        "{task}: {}",
+        screen.texts()
+      );
+    }
+  }
+  assert!(screen.text("at-work").contains("check"));
+  goes_to(&stage, 1500, |chat| is_done(chat, 2));
+  screen.settle();
+  screen.wait(Duration::from_secs(1));
+  screen.settle();
+  assert!(!screen.shows("says this"), "{}", screen.texts());
+  let line = done_line(&mut screen, "Ran 3 commands");
+  assert_eq!(screen.said(&line, "a11y_expanded").as_deref(), Some("false"));
+}
+
+/// The place of the reply and, while it is there, of the line at work or else of the reason, in each frame.
+fn ends_after_a_part(how: Ended) -> (Vec<f32>, f32, f32) {
+  let stage = begun("Look.");
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits_id("at-work");
+  goes_to(&stage, 0, |chat| chat.text("Here it is, but"));
+  screen.awaits("Here it is, but");
+  screen.settle();
+  let work = screen.bounds("at-work");
+  let reply = screen.ids("reply-").pop().expect("there is a reply");
+  let mut stood = vec![screen.bounds(&reply).y];
+  goes_to(&stage, 1000, |chat| chat.ends(how.clone()));
+  screen.until("the turn is over", |screen| {
+    let is_there = screen.is_there("at-work");
+    let end = screen.ids("end-");
+    assert_ne!(is_there, !end.is_empty(), "one of the two is there in each frame");
+    stood.push(screen.bounds(&reply).y);
+    !is_there
+  });
+  for _ in 0..5 {
+    screen.settle();
+    stood.push(screen.bounds(&reply).y);
+    screen.wait(Duration::from_millis(100));
+  }
+  let end = screen.ids("end-").remove(0);
+  let end = screen.bounds(&end);
+  let middle = |y: f32, height: f32| y + height / 2.0;
+  let moved = middle(end.y, end.height) - middle(work.y, work.height);
+  stood.dedup();
+  (stood, moved, end.height)
+}
+
+#[test]
+fn at_work_that_one_has_stopped_takes_the_place_of_the_line() {
+  let (stood, moved, _) = ends_after_a_part(Ended::Stopped);
+  assert_eq!(stood.len(), 1, "the reply has moved: {stood:?}");
+  assert_eq!(moved, 0.0);
+}
+
+#[test]
+fn at_work_why_a_turn_has_failed_moves_the_reply_once_and_by_no_more_than_its_card_is_higher() {
+  const LINE: f32 = 20.0;
+  for how in [
+    Ended::Interrupted,
+    Ended::Failed(Failure {
+      kind: FailureKind::Other,
+      told: Told::said("It broke."),
+    }),
+  ] {
+    let (stood, _, high) = ends_after_a_part(how);
+    let [before, after] = stood[..] else {
+      panic!("{stood:?}");
+    };
+    assert!((0.0..=high - LINE).contains(&(before - after)), "{stood:?}, {high}");
+  }
+}
+
+#[test]
+fn at_work_the_first_step_that_is_over_moves_nothing() {
+  let stage = begun("Look.");
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits_id("at-work");
+  screen.settle();
+  let asked = screen.ids("message-").pop().expect("the message is there");
+  let stood = (screen.bounds(&asked), screen.bounds("at-work"));
+  goes_to(&stage, 0, |chat| {
+    searches(chat, "first");
+    chat.gives("first", "a.rs:1: first");
+  });
+  let done = done_line(&mut screen, "first");
+  screen.settle();
+  assert_eq!((screen.bounds(&asked), screen.bounds("at-work")), stood);
+  let done = screen.bounds(&done);
+  assert_eq!(done.y + done.height + 8.0, stood.1.y);
 }

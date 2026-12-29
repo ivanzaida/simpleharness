@@ -67,7 +67,7 @@ pub const WORDS: [(&str, &str); 59] = [
   ("plan", "works along a plan of ten steps"),
   (
     "steps",
-    "takes thirty steps, short and long ones and some at once, and thinks aloud between them",
+    "takes thirty-one steps, short and long ones and some at once, and thinks aloud between them",
   ),
   (
     "propose",

@@ -114,6 +114,7 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
       on_link: None,
     },
     at_end: None,
+    keeps_its_height: false,
     on_room: None,
     below: None,
   }
@@ -123,6 +124,7 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
 pub struct Step {
   line: Line,
   at_end: Option<Element>,
+  keeps_its_height: bool,
   on_room: Option<Box<dyn Fn(MouseEvent) + Send + Sync>>,
   below: Option<Element>,
 }
@@ -184,6 +186,12 @@ impl Step {
     self
   }
 
+  /// What stands at its end can be higher than the line, and then reaches into the space around it.
+  pub fn keeps_its_height(mut self) -> Self {
+    self.keeps_its_height = true;
+    self
+  }
+
   pub fn below(mut self, below: impl Into<Element>) -> Self {
     self.below = Some(below.into());
     self
@@ -203,6 +211,9 @@ impl From<Step> for Element {
       .justify(Justify::SpaceBetween)
       .child(Element::component_keyed::<StepLine>(step.line.id.clone(), step.line))
       .with_children(at_end);
+    if step.keeps_its_height {
+      line = line.height(HIGH);
+    }
     if let Some(on_room) = step.on_room {
       line = line.cursor(CursorIcon::Pointer).on_click(on_room);
     }

@@ -66,7 +66,6 @@ impl Story {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Told {
   pub work: Option<Arc<AtWork>>,
-  /// Only one with words.
   pub thinking: Option<Thinking>,
   pub lines: Arc<[Arc<Line>]>,
   pub asked: Arc<[Arc<Asked>]>,
@@ -164,20 +163,20 @@ pub struct Thinking {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AtWork {
-  /// The number of the entry that has begun it, and 0 as long as it is only sent.
+  /// 0 as long as it is only sent.
   pub turn: u64,
   pub does: Does,
-  /// In milliseconds since 1970.
   pub since: u64,
   /// These alone are told of while there are any. The one that runs longest comes first.
   pub running: Arc<[Arc<Line>]>,
+  /// A step that is over joins a line that is there already.
+  pub has_line: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Does {
   Thinks,
   Writes,
-  /// For a step that has its own line.
   Waits,
 }
 

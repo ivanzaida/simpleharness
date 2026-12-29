@@ -228,6 +228,7 @@ pub fn work(does: &Activity, lane: &Lane, is_asked: bool, before: Option<&Arc<At
     does,
     since,
     running: running.into(),
+    has_line: turn != 0 && lane.has_a_line_of_steps(),
   };
   Some(match before {
     Some(before) if **before == work => before.clone(),
@@ -269,7 +270,14 @@ impl Chat {
         _ => self.contexts.grows(event.bytes()),
       }
     }
-    if let Some(helping) = helper.and_then(|helper| self.helpers.get_mut(&helper)) {
+    // An answer does not say itself to whose question it is.
+    let of = match &event.news {
+      News::Answered { question, .. } | News::Withdrawn(question) => {
+        self.asked.get(question).and_then(|asked| asked.who.helper)
+      }
+      _ => helper,
+    };
+    if let Some(helping) = of.and_then(|helper| self.helpers.get_mut(&helper)) {
       helping.activity.take(event, None);
     }
     if let News::Woken { mail, .. } = &event.news {

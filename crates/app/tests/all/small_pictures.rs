@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use lurq::images::{ImageKey, ImageSizeCap, decoded_images};
 use serde_json::{Value, json};
 use simpleharness::place::Pane;
@@ -535,4 +536,26 @@ fn small_pictures_by_the_hundred_are_looked_up_a_few_at_a_time_and_only_near_the
   });
   let once: HashSet<_> = names.iter().collect();
   assert_eq!(names.len(), once.len(), "small as they are, they are still there");
+}
+
+#[test]
+fn small_pictures_that_join_a_line_leave_it_as_high_as_it_was() {
+  let mut chat = begun();
+  chat.uses("t", "read_file", json!({"path": "a.rs"}), "text");
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = opened(&stage);
+  screen.settle();
+  let line = step(&mut screen, "a.rs");
+  let (stood, work) = (screen.bounds(&line), screen.bounds("at-work"));
+  stage.chat(CSV, |chat| reads(chat, [1]));
+  let line = step(&mut screen, "Explored 2 files");
+  let tiles = are_there(&mut screen, &line, 1);
+  let joined = screen.bounds(&line);
+  assert_eq!((joined.y, joined.height), (stood.y, stood.height));
+  assert_eq!(screen.bounds("at-work"), work);
+  let tile = screen.bounds(&tiles[0]);
+  assert_eq!(tile.height, HIGH);
+  screen.click_at(tile.x + 8.0, tile.y + 1.0, MouseButton::Left, 1);
+  screen.awaits_id("picture-over");
 }

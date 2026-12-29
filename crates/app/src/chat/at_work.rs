@@ -28,10 +28,13 @@ use crate::known::{Fold, OpenChat, lock};
 use crate::story::{AtWork, Key, Line, Opens, Says, Step};
 
 const ALL: Dimension = Dimension::Pct(100.0);
-const READ_OUT_EACH: u64 = 5000;
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Unfolded(bool);
+
+/// Those that were open. What one of them has printed stays there until the last of them is over.
+#[derive(Default)]
+struct Opened(Mutex<Vec<Key>>);
 
 fn whose(helper: Option<u32>) -> Key {
   helper.map_or(Key::Entry(0), |helper| Key::Several(helper.into()))
@@ -41,6 +44,25 @@ pub fn nothing_runs(chat: &OpenChat, helper: Option<u32>) {
   let unfolded = chat.own::<Unfolded>(whose(helper));
   if unfolded.get_untracked().0 {
     unfolded.set(Unfolded(false));
+  }
+  forget_opened(chat, helper);
+}
+
+fn forget_opened(chat: &OpenChat, helper: Option<u32>) {
+  let opened = chat.own::<Opened>(whose(helper));
+  opened.with_untracked(|Opened(opened)| lock(opened).clear());
+}
+
+fn step_in(line: &Arc<Line>, key: Key) -> Option<&Arc<Line>> {
+  if line.key == key {
+    return Some(line);
+  }
+  match &line.says {
+    Says::Step(Step {
+      opens: Opens::Steps(inside),
+      ..
+    }) => inside.iter().find_map(|line| step_in(line, key)),
+    _ => None,
   }
 }
 
@@ -61,17 +83,11 @@ fn step_of(line: &Line) -> Option<&Step> {
   }
 }
 
-struct ReadOut {
-  says: Arc<str>,
-  at: u64,
-}
-
 pub struct AtWorkLine {
   desk: Desk,
   work: Memo<Option<Arc<AtWork>>>,
   pace: Mutex<Pace>,
   shown: Arc<Mutex<Now>>,
-  read_out: Mutex<Option<ReadOut>>,
   asks_again_at: watch::Sender<Option<u64>>,
   asks_again: Signal<u64>,
   _asks: AbortOnDropHandle<()>,
@@ -122,6 +138,9 @@ impl Component for AtWorkLine {
             _ => Fold::AsItBegins,
           });
         }
+        if was_open {
+          forget_opened(&of.chat, of.helper);
+        }
         of.chat.own(whose(of.helper)).set(Unfolded(!was_open));
       })
     };
@@ -151,7 +170,6 @@ impl Component for AtWorkLine {
       work,
       pace: Mutex::default(),
       shown,
-      read_out: Mutex::default(),
       asks_again_at,
       asks_again,
       _asks: AbortOnDropHandle::new(asks),
@@ -177,8 +195,6 @@ impl Component for AtWorkLine {
       _ => Arc::default(),
     };
     let does = self.does(&told, &words);
-    let (read_out, read_out_next) = self.read_out(now, does.in_words(&words).into());
-    let next = next.into_iter().chain(read_out_next).min();
     self
       .asks_again_at
       .send_if_modified(|at| std::mem::replace(at, next) != next);
@@ -187,6 +203,7 @@ impl Component for AtWorkLine {
       .filter(|line| work.running.iter().any(|running| running.key == line.key))
       .cloned()
       .collect();
+    let still_run = self.with_those_opened(&of, still_run);
     let opens = match &*still_run {
       [] => self.opens_the_thought(&of, &steps),
       [only] => match step_of(only).map(|step| &step.opens) {
@@ -242,7 +259,6 @@ impl Component for AtWorkLine {
       link_in_pane: false,
       on_press: self.on_press.clone(),
       on_link: self.on_link.clone(),
-      read_out,
       below,
     };
     Column::new()
@@ -320,23 +336,35 @@ impl AtWorkLine {
     Marks::Below { is_open: first }
   }
 
-  fn read_out(&self, now: u64, says: Arc<str>) -> (Arc<str>, Option<u64>) {
-    let mut told = lock(&self.read_out);
-    let before = told.get_or_insert_with(|| ReadOut {
-      says: says.clone(),
-      at: now,
+  fn with_those_opened(&self, of: &TranscriptProps, still_run: Vec<Arc<Line>>) -> Vec<Arc<Line>> {
+    if still_run.is_empty() || !is_open(&of.chat, of.helper, &still_run) {
+      return still_run;
+    }
+    let keys = of
+      .chat
+      .own::<Opened>(whose(of.helper))
+      .with_untracked(|Opened(opened)| {
+        let mut opened = lock(opened);
+        for line in &still_run {
+          if !opened.contains(&line.key) {
+            opened.push(line.key);
+          }
+        }
+        opened.clone()
+      });
+    if keys.len() == still_run.len() {
+      return still_run;
+    }
+    let lines = of.lines_untracked();
+    let found = keys.into_iter().filter_map(|key| {
+      let runs = still_run.iter().find(|line| line.key == key);
+      runs.cloned().or_else(|| {
+        // What the person has opened by itself goes on in the line of those that are done.
+        let is_there = of.chat.fold(key).get() == Fold::Open;
+        let is_over = lines.iter().rev().filter(|_| !is_there);
+        is_over.filter_map(|line| step_in(line, key)).next().cloned()
+      })
     });
-    if before.says == says {
-      return (says, None);
-    }
-    let next = before.at + READ_OUT_EACH;
-    if now < next {
-      return (before.says.clone(), Some(next));
-    }
-    *before = ReadOut {
-      says: says.clone(),
-      at: now,
-    };
-    (says, None)
+    found.collect()
   }
 }

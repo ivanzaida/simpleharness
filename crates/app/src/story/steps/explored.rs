@@ -47,6 +47,7 @@ pub struct Summary {
   lines: Option<Lines>,
   millis: u64,
   failed: usize,
+  last_back: u64,
   last_failed: bool,
   stopped: Option<Vec<Outcome>>,
   pictures: Vec<Brought>,
@@ -97,8 +98,13 @@ impl Summary {
     self.steps += 1;
     self.pictures.extend(step.pictures.iter().cloned());
     self.lines = sum([self.lines, step.lines]);
-    self.last_failed = matches!(step.state, State::Failed { .. });
-    self.failed += usize::from(self.last_failed);
+    let has_failed = matches!(step.state, State::Failed { .. });
+    self.failed += usize::from(has_failed);
+    // One that began earlier can be over later.
+    let back = call.came_back.unwrap_or(u64::MAX);
+    if back >= self.last_back {
+      (self.last_back, self.last_failed) = (back, has_failed);
+    }
     let after = match step.state {
       State::Done { after } | State::Failed { after } => after,
       State::Stopped { after } => {
@@ -123,7 +129,7 @@ impl Summary {
           self.edits.extend(call.changes.iter().map(|file| same(&file.path)));
         } else {
           let paths = wanted(call);
-          if paths.is_empty() || self.last_failed || matches!(step.state, State::Stopped { .. }) {
+          if paths.is_empty() || has_failed || matches!(step.state, State::Stopped { .. }) {
             self.other += 1;
           } else {
             self.edits.extend(paths.iter().map(|(path, _)| same(path)));

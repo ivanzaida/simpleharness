@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
-use lurq::components::Column;
 use lurq::node::Element;
-use lurq::node::dimension::Dimension;
 
 use crate::i18n::Words;
 use crate::step::{Opens, State, Word, step};
@@ -23,29 +21,16 @@ pub enum Does {
 pub struct AtWork {
   pub id: Arc<str>,
   pub does: Does,
-  /// In milliseconds since 1970.
   pub since: u64,
   pub counts: bool,
   pub opens: Opens,
   pub link_in_pane: bool,
-  /// Is made once, as that of a step is.
   pub on_press: Arc<dyn Fn() + Send + Sync>,
   pub on_link: Arc<dyn Fn(usize) + Send + Sync>,
-  /// What a screen reader tells of by itself. It is not to change with each step.
-  pub read_out: Arc<str>,
   pub below: Option<Element>,
 }
 
 impl Does {
-  pub fn in_words(&self, words: &Words) -> String {
-    let (did, about, result) = self.parts(words);
-    let parts = [did]
-      .into_iter()
-      .chain(about.iter().map(Word::in_one_line))
-      .chain(result);
-    parts.filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
-  }
-
   fn parts(&self, words: &Words) -> (String, Arc<[Word]>, Option<String>) {
     let alone = |says: Arc<str>| (says.to_string(), Arc::default(), None);
     match self {
@@ -85,12 +70,5 @@ pub fn at_work(words: &Words, work: AtWork) -> Element {
   if let Some(below) = work.below {
     line = line.below(below);
   }
-  let all = Column::new()
-    .width(Dimension::Pct(100.0))
-    .overflow_visible()
-    .describe("a11y_role", "status")
-    .describe("a11y_live", "polite")
-    .describe("a11y_name", &*work.read_out)
-    .child(line);
-  Element::from(all).id(format!("{}-told", work.id))
+  line.into()
 }

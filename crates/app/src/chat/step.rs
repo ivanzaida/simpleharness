@@ -226,6 +226,9 @@ impl Component for StepLine {
       };
       let at_end = ctx.mount_keyed::<AtEnd>("at-end", props);
       shown = shown.at_end(ctx, at_end);
+      if !nested {
+        shown = shown.keeps_its_height();
+      }
     }
     let helped = match (&said.opens, said.state) {
       (Opens::Pane(Pane::Helpers { helper: Some(helper) }), State::Running { .. }) => {

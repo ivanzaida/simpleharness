@@ -55,6 +55,16 @@ impl TranscriptProps {
     }
   }
 
+  pub fn lines_untracked(&self) -> Arc<[Arc<Line>]> {
+    match self.helper {
+      None => self.chat.lines.get_untracked(),
+      Some(_) => self.chat.helpers.with_untracked(|helpers| {
+        let helper = self.helper(helpers);
+        helper.map(|helper| helper.lines.clone()).unwrap_or_default()
+      }),
+    }
+  }
+
   pub fn work(&self) -> Option<Arc<AtWork>> {
     match self.helper {
       None => self.chat.work.get(),

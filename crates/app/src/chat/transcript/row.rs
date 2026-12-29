@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
+use lurq::components::{Column, Row};
 use lurq::core::{ElementRef, Memo};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Sticky;
@@ -13,7 +13,7 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, SOON_REMOVED, byline, summed_up};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::output;
-use simpleharness_ui::picture::{SMALL_HIGH, Whose};
+use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::step::{Thought, sums_up};
 use simpleharness_ui::theme::{Space, height};
@@ -46,7 +46,7 @@ use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::place::Pane;
 use crate::side::helpers::{HelperTask, HelperTaskProps};
-use crate::story::{Key, Line, Says, Showed, WokenBy};
+use crate::story::{Key, Line, Opens, Says, Showed, WokenBy};
 
 const WIDEST: f32 = 720.0;
 const BESIDE: f32 = 46.0;
@@ -137,7 +137,6 @@ pub fn about(says: &Says) -> f32 {
       pairs.sum::<f32>() + (card.answers.len() + 1) as f32 * Space::Md.px()
     }
     Says::ProposedPlan(plan) if plan.begins_open() => ROW + rows(&plan.plan) + 2.0 * Space::Sm.px(),
-    Says::Step(step) if !step.pictures.is_empty() => SMALL_HIGH,
     Says::Agent { .. }
     | Says::OwnMessage(_)
     | Says::Thought(_)
@@ -228,9 +227,11 @@ impl Component for BehindTheBox {
 fn has_what_keeps_clear(item: &Item, line: Option<&Line>) -> bool {
   const EACH: usize = 3;
   const CAN_FILL_THE_VIEW: usize = 1000;
+  const STEPS_CAN_FILL_IT: usize = 3;
   let is_high = |line: &Line| match &line.says {
     Says::Text(text) => text.len() > CAN_FILL_THE_VIEW,
-    _ => matches!(line.key, Key::Several(_)),
+    Says::Step(step) => matches!(&step.opens, Opens::Steps(steps) if steps.len() >= STEPS_CAN_FILL_IT),
+    _ => false,
   };
   match item {
     Item::Line { at, .. } => at % EACH == 0 || line.is_some_and(is_high),
@@ -397,7 +398,20 @@ impl Component for LineRow {
     let Some(line) = line else {
       return Column::new();
     };
-    let said = self.said(ctx, &props, &line);
+    let mut said = self.said(ctx, &props, &line);
+    if let Item::Line {
+      beside: Some(under), ..
+    } = &props.item
+    {
+      said = Row::new()
+        .width(ALL)
+        .min_height(ROW_OF_A_STEP)
+        .spacing(Space::Sm)
+        .align_items(Alignment::Center)
+        .child(said)
+        .child(ctx.mount_keyed::<UnderRow>("under", under.clone()))
+        .into();
+    }
     let column = column(props.of.helper, above);
     let column = match Under::message(&line) {
       Some(under) => {

@@ -22,6 +22,13 @@ impl Now {
   fn is_a_step(&self) -> bool {
     matches!(self, Self::Waits | Self::Runs(_))
   }
+
+  fn is_still(&self, other: &Self) -> bool {
+    match (self, other) {
+      (Self::Runs(one), Self::Runs(two)) => one.first().map(|line| line.key) == two.first().map(|line| line.key),
+      _ => self == other,
+    }
+  }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -31,19 +38,16 @@ pub struct Told {
   pub counts: bool,
 }
 
-/// All times are in milliseconds since 1970.
 #[derive(Default)]
 pub struct Pace {
   turn: u64,
   told: Option<(Now, u64)>,
   thinks_since: Option<u64>,
-  /// When it began to think after a step that was told of.
-  after_a_step: Option<u64>,
+  told_since: u64,
   step_was_over: Option<u64>,
 }
 
 impl Pace {
-  /// With when it is to be asked again, if nothing happens before.
   pub fn at(&mut self, now: u64, work: &AtWork) -> (Told, Option<u64>) {
     if self.turn != work.turn && self.turn != 0 {
       *self = Self::default();
@@ -66,7 +70,6 @@ impl Pace {
     (told, next)
   }
 
-  /// With when a step that has begun is to be told of.
   fn is_at(&mut self, now: u64, work: &AtWork) -> ((Now, u64), Option<u64>) {
     let steps = || work.running.iter().filter_map(|line| Some((since(line)?, line)));
     let is_long = |since: u64| since + MOMENT <= now;
@@ -94,28 +97,27 @@ impl Pace {
     (is, next)
   }
 
-  /// With until when something else is told than what is.
   fn stays(&mut self, now: u64, is: (Now, u64), next: Option<u64>) -> ((Now, u64), Option<u64>) {
     let Some(told) = self.told.clone() else {
+      let could_be_told = if is.0.is_a_step() { is.1 + MOMENT } else { is.1 };
+      self.told_since = could_be_told.min(now);
       return (is, None);
     };
+    if told.0.is_still(&is.0) {
+      self.step_was_over = None;
+      return (is, None);
+    }
+    let mut until = self.told_since + MOMENT;
     if told.0.is_a_step() && is.0 == Now::Thinks {
       let over = *self.step_was_over.get_or_insert(now);
-      let until = next.filter(|next| *next <= over + LONGEST).max(Some(over + MOMENT));
-      if until > Some(now) {
-        return (told, until);
-      }
-      self.after_a_step = Some(now);
-    } else if told.0 == Now::Thinks && is.0.is_a_step() {
-      let until = self.after_a_step.map(|since| since + MOMENT);
-      if until > Some(now) {
-        return (told, until);
-      }
+      let soon = next.filter(|next| *next <= over + LONGEST);
+      until = until.max(over + MOMENT).max(soon.unwrap_or_default());
     }
-    if is.0 != Now::Thinks {
-      self.after_a_step = None;
+    if until > now {
+      return (told, Some(until));
     }
     self.step_was_over = None;
+    self.told_since = now;
     (is, None)
   }
 }
@@ -161,6 +163,7 @@ mod tests {
       does,
       since,
       running: running.iter().map(|(number, since)| step(*number, *since)).collect(),
+      has_line: false,
     }
   }
 
@@ -233,6 +236,28 @@ mod tests {
     assert_eq!((told.now, told.counts, next), (Now::Writes, false, Some(4000)));
     let (told, next) = pace.at(4000, &writes);
     assert_eq!((told.now, told.counts, next), (Now::Writes, true, None));
+  }
+
+  #[test]
+  fn at_work_tells_of_everything_for_half_a_second_at_least() {
+    let mut pace = Pace::default();
+    says(&mut pace, 900, &work(Does::Waits, 0, &[(5, 0)]));
+    let thinks = work(Does::Thinks, 1000, &[]);
+    assert_eq!(says(&mut pace, 1000, &thinks).0, "5");
+    assert_eq!(says(&mut pace, 1500, &thinks).0, "Thinks");
+    let writes = work(Does::Writes, 1600, &[]);
+    let (told, next) = pace.at(1600, &writes);
+    assert_eq!((told.now, next), (Now::Thinks, Some(2000)));
+    assert_eq!(says(&mut pace, 1999, &writes).0, "Thinks");
+    assert_eq!(says(&mut pace, 2000, &writes), ("Writes".into(), 1600));
+    let thinks = work(Does::Thinks, 2100, &[]);
+    assert_eq!(says(&mut pace, 2499, &thinks).0, "Writes");
+    assert_eq!(says(&mut pace, 2500, &thinks).0, "Thinks");
+    let one = work(Does::Waits, 2500, &[(6, 2500), (7, 2600)]);
+    assert_eq!(says(&mut pace, 3100, &one).0, "6 7");
+    let other = work(Does::Waits, 2500, &[(7, 2600)]);
+    assert_eq!(says(&mut pace, 3200, &other).0, "6 7");
+    assert_eq!(says(&mut pace, 3600, &other).0, "7");
   }
 
   #[test]
