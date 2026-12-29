@@ -23,6 +23,7 @@ pub mod i18n;
 pub mod keys;
 pub mod mail;
 pub mod marks;
+pub mod memory;
 pub mod menu;
 pub mod message_box;
 pub mod name_value;

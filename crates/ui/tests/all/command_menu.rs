@@ -99,7 +99,7 @@ fn drawn() -> (Vec<Command>, Vec<Command>) {
   with_message.push(command("init", "Asks for an AGENTS.md", there, Takes::Becomes));
   let right_away = vec![
     command("new", "Start a new chat", Ends::Keys("Ctrl N".into()), Takes::Acts),
-    acts("compact", "Sum up for the agent. You keep the whole chat"),
+    acts("compact", "Compact for all agents. You keep the whole chat"),
     acts("model", "Choose agent, model and effort"),
     acts("mode", "Choose what agents may do"),
     acts("usage", "Show what is used and left"),

@@ -2,6 +2,7 @@
 
 use std::future::pending;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use rmcp::transport::auth::{
@@ -92,6 +93,12 @@ impl SignIn {
 
   pub fn with_longest_farewell(mut self, wait: Duration) -> Self {
     self.longest_farewell = wait;
+    self
+  }
+
+  /// It goes up with each token that comes, is renewed or goes.
+  pub fn with_count(mut self, count: Arc<AtomicU64>) -> Self {
+    self.place.set_count(count);
     self
   }
 

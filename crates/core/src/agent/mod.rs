@@ -320,6 +320,26 @@ pub trait Letters: Send + Sync + 'static {
   fn is_empty(&self) -> bool;
 
   fn give(&self) -> BoxFuture<'_, Vec<Meanwhile>>;
+
+  fn can_make_room(&self) -> bool {
+    false
+  }
+
+  fn wants_room(&self, _: Fullness) -> BoxFuture<'_, bool> {
+    Box::pin(async { false })
+  }
+
+  fn make_room(&self) -> BoxFuture<'_, ()> {
+    Box::pin(async {})
+  }
+}
+
+/// In tokens, as far as the agent knows it itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Fullness {
+  /// With what its tools have answered since its last request.
+  pub holds: Option<u64>,
+  pub fits: Option<u64>,
 }
 
 #[derive(Clone, Default)]
@@ -340,6 +360,27 @@ impl Mail {
     match &self.0 {
       Some(letters) => letters.give().await,
       None => Vec::new(),
+    }
+  }
+
+  /// If not, the agent has to shorten its conversation itself.
+  pub fn can_make_room(&self) -> bool {
+    self.0.as_ref().is_some_and(|letters| letters.can_make_room())
+  }
+
+  /// To be asked at the end of a step, once all of it was sent. After a yes comes [`Self::make_room`].
+  pub async fn wants_room(&self, full: Fullness) -> bool {
+    match &self.0 {
+      Some(letters) => letters.wants_room(full).await,
+      None => false,
+    }
+  }
+
+  /// The memory of the chat is written meanwhile. If that succeeds, this never comes back: the agent is dropped, and the turn
+  /// goes on with another run of it. Otherwise the agent goes on as it is.
+  pub async fn make_room(&self) {
+    if let Some(letters) = &self.0 {
+      letters.make_room().await;
     }
   }
 }

@@ -307,11 +307,11 @@
     "not_written": "The command cannot be written: {{why}}."
   },
   "compact": {
-    "nothing": "nothing has been said in this chat yet, so there is nothing to sum up",
-    "already": "{{agent}} has summed up this chat already, and nothing was said since",
-    "with_pictures": "A picture cannot say what a summary has to keep. Take it out, or send it with a message of its own.",
-    "not_instead": "A summary cannot take the place of a message. Send the message first.",
-    "no_summary": "{{agent}} was asked for a summary and has written none that can be used."
+    "nothing": "nothing has been said in this chat yet, so there is nothing to compact",
+    "already": "{{agent}} has compacted this chat already, and nothing was said since",
+    "with_pictures": "A picture cannot say what the memory has to keep. Take it out, or send it with a message of its own.",
+    "not_instead": "The memory cannot take the place of a message. Send the message first.",
+    "no_summary": "{{agent}} was asked for the memory of this chat and has written none that can be used."
   },
   "later": {
     "no_time": "`{{time}}` is no day and time of a calendar. Write it like `2026-12-10T09:00`.",
@@ -400,7 +400,7 @@
     "plans": "{{agent}} has a plan",
     "waits_in_browser": "{{agent}} waits for you in the browser",
     "stopped": "{{agent}} stopped",
-    "not_summed_up": "{{agent}} could not sum up the chat",
+    "not_summed_up": "{{agent}} could not compact the chat",
     "goal_reached": "The goal is reached",
     "goal_judged": "{{model}} judges that the goal is reached",
     "goal_stands_still": "Nobody works on the goal any more: {{goal}}",

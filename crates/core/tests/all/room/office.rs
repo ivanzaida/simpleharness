@@ -9,7 +9,9 @@ use futures_util::future::BoxFuture;
 use rusqlite::Connection;
 use serde_json::Value;
 use simpleharness_core::agent::search::{Found, Hit, Query, SearchError};
-use simpleharness_core::agent::{self, Agent, AgentError, Meanwhile, Ran, Standing, Steps, Turn, UsedUpModel};
+use simpleharness_core::agent::{
+  self, Agent, AgentError, Fullness, Meanwhile, Ran, Standing, Steps, Turn, UsedUpModel,
+};
 use simpleharness_core::browser::{Browser, Options};
 use simpleharness_core::conversation::{Chat, Chats, Watch};
 use simpleharness_core::event::{Ended, Step};
@@ -112,6 +114,17 @@ impl Stage {
       self.steps.took(message.number).await;
     }
     all
+  }
+
+  /// Comes back only if its context is not full.
+  pub async fn is_full(&self) {
+    let full = Fullness {
+      holds: Some(950),
+      fits: Some(1_000),
+    };
+    if self.steps.mail().wants_room(full).await {
+      self.steps.mail().make_room().await;
+    }
   }
 
   pub fn offered(&self) -> Vec<String> {
@@ -415,9 +428,9 @@ impl Office {
       usage,
       worktrees: Arc::new(Worktrees::new(store.clone(), folder.path().join("data"), None)),
       chats: Arc::new(Chats::open_with(store.clone(), clock.clone()).await.unwrap()),
+      servers: Arc::new(Servers::with_count(keys.clone(), settings.count_of_tokens())),
       settings,
       agents,
-      servers: Arc::new(Servers::new(keys.clone())),
       browser: Browser::with(options),
       pages: Arc::default(),
       search: Arc::new(WebSearch::new(Arc::new(searching))),

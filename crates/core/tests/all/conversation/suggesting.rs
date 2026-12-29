@@ -1,11 +1,13 @@
-use simpleharness_core::hidden::Hidden;
-use simpleharness_link::chat::{Suggestion, SuggestionStage as Stage};
+use simpleharness_core::conversation::{Around, Cover};
+use simpleharness_link::chat::SuggestionStage as Stage;
 use simpleharness_link::commands::{Command as Picked, Whose};
 use simpleharness_link::messages::Until;
 use simpleharness_link::turn::Usage;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+use super::memory::{Secrets, WINDOW, WRITTEN, is_over, makes_room, writes};
+use super::picked::codex;
 use super::waiting::until as waits_for;
 use super::*;
 use crate::support::clock::Played;
@@ -65,12 +67,30 @@ impl Asking {
   }
 
   async fn asks(&self) -> Option<JoinHandle<()>> {
+    self.asks_of(by("Codex", &self.agent)).await
+  }
+
+  async fn asks_with(&self, secrets: Result<(), String>) -> Option<JoinHandle<()>> {
+    let by = Answerer {
+      around: Arc::new(Secrets(secrets)),
+      ..by("Codex", &self.agent)
+    };
+    self.asks_of(by).await
+  }
+
+  async fn asks_of(&self, by: Answerer) -> Option<JoinHandle<()>> {
     let due = self.chat.begins_suggestion(self.reply()).await.unwrap()?;
-    let (chat, by) = (self.chat.clone(), by("Codex", &self.agent));
+    let chat = self.chat.clone();
     let offered = by.tools.definitions();
-    Some(tokio::spawn(async move {
-      chat.asks_for_suggestion(due, by, offered, Hidden::default()).await
-    }))
+    Some(tokio::spawn(
+      async move { chat.asks_for_suggestion(due, by, offered).await },
+    ))
+  }
+
+  async fn gets_with_secrets(&self) -> Option<Stage> {
+    let asked = self.asks_with(Ok(())).await.expect("nothing is against it");
+    in_time(asked).await.unwrap();
+    self.stage()
   }
 
   async fn gets(&self) -> Option<Stage> {
@@ -122,6 +142,52 @@ async fn suggestion_is_asked_of_the_session_with_all_that_the_chat_has() {
   assert_eq!(runner.last_saved(&asking.chat), before, "it stands in no chat");
   let spent = asking.chat.spent_on_suggestions();
   assert_eq!((spent.requests, spent.input, spent.output), (1, 1000, 10));
+}
+
+#[tokio::test]
+async fn suggestion_after_a_memory_in_the_turn_is_asked_of_the_session_only_if_that_came_from_the_cache() {
+  for (cached, session_of_request) in [(900, Some("s2")), (0, None)] {
+    let runner = Runner::new().await;
+    let fills = part(async |steps: Steps| {
+      for step in [session("s"), used(1000, 900), Step::Context(900)] {
+        steps.send(step).await;
+      }
+      makes_room(&steps).await;
+      Ok(())
+    });
+    let rest = does(vec![session("s2"), text("Done."), used(1000, cached)]);
+    let parts = [replies(900), fills, writes(WRITTEN), rest, answers(WORDS, 900)];
+    let mut asking = Asking::new(&runner, parts).await;
+    asking.say("Fix it.").await;
+    asking.say("And now?").await;
+    assert_eq!(asking.gets().await, words(WORDS));
+    let turns = asking.agent.turns();
+    assert_eq!(turns[3].session, None, "it goes on from the memory");
+    assert_eq!(turns[4].session.as_deref(), session_of_request, "{cached}");
+  }
+}
+
+#[tokio::test]
+async fn suggestion_is_still_asked_for_after_a_memory_of_the_app_behind_the_reply() {
+  let runner = Runner::new().await;
+  let fits = Usage {
+    input: 1000,
+    cached_input: 900,
+    context_window: Some(WINDOW),
+    ..Usage::default()
+  };
+  let full = does(vec![session("s"), text("Done."), Step::Context(900), Step::Usage(fits)]);
+  let parts = [replies(900), full, writes(WRITTEN), answers(WORDS, 0)];
+  let mut asking = Asking::new(&runner, parts).await;
+  asking.say("Fix it.").await;
+  let by_app = by("Codex", &asking.agent);
+  asking.chat.say(message("And now?"), by_app).await.unwrap();
+  up_to(&mut asking.watch, is_over).await;
+  assert_eq!(asking.stage(), Some(Stage::Wanted));
+  assert_eq!(asking.gets().await, words(WORDS));
+  let request = &asking.agent.turns()[3];
+  assert_eq!(request.session, None, "that of the reply is not gone on with any more");
+  assert!(request.prompt.contains("And now?"), "{}", request.prompt);
 }
 
 #[tokio::test]
@@ -194,7 +260,7 @@ async fn suggestion_is_there_again_after_a_restart_and_goes_with_the_next_messag
 }
 
 #[tokio::test]
-async fn suggestion_that_nobody_has_asked_for_can_be_after_a_restart_too() {
+async fn suggestion_that_nobody_has_asked_for_waits_after_a_restart_for_the_next_reply() {
   let runner = Runner::new().await;
   let mut asking = Asking::new(&runner, [replies(900), replies(900)]).await;
   asking.say("Fix it.").await;
@@ -203,12 +269,15 @@ async fn suggestion_that_nobody_has_asked_for_can_be_after_a_restart_too() {
   drop(asking);
   let runner = runner.restart().await;
   let chat = runner.chats.chat(id).await.unwrap();
-  let wanted = Suggestion {
-    reply,
-    stage: Stage::Wanted,
+  assert_eq!(chat.suggestion(), None, "what was hidden by then is not known");
+  assert!(chat.begins_suggestion(reply).await.unwrap().is_none());
+  let mut asking = Asking {
+    watch: chat.watch(chat.newest()),
+    agent: Script::new([replies(900), answers(WORDS, 900)]),
+    chat,
   };
-  assert_eq!(chat.suggestion(), Some(wanted));
-  assert!(chat.begins_suggestion(reply).await.unwrap().is_some());
+  asking.say("Go on.").await;
+  assert_eq!(asking.gets().await, words(WORDS));
 }
 
 #[tokio::test]
@@ -344,7 +413,13 @@ async fn suggestions_end_if_less_than_half_comes_from_the_cache() {
     drop(asking);
     let runner = runner.restart().await;
     let chat = runner.chats.chat(id).await.unwrap();
-    assert_eq!(chat.suggestion().is_some(), goes_on, "{cached}");
+    let mut asking = Asking {
+      watch: chat.watch(chat.newest()),
+      agent: Script::new([replies(900)]),
+      chat,
+    };
+    asking.say("Go on.").await;
+    assert_eq!(asking.stage().is_some(), goes_on, "{cached}");
   }
 }
 
@@ -381,6 +456,168 @@ async fn suggestion_without_a_cache_gets_only_the_end_of_the_chat() {
   assert!(prompt.len() < 20_000, "{}", prompt.len());
   asking.say("Go on.").await;
   assert_eq!(asking.stage(), Some(Stage::Wanted), "it told of no cache before");
+}
+
+#[tokio::test]
+async fn suggestion_without_a_cache_does_not_begin_in_the_middle_of_a_secret() {
+  let runner = Runner::new().await;
+  // The two hundred newest entries begin with the second half.
+  let written = [session("s"), text("It is hunt"), text("er2.")];
+  let written = written.into_iter().chain((0..198).map(|_| text(" On.")));
+  let parts = [replies(0), does(written.collect()), answers(WORDS, 0)];
+  let mut asking = Asking::new(&runner, parts).await;
+  asking.say("Fix it.").await;
+  asking.say("And now?").await;
+  assert_eq!(asking.gets_with_secrets().await, words(WORDS));
+  let prompt = asking.agent.turns().pop().unwrap().prompt;
+  assert!(prompt.contains("[Codex]\nIt is ●●●. On."), "{prompt}");
+}
+
+fn helper_does(step: Step) -> What {
+  What::Helped(Helped {
+    helper: 1,
+    what: HelperNews::Step(step),
+  })
+}
+
+#[tokio::test]
+async fn suggestion_hides_a_secret_that_came_in_pieces_with_others_between_them() {
+  let says = |words: &str| What::Step(text(words));
+  let in_three = vec![
+    says("It is hun"),
+    helper_does(text("I look.")),
+    says("ter"),
+    helper_does(call("1", "read_file", "a.rs")),
+    says("2."),
+  ];
+  // The two hundred newest entries begin with the second half.
+  let far_back = vec![
+    says("It is hunt"),
+    helper_does(call("1", "read_file", "a.rs")),
+    says("er2."),
+  ];
+  let far_back = far_back.into_iter().chain((0..199).map(|_| says(" On."))).collect();
+  let of_helper = vec![
+    helper_does(text("It is hun")),
+    says("I wait."),
+    helper_does(text("ter")),
+    says("Still."),
+    helper_does(text("2.")),
+  ];
+  for (all, pieces) in [
+    (in_three, ["hun", "ter\n", "\n2."]),
+    (far_back, ["hun", "er2", "\n2."]),
+    (of_helper, ["hun", "ter\n", "\n2."]),
+  ] {
+    let runner = Runner::new().await;
+    let parts = [replies(0), replies(0), answers(WORDS, 0)];
+    let mut asking = Asking::new(&runner, parts).await;
+    asking.say("Fix it.").await;
+    asking.say("And now?").await;
+    asking.chat.all_saved().await;
+    let last = runner.last_saved(&asking.chat);
+    for (number, what) in (last.number + 1..).zip(all.clone()) {
+      let entry = Entry {
+        number,
+        what,
+        ..last.clone()
+      };
+      let entry = serde_json::to_string(&entry).unwrap();
+      let of = (asking.chat.id() as i64, number as i64, entry);
+      let insert = "INSERT INTO chat_entries VALUES (?, ?, ?)";
+      runner.look().execute(insert, of).unwrap();
+    }
+    assert_eq!(asking.gets_with_secrets().await, words(WORDS));
+    let request = asking.agent.turns().pop().unwrap();
+    assert_eq!(request.session, None);
+    let chat = request.prompt.split(ASKS).next().unwrap();
+    assert!(chat.contains("●●●."), "{chat}");
+    for piece in pieces {
+      assert!(!chat.contains(piece), "{piece}\n\n{chat}");
+    }
+  }
+}
+
+#[tokio::test]
+async fn suggestion_knows_all_messages_whatever_the_secret_is() {
+  // Each is the name of a kind of entry, or of something in one.
+  for secret in ["review", "released", "said"] {
+    let cover: Cover = Arc::new(move |text| text.replace(secret, "●●●"));
+    let runner = Runner::new().await;
+    let mut asking = Asking::new(&runner, [replies(0), replies(0), answers(WORDS, 0)]).await;
+    asking.say("Fix it.").await;
+    let review = Message {
+      command: Some(Picked::Review),
+      ..message("/review of it")
+    };
+    asking.chat.say(review, codex(&asking.agent)).await.unwrap();
+    to_the_end(&mut asking.watch).await;
+    let by = Answerer {
+      around: Arc::new(Covers(cover)),
+      ..by("Codex", &asking.agent)
+    };
+    in_time(asking.asks_of(by).await.unwrap()).await.unwrap();
+    let prompt = asking.agent.turns().pop().unwrap().prompt;
+    let last = "/review of it".replace(secret, "●●●");
+    let told = format!("[User]\nFix it.\n\n[Codex]\nDone.\n\n[User]\n{last}\n\n[Codex]\nDone.");
+    assert!(prompt.contains(&told), "{prompt}");
+  }
+}
+
+pub struct Covers(pub Cover);
+
+impl Around for Covers {
+  fn cover(&self) -> BoxFuture<'_, Result<Cover, String>> {
+    let cover = self.0.clone();
+    Box::pin(async { Ok(cover) })
+  }
+
+  fn count_of_hidden(&self) -> Option<u64> {
+    Some(0)
+  }
+}
+
+#[tokio::test]
+async fn suggestion_hides_a_secret_that_is_a_part_of_a_call_before_that_is_cut() {
+  // Of a call its first 200 bytes and its last 400 are told.
+  let arguments = json!({"a": "a".repeat(158), "b": {"token": "dummy4711"}, "z": "z".repeat(520)});
+  let demo = Step::ToolCall(ToolCall {
+    id: "1".into(),
+    tool: "test__demo".into(),
+    arguments,
+  });
+  let cover: Cover = Arc::new(|text| text.replace(r#"{"token":"dummy4711"}"#, "●●●"));
+  let runner = Runner::new().await;
+  let works = does(vec![session("s"), demo, text("Done."), used(1000, 0)]);
+  let mut asking = Asking::new(&runner, [replies(0), works, answers(WORDS, 0)]).await;
+  asking.say("Fix it.").await;
+  asking.say("And now?").await;
+  let by = Answerer {
+    around: Arc::new(Covers(cover)),
+    ..by("Codex", &asking.agent)
+  };
+  in_time(asking.asks_of(by).await.unwrap()).await.unwrap();
+  let prompt = asking.agent.turns().pop().unwrap().prompt;
+  assert!(
+    prompt.contains(r#""b":●●●"#) && prompt.contains("bytes are left out here"),
+    "{prompt}"
+  );
+  assert!(!prompt.contains("dummy"), "{prompt}");
+}
+
+#[tokio::test]
+async fn suggestion_is_not_asked_for_if_the_secrets_cannot_be_hidden() {
+  for cached in [900, 0] {
+    let runner = Runner::new().await;
+    let mut asking = Asking::new(&runner, [replies(cached), replies(cached)]).await;
+    asking.say("Fix it.").await;
+    asking.say("And now?").await;
+    let asked = asking.asks_with(Err("The secrets cannot be read.".into())).await;
+    in_time(asked.unwrap()).await.unwrap();
+    assert_eq!(asking.stage(), None);
+    assert_eq!(asking.agent.turns().len(), 2, "nothing went out");
+    assert_eq!(asking.chat.spent_on_suggestions().requests, 0);
+  }
 }
 
 #[tokio::test]
@@ -440,7 +677,7 @@ async fn suggestion_is_none_after_a_turn_that_failed_and_goes_if_the_chat_change
   asking.say("And now?").await;
   asking.gets().await;
   let by = by("Codex", &asking.agent);
-  asking.chat.compact(String::new(), by, || ()).await.unwrap();
+  asking.chat.compact(String::new(), by).await.unwrap();
   in_time(async {
     while asking.chat.works() {
       tokio::task::yield_now().await;

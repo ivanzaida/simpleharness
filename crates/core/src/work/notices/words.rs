@@ -354,7 +354,7 @@ mod tests {
     let [what, _, words] = of("Speed up route search", &not_summed_up);
     assert_eq!(
       (&*what, &*words),
-      ("Claude Code could not sum up the chat", "It broke.")
+      ("Claude Code could not compact the chat", "It broke.")
     );
   }
 

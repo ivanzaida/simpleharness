@@ -19,8 +19,8 @@ use tokio::time::{Instant, sleep, timeout};
 
 use super::search::{Found, Query, SearchError};
 use super::{
-  Agent, AgentError, Browser, Endpoint, LastLook, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess, Turn,
-  Turns, Unsettled, served,
+  Agent, AgentError, Browser, Endpoint, Fullness, LastLook, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess,
+  Turn, Turns, Unsettled, served,
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
@@ -124,6 +124,10 @@ const CUT_OFF_CALLS: &str = "# Calls that were cut off\n\nIf the only answer of 
 
 /// Codex does not begin without a word.
 const ONLY_PICTURES: &str = "See the attached.";
+
+const GOES_ON_AS_IT_WAS: &str = "[This comes from the app that you are in: it has held your turn for a moment, and the turn goes on \
+                                 now. The call that you made last did not run, so make it again. Do nothing else a second \
+                                 time.]";
 
 const WHILE_SHORTENING: &str = "Error running remote compact task: ";
 
@@ -241,6 +245,7 @@ impl Codex {
       message: turn.prompt.clone(),
       told: record.as_ref().and_then(|record| record.context),
       told_summaries: record.as_ref().map_or(0, |record| record.summaries),
+      counts_too_late: false,
       record,
       look: None,
     };
@@ -301,15 +306,42 @@ impl Codex {
         if matches!(step, Step::ToolCall(_))
           && written.model_has_all_answers(reader.calls_done)
           && reader.open.len() == 1
-          && let Some((held, messages)) = meanwhile(&calls, written, &steps).await
+          && let Some((held, room)) = between_steps(&calls, written, &steps, entry.model.context_window).await
         {
-          let (prompt, images) = together(&messages);
-          // First, for Codex takes not every kind of picture. These messages then begin a turn that can say so.
-          if let Ok(more) = self.files(&begins_with, images).await {
+          let mut is_cut_off = false;
+          if room == Room::IsWanted {
+            // First, for only one program at a time may have the conversation.
             running.cut_off().await;
             held.forget_all();
             written.look().await;
             send(written.news(), &steps).await;
+            steps.mail().make_room().await;
+            is_cut_off = true;
+          }
+          let messages = steps.mail().waiting().await;
+          let (mut prompt, images) = together(&messages);
+          if is_cut_off {
+            prompt = match messages.is_empty() {
+              true => GOES_ON_AS_IT_WAS.into(),
+              false => format!("{GOES_ON_AS_IT_WAS}\n\n{prompt}"),
+            };
+          }
+          // First, for Codex takes not every kind of picture. These messages then begin a turn that can say so.
+          let (more, messages) = match self.files(&begins_with, images).await {
+            Ok(more) if is_cut_off || !messages.is_empty() => (Some(more), messages),
+            Err(_) if is_cut_off => {
+              prompt = GOES_ON_AS_IT_WAS.into();
+              (Some(self.files(&begins_with, Vec::new()).await?), Vec::new())
+            }
+            Ok(_) | Err(_) => (None, messages),
+          };
+          if let Some(more) = more {
+            if !is_cut_off {
+              running.cut_off().await;
+              held.forget_all();
+              written.look().await;
+              send(written.news(), &steps).await;
+            }
             reader = reader.of_the_next_program(written.session.clone(), written.not_in_spent());
             written.awaits(&prompt);
             (turn.prompt, turn.session, files) = (prompt, written.session.clone(), more);
@@ -662,22 +694,37 @@ struct Ready {
   is_decided_afar: bool,
 }
 
-/// A script that has made calls already is not cut off, for its model would never hear what came of them.
-async fn meanwhile<'a>(
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Room {
+  IsWanted,
+  IsThere,
+}
+
+/// `None` if there is no reason to cut it off here, or if it cannot be. A script that has made calls already is not cut off,
+/// for its model would never hear what came of them.
+async fn between_steps<'a>(
   calls: &'a Calls,
   written: &mut Written,
   steps: &Steps,
-) -> Option<(calls::Held<'a>, Vec<Meanwhile>)> {
-  if steps.mail().is_empty() {
-    return None;
-  }
+  fits: Option<u64>,
+) -> Option<(calls::Held<'a>, Room)> {
+  let mail = steps.mail();
   let held = calls.hold()?;
-  if !written.counts_the_call().await {
-    tracing::warn!("Codex has not written down what a request has cost, so a message waits for the end of the turn");
+  if mail.is_empty() && !mail.can_make_room() {
     return None;
   }
-  let messages = steps.mail().waiting().await;
-  (!messages.is_empty()).then_some((held, messages))
+  if !written.counts_the_call().await {
+    tracing::warn!("Codex has not written down what a request has cost, so it is not cut off here");
+    return None;
+  }
+  // How full it is, the app knows only from these.
+  send(written.news(), steps).await;
+  let room = match mail.wants_room(Fullness { holds: None, fits }).await {
+    true => Room::IsWanted,
+    false if mail.is_empty() => return None,
+    false => Room::IsThere,
+  };
+  Some((held, room))
 }
 
 fn together(messages: &[Meanwhile]) -> (String, Vec<Image>) {
@@ -724,6 +771,7 @@ struct Written {
   look: Option<JoinHandle<Option<Record>>>,
   told: Option<u64>,
   told_summaries: u64,
+  counts_too_late: bool,
 }
 
 impl Written {
@@ -786,14 +834,22 @@ impl Written {
   }
 
   async fn counts_the_call(&mut self) -> bool {
-    let until = Instant::now() + LONGEST_COUNT;
+    // Else every call of a version that never writes it in time would take that much longer.
+    let longest = if self.counts_too_late {
+      FIRST_LOOK
+    } else {
+      LONGEST_COUNT
+    };
+    let until = Instant::now() + longest;
     while !self.record.as_ref().is_some_and(Record::has_counted_the_call) {
       if Instant::now() >= until {
+        self.counts_too_late = true;
         return false;
       }
       sleep(FIRST_LOOK).await;
       self.look().await;
     }
+    self.counts_too_late = false;
     true
   }
 }
@@ -1261,4 +1317,115 @@ fn answer(call: Call) -> Step {
     },
   };
   Step::ToolResult { id: call.id, answer }
+}
+
+#[cfg(test)]
+mod tests {
+  use std::fs::{self, File};
+  use std::io::Write as _;
+  use std::pin::pin;
+  use std::sync::Mutex;
+
+  use futures_util::poll;
+  use serde_json::json;
+  use tokio::sync::mpsc;
+
+  use super::*;
+  use crate::agent::{Letters, Mail};
+  use crate::event::Event;
+  use crate::tools::{ToolDefinition, Toolbox};
+
+  struct NoTools;
+
+  impl Toolbox for NoTools {
+    fn definitions(&self) -> Vec<ToolDefinition> {
+      Vec::new()
+    }
+
+    fn call<'a>(&'a self, _: &'a str, _: ToolCall) -> BoxFuture<'a, ToolAnswer> {
+      Box::pin(async { ToolAnswer::failed("no") })
+    }
+  }
+
+  struct Asked {
+    events: Mutex<mpsc::Receiver<Event>>,
+    knew: Arc<Mutex<Vec<Option<u64>>>>,
+  }
+
+  impl Letters for Asked {
+    fn is_empty(&self) -> bool {
+      true
+    }
+
+    fn give(&self) -> BoxFuture<'_, Vec<Meanwhile>> {
+      Box::pin(async { Vec::new() })
+    }
+
+    fn can_make_room(&self) -> bool {
+      true
+    }
+
+    fn wants_room(&self, _: Fullness) -> BoxFuture<'_, bool> {
+      let told = self.events.lock().unwrap().try_recv().ok();
+      let knew = match told {
+        Some(Event::Step(Step::Context(tokens))) => Some(tokens),
+        _ => None,
+      };
+      self.knew.lock().unwrap().push(knew);
+      Box::pin(async { true })
+    }
+  }
+
+  #[tokio::test]
+  async fn codex_is_asked_for_room_only_once_its_last_request_is_counted() {
+    const ID: &str = "01a2adca-aa23-7563-b090-6ad8a0a9f3a1";
+    let home = tempfile::tempdir().unwrap();
+    let sessions = home.path().join("sessions");
+    fs::create_dir_all(&sessions).unwrap();
+    let file = sessions.join(format!("rollout-{ID}.jsonl"));
+    let counted = |total: u64| json!({"input_tokens": total, "output_tokens": 0, "total_tokens": total});
+    let before = json!({"type": "event_msg", "payload": {"type": "token_count", "info": {
+      "total_token_usage": counted(850), "last_token_usage": counted(850), "model_context_window": 1000,
+    }}});
+    let call = json!({"type": "response_item", "payload": {
+      "type": "function_call", "name": "hold", "arguments": "{}", "call_id": "1",
+    }});
+    fs::write(&file, format!("{before}\n{call}\n")).unwrap();
+    let mut written = Written {
+      home: Some(home.path().into()),
+      session: Some(ID.into()),
+      message: String::new(),
+      record: None,
+      look: None,
+      told: Some(850),
+      told_summaries: 0,
+      counts_too_late: false,
+    };
+    written.look().await;
+    assert!(!written.record.as_ref().unwrap().has_counted_the_call());
+
+    let (events, told) = mpsc::channel(8);
+    let knew = Arc::<Mutex<Vec<_>>>::default();
+    let steps = Steps {
+      events,
+      renewed: None,
+      mail: Mail::new(Asked {
+        events: Mutex::new(told),
+        knew: knew.clone(),
+      }),
+      last_looks: mpsc::unbounded_channel().0,
+    };
+    let calls = Calls::of(Arc::new(NoTools), calls::LINE_WAIT);
+    {
+      let mut asks = pin!(between_steps(&calls, &mut written, &steps, Some(1_000)));
+      assert!(poll!(&mut asks).is_pending());
+      assert!(knew.lock().unwrap().is_empty());
+      let count = json!({"type": "token_usage_record", "payload": {"usage": counted(920)}});
+      let mut file = File::options().append(true).open(&file).unwrap();
+      writeln!(file, "{count}").unwrap();
+      let (_, room) = asks.await.unwrap();
+      assert!(room == Room::IsWanted);
+    }
+    assert_eq!(*knew.lock().unwrap(), [Some(920)]);
+  }
 }

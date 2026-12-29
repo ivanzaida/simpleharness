@@ -87,13 +87,13 @@ pub(super) fn begin_from(
 }
 
 fn behind_reply_with(look: &Connection, chat: ChatId, number: u64) -> rusqlite::Result<Option<u64>> {
-  let (mut found, mut behind, mut last) = (false, None, 0);
+  let (mut found, mut behind, mut last, mut is_over) = (false, None, 0, false);
   raw(look, chat, number.saturating_sub(1), |at, entry| {
     let kind = Kind::of(entry);
     let is_of_a_reply = match kind {
-      Kind::Said | Kind::SentBy | Kind::Woken | Kind::Checked | Kind::GoesOnFrom | Kind::Compacts | Kind::Compacted => {
-        false
-      }
+      Kind::Said | Kind::SentBy | Kind::Woken | Kind::Checked | Kind::GoesOnFrom => false,
+      // In the middle of a turn it is a part of that.
+      Kind::Compacts | Kind::Compacted => found && !is_over,
       // It is beside the reply, but going on until it is over would take in what comes behind the reply.
       Kind::Runs | Kind::OfScript { .. } if !found => false,
       Kind::Begun => !found,
@@ -104,9 +104,11 @@ fn behind_reply_with(look: &Connection, chat: ChatId, number: u64) -> rusqlite::
       let is_in = |entry: Entry| at.saturating_sub(pieces::length(&entry.what)) < number;
       let covers = at == number || serde_json::from_str(entry).is_ok_and(is_in);
       found = number > 0 && covers && is_of_a_reply;
+      is_over = kind == Kind::Ended;
       last = at;
       return found;
     }
+    is_over |= kind == Kind::Ended;
     match is_of_a_reply {
       true => last = at,
       false => behind = Some(at),

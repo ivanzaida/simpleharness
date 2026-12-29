@@ -3,6 +3,7 @@
 simpleharness is a Windows desktop app for working on one project with several coding agents.
 It runs Claude Code and Codex, and connects to DeepSeek and other APIs that support OpenAI-style chat completions.
 You can ask one agent to trace a bug, switch to another in the same chat to fix it, and review the changes together.
+When an agent runs out of room, it writes a memory of the chat, from which all its agents go on. You keep the whole chat.
 The agents share tools for reading files, editing them and running commands.
 With `/goal All tests pass` an agent works on by itself, turn after turn, until a command or a model says that this holds.
 It has no limit of time or cost, so look at it now and then; you can pause or end it at any moment.

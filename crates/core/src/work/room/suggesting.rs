@@ -26,8 +26,8 @@ impl Room {
     };
     let begun = given_up.run_until_cancelled(begins).await.transpose()?.flatten();
     Ok(begun.map(|(due, by, offered)| {
-      let (chat, hidden) = (self.chat.clone(), self.kit.desk.hidden().clone());
-      tokio::spawn(async move { chat.asks_for_suggestion(due, by, offered, hidden).await })
+      let chat = self.chat.clone();
+      tokio::spawn(async move { chat.asks_for_suggestion(due, by, offered).await })
     }))
   }
 }

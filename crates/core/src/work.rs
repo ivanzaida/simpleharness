@@ -198,11 +198,11 @@ impl Work {
     let parts = Arc::new(Parts {
       chats,
       worktrees,
+      servers: Arc::new(Servers::with_count(keys, settings.count_of_tokens())),
       settings,
       agents,
       limits,
       usage,
-      servers: Arc::new(Servers::new(keys)),
       browser: Browser::with(browser),
       pages: Arc::new(Pages::default()),
       search: Arc::new(search),

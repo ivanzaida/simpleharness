@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::io;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -99,6 +100,7 @@ pub struct Place {
   secret: Option<Arc<str>>,
   common: Arc<Common>,
   usual: Duration,
+  count: Arc<AtomicU64>,
 }
 
 /// A token for renewing is often good for one time only, and a server that sees it twice ends the sign-in. So whoever
@@ -128,6 +130,7 @@ impl Place {
       secret: client.and_then(|client| client.secret.as_deref()).map(Into::into),
       common,
       usual: USUAL,
+      count: Arc::default(),
     }
   }
 
@@ -137,6 +140,15 @@ impl Place {
 
   pub fn set_usual_life(&mut self, usual: Duration) {
     self.usual = usual;
+  }
+
+  pub fn set_count(&mut self, count: Arc<AtomicU64>) {
+    self.count = count;
+  }
+
+  /// While `changing` is held, so that nobody reads a new token with the old count.
+  fn has_changed(&self) {
+    self.count.fetch_add(1, Ordering::Relaxed);
   }
 
   pub fn tokens(&self, granted: Granted, refresh: Option<&str>) -> Tokens {
@@ -165,7 +177,12 @@ impl Place {
   }
 
   pub async fn write(&self, kept: Kept) -> Result<(), SignInError> {
-    self.alone(move |place| place.put(&kept)).await
+    let written = self.alone(move |place| {
+      place.put(&kept)?;
+      place.has_changed();
+      Ok(())
+    });
+    written.await
   }
 
   pub fn is_good(&self, tokens: &Tokens) -> bool {
@@ -211,6 +228,7 @@ impl Place {
         let same = there.is_some_and(|there| there.access == old);
         if same {
           place.put(&kept)?;
+          place.has_changed();
         }
         Ok(same)
       })
@@ -224,6 +242,9 @@ impl Place {
       let removed = place.keys.remove(&place.name);
       place.tell();
       removed?;
+      if !matches!(kept, Ok(None)) {
+        place.has_changed();
+      }
       Ok(kept.unwrap_or_else(|error| {
         tracing::warn!(%error, "a sign-in was removed without a look at it");
         None

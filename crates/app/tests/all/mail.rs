@@ -435,7 +435,7 @@ type Begins = fn(&mut Conversation);
 #[test]
 fn mail_that_asks_to_go_on_leaves_the_stop_of_what_works_between_turns() {
   let works: [(&str, Begins, &str); 4] = [
-    ("a summary", |chat| chat.sums_up(&codex(), ""), "Codex is working"),
+    ("a summary", |chat| chat.compacts(&codex(), ""), "Codex is working"),
     ("a script", |chat| _ = runs_a_script(chat), "/tidy is running"),
     ("the check of a goal", checks_its_goal, "Claude Code is working"),
     (
@@ -467,8 +467,8 @@ fn mail_that_asks_to_go_on_has_no_stop_once_a_script_and_a_summary_are_over() {
   let run = runs_a_script(&mut chat);
   let what = ScriptNews::Ended(ScriptEnded::Done);
   chat.add(What::OfScript { run, what });
-  chat.sums_up(&codex(), "");
-  chat.has_summed_up(Compacted::Stopped);
+  chat.compacts(&codex(), "");
+  chat.has_compacted(Compacted::Stopped);
   chat.asks(who("Claude Code"), go_on());
   let stage = stage_with(chat);
   let mut screen = opened(&stage);

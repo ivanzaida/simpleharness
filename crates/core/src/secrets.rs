@@ -43,6 +43,11 @@ impl Secrets {
     settings.now().secrets_of(project).into_iter().cloned().collect()
   }
 
+  pub fn count_of_hidden(&self) -> Option<u64> {
+    let (settings, project) = self.of.as_ref()?;
+    Some(settings.count_of_hidden(project))
+  }
+
   pub fn has(&self, name: &str) -> bool {
     self.all().iter().any(|secret| is_same_name(&secret.name, name))
   }
@@ -63,13 +68,14 @@ impl Secrets {
           hidden.add_any(&value);
           known.insert(secret.key.clone());
         }
-        Err(why) if why.key == "secret.not_read" => {
+        // The person has just removed it.
+        Err(why) if why.key == "secret.gone" => {}
+        Err(why) => {
           let why = why.whole().sentence;
           return Err(format!(
             "Nothing can be told of the chat, for a secret in it could not be hidden. {why}"
           ));
         }
-        Err(_) => {}
       }
     }
     Ok(())

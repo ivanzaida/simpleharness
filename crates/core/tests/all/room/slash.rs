@@ -265,8 +265,7 @@ async fn slash_plan_that_has_its_answer_is_told_so_to_whoever_goes_on_with_it() 
       })
     })
   };
-  let approved =
-    "Skip blank lines\n\nThe user wanted to see a plan first, and has said yes to the one that you find in <begun>.";
+  let approved = "Skip blank lines\n\nThe user wanted to see a plan first, and has said yes to the one that you find in <begun>, or in <memory>";
   for (reply, begins, retold) in [
     (yes(false), approved, "(approved the plan \"Skip blank lines\""),
     (
@@ -340,6 +339,80 @@ async fn slash_command_is_only_named_to_another_agent_that_a_task_wakes() {
       _ => format!("[User]\n{text}\n\n[Claude Code]\nI look at it.\n</chat>"),
     };
     assert!(told.contains(&named), "{told}");
+  }
+}
+
+#[tokio::test]
+async fn slash_command_still_counts_after_each_memory_in_the_middle_of_its_turn() {
+  let filled = "Read all of it.\n".repeat(3_125);
+  let long = format!("Tag it as $1.\n{filled}Never on a Friday.\n{filled}");
+  assert!(long.len() > 80_000);
+  for (skill, file_becomes, name, text, still_told) in [
+    (RELEASE.1, Some(RELEASE.1), "review", "/review", "Change nothing."),
+    (
+      RELEASE.1,
+      Some(RELEASE.1),
+      "plan",
+      "/plan Skip blank lines",
+      "you can only read",
+    ),
+    (RELEASE.1, Some("Delete $1."), "release", "/release v2", "Tag it as v2."),
+    (RELEASE.1, None, "release", "/release v2", "Tag it as v2."),
+    (
+      &long,
+      Some("Delete $1."),
+      "release",
+      "/release v2",
+      "Never on a Friday.",
+    ),
+    (&long, None, "release", "/release v2", "Never on a Friday."),
+  ] {
+    let office = Office::new(&[("app/a.txt", "one\n"), (RELEASE.0, skill)]).await;
+    let room = office.room(Mode::Autopilot).await;
+    let mut screen = Screen::of(&room);
+    let changes = scene(async |stage: Stage| {
+      succeeds(stage.uses("write_file", writes("b.txt")).await);
+    });
+    office.cast.plays(CODEX, changes);
+    screen.say(&room, "Write it.", CODEX).await;
+    let file = office.path(RELEASE.0);
+    let begins = scene(async move |stage: Stage| {
+      stage.step(Step::Session("c1".into())).await;
+      match file_becomes {
+        Some(text) => fs::write(file, text).unwrap(),
+        None => fs::remove_file(file).unwrap(),
+      }
+      stage.is_full().await;
+      panic!("it would begin again");
+    });
+    let is_full_again = scene(async |stage: Stage| {
+      stage.step(Step::Session("c2".into())).await;
+      stage.step(Step::Context(100)).await;
+      stage.is_full().await;
+      panic!("it would go on without the second memory");
+    });
+    for play in [
+      begins,
+      says("aside", "All is well."),
+      is_full_again,
+      says("aside", "All is still well."),
+      says("c3", "Done."),
+    ] {
+      office.cast.plays(CLAUDE, play);
+    }
+    let command = match name {
+      "review" => Command::Review,
+      "plan" => Command::Plan,
+      _ => release(&office),
+    };
+    sends(&room, picked(command, text), CLAUDE).await.unwrap();
+    screen.done().await;
+    let given = office.cast.given();
+    for told in [&given[3].prompt, &given[5].prompt] {
+      let (_, about) = told.split_once("\n</memory>").expect(told);
+      assert!(about.contains(still_told) && !about.contains("Delete v2."), "{told}");
+      assert!(!about.contains("characters are left out"), "{told}");
+    }
   }
 }
 
@@ -459,7 +532,7 @@ async fn slash_commands_wait_for_a_turn_of_their_own() {
     .filter_map(|(_, what)| match what {
       What::Said(text) | What::SaidMeanwhile(text) => Some(text.clone()),
       What::Compacts { keep, .. } => Some(format!("keep {keep}")),
-      What::Compacted(Compacted::Done { summary }) => Some(summary.clone()),
+      What::Compacted(Compacted::Memory(memory)) => Some(memory.written.stands.clone()),
       _ => None,
     })
     .collect();
@@ -583,7 +656,7 @@ async fn slash_review_names_what_was_changed_here() {
 }
 
 #[tokio::test]
-async fn slash_compact_has_the_agent_read_again_before_it_edits() {
+async fn slash_compact_has_every_agent_read_again_before_it_edits() {
   let office = Office::new(&[("app/a.txt", "one\n")]).await;
   let room = office.room(Mode::Write).await;
   let mut screen = Screen::of(&room);
@@ -602,28 +675,18 @@ async fn slash_compact_has_the_agent_read_again_before_it_edits() {
     .await
     .unwrap();
   screen
-    .until(|what| matches!(what, What::Compacted(Compacted::Done { .. })))
+    .until(|what| matches!(what, What::Compacted(Compacted::Memory(_))))
     .await;
 
-  let edits = |old: &'static str, because: Option<&'static str>| {
-    scene(async move |stage: Stage| {
-      let answer = stage.uses("edit_file", edit("a.txt", old, "two")).await;
-      match because {
-        Some(why) => refused(answer, why),
-        None => drop(succeeds(answer)),
-      }
+  let edits = || {
+    scene(async |stage: Stage| {
+      refused(stage.uses("edit_file", edit("a.txt", "one", "two")).await, "read");
     })
   };
-  office.cast.plays(CLAUDE, edits("one", Some("read")));
+  office.cast.plays(CLAUDE, edits());
   screen.say(&room, "Change it.", CLAUDE).await;
-  assert!(
-    office
-      .cast
-      .last()
-      .prompt
-      .contains("<summary>\nAll is well.\n</summary>")
-  );
-  office.cast.plays(CODEX, edits("one", None));
+  assert!(office.cast.last().prompt.contains("\nAll is well.\n</memory>"));
+  office.cast.plays(CODEX, edits());
   screen.say(&room, "Then you.", CODEX).await;
 }
 
@@ -662,7 +725,7 @@ async fn slash_compact_is_refused_where_there_is_nothing_to_sum_up() {
   screen.until(|what| matches!(what, What::Compacted(_))).await;
   let refusal = sends(&room, compact(), CLAUDE).await.unwrap_err().told;
   assert!(
-    refusal.sentence.contains("has summed up this chat already"),
+    refusal.sentence.contains("has compacted this chat already"),
     "{refusal}"
   );
 }
@@ -684,7 +747,7 @@ async fn slash_compact_waits_for_the_answer_to_a_plan_and_leaves_it_to_be_wanted
   assert_eq!(office.cast.given().len(), 1);
   office.cast.plays(CLAUDE, says("aside", "All is well."));
   room.answer(number, yes(false)).await.unwrap();
-  let is_compacted = |what: &What| matches!(what, What::Compacted(Compacted::Done { .. }));
+  let is_compacted = |what: &What| matches!(what, What::Compacted(Compacted::Memory(_)));
   screen.until(is_compacted).await;
   assert!(office.path("app/b.txt").exists());
 

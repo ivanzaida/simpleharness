@@ -374,6 +374,7 @@ impl Room {
       workspace: self.project.clone(),
       tools: self.door.clone(),
       commands: Arc::new(NoCommands),
+      around: Arc::new(()),
     }
   }
 

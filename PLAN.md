@@ -256,10 +256,10 @@ Each agent takes a message and returns one common stream of events: text, tool c
 - **Own loop**: OpenAI-compatible chat completions with streaming. DeepSeek first; OpenRouter, Ollama and similar are
   then a base URL, a model name and a key. A turn ends after 200 requests, so that a model that never comes to an end does not
   spend money all night. It says so, and goes on if you write that it should.
-  Before a request that would leave less than a fifth of the model's context free, the model sums up the older part of its
-  conversation, in a request of its own without tools, and goes on with that and with what came last, word for word. Only what the
-  model is sent becomes shorter: the chat keeps everything, and another agent that joins is told of the chat and not of the summary.
-  What it is told of a chat, when it joins or when somebody goes back, it sums up in the same way if its model cannot hold it.
+  Its context is kept free by the memory of the chat. Only if that could not be written, or a request would
+  not fit all the same, does the model sum up the older part of its conversation for itself, in a request of its own without tools, and
+  goes on with that and with what came last, word for word. It does the same with what it is told of a chat, when it joins or when
+  somebody goes back, if its model cannot hold it. The chat keeps everything, and its memory stays as it is.
 
 All agents get the same short system instructions, what your MCP servers say about their tools and the project's `AGENTS.md`,
 supplied by us, because the CLIs' own loading of project files is switched off. They also say that only the shared tools
@@ -653,8 +653,8 @@ What the screens share:
   - You have a chat before you while its window shows it and is in front. Nothing comes for a turn that you stopped, for a helper that
     is done, for a command in the background, though for the turn that begins when it ends, and while a message that waits begins the next turn at once. A question of a helper
     to you comes, for the work stands still until you answer it, but not one to its agent. An agent that stopped by itself is one that needs you.
-  - If the chat is summed up right after a turn, the notice of that turn comes once this is over. An agent that could not sum up the chat is
-    one that needs you.
+  - If the chat is compacted right after a turn, the notice of that turn comes once this is over. An agent that could not do it after your
+    `/compact` is one that needs you. If the app wanted it, the notice stays that of the turn.
   - A chat has one notice at most, and a newer one takes its place. It goes as well when the question is answered in any window, when
     the next turn begins and when the chat is deleted. What is done stays there when the runner ends.
   - The runner sends them, so they come with the window closed too. A click has Windows start the app with an address,
@@ -803,9 +803,8 @@ Each step is one module or more.
    - **A notice of Windows** when an agent is done, has a question or waits for your yes, and you do not have that chat before you. A
      click on it opens the chat. It comes from the runner, so also when the window is closed.
    - **`@` in the message box** finds a file or folder of the project and of its trusted folders and puts its path into the message.
-   - **A long chat goes on.** Claude Code and Codex shorten theirs by themselves. For DeepSeek and the other APIs we do it: before the
-     model's limit is reached, it sums up the older part for itself. You still see all of the chat, and a line says where it was
-     shortened. Until then such a turn ends with an error.
+   - **A long chat goes on.** Before the limit of a model is reached, its agent writes the memory of the chat.
+     You still see all of the chat, and a line says where that was. Until then such a turn ends with an error.
    - **A plan first.** With `present_plan` an agent shows what it wants to do and waits for your yes. In "Workspace read" that yes
      also lets it begin to write.
    - **`browser`.** Agents open pages, click, type and take screenshots, with the browser that reads pages for them already. It has
@@ -894,13 +893,13 @@ system has: that of Edge on Windows, WebKit on a Mac. It is drawn on the page `S
   See [skills](docs/tools/skills.md#picked-with-) and [plans](docs/tools/questions.md#a-plan-that-holds-plan).
 - Such a message always begins a turn of its own. While an agent works it waits until that one is done, and is not given to it in the
   middle: a skill that commits is for when the work is done, and after `/plan` a turn cannot do what it could before.
-- `/compact`, with words on what to keep if you like, has the chosen agent sum up the chat for itself. It writes a summary beside its
-  conversation, which stays as it was, with no tool. Then it begins a new conversation that knows this summary and what was said since,
-  and nothing else. You keep the whole chat, and a line says that it works, that it is done, or why it failed; after that everything is as
-  before. Other agents of the chat keep what they know. Going back to before it undoes it, and a chat begun from this one takes it along.
+- `/compact`, with words on what to keep if you like, has the chosen agent write the memory of the chat. It does so
+  beside its conversation, which stays as it was, with no tool. Then every agent of the chat begins a new conversation that knows this
+  memory and what was said since, and nothing else. You keep the whole chat, and a line says that it works, that it is done, or why it
+  failed; after that everything is as before.
 - All agents do this in our way. Claude Code has a `/compact` of its own, but only if it is started with all of its commands, and Codex has
   one only in its `app-server`, where it takes no words on what to keep.
-- What acts right away: a new chat, summing up, the menus of model, mode and usage, the changes, the browser. Names that people know from
+- What acts right away: a new chat, compacting, the menus of model, mode and usage, the changes, the browser. Names that people know from
   Claude Code and Codex find the same thing here, `/clear` the new chat.
 - What acts takes only itself out of the box. With `/new` the other words, pictures and files go along into the new chat, before what stands
   there already. Not while you change a message, for that one would still be sent as it was. `/init` puts words into the box that you can
@@ -1007,8 +1006,7 @@ and its helpers is on the page `Worktrees and Helpers`.
 - The person's own messages go first and do not end it. A goal allows nothing: modes, approvals and secrets are as they were. One chat has
   one goal.
 
-**The memory of a chat**, decided by the user on 2026-12-28, for the first version. Drawn as `Autocompacting` and `Chat Memory`. Where other
-parts of this plan say that an agent sums up a chat for itself, this takes their place once it is built.
+**The memory of a chat**, decided by the user on 2026-12-28, for the first version. Drawn as `Autocompacting` and `Chat Memory`.
 
 - The memory belongs to the chat and not to an agent. It says what was until a certain place in the chat, and what came after that place is
   told word for word. Whoever has compacted, every agent of the chat goes on from it: the next time that Codex or DeepSeek is asked, it
@@ -1016,11 +1014,19 @@ parts of this plan say that an agent sums up a chat for itself, this takes their
 - **When:** as soon as an agent has used 90 % of its context. In the middle of a turn it ends its step, compacts, and goes on by itself. The
   chat has a line "Autocompacting" with its time, and then "Autocompacted", which opens the memory. If Claude Code or Codex was quicker and
   has compacted by itself, for one step can take more than what was left, the memory is made right after the turn.
+  - Not while a question, an approval or a plan waits for you, and not again before a tenth of the context is new.
+  - Codex compacts by itself at 90 % of its whole window, and counts 95 % of that as usable. Ours comes at 90 % of what is usable, so it
+    is first. Claude Code says how large its window is only at the end of a turn, so in the first turn with a model it may be the
+    quicker one. No setting moves its own limit past the window, so it may be that as well with a small one.
+  - If it fails, the line says why and offers "Try again", and the turn goes on as long as there is room. If you stop it, all is as before.
 - **`/compact`** does the same at any time, with words on what to keep if you like. Its line says "Compacting" and "Compacted".
 - **What it holds.** The app itself writes down your messages word for word, the plan, the goal, the files that were changed and what works in
   the background; no model writes them anew, so they stay as they were after many times. The agent that is at work writes what was decided
   and why, what did not work, what was found out and is still needed, and where the work stands. If your messages alone are too long, the
-  oldest are left to be looked up, and the memory says so.
+  oldest are left to be looked up, and the memory says so. What a skill or another command has told the agent holds until its turn is over,
+  so a turn that goes on from the memory is told it again as it was, also if the file of the skill has changed since, and without
+  secrets; after that the memory only names the skill. What an agent is told of the chat so that it can write the
+  memory has the secrets blacked out as well.
 - **Nothing is lost.** The whole chat stays, for you and for the agents: they can search it and read any place in it word for word, with what
   the commands have printed.
 - A model whose context is too small for the memory of the chat makes a shorter one for itself alone, and leaves that of the chat as it is.
@@ -1034,9 +1040,15 @@ parts of this plan say that an agent sums up a chat for itself, this takes their
 - It is asked for with a request of its own that stands in no chat, to the model of the chat, once you have written nothing for five
   seconds after the reply, and only while you have that chat before you. Whoever comes back to a chat within ten minutes after its reply
   gets it then, after five seconds as well; later nothing is asked, for by then the model would read the whole chat anew.
-- It is kept with the chat, also when the app is closed, until you write or the next turn begins.
+- It is kept with the chat, also when the app is closed, until you write or the next turn begins, or you compact the chat. When the app
+  compacts by itself after the reply, it is asked for behind that, and gets only the end of the chat.
 - There is none while an agent works, asks or waits for a yes, while a goal is at work, at a limit, and in a chat that has only begun. Where
   such a request turns out not to come from the cache, the chat asks for no more.
+- An agent sends what it has of the chat as it is. So once a value that has to be hidden was added, replaced or removed since the last
+  reply, nothing is asked until the next one: a secret of the project or of all projects, the key of an account, a value of an MCP
+  server or the token of a sign-in to one, also when that is only renewed. The same after the runner was started again.
+- Where only the end of the chat is sent, the secrets of the project and those for all are blacked out in it, as in the memory. If the
+  value of one of them cannot be read, is gone or is damaged, nothing is asked at all.
 - "Suggest my next message" under General turns it off, and then nothing is asked.
 
 ## Not in the first version

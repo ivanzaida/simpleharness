@@ -4,12 +4,56 @@ use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{
   Begun, Changed, Compacted, Entry, Goes, Listed, Next, Now, Outcome, Picture, Question, Reply, Waiting, What,
 };
+use simpleharness_link::commands::Command;
 use simpleharness_link::later::{End, Every, OneOf, Planned, PlannedBy, Times};
+use simpleharness_link::memory::{About, Background, Memory, SaidBefore, Written};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step, SumsUp, ToolCall, take_back};
 use simpleharness_link::woken::{Held, OfTask, TaskEnd, Untold};
+
+fn memory() -> Memory {
+  Memory {
+    said: vec![SaidBefore {
+      number: 2,
+      text: "Fix it.".into(),
+      pictures: Vec::new(),
+      command: Some(Command::Review),
+    }],
+    left_out: 3,
+    plan: None,
+    about: Some(About {
+      number: 2,
+      app_said: "Not yet.".into(),
+      said_first: "It comes from `/ship`.".into(),
+      text: "/plan Fix it.".into(),
+      command: Some(Command::Plan),
+      pictures: Vec::new(),
+    }),
+    still_to_tell: "The task has ended.".into(),
+    goal: Some("The tests pass".into()),
+    changed_files: vec!["src/new.rs".into()],
+    background: vec![
+      Background::Task {
+        id: 3,
+        command: "cargo run -- serve".into(),
+      },
+      Background::Helper {
+        id: 1,
+        name: "Tests".into(),
+        agent: "Codex".into(),
+      },
+    ],
+    written: Written {
+      decided: "One queue.".into(),
+      did_not_work: "Two queues.".into(),
+      found_out: String::new(),
+      stands: "The tests are left.".into(),
+    },
+    usage: None,
+  }
+}
 
 fn of_task(ended: Option<TaskEnd>) -> OfTask {
   OfTask {
@@ -127,7 +171,14 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
     What::Compacts {
       by: begun.clone(),
       keep: "the numbers".into(),
+      alone: false,
     },
+    What::Compacts {
+      by: begun.clone(),
+      keep: String::new(),
+      alone: true,
+    },
+    What::Compacted(Compacted::Memory(Box::new(memory()))),
     What::Compacted(Compacted::Done {
       summary: "All is well.".into(),
     }),

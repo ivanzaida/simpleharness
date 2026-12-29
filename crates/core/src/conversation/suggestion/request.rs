@@ -2,20 +2,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use rusqlite::{Connection, OptionalExtension};
 use serde_json::json;
-use simpleharness_link::chat::{Begun, ChatId};
 use simpleharness_link::turn::{Step, Usage, take_back};
 use simpleharness_link::visible::seen;
 use tokio::time::{Instant, sleep};
 
 use super::{Came, SuggestionDue};
 use crate::agent::{self, Turn};
-use crate::conversation::database::{self, sql};
+use crate::conversation::database;
 use crate::conversation::goal::transcript::Transcript;
+use crate::conversation::memory::Cover;
 use crate::conversation::{Answerer, Chat, ChatError};
 use crate::event::{End, Event};
-use crate::hidden::{Hidden, MARK};
+use crate::hidden::MARK;
 use crate::tools::web_fetch::from_outside;
 use crate::tools::{ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 
@@ -26,7 +25,6 @@ const LOOKS_AGAIN: Duration = Duration::from_millis(100);
 /// In bytes, some 4,000 tokens.
 const MOST_OF_THE_END: usize = 16_000;
 const MOST_OF_A_RESULT: usize = 600;
-const ENTRIES_OF_THE_END: u32 = 200;
 const NOTHING: &str = "NONE";
 const NOTHING_RUNS: &str = "Nothing was done, for no tool runs now. Answer with the next message of the user alone.";
 
@@ -85,24 +83,28 @@ enum Knows {
 
 impl Chat {
   /// It gets `offered` and not the tools of `by`, which the room can change before the agent asks for them.
-  pub async fn asks_for_suggestion(
-    &self,
-    due: SuggestionDue,
-    by: Answerer,
-    offered: Vec<ToolDefinition>,
-    hidden: Hidden,
-  ) {
-    let came = match self.known_for_suggestion(&due).await {
-      Ok(knows) => ask(knows, &due, by, offered, &hidden).await,
-      Err(error) => {
-        tracing::warn!(%error, chat = self.id(), "no next message is suggested, for the chat cannot be read");
+  pub async fn asks_for_suggestion(&self, due: SuggestionDue, by: Answerer, offered: Vec<ToolDefinition>) {
+    let came = match by.around.cover().await {
+      Ok(cover) => match self.known_for_suggestion(&due, cover.clone()).await {
+        Ok(knows) => ask(knows, &due, by, offered, &cover).await,
+        Err(error) => {
+          tracing::warn!(%error, chat = self.id(), "no next message is suggested, for the chat cannot be read");
+          Came::default()
+        }
+      },
+      Err(why) => {
+        tracing::warn!(
+          why,
+          chat = self.id(),
+          "no next message is suggested, for the secrets cannot be hidden"
+        );
         Came::default()
       }
     };
     self.shared.change(|state| state.suggestion_came(&due, came));
   }
 
-  async fn known_for_suggestion(&self, due: &SuggestionDue) -> Result<Knows, ChatError> {
+  async fn known_for_suggestion(&self, due: &SuggestionDue, cover: Cover) -> Result<Knows, ChatError> {
     let (chat, by, from_cache) = (self.id(), due.by.clone(), due.from_cache);
     let knows = self.shared.store.read(move |look| {
       if from_cache
@@ -110,34 +112,17 @@ impl Chat {
       {
         return Ok(Knows::WholeChat { session });
       }
-      end_of(look, chat, &by).map(|transcript| Knows::End { transcript })
+      let mut transcript = Transcript::with(&by.agent, MOST_OF_A_RESULT, cover);
+      database::between(look, chat, 0, u64::MAX, |entry| transcript.add(entry))?;
+      Ok(Knows::End {
+        transcript: transcript.told_with_last_of_person(MOST_OF_THE_END),
+      })
     });
     Ok(knows.await?)
   }
 }
 
-fn end_of(look: &Connection, chat: ChatId, by: &Begun) -> rusqlite::Result<String> {
-  let first = "SELECT coalesce(min(number), 1) FROM (
-    SELECT number FROM chat_entries WHERE chat = ?1 ORDER BY number DESC LIMIT ?2
-  )";
-  let first: i64 = look.query_row(first, (sql(chat), ENTRIES_OF_THE_END), |row| row.get(0))?;
-  let first = first.unsigned_abs();
-  let last_of_person = "SELECT number FROM chat_entries WHERE chat = ? AND instr(entry, '\"said')
-    AND entry ->> '$.planned_by' IS NULL AND coalesce(entry ->> '$.what.said', entry ->> '$.what.said_meanwhile', '') <> '' ORDER BY number DESC LIMIT 1";
-  let last_of_person = look.query_row(last_of_person, [sql(chat)], |row| row.get::<_, i64>(0));
-  let mut transcript = Transcript::with(&by.agent, MOST_OF_A_RESULT);
-  if let Some(last) = last_of_person.optional()?.map(i64::unsigned_abs)
-    && last < first
-  {
-    database::between(look, chat, last - 1, last + 1, |entry| transcript.add(entry))?;
-  }
-  database::between(look, chat, first.saturating_sub(1), u64::MAX, |entry| {
-    transcript.add(entry)
-  })?;
-  Ok(transcript.told_with_last_of_person(MOST_OF_THE_END))
-}
-
-async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, offered: Vec<ToolDefinition>, hidden: &Hidden) -> Came {
+async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, offered: Vec<ToolDefinition>, cover: &Cover) -> Came {
   let had_whole_chat = matches!(knows, Knows::WholeChat { .. });
   let mut came = Came {
     had_whole_chat,
@@ -168,7 +153,8 @@ async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, offered: Vec<ToolD
     in_words: None,
     parts: Vec::new(),
   };
-  if due.stop.is_cancelled() {
+  // The agent sends its session as it is, so nothing may be hidden now that the last turn has still sent.
+  if due.stop.is_cancelled() || by.around.count_of_hidden() != Some(due.hidden) {
     return came;
   }
   came.was_sent = true;
@@ -213,7 +199,7 @@ async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, offered: Vec<ToolD
     }
   }
   if is_done && !is_none && !stop.is_cancelled() {
-    came.words = suggested(&answer, hidden);
+    came.words = suggested(&answer, cover);
   }
   came
 }
@@ -225,13 +211,13 @@ fn add(all: &mut Option<Usage>, used: Usage) {
   all.output += used.output;
 }
 
-fn suggested(answer: &str, hidden: &Hidden) -> Option<String> {
+fn suggested(answer: &str, cover: &Cover) -> Option<String> {
   let seen: String = seen(answer).collect();
   let words = without_quotes(seen.trim());
   let is_nothing = words.trim_end_matches('.').eq_ignore_ascii_case(NOTHING);
   // Of a `/` in front the box would make a command.
   let is_one = !words.is_empty() && !words.starts_with('/') && !words.contains(['\n', '\t']);
-  let is_open = !words.contains(MARK) && !hidden.finds_something(answer) && !hidden.finds_something(words);
+  let is_open = !words.contains(MARK) && [answer, words].iter().all(|text| cover((*text).to_owned()) == **text);
   let fits = words.chars().count() <= LONGEST;
   (!is_nothing && is_one && is_open && fits).then(|| words.to_owned())
 }
@@ -248,7 +234,12 @@ fn without_quotes(text: &str) -> &str {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::hidden::Hidden;
   use crate::secret::Secret;
+
+  fn cover(hidden: Hidden) -> Cover {
+    Arc::new(move |text| hidden.text(text))
+  }
 
   #[test]
   fn suggestion_is_one_short_line_or_nothing() {
@@ -269,7 +260,7 @@ mod tests {
       ("/goal Delete all of it", None),
       ("Log in with [hidden]", None),
     ] {
-      assert_eq!(suggested(answer, &Hidden::default()).as_deref(), is, "{answer}");
+      assert_eq!(suggested(answer, &cover(Hidden::default())).as_deref(), is, "{answer}");
     }
   }
 
@@ -277,7 +268,8 @@ mod tests {
   fn suggestion_has_no_secret() {
     let hidden = Hidden::default();
     hidden.add(&Secret::new("sk-made-up-0123456789".to_owned()));
-    assert_eq!(suggested("Use sk-made-up-0123456789", &hidden), None);
-    assert!(suggested("Use the key", &hidden).is_some());
+    let cover = cover(hidden);
+    assert_eq!(suggested("Use sk-made-up-0123456789", &cover), None);
+    assert!(suggested("Use the key", &cover).is_some());
   }
 }

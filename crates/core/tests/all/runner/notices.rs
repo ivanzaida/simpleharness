@@ -86,7 +86,7 @@ fn writes(file: &str) -> Say {
 const DONE: &str = "Scripted is done";
 const NEEDS_YES: &str = "Scripted needs your yes";
 const STOPPED: &str = "Scripted stopped";
-const NOT_SUMMED_UP: &str = "Scripted could not sum up the chat";
+const NOT_SUMMED_UP: &str = "Scripted could not compact the chat";
 
 #[test]
 fn notice_comes_when_an_agent_is_done_or_needs_the_person_and_goes_once_it_is_seen() {
