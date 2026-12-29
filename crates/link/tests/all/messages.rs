@@ -196,7 +196,7 @@ fn message_of_going_back_is_not_taken_for_something_else_by_an_older_version() {
   assert!(read(serde_json::to_value(meanwhile).unwrap()).is_err());
 }
 
-fn of_waiting() -> [Ask; 8] {
+fn of_waiting() -> [Ask; 9] {
   let when = |first, every| When { first, every };
   [
     Ask::Plan {
@@ -229,6 +229,7 @@ fn of_waiting() -> [Ask; 8] {
       with: with(),
     },
     Ask::SendNow { chat: 3, waiting: 8 },
+    Ask::SendFirst { chat: 3 },
   ]
 }
 
@@ -253,7 +254,8 @@ fn message_that_waits_is_asked_for_and_comes_back_whole() {
     }),
     ..taken_out.clone()
   };
-  for reply in [Some(taken_out), Some(planned), None].map(Reply::TookOut) {
+  let took_out = [Some(taken_out), Some(planned), None].map(Reply::TookOut);
+  for reply in took_out.into_iter().chain([Reply::SentFirst(true)]) {
     let sent = serde_json::to_string(&reply).unwrap();
     assert_eq!(serde_json::from_str::<Reply>(&sent).unwrap(), reply, "{sent}");
   }

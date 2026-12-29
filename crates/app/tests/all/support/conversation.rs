@@ -55,6 +55,7 @@ struct Letter {
   is_taken_out: bool,
   why: Option<Refusal>,
   was_for: Option<u64>,
+  is_planned: bool,
 }
 
 pub(super) const MOST_WAIT: usize = 50;
@@ -445,6 +446,7 @@ impl Conversation {
         is_missed: letter.was_for.is_some() && matches!(goes, Goes::NotSent(_)),
         goes,
         was_for: letter.was_for,
+        was_planned: letter.is_planned,
         command: message.command.clone(),
         script: None,
       };
@@ -490,6 +492,7 @@ impl Conversation {
       is_taken_out: false,
       why: None,
       was_for: None,
+      is_planned: false,
     };
     self.letters.insert(at.unwrap_or(self.letters.len()), letter);
   }
@@ -566,6 +569,7 @@ impl Conversation {
       is_taken_out: false,
       why: None,
       was_for,
+      is_planned: true,
     });
     if !is_missed && !self.is_working() {
       self.next_begins();
@@ -607,6 +611,7 @@ impl Conversation {
           is_taken_out: false,
           why: None,
           was_for: None,
+          is_planned: false,
         };
         self.letters.insert(behind.unwrap_or(self.letters.len()), letter);
       }
@@ -614,6 +619,18 @@ impl Conversation {
     if !self.is_working() {
       self.next_begins();
     }
+  }
+
+  pub(super) fn send_first(&mut self) -> bool {
+    let first = self.letters.iter().find(|letter| {
+      let can_steer = self.works() == Some(&letter.by) && letter.taken.message.command.is_none() && !letter.steers;
+      !letter.is_taken_out && !letter.is_planned && (!letter.is_sent || can_steer)
+    });
+    let first = first.map(|letter| letter.number);
+    if let Some(number) = first {
+      self.send_now(number);
+    }
+    first.is_some()
   }
 
   pub(super) fn send_now(&mut self, number: u64) {

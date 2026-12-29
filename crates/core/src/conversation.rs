@@ -588,6 +588,15 @@ impl Chat {
     self.shared.send_now(waiting)
   }
 
+  pub fn has_first_to_send(&self) -> bool {
+    self.shared.has_first_to_send()
+  }
+
+  /// As [`Self::send_now`], of the first one that has an arrow, and `None` if none has.
+  pub fn send_first(&self) -> Result<Option<bool>, ChatError> {
+    self.shared.send_first()
+  }
+
   /// Waits until a turn is over behind which one that waits is to begin its own. `false` once the chat is gone.
   pub async fn follows(&self) -> bool {
     self.shared.follows().await

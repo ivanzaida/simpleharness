@@ -20,6 +20,7 @@ use crate::support::later::with;
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PARSER, ROUTES, claude, codex, time};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
+use crate::support::world::refusal;
 
 const TEXT: &str = "message-text";
 const LATER: &str = "message-later";
@@ -1967,4 +1968,65 @@ fn later_series_says_what_repeats_where_there_is_no_room_for_more() {
   screen.resize(1280, 800);
   screen.settle();
   has_rows(&mut screen, &[&format!("{LOG} {whole}")]);
+}
+
+#[test]
+fn later_ctrl_enter_in_the_empty_box_passes_over_what_was_missed() {
+  let mut chat = scene::csv(Far::Delegated);
+  let missed = plan(&mut chat, REVIEW, &codex(), times("2026-03-06 18:30", None));
+  chat.is_missed(missed);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let says_missed = format!("{REVIEW} was for Friday at 18:30, {NOT_SENT}");
+  shown(&screen).chosen.set(Some(with(&claude())));
+  writes(&mut screen, FILES);
+  screen.key("Enter");
+  let says_files = format!("{FILES} when Claude Code is done");
+  has_rows(&mut screen, &[&says_missed, &says_files]);
+  stage.chat(CSV, |chat| chat.ends(Ended::Stopped));
+  has_rows(&mut screen, &[&says_missed, &format!("{FILES} {NOT_SENT}")]);
+  let labels: Vec<String> = screen
+    .ids("waiting-")
+    .into_iter()
+    .filter(|id| id.ends_with("-send"))
+    .collect();
+  let labels: Vec<String> = labels.iter().map(|id| screen.label(id)).collect();
+  assert_eq!(labels[0], format!("Send the message now: {REVIEW}"));
+  assert!(labels[1].starts_with("Send the message now, "));
+  screen.key("Ctrl+Enter");
+  has_rows(&mut screen, &[&says_missed]);
+  screen.wait(Duration::from_secs(1));
+  let error = "The disk is full.";
+  shown(&screen).refused.set(Some(refusal(error).into()));
+  screen.awaits(error);
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  has_rows(&mut screen, &[&says_missed]);
+  assert!(screen.shows(error), "nothing has happened");
+  let sent = stage.asked(|ask| matches!(ask, Ask::SendFirst { .. }).then_some(()));
+  assert_eq!(sent.len(), 2);
+}
+
+#[test]
+fn later_ctrl_enter_is_not_named_at_what_was_planned_and_sent_by_hand() {
+  let mut chat = scene::csv(Far::Delegated);
+  let planned = in_the_evening(&mut chat);
+  chat.sends_planned_now(planned);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  has_rows(&mut screen, &[&format!("{REVIEW} when Claude Code is done")]);
+  shown(&screen).chosen.set(Some(with(&claude())));
+  writes(&mut screen, FILES);
+  screen.key("Enter");
+  stage.chat(CSV, |chat| chat.ends(Ended::Stopped));
+  let says_review = format!("{REVIEW} {NOT_SENT}");
+  has_rows(&mut screen, &[&says_review, &format!("{FILES} {NOT_SENT}")]);
+  let arrows = screen.ids("waiting-").into_iter().filter(|id| id.ends_with("-send"));
+  let arrows: Vec<String> = arrows.collect();
+  let has_key = arrows
+    .iter()
+    .map(|id| screen.label(id).starts_with("Send the message now, "));
+  assert_eq!(has_key.collect::<Vec<_>>(), [false, true]);
+  screen.key("Ctrl+Enter");
+  has_rows(&mut screen, &[&says_review]);
 }

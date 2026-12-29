@@ -22,6 +22,11 @@ const ROW: f32 = 36.0;
 const CLAUDE: &str = "Claude Code";
 const CODEX: &str = "Codex";
 const RESTS: Duration = Duration::from_secs(2);
+const CTRL_ENTER: &str = if cfg!(target_os = "macos") {
+  "⌘↩"
+} else {
+  "Ctrl+Enter"
+};
 const REST: Duration = Duration::from_millis(600);
 
 fn message(number: u64, agent: &str, words: &str, goes: Goes) -> Message {
@@ -48,6 +53,7 @@ struct List {
   pressed: Arc<Mutex<Vec<(u64, Press)>>>,
   links: Arc<Mutex<Vec<Pressed>>>,
   is_removed_at_once: bool,
+  ctrl_enter: Signal<Option<u64>>,
 }
 
 impl List {
@@ -57,6 +63,7 @@ impl List {
       pressed: Arc::default(),
       links: Arc::default(),
       is_removed_at_once: false,
+      ctrl_enter: Signal::new(None),
     }
   }
 
@@ -71,12 +78,13 @@ impl List {
 
   fn drawn(&self) -> impl Fn() -> Element + Send + Sync + 'static {
     let (messages, on_press) = (self.messages.clone(), self.on_press());
-    let links = self.links.clone();
+    let (links, ctrl_enter) = (self.links.clone(), self.ctrl_enter.clone());
     let on_link: reply::OnPress = Arc::new(move |link| links.lock().unwrap().push(link));
     move || {
       let waiting = Waiting {
         id: "waiting".into(),
         messages: messages.get().into(),
+        ctrl_enter_sends: ctrl_enter.get(),
         on_press: on_press.clone(),
         on_link: on_link.clone(),
       };
@@ -594,4 +602,43 @@ fn waiting_messages_of_others_say_who_wrote_and_only_those_of_a_chat_can_be_remo
     screen.click("waiting-1-remove");
     assert_eq!(list.taken(), [(1, Press::Remove)]);
   }
+}
+
+#[test]
+fn waiting_messages_name_the_key_at_the_one_arrow_that_it_presses() {
+  let steers = |number, words| Message {
+    can_go_now: true,
+    ..message(number, CLAUDE, words, after_claude())
+  };
+  let not_sent = message(3, CODEX, "Review it.", Goes::NotSent { why: None });
+  let list = List::of(vec![steers(1, "Run it."), steers(2, "Then push."), not_sent]);
+  list.ctrl_enter.set(Some(1));
+  let mut screen = list.screen(WIDTH);
+  let keys = CTRL_ENTER;
+  let labels = |screen: &mut Screen| [1, 2, 3].map(|number| screen.label(&format!("waiting-{number}-send")));
+  assert_eq!(
+    labels(&mut screen),
+    [
+      format!("Steer with the message, {keys}: Run it."),
+      "Steer with the message: Then push.".to_owned(),
+      "Send the message now: Review it.".to_owned(),
+    ]
+  );
+  screen.hover("waiting-1-send");
+  screen.wait(REST);
+  assert!(screen.shows(&format!("Steer, {keys}")));
+
+  list.ctrl_enter.set(Some(3));
+  screen.settle();
+  assert_eq!(
+    labels(&mut screen),
+    [
+      "Steer with the message: Run it.".to_owned(),
+      "Steer with the message: Then push.".to_owned(),
+      format!("Send the message now, {keys}: Review it."),
+    ]
+  );
+  screen.hover("waiting-3-send");
+  screen.wait(REST);
+  assert!(screen.shows(&format!("Send now, {keys}")));
 }
