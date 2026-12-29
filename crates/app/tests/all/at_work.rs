@@ -605,3 +605,40 @@ fn at_work_a_thought_folds_only_once_nobody_reads_further_up() {
   });
   assert!(screen.shows("Thought 13 s"));
 }
+
+#[test]
+fn at_work_the_line_stands_between_the_steps_and_the_plan_in_every_window() {
+  let stage = begun("Look.");
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits_id("at-work");
+  goes_to(&stage, 0, |chat| {
+    reads(chat, "before");
+    chat.gives("before", "1");
+    let plan = json!([
+      { "step": "Find the row that is lost", "status": "completed" },
+      { "step": "Keep the last row", "status": "in_progress" },
+    ]);
+    chat.uses("plan", "update_plan", json!({ "plan": plan }), "Done.");
+    ["first", "second", "third"].iter().for_each(|id| searches(chat, id));
+  });
+  screen.settle();
+  screen.wait(Duration::from_secs(4));
+  screen.awaits("2 more");
+  screen.click("at-work");
+  for (name, size) in [("wide", (1440, 900)), ("narrow", (640, 600))] {
+    screen.resize(size.0, size.1);
+    screen.settle();
+    screen.scroll("lines", 1_000_000.0);
+    screen.settle();
+    let done = done_line(&mut screen, "before");
+    let (done, work) = (screen.bounds(&done), screen.bounds("at-work"));
+    let frame = |id: &String| id.starts_with("plan-") && id.ends_with("-block");
+    let plan = screen.ids("plan-").into_iter().find(frame).expect("the plan is there");
+    let plan = screen.bounds(&plan);
+    assert!(done.y < work.y && work.y < plan.y, "{name}: {done:?} {work:?} {plan:?}");
+    assert_eq!(work.height, done.height);
+    assert_eq!(screen.sticks_out_of("at-work-told"), Vec::<String>::new());
+    screen.picture(&format!("at-work-{name}"));
+  }
+}

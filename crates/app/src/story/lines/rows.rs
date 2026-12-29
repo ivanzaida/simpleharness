@@ -42,7 +42,6 @@ struct Row {
   is_stale: bool,
   summary: Option<Box<Summary>>,
   counted: usize,
-  /// Whether more can still join it.
   is_open: bool,
   /// How many lines it has, with the one that a thought will have once it is over.
   high: usize,

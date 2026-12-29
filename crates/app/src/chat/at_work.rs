@@ -30,7 +30,6 @@ use crate::story::{AtWork, Key, Line, Opens, Says, Step};
 const ALL: Dimension = Dimension::Pct(100.0);
 const READ_OUT_EACH: u64 = 5000;
 
-/// Whether the steps at work are open, all of them together.
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Unfolded(bool);
 

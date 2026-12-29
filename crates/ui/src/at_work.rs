@@ -16,7 +16,6 @@ pub enum Does {
     did: String,
     about: Arc<[Word]>,
     result: Option<String>,
-    /// How many others run at the same time.
     more: usize,
   },
 }
@@ -73,7 +72,6 @@ impl Does {
   }
 }
 
-/// One element for as long as an agent works, whatever it does.
 pub fn at_work(words: &Words, work: AtWork) -> Element {
   let (did, about, result) = work.does.parts(words);
   let mut line = step(work.id.clone(), State::Running { since: work.since }, &did)

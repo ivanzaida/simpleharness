@@ -31,7 +31,6 @@ struct Changes(u64);
 #[derive(Clone, Default, PartialEq)]
 pub struct Held(pub Arc<[Thinking]>);
 
-/// How high the words were for which only the line stands now.
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Folds(Option<f32>);
 

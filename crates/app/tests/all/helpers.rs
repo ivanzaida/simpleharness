@@ -841,3 +841,36 @@ fn helpers_say_for_how_long_they_work() {
   screen.awaits("Listening on http://localhost:8080");
   assert_eq!(says(&screen, "pane-task-2"), "cargo run -- serve · Codex 3 min Stop");
 }
+
+#[test]
+fn helpers_have_a_line_at_work_that_does_not_go_while_steps_come() {
+  let stage = stage_with(csv(Far::Delegated));
+  let mut screen = page(&stage, helpers(Some(1)));
+  screen.awaits_id("at-work-1");
+  screen.settle();
+  screen.wait(SECOND);
+  screen.settle();
+  let high = screen.bounds("at-work-1").height;
+  let goes_to = |after: u64, plays: &dyn Fn(&mut Conversation)| {
+    stage.chat(CSV, |chat| {
+      chat.at = scene::now() + after;
+      chat.as_helper(1, |chat| plays(chat));
+    });
+  };
+  goes_to(1000, &|chat| chat.gives("h3", "Made it."));
+  for round in 0..8_u64 {
+    let id = format!("read-{round}");
+    goes_to(1000 + round * 700, &|chat| {
+      chat.calls(&id, "read_file", json!({ "path": format!("{id}.rs") }));
+    });
+    screen.settle();
+    screen.wait(Duration::from_millis(600));
+    screen.settle();
+    assert!(screen.text("at-work-1").contains(&id), "{}", screen.text("at-work-1"));
+    assert_eq!(screen.bounds("at-work-1").height, high);
+    goes_to(1600 + round * 700, &|chat| chat.gives(&id, "1"));
+    screen.settle();
+    assert_eq!(screen.bounds("at-work-1").height, high);
+    screen.wait(Duration::from_millis(100));
+  }
+}
