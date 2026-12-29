@@ -190,8 +190,6 @@ fn plays_in_a_short_chat(by: &Begun) {
   plays(by, chat, thirty_steps(false), true);
 }
 
-/// Where all fits, nothing scrolls. What an agent writes pushes the line down then, and so does the room for steps once it has
-/// written it.
 fn plays(by: &Begun, chat: Conversation, score: Score, is_short: bool) {
   let stage = begun_by(by, chat);
   let mut screen = Screen::on(&stage);
@@ -206,7 +204,6 @@ fn plays(by: &Begun, chat: Conversation, score: Score, is_short: bool) {
     .rfind(|id| screen.text(id).contains("Now all of it."));
   let asked = asked.expect("the message is there");
   let stood_at_first = screen.bounds(&asked);
-  let mut has_written = false;
   let mut beats = score.beats.iter().peekable();
   let mut stood = painted(&mut screen);
   let mut told = BTreeSet::new();
@@ -215,8 +212,7 @@ fn plays(by: &Begun, chat: Conversation, score: Score, is_short: bool) {
     let mut may_move = false;
     while let Some(beat) = beats.next_if(|beat| beat.at <= now) {
       stage.chat(CSV, |chat| (beat.plays)(chat));
-      may_move |= beat.moves || is_short && has_written;
-      has_written = beat.moves;
+      may_move |= beat.moves;
     }
     for _ in 0..3 {
       stage.backstage.settle();
@@ -715,22 +711,27 @@ fn at_work_what_opened_steps_have_printed_stays_until_the_last_is_over() {
   assert_eq!(screen.said(&line, "a11y_expanded").as_deref(), Some("false"));
 }
 
-fn ends_after_a_part(how: Ended) -> (Vec<f32>, f32, f32) {
+/// Whether the reply has moved in any frame, by how much the middle of the reason is lower than that of the line, and how
+/// high the reason is.
+fn ends_after(begins: impl FnOnce(&mut Conversation), how: &Ended) -> (Vec<f32>, f32, f32) {
   let stage = begun("Look.");
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.awaits_id("at-work");
-  goes_to(&stage, 0, |chat| chat.text("Here it is, but"));
+  goes_to(&stage, 0, begins);
   screen.awaits("Here it is, but");
   screen.settle();
   let work = screen.bounds("at-work");
   let reply = screen.ids("reply-").pop().expect("there is a reply");
   let mut stood = vec![screen.bounds(&reply).y];
   goes_to(&stage, 1000, |chat| chat.ends(how.clone()));
+  let end = |screen: &Screen<'_>| {
+    let whole = |id: &String| id["end-".len()..].parse::<u64>().is_ok();
+    screen.ids("end-").into_iter().find(whole)
+  };
   screen.until("the turn is over", |screen| {
     let is_there = screen.is_there("at-work");
-    let end = screen.ids("end-");
-    assert_ne!(is_there, !end.is_empty(), "one of the two is there in each frame");
+    assert_ne!(is_there, end(screen).is_some(), "one of the two is there in each frame");
     stood.push(screen.bounds(&reply).y);
     !is_there
   });
@@ -739,7 +740,10 @@ fn ends_after_a_part(how: Ended) -> (Vec<f32>, f32, f32) {
     stood.push(screen.bounds(&reply).y);
     screen.wait(Duration::from_millis(100));
   }
-  let end = screen.ids("end-").remove(0);
+  let copy = screen.ids("under-").into_iter().rfind(|id| id.ends_with("-copy"));
+  screen.click(&copy.expect("the reply can be copied"));
+  assert_eq!(screen.copied().as_deref(), Some("Here it is, but"));
+  let end = end(&screen).unwrap();
   let end = screen.bounds(&end);
   let middle = |y: f32, height: f32| y + height / 2.0;
   let moved = middle(end.y, end.height) - middle(work.y, work.height);
@@ -748,27 +752,113 @@ fn ends_after_a_part(how: Ended) -> (Vec<f32>, f32, f32) {
 }
 
 #[test]
-fn at_work_that_one_has_stopped_takes_the_place_of_the_line() {
-  let (stood, moved, _) = ends_after_a_part(Ended::Stopped);
-  assert_eq!(stood.len(), 1, "the reply has moved: {stood:?}");
-  assert_eq!(moved, 0.0);
+fn at_work_an_opened_step_that_is_over_is_opened_and_closed_only_in_the_list() {
+  let stage = begun("Look.");
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits_id("at-work");
+  goes_to(&stage, 0, |chat| {
+    prints(chat, 1, "build");
+    prints(chat, 2, "check");
+    prints(chat, 3, "test");
+  });
+  screen.settle();
+  screen.wait(Duration::from_millis(500));
+  screen.awaits("2 more");
+  screen.click("at-work");
+  let listed = |screen: &Screen<'_>, command: &str| {
+    let lines = screen.ids("step-").into_iter().filter(|id| id.ends_with("-listed"));
+    let mut lines = lines.filter(|id| screen.text(id).contains(command));
+    lines.next().expect("it is in the list")
+  };
+  let times = |screen: &mut Screen<'_>, command: &str| screen.texts().matches(&format!("{command} says this")).count();
+  for (task, at, done) in [(1, 500, "build"), (3, 1000, "Ran 2 commands")] {
+    goes_to(&stage, at, |chat| is_done(chat, task));
+    screen.settle();
+    screen.wait(Duration::from_millis(500));
+    screen.settle();
+    let above = done_line(&mut screen, done);
+    let build = listed(&screen, "build");
+    assert_ne!(above, build);
+    let is_single = task == 1;
+    let opens = |screen: &mut Screen<'_>| screen.said(&above, "a11y_expanded");
+    assert_eq!(opens(&mut screen).is_none(), is_single);
+    for count in [0, 1, 0, 1] {
+      screen.click(&build);
+      screen.settle();
+      assert_eq!(times(&mut screen, "build"), count, "{task}: {}", screen.texts());
+      assert_eq!(times(&mut screen, "check"), 1);
+    }
+    if !is_single {
+      screen.click(&above);
+      screen.settle();
+      assert_eq!(times(&mut screen, "build"), 1, "{}", screen.texts());
+      let mut ids = screen.ids("step-");
+      let all = ids.len();
+      ids.sort();
+      ids.dedup();
+      assert_eq!(ids.len(), all);
+      screen.click(&above);
+      screen.settle();
+    }
+  }
+  goes_to(&stage, 1500, |chat| is_done(chat, 2));
+  screen.settle();
+  screen.wait(Duration::from_secs(1));
+  screen.settle();
+  assert!(!screen.shows("says this"), "{}", screen.texts());
 }
 
 #[test]
-fn at_work_why_a_turn_has_failed_moves_the_reply_once_and_by_no_more_than_its_card_is_higher() {
-  const LINE: f32 = 20.0;
-  for how in [
-    Ended::Interrupted,
+fn at_work_what_is_open_stays_while_the_next_step_is_not_told_of_yet() {
+  let stage = begun("Look.");
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits_id("at-work");
+  goes_to(&stage, 0, |chat| prints(chat, 1, "build"));
+  screen.settle();
+  screen.wait(Duration::from_millis(500));
+  screen.awaits("build");
+  screen.click("at-work");
+  screen.awaits("build says this");
+  goes_to(&stage, 900, |chat| prints(chat, 2, "check"));
+  goes_to(&stage, 1000, |chat| is_done(chat, 1));
+  for _ in 0..10 {
+    screen.settle();
+    assert_eq!(
+      screen.texts().matches("build says this").count(),
+      1,
+      "{}",
+      screen.texts()
+    );
+    screen.wait(Duration::from_millis(100));
+  }
+  screen.awaits("check says this");
+}
+
+#[test]
+fn at_work_why_a_turn_has_ended_takes_the_place_of_the_line_whatever_the_reason() {
+  let failed = |why: &str| {
     Ended::Failed(Failure {
       kind: FailureKind::Other,
-      told: Told::said("It broke."),
-    }),
-  ] {
-    let (stood, _, high) = ends_after_a_part(how);
-    let [before, after] = stood[..] else {
-      panic!("{stood:?}");
-    };
-    assert!((0.0..=high - LINE).contains(&(before - after)), "{stood:?}, {high}");
+      told: Told::said(why),
+    })
+  };
+  let long = "The server closed the connection. ".repeat(20) + "\nThat is all it says.";
+  for how in [Ended::Stopped, Ended::Interrupted, failed("It broke."), failed(&long)] {
+    let after_a_text = ends_after(|chat| chat.text("Here it is, but"), &how);
+    let after_a_step = ends_after(
+      |chat| {
+        chat.text("Here it is, but");
+        searches(chat, "first");
+        chat.gives("first", "a.rs:1: first");
+      },
+      &how,
+    );
+    for (stood, moved, height) in [after_a_text, after_a_step] {
+      assert_eq!(stood.len(), 1, "the reply has moved: {stood:?} {how:?}");
+      assert_eq!((moved, height), (0.0, 28.0), "{how:?}");
+    }
   }
 }
 

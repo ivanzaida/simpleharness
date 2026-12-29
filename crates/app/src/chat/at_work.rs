@@ -32,7 +32,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Unfolded(bool);
 
-/// Those that were open. What one of them has printed stays there until the last of them is over.
+/// Those that were open. They stay there until the last of them is over, and are opened nowhere else until then.
 #[derive(Default)]
 struct Opened(Mutex<Vec<Key>>);
 
@@ -48,9 +48,39 @@ pub fn nothing_runs(chat: &OpenChat, helper: Option<u32>) {
   forget_opened(chat, helper);
 }
 
+fn opened(chat: &OpenChat, helper: Option<u32>) -> Vec<Key> {
+  let opened = chat.own::<Opened>(whose(helper));
+  opened.with_untracked(|Opened(opened)| lock(opened).clone())
+}
+
 fn forget_opened(chat: &OpenChat, helper: Option<u32>) {
   let opened = chat.own::<Opened>(whose(helper));
   opened.with_untracked(|Opened(opened)| lock(opened).clear());
+}
+
+fn listed(key: Key) -> Key {
+  match key {
+    Key::Entry(number) => Key::Listed(number),
+    key => key,
+  }
+}
+
+pub fn holds(of: &TranscriptProps, key: Key) -> bool {
+  let whose = whose(of.helper);
+  let Unfolded(is_open) = of.chat.own(whose).get();
+  let works = is_open && of.work().is_some_and(|work| !work.running.is_empty());
+  works
+    && of
+      .chat
+      .own::<Opened>(whose)
+      .with_untracked(|Opened(opened)| lock(opened).contains(&key))
+}
+
+fn in_the_list(line: &Arc<Line>) -> Arc<Line> {
+  Arc::new(Line {
+    key: listed(line.key),
+    says: line.says.clone(),
+  })
 }
 
 fn step_in(line: &Arc<Line>, key: Key) -> Option<&Arc<Line>> {
@@ -112,7 +142,7 @@ impl Component for AtWorkLine {
           Now::Runs(steps) => steps.clone(),
           _ => Arc::default(),
         };
-        if steps.is_empty() {
+        if steps.is_empty() && !is_open(&of.chat, of.helper, &steps) {
           if let Some(thought) = of.chat.thinking.get_untracked().filter(|_| of.helper.is_none()) {
             thought::toggle_live(&of.chat, &thought, reading.as_ref(), &element);
           }
@@ -139,6 +169,10 @@ impl Component for AtWorkLine {
           });
         }
         if was_open {
+          for key in opened(&of.chat, of.helper).into_iter().map(listed) {
+            forget(&of.chat, key);
+            of.chat.fold(key).set(Fold::AsItBegins);
+          }
           forget_opened(&of.chat, of.helper);
         }
         of.chat.own(whose(of.helper)).set(Unfolded(!was_open));
@@ -203,34 +237,40 @@ impl Component for AtWorkLine {
       .filter(|line| work.running.iter().any(|running| running.key == line.key))
       .cloned()
       .collect();
-    let still_run = self.with_those_opened(&of, still_run);
-    let opens = match &*still_run {
+    let listed = self.with_those_opened(&of, &work, still_run);
+    let opens = match &*listed {
       [] => self.opens_the_thought(&of, &steps),
       [only] => match step_of(only).map(|step| &step.opens) {
         None | Some(Opens::Nothing) => Marks::Nothing,
         Some(Opens::Pane(_)) => Marks::Pane { is_open: false },
         Some(_) => Marks::Below {
-          is_open: is_open(&of.chat, of.helper, &still_run),
+          is_open: is_open(&of.chat, of.helper, &listed),
         },
       },
       _ => Marks::Below {
-        is_open: is_open(&of.chat, of.helper, &still_run),
+        is_open: is_open(&of.chat, of.helper, &listed),
       },
     };
-    let below = match (opens, &*still_run) {
-      (Marks::Below { is_open: true }, [only]) => step_of(only).and_then(|step| {
-        let (_, about) = step.did.says(&words, &self.desk.clock);
-        let id = format!("step-{}", only.key);
-        below(ctx, (&of.chat, of.helper), only, step, (&id, &name(&about)))
-      }),
+    let below = match (opens, &*listed) {
+      (Marks::Below { is_open: true }, [only]) => {
+        let only = match steps.contains(only) {
+          true => only.clone(),
+          false => in_the_list(only),
+        };
+        step_of(&only).and_then(|step| {
+          let (_, about) = step.did.says(&words, &self.desk.clock);
+          let id = format!("step-{}", only.key);
+          below(ctx, (&of.chat, of.helper), &only, step, (&id, &name(&about)))
+        })
+      }
       (Marks::Below { is_open: true }, [_, ..]) => {
-        let lines: Vec<_> = still_run
+        let lines: Vec<_> = listed
           .iter()
           .map(|line| {
             let props = StepLineProps {
               chat: of.chat.clone(),
               helper: of.helper,
-              line: line.clone(),
+              line: in_the_list(line),
               nested: true,
               begins_open: true,
             };
@@ -336,8 +376,9 @@ impl AtWorkLine {
     Marks::Below { is_open: first }
   }
 
-  fn with_those_opened(&self, of: &TranscriptProps, still_run: Vec<Arc<Line>>) -> Vec<Arc<Line>> {
-    if still_run.is_empty() || !is_open(&of.chat, of.helper, &still_run) {
+  fn with_those_opened(&self, of: &TranscriptProps, work: &AtWork, still_run: Vec<Arc<Line>>) -> Vec<Arc<Line>> {
+    // Another can run already of which nothing is told yet.
+    if work.running.is_empty() || !is_open(&of.chat, of.helper, &still_run) {
       return still_run;
     }
     let keys = of
@@ -358,12 +399,8 @@ impl AtWorkLine {
     let lines = of.lines_untracked();
     let found = keys.into_iter().filter_map(|key| {
       let runs = still_run.iter().find(|line| line.key == key);
-      runs.cloned().or_else(|| {
-        // What the person has opened by itself goes on in the line of those that are done.
-        let is_there = of.chat.fold(key).get() == Fold::Open;
-        let is_over = lines.iter().rev().filter(|_| !is_there);
-        is_over.filter_map(|line| step_in(line, key)).next().cloned()
-      })
+      let runs = runs.or_else(|| lines.iter().rev().find_map(|line| step_in(line, key)));
+      runs.cloned()
     });
     found.collect()
   }

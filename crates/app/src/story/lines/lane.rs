@@ -141,10 +141,6 @@ impl Lane {
     &self.lines
   }
 
-  pub fn has_a_line_of_steps(&self) -> bool {
-    self.rows.end_with_steps(&self.items)
-  }
-
   pub fn ends_with_the_plan(&self) -> bool {
     self.plan.is_some()
   }

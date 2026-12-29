@@ -23,8 +23,10 @@ use simpleharness_ui::theme::Space;
 pub(crate) use self::groups::keep_open;
 use self::helper::{HelperIsAt, HelperIsAtProps};
 use self::output::{AnsweredProps, Printing, PrintingProps, forget};
+use crate::chat::at_work::holds;
 use crate::chat::picture::{AtEnd, AtEndProps, small};
 use crate::chat::title::TitleNow;
+use crate::chat::transcript::TranscriptProps;
 use crate::chat::transcript::reading::Reading;
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat};
@@ -81,6 +83,7 @@ pub struct StepLine {
   pane: Shown,
   link: Shown,
   title: TitleNow,
+  is_listed: Memo<bool>,
   element: ElementRef,
   placed: Option<(Reading, Key, u64)>,
   on_press: Arc<dyn Fn() + Send + Sync>,
@@ -107,6 +110,13 @@ impl Component for StepLine {
       let number = reading.step(key, &element, nested, is_open);
       (reading, key, number)
     });
+    let is_listed = {
+      let of = TranscriptProps {
+        chat: chat.clone(),
+        helper,
+      };
+      ctx.memo(move || holds(&of, key))
+    };
     let on_press = {
       let (desk, line, element) = (desk.clone(), line.clone(), element.clone());
       Arc::new(move || {
@@ -147,6 +157,7 @@ impl Component for StepLine {
       pane: Shown::default(),
       link: Shown::default(),
       title: TitleNow::default(),
+      is_listed,
       element,
       placed,
       on_press,
@@ -181,7 +192,8 @@ impl Component for StepLine {
       return Column::new();
     };
     let id = format!("step-{}", line.key);
-    let is_open = ctx.props::<StepLineProps>().is_open();
+    let is_listed = matches!(line.key, Key::Entry(_)) && self.is_listed.get();
+    let is_open = !is_listed && ctx.props::<StepLineProps>().is_open();
     let shown_as = |pane: &Pane| chat.pane_of(&self.desk.known, helper, pane);
     let opens = match &said.opens {
       Opens::Nothing => drawn::Opens::Nothing,
@@ -190,6 +202,7 @@ impl Component for StepLine {
         (Pane::File { .. }, false) => drawn::Opens::Nothing,
         (_, is_open) => drawn::Opens::Pane { is_open },
       },
+      _ if is_listed => drawn::Opens::Nothing,
       _ => drawn::Opens::Below { is_open },
     };
     let link_in_pane = said
@@ -226,7 +239,8 @@ impl Component for StepLine {
       };
       let at_end = ctx.mount_keyed::<AtEnd>("at-end", props);
       shown = shown.at_end(ctx, at_end);
-      if !nested {
+      // Only what others join has to stay as high as it was. Two others can stand right below each other.
+      if said.is_joined && !nested {
         shown = shown.keeps_its_height();
       }
     }

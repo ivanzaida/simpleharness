@@ -236,6 +236,7 @@ impl Summary {
       result,
       pictures: self.pictures.as_slice().into(),
       opens: Opens::Steps(inside),
+      is_joined: true,
     }
   }
 }

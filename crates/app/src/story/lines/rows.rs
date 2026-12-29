@@ -78,13 +78,6 @@ impl Rows {
     self.0.iter().flat_map(|row| &row.lines)
   }
 
-  pub fn end_with_steps(&self, items: &[Item]) -> bool {
-    self.0.last().is_some_and(|row| {
-      let is_step = |at: &usize| items[*at].step().is_some();
-      row.kind == Kind::Steps && row.items.iter().any(is_step)
-    })
-  }
-
   pub fn turns(&mut self, at: usize, was: Kind, items: &[Item]) {
     let kind = items[at].kind;
     let is_same = was == kind || (!was.is_joined() && !kind.is_joined() && was.is_seen() && kind.is_seen());

@@ -623,7 +623,8 @@ What the screens share:
   turn is over, the plan folds where it was last changed, into a line without a frame: "Plan 5 of 5 done", or "Plan 2 of 4 done" if the
   turn broke off. Opened then, it has its frame again and shows all its steps, and the one at which the agent stopped has a dashed circle.
 - A turn that broke off says why at its end, in one orange row with "Try again". Before that button stands what mends the reason:
-  "Sign in", "Replace key", "Add key" or "How to install". Only the last turn of a chat has the buttons.
+  "Sign in", "Replace key", "Add key" or "How to install". Only the last turn of a chat has the buttons. What has no room in the row is
+  read under the pointer or the focus.
   - "Try again" goes with what the message box shows. If you choose another agent or account there, the button names it: "Try again
     with Codex".
   - At a limit the row says which account it is, which model if only that one is used up, and when it is back, as far as the agent
@@ -637,8 +638,10 @@ What the screens share:
   - What takes less than half a second is not told in it, and only counts in the line of those that are done.
   - At the end of the turn what stands under a reply takes its place, as high as it was. A question, an approval, "No answer yet" and the
     reason why a turn has ended take its place as well.
-  - Until the first step after a text is done, there is room for its line above it, so that nothing moves when that comes.
-  - When you have stopped a turn, what stands under a reply is beside "Try again". When it broke off, that comes with your next message.
+  - From a text on there is room above it for the line of the steps that follow, so that nothing moves when that comes. The room stays
+    when the turn ends, until your next message.
+  - Whatever the reason for the end of a turn is, its row is as high as the line was, and what stands under a reply is beside its buttons.
+  - Steps that you have opened while they run stay in this list until the last of them is over, and are opened nowhere else until then.
   - Only what an agent writes, and what needs you, moves the text up. What you have opened stays open.
   - If the agent tells its thoughts, all of them stand above it in grey and grow downwards, without a scroll of their own. A press
     folds them for the rest of the turn.

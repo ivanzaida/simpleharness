@@ -80,6 +80,7 @@ fn number(key: Key) -> u64 {
     | Key::Run(number)
     | Key::Untold(number)
     | Key::Unread(number)
+    | Key::Listed(number)
     | Key::Thought(number, _) => number,
     Key::AtWork => u64::MAX,
   }

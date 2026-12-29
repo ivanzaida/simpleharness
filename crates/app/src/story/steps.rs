@@ -204,7 +204,10 @@ impl Call {
       () if has_a_place_of_its_own => Shown::Alone(Says::Step(step)),
       () if runs => Shown::Runs(step),
       () if is_alone_once_done => Shown::Alone(Says::Step(step)),
-      () => Shown::Together(step),
+      () => Shown::Together(Step {
+        is_joined: true,
+        ..step
+      }),
     }
   }
 
@@ -309,6 +312,7 @@ impl Call {
       } else {
         self.opens(state)
       },
+      is_joined: false,
       state,
     }
   }

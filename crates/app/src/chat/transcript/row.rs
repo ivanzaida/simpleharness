@@ -6,7 +6,7 @@ use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row};
 use lurq::core::{ElementRef, Memo};
 use lurq::layout::Alignment;
-use lurq::layout::layout_kind::Sticky;
+use lurq::layout::layout_kind::{ShrinkLimit, Sticky};
 use lurq::node::Element;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
@@ -17,7 +17,7 @@ use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::step::{Thought, sums_up};
 use simpleharness_ui::theme::{Space, height};
-use simpleharness_ui::under_message::LEFT_OF_WORDS;
+use simpleharness_ui::under_message::{self, LEFT_OF_WORDS};
 use simpleharness_ui::waiting::{OnPress as OnWaiting, UnreadLine};
 use simpleharness_ui::words::is_on_this_pc;
 
@@ -50,6 +50,10 @@ use crate::story::{Key, Line, Opens, Says, Showed, WokenBy};
 
 const WIDEST: f32 = 720.0;
 const BESIDE: f32 = 46.0;
+/// Of the reason why a turn has ended, with its buttons.
+const READABLE: f32 = 360.0;
+/// In a narrow window the time beside them is cut.
+const ITS_BUTTONS: f32 = 2.0 * under_message::HIGH + Space::Xxs.px();
 
 /// Only for what is not measured yet.
 pub const ROW: f32 = 20.0;
@@ -237,7 +241,7 @@ fn has_what_keeps_clear(item: &Item, line: Option<&Line>) -> bool {
     Item::Line { at, .. } => at % EACH == 0 || line.is_some_and(is_high),
     // A part of a long thought can fill the view by itself.
     Item::AtWork { .. } | Item::Thought { .. } | Item::Unread(..) => true,
-    Item::Under(_) | Item::Bottom(_) | Item::RoomBehindTheBox { .. } => false,
+    Item::Under { .. } | Item::Bottom(_) | Item::RoomBehindTheBox { .. } => false,
   }
 }
 
@@ -282,7 +286,7 @@ impl Component for LineRow {
     });
     let standing = Standing::of(ctx);
     let stands_at = match &item {
-      Item::Under(under) => Some(under.head.key),
+      Item::Under { under, .. } => Some(under.head.key),
       _ => key,
     };
     let goes_with_the_edited = stands_at.map(|key| standing.goes_with_the_edited(ctx, key));
@@ -356,11 +360,11 @@ impl Component for LineRow {
           .with_children(keeps_clear)
           .ref_element(self.element.clone());
       }
-      Item::Under(under) => {
+      Item::Under { under, room } => {
         let row = Column::new()
           .width(ALL)
           .max_width(WIDEST + LEFT_OF_WORDS)
-          .padding_top(Space::Sm)
+          .padding_top(room + Space::Sm.px())
           .child(ctx.mount_keyed::<UnderRow>("under", under.clone()));
         let row = Column::new()
           .width(ALL)
@@ -403,13 +407,24 @@ impl Component for LineRow {
       beside: Some(under), ..
     } = &props.item
     {
+      let why = Row::new()
+        .min_width(0.0)
+        .flex_shrink(1.0)
+        .shrink_limit(ShrinkLimit::ContentOr(READABLE))
+        .shrink_then(2, ShrinkLimit::MinSize)
+        .child(said);
+      let under = Row::new()
+        .min_width(ITS_BUTTONS)
+        .flex_shrink(1.0)
+        .shrink_order(1)
+        .child(ctx.mount_keyed::<UnderRow>("under", under.clone()));
       said = Row::new()
         .width(ALL)
-        .min_height(ROW_OF_A_STEP)
+        .height(ROW_OF_A_STEP)
         .spacing(Space::Sm)
         .align_items(Alignment::Center)
-        .child(said)
-        .child(ctx.mount_keyed::<UnderRow>("under", under.clone()))
+        .child(why)
+        .child(under)
         .into();
     }
     let column = column(props.of.helper, above);

@@ -228,7 +228,6 @@ pub fn work(does: &Activity, lane: &Lane, is_asked: bool, before: Option<&Arc<At
     does,
     since,
     running: running.into(),
-    has_line: turn != 0 && lane.has_a_line_of_steps(),
   };
   Some(match before {
     Some(before) if **before == work => before.clone(),

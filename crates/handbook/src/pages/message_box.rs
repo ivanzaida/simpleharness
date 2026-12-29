@@ -606,7 +606,7 @@ fn shown(ctx: &mut Ctx, id: &str, said: &Said) -> Vec<Element> {
       let answer = note("Nobody reads the handbook, so this is all there is to say.");
       vec![byline(agent, model), answer.into()]
     }
-    Said::Stopped { agent } => vec![stopped(ctx, &format!("You stopped {} here.", AGENTS[*agent].0), [])],
+    Said::Stopped { agent } => vec![stopped(ctx, id, &format!("You stopped {} here.", AGENTS[*agent].0), [])],
   }
 }
 

@@ -23,6 +23,7 @@ use crate::explained::{self, Explained};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::pane::joined;
+use crate::picture::SMALL_HIGH;
 use crate::rows::changed;
 use crate::theme::{Radius, Shade, Space, Type, icon};
 
@@ -186,7 +187,7 @@ impl Step {
     self
   }
 
-  /// What stands at its end can be higher than the line, and then reaches into the space around it.
+  /// Small pictures at its end are higher than the line, and reach as far above it as below.
   pub fn keeps_its_height(mut self) -> Self {
     self.keeps_its_height = true;
     self
@@ -201,7 +202,14 @@ impl Step {
 impl From<Step> for Element {
   fn from(step: Step) -> Self {
     let below = step.below.map(|below| Column::new().width(ALL).child(below));
-    let at_end = step.at_end.map(|at_end| Row::new().flex_shrink(0.0).child(at_end));
+    let at_end = step.at_end.map(|at_end| {
+      let at_end = Row::new().flex_shrink(0.0).child(at_end);
+      match step.keeps_its_height {
+        // lurq puts at the top what is higher than the row it is to be in the middle of.
+        true => at_end.relative(0.0, (HIGH - SMALL_HIGH) / 2.0),
+        false => at_end,
+      }
+    });
     // Also without anything at its end: the line would lose the focus if it got another parent once something comes.
     let mut line = Row::new()
       .width(ALL)

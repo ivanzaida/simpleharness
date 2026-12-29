@@ -539,6 +539,33 @@ fn small_pictures_by_the_hundred_are_looked_up_a_few_at_a_time_and_only_near_the
 }
 
 #[test]
+fn small_pictures_right_below_each_other_do_not_overlap() {
+  let mut chat = begun();
+  chat.uses("t", "read_file", json!({"path": "a.rs"}), "text");
+  reads(&mut chat, [1]);
+  for (id, number) in [("one", 2), ("two", 3)] {
+    // Each of these has a line of its own.
+    let arguments = json!({"chat": 7, "picture": format!("{number}.png")});
+    looks(&mut chat, id, "chat_history", arguments, vec![page(number)]);
+  }
+  let stage = with(ended(chat));
+  let mut screen = opened(&stage);
+  screen.settle();
+  let whole = |id: &String| id["step-".len()..].parse::<u64>().is_ok() || id.ends_with("-more");
+  let lines: Vec<_> = screen.ids("step-").into_iter().filter(whole).collect();
+  assert_eq!(lines.len(), 3, "{lines:?}");
+  let mut tiles = Vec::new();
+  for line in &lines {
+    let tile = are_there(&mut screen, line, 1).remove(0);
+    tiles.push(screen.bounds(&tile));
+  }
+  for pair in tiles.windows(2) {
+    assert_eq!(pair[0].height, HIGH);
+    assert!(pair[0].y + pair[0].height <= pair[1].y, "{tiles:?}");
+  }
+}
+
+#[test]
 fn small_pictures_that_join_a_line_leave_it_as_high_as_it_was() {
   let mut chat = begun();
   chat.uses("t", "read_file", json!({"path": "a.rs"}), "text");
@@ -556,6 +583,7 @@ fn small_pictures_that_join_a_line_leave_it_as_high_as_it_was() {
   assert_eq!(screen.bounds("at-work"), work);
   let tile = screen.bounds(&tiles[0]);
   assert_eq!(tile.height, HIGH);
+  assert_eq!(tile.y + HIGH / 2.0, joined.y + joined.height / 2.0);
   screen.click_at(tile.x + 8.0, tile.y + 1.0, MouseButton::Left, 1);
   screen.awaits_id("picture-over");
 }

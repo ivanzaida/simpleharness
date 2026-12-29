@@ -153,6 +153,7 @@ mod tests {
         result: Vec::new(),
         pictures: Arc::default(),
         opens: Opens::Nothing,
+        is_joined: false,
       }),
     })
   }
@@ -163,7 +164,6 @@ mod tests {
       does,
       since,
       running: running.iter().map(|(number, since)| step(*number, *since)).collect(),
-      has_line: false,
     }
   }
 

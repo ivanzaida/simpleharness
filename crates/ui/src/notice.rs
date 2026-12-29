@@ -4,6 +4,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, Text};
+use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::layout::quad::RichTextSpan;
@@ -15,6 +16,9 @@ use simpleharness_link::visible::written_out;
 
 use crate::controls::icon_button;
 use crate::i18n::Words;
+use crate::pane::joined;
+use crate::signals::set;
+use crate::step::{can_hold_a_card, cut, whole_if_one_is_cut};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -23,6 +27,8 @@ const LEAST: f32 = 96.0;
 /// A button can name an account, whose name is as long as a person likes, and the reason still has to be read.
 const READABLE: f32 = 240.0;
 const LEAST_OF_A_HELP: f32 = 120.0;
+const READABLE_IN_A_LINE: f32 = 160.0;
+const LEAST_IN_A_LINE: f32 = 48.0;
 /// In letters. For more of them `READABLE` has no room.
 const LONGEST_PIECE: usize = 30;
 
@@ -61,30 +67,96 @@ pub fn working(what: &str) -> Element {
   card("status").child(ring).child(says(what, Shade::Text)).into()
 }
 
-pub fn stopped(ctx: &mut Ctx, what: &str, helps: impl IntoIterator<Item = Button>) -> Element {
-  let helps = helps
-    .into_iter()
-    .map(|help| help.variant(ButtonVariant::Ghost).size(ButtonSize::Sm))
+pub fn stopped(ctx: &mut Ctx, id: &str, what: &str, helps: impl IntoIterator<Item = Button>) -> Element {
+  let helps = helps.into_iter().map(|help| help.variant(ButtonVariant::Ghost));
+  in_one_line(ctx, id, what, Shade::Soft, "status", helps)
+}
+
+/// Takes the place of the line at work, which is as high whatever the reason is.
+pub fn broke_off(ctx: &mut Ctx, id: &str, why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
+  let helps = helps.into_iter().map(|help| help.variant(ButtonVariant::Secondary));
+  in_one_line(ctx, id, why, Shade::Attention, "alert", helps)
+}
+
+fn in_one_line(
+  ctx: &mut Ctx,
+  id: &str,
+  says: &str,
+  shade: Shade,
+  role: &'static str,
+  helps: impl Iterator<Item = Button>,
+) -> Element {
+  let helps: Vec<_> = helps
+    .map(|help| help.size(ButtonSize::Sm).tooltip_when_cut(true))
     .map(|help| {
       Row::new()
         .flex_shrink(1.0)
+        .shrink_order(1)
         .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_HELP))
+        .shrink_then(3, ShrinkLimit::ContentOr(LEAST_IN_A_LINE))
         .child(help.mount(ctx))
-    });
-  Row::new()
+    })
+    .collect();
+  let why = Why {
+    id: format!("{id}-why").into(),
+    says: written_out(says).into(),
+    shade,
+  };
+  let why = Row::new()
+    .flex_shrink(1.0)
+    .min_width(LEAST_IN_A_LINE)
+    .shrink_limit(ShrinkLimit::ContentOr(READABLE_IN_A_LINE))
+    .shrink_then(2, ShrinkLimit::MinSize)
+    .child(Element::component::<WhyInOneLine>(why));
+  let row = Row::new()
+    .height(height::ROW)
     .max_width(ALL)
+    .min_width(0.0)
+    .flex_shrink(1.0)
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
-    .describe("a11y_role", "status")
-    .child(
-      Text::new(what)
-        .variant(Type::Label.wrapped())
-        .color(Shade::Soft)
-        .flex_shrink(1.0)
-        .shrink_order(1),
-    )
-    .with_children(helps)
-    .into()
+    .describe("a11y_role", role)
+    .child(why)
+    .with_children(helps);
+  Element::from(row).id(id)
+}
+
+#[derive(Clone, PartialEq)]
+struct Why {
+  id: Arc<str>,
+  says: Arc<str>,
+  shade: Shade,
+}
+
+struct WhyInOneLine {
+  text: ElementRef,
+  is_cut: Signal<bool>,
+}
+
+impl Component for WhyInOneLine {
+  type Props = Why;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      text: ElementRef::new(),
+      is_cut: ctx.signal(false),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Why { id, says, shade } = ctx.props::<Why>().clone();
+    let shown = joined(&says);
+    let text = Text::new(&shown).variant(Type::Label).color(shade).nowrap();
+    let text = cut(text).selectable(true).ref_element(self.text.clone());
+    let held = Row::new().min_width(0.0).flex_shrink(1.0).child(text);
+    // Tab comes to it only where there is more to read than one sees.
+    let held = can_hold_a_card(&id, &shown, held, self.is_cut.get());
+    whole_if_one_is_cut(ctx, &id, &says, false, std::slice::from_ref(&self.text), held)
+  }
+
+  fn after_layout(&self) {
+    set(&self.is_cut, self.text.text_cut());
+  }
 }
 
 pub fn refused(ctx: &mut Ctx, id: &str, why: &str, on_close: impl Fn() + Send + Sync + 'static) -> Element {

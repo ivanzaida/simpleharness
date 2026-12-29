@@ -117,6 +117,8 @@ pub enum Key {
   Unread(u64),
   Thought(u64, usize),
   AtWork,
+  /// A step in the opened list of those at work, which has a line among those that are done as well once it is over.
+  Listed(u64),
 }
 
 impl Line {
@@ -141,6 +143,7 @@ impl fmt::Display for Key {
       Self::Unread(number) => write!(out, "{number}-unread"),
       Self::Thought(number, part) => write!(out, "{number}-words-{part}"),
       Self::AtWork => write!(out, "at-work"),
+      Self::Listed(number) => write!(out, "{number}-listed"),
     }
   }
 }
@@ -168,8 +171,6 @@ pub struct AtWork {
   pub since: u64,
   /// These alone are told of while there are any. The one that runs longest comes first.
   pub running: Arc<[Arc<Line>]>,
-  /// A step that is over joins a line that is there already.
-  pub has_line: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,6 +279,8 @@ pub struct Step {
   /// Of steps that are put together those of all of them, in their order.
   pub pictures: Arc<[Brought]>,
   pub opens: Opens,
+  /// The next step that is over goes into the same line.
+  pub is_joined: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
