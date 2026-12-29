@@ -423,6 +423,10 @@ pub(super) fn told(memory: &Memory) -> String {
 
 #[cfg(test)]
 mod tests {
+  use simpleharness_link::question::Who;
+  use simpleharness_link::woken::{OfTask, TaskEnd};
+
+  use super::super::woken::words as woken;
   use super::*;
 
   #[test]
@@ -442,6 +446,52 @@ mod tests {
       ..Written::default()
     };
     assert_eq!(read("All is well.\n"), written);
+  }
+
+  #[test]
+  fn memory_has_no_half_of_a_secret_in_what_the_app_has_shortened() {
+    let secret = "made-up/Value.4711";
+    let cover: Cover = Arc::new(move |text| text.replace(secret, "[hidden]"));
+    let entry = |what| Entry {
+      number: 1,
+      at: 0,
+      what,
+      thinking_since: None,
+      pictures: Vec::new(),
+      planned_by: None,
+      command: None,
+    };
+    // Of 64 KB each half is told.
+    let task = OfTask {
+      task: 1,
+      who: Who {
+        agent: "Codex".into(),
+        helper_of: None,
+        helper: None,
+        script: None,
+      },
+      call: "a".into(),
+      command: "cargo test".into(),
+      begun: 0,
+      ended: Some(TaskEnd {
+        code: 0,
+        at: 1,
+        left_running: false,
+      }),
+      lines: Vec::new(),
+      more_lines: 0,
+      printed: format!("{}{secret}{}", "a".repeat(32 * 1024 - 7), "b".repeat(70_000)),
+    };
+    let told = |entry: Entry| match entry.what {
+      What::Woken(all) => woken::told(&all.iter().collect::<Vec<_>>(), false),
+      what => panic!("{what:?}"),
+    };
+    let woken = entry(What::Woken(vec![task.into()]));
+    assert!(cover(told(woken.clone())).contains("made-up"));
+    assert!(!told(covered_entry(&woken, &cover).unwrap()).contains("made-up"));
+
+    let piece = entry(What::Step(Step::Text(secret.into())));
+    assert_eq!(covered_entry(&piece, &cover), Some(piece));
   }
 
   #[test]
