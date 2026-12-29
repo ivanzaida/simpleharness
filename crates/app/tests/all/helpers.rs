@@ -585,17 +585,18 @@ fn helpers_and_agents_say_what_their_commands_do() {
     task(3, "npm test", TaskState::Running),
   ]));
   let mut screen = page(&stage, tasks(None));
-  assert!(!screen.shows("Looks at it"));
-  for (row, says) in [
-    ("pane-task-1", Some("Codex: Looks at it")),
-    ("pane-task-2", Some("DeepSeek, for Codex: Looks at it")),
-    ("pane-task-3", None),
+  assert_eq!(says(&screen, "pane-task-1"), "Looks at it · Codex 3 min Stop");
+  assert!(!screen.shows("cargo watch"));
+  for (row, said, command) in [
+    ("pane-task-1", Some("Codex: Looks at it"), SERVER),
+    ("pane-task-2", Some("DeepSeek, for Codex: Looks at it"), "cargo watch"),
+    ("pane-task-3", None, "npm test"),
   ] {
     screen.hover(row);
     screen.wait(SECOND);
     screen.wait(SECOND);
-    assert_eq!(screen.shows("Looks at it"), says.is_some(), "{row}");
-    assert!(says.is_none_or(|says| screen.shows(says)), "{row}");
+    assert!(screen.shows(command), "{row}");
+    assert!(said.is_none_or(|said| screen.shows(said)), "{row}");
     screen.leave();
     screen.hover("close-pane");
     screen.wait(SECOND);
@@ -863,7 +864,7 @@ fn helpers_say_for_how_long_they_work() {
   let stage = stage_with(csv_server_runs());
   let mut screen = page(&stage, tasks(None));
   screen.awaits("Listening on http://localhost:8080");
-  assert_eq!(says(&screen, "pane-task-2"), "cargo run -- serve · Codex 3 min Stop");
+  assert_eq!(says(&screen, "pane-task-2"), "Starts the server · Codex 3 min Stop");
 }
 
 #[test]

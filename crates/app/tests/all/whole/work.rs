@@ -398,7 +398,7 @@ fn whole_has_helpers_and_commands_in_the_background() {
     window.says("background");
     window.allows();
     window.awaits("goes on when I am done.");
-    let task = window.last_with_text("task-", "http://localhost:8080");
+    let task = window.last_with_text("task-", "Starts the server");
     window.reads(&task);
     window.press(&task);
     window.awaits_in("place-of-panes", "GET  /routes  200");

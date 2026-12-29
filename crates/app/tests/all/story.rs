@@ -392,11 +392,11 @@ fn story_of_the_drawn_chat() {
       "@Codex",
       "Explored 3 files",
       "The fix looks right. I’ll run the new tests ",
-      "Ran `cargo test --test csv_rows` (3 passed, ",
+      "Runs the new tests (3 passed, 6 s)",
       "All three tests pass and the fix is right. O",
     ]
   );
-  assert_eq!(said[11], "Ran `cargo test --test csv_rows` (3 passed, 6 s)");
+  assert_eq!(said[11], "Runs the new tests (3 passed, 6 s)");
   assert_eq!(told.answers.as_deref(), Some(&codex()));
   let context = [
     Context {
@@ -413,11 +413,11 @@ fn story_of_the_drawn_chat() {
   assert_eq!(*told.context, context);
 
   let running = lines(&csv(Far::Runs));
-  assert_eq!(running.last().unwrap(), "running: Running `cargo test --test csv_rows`");
+  assert_eq!(running.last().unwrap(), "running: Runs the new tests");
   let issue = lines(&scene::csv_issue_opened());
   assert_eq!(issue[issue.len() - 2], "Used `GitHub create_issue` (1 s)");
   let server = told_step(&scene::csv_server_runs(), 2);
-  assert_eq!(step_says(&server), "Started `cargo run -- serve` (in the background)");
+  assert_eq!(step_says(&server), "Starts the server (in the background)");
   assert_eq!(server.opens, Opens::Pane(Pane::Tasks { task: Some(2) }));
 }
 
@@ -2002,14 +2002,13 @@ fn story_keeps_what_an_agent_says_of_its_command_with_the_command() {
 fn story_a_command_says_what_it_does_while_it_runs_and_afterwards() {
   let run = json!({"command": "cargo test", "description": "Runs the tests"});
   let mut chat = begun();
-  chat.calls("a", "run_command", run.clone());
-  assert_eq!(step_says(&last_step(&chat)), "running: Runs the tests");
+  chat.calls("a", "run_command", run);
   chat.runs(command(&chat, 1, "a", "cargo test"));
   chat.wait(4);
   assert_eq!(step_says(&last_step(&chat)), "running: Runs the tests");
   let mut stopped = chat.clone();
   stopped.ends(Ended::Stopped);
-  assert_eq!(step_says(&last_step(&stopped)), "stopped: Runs the tests (stopped)");
+  assert_eq!(step_says(&told_step(&stopped, 2)), "stopped: Runs the tests (stopped, 4 s)");
   let mut failed = chat.clone();
   failed.is_over(1, 101);
   failed.fails("a", "Exit code 101 after 4.0 s.\n\nerror: no such file");
@@ -2080,6 +2079,7 @@ fn story_a_command_with_words_names_its_secrets() {
   let mut chat = begun();
   let run = json!({"command": "npm publish", "description": "Publishes it", "secrets": ["NPM_TOKEN"]});
   chat.calls("a", "run_command", run);
+  begins(&mut chat, "a", "npm publish");
   assert_eq!(step_says(&last_step(&chat)), "running: Publishes it with NPM_TOKEN");
 }
 
@@ -2094,6 +2094,11 @@ fn story_a_helper_says_what_its_command_does() {
   );
   let its = json!({"command": "its", "description": "Builds the pages"});
   chat.as_helper(1, |chat| chat.calls("f", "run_command", its));
+  let task = Task {
+    who: helper("DeepSeek", "Codex", 1),
+    ..command(&chat, 8, "f", "its")
+  };
+  chat.runs(task);
   let shown = told(&chat);
   let its = of_helper(&shown);
   let step = step_of(its.last().unwrap());

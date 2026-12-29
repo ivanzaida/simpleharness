@@ -533,7 +533,7 @@ fn transcript_leaves_a_step_that_is_opened_where_it_is() {
   let mut chat = begun("Check it.");
   for number in 1..=30 {
     runs(&mut chat, number, &format!("cargo test {number}-"));
-    chat.prints(number, &numbered(9));
+    chat.prints(number, &numbered(6));
     over(&mut chat, number, 0);
   }
   let stage = with(ended(chat));
@@ -545,18 +545,18 @@ fn transcript_leaves_a_step_that_is_opened_where_it_is() {
   screen.settle();
   let stood = screen.bounds(&middle);
   screen.click(&middle);
-  screen.awaits("line 9.");
+  screen.awaits("line 6.");
   screen.settle();
   assert_eq!(screen.bounds(&middle), stood, "it is not pushed away by what it opens");
   assert!(screen.is_there("lines-end"), "it has pushed the end away");
   screen.click(&middle);
-  screen.until("it is folded", |screen| !screen.shows("line 9."));
+  screen.until("it is folded", |screen| !screen.shows("line 6."));
   screen.settle();
   assert_eq!(screen.bounds(&middle), stood);
 
   let last = step(&mut screen, "test 30-");
   screen.click(&last);
-  screen.awaits("line 9.");
+  screen.awaits("line 6.");
   screen.settle();
   let output = screen.bounds(&format!("{last}-output"));
   assert_eq!(
@@ -755,7 +755,7 @@ fn transcript_asks_for_an_output_only_while_it_is_open() {
   let stage = with(scene::csv(Far::Runs));
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
-  let running = step(&mut screen, "Running cargo test");
+  let running = step(&mut screen, "Runs the new tests");
   screen.settle();
   assert_eq!(outputs(&stage), [], "nothing is asked for what is folded");
 
@@ -865,7 +865,7 @@ fn transcript_says_that_an_output_went_with_its_runner() {
   let stage = with(scene::csv(Far::Runs));
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
-  let running = step(&mut screen, "Running cargo test");
+  let running = step(&mut screen, "Runs the new tests");
   screen.click(&running);
   screen.awaits("Compiling ferry-times");
   stage.crash();
@@ -1280,7 +1280,7 @@ fn transcript_puts_the_way_back_over_the_lines() {
   let stage = with(fixes_the_blank_line_too());
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
-  let last = step(&mut screen, "Running cargo test");
+  let last = step(&mut screen, "Runs the new tests");
   screen.settle();
   assert!(screen.in_view(&last) && !screen.is_there("lines-end"));
   screen.scroll("lines", -140.0);

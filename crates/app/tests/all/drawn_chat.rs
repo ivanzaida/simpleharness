@@ -226,7 +226,7 @@ fn drawn_a_turn_from_its_begin_to_its_end() {
   let stage = stage_with(chats::tests_run());
   let mut screen = opened(&stage, CSV);
   screen.wait(Duration::from_millis(500));
-  screen.awaits("Running cargo test");
+  screen.awaits("Runs the new tests");
   click(&mut screen, "at-work");
   screen.leave();
   looks(&mut screen, "command-running");
