@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use simpleharness::chat::attached::Read;
 use simpleharness::known::OpenChat;
 use simpleharness::place::Pane;
 use simpleharness_link::changes::{Edited, How};
@@ -8,6 +9,7 @@ use simpleharness_link::messages::Ask;
 use simpleharness_link::project::{Found, Named};
 use simpleharness_ui::presses::DOUBLE;
 
+use crate::message_box::{both, reads_slowly};
 use crate::support::conversation::who;
 use crate::support::scene::{CSV, FERRY_TIMES, Far, csv, world_with};
 use crate::support::screen::Screen;
@@ -228,6 +230,44 @@ fn naming_passes_over_an_answer_that_comes_late() {
   drop(held);
   screen.settle();
   assert!(!screen.is_there(MENU), "the box was cleared");
+}
+
+#[test]
+fn naming_forgets_an_enter_that_was_pressed_while_a_picture_was_on_its_way() {
+  for key in ["Enter", "Tab"] {
+    let stage = Stage::drawn();
+    finds(&stage, "c", &["Cargo.toml", "src/import/csv.rs"], false);
+    finds(&stage, "cs", &["src/import/csv.rs"], false);
+    let mut screen = opened(&stage);
+    let read = Read {
+      pictures: both().into_iter().take(1).collect(),
+      ..Read::default()
+    };
+    let reads = reads_slowly(&screen, 1, read);
+    screen.write("@c");
+    screen.awaits_id(FIRST);
+    let held = stage.holds_replies(is_find("cs"));
+    screen.write("s");
+    screen.settle();
+    assert!(screen.is_there(MENU), "the list before is still there");
+    screen.key(key);
+    screen.settle();
+    drop(reads);
+    let draft = shown(&screen).draft.clone();
+    screen.until("it is read", |_| draft.pictures.with_untracked(|all| !all.is_empty()));
+    screen.settle();
+    drop(held);
+    screen.until("the answer is there", |screen| {
+      screen.is_there(FIRST) && screen.text(FIRST).contains("csv.rs")
+    });
+    stage.rests();
+    screen.settle();
+    assert_eq!(screen.value(TEXT), "@cs", "{key}");
+    screen.key(key);
+    screen.settle();
+    assert_eq!(screen.value(TEXT), "@src/import/csv.rs ", "{key}");
+    assert!(said(&stage).is_empty());
+  }
 }
 
 #[test]

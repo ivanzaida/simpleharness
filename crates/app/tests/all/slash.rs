@@ -793,6 +793,37 @@ fn slash_forgets_an_enter_that_was_pressed_while_a_picture_was_on_its_way() {
 }
 
 #[test]
+fn slash_menu_does_nothing_by_enter_while_a_picture_is_on_its_way() {
+  for (text, waits_for_the_list) in [("/compact", false), ("/harb", true)] {
+    let stage = Stage::drawn();
+    let held = waits_for_the_list.then(|| stage.holds_replies(is_commands));
+    let mut screen = opened(&stage);
+    writes(&mut screen, text);
+    assert_eq!(screen.is_there(MENU), !waits_for_the_list);
+    if waits_for_the_list {
+      screen.key("Enter");
+      screen.settle();
+    }
+    let read = reads_slowly(&screen, 1, first_picture());
+    if !waits_for_the_list {
+      screen.key("Enter");
+      screen.settle();
+      screen.key("Enter");
+    }
+    drop(held);
+    stage.rests();
+    screen.settle();
+    drop(read);
+    let draft = shown(&screen).draft.clone();
+    screen.until("it is read", |_| draft.pictures.with_untracked(|all| !all.is_empty()));
+    stage.rests();
+    screen.settle();
+    assert_eq!(screen.value(TEXT), text);
+    assert!(said(&stage).is_empty(), "{text}");
+  }
+}
+
+#[test]
 fn slash_menu_takes_with_enter_a_skill_that_is_told_only_then() {
   let stage = Stage::drawn();
   let held = stage.holds_replies(is_commands);

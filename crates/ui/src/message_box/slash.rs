@@ -27,8 +27,8 @@ pub trait Commands: Send + Sync + 'static {
   /// Once one that [`Takes::Stands`] is in the box, or one that [`Takes::Acts`] has gone from it.
   fn is_taken(&self, id: &str);
 
-  /// Until the list is there. One that waited would send the message by itself then.
-  fn lets_enter_wait(&self) -> bool {
+  /// Without this it does not wait for a list either, or it would act by itself once that is there.
+  fn lets_enter_act(&self) -> bool {
     true
   }
 

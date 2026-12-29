@@ -372,9 +372,10 @@ impl Naming {
     let Some(sign) = self.looks().goes_on.as_ref().map(|goes_on| goes_on.sign) else {
       return;
     };
-    let answer = self.answer(sign);
+    let (answer, lets_enter_act) = (self.answer(sign), self.lets_enter_act());
     let mut looks = self.looks();
     let Some(goes_on) = &mut looks.goes_on else { return };
+    goes_on.enter_waits &= lets_enter_act;
     let is_shown = answer.as_ref().is_some_and(|answer| answer.is_shown);
     let was_shown = std::mem::replace(&mut goes_on.is_shown, is_shown);
     let is_it = |answer: &Answer| !answer.is_reading && *answer.letters == *goes_on.word.letters;
@@ -415,7 +416,7 @@ impl Naming {
       }
       // Whether it is a command or a path is known only with the list.
       "Enter" if !is_shown && sign == Sign::Command && self.awaits_the_list() => {
-        self.waits_with_enter(sign);
+        self.waits_with_enter();
         is_for_the_box = false;
       }
       _ if !is_shown => {}
@@ -449,9 +450,13 @@ impl Naming {
     letters != Some(answered.as_deref().unwrap_or_default())
   }
 
-  fn waits_with_enter(&self, sign: Sign) {
-    let is_free = |Slash(commands): &Slash| commands.lets_enter_wait();
-    if sign == Sign::Command && !self.slash.as_ref().is_none_or(is_free) {
+  fn lets_enter_act(&self) -> bool {
+    let slash = self.slash.as_ref();
+    slash.is_none_or(|Slash(commands)| commands.lets_enter_act())
+  }
+
+  fn waits_with_enter(&self) {
+    if !self.lets_enter_act() {
       return;
     }
     if let Some(goes_on) = &mut self.looks().goes_on {
@@ -461,7 +466,7 @@ impl Naming {
 
   fn takes_the_marked(&self, sign: Sign) {
     if self.awaits_these_letters(sign) {
-      return self.waits_with_enter(sign);
+      return self.waits_with_enter();
     }
     let marked = self.keys.active();
     match sign {
@@ -478,6 +483,7 @@ impl Naming {
         };
         let rows = command_menu::rows(&offers, &letters, &self.unfolded);
         match marked.and_then(|marked| rows.get(marked)) {
+          Some(Row::Command { command, .. }) if command.takes == Takes::Acts && !self.lets_enter_act() => {}
           Some(Row::Command { command, .. }) => self.takes_command(command),
           Some(Row::More(hides)) => self.unfolded.shows_more(&letters, hides),
           None => self.ends(),
@@ -535,6 +541,9 @@ impl Naming {
   }
 
   pub fn has_acted(&self, text: &Signal<String>) -> bool {
+    if !self.lets_enter_act() {
+      return false;
+    }
     let counted = self.counted(text).and_then(|counted| counted.get());
     let Some(Counted { counts, can_go: true }) = counted.filter(Counted::acts) else {
       return false;

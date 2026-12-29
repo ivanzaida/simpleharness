@@ -258,7 +258,7 @@ impl Commands for OfChat {
     set(&self.picked(), picked);
   }
 
-  fn lets_enter_wait(&self) -> bool {
+  fn lets_enter_act(&self) -> bool {
     !is_on_its_way(&self.chat)
   }
 
