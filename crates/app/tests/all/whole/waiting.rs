@@ -157,38 +157,49 @@ fn whole_queue_goes_on_after_a_picture_too_many_for_a_message_that_waits() {
 }
 
 #[test]
-fn whole_message_whose_change_the_runner_refuses_goes_back_as_it_was_and_holds_nothing_up() {
-  let computer = Computer::with_the_project();
-  let mut window = Window::open(&computer, Hands::Keys);
-  window.says("command");
-  window.awaits_id("approval");
-  window.says_meanwhile(CHANGED);
-  window.key("Up");
-  window.awaits_id("message-editing");
-  let chat = window.desk.known.shown().get_untracked();
-  // A window of an older version does not count them.
-  let png = pixels().to_png().unwrap();
-  let one = || {
+fn whole_message_whose_change_is_refused_goes_back_as_it_was_and_holds_nothing_up() {
+  let picture = |bytes: Vec<u8>| {
     Attached::from(Image {
       media_type: "image/png".into(),
-      bytes: png.clone().into(),
+      bytes: bytes.into(),
     })
   };
-  let all = (0..21).map(|_| one()).collect();
-  chat.in_box_untracked().pictures.set(all);
-  window.key("Down");
-  window.awaits("A message can have 20 pictures at most.");
-  waiting(&mut window, CHANGED);
-  assert_eq!(window.value("message-text"), CHANGED);
-  has_pictures(&mut window, 21);
-  let row = chat.waiting.get_untracked()[0].clone();
-  assert!(row.pictures.is_empty(), "{row:?}");
-  chat.draft.is_emptied();
-  window.says_meanwhile(SECOND);
-  window.denies();
-  window.awaits("I got 2 messages together");
-  window.awaits("three new tests");
-  window.awaits_the_end();
+  let png = pixels().to_png().unwrap();
+  let too_many: Vec<_> = (0..21).map(|_| picture(png.clone())).collect();
+  let too_long_for_the_way = vec![picture(vec![0; 51_000_000])];
+  for (pictures, why) in [
+    (too_many, "chat.too_many_pictures"),
+    (too_long_for_the_way, "runner.not_sent"),
+  ] {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, Hands::Keys);
+    window.says("command");
+    window.awaits_id("approval");
+    window.says_meanwhile(CHANGED);
+    window.key("Up");
+    window.awaits_id("message-editing");
+    let chat = window.desk.known.shown().get_untracked();
+    let count = pictures.len();
+    // The box itself would leave them out.
+    chat.in_box_untracked().pictures.set(pictures.into());
+    window.key("Down");
+    window.until("it is refused", |_| chat.refused.get_untracked().is_some());
+    assert_eq!(chat.refused.get_untracked().unwrap().refusal.told.key, why);
+    waiting(&mut window, CHANGED);
+    assert_eq!(window.value("message-text"), CHANGED);
+    has_pictures(&mut window, count);
+    window.until("it is back as it was", |_| {
+      chat
+        .waiting
+        .with_untracked(|rows| rows.len() == 1 && rows[0].pictures.is_empty())
+    });
+    chat.draft.is_emptied();
+    window.says_meanwhile(SECOND);
+    window.denies();
+    window.awaits("I got 2 messages together");
+    window.awaits("three new tests");
+    window.awaits_the_end();
+  }
 }
 
 #[test]

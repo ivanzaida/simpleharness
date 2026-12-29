@@ -48,10 +48,6 @@ pub struct Over {
 }
 
 impl Over {
-  pub fn all(self) -> usize {
-    self.by_number + self.by_size
-  }
-
   fn leaves_out(&mut self, there: &[Attached], new: Vec<Attached>) -> Vec<Attached> {
     let size = |picture: &Attached| picture.image.bytes.len();
     let (mut count, mut bytes) = (there.len(), there.iter().map(size).sum::<usize>());

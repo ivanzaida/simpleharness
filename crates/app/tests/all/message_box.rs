@@ -503,7 +503,7 @@ fn message_box_takes_no_more_than_twenty_pictures_however_they_come() {
     screen.awaits(FULL);
     screen.settle();
     assert_eq!(pictures(&screen).len(), 20, "{way}");
-    screen.click("over-close");
+    screen.click("over-the-number-close");
     screen.settle();
     assert!(!screen.shows("at most"));
     assert_eq!(screen.focus().as_deref(), Some(TEXT));
@@ -534,6 +534,34 @@ fn message_box_takes_no_more_pictures_than_a_message_has_room_for() {
   drop(reads_slowly(&screen, 3, read));
   screen.awaits("45 MB of pictures at most. 1 was left out.");
   assert_eq!(names(&chat), [Some("large".to_owned()), Some("small".to_owned())]);
+}
+
+#[test]
+fn message_box_leaves_out_no_picture_that_fits_beside_one_that_is_too_large() {
+  for (small, says) in [(19, false), (21, true)] {
+    let stage = Stage::drawn();
+    let mut screen = opened(&stage, CSV);
+    let (folder, mut paths) = files(&[("large.png", b""), ("too-much.png", b"")]);
+    for (path, size) in paths.iter().zip([30_000_000, 16_000_000]) {
+      fs::File::create(path).unwrap().set_len(size).unwrap();
+    }
+    for nth in 0..small {
+      let path = folder.path().join(format!("{nth}.png"));
+      fs::write(&path, b"small").unwrap();
+      paths.push(path);
+    }
+    screen.drop_files("message", paths);
+    screen.awaits("45 MB of pictures at most. 1 was left out.");
+    screen.settle();
+    assert_eq!(pictures(&screen).len(), 20);
+    assert!(!names(&shown(&screen)).contains(&Some("too-much.png".to_owned())));
+    assert_eq!(screen.shows("20 pictures at most. 2 were left out."), says);
+    if says {
+      screen.click("over-the-size-close");
+      screen.settle();
+      assert!(!screen.shows("45 MB") && screen.shows("20 pictures at most."));
+    }
+  }
 }
 
 #[test]

@@ -41,7 +41,8 @@ pub struct RefusedProps {
 pub struct Refused {
   close: Arc<dyn Fn() + Send + Sync>,
   close_left_out: Arc<dyn Fn() + Send + Sync>,
-  close_over: Arc<dyn Fn() + Send + Sync>,
+  close_over_the_number: Arc<dyn Fn() + Send + Sync>,
+  close_over_the_size: Arc<dyn Fn() + Send + Sync>,
   close_no_longer_kept: Arc<dyn Fn() + Send + Sync>,
   close_stay: Arc<dyn Fn() + Send + Sync>,
   close_read_already: Arc<dyn Fn() + Send + Sync>,
@@ -68,14 +69,15 @@ impl Component for Refused {
         places.to_message_box();
       })
     };
-    let over = chat.own(Key::Entry(0));
-    let close_over = {
-      let places = places.clone();
+    let closes_over = |close: fn(&mut Over)| {
+      let (places, over) = (places.clone(), chat.own::<Over>(Key::Entry(0)));
       Arc::new(move || {
-        set(&over, Over::default());
+        over.update(close);
         places.to_message_box();
       })
     };
+    let close_over_the_number = closes_over(|over| over.by_number = 0);
+    let close_over_the_size = closes_over(|over| over.by_size = 0);
     let no_longer_kept = chat.own(Key::Entry(0));
     let close_no_longer_kept = {
       let places = places.clone();
@@ -110,7 +112,8 @@ impl Component for Refused {
     Self {
       close,
       close_left_out,
-      close_over,
+      close_over_the_number,
+      close_over_the_size,
       close_no_longer_kept,
       close_stay,
       close_read_already,
@@ -136,18 +139,25 @@ impl Component for Refused {
       on_close: self.close_left_out.clone(),
     });
     let over: Over = chat.own(Key::Entry(0)).get();
-    let (key, most) = match over.by_number {
-      0 => (
-        "message_box.over_the_size",
-        words.size(MOST_BYTES_OF_PICTURES as u64).to_string(),
+    let over_the_number = (over.by_number > 0).then(|| NoticeProps {
+      id: "over-the-number-close",
+      says: words.t_count_args(
+        "message_box.over_the_number",
+        over.by_number,
+        [("most", words.number(MOST_PICTURES))],
       ),
-      _ => ("message_box.over_the_number", words.number(MOST_PICTURES)),
-    };
-    let over = (over != Over::default()).then(|| NoticeProps {
-      id: "over-close",
-      says: words.t_count_args(key, over.all(), [("most", most)]),
-      on_close: self.close_over.clone(),
+      on_close: self.close_over_the_number.clone(),
     });
+    let over_the_size = (over.by_size > 0).then(|| NoticeProps {
+      id: "over-the-size-close",
+      says: words.t_count_args(
+        "message_box.over_the_size",
+        over.by_size,
+        [("most", words.size(MOST_BYTES_OF_PICTURES as u64))],
+      ),
+      on_close: self.close_over_the_size.clone(),
+    });
+    let over = over_the_number.into_iter().chain(over_the_size);
     let NoLongerKept(many) = chat.own(Key::Entry(0)).get();
     let no_longer_kept = (many > 0).then(|| NoticeProps {
       id: "no-longer-kept-close",

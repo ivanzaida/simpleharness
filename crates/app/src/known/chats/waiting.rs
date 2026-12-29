@@ -175,13 +175,13 @@ pub fn put_back(chat: &OpenChat, place: InQueue, taken: TakenOut) {
     message,
     with,
   };
-  gives_back(chat, place, taken, ask, move |chat, number| {
+  gives_back(chat, place, taken, ask, move |chat, number, _| {
     chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&number));
     chat.let_go(number);
   });
 }
 
-/// Refused, it goes back `as_it_was`, for nothing behind it goes as long as its place is empty.
+/// Refused, the runner itself puts it back as it was. If it has never heard of it, that is still to be done here.
 pub fn put_back_changed(chat: &OpenChat, place: InQueue, changed: TakenOut, as_it_was: TakenOut) {
   let ask = |chat, waiting, message, with| Ask::PutBackChanged {
     chat,
@@ -190,8 +190,12 @@ pub fn put_back_changed(chat: &OpenChat, place: InQueue, changed: TakenOut, as_i
     with,
   };
   let changed_place = with_message(place.clone(), &changed.message);
-  gives_back(chat, changed_place, changed, ask, move |chat, _| {
-    put_back(chat, place, as_it_was);
+  gives_back(chat, changed_place, changed, ask, move |chat, number, refusal| {
+    if refusal.told.key == "runner.not_sent" {
+      put_back(chat, place, as_it_was);
+    } else {
+      chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&number));
+    }
   });
 }
 
@@ -217,7 +221,7 @@ fn gives_back(
   place: InQueue,
   taken: TakenOut,
   ask: impl FnOnce(ChatId, u64, Message, With) -> Ask,
-  when_refused: impl FnOnce(&OpenChat, u64) + Send + 'static,
+  when_refused: impl FnOnce(&OpenChat, u64, &Refusal) + Send + 'static,
 ) {
   let Some((known, id)) = of(chat) else {
     return;
@@ -249,8 +253,9 @@ fn gives_back(
       Err(no) => {
         chat.draft.begins_with_message(message);
         remembered::changed(known);
-        chat.refused.set(Some(no.refusal().into()));
-        when_refused(&chat, number);
+        let refusal = no.refusal();
+        when_refused(&chat, number, &refusal);
+        chat.refused.set(Some(refusal.into()));
       }
     }
   });

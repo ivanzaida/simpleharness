@@ -115,12 +115,19 @@ impl Letter {
 }
 
 #[derive(Clone)]
+struct InBox {
+  window: u64,
+  /// Nobody else has its pictures any more.
+  as_it_was: Message,
+}
+
+#[derive(Clone)]
 pub(super) struct Slot {
   number: u64,
   letter: Arc<Letter>,
   /// Then only its place is still here.
   is_taken_out: bool,
-  in_box_of: Option<u64>,
+  in_box: Option<InBox>,
   is_sent: bool,
   is_sent_alone: bool,
   steers: bool,
@@ -131,8 +138,12 @@ pub(super) struct Slot {
 }
 
 impl Slot {
+  fn in_box_of(&self) -> Option<u64> {
+    self.in_box.as_ref().map(|own| own.window)
+  }
+
   fn holds_others_back(&self) -> bool {
-    self.is_sent && self.in_box_of.is_some()
+    self.is_sent && self.in_box.is_some()
   }
 
   fn goes_alone(&self) -> bool {
@@ -294,7 +305,7 @@ impl Queue {
       number,
       letter: letter.into(),
       is_taken_out: false,
-      in_box_of: None,
+      in_box: None,
       is_sent: true,
       is_sent_alone: false,
       steers: false,
@@ -369,19 +380,25 @@ impl Queue {
   /// `None` for whichever window has it.
   fn let_go(&mut self, number: u64, window: Option<u64>) {
     let is_it = |slot: &&mut Slot| {
-      let is_its = window.is_none() || slot.in_box_of == window;
-      slot.number == number && slot.in_box_of.is_some() && is_its
+      let is_its = window.is_none() || slot.in_box_of() == window;
+      slot.number == number && slot.in_box.is_some() && is_its
     };
     if let Some(slot) = self.slots.iter_mut().find(is_it) {
-      slot.in_box_of = None;
+      slot.in_box = None;
       self.version += 1;
     }
   }
 
   fn let_go_all_of(&mut self, window: u64) {
-    let its = self.slots.iter_mut().filter(|slot| slot.in_box_of == Some(window));
-    let count = its.map(|slot| slot.in_box_of = None).count();
+    let its = self.slots.iter_mut().filter(|slot| slot.in_box_of() == Some(window));
+    let count = its.map(|slot| slot.in_box = None).count();
     self.version += u64::from(count > 0);
+  }
+
+  fn as_it_was(&self, number: u64, window: u64) -> Option<(Message, Begun)> {
+    let slot = self.slots.iter().find(|slot| slot.number == number)?;
+    let own = slot.in_box.as_ref().filter(|own| own.window == window)?;
+    Some((own.as_it_was.clone(), slot.letter.by.clone()))
   }
 
   fn find(&self, number: u64) -> Option<&Slot> {
@@ -463,7 +480,7 @@ impl Queue {
       number: self.last,
       letter,
       is_taken_out: false,
-      in_box_of: None,
+      in_box: None,
       is_sent: true,
       is_sent_alone: false,
       steers,
@@ -499,7 +516,7 @@ impl Queue {
     })
   }
 
-  fn take_out(&mut self, number: u64, into_box_of: Option<u64>) -> bool {
+  fn take_out(&mut self, number: u64, into: Option<InBox>) -> bool {
     let mut free = self.slots.iter_mut().filter(|slot| !slot.is_given);
     let Some(slot) = free.find(|slot| slot.number == number) else {
       return false;
@@ -507,10 +524,10 @@ impl Queue {
     if std::mem::replace(&mut slot.is_taken_out, true) {
       return false;
     }
-    (slot.still_planned, slot.in_box_of) = (None, into_box_of);
+    (slot.still_planned, slot.in_box) = (None, into);
     self.gone.push((number, slot.letter.clone()));
     self.version += 1;
-    let is_only_a_place = |slot: &Slot| slot.is_taken_out && slot.in_box_of.is_none();
+    let is_only_a_place = |slot: &Slot| slot.is_taken_out && slot.in_box.is_none();
     let places = self.slots.iter().filter(|slot| is_only_a_place(slot)).count();
     if places > MOST_PLACES_KEPT
       && let Some(first) = self.slots.iter().position(is_only_a_place)
@@ -558,7 +575,7 @@ impl Queue {
         number,
         letter,
         is_taken_out: false,
-        in_box_of: None,
+        in_box: None,
         is_sent,
         is_sent_alone,
         steers,
@@ -829,6 +846,19 @@ impl State {
     Ok(!is_answering)
   }
 
+  fn put_back(&mut self, number: u64, message: Message, by: Begun) -> Result<(), ChatError> {
+    self.can_be_saved()?;
+    if self.queue.find(number).is_some() {
+      return Ok(());
+    }
+    self.change_queue(|queue| queue.put_back(number, message, by));
+    // Whoever goes back in the chat meanwhile can begin a turn at the same moment.
+    if self.goes_back {
+      self.hold_back();
+    }
+    Ok(())
+  }
+
   fn change_queue<T>(&mut self, change: impl FnOnce(&mut Queue) -> T) -> T {
     let changed = change(&mut self.queue);
     self.follow();
@@ -1001,15 +1031,19 @@ impl Shared {
       let Some(letter) = letter else { return Ok(None) };
       // Before it is taken out, for then nobody keeps them.
       let images = self.images(&letter).await?;
-      if !self.change(|state| state.change_queue(|queue| queue.take_out(number, into_box_of))) {
-        continue;
-      }
-      self.queue_saved().await;
       let message = Message {
         text: letter.text.clone(),
         images,
         command: letter.command.clone(),
       };
+      let into = into_box_of.map(|window| InBox {
+        window,
+        as_it_was: message.clone(),
+      });
+      if !self.change(|state| state.change_queue(|queue| queue.take_out(number, into))) {
+        continue;
+      }
+      self.queue_saved().await;
       let by = letter.by.clone();
       if gone.as_mut().now_or_never().is_none() {
         return Ok(Some((message, by)));
@@ -1025,7 +1059,7 @@ impl Shared {
 
   pub fn let_go_all_of(&self, window: u64) {
     self.change(|state| {
-      if state.queue.slots.iter().any(|slot| slot.in_box_of == Some(window)) {
+      if state.queue.slots.iter().any(|slot| slot.in_box_of() == Some(window)) {
         state.change_queue(|queue| queue.let_go_all_of(window));
       }
     });
@@ -1042,19 +1076,16 @@ impl Shared {
   }
 
   pub async fn put_back(&self, number: u64, message: Message, by: Begun) -> Result<(), ChatError> {
-    let put = |state: &mut State| -> Result<(), ChatError> {
-      state.can_be_saved()?;
-      if state.queue.find(number).is_some() {
-        return Ok(());
-      }
-      state.change_queue(|queue| queue.put_back(number, message, by));
-      // Whoever goes back in the chat meanwhile can begin a turn at the same moment.
-      if state.goes_back {
-        state.hold_back();
-      }
-      Ok(())
-    };
-    self.change(put)?;
+    self.change(|state| state.put_back(number, message, by))?;
+    self.queue_saved().await;
+    Ok(())
+  }
+
+  pub async fn put_back_as_it_was(&self, number: u64, window: u64) -> Result<(), ChatError> {
+    self.change(|state| match state.queue.as_it_was(number, window) {
+      Some((message, by)) => state.put_back(number, message, by),
+      None => Ok(()),
+    })?;
     self.queue_saved().await;
     Ok(())
   }
@@ -1213,7 +1244,7 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Vec<Slot
       number,
       letter: letter.into(),
       is_taken_out: false,
-      in_box_of: None,
+      in_box: None,
       is_sent: false,
       is_sent_alone: false,
       steers: false,

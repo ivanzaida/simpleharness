@@ -620,6 +620,11 @@ impl Chat {
     self.shared.put_back(waiting, message, by).await
   }
 
+  /// Only one that this window has got with [`Self::take_into_box`] and has not given back.
+  pub async fn put_back_as_it_was(&self, waiting: u64, window: u64) -> Result<(), ChatError> {
+    self.shared.put_back_as_it_was(waiting, window).await
+  }
+
   /// `true` if nobody works in the chat, so that somebody has to begin its turn now, as after [`Self::follows`].
   pub fn send_now(&self, waiting: u64) -> Result<bool, ChatError> {
     self.shared.send_now(waiting)
