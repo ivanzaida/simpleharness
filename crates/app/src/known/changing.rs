@@ -11,6 +11,7 @@ use simpleharness_link::later::{Every, Times};
 use simpleharness_link::messages::{Refusal, TakenOut, With};
 use simpleharness_ui::signals::set;
 
+use crate::chat::attached::queue::Queue;
 use crate::known::{Attached, Draft, Editing, Edits, OpenChat};
 
 const MINUTE: u64 = 60_000;
@@ -203,11 +204,15 @@ impl OpenChat {
       unreachable!("only a planned one has this number");
     };
     let before = held.get_untracked();
-    let gone = || Held {
-      was: before.was.clone(),
-      is: Is::GoneOrChanged {
-        has_own_words: before.has_own_words(draft),
-      },
+    let gone = || {
+      // Asked first: by the time that this says no, the picture is in the draft.
+      let is_on_its_way = Queue::of(self).with_untracked(|queue| queue.is_on_its_way(draft));
+      Held {
+        was: before.was.clone(),
+        is: Is::GoneOrChanged {
+          has_own_words: is_on_its_way || before.has_own_words(draft),
+        },
+      }
     };
     let is_left_by_the_window_before = matches!(before.is, Is::LeftByTheWindowBefore { .. });
     match answer {

@@ -1,6 +1,9 @@
-use std::time::Duration;
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use lurq::app::events::MouseButton;
+use lurq::core::Effect;
 use lurq::layout::quad::QuadContent;
 use serde_json::json;
 use simpleharness::chat::attached::Read;
@@ -12,6 +15,7 @@ use simpleharness_link::messages::{Ask, TakenOut, With};
 use simpleharness_link::turn::Ended;
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::Mark;
+use simpleharness_ui::screen::PATIENCE;
 
 use crate::message_box::{both, looks_up_slowly, reads_slowly};
 use crate::sidebar::mark;
@@ -1424,6 +1428,73 @@ fn later_message_that_somebody_else_has_changed_while_its_chat_was_left_leaves_i
   has_rows(&mut screen, &[&format!("{FILES} today at 18:30")]);
   assert!(!screen.is_there(BANNER));
   assert_eq!(screen.value(TEXT), format!("{REVIEW}{MORE}\n\n{DRAFT}"));
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Comes {
+  WhileTheChatIsLeft,
+  WhileTheWordsGoOver,
+  Afterwards,
+}
+
+#[test]
+fn later_message_that_somebody_else_has_changed_leaves_the_picture_that_was_on_its_way_in_the_box() {
+  for comes in [Comes::WhileTheChatIsLeft, Comes::WhileTheWordsGoOver, Comes::Afterwards] {
+    for more in ["", MORE] {
+      let mut chat = scene::csv(Far::Fixed);
+      let evening = in_the_evening(&mut chat);
+      let stage = Stage::with(scene::world_with(chat));
+      let mut screen = opened(&stage);
+      is_changing(&mut screen, evening, more);
+      let read = Read {
+        pictures: vec![scene::attached()],
+        ..Read::default()
+      };
+      let mut reads = Some(reads_slowly(&screen, 1, read));
+      let chat = shown(&screen);
+      let changed = chat.in_box_untracked();
+      let is_read = move || changed.pictures.with_untracked(|all| !all.is_empty());
+      screen.open(ROUTES);
+      stage.crash();
+      stage.chat(CSV, |chat| {
+        chat.lets_go_planned(evening);
+        chat.has_other_words(evening, FILES);
+      });
+      let known = screen.desk.known.clone();
+      screen.until("the next runner is there", |_| !known.is_away());
+      let mut holds_up = None;
+      match comes {
+        Comes::WhileTheChatIsLeft => {
+          drop(reads.take());
+          screen.until("it is read", |_| is_read());
+        }
+        Comes::WhileTheWordsGoOver => {
+          let (words, reads) = (chat.draft.text.clone(), Mutex::new(reads.take()));
+          holds_up = Some(Effect::new(move || {
+            if words.with(String::is_empty) {
+              return;
+            }
+            drop(reads.lock().unwrap().take());
+            let began = Instant::now();
+            while !is_read() {
+              assert!(began.elapsed() < PATIENCE, "it is not read");
+              thread::sleep(Duration::from_millis(1));
+            }
+          }));
+        }
+        Comes::Afterwards => {}
+      }
+      screen.open(CSV);
+      screen.settle();
+      drop(reads);
+      let case = format!("{comes:?}, {more:?}");
+      screen.until(&case, |screen| pictures(screen).len() == 1);
+      assert!(!screen.is_there(BANNER), "{case}");
+      assert_eq!(screen.value(TEXT), format!("{REVIEW}{more}"), "{case}");
+      assert_eq!(chat.draft.pictures.get_untracked().len(), 1, "{case}");
+      drop(holds_up);
+    }
+  }
 }
 
 #[test]

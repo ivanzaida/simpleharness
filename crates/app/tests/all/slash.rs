@@ -759,6 +759,40 @@ fn slash_waits_for_the_skills_before_it_sends_what_could_be_one() {
 }
 
 #[test]
+fn slash_forgets_an_enter_that_was_pressed_while_a_picture_was_on_its_way() {
+  for (text, is_drawn) in [("/zzzz", true), ("/zzzz", false), ("/harb", true)] {
+    let stage = Stage::drawn();
+    let held = stage.holds_replies(is_commands);
+    let mut screen = opened(&stage);
+    writes(&mut screen, text);
+    assert!(!screen.is_there(MENU));
+    let read = reads_slowly(&screen, 1, first_picture());
+    if is_drawn {
+      screen.settle();
+    }
+    screen.key("Enter");
+    screen.settle();
+    drop(read);
+    let draft = shown(&screen).draft.clone();
+    screen.until("it is read", |_| draft.pictures.with_untracked(|all| !all.is_empty()));
+    screen.settle();
+    drop(held);
+    stage.rests();
+    screen.settle();
+    assert!(said(&stage).is_empty(), "{text}: it does not go by itself");
+    assert_eq!(screen.value(TEXT), text, "and nothing is taken from the menu");
+    if text == "/zzzz" {
+      screen.key("Enter");
+      screen.settle();
+      let [said] = &said(&stage)[..] else {
+        panic!("it goes once");
+      };
+      assert_eq!((&*said.text, said.images.len()), (text, 1));
+    }
+  }
+}
+
+#[test]
 fn slash_menu_takes_with_enter_a_skill_that_is_told_only_then() {
   let stage = Stage::drawn();
   let held = stage.holds_replies(is_commands);

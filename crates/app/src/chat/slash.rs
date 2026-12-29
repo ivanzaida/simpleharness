@@ -21,6 +21,7 @@ use simpleharness_ui::words::slash;
 
 use self::ours::{Ours, Stands};
 use self::skills::{Skill, Skills};
+use crate::chat::attached::queue::is_on_its_way;
 use crate::chat::message_box::just_put::is_put;
 use crate::desk::Desk;
 use crate::known::{Draft, OpenChat};
@@ -255,6 +256,10 @@ impl Commands for OfChat {
     let skills = Skills::with(&self.chat).with_untracked(|skills| skills.all().clone());
     let picked = skills.iter().map(Skill::command).find(|skill| *id_of(skill) == *id);
     set(&self.picked(), picked);
+  }
+
+  fn lets_enter_wait(&self) -> bool {
+    !is_on_its_way(&self.chat)
   }
 
   fn hears_edit(&self, edit: &Edit<'_>) {

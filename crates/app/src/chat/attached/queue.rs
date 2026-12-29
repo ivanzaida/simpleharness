@@ -106,6 +106,12 @@ impl Queue {
     own.for_each(|reading| reading.draft = to.clone());
   }
 
+  /// In one step, for one that is being read arrives in either of the two, and only while nobody else has the queue.
+  pub fn hands_over(&mut self, from: &Draft, to: &Draft) {
+    to.begins_with("", &from.pictures.get_untracked());
+    self.moves(from, to);
+  }
+
   pub fn sends(&mut self, draft: Draft) -> bool {
     self.message = Message::Waits;
     self.sent = Some(draft);

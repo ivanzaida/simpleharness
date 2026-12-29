@@ -415,7 +415,7 @@ impl Naming {
       }
       // Whether it is a command or a path is known only with the list.
       "Enter" if !is_shown && sign == Sign::Command && self.awaits_the_list() => {
-        self.waits_with_enter();
+        self.waits_with_enter(sign);
         is_for_the_box = false;
       }
       _ if !is_shown => {}
@@ -449,7 +449,11 @@ impl Naming {
     letters != Some(answered.as_deref().unwrap_or_default())
   }
 
-  fn waits_with_enter(&self) {
+  fn waits_with_enter(&self, sign: Sign) {
+    let is_free = |Slash(commands): &Slash| commands.lets_enter_wait();
+    if sign == Sign::Command && !self.slash.as_ref().is_none_or(is_free) {
+      return;
+    }
     if let Some(goes_on) = &mut self.looks().goes_on {
       goes_on.enter_waits = true;
     }
@@ -457,7 +461,7 @@ impl Naming {
 
   fn takes_the_marked(&self, sign: Sign) {
     if self.awaits_these_letters(sign) {
-      return self.waits_with_enter();
+      return self.waits_with_enter(sign);
     }
     let marked = self.keys.active();
     match sign {

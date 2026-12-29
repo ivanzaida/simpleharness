@@ -795,11 +795,6 @@ impl Draft {
     self.begins_with_command(message.command);
   }
 
-  pub fn begins_with_draft(&self, draft: &Self) {
-    self.begins_with(&draft.text.get_untracked(), &draft.pictures.get_untracked());
-    self.begins_with_command(draft.picked.get_untracked());
-  }
-
   /// Once its text is there.
   pub fn begins_with_command(&self, command: Option<Command>) {
     let is_written = |command: &Command| self.text.with_untracked(|text| command.words(text).is_some());

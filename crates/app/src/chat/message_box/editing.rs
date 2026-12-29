@@ -130,10 +130,8 @@ pub fn outlives_its_message(chat: &OpenChat) -> impl Fn() + Send + Sync + use<> 
         goes_into_the_draft(&chat, &editing);
       }
       Edits::Planned { held, .. } => match held.get().is {
-        Is::GoneOrChanged { has_own_words } if has_own_words || is_on_its_way(&chat) => {
-          goes_into_the_draft(&chat, &editing);
-        }
-        Is::GoneOrChanged { .. } => leaves(&chat),
+        Is::GoneOrChanged { has_own_words: true } => goes_into_the_draft(&chat, &editing),
+        Is::GoneOrChanged { has_own_words: false } => leaves(&chat),
         Is::There { .. } | Is::LeftByTheWindowBefore { .. } => {}
       },
       Edits::Earlier { .. } | Edits::Waiting { .. } | Edits::Sent { .. } => {}
@@ -157,6 +155,7 @@ pub fn goes_into_the_draft(chat: &OpenChat, editing: &Arc<Editing>) {
   if editing.stood_there_before.is_some() {
     chat.chooses_as_before(editing);
   }
-  chat.draft.begins_with_draft(&editing.draft);
-  change(&Queue::of(chat), |queue| queue.moves(&editing.draft, &chat.draft));
+  chat.draft.begins_with(&editing.draft.text.get_untracked(), &[]);
+  chat.draft.begins_with_command(editing.draft.picked.get_untracked());
+  change(&Queue::of(chat), |queue| queue.hands_over(&editing.draft, &chat.draft));
 }
