@@ -6,14 +6,17 @@ use serde_json::{Value, json};
 use simpleharness_core::conversation::MOST_WITHOUT_A_WORD;
 use simpleharness_core::tools::computer::{self, Start};
 use simpleharness_core::tools::log::Record;
+use simpleharness_core::update::Updates;
 use simpleharness_core::work::Means;
 use simpleharness_link::approval::{Mode, Need};
 use simpleharness_link::chat::{ChatId, Question, Reply, What};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::on_screen::{Act, Asks, Order, Who};
 use simpleharness_link::scripts::Allows;
+use simpleharness_link::serve::Service;
 use simpleharness_link::settings::Change;
 use simpleharness_link::turn::Ended;
+use simpleharness_link::update::Stands;
 use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -21,7 +24,8 @@ use super::between::open_question;
 use super::ends::ends_of_helpers;
 use super::hands::log;
 use super::near::{Near, near_in, until};
-use super::screen::{Screen, soon};
+use super::screen::{Screen, say, soon};
+use super::updates::{World, install, nothing_comes, offered, until_stands};
 use super::{means, project};
 use crate::computer::tool::{ENDS_BY_ESC, HOLDS_THE_MOUSE, SCRIPTS, made_up};
 use crate::room::office::{CLAUDE, CODEX, Cast, Scene, Stage, says, scene};
@@ -150,6 +154,10 @@ fn with_programs(hands: Start, test: impl AsyncFnOnce(&Near, Set)) {
 }
 
 fn with_patience(patience: Duration, hands: Start, test: impl AsyncFnOnce(&Near, Set)) {
+  with_updates(None, patience, hands, test);
+}
+
+fn with_updates(updates: Option<Updates>, patience: Duration, hands: Start, test: impl AsyncFnOnce(&Near, Set)) {
   let (folder, cast) = (tempfile::tempdir().unwrap(), Cast::default());
   let beside = tempfile::tempdir().unwrap();
   let drawn = Drawn::in_folder(beside.path());
@@ -161,6 +169,7 @@ fn with_patience(patience: Duration, hands: Start, test: impl AsyncFnOnce(&Near,
       patience,
       ..computer::Means::default()
     },
+    updates,
     ..means(Arc::new(cast.clone()))
   };
   near_in(folder.path(), means, async |near| {
@@ -232,6 +241,30 @@ fn runner_stops_the_turn_of_whoever_is_stopped_on_the_screen() {
     assert_eq!(set.one.open[&chat].ends(), [Ended::Stopped, Ended::Done]);
     let ends = |order: &Order| *order == Order::Ends { who };
     assert!(!set.drawn.all_orders().iter().any(ends));
+  });
+}
+
+#[test]
+fn runner_installs_no_update_until_the_hands_are_stopped_on_the_screen() {
+  let world = World::with(Some("1.0.2"));
+  let patience = computer::Means::default().patience;
+  let updates = Some(world.updates("1.0.0"));
+  with_updates(updates, patience, made_up(SCRIPTS), async |near, mut set| {
+    let chat = set.begin(Mode::Autopilot).await;
+    set.one.until(|one| offered(one).is_some()).await;
+    set.runs(chat, &format!("{NOTES} {WAITS}")).await;
+    let who = set.at_work(chat).await;
+    set.one.done(install("1.0.2")).await;
+    until_stands(&mut set.one, |stands| matches!(stands, Stands::WhenDone { .. })).await;
+    nothing_comes().await;
+    assert!(near.work.works() && set.one.open[&chat].ends().is_empty());
+
+    set.drawn.is_pressed(who);
+    until_stands(&mut set.one, |stands| matches!(stands, Stands::Installing { .. })).await;
+    assert_eq!(set.one.open[&chat].ends(), [Ended::Stopped]);
+    let refused = set.one.refused(say(chat, CLAUDE, "Go on.")).await;
+    assert_eq!(refused.told.key, "update.installs");
+    assert!(near.work.take_update().is_some());
   });
 }
 

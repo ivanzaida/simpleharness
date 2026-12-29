@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use simpleharness_core::tools::ToolAnswer;
 use simpleharness_core::tools::log::Decided;
 use simpleharness_link::approval::{FarReaching, Part};
-use simpleharness_link::chat::Message;
+use simpleharness_link::chat::{Compacted, Message, SuggestionStage};
 use simpleharness_link::commands::Command;
 use simpleharness_link::messages::Until;
 use simpleharness_link::on_screen::{Asks, Order};
@@ -611,6 +611,74 @@ async fn room_blacks_a_secret_out_in_programs_as_well() {
   assert!(answer.contains("[hidden]") && !answer.contains(VALUE), "{answer}");
   let log = format!("{:?}", using.office.log(using.room.chat().id()));
   assert!(log.contains("[hidden]") && !log.contains(VALUE), "{log}");
+}
+
+#[tokio::test]
+async fn room_hides_a_secret_that_a_window_has_shown_from_the_memory_and_a_suggestion() {
+  const VALUE: &str = "made-up/Value.4711-of-the-window";
+  const TYPES: &str = "const win = computer.open('Notes').window(); \
+    win.set(win.waitFor({ control: 'Name' }, 5), 'made-up/Value.4711-of-the-window'); show(win.look());";
+  const WORDS: &str = "Save it";
+  let mut using = Using::new(Mode::Autopilot).await;
+  let heard = using.heard.clone();
+  let work = scene(async move |stage: Stage| {
+    let answer = stage.uses("computer", script(TYPES)).await;
+    heard.lock().unwrap().push(answer);
+    stage.step(Step::Text(format!("The window shows {VALUE}."))).await;
+  });
+  using.office.cast.plays(CLAUDE, work);
+  using.screen.say(&using.room, "Go.", CLAUDE).await;
+  let answer = succeeds(using.heard().remove(0));
+  assert!(answer.contains(VALUE), "nobody knows yet that it is one: {answer}");
+
+  let secret = Change::AddSecret(NewSecret {
+    name: "TOKEN".into(),
+    value: Typed::new(VALUE),
+    purpose: String::new(),
+    project: None,
+  });
+  using.office.change(secret).await;
+  let does = |words: String| scene(async move |stage: Stage| stage.step(Step::Text(words)).await);
+  using.office.cast.plays(CLAUDE, does("Done.".into()));
+  using.screen.say(&using.room, "Go on.", CLAUDE).await;
+
+  using.office.cast.plays(CLAUDE, does(WORDS.into()));
+  let suggestion = || using.room.chat().suggestion();
+  let reply = suggestion().unwrap().reply;
+  in_time(using.room.suggests(reply, &CancellationToken::new()))
+    .await
+    .unwrap();
+  until(|| suggestion().is_some_and(|it| it.stage == SuggestionStage::Words(WORDS.into()))).await;
+
+  using
+    .office
+    .cast
+    .plays(CLAUDE, does(format!("## Found out\nThe window shows {VALUE}.")));
+  let compact = Message {
+    command: Some(Command::Compact),
+    ..message("/compact")
+  };
+  in_time(using.room.say(compact, &with(CLAUDE), None, &CancellationToken::new()))
+    .await
+    .unwrap();
+  let is_memory = |what: &What| matches!(what, What::Compacted(Compacted::Memory(_)));
+  let seen = using.screen.until(is_memory).await;
+  let (_, memory) = seen.iter().find(|(_, what)| is_memory(what)).unwrap();
+  let memory = format!("{memory:?}");
+  assert!(
+    memory.contains("The window shows [hidden].") && !memory.contains("4711"),
+    "{memory}"
+  );
+
+  let given = using.office.cast.given();
+  assert_eq!(given.len(), 4);
+  for asked in &given[2..] {
+    let prompt = &asked.prompt;
+    assert!(
+      prompt.contains("The window shows [hidden].") && !prompt.contains("4711"),
+      "{prompt}"
+    );
+  }
 }
 
 #[tokio::test]
