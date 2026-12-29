@@ -720,6 +720,53 @@ fn message_that_was_asked_for_goes_back_once_the_person_is_elsewhere_or_writes_o
   }
 }
 
+fn attaches_a_picture(screen: &Screen<'_>) -> oneshot::Sender<()> {
+  let attaching = Attaching {
+    desk: screen.desk.clone(),
+    chat: shown(screen),
+  };
+  let (read, is_read) = oneshot::channel();
+  attaching.reads(1, async {
+    let _ = is_read.await;
+    Read {
+      pictures: both().into_iter().take(1).collect(),
+      ..Read::default()
+    }
+  });
+  read
+}
+
+#[test]
+fn picture_that_is_still_being_read_keeps_its_message_in_the_box_when_another_one_comes() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  two_wait(&mut screen);
+  changes(&mut screen, REVIEW);
+  screen.wait(DOUBLE);
+  let held = stage.holds(is_take_out);
+  for _ in 0..2 {
+    screen.key("Up");
+  }
+  let read = attaches_a_picture(&screen);
+  screen.settle();
+  held.go();
+  stage.rests();
+  screen.settle();
+  assert_eq!(asked(&stage).pop(), Some("put back"));
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE)]);
+  assert_eq!(screen.value(TEXT), REVIEW);
+
+  let _ = read.send(());
+  let draft = shown(&screen).in_box_untracked();
+  screen.until("it is read", |_| draft.pictures.with_untracked(|all| all.len() == 1));
+  screen.settle();
+  assert_eq!(screen.value(TEXT), REVIEW, "no press is left over");
+  screen.key("Enter");
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
+  let pictures = shown(&screen).waiting.with_untracked(|rows| rows[1].pictures.len());
+  assert_eq!(pictures, 1);
+}
+
 #[test]
 fn messages_that_were_taken_back_keep_their_order_when_somebody_goes_back_in_between() {
   let stage = working();
@@ -1418,18 +1465,7 @@ fn waiting_message_that_waits_for_its_picture_goes_back_when_the_window_closes()
   screen.write(DRAFT);
   changes(&mut screen, REVIEW);
   screen.write(" All.");
-  let attaching = Attaching {
-    desk: screen.desk.clone(),
-    chat: shown(&screen),
-  };
-  let (read, is_read) = oneshot::channel();
-  attaching.reads(1, async {
-    let _ = is_read.await;
-    Read {
-      pictures: both().into_iter().take(1).collect(),
-      ..Read::default()
-    }
-  });
+  let read = attaches_a_picture(&screen);
   screen.key("Enter");
   screen.settle();
   assert_eq!(asked(&stage), ["say", "say", "take out"]);

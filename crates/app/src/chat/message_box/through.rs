@@ -229,14 +229,12 @@ fn steps(desk: &Desk, chat: &OpenChat, way: Way, caret: usize) {
   if chat.sending.get_untracked() {
     return;
   }
+  if would_lose_pictures(chat) {
+    return;
+  }
   let top = chat.editing.get_untracked();
   let is_one_of_the_row = top.as_deref().is_some_and(is_of_the_row);
   let draft = chat.in_box_untracked();
-  // What is still being read would be left out of the message.
-  let awaits_pictures = Queue::of(chat).with_untracked(|queue| queue.awaited(&draft)) > 0;
-  if awaits_pictures && matches!(top.as_deref().map(|top| &top.what), Some(Edits::Waiting { .. })) {
-    return;
-  }
   let Some(next) = next(chat, way) else { return };
   is_no_longer_just_put(chat);
   if !is_one_of_the_row {
@@ -254,6 +252,15 @@ fn steps(desk: &Desk, chat: &OpenChat, way: Way, caret: usize) {
     }
     Next::Waiting(row) => brings(chat, row, way, caret),
   }
+}
+
+/// A waiting message goes back to its place without those that are still being read.
+fn would_lose_pictures(chat: &OpenChat) -> bool {
+  let top = chat.editing.get_untracked();
+  top.is_some_and(|top| {
+    let awaited = || Queue::of(chat).with_untracked(|queue| queue.awaited(&top.draft));
+    matches!(top.what, Edits::Waiting { .. }) && awaited() > 0
+  })
 }
 
 fn is_of_the_row(editing: &Editing) -> bool {
@@ -398,7 +405,8 @@ fn brings(chat: &OpenChat, row: Arc<Waiting>, way: Way, caret: usize) {
       _ => false,
     };
     let was_left = times_left(&own) != left_before;
-    let is_wanted = is_top_as_before && !was_left && !has_gone_on(&own, number, &box_before);
+    let has_gone_on = has_gone_on(&own, number, &box_before) || would_lose_pictures(&own);
+    let is_wanted = is_top_as_before && !was_left && !has_gone_on;
     if !is_wanted && !was_left {
       forgets_presses(&own);
     }
