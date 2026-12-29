@@ -254,6 +254,7 @@ fn i18n_changes_the_words_that_are_shown_and_nothing_that_was_written() {
       id: "message".into(),
       text: written.clone(),
       hint: String::new(),
+      suggestion: None,
       edits: None,
       pictures: [].into(),
       sees_no_pictures: false,

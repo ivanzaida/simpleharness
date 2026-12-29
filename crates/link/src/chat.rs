@@ -248,7 +248,23 @@ pub enum Next {
     planned: Vec<Planned>,
     #[serde(default)]
     goal: Option<Box<Goal>>,
+    #[serde(default)]
+    suggestion: Option<Suggestion>,
   },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Suggestion {
+  pub reply: u64,
+  pub stage: SuggestionStage,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SuggestionStage {
+  Wanted,
+  OnItsWay,
+  Words(String),
 }
 
 #[derive(Clone, Debug, Default)]

@@ -1,6 +1,6 @@
 use std::future::pending;
 
-use simpleharness_link::chat::{Goes, Picture, Waiting};
+use simpleharness_link::chat::{Goes, Picture, Suggestion, Waiting};
 use simpleharness_link::later::Planned;
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::woken::Untold;
@@ -35,6 +35,7 @@ pub(super) struct Shown {
   pub waiting: Option<Vec<Waiting>>,
   pub untold: Vec<Untold>,
   pub planned: Vec<Planned>,
+  suggestion: Option<Suggestion>,
 }
 
 impl Shown {
@@ -46,6 +47,7 @@ impl Shown {
       waiting: None,
       untold: Vec::new(),
       planned: Vec::new(),
+      suggestion: None,
     }
   }
 
@@ -60,16 +62,19 @@ impl Shown {
             untold,
             planned,
             takes_messages,
+            suggestion,
             ..
           } => {
             self.entries.extend(entries);
             let is_same = self.takes_messages == takes_messages
               && self.waiting.as_ref() == Some(&waiting)
               && self.untold == untold
-              && self.planned == planned;
+              && self.planned == planned
+              && self.suggestion == suggestion;
             self.takes_messages = takes_messages;
             assert!(!is_same, "it is no news");
             (self.waiting, self.untold, self.planned) = (Some(waiting), untold, planned);
+            self.suggestion = suggestion;
           }
           Next::Back(to) => self.entries.retain(|entry| entry.number <= to),
         },

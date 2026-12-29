@@ -66,6 +66,7 @@ fn page(stage: &Stage) -> Screen<'_> {
       id: "message".into(),
       text: text.clone(),
       hint: "Codex waits for your answer".to_owned(),
+      suggestion: None,
       edits: None,
       pictures: Arc::default(),
       sees_no_pictures: false,

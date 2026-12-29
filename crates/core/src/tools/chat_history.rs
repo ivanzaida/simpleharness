@@ -65,9 +65,13 @@ impl ChatHistory {
   /// Only between two turns, for an agent is told of its tools when a turn begins.
   pub async fn renew(&self) {
     match self.chat.was_summed_up().await {
-      Ok(was) => self.is_offered.store(was, Ordering::Relaxed),
+      Ok(was) => self.offers(was),
       Err(error) => tracing::warn!(%error, "it could not be found out whether a chat was summed up"),
     }
+  }
+
+  pub fn offers(&self, is_offered: bool) {
+    self.is_offered.store(is_offered, Ordering::Relaxed);
   }
 }
 

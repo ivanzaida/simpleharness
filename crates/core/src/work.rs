@@ -718,6 +718,19 @@ impl Work {
       }
 
       Ask::LooksAt(chat) => self.windows.looks_at(window, chat),
+      Ask::Suggest { chat, reply } => {
+        if settings.now().general.suggest_next && !self.still.lasts() {
+          let rooms = self.rooms.clone();
+          // The first look at a long chat takes a moment, and the window has nothing to wait for.
+          tokio::spawn(async move {
+            let suggests = async |room: &Room, given_up: &CancellationToken| room.suggests(reply, given_up).await;
+            if let Err(why) = rooms.enter(chat, suggests).await {
+              tracing::info!(chat, kind = ?why.kind, "no next message is suggested");
+            }
+          });
+        }
+      }
+      Ask::StopSuggesting(chat) => chats.chat(chat).await?.stops_suggestion(),
 
       Ask::PageSays { call, answer } => self.parts.pages.says(window, call, answer),
       Ask::PageWaits { call, for_person } => self.parts.pages.waits(window, call, for_person),
@@ -804,6 +817,7 @@ impl Work {
       }
       _ => None,
     };
+    let suggests_no_more = matches!(change, Change::SuggestNext(false));
     let removed = match &change {
       Change::RemoveProject(project) => Some(project.clone()),
       _ => None,
@@ -820,6 +834,9 @@ impl Work {
       self.parts.limits.renew(&account);
     }
     self.tell_servers();
+    if suggests_no_more {
+      self.parts.chats.forget_suggestions().await?;
+    }
     if let Some(project) = removed {
       self.rooms.stop_project(&project).await;
       self.parts.trust.take_back_all_of(&project).await?;

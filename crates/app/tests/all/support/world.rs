@@ -5,7 +5,7 @@ use simpleharness::known::{Seen, SignInTo};
 use simpleharness_link::agent::{AccountUsage, Limit, Model, Quota, Said as SaidOfUsage, Standing, Unsaid};
 use simpleharness_link::approval::{Decision, Mode, Offer};
 use simpleharness_link::changes::Returning;
-use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said};
+use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said, Suggestion, SuggestionStage};
 use simpleharness_link::commands::{Command, Offered};
 use simpleharness_link::goal::{OfGoal, State};
 use simpleharness_link::mail::HeldFile;
@@ -446,6 +446,13 @@ impl World {
       Ask::GoOnHelper { chat, helper, with } => return self.lets_helper_go_on(*chat, *helper, with.as_ref()),
 
       Ask::Usage { account, again } => self.asks_for_usage(account, *again, now),
+      Ask::Suggest { chat, reply } => {
+        let is_it = |suggestion: &&mut Suggestion| suggestion.reply == *reply;
+        if let Some(suggestion) = self.chat_mut(*chat)?.suggestion.as_mut().filter(is_it) {
+          suggestion.stage = SuggestionStage::OnItsWay;
+        }
+      }
+      Ask::StopSuggesting(chat) => self.chat_mut(*chat)?.suggestion = None,
       Ask::LooksAt(_) | Ask::PageSays { .. } | Ask::PageWaits { .. } => {}
       Ask::TellNow { chat, untold, with } => {
         self.has_its_project(*chat)?;

@@ -19,7 +19,7 @@ use super::models;
 use super::place::{Memory, Place};
 use super::scene::{Scene, unique};
 use super::site::{self, Site};
-use super::told::{Told, first_word, in_short, keep, picked, repeated, wants_plan};
+use super::told::{Told, first_word, in_short, keep, picked, repeated, wants_next, wants_plan};
 use super::{usage, words};
 
 const WRONG: &str = "wrong";
@@ -116,6 +116,12 @@ impl Actor {
     if let Some(keep) = keep(&turn.prompt).filter(|_| turn.leaves_no_trace) {
       let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &before, 0);
       return words::sum_up(&mut scene, keep, &before.word).await;
+    }
+    if turn.leaves_no_trace && wants_next(&turn.prompt) {
+      let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &before, 0);
+      words::suggest(&mut scene, &before.word).await;
+      scene.end().await;
+      return Ok(());
     }
     if turn.leaves_no_trace {
       let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &before, 0);

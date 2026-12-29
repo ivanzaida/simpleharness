@@ -82,6 +82,19 @@ async fn codex_leaves_no_trace_only_if_it_is_told_so() {
     let (steps, end) = run(fake.agent_of(home.path()), turn).await;
     assert!(matches!(end, End::Done), "{end:?}");
     assert!(steps.contains(&text("Two.")), "{steps:?}");
+    // A copy counts on from the 10 and 5 that the conversation had spent.
+    let (input, output) = if session.is_some() { (10, 5) } else { (20, 10) };
+    let spent = steps.iter().find_map(|step| match step {
+      Step::Usage(usage) => Some((usage.input, usage.output)),
+      _ => None,
+    });
+    assert_eq!(spent, Some((input, output)));
+    let day = home.path().join("sessions/2026/12/22");
+    let files = std::fs::read_dir(&day).unwrap().map(|file| file.unwrap().path());
+    let texts = files.map(|file| std::fs::read_to_string(file).unwrap());
+    let mut texts: Vec<_> = texts.filter(|text| !text.is_empty()).collect();
+    assert_eq!(texts.pop().as_deref(), Some(SAVED));
+    assert!(texts.is_empty());
     let arguments = fake.arguments().unwrap();
     let arguments = arguments.trim_end();
     assert!(

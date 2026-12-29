@@ -16,7 +16,7 @@ use crate::times::millis;
 use crate::tools::path::seen_from;
 
 mod same;
-mod transcript;
+pub(super) mod transcript;
 pub(super) mod words;
 
 use transcript::Transcript;
