@@ -149,7 +149,7 @@ impl Answered {
 }
 
 /// Found as a page is made and asked again once it is there, for that changes what others have drawn. By then a quick runner
-/// can have answered for some that were never asked about before, and those need no second question.
+/// can have answered for some that the page has asked about first, and those need no second question.
 pub struct Stale {
   known: Known,
   broken: Vec<String>,
@@ -182,7 +182,8 @@ impl Stale {
   fn now(known: &Known, is_installed: fn(&AgentKind) -> bool) -> Self {
     let (mut broken, mut installed) = (Vec::new(), Vec::new());
     for account in &known.settings().get_untracked().accounts {
-      match known.standing(&account.id).get_untracked() {
+      // Asked for here, a quick answer would already pass for an old one.
+      match known.standing_without_asking(&account.id).get_untracked() {
         known::Said::Refused(_) => broken.push(account.id.clone()),
         known::Said::Is(_) if is_installed(&account.agent) => installed.push(account.id.clone()),
         _ => {}

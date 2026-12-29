@@ -30,7 +30,7 @@ use super::near::{Near, near_in, until};
 use super::screen::{Screen, is_a_sentence, say, soon};
 use super::waiting::{Desk, NOT_SENT, Seats, Set, set, until_rows};
 use crate::support::clock::Played;
-use crate::support::program::{here, install, types};
+use crate::support::program::{self, here, types};
 use crate::support::shipmap::{Is, Shipmap};
 
 fn install(version: &str) -> Ask {
@@ -1033,17 +1033,24 @@ impl Installed {
       let version = types(&format!("{name}.txt"));
       let does = here(
         &format!("@echo off\r\nif \"%~1\"==\"--version\" goto version\r\n{says}\r\nexit /b 0\r\n:version\r\n{version}"),
-        &format!("if [ \"$1\" = --version ]; then {version}exit 0; fi\n{}\n", says.replace("{\"loggedIn\":true}", "'{\"loggedIn\":true}'")),
+        &format!(
+          "if [ \"$1\" = --version ]; then {version}exit 0; fi\n{}\n",
+          says.replace("{\"loggedIn\":true}", "'{\"loggedIn\":true}'")
+        ),
       )
       .to_owned();
-      install(installed.0.path(), name, &does);
+      program::install(installed.0.path(), name, &does);
     }
     installed.becomes(claude_code, codex);
     Arc::new(installed)
   }
 
   fn becomes(&self, claude_code: &str, codex: &str) {
-    std::fs::write(self.0.path().join("claude.txt"), format!("{claude_code} (Claude Code)\n")).unwrap();
+    std::fs::write(
+      self.0.path().join("claude.txt"),
+      format!("{claude_code} (Claude Code)\n"),
+    )
+    .unwrap();
     std::fs::write(self.0.path().join("codex.txt"), format!("codex-cli {codex}\n")).unwrap();
   }
 }
@@ -1105,9 +1112,15 @@ fn update_look_brings_the_versions_that_were_tried_once_a_day() {
     until_trials(&one, [Some(Trial::NotTried), breaks()]).await;
     installed.becomes("2.1.312", "0.191.0");
     let claude_code = standing(&one, "claude-code").await;
-    assert_eq!((claude_code.version.as_deref(), claude_code.trial), (Some("2.1.312"), None));
+    assert_eq!(
+      (claude_code.version.as_deref(), claude_code.trial),
+      (Some("2.1.312"), None)
+    );
     let codex = standing(&one, "codex").await;
-    assert_eq!((codex.version.as_deref(), codex.trial), (Some("0.191.0"), Some(Trial::NotTried)));
+    assert_eq!(
+      (codex.version.as_deref(), codex.trial),
+      (Some("0.191.0"), Some(Trial::NotTried))
+    );
     installed.becomes("2.2.0", "0.190.0");
     world.clock.passes(DAY - 1);
     nothing_comes().await;

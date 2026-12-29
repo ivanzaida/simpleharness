@@ -116,6 +116,15 @@ fn standings_asked(stage: &Stage) -> Vec<String> {
   asked
 }
 
+/// The message box has asked for its account before the page was there.
+fn all_once_and_that_of_the_chat_again() -> Vec<&'static str> {
+  let mut asked = vec![
+    PERSONAL, CLAUDE, CLAUDE, CODEX, NORTHWIND, DEEPSEEK, TEAM, OPENROUTER, OLLAMA,
+  ];
+  asked.sort_unstable();
+  asked
+}
+
 fn changes<T>(stage: &Stage, take: impl Fn(&Change) -> Option<T>) -> Vec<T> {
   stage.asked(|ask| match ask {
     Ask::Change(change) => take(change),
@@ -682,7 +691,7 @@ fn agents_wait_for_the_browser_and_are_asked_afterwards() {
 fn agents_that_do_not_work_are_asked_again_when_somebody_looks() {
   let stage = Stage::drawn();
   let mut screen = on(&stage);
-  assert_eq!(standings_asked(&stage).len(), 8, "each of them once");
+  assert_eq!(standings_asked(&stage), all_once_and_that_of_the_chat_again());
   stage.forget_asked();
   let in_front = screen.desk.places.in_front().clone();
   in_front.set(false);
@@ -704,7 +713,11 @@ fn agents_that_do_not_work_are_asked_again_when_somebody_looks() {
   screen.settle();
   let mut again = [NORTHWIND, TEAM, PERSONAL, CLAUDE, CODEX];
   again.sort_unstable();
-  assert_eq!(standings_asked(&stage), again, "and those whose program can be another one");
+  assert_eq!(
+    standings_asked(&stage),
+    again,
+    "and those whose program can be another one"
+  );
 
   stage.change(|world| stands(world, NORTHWIND, Ok(works(None, Some("Plus")))));
   screen.desk.places.go(Place::Settings(Page::General));
@@ -721,7 +734,7 @@ fn agents_are_all_asked_at_once_and_a_slow_one_keeps_nobody_waiting() {
   let stage = Stage::drawn();
   let slow = stage.holds(|ask| matches!(ask, Ask::Standing(account) if account == PERSONAL));
   let mut screen = on(&stage);
-  assert_eq!(standings_asked(&stage).len(), 8);
+  assert_eq!(standings_asked(&stage), all_once_and_that_of_the_chat_again());
   assert!(says(&mut screen, PERSONAL).contains("Checking"));
   assert!(says(&mut screen, CLAUDE).contains("Team plan"));
   assert!(says(&mut screen, "agent-Claude Code").contains("version 2.1.312"));

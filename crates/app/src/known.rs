@@ -493,6 +493,10 @@ impl Known {
     accounts::standing(self, account)
   }
 
+  pub fn standing_without_asking(&self, account: &str) -> Signal<Said<Standing>> {
+    accounts::standing_without_asking(self, account)
+  }
+
   pub fn models(&self, account: &str) -> Signal<Said<Arc<[Model]>>> {
     accounts::models(self, account)
   }

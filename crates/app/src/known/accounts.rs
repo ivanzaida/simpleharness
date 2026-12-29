@@ -148,8 +148,16 @@ pub fn models(known: &Known, account: &str) -> Signal<Said<Arc<[Model]>>> {
   want::<ItsModels>(known, account)
 }
 
+pub fn standing_without_asking(known: &Known, account: &str) -> Signal<Said<Standing>> {
+  without_asking::<ItsStanding>(known, account)
+}
+
 pub fn models_without_asking(known: &Known, account: &str) -> Signal<Said<Arc<[Model]>>> {
-  let mut answers = lock(&known.0.asked.models);
+  without_asking::<ItsModels>(known, account)
+}
+
+fn without_asking<Q: Question>(known: &Known, account: &str) -> Signal<Said<Q::Is>> {
+  let mut answers = lock(Q::answers(&known.0.asked));
   let answer = answers.entry(account.to_owned()).or_insert_with(Answer::new);
   answer.says.clone()
 }
