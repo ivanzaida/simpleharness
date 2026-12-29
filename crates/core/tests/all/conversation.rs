@@ -1787,7 +1787,7 @@ async fn conversation_says_after_a_stop_whether_the_agent_had_begun_with_its_ans
     in_time(window.chat.stop()).await;
     window.see().await;
   }
-  const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about the last message.";
+  const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about what you were last sent.";
   let is_named = |what: &What| matches!(what, What::Step(Step::Session(_)));
   let has_said = |what: &What| matches!(what, What::Step(Step::Text(_)));
   let runner = Runner::new().await;
@@ -1840,7 +1840,7 @@ async fn conversation_says_after_a_stop_whether_the_agent_had_begun_with_its_ans
   );
   let prompt = &claude.prompts()[1];
   assert!(prompt.starts_with(&told), "{prompt}");
-  assert!(prompt.ends_with("See what is still to be done for the user's last message, and finish it."));
+  assert!(prompt.ends_with("See what is still to be done for what the user has sent last, and finish it."));
 }
 
 const LAST_OF_IT: &str = "Your last answer was cut off before it was finished. Here is the last that you had said and done in \

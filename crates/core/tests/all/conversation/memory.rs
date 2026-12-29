@@ -1028,3 +1028,33 @@ async fn memory_begins_before_what_waits_and_only_once() {
     .await;
   assert!(in_time(chat.follows()).await, "it goes with the new memory");
 }
+
+#[tokio::test]
+async fn memory_leaves_a_turn_all_the_messages_that_it_is_about() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let go = CancellationToken::new();
+  let agent = Script::new([
+    until(&go, vec![session("s0")]),
+    fills("s1", 900, vec![]),
+    writes(WRITTEN),
+    fails(vec![session("s2")], AgentError::Failed(Told::said("no"))),
+    answers("Blue."),
+  ]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  for words in ["Make it red.", "Make it blue."] {
+    waits(&chat, words, "Codex").await;
+  }
+  go.cancel();
+  begins_next(&chat, by("Codex", &agent)).await;
+  shown.until_ended(2).await;
+  chat.try_again(by("Claude Code", &agent)).await.unwrap();
+  shown.until_ended(3).await;
+  let prompts = agent.prompts();
+  for told in &prompts[3..] {
+    let [red, blue] = ["Make it red.", "Make it blue."].map(|words| told.find(words).expect(words));
+    assert!(red < blue, "{told}");
+    assert!(told.contains("the later one counts"), "{told}");
+  }
+}

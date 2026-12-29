@@ -504,7 +504,7 @@ async fn conversation_steering_precedes_the_queue_even_if_the_step_was_the_last(
   let chat = runner.chat().await;
   let mut shown = Shown::of(&chat);
   let (first, mut plays) = Played::new();
-  let agent = Script::taking([first, answers("Yes."), answers("Done.")]);
+  let agent = Script::taking([first, answers("Yes.")]);
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
   waits(&chat, "Queued", "Codex").await;
   waits(&chat, "Promote", "Codex").await;
@@ -528,15 +528,15 @@ async fn conversation_steering_precedes_the_queue_even_if_the_step_was_the_last(
   plays.has(&given[0]).await;
   drop(plays);
   shown.until_ended(1).await;
-  shown.until_waiting(&rows[1..]).await;
+  shown
+    .until_waiting(&[("Promote", Goes::Unread), ("Queued", Goes::Now)])
+    .await;
   begins_next(&chat, by("Codex", &agent)).await;
   shown.until_ended(2).await;
-  begins_next(&chat, by("Codex", &agent)).await;
-  shown.until_ended(3).await;
   let prompts = agent.prompts();
-  assert_eq!(prompts.len(), 3);
-  assert!(prompts[1].ends_with("Promote") && !prompts[1].contains("Queued"));
-  assert!(prompts[2].ends_with("Queued"));
+  assert_eq!(prompts.len(), 2);
+  let both = "<message>\nPromote\n</message>\n\n<message>\nQueued\n</message>";
+  assert!(prompts[1].ends_with(both), "{}", prompts[1]);
 }
 
 #[tokio::test]
@@ -629,7 +629,7 @@ async fn conversation_steering_keeps_its_place_across_an_agent_switch_during_an_
     let mut shown = Shown::of(&chat);
     let (first, claude) = Played::new();
     let (second, mut codex) = Played::new();
-    let agent = Script::taking([first, second, answers("Back."), answers("Done.")]);
+    let agent = Script::taking([first, second, answers("Back.")]);
     chat.say(message("Go."), by("Claude Code", &agent)).await.unwrap();
     waits(&chat, "Switch", "Codex").await;
     waits(&chat, "Later", "Claude Code").await;
@@ -654,10 +654,9 @@ async fn conversation_steering_keeps_its_place_across_an_agent_switch_during_an_
     assert_eq!(shown.waiting.as_ref().unwrap()[0].goes, Goes::Unread);
     drop(codex);
     assert_eq!(begins_next(&chat, by("Claude Code", &agent)).await, shown.number(first));
-    assert_eq!(
-      begins_next(&chat, by("Claude Code", &agent)).await,
-      shown.number("Later")
-    );
-    shown.until_ended(4).await;
+    shown.until_ended(3).await;
+    let prompts = agent.prompts();
+    let both = format!("<message>\n{first}\n</message>\n\n<message>\nLater\n</message>");
+    assert!(prompts[2].contains(&both), "{}", prompts[2]);
   }
 }

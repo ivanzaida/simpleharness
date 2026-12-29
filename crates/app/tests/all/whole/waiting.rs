@@ -109,3 +109,42 @@ fn whole_keeps_messages_until_the_agent_can_have_them() {
     assert!(!chat.contains(FIRST) && !chat.contains(SECOND));
   });
 }
+
+#[test]
+fn whole_messages_for_the_same_agent_go_together_and_each_stays_one_of_its_own() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("command");
+    window.awaits_id("approval");
+    window.says_meanwhile(CHANGED);
+    window.says_meanwhile(SECOND);
+    let (first, second) = (waiting(&mut window, CHANGED), waiting(&mut window, SECOND));
+    window.press(&format!("{first}-change"));
+    window.awaits_id("message-editing");
+    window.denies();
+    window.awaits_in(&second, NOT_SENT);
+    window.awaits_the_end();
+    window.wait(DOUBLE);
+    window.key("Escape");
+    window.awaits_that_it_is_gone(&second);
+    window.awaits("I got 2 messages together");
+    window.awaits("The rest looks alike.");
+    window.awaits("three new tests");
+    window.awaits_the_end();
+
+    let chat = window.text("lines");
+    let at = |what: &str| chat.find(what).unwrap_or_else(|| panic!("“{what}” is not in {chat}"));
+    let (red, blue, says) = (at(CHANGED), at(SECOND), at("I got 2 messages together"));
+    assert!(red < blue && blue < says, "{chat}");
+    assert!(!chat[red..blue].contains("Claude Code"), "{chat}");
+    assert_eq!(chat[blue..].matches("Claude Code").count(), 1, "{chat}");
+    for words in [CHANGED, SECOND] {
+      let message = window.last_with_text("message-", words);
+      let number = message.strip_prefix("message-").unwrap();
+      for button in ["change", "copy", "back"] {
+        assert!(window.is_there(&format!("under-{number}-{button}")), "{button} of {words}");
+      }
+    }
+  });
+}

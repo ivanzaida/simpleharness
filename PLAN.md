@@ -515,6 +515,8 @@ What the screens share:
     or a plan. Each says when it goes, "when Claude Code is done", and to whom. They go in the order in which you sent them, and 50 can
     wait. Those that stand one after the other for the same agent, account, model and effort go together, in one turn: each stands in the
     chat as a message of its own, and the agent answers below the last. A command goes alone, and so does what was planned for a time.
+    Together they are no longer than one message may be and have no more than 20 pictures: what does not fit waits for the next turn. The
+    agent is told them apart, and that the later one counts where two contradict each other. The arrow of a row sends that one alone.
   - Ctrl+Enter steers: the message stands in the chat at once, below what the agent does, and says "Claude Code hasn't read this yet".
     The agent gets it after its step, before the queue, or begins the next turn with it if it is done first. Then that line goes, and
     the agent goes on below under its name. The cornered arrow in a row, "Steer", does the same with one from the queue.
@@ -524,7 +526,8 @@ What the screens share:
     command, and when no agent works. While an approval, a question or a plan waits, Ctrl+Enter belongs to it, also with words in the
     box. "Ctrl+Enter to steer" stands beside the clock once something is in the box, but in none of these cases, nor without room for it.
   - The pencil puts a message that waits or is not read yet into the box to change it, as the Up key does; what you had typed there
-    comes back once it is sent. Meanwhile it is in neither row nor chat. Enter puts it back where it was, and Ctrl+Enter steers it. Its
+    comes back once it is sent. Meanwhile it is in neither row nor chat, and what waits behind it goes only
+    once it is sent, put back or removed; what stands before it goes on. Enter puts it back where it was, and Ctrl+Enter steers it. Its
     cross and Esc put it back as it was, and so does closing the window. The cross in the row or below the message removes it. If the
     agent was faster, the message stays in the chat and your box as it is. As long as nobody can say which of you was, it says "asking if
     Claude Code has it", which can last until the agent is done. If you have written something else by then, or are in another chat, the

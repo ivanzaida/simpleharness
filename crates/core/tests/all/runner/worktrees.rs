@@ -463,7 +463,7 @@ fn runner_stops_the_making_of_a_worktree_and_keeps_the_message() {
     until_rows(
       &mut set.one,
       chat,
-      &[("One", Goes::Now), ("Two", Goes::AfterTurn("Scripted".into()))],
+      &[("One", Goes::Now), ("Two", Goes::Now)],
     )
     .await;
     set.one.until(|one| one.now(chat) == Some(Now::Working)).await;

@@ -7,6 +7,7 @@ use simpleharness_link::wire::LONGEST_MESSAGE;
 use tokio_util::sync::CancellationToken;
 
 use super::back::{all, answers, go_back};
+use super::picked::codex;
 use super::waiting::{Shown, after, begins_next, begun_by, until, waits};
 use super::*;
 
@@ -77,11 +78,11 @@ async fn together_go_those_for_the_same_agent_up_to_the_first_that_differs() {
     .await;
 
   for turn in 2..=5 {
-    begins_next(&chat, by("Codex", &agent)).await;
+    begins_next(&chat, codex(&agent)).await;
     shown.until_ended(turn).await;
   }
-  let codex = "<Codex>";
-  let expected = ["Go.", codex, "1", "2", codex, "3", codex, "/review", codex, "5", codex];
+  let by = "<Codex>";
+  let expected = ["Go.", by, "1", "2", by, "3", by, "/review", by, "5", by];
   assert_eq!(turns(&shown.entries), expected);
   let said = shown
     .entries
@@ -166,6 +167,7 @@ async fn together_going_back_to_one_takes_those_after_it() {
   assert_eq!(go_back(&chat, beta).await.unwrap(), message("Beta."));
   assert_eq!(turns(&all(&chat).await), ["Go.", "<Codex>", "Alpha."]);
 
+  shown.until(|shown| turns(&shown.entries).last().unwrap() == "Alpha.").await;
   chat.say(message("Delta."), by("Codex", &agent)).await.unwrap();
   shown.until_ended(2).await;
   let both = "<message>\nAlpha.\n</message>\n\n<message>\nDelta.\n</message>";
@@ -264,10 +266,10 @@ async fn together_only_as_much_goes_as_one_message_may_have() {
   let of_words = |length: usize| message(&"x".repeat(length));
   let of_pictures = |count: u8| Message {
     images: (0..count).map(|nth| image(&[count, nth])).collect(),
-    ..message("Look.")
+    ..message(&format!("Look at {count}."))
   };
   for (messages, in_turns) in [
-    (vec![of_words(half), of_words(half)], vec![2]),
+    (vec![of_words(half), of_words(half - 1)], vec![2]),
     (vec![of_words(half), of_words(half + 1)], vec![1, 1]),
     (vec![of_pictures(12), of_pictures(8)], vec![2]),
     (vec![of_pictures(12), of_pictures(9)], vec![1, 1]),

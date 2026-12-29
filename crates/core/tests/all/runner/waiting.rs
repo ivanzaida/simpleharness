@@ -599,8 +599,12 @@ fn runner_stops_a_message_whose_turn_is_about_to_begin() {
           one.done(Ask::Stop(chat)).await;
           until_rows(&mut one, chat, &[("Two", NOT_SENT)]).await;
           assert!(matches!(take_out(&one, chat, two).await, Some(TakenOut { .. })));
+          one.done(Ask::LetGo { chat, waiting: two }).await;
         }
-        "take out" => assert!(take_out(&one, chat, two).await.is_some()),
+        "take out" => {
+          assert!(take_out(&one, chat, two).await.is_some());
+          one.done(Ask::LetGo { chat, waiting: two }).await;
+        }
         "remove" => {
           one.change(Change::RemoveProject(project.clone())).await;
           until_rows(&mut one, chat, &[("Two", NOT_SENT)]).await;
@@ -824,4 +828,67 @@ fn runner_that_comes_next_has_what_waits_and_sends_nothing() {
     assert_eq!(said(&one, chat), ["One", "Three", "Two"]);
     until_rows(&mut one, chat, &[]).await;
   });
+}
+
+#[test]
+fn runner_holds_back_what_waits_behind_one_in_a_box_until_its_window_lets_go_or_is_gone() {
+  for how in ["lets go", "is gone", "puts it back", "sends it changed"] {
+    let desk = Desk::new();
+    near(Arc::new(Seats(desk.clone())), async |near| {
+      let Set {
+        mut one, chat, account, ..
+      } = set(near).await;
+      let other = Screen::following(near).await;
+      for words in ["One", "Two", "Three", "Four"] {
+        one.say(chat, &account, words).await;
+      }
+      until_rows(
+        &mut one,
+        chat,
+        &["Two", "Three", "Four"].map(|words| (words, after_it())),
+      )
+      .await;
+      let two = number(&one, chat, "Two");
+      let taken_out = take_out(&other, chat, two).await.unwrap();
+      one.done(Ask::LetGo { chat, waiting: two }).await;
+      desk.ends(1);
+      until_rows(&mut one, chat, &[("Three", NOT_SENT), ("Four", NOT_SENT)]).await;
+      until(|| !near.work.works()).await;
+      assert_eq!(desk.prompts().len(), 1, "it is in the box of the other window");
+
+      let expected: &[&str] = match how {
+        "lets go" => {
+          other.done(Ask::LetGo { chat, waiting: two }).await;
+          &["One", "Three", "Four"]
+        }
+        "is gone" => {
+          drop(other);
+          &["One", "Three", "Four"]
+        }
+        "puts it back" => {
+          let back = Ask::PutBack {
+            chat,
+            waiting: two,
+            message: taken_out.message,
+            with: taken_out.with,
+          };
+          other.done(back).await;
+          &["One", "Two", "Three", "Four"]
+        }
+        _ => {
+          let mut changed = say(chat, &account, "Two, but");
+          if let Ask::Say { place, .. } = &mut changed {
+            *place = Some(two);
+          }
+          other.done(changed).await;
+          &["One", "Two, but", "Three", "Four"]
+        }
+      };
+      desk.ends(1);
+      one.until_ended(chat, 2).await;
+      until_rows(&mut one, chat, &[]).await;
+      assert_eq!(said(&one, chat), expected, "{how}");
+      assert_eq!(desk.prompts().len(), 2, "{how}");
+    });
+  }
 }

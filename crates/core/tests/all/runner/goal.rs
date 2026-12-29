@@ -193,3 +193,36 @@ fn goal_of_a_project_that_is_gone_says_why_it_cannot_go_on() {
     screen.until(has_stopped).await;
   });
 }
+
+#[test]
+fn goal_goes_on_with_all_that_waits_in_one_turn() {
+  near(Arc::new(OfSettings), async |near| {
+    let go = CancellationToken::new();
+    let script = [
+      Say::after(&go, Say::text("I begin.")),
+      Say::text("Both are done."),
+      judged(true, "All pass."),
+    ];
+    let (mut screen, model, account, project) = near.set_up(script).await;
+    let chat = screen.begin(&project, Some(Mode::Autopilot)).await;
+    screen.open(chat).await;
+    screen.done(sets_goal(chat, &account, "/goal All tests pass")).await;
+    for words in ["Make it red.", "Make it blue."] {
+      screen.say(chat, &account, words).await;
+    }
+    go.cancel();
+    until_goal(&mut screen, chat, State::Reached).await;
+    assert_eq!(screen.open[&chat].ends(), [Ended::Done, Ended::Done]);
+    let asked = model.asked();
+    assert_eq!(asked.len(), 3);
+    let messages = asked[1].body["messages"].as_array().unwrap();
+    let is_of_user = |words: &str| {
+      let mut all = messages.iter().filter(|message| message["role"] == "user");
+      all.any(|message| message["content"].to_string().contains(&format!("<message>\\n{words}\\n</message>")))
+    };
+    assert!(
+      is_of_user("Make it red.") && is_of_user("Make it blue."),
+      "{messages:#?}"
+    );
+  });
+}

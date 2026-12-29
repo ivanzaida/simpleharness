@@ -166,7 +166,6 @@ async fn conversation_message_waits_until_the_turn_is_done() {
   let agent = Script::new([
     until(&go, vec![session("a"), text("I work.")]),
     answers("It is red."),
-    answers("Done."),
   ]);
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
   let shows = Message {
@@ -206,9 +205,8 @@ async fn conversation_message_waits_until_the_turn_is_done() {
   assert_eq!(first, waiting[0].number);
   let again = in_time(chat.send(first, by("Codex", &agent))).await;
   assert!(matches!(again, Ok(false) | Err(ChatError::Working)), "{again:?}");
-  begins_next(&chat, by("Codex", &agent)).await;
   for shown in [&mut early, &mut late] {
-    shown.until_ended(3).await;
+    shown.until_ended(2).await;
     shown.until_waiting(&[]).await;
     let expected = [
       What::Said("Go.".into()),
@@ -217,12 +215,9 @@ async fn conversation_message_waits_until_the_turn_is_done() {
       What::Step(text("I work.")),
       What::Ended(Ended::Done),
       What::Said("What is this?".into()),
-      begun("Codex"),
-      What::Step(text("It is red.")),
-      What::Ended(Ended::Done),
       What::Said(long.clone()),
       begun("Codex"),
-      What::Step(text("Done.")),
+      What::Step(text("It is red.")),
       What::Ended(Ended::Done),
     ];
     assert_eq!(story(&shown.entries), expected);
@@ -231,7 +226,7 @@ async fn conversation_message_waits_until_the_turn_is_done() {
   }
   let turns = agent.turns();
   assert_eq!(turns[1].images, [image(b"red")]);
-  assert_eq!((&*turns[1].prompt, &*turns[2].prompt), ("What is this?", &*long));
+  assert!(turns[1].prompt.contains("What is this?") && turns[1].prompt.contains(&long));
   assert!(!chat.is_answering());
 }
 
