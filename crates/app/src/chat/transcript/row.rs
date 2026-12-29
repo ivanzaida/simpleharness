@@ -50,8 +50,7 @@ use crate::story::{Key, Line, Opens, Says, Showed, WokenBy};
 
 const WIDEST: f32 = 720.0;
 const BESIDE: f32 = 46.0;
-/// Of the reason why a turn has ended, with its buttons.
-const READABLE: f32 = 360.0;
+const REASON_AND_ITS_BUTTONS: f32 = 360.0;
 /// In a narrow window the time beside them is cut.
 const ITS_BUTTONS: f32 = 2.0 * under_message::HIGH + Space::Xxs.px();
 
@@ -410,7 +409,7 @@ impl Component for LineRow {
       let why = Row::new()
         .min_width(0.0)
         .flex_shrink(1.0)
-        .shrink_limit(ShrinkLimit::ContentOr(READABLE))
+        .shrink_limit(ShrinkLimit::ContentOr(REASON_AND_ITS_BUTTONS))
         .shrink_then(2, ShrinkLimit::MinSize)
         .child(said);
       let under = Row::new()

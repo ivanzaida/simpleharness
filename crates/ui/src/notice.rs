@@ -72,7 +72,6 @@ pub fn stopped(ctx: &mut Ctx, id: &str, what: &str, helps: impl IntoIterator<Ite
   in_one_line(ctx, id, what, Shade::Soft, "status", helps)
 }
 
-/// Takes the place of the line at work, which is as high whatever the reason is.
 pub fn broke_off(ctx: &mut Ctx, id: &str, why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
   let helps = helps.into_iter().map(|help| help.variant(ButtonVariant::Secondary));
   in_one_line(ctx, id, why, Shade::Attention, "alert", helps)

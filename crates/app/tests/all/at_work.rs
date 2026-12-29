@@ -748,6 +748,12 @@ fn ends_after(begins: impl FnOnce(&mut Conversation), how: &Ended) -> (Vec<f32>,
   let middle = |y: f32, height: f32| y + height / 2.0;
   let moved = middle(end.y, end.height) - middle(work.y, work.height);
   stood.dedup();
+  for width in [1440, 640] {
+    screen.resize(width, 600);
+    screen.settle();
+    screen.picture(&format!("at-work-ended-{width}"));
+    assert_eq!(screen.sticks_out_of("lines"), Vec::<String>::new(), "{how:?}");
+  }
   (stood, moved, end.height)
 }
 

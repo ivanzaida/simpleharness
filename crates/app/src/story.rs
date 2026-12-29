@@ -279,7 +279,6 @@ pub struct Step {
   /// Of steps that are put together those of all of them, in their order.
   pub pictures: Arc<[Brought]>,
   pub opens: Opens,
-  /// The next step that is over goes into the same line.
   pub is_joined: bool,
 }
 
