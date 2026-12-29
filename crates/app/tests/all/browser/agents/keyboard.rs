@@ -574,6 +574,10 @@ fn browser_agent_that_waits_for_your_answer_to_a_page_says_so_wherever_you_are()
     texts.contains("Waiting") && texts.contains("for you in the browser"),
     "{texts}"
   );
+  assert!(
+    !window.screen.is_there("at-work"),
+    "the step stands in its own place, as a question does"
+  );
   window.screen.picture("browser-agent-waits-until-you-answer-the-page");
 
   closing::ask(&window.screen.desk);

@@ -59,6 +59,7 @@ pub fn checked(checked: &Checked) -> Step {
     result,
     pictures: Default::default(),
     opens,
+    is_joined: false,
   }
 }
 

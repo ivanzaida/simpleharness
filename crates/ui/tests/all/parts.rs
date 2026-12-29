@@ -23,7 +23,7 @@ use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::{self, Words};
 use simpleharness_ui::keys::Keys;
-use simpleharness_ui::notice::{failed, refused, stopped, working};
+use simpleharness_ui::notice::{broke_off, failed, refused, stopped, working};
 use simpleharness_ui::picture::{Attached, Controls, Got, OpenPicture, Picture, Small, SmallPicture, Whose};
 use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
 use simpleharness_ui::presses::DOUBLE;
@@ -153,7 +153,10 @@ fn parts_are_as_large_as_drawn() {
         failed(ctx, "DeepSeek does not accept the key.", again()),
       ))
       .child(named("working", working("Starting it again…")))
-      .child(named("stopped", stopped(ctx, "You stopped Codex here.", again())))
+      .child(named(
+        "stopped",
+        stopped(ctx, "stopped", "You stopped Codex here.", again()),
+      ))
       .child(refused(ctx, "close", "timetable.pdf was left out.", || {}).id("refused"))
       .into()
   });
@@ -1142,6 +1145,45 @@ fn parts_a_long_name_gives_way_before_the_reason_does() {
 }
 
 #[test]
+fn parts_a_reason_stays_in_one_line_and_is_read_whole_with_the_keys_too() {
+  let short = "Codex broke off.";
+  let long = "Codex ended with an error: the server closed the connection while it sent the answer.\nTry it once more.";
+  let mut screen = Screen::of((708, 400), move |ctx| {
+    let mut line = |id: &str, width: f32, why: &str, helps: &[&str]| {
+      let helps = helps.iter().enumerate();
+      let helps = helps.map(|(at, help)| quiet(help).id(format!("{id}-{at}")).on_click(|_| {}));
+      let line = broke_off(ctx, id, why, helps);
+      Column::new().width(width).child(line)
+    };
+    Column::new()
+      .align_items(Alignment::Start)
+      .child(line("short", 656.0, short, &["Try again"]))
+      .child(line("long", 656.0, long, &["Sign in", "Try again"]))
+      .child(line(
+        "narrow",
+        280.0,
+        long,
+        &["Sign in", "Try again with Northwind client"],
+      ))
+      .into()
+  });
+  for id in ["short", "long", "narrow"] {
+    assert_eq!(screen.bounds(id).height, 28.0, "{id}");
+    assert_eq!(screen.sticks_out_of(id), Vec::<String>::new());
+  }
+  let mut order = Vec::new();
+  for _ in 0..4 {
+    screen.key("Tab");
+    order.push(screen.focus().unwrap());
+  }
+  assert_eq!(order, ["short-0", "long-why", "long-0", "long-1"]);
+  screen.key("Shift+Tab");
+  screen.key("Shift+Tab");
+  screen.wait(Duration::from_secs(1));
+  assert!(screen.shows("Try it once more."), "{}", screen.texts());
+}
+
+#[test]
 fn parts_the_buttons_of_the_chat_can_be_pressed() {
   let pressed = Pressed::default();
   let adds = pressed.clone();
@@ -1173,6 +1215,7 @@ fn parts_the_buttons_of_the_chat_can_be_pressed() {
       ))
       .child(stopped(
         ctx,
+        "stopped",
         "You stopped Codex here.",
         [help("Try again", "again-stopped")],
       ))

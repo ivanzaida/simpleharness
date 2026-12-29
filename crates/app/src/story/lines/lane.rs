@@ -12,6 +12,7 @@ use simpleharness_link::scripts::Script;
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, take_back};
+use simpleharness_ui::step::State;
 
 use crate::story::asked::{Asking, Permit};
 use crate::story::lines::event::{Back, Called};
@@ -19,7 +20,7 @@ use crate::story::lines::rows::{Kind, Rows};
 use crate::story::steps::goal::checked;
 use crate::story::steps::mail::Reader;
 use crate::story::steps::programs::Programs;
-use crate::story::steps::{Call, Handed, Shown, edited_alone};
+use crate::story::steps::{Call, Handed, Shown, edited_alone, is_a_change};
 use crate::story::{Asked, Compacts, CompactsEnd, End, Key, Line, Run, Says, Showed, Step, Thinking, Word, plan};
 
 #[derive(Default)]
@@ -96,12 +97,29 @@ pub enum What {
   Changed(Vec<Edited>),
   Programs(Programs),
   Waits(Says),
+  /// Its words are still told, and it has its line once they are over.
+  Thinks,
   Gone,
 }
 
 impl Item {
-  fn is_thought(&self) -> bool {
-    matches!(self.what, What::Says(_, Says::Thought(_)))
+  pub fn is_thought(&self) -> bool {
+    matches!(self.what, What::Thinks | What::Says(_, Says::Thought(_)))
+  }
+
+  pub fn is_end(&self) -> bool {
+    matches!(self.what, What::Says(_, Says::End(_)))
+  }
+
+  fn runs(&self) -> Option<(u64, &Arc<Line>)> {
+    let line = self.line.as_ref().filter(|_| self.kind == Kind::KeepsTextsApart)?;
+    match &line.says {
+      Says::Step(Step {
+        state: State::Running { since },
+        ..
+      }) => Some((*since, line)),
+      _ => None,
+    }
   }
 
   fn is_of_a_command(&self) -> bool {
@@ -128,6 +146,17 @@ impl Lane {
     &self.lines
   }
 
+  pub fn ends_with_the_plan(&self) -> bool {
+    self.plan.is_some()
+  }
+
+  pub fn lines_with_running(&self) -> Arc<[Arc<Line>]> {
+    match self.running() {
+      running if running.is_empty() => self.lines.clone(),
+      running => self.lines.iter().cloned().chain(running).collect(),
+    }
+  }
+
   pub fn by(&self) -> Option<&Begun> {
     self.turns.last().map(|turn| &turn.by)
   }
@@ -145,6 +174,24 @@ impl Lane {
   pub fn reserve_thought(&mut self, number: u64) -> usize {
     self.agent_goes_on(number);
     self.push(number, What::Gone)
+  }
+
+  pub fn thinks(&mut self, place: usize) {
+    if !matches!(self.items[place].what, What::Thinks) {
+      self.items[place].what = What::Thinks;
+      self.touched.insert(place);
+    }
+  }
+
+  /// The one that runs longest comes first.
+  pub fn running(&self) -> Vec<Arc<Line>> {
+    let mut running: Vec<_> = self
+      .unsettled
+      .iter()
+      .filter_map(|place| self.items[*place].runs())
+      .collect();
+    running.sort_by_key(|(since, _)| *since);
+    running.into_iter().map(|(_, line)| line.clone()).collect()
   }
 
   pub fn finish_thought(&mut self, place: usize, thought: Thinking) {
@@ -430,7 +477,7 @@ impl Lane {
           take_back(text, &mut bytes);
           self.touched.insert(place);
         }
-        What::Says(_, Says::Thought(_)) => continue,
+        What::Thinks | What::Says(_, Says::Thought(_)) => continue,
         What::Says(..) | What::Call(_) => break,
         What::Changed(_) | What::Programs(_) | What::Waits(_) | What::Gone => {}
       }
@@ -562,9 +609,10 @@ impl Lane {
     if self.over(place).is_none() {
       self.unsettled.insert(place);
     }
+    self.lines_up(at);
   }
 
-  pub fn came_back(&mut self, id: &str, at: u64, back: Back) -> Option<(u32, Word)> {
+  pub fn came_back(&mut self, number: u64, id: &str, at: u64, back: Back) -> Option<(u32, Word)> {
     let place = self.last_with(id)?;
     let turn = self.items[place].turn;
     let call = self.call_mut(place).filter(|call| call.back.is_none())?;
@@ -572,6 +620,7 @@ impl Lane {
     let is_no_plan = is_plan && plan::is_empty(&call.arguments);
     let is_settled = !call.is_question();
     let goes_on = call.came_back(at, back);
+    call.came_back = Some(number);
     if is_settled {
       self.unsettled.remove(&place);
     }
@@ -581,6 +630,7 @@ impl Lane {
       let first = turn.plan.map_or(place, |plan| plan.first);
       turn.plan = (!is_no_plan).then_some(Planned { first, last: place });
     }
+    self.lines_up(at);
     goes_on
   }
 
@@ -666,7 +716,7 @@ impl Lane {
     }
   }
 
-  pub fn asks(&mut self, asked: &Arc<Asked>) {
+  pub fn asks(&mut self, asked: &Arc<Asked>, at: u64) {
     match &asked.question {
       Question::Approval(approval) => {
         let now = self.turns.len();
@@ -687,6 +737,7 @@ impl Lane {
           self.tool_names.insert(name, names);
         }
         self.notes_question(asked.number, own);
+        self.lines_up(at);
       }
       Question::Choices(_) | Question::Plan(_) | Question::NewChat(_) => {
         let asking = Asking::new(asked.clone());
@@ -782,6 +833,25 @@ impl Lane {
         None => permit.withdrawn(question),
       }
     }
+    self.lines_up(at);
+  }
+
+  fn lines_up(&mut self, at: u64) {
+    let open = self.unsettled.iter().copied().filter(|place| {
+      let call = self.call(*place);
+      call.is_some_and(|call| is_a_change(&call.tool) && call.back.is_none())
+    });
+    let open: Vec<_> = open.collect();
+    // An edit has no task, but alone it would be asked about at once.
+    let may_edit = open.len() == 1 && !self.ahead.permits.values().any(Permit::asks_for_a_change);
+    for place in open {
+      let Some(call) = self.call_mut(place) else { continue };
+      let runs = call.permit.was_asked || call.has_begun || call.is_edit() && may_edit;
+      if call.awaits_its_turn == runs {
+        call.awaits_its_turn(!runs, at);
+        self.touched.insert(place);
+      }
+    }
   }
 
   pub fn has_tasks(&self) -> bool {
@@ -794,15 +864,21 @@ impl Lane {
     let known = mem::take(&mut self.tasks);
     let gone = known.into_iter().filter(|place| !own.contains_key(place));
     let told = gone.map(|place| (place, None));
+    let mut began_at = None;
     for (place, task) in told.chain(own.iter().map(|(place, task)| (*place, Some(*task)))) {
       if let Some(call) = self.call_mut(place)
         && call.task.as_ref() != task
       {
         call.task = task.cloned();
+        call.has_begun = true;
+        began_at = began_at.max(task.map(|task| task.begun));
         self.touched.insert(place);
       }
     }
     self.tasks = own.into_keys().collect();
+    if let Some(at) = began_at {
+      self.lines_up(at);
+    }
   }
 
   fn call_of(&self, task: &Task) -> Option<usize> {
@@ -875,7 +951,6 @@ impl Lane {
     touched.difference(&bylines).for_each(|place| self.looks_anew(*place));
     // Whether one of these is there depends on what is under it.
     bylines.iter().rev().for_each(|place| self.looks_anew(*place));
-    self.group_thoughts(&touched);
     self.rows.build(&self.items, |old, line| keep(&self.before, old, line));
     let plan = self.plan_at_the_end();
     self.plan = plan.map(|line| keep(&self.before, self.plan.as_ref(), line));
@@ -885,31 +960,6 @@ impl Lane {
       lines.len() == self.lines.len() && lines.iter().zip(&*self.lines).all(|(new, old)| Arc::ptr_eq(new, old));
     if !is_same {
       self.lines = lines.into();
-    }
-  }
-
-  fn group_thoughts(&mut self, touched: &BTreeSet<usize>) {
-    // A plan may disappear between reads and become a row again when the turn ends.
-    let mut before = self.items.len();
-    for &place in touched.iter().rev() {
-      if place >= before {
-        continue;
-      }
-      let divides = |item: &Item| item.kind.has_row() && !item.is_thought();
-      let next = self.items[place..].iter().find(|item| divides(item));
-      let kind = match next.map(|item| item.kind) {
-        Some(Kind::Steps) => Kind::Steps,
-        _ => Kind::Alone,
-      };
-      before = place + usize::from(self.items[place].is_thought());
-      while before > 0 && !divides(&self.items[before - 1]) {
-        before -= 1;
-        let item = &mut self.items[before];
-        if item.is_thought() && item.kind != kind {
-          let was = mem::replace(&mut item.kind, kind);
-          self.rows.turns(before, was, &self.items);
-        }
-      }
     }
   }
 
@@ -974,12 +1024,17 @@ impl Lane {
           }
           _ => {}
         }
-        (Kind::Alone, Some(Line { key: *key, says }))
+        let kind = match says {
+          Says::Thought(_) => Kind::Steps,
+          _ => Kind::Alone,
+        };
+        (kind, Some(Line { key: *key, says }))
       }
       What::Text(text) if !has_reply_text(text) => (Kind::Hidden, None),
       What::Text(_) => (Kind::Text, None),
       What::Waits(says) if !self.has_broken_off => (Kind::Alone, line(says.clone())),
       What::Waits(_) | What::Gone => (Kind::Hidden, None),
+      What::Thinks => (Kind::Steps, None),
       What::Programs(programs) => match self.over_or_broken_off(place) {
         None => (Kind::Hidden, None),
         Some(how) => (Kind::Alone, line(Says::Step(programs.without_call(how)))),
@@ -993,7 +1048,7 @@ impl Lane {
         if is_plan {
           let plan = self.plan_that_stays(place);
           let kind = match plan {
-            Some(_) => Kind::Alone,
+            Some(_) => Kind::Steps,
             None => Kind::KeepsTextsApart,
           };
           return (kind, plan);
@@ -1004,7 +1059,8 @@ impl Lane {
           false => self.over_or_broken_off(place),
         };
         match call.shown(over) {
-          Shown::Nothing => (Kind::Between, None),
+          Shown::Nothing => (Kind::KeepsTextsApart, None),
+          Shown::Runs(step) => (Kind::KeepsTextsApart, line(Says::Step(step))),
           Shown::Together(step) => (Kind::Steps, line(Says::Step(step))),
           Shown::Alone(says) => (Kind::Alone, line(says)),
         }

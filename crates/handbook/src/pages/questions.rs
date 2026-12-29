@@ -14,7 +14,7 @@ use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Stroke;
-use simpleharness_ui::notice::{failed, refused, stopped, working};
+use simpleharness_ui::notice::{broke_off, failed, refused, stopped, working};
 use simpleharness_ui::plan::{self, Fold, Plan, PlanState, PlanStep, fold, plan};
 use simpleharness_ui::question::{Answer, Choice, Press, Question, Round, answers, choice};
 use simpleharness_ui::step::{sums_up, unanswered};
@@ -40,6 +40,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     no_answers(ctx),
     component("step::sums_up").within(COLUMN, "It works", sums_up(&words, Clock::of(ctx).now() - 12_000)),
     failures(ctx),
+    endings(ctx),
     component("notice::working").within(
       COLUMN,
       "At work",
@@ -49,6 +50,7 @@ fn draw(ctx: &mut Ctx) -> Element {
       "Stopped by you",
       stopped(
         ctx,
+        "stopped",
         "You stopped Codex here.",
         [quiet("Try again").id("again-stopped").on_click(|_| {})],
       ),
@@ -476,6 +478,31 @@ fn failures(ctx: &mut Ctx) -> Shown {
         ctx,
         "The runner, which does the work, can’t be started:\nC:\\Users\\Kim\\AppData\\Local\\Programs\\simpleharness\\simpleharness-runner.exe: The system cannot find the file specified. (os error 2)",
         [again("again-runner")],
+      ),
+    )
+}
+
+fn endings(ctx: &mut Ctx) -> Shown {
+  let help = |id: &str, label: &str| quiet(label).id(id.to_owned()).on_click(|_| {});
+  component("notice::broke_off")
+    .within(
+      COLUMN,
+      "With what mends it",
+      broke_off(
+        ctx,
+        "broke-off",
+        "DeepSeek doesn’t accept the key.",
+        [help("ends-replace", "Replace key"), help("ends-again", "Try again")],
+      ),
+    )
+    .within(
+      COLUMN,
+      "A long reason",
+      broke_off(
+        ctx,
+        "broke-off-long",
+        "Codex ended with an error: stream disconnected before completion: the server closed the connection while it sent the answer.",
+        [help("ends-again-long", "Try again")],
       ),
     )
 }

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use lurq::components::Text;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::step::{self as drawn, State, step};
+use simpleharness_ui::step::{self as drawn, State, Word, step};
 use simpleharness_ui::theme::Type;
 use simpleharness_ui::words::address;
 use url::Url;
@@ -70,6 +70,33 @@ impl InPage {
     (used.is_some() || asks.is_some()).then_some(Self { used, is_shown, asks })
   }
 
+  pub fn opens(&self) -> drawn::Opens {
+    match &self.used {
+      Some(_) => drawn::Opens::Pane { is_open: self.is_shown },
+      None => drawn::Opens::Nothing,
+    }
+  }
+
+  fn waits_for_page(&self) -> bool {
+    self.used.as_ref().is_some_and(|(used, _)| used.is_out && used.is_at_it)
+  }
+
+  pub fn counts(&self) -> bool {
+    !self.waits_for_page() && self.asks.is_none()
+  }
+
+  pub fn says(&self, of: &Step, words: &Words, clock: &Clock) -> (String, Vec<Word>, Option<String>) {
+    let did = match self.waits_for_page() && self.asks.is_none() {
+      true => &Did::waits_for_page(),
+      false => &of.did,
+    };
+    let (did, about) = did.says(words, clock);
+    // Who is asked to sign in looks for the site, and not for all that stands behind it.
+    let at = self.used.as_ref().map(|(_, address)| address.clone());
+    let at = at.filter(|at| self.asks.is_none() && !at.is_empty());
+    (did, about, at.or_else(|| of.result(words)))
+  }
+
   pub fn step(
     self,
     id: &str,
@@ -78,24 +105,12 @@ impl InPage {
     clock: &Clock,
     on_press: Arc<dyn Fn() + Send + Sync>,
   ) -> drawn::Step {
-    let waits_for_page = self.used.as_ref().is_some_and(|(used, _)| used.is_out && used.is_at_it);
-    let did = match waits_for_page && self.asks.is_none() {
-      true => &Did::waits_for_page(),
-      false => &of.did,
-    };
-    let (did, about) = did.says(words, clock);
-    // Who is asked to sign in looks for the site, and not for all that stands behind it.
-    let at = self.used.as_ref().map(|(_, address)| address.clone());
-    let at = at.filter(|at| self.asks.is_none() && !at.is_empty());
-    let opens = match &self.used {
-      Some(_) => drawn::Opens::Pane { is_open: self.is_shown },
-      None => drawn::Opens::Nothing,
-    };
+    let (did, about, result) = self.says(of, words, clock);
     let mut shown = step(id, of.state, &did)
       .about(about)
-      .result(at.or_else(|| of.result(words)))
-      .opens(opens, on_press);
-    if waits_for_page || self.asks.is_some() {
+      .result(result)
+      .opens(self.opens(), on_press);
+    if !self.counts() {
       shown = shown.counts(false);
     }
     match self.asks {

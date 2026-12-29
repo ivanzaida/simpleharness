@@ -1,6 +1,6 @@
 mod groups;
 mod helper;
-mod in_page;
+pub mod in_page;
 pub mod output;
 pub mod thought;
 
@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{ElementRef, Memo, Signal};
+use lurq::core::{ElementRef, Memo};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::code::{File, Stands};
@@ -25,8 +25,10 @@ pub(crate) use self::groups::keep_open;
 use self::helper::{HelperIsAt, HelperIsAtProps};
 use self::in_page::{InPage, is_beside};
 use self::output::{AnsweredProps, Printing, PrintingProps, forget};
+use crate::chat::at_work::holds;
 use crate::chat::picture::{AtEnd, AtEndProps, small};
 use crate::chat::title::TitleNow;
+use crate::chat::transcript::TranscriptProps;
 use crate::chat::transcript::reading::Reading;
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat};
@@ -41,6 +43,25 @@ pub struct StepLineProps {
   pub helper: Option<u32>,
   pub line: Arc<Line>,
   pub nested: bool,
+  pub begins_open: bool,
+}
+
+impl StepLineProps {
+  fn is_open(&self) -> bool {
+    match self.chat.fold(self.line.key).get() {
+      Fold::Open => true,
+      Fold::Folded => false,
+      Fold::AsItBegins => self.begins_open,
+    }
+  }
+}
+
+pub fn follows_link(desk: &Desk, chat: &OpenChat, helper: Option<u32>, step: &Step) {
+  if let Some(opens) = step.did.link() {
+    desk.side.open(chat.pane_of(&desk.known, helper, opens));
+  } else if let Some(chat) = step.did.chat() {
+    desk.places.go(Place::Chat(chat));
+  }
 }
 
 /// A memo sees no props, so for another pane it is another one.
@@ -61,10 +82,10 @@ impl Shown {
 pub struct StepLine {
   desk: Desk,
   line: Arc<Mutex<Arc<Line>>>,
-  fold: Signal<Fold>,
   pane: Shown,
   link: Shown,
   title: TitleNow,
+  is_listed: Memo<bool>,
   element: ElementRef,
   placed: Option<(Reading, Key, u64)>,
   on_press: Arc<dyn Fn() + Send + Sync>,
@@ -81,17 +102,25 @@ impl Component for StepLine {
       helper,
       line,
       nested,
+      begins_open,
     } = ctx.props::<StepLineProps>().clone();
-    let (key, fold) = (line.key, chat.fold(line.key));
+    let (key, is_open) = (line.key, ctx.props::<StepLineProps>().is_open());
     let line = Arc::new(Mutex::new(line));
     let (element, of_link) = (ElementRef::new(), chat.clone());
     let reading = ctx.use_context::<Reading>();
     let placed = reading.clone().map(|reading| {
-      let number = reading.step(key, &element, nested, fold.get_untracked() == Fold::Open);
+      let number = reading.step(key, &element, nested, is_open);
       (reading, key, number)
     });
+    let is_listed = {
+      let of = TranscriptProps {
+        chat: chat.clone(),
+        helper,
+      };
+      ctx.memo(move || holds(&of, key))
+    };
     let on_press = {
-      let (desk, line, fold, element) = (desk.clone(), line.clone(), fold.clone(), element.clone());
+      let (desk, line, element) = (desk.clone(), line.clone(), element.clone());
       Arc::new(move || {
         let line = now(&line);
         if let Says::Thought(thought) = &line.says {
@@ -108,9 +137,13 @@ impl Component for StepLine {
           desk.side.open(Pane::Browser);
           return;
         }
-        let was_open = fold.get_untracked() == Fold::Open;
+        let fold = chat.fold(line.key);
+        let was_open = match fold.get_untracked() {
+          Fold::AsItBegins => begins_open,
+          fold => fold == Fold::Open,
+        };
         if was_open {
-          forget(&chat, key);
+          forget(&chat, line.key);
         } else if let Some(reading) = &reading {
           reading.opens(&element);
         }
@@ -122,20 +155,16 @@ impl Component for StepLine {
       Arc::new(move |_| {
         let line = now(&line);
         let Says::Step(step) = &line.says else { return };
-        if let Some(opens) = step.did.link() {
-          desk.side.open(chat.pane_of(&desk.known, helper, opens));
-        } else if let Some(chat) = step.did.chat() {
-          desk.places.go(Place::Chat(chat));
-        }
+        follows_link(&desk, &chat, helper, step);
       })
     };
     Self {
       desk,
       line,
-      fold,
       pane: Shown::default(),
       link: Shown::default(),
       title: TitleNow::default(),
+      is_listed,
       element,
       placed,
       on_press,
@@ -149,20 +178,29 @@ impl Component for StepLine {
       helper,
       line,
       nested,
+      ..
     } = ctx.props::<StepLineProps>().clone();
-    *self.line.lock().unwrap_or_else(PoisonError::into_inner) = line.clone();
+    let before = {
+      let mut own = self.line.lock().unwrap_or_else(PoisonError::into_inner);
+      std::mem::replace(&mut *own, line.clone())
+    };
+    // The line has another id once a second step stands in it, and the focus goes with the old one.
+    if before.key != line.key && self.element.focus_visible_within_signal().get_untracked() {
+      ctx.focus_visible(&self.element);
+    }
     if let Says::Thought(thought) = &line.says {
       return Column::new()
         .width(ALL)
         .overflow_visible()
         .ref_element(self.element.clone())
-        .child(thought::draw(ctx, &chat, thought, true, nested, self.on_press.clone()));
+        .child(thought::draw(ctx, &chat, thought, nested, self.on_press.clone()));
     }
     let Says::Step(said) = &line.says else {
       return Column::new();
     };
     let id = format!("step-{}", line.key);
-    let is_open = self.fold.get() == Fold::Open;
+    let is_listed = matches!(line.key, Key::Entry(_)) && self.is_listed.get();
+    let is_open = !is_listed && ctx.props::<StepLineProps>().is_open();
     let shown_as = |pane: &Pane| chat.pane_of(&self.desk.known, helper, pane);
     let opens = match &said.opens {
       Opens::Nothing => drawn::Opens::Nothing,
@@ -171,6 +209,7 @@ impl Component for StepLine {
         (Pane::File { .. }, false) => drawn::Opens::Nothing,
         (_, is_open) => drawn::Opens::Pane { is_open },
       },
+      _ if is_listed => drawn::Opens::Nothing,
       _ => drawn::Opens::Below { is_open },
     };
     let link_in_pane = said
@@ -215,6 +254,10 @@ impl Component for StepLine {
       };
       let at_end = ctx.mount_keyed::<AtEnd>("at-end", props);
       shown = shown.at_end(ctx, at_end);
+      // Only what others join has to stay as high as it was. Two others can stand right below each other.
+      if said.is_joined && !nested {
+        shown = shown.keeps_its_height();
+      }
     }
     let helped = match (&said.opens, said.state) {
       (Opens::Pane(Pane::Helpers { helper: Some(helper) }), State::Running { .. }) => {
@@ -289,11 +332,11 @@ fn now(line: &Mutex<Arc<Line>>) -> Arc<Line> {
   line.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
-fn name(about: &[Word]) -> String {
+pub fn name(about: &[Word]) -> String {
   about.iter().map(Word::in_one_line).collect::<Vec<_>>().join(" ")
 }
 
-fn below(
+pub fn below(
   ctx: &mut Ctx,
   (chat, helper): (&OpenChat, Option<u32>),
   line: &Line,
@@ -364,6 +407,7 @@ fn below(
           helper,
           line: line.clone(),
           nested: true,
+          begins_open: false,
         };
         ctx.mount_keyed::<StepLine>(&line.key.to_string(), props)
       });

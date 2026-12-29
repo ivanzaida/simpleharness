@@ -26,7 +26,14 @@ use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const TEN_LINES: f32 = 196.0;
+const TOLD_OF_AFTER: Duration = Duration::from_millis(500);
 const ROW_AND_REST_BELOW: f32 = 8.0 + 24.0 + 8.0;
+/// The line at work stands where the row under a reply comes, and is as high as a step.
+const BELOW_THE_WORK: f32 = 12.0;
+const STEP: f32 = 20.0;
+const BETWEEN_STEPS: f32 = 8.0;
+const ROOM_FOR_STEPS: f32 = STEP + BETWEEN_STEPS;
+const BELOW_A_REPLY: f32 = ROOM_FOR_STEPS + ROW_AND_REST_BELOW;
 
 fn with(chat: Conversation) -> Stage {
   Stage::with(scene::world_with(chat))
@@ -95,9 +102,24 @@ fn opens(screen: &mut Screen<'_>, says: &str, what: &str) -> String {
   let line = step(screen, says);
   tabs_to(screen, &line);
   screen.key("Enter");
-  let below = format!("{line}-{what}");
-  screen.awaits_id(&below);
-  below
+  below(screen, &line, what)
+}
+
+/// What the line at work has below it bears the name of the step.
+#[track_caller]
+fn below(screen: &mut Screen<'_>, line: &str, what: &str) -> String {
+  if !line.starts_with("at-work") {
+    let below = format!("{line}-{what}");
+    screen.awaits_id(&below);
+    return below;
+  }
+  let mut found = None;
+  screen.until(&format!("the step at work has its {what}"), |screen| {
+    let ids = screen.ids("step-");
+    found = ids.into_iter().find(|id| id.ends_with(&format!("-{what}")));
+    found.is_some()
+  });
+  found.unwrap()
 }
 
 fn numbered(lines: usize) -> String {
@@ -110,6 +132,7 @@ fn shown(screen: &Screen<'_>) -> OpenChat {
 
 fn is_whole(id: &str, begin: &str) -> bool {
   id[begin.len()..]
+    .trim_end_matches("-listed")
     .trim_end_matches("-more")
     .trim_end_matches("-times")
     .parse::<u64>()
@@ -123,10 +146,21 @@ fn all(screen: &Screen<'_>, begin: &str) -> Vec<String> {
 
 #[track_caller]
 fn step(screen: &mut Screen<'_>, says: &str) -> String {
+  let find = |screen: &mut Screen<'_>| {
+    let steps = all(screen, "step-");
+    let at_work = screen.ids("at-work");
+    steps
+      .into_iter()
+      .chain(at_work)
+      .find(|id| screen.text(id).contains(says))
+  };
+  screen.settle();
+  if find(screen).is_none() {
+    screen.wait(TOLD_OF_AFTER);
+  }
   let mut found = None;
   screen.until(&format!("a step says “{says}”"), |screen| {
-    let steps = all(screen, "step-");
-    found = steps.into_iter().find(|id| screen.text(id).contains(says));
+    found = find(screen);
     found.is_some()
   });
   found.unwrap()
@@ -172,8 +206,7 @@ fn transcript_shows_an_agent_at_work_and_what_its_helper_is_at() {
     "The timetable import loses the last row",
     "Claude Code",
     "Opus 5.6",
-    "Searched for",
-    "Read csv.rs",
+    "Explored 1 file, 1 search",
     "The loop only keeps lines",
     "Edited csv.rs",
     "tests to DeepSeek 48 s",
@@ -409,14 +442,13 @@ fn transcript_opens_no_step_that_has_failed() {
     screen.open(CSV);
     let read = reply(&mut screen, "I begin.");
     all_are_folded(&mut screen, &[]);
-    let line = all(&screen, "step-").pop().unwrap();
-    let places = |screen: &mut Screen<'_>| [&read, &line].map(|id| (screen.bounds(id).y, screen.bounds(id).height));
-    let stood = places(&mut screen);
+    let (text, work) = (screen.bounds(&read), screen.bounds("at-work"));
     stage.chat(CSV, |chat| chat.fails(call, "the reason"));
     let result = if call == "mail" { "not delivered" } else { "failed" };
     screen.awaits(result);
     all_are_folded(&mut screen, &[result]);
-    assert_eq!(places(&mut screen), stood, "{call}");
+    assert_eq!(screen.bounds("at-work"), work, "{call}");
+    assert_eq!(screen.bounds(&read), text, "{call}");
     stage.chat(CSV, |chat| chat.ends(Ended::Done));
     all_are_folded(&mut screen, &[result]);
     screen.open(ROUTES);
@@ -449,6 +481,8 @@ fn transcript_opens_no_command_that_has_failed_and_moves_nothing() {
   all_are_folded(&mut screen, &["exit code 2"]);
   let stands = screen.bounds(&line);
   assert_eq!((stands.y, stands.height), (stood.y, stood.height));
+  let failed = step(&mut screen, "exit code 2");
+  assert_eq!(screen.bounds(&failed).y, stood.y - STEP - BETWEEN_STEPS);
 
   stage.chat(CSV, |chat| {
     chat.text("And the tests.");
@@ -477,7 +511,12 @@ fn transcript_leaves_a_command_open_that_fails_after_it_was_opened() {
   screen.awaits("exit code 1");
   screen.settle();
   assert!(screen.shows("the reason"));
-  assert_eq!(screen.bounds(&output), stood);
+  let stands = screen.bounds(&output);
+  assert_eq!(
+    (stands.y, stands.height),
+    (stood.y - ROOM_FOR_STEPS, stood.height),
+    "its line has taken the room"
+  );
   stage.chat(CSV, |chat| chat.ends(Ended::Done));
   screen.open(ROUTES);
   screen.settle();
@@ -738,6 +777,8 @@ fn transcript_shows_the_answer_when_there_is_no_output() {
   });
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
+  let both = step(&mut screen, "Ran 2 commands");
+  screen.click(&both);
   let early = step(&mut screen, "cargo fmt");
   screen.click(&early);
   screen.awaits("It could not begin.");
@@ -774,6 +815,9 @@ fn transcript_says_what_of_a_long_output_is_not_shown_and_what_is_not_kept() {
   });
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
+  let both = step(&mut screen, "Running cargo bench");
+  assert!(screen.text(&both).contains("1 more"));
+  screen.click(&both);
   for (command, last, says) in [
     (
       "cargo bench",
@@ -782,13 +826,11 @@ fn transcript_says_what_of_a_long_output_is_not_shown_and_what_is_not_kept() {
     ),
     ("cargo doc", "the last", "1 MB before this are not shown"),
   ] {
-    let running = step(&mut screen, command);
-    screen.click(&running);
     screen.awaits(last);
-    let output = format!("{running}-output");
+    let running = step(&mut screen, &format!("Running {command}"));
+    let output = below(&mut screen, &running, "output");
     screen.scroll(&output, -1_000_000.0);
     screen.until("its beginning is there", |screen| screen.text(&output).contains(says));
-    screen.click(&running);
   }
 }
 
@@ -804,6 +846,8 @@ fn transcript_says_that_an_output_went_with_its_runner() {
   let lost = step(&mut screen, "broke off");
   screen.awaits("The output is no longer there");
 
+  // It lies where the other line was. A second click there too soon is ignored.
+  screen.wait(Duration::from_secs(1));
   screen.click(&lost);
   screen.until("it is folded", |screen| !screen.shows("no longer there"));
   stage.forget_asked();
@@ -910,6 +954,9 @@ fn transcript_leaves_the_keys_to_the_box_that_has_the_focus() {
   let stage = with(chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
+  let both = step(&mut screen, "Ran 2 commands");
+  tabs_to(&mut screen, &both);
+  screen.key("Enter");
   let short = opened(&mut screen, "cargo fmt");
   let output = opened(&mut screen, "cargo test");
   let file = opens(&mut screen, "Writing rows.rs", "file");
@@ -979,7 +1026,8 @@ fn transcript_makes_a_short_output_no_higher_than_it_is() {
   screen.click(&running);
   screen.awaits("running 3 tests");
   screen.settle();
-  let height = screen.bounds(&format!("{running}-output")).height;
+  let output = below(&mut screen, &running, "output");
+  let height = screen.bounds(&output).height;
   assert_eq!(height, 7.0 * 18.0 + 16.0);
 }
 
@@ -1032,11 +1080,10 @@ fn transcript_shows_a_file_while_it_is_written() {
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   let writing = step(&mut screen, "Writing rows.rs");
-  let file = format!("{writing}-file");
   screen.settle();
-  assert!(!screen.is_there(&file), "it does not open by itself");
+  assert!(!screen.shows("let row_1 = 1;"), "it does not open by itself");
   screen.click(&writing);
-  screen.awaits_id(&file);
+  let file = below(&mut screen, &writing, "file");
   assert!(screen.shows("let row_1 = 1;"), "of a long one the beginning is there");
   assert!(!screen.shows("let row_40 = 40;"));
   screen.click(&writing);
@@ -1117,7 +1164,7 @@ fn transcript_stays_at_the_end_while_more_comes() {
       let last = screen.bounds(&last);
       assert_eq!(
         last.y + last.height,
-        end(&mut screen) - ROW_AND_REST_BELOW,
+        end(&mut screen) - BELOW_A_REPLY,
         "after {more} answers"
       );
     }
@@ -1129,7 +1176,7 @@ fn transcript_stays_at_the_end_while_more_comes() {
   let last = screen.bounds(&last);
   assert_eq!(
     last.y + last.height,
-    end(&mut screen) - ROW_AND_REST_BELOW,
+    end(&mut screen) - BELOW_A_REPLY,
     "what an agent asks takes from the lines"
   );
 
@@ -1156,7 +1203,7 @@ fn transcript_stays_at_the_end_while_more_comes() {
   screen.settle();
   let last = reply(&mut screen, "A long answer.");
   let last = screen.bounds(&last);
-  assert_eq!(last.y + last.height, end(&mut screen) - ROW_AND_REST_BELOW);
+  assert_eq!(last.y + last.height, end(&mut screen) - BELOW_A_REPLY);
   assert!(!screen.is_there("lines-end"));
   assert_eq!(screen.focus().as_deref(), Some("lines"));
 }
@@ -1329,7 +1376,7 @@ fn transcript_of_five_thousand_lines_opens_at_its_end_and_is_found_again_in_its_
   screen.open(CSV);
   let last = reply(&mut screen, "Answer 1700,");
   let opened = screen.bounds(&last);
-  assert_eq!(opened.y + opened.height, end(&mut screen) - ROW_AND_REST_BELOW);
+  assert_eq!(opened.y + opened.height, end(&mut screen) - BELOW_A_REPLY);
   let before = reply(&mut screen, "Answer 1699,");
   let apart = opened.y - screen.bounds(&before).y;
   let reading = shown(&screen).own::<Reading>(Key::Entry(0)).get_untracked();
@@ -1468,7 +1515,7 @@ fn transcript_leaves_the_end_and_follows_it_again_with_the_wheel_held_down() {
   let last = screen.bounds(&last);
   assert_eq!(
     last.y + last.height,
-    end(&mut screen) - ROW_AND_REST_BELOW,
+    end(&mut screen) - BELOW_A_REPLY,
     "it is followed again"
   );
 }
@@ -1491,6 +1538,9 @@ fn transcript_leaves_the_wheel_to_a_box_that_can_go_up_or_down() {
   let stage = with(chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
+  let both = step(&mut screen, "Ran 2 commands");
+  tabs_to(&mut screen, &both);
+  screen.key("Enter");
   let short = opened(&mut screen, "cargo fmt");
   let output = opened(&mut screen, "cargo test");
   let file = opens(&mut screen, "Writing rows.rs", "file");
@@ -2041,6 +2091,8 @@ fn transcript_shows_the_pictures_of_a_message_and_of_a_step() {
   assert_eq!((one.width, two.width), (192.0, 90.0));
   assert_eq!(two.x, one.x + one.width + 8.0);
   assert_eq!(one.y, two.y);
+  let all_steps = step(&mut screen, "explored");
+  screen.click(&all_steps);
   let read = step(&mut screen, "Read page.png");
   let brought = format!("{read}-picture-1");
   assert!(!screen.is_there(&brought));
@@ -2165,14 +2217,14 @@ fn transcript_shows_the_lines_of_a_helper_from_its_task_on() {
   let file = screen.bounds(&file);
   assert_eq!(file.width, 519.0 - 24.0);
   assert_eq!(file.height, 256.0, "twelve lines of it");
-  assert!(screen.shows("DeepSeek") && screen.shows("Read error.rs"));
+  assert!(screen.shows("DeepSeek") && screen.shows("Explored 2 files"));
   let order = screen.texts();
   let place = |says: &str| {
     order
       .find(says)
       .unwrap_or_else(|| panic!("“{says}” is missing in {order}"))
   };
-  assert!(place("DeepSeek") < place("Read error.rs") && place("Read error.rs") < place("Writing"));
+  assert!(place("DeepSeek") < place("Explored 2 files") && place("Explored 2 files") < place("Writing"));
   screen.picture("helper-lines");
 }
 
@@ -2429,15 +2481,21 @@ fn thought_of_two_hundred_thousand_letters_builds_only_what_is_in_view() {
   });
   assert_eq!(rendered["ThoughtBody"], 1, "{rendered:?}");
   assert_eq!(rendered["LineRow"], 1, "{rendered:?}");
+  assert!(screen.shows("Thinking 14 s"), "{}", screen.texts());
   screen.scroll("lines", -1_000_000.0);
   screen.awaits("Clue 0 ");
   screen.settle();
-  assert!(screen.shows("Thinking 14 s"), "{}", screen.texts());
-  assert_eq!(step(&mut screen, "Thinking"), id);
   let built = parts_built(&screen, id);
   assert!(built.len() <= 3 && built[0] == 0, "{built:?}");
 
   stage.chat(CSV, |chat| chat.ends(Ended::Stopped));
+  screen.settle();
+  assert_eq!(
+    parts_built(&screen, id),
+    built,
+    "nobody takes the words away from who reads them"
+  );
+  screen.scroll("lines", 1_000_000.0);
   screen.awaits("Thought 14 s, stopped");
   screen.settle();
   assert_eq!(parts_built(&screen, id), Vec::<usize>::new());
@@ -2464,7 +2522,10 @@ fn thought_that_grows_moves_nobody_who_has_scrolled_up() {
   screen.settle();
   let last = *parts_built(&screen, "step-3").last().unwrap();
   let last = screen.bounds(&format!("step-3-words-{last}"));
-  assert_eq!(last.y + last.height, end(&mut screen) - ROW_AND_REST_BELOW);
+  assert_eq!(
+    last.y + last.height,
+    end(&mut screen) - BELOW_THE_WORK - STEP - BETWEEN_STEPS - ROOM_FOR_STEPS
+  );
 
   screen.scroll("lines", -5000.0);
   screen.awaits_id("lines-end");
@@ -2484,18 +2545,18 @@ fn thought_opened_while_it_came_stands_the_same_once_it_is_done() {
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.awaits("Last clue.");
-  screen.scroll("lines", -1_000_000.0);
   screen.settle();
   let line = step(&mut screen, "Thinking");
   screen.click(&line);
-  screen.until("folded", |screen| !screen.shows("Clue 0 "));
+  screen.until("folded", |screen| !screen.shows("Last clue."));
   screen.click(&line);
-  screen.awaits("Clue 0 ");
+  screen.awaits("Last clue.");
   screen.settle();
-  screen.scroll("lines", 5000.0);
+  screen.scroll("lines", -5000.0);
   screen.settle();
-  let seen = part_in_view(&mut screen, &line);
-  let (stood, built) = (screen.bounds(&seen), parts_built(&screen, &line));
+  let id = "step-3";
+  let seen = part_in_view(&mut screen, id);
+  let (stood, built) = (screen.bounds(&seen), parts_built(&screen, id));
   stage.chat(CSV, |chat| {
     chat.text("Here it is.");
     chat.ends(Ended::Done);
@@ -2503,7 +2564,7 @@ fn thought_opened_while_it_came_stands_the_same_once_it_is_done() {
   screen.until("done", |screen| !screen.shows("Thinking"));
   screen.settle();
   assert_eq!(screen.bounds(&seen), stood);
-  assert_eq!(parts_built(&screen, &line), built);
+  assert_eq!(parts_built(&screen, id), built);
   screen.scroll("lines", 1_000_000.0);
   screen.awaits("Here it is.");
   screen.settle();
@@ -2511,24 +2572,29 @@ fn thought_opened_while_it_came_stands_the_same_once_it_is_done() {
 }
 
 #[test]
-fn thought_with_words_waits_for_the_gap_after_a_step() {
+fn thought_shows_its_words_at_once_and_the_line_does_not_fall_back_to_it() {
   let mut chat = begun("Check.");
   chat.calls("a", "read_file", json!({"path":"a.rs"}));
   chat.ends_at(scene::now());
   let stage = with(chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
+  screen.settle();
+  assert!(screen.shows("Thinking"), "what is over in a moment is not told of");
+  screen.wait(TOLD_OF_AFTER);
   screen.awaits("Reading");
   stage.chat(CSV, |chat| {
+    chat.at = scene::now() + 500;
     chat.gives("a", "1");
     chat.step(Step::Thought("A clue.".into()));
   });
   screen.awaits("Read a.rs");
-  screen.wait(Duration::from_millis(299));
-  assert!(!screen.shows("Thinking") && !screen.shows("A clue."));
-  screen.wait(Duration::from_millis(1));
   screen.awaits("A clue.");
-  assert!(screen.shows("Thinking"));
+  screen.wait(Duration::from_millis(499));
+  assert!(screen.text("at-work").contains("Reading") && !screen.shows("Thinking"));
+  screen.wait(Duration::from_millis(1));
+  screen.awaits("Thinking");
+  assert!(!screen.shows("Reading"));
 }
 
 #[test]
@@ -2541,6 +2607,7 @@ fn thought_after_a_gap_is_there_for_who_had_scrolled_up() {
   let stage = with(chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
+  screen.wait(TOLD_OF_AFTER);
   screen.awaits("Reading");
   screen.settle();
   screen.scroll("lines", -1_000_000.0);
@@ -2551,7 +2618,7 @@ fn thought_after_a_gap_is_there_for_who_had_scrolled_up() {
     chat.step(Step::Thought("A clue.".into()));
   });
   screen.settle();
-  screen.wait(Duration::from_millis(400));
+  screen.wait(Duration::from_secs(1));
   screen.settle();
   screen.scroll("lines", 1_000_000.0);
   screen.awaits("Read a.rs");
@@ -2564,37 +2631,38 @@ fn thought_after_a_gap_is_there_for_who_had_scrolled_up() {
 }
 
 #[test]
-fn thought_opened_while_it_comes_stays_under_the_pointer_and_a_short_one_is_followed() {
-  for (first, is_long) in [(600, true), (3, false)] {
-    let stage = with(thinks(clues(0, first)));
+fn thought_folds_and_opens_above_the_line_which_stays_under_the_pointer() {
+  for count in [600, 3] {
+    let mut chat = long(12);
+    chat.said("Check.");
+    chat.begins(&scene::codex());
+    chat.step(Step::Thought(clues(0, count)));
+    let stage = with(chat);
     let mut screen = Screen::on(&stage);
     screen.open(CSV);
-    screen.awaits(&format!("Clue {} ", first - 1));
+    let last = format!("Clue {} ", count - 1);
+    screen.awaits(&last);
     screen.settle();
-    if is_long {
-      screen.scroll("lines", -1_000_000.0);
-      screen.settle();
-    }
     let line = step(&mut screen, "Thinking");
     screen.click(&line);
-    screen.until("folded", |screen| !screen.shows("Clue 0 "));
+    screen.until("folded", |screen| !screen.shows(&last));
     screen.settle();
-    screen.click(&line);
-    screen.awaits("Clue 0 ");
-    screen.settle();
-    assert!(screen.in_view(&line));
     let stood = screen.bounds(&line);
-    stage.chat(CSV, |chat| {
-      chat.step(Step::Thought(clues(first, first + 60)));
-    });
+    screen.click(&line);
+    screen.awaits(&last);
     screen.settle();
-    if is_long {
-      assert_eq!(screen.bounds(&line), stood);
-    } else {
-      assert!(screen.shows("Clue 62 ") && !screen.is_there("lines-end"));
-      let part = screen.bounds(&format!("{line}-words-0"));
-      assert_eq!(part.y + part.height, end(&mut screen) - ROW_AND_REST_BELOW);
-    }
+    assert_eq!(screen.bounds(&line), stood);
+    stage.chat(CSV, |chat| {
+      chat.step(Step::Thought(clues(count, count + 60)));
+    });
+    screen.awaits(&format!("Clue {} ", count + 59));
+    screen.settle();
+    let parts = screen.ids("step-").into_iter().filter(|id| id.contains("-words-"));
+    let ends = parts.map(|id| screen.bounds(&id)).map(|part| part.y + part.height);
+    let ends = ends.fold(0.0, f32::max);
+    let work = screen.bounds(&line);
+    assert_eq!(ends + ROOM_FOR_STEPS + BETWEEN_STEPS, work.y);
+    assert_eq!(work.y + work.height, end(&mut screen) - BELOW_THE_WORK);
   }
 }
 
@@ -2622,29 +2690,32 @@ fn thought_being_read_stays_in_view_when_it_joins_a_group() {
     screen.settle();
     if is_live {
       screen.awaits("Clue 599 ");
-      screen.scroll("lines", -1_000_000.0);
-      screen.settle();
     }
     let line = step(&mut screen, if is_live { "Thinking" } else { "Thought" });
     if is_live {
       screen.click(&line);
-      screen.until("folded", |screen| !screen.shows("Clue 0 "));
+      screen.until("folded", |screen| !screen.shows("Clue 599 "));
       screen.settle();
     }
     screen.click(&line);
-    screen.awaits("Clue 0 ");
+    screen.awaits(if is_live { "Clue 599 " } else { "Clue 0 " });
     screen.settle();
-    screen.scroll("lines", 5000.0);
+    screen.scroll("lines", if is_live { -5000.0 } else { 5000.0 });
     screen.settle();
-    let seen = part_in_view(&mut screen, &line);
+    let words = screen.ids("step-").into_iter().find(|id| id.contains("-words-"));
+    let words = words.expect("a part is built");
+    let (thought, _) = words.split_once("-words-").unwrap();
+    let seen = part_in_view(&mut screen, thought);
     let view = screen.bounds("lines");
     let read = |screen: &mut Screen<'_>| {
       let part = screen.bounds(&seen);
       (view.y - part.y) / part.height
     };
     let before = read(&mut screen);
-    stage.chat(CSV, |chat| calls(chat, 3..4));
-    step(&mut screen, "Explored");
+    stage.chat(CSV, |chat| {
+      calls(chat, 3..4);
+      chat.text("Found it.");
+    });
     screen.settle();
     assert!(screen.is_there(&seen), "live: {is_live}, {}", screen.texts());
     let after = read(&mut screen);
@@ -2706,7 +2777,7 @@ fn thought_leaves_as_much_room_below_it_as_every_other_line() {
   screen.settle();
   let line = step(&mut screen, "Thinking");
   let line = screen.bounds(&line);
-  assert_eq!(line.y + line.height, end(&mut screen) - ROW_AND_REST_BELOW);
+  assert_eq!(line.y + line.height, end(&mut screen) - BELOW_THE_WORK);
 }
 
 #[test]
@@ -2729,8 +2800,8 @@ fn thought_folds_for_one_turn_and_an_explicit_open_survives_the_reply() {
   stage.chat(CSV, |chat| {
     chat.uses("a", "read_file", json!({"path":"a.rs"}), "a");
     chat.step(Step::Thought("Next clue".into()));
-    chat.ends_at(scene::now() - 4000);
   });
+  screen.wait(Duration::from_secs(4));
   screen.awaits("Thinking 4 s");
   assert!(!screen.shows("Next clue"));
   let id = step(&mut screen, "Thinking");
@@ -2751,18 +2822,24 @@ fn thought_has_a_three_second_clock_and_no_flash_between_steps() {
   chat.ends_at(scene::now());
   let stage = with(chat);
   let mut screen = Screen::on(&stage);
+  let goes_to = |after: u64| stage.chat(CSV, |chat| chat.at = scene::now() + after);
   screen.open(CSV);
   let id = step(&mut screen, "Thinking");
   screen.wait(Duration::from_millis(2999));
   assert!(screen.text(&id).ends_with("Thinking"));
   screen.wait(Duration::from_millis(1));
   screen.awaits("Thinking 3 s");
+  goes_to(3000);
   stage.chat(CSV, |chat| chat.calls("a", "read_file", json!({"path":"a.rs"})));
+  screen.wait(Duration::from_millis(499));
+  assert!(screen.shows("Thinking 3 s"));
+  screen.wait(Duration::from_millis(1));
   screen.awaits("Reading");
   assert!(!screen.shows("Thinking"));
+  goes_to(3500);
   stage.chat(CSV, |chat| chat.gives("a", "1"));
   screen.awaits("Read a.rs");
-  screen.wait(Duration::from_millis(299));
+  screen.wait(Duration::from_millis(499));
   assert!(!screen.shows("Thinking"));
   screen.wait(Duration::from_millis(1));
   screen.awaits("Thinking");
@@ -2831,13 +2908,17 @@ fn thought_wraps_downwards_and_whole_in_a_narrow_light_window() {
   let mut screen = Screen::on(crate::support::screen::light(&stage));
   screen.open(CSV);
   screen.resize(720, 480);
-  let id = step(&mut screen, "Thinking");
+  screen.awaits("Thinking");
+  let id = "step-3".to_owned();
   screen.settle();
   let part = format!("{id}-words-0");
   let came = screen.bounds(&part);
   let line = simpleharness_ui::theme::Type::Label.wrapped_line();
   assert!(came.height > 10.0 * line && came.height % line == 0.0, "{came:?}");
-  assert_eq!(came.y + came.height, end(&mut screen) - ROW_AND_REST_BELOW);
+  assert_eq!(
+    came.y + came.height,
+    end(&mut screen) - BELOW_THE_WORK - STEP - BETWEEN_STEPS - ROOM_FOR_STEPS
+  );
   screen.picture("thought-narrow");
 
   stage.chat(CSV, |chat| chat.ends(Ended::Done));
@@ -3007,14 +3088,14 @@ fn transcript_keeps_visible_reads_in_place_when_an_edit_joins_them() {
 
 #[test]
 fn transcript_keeps_output_in_view_when_it_gains_a_parent() {
-  for count in [2, 3] {
+  for count in [1, 3] {
     let mut chat = before_group();
     for i in 1..=count {
       runs(&mut chat, i, &format!("test {i}"));
       chat.prints(i, &format!("report {i}\n"));
       over(&mut chat, i, 0);
     }
-    let next = if count == 2 { "check" } else { "test 3" };
+    let next = if count == 1 { "check" } else { "test 3" };
     runs(&mut chat, count + 1, next);
     chat.text("More to come.");
     let stage = with(chat);
@@ -3064,11 +3145,7 @@ fn transcript_keeps_an_open_group_when_an_earlier_call_joins_or_merges_it() {
     let stage = with(chat);
     let mut screen = Screen::on(&stage);
     screen.open(CSV);
-    let running = step(&mut screen, "Running test");
-    let group = all(&screen, "step-")
-      .into_iter()
-      .find(|id| screen.text(id).contains("Ran 3 commands") && screen.bounds(id).y > screen.bounds(&running).y)
-      .unwrap();
+    let group = step(&mut screen, &format!("Ran {} commands", earlier + 3));
     screen.click(&group);
     let id = step(&mut screen, &format!("Ran test {}", earlier + 3));
     screen.settle();
@@ -3085,7 +3162,12 @@ fn transcript_keeps_an_open_group_when_an_earlier_call_joins_or_merges_it() {
     screen.settle();
     assert_eq!(screen.said(&merged, "a11y_expanded").as_deref(), Some("true"));
     assert!(screen.in_view(&id));
-    assert_eq!(screen.bounds(&id).y, y);
+    let up = if earlier == 3 { 0.0 } else { STEP + BETWEEN_STEPS };
+    assert_eq!(
+      screen.bounds(&id).y,
+      y - up,
+      "a line comes below it, and what is read stays"
+    );
     if earlier == 3 {
       assert!(screen.shows("report 6"));
     }
@@ -3140,7 +3222,9 @@ fn transcript_frames_a_plan_apart_from_the_steps_and_the_message_box() {
     let block = block_of_plan(&screen);
     let read = step(&mut screen, "Read");
     let (read, framed) = (screen.bounds(&read), screen.bounds(&block));
-    assert_eq!(framed.y, read.y + read.height + 8.0);
+    let work = screen.bounds("at-work");
+    assert_eq!(work.y, read.y + read.height + BETWEEN_STEPS);
+    assert_eq!(framed.y, work.y + work.height + BETWEEN_STEPS);
     assert_eq!(framed.x, read.x);
     assert_eq!(screen.sticks_out_of(&block), Vec::<String>::new());
     assert!(screen.shows(LONG_STEP));
@@ -3155,8 +3239,9 @@ fn transcript_frames_a_plan_apart_from_the_steps_and_the_message_box() {
   let block = block_of_plan(&screen);
   let thinking = step(&mut screen, "Thinking");
   let (framed, thinking) = (screen.bounds(&block), screen.bounds(&thinking));
-  assert_eq!((thinking.x, thinking.y), (framed.x, framed.y + framed.height + 8.0));
-  screen.picture("plan-above-thinking");
+  assert_eq!(framed.x, thinking.x);
+  assert_eq!(framed.y, thinking.y + thinking.height + BETWEEN_STEPS);
+  screen.picture("plan-below-thinking");
 }
 
 #[test]

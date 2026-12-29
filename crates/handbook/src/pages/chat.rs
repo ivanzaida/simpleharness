@@ -9,6 +9,7 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::memory::{Background, Memory, SaidBefore, Written};
 use simpleharness_link::question::ProposedPlan;
+use simpleharness_ui::at_work::{self, AtWork, Does};
 use simpleharness_ui::chat::{
   WithCommand, begins, byline, changes_line, file_link, goes_on_from, not_compacted, summed_up, your_message,
   your_message_with_command,
@@ -96,6 +97,7 @@ fn draw(ctx: &mut Ctx) -> Element {
       .state("With its model", byline("Codex", "GPT-6.3-Astra"))
       .state("Without", byline("Claude Code", "")),
     steps(ctx),
+    at_work(ctx),
     component("step::Thought")
       .within(COLUMN, "While thinking and opened later", thought("thought"))
       .within(NARROW, "In a narrow window", thought("thought-narrow")),
@@ -588,6 +590,71 @@ fn steps(ctx: &mut Ctx) -> Shown {
       ),
     );
   more(shown)
+}
+
+fn at_work(ctx: &mut Ctx) -> Shown {
+  let (now, words) = (Clock::of(ctx).now(), Words::of(ctx));
+  let line = |id: &str, does: Does, seconds: u64, opens: Opens| {
+    let line = AtWork {
+      id: id.into(),
+      does,
+      since: now - seconds * 1000,
+      counts: seconds >= 3,
+      opens,
+      link_in_pane: false,
+      on_press: Arc::new(|| {}),
+      on_link: Arc::new(|_| {}),
+      below: None,
+    };
+    at_work::at_work(&words, line)
+  };
+  let runs = |did: &str, about: Word, more: usize| Does::Runs {
+    did: did.to_owned(),
+    about: [about].into(),
+    result: None,
+    more,
+  };
+  let clippy = |more| runs("Running", code("cargo clippy --workspace"), more);
+  let below = |is_open| Opens::Below { is_open };
+  component("at_work::at_work")
+    .within(COLUMN, "Thinking", line("work-thinks", Does::Thinks, 4, Opens::Nothing))
+    .within(
+      COLUMN,
+      "Thinking, with its thoughts above it",
+      line("work-tells", Does::Thinks, 13, below(true)),
+    )
+    .within(
+      COLUMN,
+      "Less than three seconds",
+      line("work-begins", Does::Thinks, 1, Opens::Nothing),
+    )
+    .within(COLUMN, "A step runs", line("work-runs", clippy(0), 4, below(false)))
+    .within(
+      COLUMN,
+      "Several at once",
+      line("work-several", clippy(2), 6, below(false)),
+    )
+    .within(
+      COLUMN,
+      "Several at once, open",
+      line("work-several-open", clippy(2), 6, below(true)),
+    )
+    .within(
+      COLUMN,
+      "With a link",
+      line("work-reads", runs("Reading", link("camera.rs"), 0), 1, Opens::Nothing),
+    )
+    .within(COLUMN, "Writing", line("work-writes", Does::Writes, 1, Opens::Nothing))
+    .within(
+      COLUMN,
+      "Waiting for a step with a line of its own",
+      line("work-waits", Does::Waits, 72, Opens::Nothing),
+    )
+    .within(
+      NARROW,
+      "In a narrow window",
+      line("work-narrow", clippy(2), 72, below(false)),
+    )
 }
 
 fn more(shown: Shown) -> Shown {

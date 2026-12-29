@@ -5,10 +5,10 @@ use simpleharness_link::turn::Ended;
 
 use super::event::{Event, News};
 use super::lane::Lane;
-use crate::story::{Thinking, ThoughtEnd};
+use crate::story::{Does, Thinking, ThoughtEnd};
 
 #[derive(Default)]
-pub(super) struct Activity {
+pub(crate) struct Activity {
   pub pending: Option<u64>,
   turn: Option<u64>,
   calls: HashSet<String>,
@@ -16,39 +16,67 @@ pub(super) struct Activity {
   waiting: bool,
   writing: bool,
   compacts: bool,
+  /// `None` while something else stands in place of the line at work.
+  does: Option<Does>,
+  does_since: u64,
   current: Option<Thinking>,
   place: Option<usize>,
   words: String,
-  pub lost: Option<u64>,
-}
-
-fn begins(turn: u64, first: u64, since: u64, gap_since: Option<u64>) -> Thinking {
-  Thinking {
-    turn,
-    first,
-    since,
-    gap_since,
-    words: "".into(),
-    end: None,
-  }
+  lost: Option<u64>,
 }
 
 impl Activity {
+  /// A helper begins no turn that is told of like one of the chat.
+  pub fn begun(turn: u64, at: u64) -> Self {
+    Self {
+      turn: Some(turn),
+      does: Some(Does::Thinks),
+      does_since: at,
+      ..Self::default()
+    }
+  }
+
+  pub fn begins_to_work(&mut self, at: u64) {
+    self.does_since = self.does_since.max(at);
+  }
+
   pub fn sending(&mut self, since: Option<u64>) {
     if self.turn.is_none() {
       self.pending = since;
     }
   }
 
-  pub fn take(&mut self, event: &Event, lane: &mut Lane) {
+  /// Without a lane the thoughts are left out.
+  pub fn take(&mut self, event: &Event, lane: Option<&mut Lane>) {
+    let since = match &event.news {
+      News::Begun(_, thinking_since) => thinking_since.unwrap_or(event.at),
+      _ => event.at,
+    };
+    self.hears(event, since, lane);
+    let does = self.does_now();
+    if self.does != does {
+      (self.does, self.does_since) = (does, since);
+    }
+  }
+
+  fn does_now(&self) -> Option<Does> {
+    self.turn?;
+    if self.waiting || self.compacts || !self.questions.is_empty() {
+      return None;
+    }
+    Some(match () {
+      () if self.writing => Does::Writes,
+      () if !self.calls.is_empty() => Does::Waits,
+      () => Does::Thinks,
+    })
+  }
+
+  fn hears(&mut self, event: &Event, since: u64, mut lane: Option<&mut Lane>) {
     let at = event.at;
-    let was_blocked = !self.unblocked();
-    let mut since = at;
     let mut end = ThoughtEnd::Done;
     match &event.news {
-      News::Begun(_, thinking_since) => {
-        since = thinking_since.unwrap_or(at);
-        self.finish(at, ThoughtEnd::Interrupted, lane);
+      News::Begun(..) => {
+        self.finish(at, ThoughtEnd::Interrupted, lane.as_deref_mut());
         *self = Self {
           turn: Some(event.number),
           ..Self::default()
@@ -64,7 +92,7 @@ impl Activity {
         };
       }
       News::Called(call) => {
-        self.finish(at, end, lane);
+        self.finish(at, end, lane.as_deref_mut());
         self.calls.insert(call.id.clone());
         self.waiting = false;
         self.writing = false;
@@ -74,7 +102,7 @@ impl Activity {
         self.waiting = false;
       }
       News::Asked(asked) if asked.who.script.is_none() => {
-        self.finish(at, end, lane);
+        self.finish(at, end, lane.as_deref_mut());
         self.questions.insert(event.number);
         self.writing = false;
       }
@@ -109,29 +137,32 @@ impl Activity {
       self.finish(at, end, lane);
       return;
     };
-    // Calls can overlap a stream of thoughts. Keep the words even while the step owns the line.
-    let blocked = !self.unblocked();
-    if blocked && !matches!(event.news, News::Thought(_)) {
+    // Calls can overlap a stream of thoughts.
+    let is_blocked = !self.calls.is_empty() || !self.questions.is_empty();
+    if is_blocked && !matches!(event.news, News::Thought(_)) {
       return;
     }
-    let gap = (turn != event.number).then_some(at);
-    let now = self
-      .current
-      .get_or_insert_with(|| begins(turn, event.first(), since, gap));
-    if was_blocked && !blocked {
-      now.gap_since = gap;
-    }
-    if let News::Thought(piece) = &event.news {
+    let now = self.current.get_or_insert_with(|| Thinking {
+      turn,
+      first: event.first(),
+      since,
+      words: "".into(),
+      end: None,
+    });
+    if let (News::Thought(piece), Some(lane)) = (&event.news, lane) {
       if self.place.is_none() {
         now.first = event.first();
         self.place = Some(lane.reserve_thought(now.first));
       }
       self.words.push_str(piece);
+      if let Some(place) = self.place.filter(|_| !self.words.trim().is_empty()) {
+        lane.thinks(place);
+      }
     }
   }
 
-  fn finish(&mut self, at: u64, end: ThoughtEnd, lane: &mut Lane) {
-    if let (Some(mut thought), Some(place)) = (self.current.take(), self.place.take())
+  fn finish(&mut self, at: u64, end: ThoughtEnd, lane: Option<&mut Lane>) {
+    if let (Some(mut thought), Some(place), Some(lane)) = (self.current.take(), self.place.take(), lane)
       && !self.words.trim().is_empty()
     {
       thought.end = Some((at, end));
@@ -141,24 +172,39 @@ impl Activity {
     self.words.clear();
   }
 
-  fn unblocked(&self) -> bool {
-    self.calls.is_empty() && self.questions.is_empty()
+  /// Until there is `None` again, what is told of it stands as it was.
+  pub fn is_lost(&mut self, at: Option<u64>, lane: &mut Lane) {
+    self.lost = at;
+    let Some((mut thought, place)) = self.thought().zip(self.place) else {
+      return;
+    };
+    match at {
+      Some(at) => {
+        thought.end = Some((at, ThoughtEnd::Interrupted));
+        lane.finish_thought(place, thought);
+      }
+      None => lane.thinks(place),
+    }
   }
 
-  pub fn shown(&self) -> Option<Thinking> {
-    if let Some(since) = self.pending {
-      return Some(begins(0, 0, since, None));
-    }
-    let mut thought = self.current.clone()?;
-    if let Some(at) = self.lost {
-      if self.words.trim().is_empty() {
-        return None;
-      }
-      thought.end = Some((at, ThoughtEnd::Interrupted));
-    } else if !self.unblocked() {
-      return None;
-    }
+  pub fn thought(&self) -> Option<Thinking> {
+    let mut thought = self.current.clone().filter(|_| !self.words.trim().is_empty())?;
     thought.words = self.words.as_str().into();
     Some(thought)
+  }
+
+  /// The same as [`Self::does`] where a question alone would have it say nothing.
+  pub fn runs(&self) -> Option<(u64, Does, u64)> {
+    let turn = self.turn.filter(|_| self.lost.is_none())?;
+    Some((turn, Does::Waits, self.does_since))
+  }
+
+  /// The turn, what it does and since when.
+  pub fn does(&self) -> Option<(u64, Does, u64)> {
+    if let Some(since) = self.pending {
+      return Some((0, Does::Thinks, since));
+    }
+    let turn = self.turn.filter(|_| self.lost.is_none())?;
+    Some((turn, self.does?, self.does_since))
   }
 }

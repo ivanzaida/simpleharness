@@ -99,7 +99,7 @@ impl Component for EndLine {
       Ended::Done => unreachable!("a turn that is done has no line for its end"),
       Ended::Stopped => {
         let what = words.t_args("ends.stopped", [("agent", written_out(&by.agent))]);
-        return notice::stopped(ctx, &what, helps).id(format!("end-{key}"));
+        return notice::stopped(ctx, &format!("end-{key}"), &what, helps);
       }
       Ended::Interrupted => words.t("ends.interrupted"),
       Ended::Failed(failure) => self.why(&words, end, failure),
@@ -112,7 +112,7 @@ impl Component for EndLine {
       Some(refusal) => format!("{why} {}", words.told(&refusal.told)).into(),
       None => why,
     };
-    notice::failed(ctx, &why, helps).id(format!("end-{key}"))
+    notice::broke_off(ctx, &format!("end-{key}"), &why, helps)
   }
 }
 

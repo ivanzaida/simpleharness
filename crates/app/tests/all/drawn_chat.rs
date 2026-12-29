@@ -127,7 +127,7 @@ fn drawn_each_frame_of_the_page_has_a_picture_of_ours() {
 
 const SHADES_IN_FRAMES: [(&str, Area, Shade); 17] = [
   ("agent-working", Area::at(628.0, 68.0, 480.0, 58.0), Shade::Raised),
-  ("tests-passed", Area::at(839.0, 413.0, 269.0, 37.0), Shade::Raised),
+  ("tests-passed", Area::at(839.0, 385.0, 269.0, 37.0), Shade::Raised),
   (
     "approval-long-command",
     Area::at(862.0, 544.0, 260.0, 96.0),
@@ -225,7 +225,10 @@ fn drawn_a_turn_from_its_begin_to_its_end() {
 
   let stage = stage_with(chats::tests_run());
   let mut screen = opened(&stage, CSV);
-  open_line(&mut screen, "step-", "cargo test");
+  screen.wait(Duration::from_millis(500));
+  screen.awaits("Running cargo test");
+  click(&mut screen, "at-work");
+  screen.leave();
   looks(&mut screen, "command-running");
   stage.chat(CSV, |chat| chat.listed.mode = Mode::Autopilot);
   looks(&mut screen, "autopilot");

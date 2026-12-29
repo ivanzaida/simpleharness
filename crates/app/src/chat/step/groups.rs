@@ -1,26 +1,39 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use crate::chat::at_work::nothing_runs;
 use crate::known::{Fold, OpenChat};
-use crate::story::{Key, Line, Opens, Says, Step, Told};
+use crate::story::{AtWork, Key, Line, Opens, Says, Step, Told};
 
 pub(crate) fn keep_open(chat: &OpenChat, told: &Told) {
   let before = chat.lines.get_untracked();
   let live = chat.thinking.get_untracked().map(|thought| Key::Entry(thought.first));
-  let live = live.filter(|key| chat.fold(*key).get_untracked() == Fold::Open);
+  let work = chat.work.get_untracked();
+  let live = live.into_iter().chain(running(&work));
   regroup(chat, &before, &told.lines, live);
+  if running(&told.work).next().is_none() {
+    nothing_runs(chat, None);
+  }
   let helpers = chat.helpers.get_untracked();
   if !Arc::ptr_eq(&helpers, &told.helpers) {
     for next in told.helpers.iter() {
       if let Some(old) = helpers.iter().find(|old| old.number == next.number) {
-        regroup(chat, &old.lines, &next.lines, None);
+        regroup(chat, &old.lines, &next.lines, running(&old.work));
+      }
+      if running(&next.work).next().is_none() {
+        nothing_runs(chat, Some(next.number));
       }
     }
   }
 }
 
-/// `live` is a thought that was open and no line yet: it can join a group at once.
-fn regroup(chat: &OpenChat, old: &Arc<[Arc<Line>]>, new: &Arc<[Arc<Line>]>, live: Option<Key>) {
+fn running(work: &Option<Arc<AtWork>>) -> impl Iterator<Item = Key> {
+  let running = work.iter().flat_map(|work| work.running.iter());
+  running.map(|line| line.key)
+}
+
+/// `live` are a thought and steps that had no line yet: they can join a group at once.
+fn regroup(chat: &OpenChat, old: &Arc<[Arc<Line>]>, new: &Arc<[Arc<Line>]>, live: impl Iterator<Item = Key>) {
   if Arc::ptr_eq(old, new) {
     return;
   }
@@ -35,7 +48,8 @@ fn regroup(chat: &OpenChat, old: &Arc<[Arc<Line>]>, new: &Arc<[Arc<Line>]>, live
   {
     return;
   }
-  let mut keep = HashSet::from_iter(live);
+  let mut keep = HashSet::new();
+  keep.extend(live.filter(|key| chat.fold(*key).get_untracked() == Fold::Open));
   collect(chat, &old[..old.len() - end], false, &mut keep);
   if !keep.is_empty() {
     for line in new {

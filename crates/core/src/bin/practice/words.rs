@@ -17,6 +17,7 @@ mod helpers;
 mod later;
 mod looking_back;
 pub mod programs;
+mod steps;
 mod together;
 mod web;
 
@@ -25,7 +26,7 @@ const FIRST_WEEK: u32 = 24;
 const LONG_SUGGESTION: &str = "think about the ferry at 19:05 that is missing on the page, and say in which of the files it gets \
                                lost before you change anything";
 
-pub const WORDS: [(&str, &str); 60] = [
+pub const WORDS: [(&str, &str); 61] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -65,6 +66,10 @@ pub const WORDS: [(&str, &str); 60] = [
   ("question", "asks you one question"),
   ("questions", "asks you three, one of them with several answers"),
   ("plan", "works along a plan of ten steps"),
+  (
+    "steps",
+    "takes thirty-one steps, short and long ones and three commands given together, and thinks aloud between them",
+  ),
   (
     "propose",
     "shows you a plan, changes it as you say, and carries it out after your yes",
@@ -183,6 +188,7 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "question" => together::question(scene).await,
     "questions" => together::questions(scene).await,
     "plan" => together::plan(scene).await,
+    "steps" => steps::take(scene).await,
     "propose" => together::propose(scene).await,
     "delegate" => helpers::delegate(scene).await,
     "pair" => helpers::pair(scene).await,

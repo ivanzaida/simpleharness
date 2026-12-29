@@ -23,6 +23,7 @@ use crate::explained::{self, Explained};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::pane::joined;
+use crate::picture::SMALL_HIGH;
 use crate::rows::changed;
 use crate::theme::{Radius, Shade, Space, Type, icon};
 
@@ -107,12 +108,14 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
       lines: None,
       result: None,
       counts: true,
+      keeps_the_focus: false,
       opens: Opens::Nothing,
       link_in_pane: false,
       on_press: None,
       on_link: None,
     },
     at_end: None,
+    keeps_its_height: false,
     on_room: None,
     below: None,
   }
@@ -122,6 +125,7 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
 pub struct Step {
   line: Line,
   at_end: Option<Element>,
+  keeps_its_height: bool,
   on_room: Option<Box<dyn Fn(MouseEvent) + Send + Sync>>,
   below: Option<Element>,
 }
@@ -145,6 +149,12 @@ impl Step {
   /// `false` while it runs since nobody knows when, and `since` is not heeded.
   pub fn counts(mut self, counts: bool) -> Self {
     self.line.counts = counts;
+    self
+  }
+
+  /// Also while there is nothing to open: what cannot be pressed is another element, and with the old one the focus would go.
+  pub(crate) fn keeps_the_focus(mut self) -> Self {
+    self.line.keeps_the_focus = true;
     self
   }
 
@@ -177,6 +187,12 @@ impl Step {
     self
   }
 
+  /// Small pictures at its end are higher than the line, and reach as far above it as below.
+  pub fn keeps_its_height(mut self) -> Self {
+    self.keeps_its_height = true;
+    self
+  }
+
   pub fn below(mut self, below: impl Into<Element>) -> Self {
     self.below = Some(below.into());
     self
@@ -186,7 +202,14 @@ impl Step {
 impl From<Step> for Element {
   fn from(step: Step) -> Self {
     let below = step.below.map(|below| Column::new().width(ALL).child(below));
-    let at_end = step.at_end.map(|at_end| Row::new().flex_shrink(0.0).child(at_end));
+    let at_end = step.at_end.map(|at_end| {
+      let at_end = Row::new().flex_shrink(0.0).child(at_end);
+      match step.keeps_its_height {
+        // lurq puts at the top what is higher than the row it is to be in the middle of.
+        true => at_end.relative(0.0, (HIGH - SMALL_HIGH) / 2.0),
+        false => at_end,
+      }
+    });
     // Also without anything at its end: the line would lose the focus if it got another parent once something comes.
     let mut line = Row::new()
       .width(ALL)
@@ -196,6 +219,9 @@ impl From<Step> for Element {
       .justify(Justify::SpaceBetween)
       .child(Element::component_keyed::<StepLine>(step.line.id.clone(), step.line))
       .with_children(at_end);
+    if step.keeps_its_height {
+      line = line.height(HIGH);
+    }
     if let Some(on_room) = step.on_room {
       line = line.cursor(CursorIcon::Pointer).on_click(on_room);
     }
@@ -219,6 +245,7 @@ struct Line {
   lines: Option<Lines>,
   result: Option<String>,
   counts: bool,
+  keeps_the_focus: bool,
   opens: Opens,
   link_in_pane: bool,
   on_press: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -229,7 +256,8 @@ impl PartialEq for Line {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, self.state, &self.did, &self.about) == (&other.id, other.state, &other.did, &other.about)
       && (self.lines, &self.result, self.counts) == (other.lines, &other.result, other.counts)
-      && (self.opens, self.link_in_pane) == (other.opens, other.link_in_pane)
+      && (self.opens, self.link_in_pane, self.keeps_the_focus)
+        == (other.opens, other.link_in_pane, other.keeps_the_focus)
       && is_same(self.on_press.as_ref(), other.on_press.as_ref())
       && is_same(self.on_link.as_ref(), other.on_link.as_ref())
   }
@@ -302,12 +330,16 @@ pub(crate) struct Frame {
   pub name: String,
   pub opens: Opens,
   pub shade: Shade,
+  pub keeps_the_focus: bool,
   pub on_press: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl Frame {
   pub fn around(self, ctx: &mut Ctx, inside: Vec<Element>) -> Element {
     let Some(on_press) = self.on_press else {
+      if self.keeps_the_focus {
+        return self.unpressed(inside);
+      }
       return Element::from(
         Row::new()
           .height(HIGH)
@@ -322,19 +354,8 @@ impl Frame {
       .id(self.id);
     };
     let does = Keys::of(ctx).presses().once(&self.id, move || on_press());
-    let mut row = components::Button::empty()
-      .height(HIGH)
-      .max_width(ALL)
-      .min_width(0.0)
-      .flex_shrink(1.0)
-      .spacing(Space::Sm)
-      .align_items(Alignment::Center)
-      .padding_right(Space::Xs)
-      .rounded(Radius::Sm)
-      .foreground(self.shade)
+    let mut row = frame_of_a_button(self.shade)
       .hovered(|style| style.foreground(Shade::Text))
-      // Within the line it would lie on the first letter. So what is around a step must not cut what stands over its edge.
-      .focus_visible(|style| style.outline(focus().offset(AROUND)))
       .cursor(CursorIcon::Pointer)
       .tab_index(0)
       .stops_inside(true)
@@ -351,6 +372,32 @@ impl Frame {
     }
     Element::from(row).id(self.id)
   }
+
+  fn unpressed(self, inside: Vec<Element>) -> Element {
+    let row = frame_of_a_button(self.shade)
+      .cursor(CursorIcon::Default)
+      .tab_index(-1)
+      .stops_inside(true)
+      .describe("a11y_role", "group")
+      .describe("a11y_name", self.name)
+      .with_children(inside);
+    Element::from(row).id(self.id)
+  }
+}
+
+fn frame_of_a_button(shade: Shade) -> components::Button {
+  components::Button::empty()
+    .height(HIGH)
+    .max_width(ALL)
+    .min_width(0.0)
+    .flex_shrink(1.0)
+    .spacing(Space::Sm)
+    .align_items(Alignment::Center)
+    .padding_right(Space::Xs)
+    .rounded(Radius::Sm)
+    .foreground(shade)
+    // Within the line it would lie on the first letter. So what is around a step must not cut what stands over its edge.
+    .focus_visible(|style| style.outline(focus().offset(AROUND)))
 }
 
 fn and_time(words: &Words, result: Option<&str>, after: Option<u64>) -> Arc<str> {
@@ -413,6 +460,7 @@ impl Component for StepLine {
       name: line.name(),
       opens: line.opens,
       shade: if line.is_bright() { Shade::Text } else { Shade::Soft },
+      keeps_the_focus: line.keeps_the_focus,
       on_press: line.on_press,
       id: line.id,
     };

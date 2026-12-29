@@ -6,11 +6,14 @@ use simpleharness_link::helper::{Stage, Stopper, Terms};
 use simpleharness_link::turn::Ended;
 
 use crate::story::lines::lane::Lane;
+use crate::story::lines::thinking::Activity;
+use crate::story::lines::work;
 use crate::story::steps::{Handed, sum};
 use crate::story::{Helper, HelperIsAt, Key, Says};
 
 pub struct Helping {
   pub lane: Lane,
+  pub activity: Activity,
   now: Handed,
   by: Begun,
   works_for: String,
@@ -35,6 +38,7 @@ impl Helping {
   pub fn new(helper: u32, by: &Begun) -> Self {
     Self {
       lane: Lane::default(),
+      activity: Activity::default(),
       now: Handed {
         helper,
         time: 0,
@@ -62,6 +66,7 @@ impl Helping {
 
   pub fn begins(&mut self, number: u64, at: u64, order: &Order<'_>, works_for: String) {
     self.lane.begins(order.by, at);
+    self.activity = Activity::begun(number, at);
     let task = match order.is_message {
       true => Says::Written([order.task.into()].into()),
       false => Says::Task(order.task.to_owned()),
@@ -93,6 +98,9 @@ impl Helping {
   /// Its time counts only from where it works.
   pub fn is_at(&mut self, stage: Stage, at: u64) {
     (self.now.stage, self.now.since) = (stage, at);
+    if stage == Stage::Works {
+      self.activity.begins_to_work(at);
+    }
   }
 
   pub fn stopped_by(&mut self, stopper: Stopper) {
@@ -124,7 +132,7 @@ impl Helping {
     self.told.clone_from(&before.told);
   }
 
-  pub fn told(&mut self) -> Arc<Helper> {
+  pub fn told(&mut self, is_asked: bool) -> Arc<Helper> {
     self.lane.settle();
     let over = self.now.over.as_ref().map(|(at, how)| (*at, how));
     let is_at = match over.or(self.broke_off.map(|at| (at, &Ended::Interrupted))) {
@@ -140,7 +148,13 @@ impl Helping {
         after: at.saturating_sub(self.now.since),
       },
     };
+    let before = self.told.as_ref().and_then(|told| told.work.as_ref());
+    let work = match is_at {
+      HelperIsAt::Work { .. } => work(&self.activity, &self.lane, is_asked, before),
+      _ => None,
+    };
     let helper = Helper {
+      work,
       number: self.now.helper,
       name: self.now.name.clone(),
       by: self.by.clone(),

@@ -122,6 +122,7 @@ impl View {
     crate::chat::step::keep_open(chat, &told);
     set(&chat.lines, told.lines);
     set(&chat.thinking, told.thinking);
+    set(&chat.work, told.work);
     set(&chat.asked, told.asked);
     set(&chat.who_helps, told.helpers.iter().map(WhoHelps::of).collect());
     set(&chat.helpers, told.helpers);
@@ -174,7 +175,8 @@ impl Stand {
 
   pub fn sending(&mut self, since: Option<u64>) {
     self.story.sending(since);
-    self.view.told.thinking = self.story.told().thinking;
+    let told = self.story.told();
+    (self.view.told.work, self.view.told.thinking) = (told.work, told.thinking);
   }
 
   pub fn says(&self) -> View {

@@ -60,8 +60,14 @@ impl Component for HelperIsAt {
 }
 
 fn last_running(helper: &Helper) -> Option<&Step> {
-  helper.lines.iter().rev().find_map(|line| match &line.says {
-    Says::Step(step) if matches!(step.state, State::Running { .. }) => Some(step),
+  let at_work = helper.work.iter().flat_map(|work| work.running.iter());
+  let all = helper.lines.iter().chain(at_work);
+  let running = all.filter_map(|line| match &line.says {
+    Says::Step(step) => match step.state {
+      State::Running { since } => Some((since, step)),
+      _ => None,
+    },
     _ => None,
-  })
+  });
+  running.max_by_key(|(since, _)| *since).map(|(_, step)| step)
 }

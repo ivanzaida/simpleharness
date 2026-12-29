@@ -33,7 +33,7 @@ pub struct Stage {
   here: Arc<Here>,
   outside: Arc<System>,
   web: Arc<Played>,
-  pub(super) backstage: Arc<Backstage>,
+  pub backstage: Arc<Backstage>,
 }
 
 impl Deref for Stage {

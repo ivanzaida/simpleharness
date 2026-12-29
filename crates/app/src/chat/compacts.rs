@@ -84,7 +84,7 @@ impl Component for CompactsLine {
       }
       Some(CompactsEnd::Stopped) => {
         let again = is_last.then(|| self.again(&words, &props));
-        return notice::stopped(ctx, &words.t_args("compacts.stopped", agent), again).id(id);
+        return notice::stopped(ctx, &id, &words.t_args("compacts.stopped", agent), again);
       }
       Some(CompactsEnd::Interrupted) => words.t_args("compacts.interrupted", agent),
       Some(CompactsEnd::Failed(failure)) => self.why(&words, by, failure),

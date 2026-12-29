@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use lurq::images::{ImageKey, ImageSizeCap, decoded_images};
 use serde_json::{Value, json};
 use simpleharness::place::Pane;
@@ -78,6 +79,11 @@ fn step(screen: &mut Screen<'_>, says: &str) -> String {
     let number = id["step-".len()..].trim_end_matches("-more").trim_end_matches("-times");
     number.parse::<u64>().is_ok()
   };
+  screen.settle();
+  let folded = screen.ids("step-").into_iter().rfind(is_step);
+  if !screen.texts().contains(says) {
+    screen.click(&folded.expect("there are steps"));
+  }
   let mut found = None;
   screen.until(&format!("a step says “{says}”"), |screen| {
     let mut steps = screen.ids("step-").into_iter().filter(is_step);
@@ -223,12 +229,14 @@ fn small_pictures_come_with_the_result_and_the_line_keeps_the_focus() {
   chat.calls("p", "browser", json!({"code": "await page.screenshot();"}));
   let stage = with(chat);
   let mut screen = opened(&stage);
-  let line = step(&mut screen, "Using the browser");
   screen.settle();
-  assert!(tiles_of_none(&screen, &line));
-  tabs_to(&mut screen, &line);
+  screen.wait(Duration::from_millis(500));
+  screen.awaits("Using the browser");
+  assert!(screen.ids("step-").iter().all(|id| !id.contains("-small-")));
+  tabs_to(&mut screen, "at-work");
   let held = stage.holds(|ask| matches!(ask, Ask::Picture { .. }));
   stage.chat(CSV, |chat| brings(chat, "p", vec![page(1)]));
+  let line = step(&mut screen, "Used the browser");
   let tile = format!("{line}-small-1");
   screen.awaits_id(&tile);
   assert!(waits(&mut screen, &tile));
@@ -236,7 +244,7 @@ fn small_pictures_come_with_the_result_and_the_line_keeps_the_focus() {
   drop(held);
   are_there(&mut screen, &line, 1);
   assert_eq!(screen.bounds(&tile), stood);
-  assert_eq!(screen.focus(), Some(line));
+  assert_eq!(screen.focus().as_deref(), Some("at-work"));
 }
 
 #[test]
@@ -528,4 +536,54 @@ fn small_pictures_by_the_hundred_are_looked_up_a_few_at_a_time_and_only_near_the
   });
   let once: HashSet<_> = names.iter().collect();
   assert_eq!(names.len(), once.len(), "small as they are, they are still there");
+}
+
+#[test]
+fn small_pictures_right_below_each_other_do_not_overlap() {
+  let mut chat = begun();
+  chat.uses("t", "read_file", json!({"path": "a.rs"}), "text");
+  reads(&mut chat, [1]);
+  for (id, number) in [("one", 2), ("two", 3)] {
+    // Each of these has a line of its own.
+    let arguments = json!({"chat": 7, "picture": format!("{number}.png")});
+    looks(&mut chat, id, "chat_history", arguments, vec![page(number)]);
+  }
+  let stage = with(ended(chat));
+  let mut screen = opened(&stage);
+  screen.settle();
+  let whole = |id: &String| id["step-".len()..].parse::<u64>().is_ok() || id.ends_with("-more");
+  let lines: Vec<_> = screen.ids("step-").into_iter().filter(whole).collect();
+  assert_eq!(lines.len(), 3, "{lines:?}");
+  let mut tiles = Vec::new();
+  for line in &lines {
+    let tile = are_there(&mut screen, line, 1).remove(0);
+    tiles.push(screen.bounds(&tile));
+  }
+  for pair in tiles.windows(2) {
+    assert_eq!(pair[0].height, HIGH);
+    assert!(pair[0].y + pair[0].height <= pair[1].y, "{tiles:?}");
+  }
+}
+
+#[test]
+fn small_pictures_that_join_a_line_leave_it_as_high_as_it_was() {
+  let mut chat = begun();
+  chat.uses("t", "read_file", json!({"path": "a.rs"}), "text");
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = opened(&stage);
+  screen.settle();
+  let line = step(&mut screen, "a.rs");
+  let (stood, work) = (screen.bounds(&line), screen.bounds("at-work"));
+  stage.chat(CSV, |chat| reads(chat, [1]));
+  let line = step(&mut screen, "Explored 2 files");
+  let tiles = are_there(&mut screen, &line, 1);
+  let joined = screen.bounds(&line);
+  assert_eq!((joined.y, joined.height), (stood.y, stood.height));
+  assert_eq!(screen.bounds("at-work"), work);
+  let tile = screen.bounds(&tiles[0]);
+  assert_eq!(tile.height, HIGH);
+  assert_eq!(tile.y + HIGH / 2.0, joined.y + joined.height / 2.0);
+  screen.click_at(tile.x + 8.0, tile.y + 1.0, MouseButton::Left, 1);
+  screen.awaits_id("picture-over");
 }

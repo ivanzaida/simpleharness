@@ -15,6 +15,7 @@ use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const ROW: f32 = 24.0;
+const ROOM_FOR_STEPS: f32 = 28.0;
 const GAP: f32 = 8.0;
 const BETWEEN: f32 = GAP + ROW + GAP;
 const REST: Duration = Duration::from_secs(1);
@@ -62,16 +63,28 @@ fn failed() -> Ended {
   })
 }
 
+fn has_the_row_of_the_reply(screen: &mut Screen<'_>) {
+  assert!(bottom(screen, "under-2") <= bottom(screen, "lines-in-sight"));
+  assert_eq!(screen.text("under-2-when"), "just now");
+  assert_eq!(
+    screen.label("under-2-copy"),
+    "Copy the reply of Codex: All is **well**."
+  );
+  screen.click("under-2-copy");
+  assert_eq!(screen.copied().as_deref(), Some("All is **well**."));
+}
+
+fn only_end(screen: &Screen<'_>) -> String {
+  let whole = |id: &String| id["end-".len()..].parse::<u64>().is_ok();
+  screen.ids("end-").into_iter().find(whole).expect("the reason is there")
+}
+
 #[test]
-fn under_messages_a_reply_has_its_row_below_its_last_line_once_it_has_ended() {
+fn under_messages_a_reply_has_its_row_once_it_has_ended() {
   for how in [Ended::Done, Ended::Stopped, Ended::Interrupted, failed()] {
     let mut chat = asked();
     chat.text("All is **well**.");
     chat.uses("look", "server__tool", json!({"path": "a"}), "It is done");
-    let ends_with = match how {
-      Ended::Done => "step-",
-      _ => "end-",
-    };
     chat.ends_at(scene::now());
     let stage = with(chat);
     let mut screen = opened(&stage);
@@ -80,24 +93,26 @@ fn under_messages_a_reply_has_its_row_below_its_last_line_once_it_has_ended() {
     let stood = screen.bounds(&words);
 
     stage.chat(CSV, |chat| chat.ends(how.clone()));
-    screen.awaits_id("under-2");
-    screen.settle();
-    let last = screen.ids(ends_with).remove(0);
-    assert_eq!(screen.bounds("under-2").y, bottom(&mut screen, &last) + GAP, "{how:?}");
-    if how == Ended::Done {
-      assert_eq!(screen.bounds(&words), stood, "nothing moves for it");
+    match how {
+      Ended::Done => {
+        screen.awaits_id("under-2");
+        screen.settle();
+        let last = screen.ids("step-").remove(0);
+        assert_eq!(screen.bounds("under-2").y, bottom(&mut screen, &last) + GAP);
+        assert_eq!(screen.bounds(&words), stood, "nothing moves for it");
+        has_the_row_of_the_reply(&mut screen);
+      }
+      Ended::Stopped | Ended::Interrupted | Ended::Failed(_) => {
+        screen.awaits_id("under-2");
+        screen.settle();
+        let end = only_end(&screen);
+        let (end, row) = (screen.bounds(&end), screen.bounds("under-2"));
+        assert_eq!(row.y + row.height / 2.0, end.y + end.height / 2.0);
+        assert!(row.x > end.x);
+        assert_eq!(screen.bounds(&words), stood, "nothing moves for it");
+        has_the_row_of_the_reply(&mut screen);
+      }
     }
-    assert!(
-      bottom(&mut screen, "under-2") <= bottom(&mut screen, "lines-in-sight"),
-      "{how:?}"
-    );
-    assert_eq!(screen.text("under-2-when"), "just now");
-    assert_eq!(
-      screen.label("under-2-copy"),
-      "Copy the reply of Codex: All is **well**."
-    );
-    screen.click("under-2-copy");
-    assert_eq!(screen.copied().as_deref(), Some("All is **well**."));
   }
 }
 
@@ -195,7 +210,11 @@ fn under_messages_stand_in_the_space_that_is_there_anyway() {
     screen.bounds(&explored).y,
     bottom(&mut screen, &rows[2]) + GAP + 16.0 + 8.0
   );
-  assert_eq!(screen.bounds(&rows[3]).y, bottom(&mut screen, &last) + GAP);
+  // Until the next message it stands where the line at work was, which had room for steps above it.
+  assert_eq!(
+    screen.bounds(&rows[3]).y,
+    bottom(&mut screen, &last) + ROOM_FOR_STEPS + GAP
+  );
   for row in &rows {
     assert_eq!(screen.bounds(row).height, ROW);
   }

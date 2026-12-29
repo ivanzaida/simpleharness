@@ -14,12 +14,12 @@ use simpleharness_ui::theme::Space;
 use super::acts::Standing;
 use super::end::{ToTheEnd, ToTheEndProps};
 use super::reading::Reading;
-use super::row::{LineRow, OnPress, ROW, RowProps, about, about_text, leads_there};
+use super::row::{LineRow, OnPress, ROW, ROW_OF_A_STEP, RowProps, about, about_text, leads_there};
 use super::under::{BETWEEN_BLOCKS, Part, Pointed, ROW_BELOW, Under};
 use super::{ALL, TranscriptProps, reading_of};
-use crate::chat::step::thought;
+use crate::chat::step::thought::{self, Held, held};
 use crate::desk::Desk;
-use crate::story::{Key, Line, Says, Showed, Thinking};
+use crate::story::{Does, Key, Line, Says, Showed, Thinking, thought_in};
 
 pub const BELOW_UNREAD: f32 = Space::Sm.px();
 
@@ -30,9 +30,10 @@ pub enum Item {
     at: usize,
     above: f32,
     head: Option<Key>,
+    beside: Option<Under>,
   },
-  LiveThought {
-    first: u64,
+  AtWork {
+    above: f32,
     head: Option<Key>,
   },
   Thought {
@@ -41,7 +42,10 @@ pub enum Item {
     head: Option<Key>,
     about: f32,
   },
-  Under(Under),
+  Under {
+    under: Under,
+    room: f32,
+  },
   Unread(Arc<Waiting>, bool),
   Bottom(f32),
   RoomBehindTheBox {
@@ -52,20 +56,19 @@ pub enum Item {
 impl Item {
   pub fn key(&self) -> Option<Key> {
     match self {
-      Self::Line { line, .. } => Some(line.key),
-      // The same as that of its line once it is done, so that the row stays.
-      Self::LiveThought { first, .. } => Some(Key::Entry(*first)),
+      Self::Line { line, .. } => Some(line.row()),
+      Self::AtWork { .. } => Some(Key::AtWork),
       Self::Thought { first, part, .. } => Some(Key::Thought(*first, *part)),
-      Self::Under(_) | Self::Unread(..) | Self::Bottom(_) | Self::RoomBehindTheBox { .. } => None,
+      Self::Under { .. } | Self::Unread(..) | Self::Bottom(_) | Self::RoomBehindTheBox { .. } => None,
     }
   }
 
   pub fn part(&self) -> Option<Part> {
     match self {
-      Self::Line { head, .. } | Self::LiveThought { head, .. } | Self::Thought { head, .. } => {
+      Self::Line { head, .. } | Self::AtWork { head, .. } | Self::Thought { head, .. } => {
         head.map(|of| Part { of, line: self.key() })
       }
-      Self::Under(under) => Some(Part {
+      Self::Under { under, .. } => Some(Part {
         of: under.head.key,
         line: None,
       }),
@@ -76,17 +79,17 @@ impl Item {
   fn has_its_row(&self) -> bool {
     match self {
       Self::Line { line, .. } => matches!(line.says, Says::You { .. }),
-      Self::Under(_) | Self::Unread(..) => true,
-      Self::LiveThought { .. } | Self::Thought { .. } | Self::Bottom(_) | Self::RoomBehindTheBox { .. } => false,
+      Self::Under { .. } | Self::Unread(..) => true,
+      Self::AtWork { .. } | Self::Thought { .. } | Self::Bottom(_) | Self::RoomBehindTheBox { .. } => false,
     }
   }
 
   fn name(&self) -> String {
     match self {
-      Self::Line { line, .. } => line.key.to_string(),
-      Self::LiveThought { first, .. } => Key::Entry(*first).to_string(),
+      Self::Line { line, .. } => line.row().to_string(),
+      Self::AtWork { .. } => Key::AtWork.to_string(),
       Self::Thought { first, part, .. } => Key::Thought(*first, *part).to_string(),
-      Self::Under(under) => under.id(),
+      Self::Under { under, .. } => under.id(),
       Self::Unread(row, _) => format!("unread-{}", row.number),
       Self::Bottom(_) => "bottom".to_owned(),
       Self::RoomBehindTheBox { .. } => "covered".to_owned(),
@@ -96,18 +99,15 @@ impl Item {
   fn height(&self, reading: &Reading) -> f32 {
     match self {
       Self::Line { line, above, .. } => {
-        let known = reading.height(line.key);
+        let known = reading.height(line.row());
         known.unwrap_or_else(|| above + about(&line.says))
       }
-      Self::LiveThought { first, .. } => {
-        let known = reading.height(Key::Entry(*first));
-        known.unwrap_or(Space::Sm.px() + ROW)
-      }
+      Self::AtWork { above, .. } => reading.height(Key::AtWork).unwrap_or(above + ROW),
       Self::Thought { first, part, about, .. } => {
         let known = reading.height(Key::Thought(*first, *part));
         known.unwrap_or_else(|| above_part(*part) + about)
       }
-      Self::Under(_) => ROW_BELOW,
+      Self::Under { room, .. } => room + ROW_BELOW,
       Self::Unread(..) => BETWEEN_BLOCKS + ROW_BELOW,
       Self::Bottom(height) => *height,
       Self::RoomBehindTheBox { more } => more + reading.covered_below().get_untracked(),
@@ -123,21 +123,40 @@ pub fn above_part(part: usize) -> f32 {
 impl PartialEq for Item {
   fn eq(&self, other: &Self) -> bool {
     match (self, other) {
-      (Self::Under(one), Self::Under(two)) => one == two,
+      (
+        Self::Under { under, room },
+        Self::Under {
+          under: other,
+          room: other_room,
+        },
+      ) => (under, room) == (other, other_room),
       (Self::Unread(a, asking), Self::Unread(b, other)) => a == b && asking == other,
       (Self::Bottom(one), Self::Bottom(two))
       | (Self::RoomBehindTheBox { more: one }, Self::RoomBehindTheBox { more: two }) => one == two,
       (
-        Self::Line { line, above, head, .. },
+        Self::Line {
+          line,
+          above,
+          head,
+          beside,
+          ..
+        },
         Self::Line {
           line: other,
           above: other_above,
           head: other_head,
+          beside: other_beside,
           ..
         },
-      ) => (line.key, above, head) == (other.key, other_above, other_head),
-      (Self::LiveThought { head, .. }, Self::LiveThought { head: other_head, .. })
-      | (Self::Thought { head, .. }, Self::Thought { head: other_head, .. }) => {
+      ) => (line.row(), above, head, beside) == (other.row(), other_above, other_head, other_beside),
+      (
+        Self::AtWork { above, head },
+        Self::AtWork {
+          above: other_above,
+          head: other_head,
+        },
+      ) => (above, head) == (other_above, other_head),
+      (Self::Thought { head, .. }, Self::Thought { head: other_head, .. }) => {
         (self.key(), head) == (other.key(), other_head)
       }
       _ => false,
@@ -145,25 +164,86 @@ impl PartialEq for Item {
   }
 }
 
-fn items_of_helper(lines: &[Arc<Line>]) -> Vec<Item> {
+/// The line at work is as high as what stands under a reply, with the room that is left below each of them.
+const BELOW_THE_WORK: f32 = BETWEEN_BLOCKS - ROW_OF_A_STEP;
+const ABOVE_A_BUTTON: f32 = Space::Xs.px();
+
+/// The first step that is over between two texts has its line there, so that the line at work has not to move for it, nor has
+/// what stands in its place at the end of the turn.
+const ROOM_FOR_STEPS: f32 = ROW_OF_A_STEP;
+
+fn room_for_steps(before: &[Arc<Line>]) -> f32 {
+  let stands_beside_steps = |line: &Line| {
+    matches!(
+      (&line.says, line.key),
+      (Says::Thought(_) | Says::Plan(_), _) | (_, Key::Untold(_))
+    )
+  };
+  let last = before.iter().rev().find(|line| !stands_beside_steps(line));
+  match last.map(|line| &line.says) {
+    Some(Says::Step(step)) if step.is_joined => 0.0,
+    _ => ROOM_FOR_STEPS,
+  }
+}
+
+fn items_of_helper(lines: &[Arc<Line>], works: bool) -> Vec<Item> {
+  let above = |at: usize| match lines.get(at).map(|line| &line.says) {
+    _ if at == 0 => Space::Md.px(),
+    Some(Says::You { .. } | Says::Agent { .. } | Says::Task(_)) => Space::Md.px(),
+    _ => Space::Sm.px(),
+  };
   let rows = lines.iter().enumerate().map(|(at, line)| Item::Line {
     line: line.clone(),
     at,
-    above: match &line.says {
-      _ if at == 0 => Space::Md.px(),
-      Says::You { .. } | Says::Agent { .. } | Says::Task(_) => Space::Md.px(),
-      _ => Space::Sm.px(),
+    above: match line.says {
+      Says::End(_) => above(at) + room_for_steps(&lines[..at]) - ABOVE_A_BUTTON,
+      _ => above(at),
     },
     head: None,
+    beside: None,
   });
-  rows.chain([Item::Bottom(BETWEEN_BLOCKS)]).collect()
+  let mut items: Vec<_> = rows.collect();
+  let room = room_for_steps(lines);
+  let below = puts_the_work(&mut items, works.then(|| (above(lines.len()) + room, None)));
+  items.push(Item::Bottom(below.unwrap_or_else(|| {
+    if ends_with_a_reason(lines) {
+      BELOW_THE_WORK - ABOVE_A_BUTTON
+    } else {
+      BETWEEN_BLOCKS + room
+    }
+  })));
+  items
+}
+
+/// Right above the plan, and else last. Tells how much room is below it, if it is the last one.
+fn puts_the_work(items: &mut Vec<Item>, work: Option<(f32, Option<Key>)>) -> Option<f32> {
+  let (above, head) = work?;
+  let plan = items.pop_if(|item| matches!(item, Item::Line { line, .. } if is_the_plan_at_work(line)));
+  let is_last = plan.is_none();
+  items.push(Item::AtWork { above, head });
+  items.extend(plan);
+  is_last.then_some(BELOW_THE_WORK)
+}
+
+fn ends_with_a_reason(lines: &[Arc<Line>]) -> bool {
+  lines.last().is_some_and(|line| matches!(line.says, Says::End(_)))
+}
+
+fn is_the_plan_at_work(line: &Line) -> bool {
+  matches!(&line.says, Says::Plan(plan) if plan.works)
+}
+
+struct Stands<'s> {
+  live: Option<&'s Thinking>,
+  held: &'s Held,
+  works: bool,
 }
 
 /// The row under a message or a reply stands in the space that is there anyway, and below the last line there is room for
 /// it while its turn goes on, so that nothing has to move when it comes.
-fn items(lines: &[Arc<Line>], live: Option<&Thinking>, is_open: impl Fn(&Thinking) -> bool) -> Vec<Item> {
-  let words = |thought: &Thinking, head| {
-    let (first, is_open) = (thought.first, is_open(thought));
+fn items(lines: &[Arc<Line>], stands: &Stands, is_open: impl Fn(&Thinking) -> bool) -> Vec<Item> {
+  let words = |thought: &Thinking, head, is_open: bool| {
+    let first = thought.first;
     let parts = Thought::parts_of(&thought.words).take_while(move |_| is_open);
     let parts = parts.enumerate().map(move |(part, words)| Item::Thought {
       first,
@@ -173,7 +253,7 @@ fn items(lines: &[Arc<Line>], live: Option<&Thinking>, is_open: impl Fn(&Thinkin
     });
     parts.collect::<Vec<_>>()
   };
-  let mut items = Vec::with_capacity(lines.len() + 1);
+  let mut items = Vec::with_capacity(lines.len() + 2);
   let mut reply: Option<Reply> = None;
   let mut woken_before = false;
   for (at, line) in lines.iter().enumerate() {
@@ -190,7 +270,8 @@ fn items(lines: &[Arc<Line>], live: Option<&Thinking>, is_open: impl Fn(&Thinkin
       )
       || matches!(&line.says, Says::Compacts(compacts) if !compacts.in_turn);
     if is_block {
-      items.extend(reply.take().and_then(|reply| reply.under()));
+      let reply = reply.take().filter(|reply| !reply.has_its_row);
+      items.extend(reply.and_then(|reply| reply.row_below(0.0)));
     }
     let above = match items.last() {
       None => Space::Xl.px(),
@@ -204,6 +285,7 @@ fn items(lines: &[Arc<Line>], live: Option<&Thinking>, is_open: impl Fn(&Thinkin
         reply = Some(Reply {
           byline: line,
           words: None,
+          has_its_row: false,
         });
       }
       (Says::Text(_), Some(reply)) => reply.words = Some(line),
@@ -213,57 +295,127 @@ fn items(lines: &[Arc<Line>], live: Option<&Thinking>, is_open: impl Fn(&Thinkin
       Some(reply) => Some(reply.byline.key),
       None => begins.then_some(line.key),
     };
-    items.push(Item::Line {
-      line: line.clone(),
-      at,
-      above,
-      head,
-    });
+    let Held(held) = stands.held;
+    let held: Vec<_> = held
+      .iter()
+      .filter(|held| thought_in(line, held.first).is_some())
+      .collect();
+    let line_comes_later = !held.is_empty() && matches!(line.says, Says::Thought(_));
+    let stands_for_the_work = matches!(line.says, Says::End(_)) || is_in_place_of_the_work(line);
+    let above = match stands_for_the_work {
+      true => above + room_for_steps(&lines[..at]),
+      false => above,
+    };
+    let mut beside = None;
+    let above = match line.says {
+      // Its button is higher than the line at work was, and reaches as far above and below.
+      Says::End(_) => {
+        if let Some(reply) = &mut reply {
+          beside = reply.under();
+          reply.has_its_row = true;
+        }
+        above - ABOVE_A_BUTTON
+      }
+      _ => above,
+    };
+    if !line_comes_later {
+      items.push(Item::Line {
+        line: line.clone(),
+        at,
+        above,
+        head,
+        beside,
+      });
+    }
     if let Says::Thought(thought) = &line.says {
-      items.extend(words(thought, head));
+      items.extend(words(thought, head, line_comes_later || is_open(thought)));
+    } else {
+      items.extend(held.into_iter().flat_map(|held| words(held, head, true)));
     }
     if let Says::OwnMessage(own) = &line.says {
-      items.push(Item::Under(Under {
-        head: line.clone(),
-        words: Some(line.clone()),
-        at: own.at_in_ms,
-      }));
+      items.push(Item::Under {
+        under: Under {
+          head: line.clone(),
+          words: Some(line.clone()),
+          at: own.at_in_ms,
+        },
+        room: 0.0,
+      });
     }
     woken_before = is_woken;
   }
-  let is_there = |key: Key| lines.iter().rev().any(|line| line.key == key);
-  if let Some(live) = live.filter(|live| !is_there(Key::Entry(live.first))) {
-    let head = reply.as_ref().map(|reply| reply.byline.key);
-    items.push(Item::LiveThought {
-      first: live.first,
-      head,
-    });
-    items.extend(words(live, head));
+  let head = reply.as_ref().map(|reply| reply.byline.key);
+  let is_named = reply.is_some();
+  // Until the next message comes, the row stands where the line at work was.
+  let room = if stands.works { 0.0 } else { room_for_steps(lines) };
+  // As long as a question stands there instead of the line at work, for example.
+  let goes_on = reply.as_ref().is_some_and(|reply| reply.under().is_none());
+  let reply = reply.filter(|reply| !reply.has_its_row);
+  items.extend(reply.and_then(|reply| reply.row_below(room)));
+  let plan = items.pop_if(|item| stands.works && matches!(item, Item::Line { line, .. } if is_the_plan_at_work(line)));
+  if let Some(live) = stands.live {
+    items.extend(words(live, head, is_open(live)));
   }
-  items.extend(reply.and_then(|reply| reply.under()));
-  let room = match items.last() {
-    Some(item) if item.has_its_row() => 0.0,
-    _ => ROW_BELOW,
+  items.extend(plan);
+  // The name of the agent comes above the line, which is not to move for that.
+  let above = match items.last() {
+    _ if is_named => Space::Sm.px(),
+    None => Space::Xl.px() + ROW_OF_A_STEP,
+    Some(item) if item.has_its_row() => Space::Sm.px() + ROW_OF_A_STEP,
+    Some(_) => BETWEEN_BLOCKS + ROW_OF_A_STEP,
   };
-  items.push(Item::Bottom(room + Space::Sm.px()));
+  let below = puts_the_work(&mut items, stands.works.then(|| (above + room_for_steps(lines), head)));
+  let below = below.unwrap_or_else(|| match items.last() {
+    Some(item) if item.has_its_row() => Space::Sm.px(),
+    Some(Item::Line { line, .. }) if matches!(line.says, Says::End(_)) => BELOW_THE_WORK - ABOVE_A_BUTTON,
+    Some(Item::Line { line, .. }) if is_in_place_of_the_work(line) => BELOW_THE_WORK,
+    _ if goes_on => BETWEEN_BLOCKS + room,
+    _ => BETWEEN_BLOCKS,
+  });
+  items.push(Item::Bottom(below));
   items
+}
+
+fn is_in_place_of_the_work(line: &Line) -> bool {
+  match &line.says {
+    Says::Unanswered(_) | Says::SumsUp { .. } => true,
+    Says::Compacts(compacts) => compacts.in_turn && compacts.end.is_none(),
+    _ => false,
+  }
+}
+
+/// Of one that is over, that goes on, or that waits to be folded.
+pub fn thought_of(of: &TranscriptProps, first: u64) -> Option<Thinking> {
+  let (lines, live, Held(held)) = (of.lines(), of.chat.thinking.get(), held(&of.chat).get());
+  let held = held.iter().chain(&live).find(|thought| thought.first == first);
+  held
+    .cloned()
+    .or_else(|| lines.iter().rev().find_map(|line| thought_in(line, first).cloned()))
 }
 
 struct Reply<'l> {
   byline: &'l Arc<Line>,
   words: Option<&'l Arc<Line>>,
+  has_its_row: bool,
 }
 
 impl Reply<'_> {
-  fn under(&self) -> Option<Item> {
+  fn row_below(&self, room: f32) -> Option<Item> {
+    Some(Item::Under {
+      under: self.under()?,
+      room,
+    })
+  }
+
+  fn under(&self) -> Option<Under> {
     let Says::Agent { ended, .. } = self.byline.says else {
       return None;
     };
-    Some(Item::Under(Under {
+    Some(Under {
       head: self.byline.clone(),
       words: self.words.cloned(),
       at: ended?,
-    }))
+    })
   }
 }
 
@@ -297,13 +449,23 @@ impl Component for Lines {
     let standing = Standing::new(ctx, &desk, &of);
     ctx.provide(standing);
     let items = {
-      let (of, clock) = (of.clone(), desk.clock.clone());
+      let of = of.clone();
+      let works = {
+        let of = of.clone();
+        ctx.memo(move || of.work().is_some())
+      };
       ctx.memo(move || {
-        let lines = of.lines();
+        let (lines, works) = (of.lines(), works.get());
         Arc::new(match of.helper {
           None => {
-            let live = thought::live(&of.chat, &clock);
-            let mut items = items(&lines, live.as_ref(), |thought| thought::is_open(&of.chat, thought));
+            thought::hears_changes(&of.chat);
+            let (live, held) = (of.chat.thinking.get(), held(&of.chat).get());
+            let stands = Stands {
+              live: live.as_ref(),
+              held: &held,
+              works,
+            };
+            let mut items = items(&lines, &stands, |thought| thought::is_open(&of.chat, thought));
             let (waiting, asked) = (of.chat.waiting.get(), of.chat.asked_back.get());
             let unread = waiting.iter().filter(|row| row.goes == Goes::Unread);
             items.extend(unread.map(|row| Item::Unread(row.clone(), asked.contains(&row.number))));
@@ -314,7 +476,7 @@ impl Component for Lines {
             items.push(Item::RoomBehindTheBox { more });
             items
           }
-          Some(_) => items_of_helper(&lines),
+          Some(_) => items_of_helper(&lines, works),
         })
       })
     };
@@ -322,11 +484,14 @@ impl Component for Lines {
       let of = of.clone();
       ctx.memo(move || {
         let (lines, goes_on) = (of.lines(), of.goes_on());
-        growing(&lines).filter(|_| goes_on)
+        let is_over = of
+          .work()
+          .is_some_and(|work| !work.running.is_empty() && work.does != Does::Writes);
+        growing(&lines).filter(|_| goes_on && !is_over)
       })
     };
     if of.helper.is_none() {
-      thought::waits_for_gaps(ctx, &desk, &of.chat);
+      thought::folds_when_over(ctx, &of.chat, &reading);
       let reading = reading.clone();
       ctx.watch(&of.chat.sending, move |is_sending| {
         if *is_sending {

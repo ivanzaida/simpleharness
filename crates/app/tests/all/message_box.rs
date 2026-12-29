@@ -210,12 +210,12 @@ fn thought_counts_from_send_through_begin_say_and_the_first_news() {
     assert!(screen.shows("Thinking"), "{}", screen.texts());
     screen.wait(Duration::from_secs(4));
     screen.awaits("Thinking 4 s");
-    assert!(screen.in_view("step-0"), "first message: {first}");
+    assert!(screen.in_view("at-work"), "first message: {first}");
     begin.go();
     screen.until("the chat has a number", |s| shown(s).number.get_untracked().is_some());
     screen.wait(Duration::from_secs(1));
     screen.awaits("Thinking 5 s");
-    assert!(screen.in_view("step-0"));
+    assert!(screen.in_view("at-work"));
     let news = stage.holds_news();
     say.go();
     screen.until("Say returned", |s| !shown(s).sending.get_untracked());

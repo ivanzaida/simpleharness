@@ -300,8 +300,9 @@ fn browser_agent_step_for_a_computer_script_opens_the_script_even_if_it_mentions
     chat.program("c", "Paint", simpleharness_link::tools::Became::Used);
   });
   window.screen.settle();
-  let steps = window.screen.ids("step-");
-  window.screen.click(steps.last().unwrap());
+  window.screen.wait(Duration::from_millis(500));
+  window.screen.awaits("Paint");
+  window.screen.click("at-work");
   window.screen.settle();
   assert!(window.screen.shows("browser.show("), "{}", window.screen.texts());
   assert!(!window.screen.is_there("browser-page"));
@@ -319,8 +320,11 @@ fn browser_agent_step_with_a_hidden_page_leads_to_no_page_beside_the_chat() {
     chat.calls("b2", "browser", json!({ "code": code }));
   });
   window.screen.settle();
+  // Until then the line still tells of the one before.
+  window.screen.wait(Duration::from_millis(500));
+  window.screen.settle();
   let texts = window.screen.texts();
-  assert!(texts.contains("localhost:3000, ") && !texts.contains(leads), "{texts}");
+  assert!(texts.contains("localhost:3000") && !texts.contains(leads), "{texts}");
 }
 
 #[test]
@@ -498,11 +502,9 @@ fn browser_agent_is_out_until_the_page_is_given_back() {
   window.screen.wait(Duration::from_secs(600));
   calls.iter().for_each(|call| window.has_no_answer(*call));
   assert_eq!((page.reads_so_far(), page.take_done()), (0, Vec::new()));
-  assert!(
-    window.screen.shows("Waiting") && window.screen.shows("for the page"),
-    "{}",
-    window.screen.texts()
-  );
+  let says = window.screen.text("at-work");
+  assert!(says.contains("Waiting for the page"), "{says}");
+  assert!(!says.contains(" min"), "it does not count what you take: {says}");
 
   let listed = window.asks(&who("Codex"), None, Does::List);
   let Ok(Said::Pages(pages)) = window.answers(listed) else {
@@ -1070,8 +1072,8 @@ fn browser_agent_does_not_lay_a_page_over_the_chat_in_a_narrow_window() {
     "{}",
     window.screen.texts()
   );
-  let step = window.screen.ids("step-");
-  window.screen.click(&step[step.len() - 1].clone());
+  assert!(window.screen.text("at-work").contains("localhost:8080/import"));
+  window.screen.click("at-work");
   window.screen.settle();
   assert!(window.screen.is_there("browser-page"));
 
@@ -1082,6 +1084,58 @@ fn browser_agent_does_not_lay_a_page_over_the_chat_in_a_narrow_window() {
   page.is_pressed_by_the_person();
   window.screen.settle();
   window.screen.picture("browser-narrow-agent-waits");
+}
+
+#[test]
+fn browser_agent_page_is_reached_from_its_own_row_while_a_list_of_steps_is_open() {
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  window.screen.resize(900, 900);
+  window.screen.settle();
+  window.shows(IMPORT, &who("Codex"));
+  stage.chat(CSV, |chat| {
+    chat.calls("s", "search", json!({ "pattern": "harbour" }));
+  });
+  window.screen.settle();
+  window.screen.wait(Duration::from_millis(500));
+  window.screen.awaits("1 more");
+  window.screen.click("at-work");
+  window.screen.settle();
+  stage.chat(CSV, |chat| chat.gives("s", "a.rs:1: harbour"));
+  window.screen.settle();
+  window.screen.wait(Duration::from_secs(1));
+  window.screen.settle();
+  assert!(!window.screen.shows("1 more"));
+  let expanded = |window: &mut Beside| window.screen.said("at-work", "a11y_expanded");
+  assert_eq!(expanded(&mut window).as_deref(), Some("true"));
+  let listed = window
+    .screen
+    .ids("step-")
+    .into_iter()
+    .filter(|id| id.ends_with("-listed"));
+  let listed: Vec<_> = listed.collect();
+  let row = listed
+    .iter()
+    .find(|id| window.screen.text(id).contains("localhost:8080/import"));
+  let row = row.expect("the script of the browser is in the list").clone();
+
+  window.screen.click(&row);
+  window.screen.settle();
+  assert!(window.screen.is_there("browser-page"));
+  window.screen.desk.side.close(&simpleharness::place::Pane::Browser);
+  window.screen.settle();
+
+  window.screen.click("at-work");
+  window.screen.settle();
+  assert!(!window.screen.is_there(&row), "{}", window.screen.texts());
+  assert!(!window.screen.is_there("browser-page"));
+
+  window.screen.click("at-work");
+  window.screen.settle();
+  assert!(
+    window.screen.is_there("browser-page"),
+    "it leads there once it is alone"
+  );
 }
 
 #[test]

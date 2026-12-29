@@ -23,6 +23,10 @@ use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const AT_REST: f32 = 40.0;
+const STEP: f32 = 20.0;
+const BETWEEN_STEPS: f32 = 8.0;
+const ROOM_FOR_STEPS: f32 = STEP + BETWEEN_STEPS;
+const BELOW_THE_WORK: f32 = 12.0;
 const TEXT: &str = "message-text";
 const LINES: &str = "lines";
 const END: &str = "lines-end";
@@ -87,7 +91,9 @@ fn block(screen: &mut Screen<'_>, begin: &str, says: &str) -> String {
 fn is_the_last_block_at_rest(screen: &mut Screen<'_>, id: &str) {
   screen.settle();
   let (is, edge) = (bottom(screen.bounds(id)), edge(screen));
-  assert_eq!(edge - is, AT_REST, "`{id}` ends at {is} above {edge}");
+  // The first step after a text needs a line of its own.
+  let room = if id.starts_with("reply-") { ROOM_FOR_STEPS } else { 0.0 };
+  assert_eq!(edge - is, AT_REST + room, "`{id}` ends at {is} above {edge}");
   assert!(!screen.is_there(END));
 }
 
@@ -139,12 +145,19 @@ fn way_to_the_end_as_much_is_free_below_the_last_block_whatever_it_is() {
   let read = block(&mut screen, "step-", "Read");
   is_the_last_block_at_rest(&mut screen, &read);
   screen.wait(SECOND);
-  let thinks = block(&mut screen, "step-", "Thinking");
-  is_the_last_block_at_rest(&mut screen, &thinks);
+  screen.awaits("Thinking");
+  screen.settle();
+  let (work, read) = (screen.bounds("at-work"), screen.bounds(&read));
+  assert_eq!(
+    work.y,
+    bottom(read) + BETWEEN_STEPS,
+    "it is where the row under a reply comes"
+  );
+  assert_eq!(edge(&mut screen) - bottom(work), BELOW_THE_WORK);
   stage.chat(CSV, |chat| chat.step(Step::Thought("Which file is it?".into())));
   screen.awaits("Which file is it?");
-  let words = format!("{}-words-0", block(&mut screen, "step-", "Thinking"));
-  is_the_last_block_at_rest(&mut screen, &words);
+  let words = screen.ids("step-").into_iter().find(|id| id.ends_with("-words-0"));
+  is_the_last_block_at_rest(&mut screen, &words.expect("the thought is told"));
   stage.chat(CSV, plan);
   screen.awaits("Skip blank lines");
   let framed = screen.ids("plan-").into_iter().find(|id| id.ends_with("-block"));
@@ -272,7 +285,10 @@ fn way_to_the_end_a_long_thought_rests_above_the_box_while_it_comes_and_goes_on_
     screen.settle();
     let parts = screen.ids("step-").into_iter().filter(|id| id.contains("-words-"));
     let last = parts.max_by_key(|id| id.rsplit('-').next().unwrap().parse::<usize>().unwrap());
-    is_the_last_block_at_rest(screen, &last.expect("the thought has a part"));
+    let last = bottom(screen.bounds(&last.expect("the thought has a part")));
+    // Between it and the line at work there is room for the line of the steps that come.
+    assert_eq!(edge(screen) - last, AT_REST + STEP + BETWEEN_STEPS);
+    assert!(!screen.is_there(END));
   };
   rests_after(&mut screen, 399);
   for from in [400, 440, 480] {
@@ -383,8 +399,8 @@ fn way_to_the_end_the_wheel_over_a_card_scrolls_the_lines() {
   let id = answer_in_the_lower_half(&mut screen);
   for over in ["approval", "goal"] {
     let was_at = screen.bounds(&id).y;
-    screen.scroll(over, -30.0);
-    assert_eq!(screen.bounds(&id).y, was_at + 30.0, "over {over}");
+    screen.scroll(over, -45.0);
+    assert_eq!(screen.bounds(&id).y, was_at + 45.0, "over {over}");
   }
   screen.settle();
   assert!(goes_on_behind(&mut screen));
@@ -736,7 +752,7 @@ fn way_to_the_end_of_a_helper_is_its_own() {
   let id = "lines-of-1";
   let last = block(&mut screen, "reply-", "This is thought number 60.");
   let below = bottom(screen.bounds(id)) - bottom(screen.bounds(&last));
-  assert_eq!(below, AT_REST);
+  assert_eq!(below, AT_REST + ROOM_FOR_STEPS);
   screen.scroll(id, -400.0);
   let end = "lines-of-1-end";
   screen.awaits_id(end);

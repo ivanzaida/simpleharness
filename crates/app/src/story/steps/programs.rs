@@ -99,6 +99,7 @@ impl Programs {
       opens,
       result,
       pictures,
+      is_joined: false,
     }
   }
 }

@@ -49,6 +49,12 @@ pub struct Call {
   pub aims: Option<Word>,
   pub mail: OfMail,
   pub back: Option<(u64, Back)>,
+  /// The runner takes the changes of an agent one at a time, and does not even ask about this one before its turn.
+  pub awaits_its_turn: bool,
+  pub has_begun: bool,
+  its_turn_came: Option<u64>,
+  /// The number of the entry with its answer.
+  pub came_back: Option<u64>,
   pub programs: Programs,
   ran: Option<Ran>,
 }
@@ -70,6 +76,15 @@ pub struct Handed {
   pub changed: Option<Lines>,
 }
 
+fn is_edit(tool: &str) -> bool {
+  matches!(tool, "write_file" | "edit_file" | "apply_patch")
+}
+
+/// Of those the runner takes only one at a time from the same agent.
+pub fn is_a_change(tool: &str) -> bool {
+  is_edit(tool) || tool == "run_command"
+}
+
 impl Handed {
   fn terms(&self) -> impl Iterator<Item = Outcome> + use<> {
     let terms = [
@@ -82,6 +97,8 @@ impl Handed {
 
 pub enum Shown {
   Nothing,
+  /// The line at work tells of it, and it has a line of its own only once it is over.
+  Runs(Step),
   Together(Step),
   Alone(Says),
 }
@@ -116,6 +133,10 @@ impl Call {
       aims: None,
       mail: OfMail::default(),
       back: None,
+      awaits_its_turn: false,
+      has_begun: false,
+      its_turn_came: None,
+      came_back: None,
       programs: Programs::default(),
       ran: None,
     }
@@ -138,7 +159,18 @@ impl Call {
   }
 
   pub fn is_edit(&self) -> bool {
-    matches!(&*self.tool, "write_file" | "edit_file" | "apply_patch")
+    is_edit(&self.tool)
+  }
+
+  pub fn since(&self) -> u64 {
+    self.permit.since(self.its_turn_came.unwrap_or(self.at))
+  }
+
+  pub fn awaits_its_turn(&mut self, awaits: bool, at: u64) {
+    if self.awaits_its_turn && !awaits {
+      self.its_turn_came = Some(at);
+    }
+    self.awaits_its_turn = awaits;
   }
 
   /// Of a command that goes on in the background the agent speaks by its number, and that says nothing to a person.
@@ -168,7 +200,7 @@ impl Call {
 
   pub fn shown(&self, over: Option<&Ended>) -> Shown {
     let goes_on = self.back.is_none() && over.is_none();
-    if goes_on && (!self.permit.open().is_empty() || self.mail.is_held_back) {
+    if goes_on && (!self.permit.open().is_empty() || self.mail.is_held_back || self.awaits_its_turn) {
       return Shown::Nothing;
     }
     if let Some(says) = self.suggests().filter(|_| goes_on) {
@@ -191,30 +223,26 @@ impl Call {
     {
       return Shown::Alone(Says::ProposedPlan(plan));
     }
-    let alone = stands.form == Form::Wants
-      || matches!(stands.state, State::Running { .. })
+    let has_a_place_of_its_own = stands.form == Form::Wants
+      || self.asks_in_page().is_some() && goes_on
       || self.is_question()
-      || matches!(
-        &*self.tool,
-        "delegate"
-          | "helpers"
-          | "update_plan"
-          | "task_output"
-          | "list_tasks"
-          | "stop_task"
-          | "send_to_task"
-          | "send_message"
-          | "start_chat"
-          | "hold_file"
-          | "chat_history"
-      )
+      || matches!(&*self.tool, "delegate" | "helpers" | "task_output" | "send_message")
       || (self.is("run_command")
         && (self.starts() || self.is_in_background() || stands.result.contains(&Outcome::LeavesRunning)));
+    let is_alone_once_done = matches!(
+      &*self.tool,
+      "update_plan" | "list_tasks" | "stop_task" | "send_to_task" | "start_chat" | "hold_file" | "chat_history"
+    );
+    let runs = matches!(stands.state, State::Running { .. });
     let step = self.step(stands);
-    if alone {
-      Shown::Alone(Says::Step(step))
-    } else {
-      Shown::Together(step)
+    match () {
+      () if has_a_place_of_its_own => Shown::Alone(Says::Step(step)),
+      () if runs => Shown::Runs(step),
+      () if is_alone_once_done => Shown::Alone(Says::Step(step)),
+      () => Shown::Together(Step {
+        is_joined: true,
+        ..step
+      }),
     }
   }
 
@@ -328,6 +356,7 @@ impl Call {
       } else {
         self.opens(state)
       },
+      is_joined: false,
       state,
     }
   }
@@ -364,7 +393,7 @@ impl Call {
     if let Some(stands) = self.mail_stands(over) {
       return stands;
     }
-    let since = self.permit.since(self.at);
+    let since = self.since();
     if self.is("run_command") {
       return self.command_stands(since, over);
     }
