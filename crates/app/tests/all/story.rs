@@ -1923,6 +1923,7 @@ fn story_keeps_what_an_agent_says_of_its_command_with_the_command() {
   let mut chat = begun();
   chat.calls("a", "run_command", json!({"command": "ls", "description": "Lists it"}));
   assert_eq!(explains(&last_step(&chat)), of("ls", "Codex", "Lists it"));
+  chat.gives("a", "");
   let lines = "cd src\n\n  ls\u{202e}";
   chat.calls(
     "a2",
@@ -1930,16 +1931,19 @@ fn story_keeps_what_an_agent_says_of_its_command_with_the_command() {
     json!({"command": lines, "description": "Lists it"}),
   );
   assert_eq!(explains(&last_step(&chat)), of(lines, "Codex", "Lists it"));
+  chat.gives("a2", "");
   for description in [json!(null), json!(" \n"), json!(7)] {
     let without = json!({"command": "ls", "description": description});
     chat.calls("b", "run_command", without);
     assert_eq!(explains(&last_step(&chat)), None, "{description}");
+    chat.gives("b", "");
   }
   chat.calls("b2", "run_command", json!({"command": format!("{lines}\n")}));
   assert_eq!(
     step_says(&last_step(&chat)),
     "running: Running `cd src\n\n  ls\\u{202E}`"
   );
+  chat.gives("b2", "");
   let background = json!({"command": "npm start", "description": "Starts it", "run_in_background": true});
   chat.uses("c", "run_command", background, "It runs in the background, as task 3.");
   chat.runs(Task {
