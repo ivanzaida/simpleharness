@@ -177,12 +177,16 @@ impl Rows {
   }
 
   pub fn build(&mut self, items: &[Item], keep: impl Fn(Option<&Arc<Line>>, Line) -> Arc<Line>) {
-    let mut is_open = true;
-    for row in self.0.iter_mut().rev() {
-      let was_open = mem::replace(&mut row.is_open, is_open);
-      // The reason why a turn has ended comes in place of what was at work, and moves nothing above it.
-      is_open = is_open && items[row.first()].is_end();
-      if !row.is_stale && (was_open == row.is_open || row.kind != Kind::Steps) {
+    // The reason why a turn has ended comes in place of what was at work, and moves nothing above it.
+    let closed = self.0.iter().rposition(|row| !items[row.first()].is_end());
+    let closed = closed.unwrap_or_default();
+    for (at, row) in self.0.iter_mut().enumerate() {
+      let is_open = at >= closed;
+      if row.is_open != is_open {
+        row.is_open = is_open;
+        row.is_stale |= row.kind == Kind::Steps;
+      }
+      if !row.is_stale {
         continue;
       }
       row.is_stale = false;
@@ -212,10 +216,15 @@ impl Row {
       group.add(call, step);
     }
     self.counted = self.items.len();
-    let is_step = |at: &usize| items[*at].step().is_some();
     let line = |at: &usize| items[*at].line.clone();
-    let (thoughts, others): (Vec<usize>, Vec<usize>) = self.items.iter().partition(|at| items[**at].is_thought());
-    let (steps, plans): (Vec<usize>, Vec<usize>) = others.into_iter().partition(is_step);
+    let (mut thoughts, mut steps, mut plans) = (Vec::new(), Vec::new(), Vec::new());
+    for at in &self.items {
+      match () {
+        () if items[*at].step().is_some() => steps.push(*at),
+        () if items[*at].is_thought() => thoughts.push(*at),
+        () => plans.push(*at),
+      }
+    }
     let (Some(first), Some(last)) = (steps.first(), steps.last()) else {
       self.lines.extend(self.items.iter().filter_map(line));
       self.high = self.items.len();
@@ -263,11 +272,10 @@ fn text(row: &Row, items: &[Item]) -> Line {
 }
 
 fn folded(group: &Summary, places: &[usize], items: &[Item]) -> Line {
-  let steps = places.iter().map(|at| &items[*at]);
-  let steps = steps.filter_map(|item| Some((item.number, item.step()?)));
   // The one that was over first, for one that began before it can join the line later.
+  let mut steps = places.iter().map(|at| &items[*at]);
   let (first, only) = steps
-    .min_by_key(|(number, (call, _))| (call.came_back.unwrap_or(u64::MAX), *number))
+    .find_map(|item| Some((item.number, item.step()?)))
     .expect("the row has a step");
   let same = |a: &usize, b: &usize| {
     let (Some((a, one)), Some((b, two))) = (items[*a].step(), items[*b].step()) else {
