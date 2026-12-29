@@ -24,8 +24,8 @@ impl Room {
       Ok::<_, Refusal>(ready.transpose()?.map(|(by, offered)| (due, by, offered)))
     };
     if let Some(Some((due, by, offered))) = given_up.run_until_cancelled(begins).await.transpose()? {
-      let (chat, hidden) = (self.chat.clone(), self.kit.desk.hidden().clone());
-      tokio::spawn(async move { chat.asks_for_suggestion(due, by, offered, hidden).await });
+      let chat = self.chat.clone();
+      tokio::spawn(async move { chat.asks_for_suggestion(due, by, offered).await });
     }
     Ok(())
   }

@@ -1,4 +1,3 @@
-use simpleharness_core::hidden::Hidden;
 use simpleharness_link::chat::{Suggestion, SuggestionStage as Stage};
 use simpleharness_link::commands::{Command as Picked, Whose};
 use simpleharness_link::messages::Until;
@@ -6,7 +5,7 @@ use simpleharness_link::turn::Usage;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use super::memory::{WINDOW, WRITTEN, is_over, makes_room, writes};
+use super::memory::{Secrets, WINDOW, WRITTEN, is_over, makes_room, writes};
 use super::waiting::until as waits_for;
 use super::*;
 use crate::support::clock::Played;
@@ -66,12 +65,20 @@ impl Asking {
   }
 
   async fn asks(&self) -> Option<JoinHandle<()>> {
+    self.asks_with(Ok(())).await
+  }
+
+  async fn asks_with(&self, secrets: Result<(), String>) -> Option<JoinHandle<()>> {
     let due = self.chat.begins_suggestion(self.reply()).await.unwrap()?;
-    let (chat, by) = (self.chat.clone(), by("Codex", &self.agent));
+    let by = Answerer {
+      around: Arc::new(Secrets(secrets)),
+      ..by("Codex", &self.agent)
+    };
+    let chat = self.chat.clone();
     let offered = by.tools.definitions();
-    Some(tokio::spawn(async move {
-      chat.asks_for_suggestion(due, by, offered, Hidden::default()).await
-    }))
+    Some(tokio::spawn(
+      async move { chat.asks_for_suggestion(due, by, offered).await },
+    ))
   }
 
   async fn gets(&self) -> Option<Stage> {
@@ -428,6 +435,36 @@ async fn suggestion_without_a_cache_gets_only_the_end_of_the_chat() {
   assert!(prompt.len() < 20_000, "{}", prompt.len());
   asking.say("Go on.").await;
   assert_eq!(asking.stage(), Some(Stage::Wanted), "it told of no cache before");
+}
+
+#[tokio::test]
+async fn suggestion_without_a_cache_does_not_begin_in_the_middle_of_a_secret() {
+  let runner = Runner::new().await;
+  // The two hundred newest entries begin with the second half.
+  let written = [session("s"), text("It is hunt"), text("er2.")];
+  let written = written.into_iter().chain((0..198).map(|_| text(" On.")));
+  let parts = [replies(0), does(written.collect()), answers(WORDS, 0)];
+  let mut asking = Asking::new(&runner, parts).await;
+  asking.say("Fix it.").await;
+  asking.say("And now?").await;
+  assert_eq!(asking.gets().await, words(WORDS));
+  let prompt = asking.agent.turns().pop().unwrap().prompt;
+  assert!(prompt.contains("[Codex]\nIt is ●●●. On."), "{prompt}");
+}
+
+#[tokio::test]
+async fn suggestion_is_not_asked_for_if_the_secrets_cannot_be_hidden() {
+  for cached in [900, 0] {
+    let runner = Runner::new().await;
+    let mut asking = Asking::new(&runner, [replies(cached), replies(cached)]).await;
+    asking.say("Fix it.").await;
+    asking.say("And now?").await;
+    let asked = asking.asks_with(Err("The secrets cannot be read.".into())).await;
+    in_time(asked.unwrap()).await.unwrap();
+    assert_eq!(asking.stage(), None);
+    assert_eq!(asking.agent.turns().len(), 2, "nothing went out");
+    assert_eq!(asking.chat.spent_on_suggestions().requests, 0);
+  }
 }
 
 #[tokio::test]

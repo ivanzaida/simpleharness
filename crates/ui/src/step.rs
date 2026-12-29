@@ -10,6 +10,7 @@ use lurq::app::theme::IconSize;
 use lurq::components::{self, Column, Row, Text, TextOverflow};
 use lurq::core::ElementRef;
 use lurq::layout::Alignment;
+use lurq::layout::layout_kind::Justify;
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
@@ -111,6 +112,8 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
       on_press: None,
       on_link: None,
     },
+    at_end: None,
+    on_room: None,
     below: None,
   }
 }
@@ -118,6 +121,8 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
 #[must_use = "it is an element once it is put into one"]
 pub struct Step {
   line: Line,
+  at_end: Option<Element>,
+  on_room: Option<Box<dyn Fn(MouseEvent) + Send + Sync>>,
   below: Option<Element>,
 }
 
@@ -161,6 +166,17 @@ impl Step {
     self
   }
 
+  /// Comes after `opens`, for what is free of the line then opens the step as well.
+  pub fn at_end(mut self, ctx: &mut Ctx, at_end: impl Into<Element>) -> Self {
+    self.at_end = Some(at_end.into());
+    let on_press = self.line.on_press.clone();
+    self.on_room = on_press.map(|on_press| {
+      let opens = Keys::of(ctx).presses().once(&self.line.id, move || on_press());
+      Box::new(opens) as Box<dyn Fn(MouseEvent) + Send + Sync>
+    });
+    self
+  }
+
   pub fn below(mut self, below: impl Into<Element>) -> Self {
     self.below = Some(below.into());
     self
@@ -170,12 +186,25 @@ impl Step {
 impl From<Step> for Element {
   fn from(step: Step) -> Self {
     let below = step.below.map(|below| Column::new().width(ALL).child(below));
+    let at_end = step.at_end.map(|at_end| Row::new().flex_shrink(0.0).child(at_end));
+    // Also without anything at its end: the line would lose the focus if it got another parent once something comes.
+    let mut line = Row::new()
+      .width(ALL)
+      .overflow_visible()
+      .spacing(Space::Md)
+      .align_items(Alignment::Center)
+      .justify(Justify::SpaceBetween)
+      .child(Element::component_keyed::<StepLine>(step.line.id.clone(), step.line))
+      .with_children(at_end);
+    if let Some(on_room) = step.on_room {
+      line = line.cursor(CursorIcon::Pointer).on_click(on_room);
+    }
     Column::new()
       .width(ALL)
       .overflow_visible()
       .spacing(Space::Sm)
       .align_items(Alignment::Start)
-      .child(Element::component_keyed::<StepLine>(step.line.id.clone(), step.line))
+      .child(line)
       .with_children(below)
       .into()
   }
@@ -283,6 +312,8 @@ impl Frame {
         Row::new()
           .height(HIGH)
           .max_width(ALL)
+          .min_width(0.0)
+          .flex_shrink(1.0)
           .spacing(Space::Sm)
           .align_items(Alignment::Center)
           .foreground(self.shade)
@@ -290,9 +321,12 @@ impl Frame {
       )
       .id(self.id);
     };
+    let does = Keys::of(ctx).presses().once(&self.id, move || on_press());
     let mut row = components::Button::empty()
       .height(HIGH)
       .max_width(ALL)
+      .min_width(0.0)
+      .flex_shrink(1.0)
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
       .padding_right(Space::Xs)
@@ -306,7 +340,11 @@ impl Frame {
       .stops_inside(true)
       .describe("a11y_role", "button")
       .describe("a11y_name", self.name)
-      .on_click(Keys::of(ctx).presses().once(&self.id, move || on_press()))
+      .on_click(move |event: MouseEvent| {
+        // The room around it would hear of it too, and close again what was opened.
+        event.stop_propagation();
+        does(event);
+      })
       .with_children(inside);
     if let Opens::Below { is_open } = self.opens {
       row = row.describe("a11y_expanded", if is_open { "true" } else { "false" });

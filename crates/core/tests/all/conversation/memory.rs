@@ -837,7 +837,7 @@ async fn memory_leaves_no_secret_in_what_a_turn_is_told_again() {
   assert!(!goes_on.contains("hunter2"), "{goes_on}");
 }
 
-struct Secrets(Result<(), String>);
+pub struct Secrets(pub Result<(), String>);
 
 impl Around for Secrets {
   fn cover(&self) -> BoxFuture<'_, Result<Cover, String>> {

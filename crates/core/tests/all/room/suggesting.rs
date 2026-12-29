@@ -1,4 +1,4 @@
-use simpleharness_link::chat::{Message, SuggestionStage};
+use simpleharness_link::chat::{Compacted, Message, SuggestionStage};
 use simpleharness_link::commands::Command;
 use simpleharness_link::turn::{SumsUp, Usage};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -6,6 +6,119 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use super::*;
 
 const WORDS: &str = "Commit this and push";
+
+#[derive(Clone, Copy, Debug)]
+enum Way {
+  CompactsByItself,
+  AfterCompact,
+  OnlyTheEnd,
+}
+
+#[tokio::test]
+async fn suggestion_sends_no_secret_of_the_project_or_for_all() {
+  const OF_PROJECT: &str = "made-up/Project.4711";
+  const FOR_ALL: &str = "made-up/Everywhere.0815";
+  for way in [Way::CompactsByItself, Way::AfterCompact, Way::OnlyTheEnd] {
+    let office = Office::new(&[]).await;
+    let api = NewAccount {
+      agent: simpleharness_link::settings::deepseek(),
+      name: "Main".into(),
+      key: Some(Typed::new("sk-made-up")),
+      model: None,
+      effort: None,
+    };
+    let api = office.parts.settings.change(Change::AddAccount(api)).await;
+    let api = api.unwrap().unwrap();
+    let (account, cached) = match way {
+      Way::CompactsByItself => (CLAUDE, 900),
+      Way::AfterCompact => (CLAUDE, 0),
+      Way::OnlyTheEnd => (&*api, 0),
+    };
+    let does = |words: &str, holds: u64| {
+      let words = words.to_owned();
+      let used = Usage {
+        input: 1000,
+        cached_input: cached,
+        context_window: Some(1000),
+        ..Usage::default()
+      };
+      scene(async move |stage: Stage| {
+        for step in [
+          Step::Session("a".into()),
+          Step::Text(words),
+          Step::Context(holds),
+          Step::Usage(used),
+        ] {
+          stage.step(step).await;
+        }
+      })
+    };
+    let room = office.room(Mode::Autopilot).await;
+    let mut screen = Screen::of(&room);
+    office.cast.plays(account, does(&format!("I took {FOR_ALL}."), 100));
+    screen
+      .say(&room, &format!("Take {OF_PROJECT} and {FOR_ALL}."), account)
+      .await;
+    let is_memory = |what: &What| matches!(what, What::Compacted(Compacted::Memory(_)));
+    match way {
+      Way::CompactsByItself => {
+        office.cast.plays(account, does("Done.", 950));
+        office.cast.plays(account, says("aside", "All is well."));
+        let (with, given_up) = (with(account), CancellationToken::new());
+        in_time(room.say(message("Go on."), &with, None, &given_up))
+          .await
+          .unwrap();
+        screen.until(is_memory).await;
+      }
+      Way::AfterCompact => {
+        office.cast.plays(account, says("aside", "All is well."));
+        let compact = Message {
+          command: Some(Command::Compact),
+          ..message("/compact")
+        };
+        in_time(room.say(compact, &with(account), None, &CancellationToken::new()))
+          .await
+          .unwrap();
+        screen.until(is_memory).await;
+        office.cast.plays(account, does("Done.", 100));
+        screen.say(&room, "Go on.", account).await;
+      }
+      Way::OnlyTheEnd => {
+        office.cast.plays(account, does("Done.", 100));
+        screen.say(&room, "Go on.", account).await;
+      }
+    }
+    for (name, value, project) in [
+      ("HERE", OF_PROJECT, Some(office.project.clone())),
+      ("ALL", FOR_ALL, None),
+    ] {
+      let secret = Change::AddSecret(NewSecret {
+        name: name.into(),
+        value: Typed::new(value),
+        purpose: String::new(),
+        project,
+      });
+      office.change(secret).await;
+    }
+    let before = office.cast.given().len();
+    office.cast.plays(account, does(WORDS, 100));
+    suggests(&room).await;
+    until(|| stage(&room) == Some(SuggestionStage::Words(WORDS.into()))).await;
+    let given = office.cast.given();
+    assert_eq!(given.len(), before + 1, "{way:?}");
+    let sent = &given[before];
+    assert_eq!(sent.session, None, "{way:?}");
+    let prompt = &sent.prompt;
+    assert!(
+      prompt.contains("Take [hidden] and [hidden].") && prompt.contains("I took [hidden]."),
+      "{way:?}\n\n{prompt}"
+    );
+    assert!(
+      !prompt.contains("4711") && !prompt.contains("0815"),
+      "{way:?}\n\n{prompt}"
+    );
+  }
+}
 
 fn replies(words: &'static str) -> Scene {
   scene(async move |stage: Stage| {

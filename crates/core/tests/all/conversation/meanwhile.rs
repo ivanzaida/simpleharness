@@ -540,6 +540,47 @@ async fn conversation_steering_precedes_the_queue_even_if_the_step_was_the_last(
 }
 
 #[tokio::test]
+async fn conversation_presses_steer_with_one_after_the_other_that_the_agent_can_take() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let (codex, mut plays) = Played::new();
+  let agent = Script::taking([codex]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  waits(&chat, "Other", "Claude Code").await;
+  let review = Message {
+    command: Some(Command::Review),
+    ..message("/review")
+  };
+  assert!(chat.wait(review, begun_by("Codex"), None).await.unwrap());
+  for words in ["1", "2", "3"] {
+    waits(&chat, words, "Codex").await;
+  }
+  shown.until(|shown| shown.words().len() == 5).await;
+  let third = shown.number("3");
+  chat.take_out(third, pending()).await.unwrap().unwrap();
+  for _ in 0..2 {
+    assert_eq!(chat.send_first().unwrap(), Some(false));
+  }
+  shown
+    .until(|shown| shown.words() == ["1", "2", "Other", "/review"])
+    .await;
+  let goes: Vec<_> = shown.waiting.iter().flatten().map(|row| row.goes.clone()).collect();
+  assert_eq!(goes[..2], [Goes::Unread, Goes::Unread]);
+
+  plays.sends(read("a")).await;
+  let given = plays.looks().await;
+  assert_eq!(words(&given), ["1", "2"]);
+  assert!(!chat.has_first_to_send() && chat.send_first().unwrap().is_none());
+  for message in &given {
+    plays.has(message).await;
+  }
+  shown.until(|shown| shown.words() == ["Other", "/review"]).await;
+  drop(plays);
+  in_time(chat.stop()).await;
+}
+
+#[tokio::test]
 async fn conversation_steering_keeps_its_place_across_an_agent_switch_during_an_edit() {
   for edit in [false, true] {
     let runner = Runner::new().await;

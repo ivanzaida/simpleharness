@@ -5,7 +5,7 @@ use simpleharness_core::work::Means;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Goes, Waiting};
 use simpleharness_link::later::Every;
-use simpleharness_link::messages::Ask;
+use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::serve::Service;
 
 use super::ends::{begun, hold_log};
@@ -179,6 +179,43 @@ fn runner_leaves_alone_what_another_window_goes_on_with_while_everything_still_s
       assert!(desk.prompts().last().unwrap().ends_with("Look"), "{:?}", desk.prompts());
     });
   }
+}
+
+#[test]
+fn later_messages_rest_after_a_press_that_finds_nothing_to_send() {
+  let desk = Desk::new();
+  near(&desk, async |near, clock| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      project,
+      ..
+    } = set(near).await;
+    let busy = one.begin(&project, None).await;
+    one.open(busy).await;
+    one.say(busy, &account, "Work").await;
+    one.say(busy, &account, "Next").await;
+    one.done(plan(chat, &account, "Look", NINE, None)).await;
+    let mut other = Screen::following(near).await;
+    other.open(chat).await;
+    one.done(Ask::StopAll).await;
+    until_rows(&mut one, busy, &[("Next", NOT_SENT)]).await;
+
+    assert_eq!(other.ask(Ask::SendFirst { chat }).await, Ok(Reply::SentFirst(false)));
+    assert!(near.work.ends_with_its_windows());
+    clock.sleeps_until(NINE);
+    is_stopped(&mut other, chat, "Look", NINE).await;
+    assert_eq!(other.ask(Ask::SendFirst { chat }).await, Ok(Reply::SentFirst(false)));
+    assert!(near.work.ends_with_its_windows());
+
+    let sent = other.ask(Ask::SendFirst { chat: busy }).await;
+    assert_eq!(sent, Ok(Reply::SentFirst(true)));
+    assert!(!near.work.ends_with_its_windows());
+    desk.ends(1);
+    until_rows(&mut one, busy, &[]).await;
+    until(|| !near.work.works()).await;
+  });
 }
 
 #[test]

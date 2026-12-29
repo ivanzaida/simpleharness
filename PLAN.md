@@ -515,6 +515,7 @@ What the screens share:
     The agent gets it after its step, before the queue, or begins the next turn with it if it is done first. Then that line goes, and
     the agent goes on below under its name. The cornered arrow in a row, "Steer", does the same with one from the queue.
     So does Ctrl+Enter while nothing but blanks is in the box: it presses the arrow of the first row that has one, and again for the next.
+    Planned messages are passed over, also one that was missed. The tip of the arrow that the key would press names it: "Steer, Ctrl+Enter".
   - Where nothing can be steered, Ctrl+Enter does what Enter does, and a row has no such arrow: for another agent or model, for a
     command, and when no agent works. While an approval, a question or a plan waits, Ctrl+Enter belongs to it, also with words in the
     box. "Ctrl+Enter to steer" stands beside the clock once something is in the box, but in none of these cases, nor without room for it.
@@ -1030,6 +1031,8 @@ and its helpers is on the page `Worktrees and Helpers`.
   compacts by itself after the reply, it is asked for behind that, and gets only the end of the chat.
 - There is none while an agent works, asks or waits for a yes, while a goal is at work, at a limit, and in a chat that has only begun. Where
   such a request turns out not to come from the cache, the chat asks for no more.
+- What it sends of the chat has the secrets of the project and those for all blacked out, as the memory has. If they cannot be read,
+  nothing is asked.
 - "Suggest my next message" under General turns it off, and then nothing is asked.
 
 ## Not in the first version

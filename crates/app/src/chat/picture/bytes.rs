@@ -5,7 +5,7 @@ use std::time::Duration;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Reply, ReplyPicture};
 use simpleharness_link::turn::Image;
-use simpleharness_ui::picture::Got;
+use simpleharness_ui::picture::{Got, Why};
 
 use crate::desk::Desk;
 
@@ -56,32 +56,34 @@ impl Bytes {
   }
 }
 
-/// As long as there is no runner it waits for one.
 pub async fn look_up(desk: &Desk, bytes: &Bytes, chat: ChatId, name: &str) -> Got {
   if let Some(image) = bytes.of(name) {
     return Got::There(image);
   }
+  match fetch(desk, chat, name).await {
+    Ok(image) => {
+      bytes.keep(name, &image, None);
+      Got::There(image)
+    }
+    Err(_) => Got::Never,
+  }
+}
+
+/// As long as there is no runner it waits for one.
+pub async fn fetch(desk: &Desk, chat: ChatId, name: &str) -> Result<Image, Why> {
   let mut refused = 0;
   loop {
     let name = name.to_owned();
-    match desk
-      .known
-      .ask(Ask::Picture {
-        chat,
-        name: name.clone(),
-      })
-      .await
-    {
-      Ok(Reply::Picture(Some(image))) => {
-        bytes.keep(&name, &image, None);
-        return Got::There(image);
+    match desk.known.ask(Ask::Picture { chat, name }).await {
+      Ok(Reply::Picture(Some(image))) => return Ok(image),
+      Ok(_) => return Err(Why::NoLongerKept),
+      Err(refusal) if desk.known.is_there() => {
+        refused += 1;
+        if refused == TRIES {
+          return Err(Why::Refused(refusal.told));
+        }
       }
-      Ok(_) => return Got::Never,
-      Err(_) if desk.known.is_there() => refused += 1,
       Err(_) => {}
-    }
-    if refused == TRIES {
-      return Got::Never;
     }
     desk.clock.after(PAUSE).await;
   }

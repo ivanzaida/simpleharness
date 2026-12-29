@@ -57,6 +57,7 @@ pub fn checked(checked: &Checked) -> Step {
     },
     lines: None,
     result,
+    pictures: Default::default(),
     opens,
   }
 }

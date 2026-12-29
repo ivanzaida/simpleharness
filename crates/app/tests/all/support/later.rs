@@ -215,7 +215,7 @@ impl Conversation {
     Ok(())
   }
 
-  pub(super) fn sends_planned_now(&mut self, number: u64) {
+  pub fn sends_planned_now(&mut self, number: u64) {
     let Some(plan) = self.plan(number).cloned() else {
       return;
     };

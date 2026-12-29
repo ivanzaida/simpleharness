@@ -2,6 +2,7 @@ use crate::support::program::until_there;
 use jiff::Timestamp;
 use simpleharness_core::agent::AgentError;
 use simpleharness_core::clock::Clock;
+use simpleharness_core::work::room::Which;
 use simpleharness_link::chat::{Compacted, Goes, Message};
 use simpleharness_link::commands::Command;
 use simpleharness_link::messages::Refusal;
@@ -509,7 +510,10 @@ async fn slash_commands_wait_for_a_turn_of_their_own() {
   assert_eq!(shown, expected);
 
   // To the front of those that begin a turn, and not into the one that goes on.
-  room.send_now(rows[4].number, &CancellationToken::new()).await.unwrap();
+  room
+    .send_now(Which::Waiting(rows[4].number), &CancellationToken::new())
+    .await
+    .unwrap();
   let taken = room.chat().take_out(rows[1].number, pending()).await.unwrap().unwrap();
   assert_eq!(taken.0, all[1]);
   let (message, by) = taken;
@@ -597,7 +601,10 @@ async fn slash_skill_that_is_gone_is_said_before_anything_is_in_the_chat() {
 
   fs::write(&file, "Now it is another text.").unwrap();
   office.cast.plays(CLAUDE, says("c", "Released."));
-  room.send_now(rows[0].number, &CancellationToken::new()).await.unwrap();
+  room
+    .send_now(Which::Waiting(rows[0].number), &CancellationToken::new())
+    .await
+    .unwrap();
   screen.done().await;
   assert!(office.cast.last().prompt.contains("Now it is another text."));
 }

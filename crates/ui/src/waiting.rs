@@ -22,7 +22,7 @@ use crate::clock::Clock;
 use crate::controls::scrolled::WheelWithin;
 use crate::controls::{icon_button, scroll, tip};
 use crate::i18n::{Part, Words};
-use crate::keys::Keys;
+use crate::keys::{CTRL_ENTER, Keys};
 use crate::pane::{begin, in_one_line, joined};
 use crate::reply::{self, leads};
 use crate::rows::{LEAST_OF_A_NAME, Tip, cut, noted};
@@ -122,6 +122,7 @@ pub type OnPress = Arc<dyn Fn(u64, Press) + Send + Sync>;
 pub struct Waiting {
   pub id: Arc<str>,
   pub messages: Arc<[Message]>,
+  pub ctrl_enter_sends: Option<u64>,
   /// Made once, in `create`: a new one in each `render` would render all rows each time.
   pub on_press: OnPress,
   pub on_link: reply::OnPress,
@@ -129,7 +130,7 @@ pub struct Waiting {
 
 impl PartialEq for Waiting {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.messages) == (&other.id, &other.messages)
+    (&self.id, &self.messages, self.ctrl_enter_sends) == (&other.id, &other.messages, other.ctrl_enter_sends)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
       && Arc::ptr_eq(&self.on_link, &other.on_link)
   }
@@ -238,6 +239,7 @@ impl Component for Rows {
     let Waiting {
       id,
       messages,
+      ctrl_enter_sends,
       on_press,
       on_link,
     } = ctx.props::<Waiting>().clone();
@@ -278,6 +280,7 @@ impl Component for Rows {
           let row = RowProps {
             id: id.as_str().into(),
             message: message.clone(),
+            has_ctrl_enter: ctrl_enter_sends == Some(number),
             buttons: self.buttons_of(number),
             is_just_pressed: self.is_just_pressed.clone(),
             on_press: on_press.clone(),
@@ -372,6 +375,7 @@ type Buttons = [ElementRef; 3];
 struct RowProps {
   id: Arc<str>,
   message: Message,
+  has_ctrl_enter: bool,
   buttons: Buttons,
   is_just_pressed: Arc<AtomicBool>,
   on_press: OnPress,
@@ -380,7 +384,7 @@ struct RowProps {
 
 impl PartialEq for RowProps {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.message) == (&other.id, &other.message)
+    (&self.id, &self.message, self.has_ctrl_enter) == (&other.id, &other.message, other.has_ctrl_enter)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
       && Arc::ptr_eq(&self.on_link, &other.on_link)
   }
@@ -524,6 +528,7 @@ impl Row {
     let RowProps {
       id,
       message,
+      has_ctrl_enter,
       buttons,
       is_just_pressed,
       on_press,
@@ -539,7 +544,7 @@ impl Row {
       false => begin(&joined(&message.words), READ_OUT).into(),
     };
     let is_asked = matches!(message.goes, Goes::Asked { .. });
-    let presses = Keys::of(ctx).presses().clone();
+    let (presses, keys) = (Keys::of(ctx).presses().clone(), words.t(CTRL_ENTER));
     let mut button = |press: Press, symbol, label, says: Arc<str>| {
       let (id, number) = (format!("{id}-{}", press.name()), message.number);
       let (is_just_pressed, on_press) = (is_just_pressed.clone(), on_press.clone());
@@ -547,7 +552,9 @@ impl Row {
         is_just_pressed.store(true, Ordering::Relaxed);
         on_press(number, press);
       });
-      icon_button(symbol, &words.t_args(label, [("begins", &begins)]))
+      let by_key = (has_ctrl_enter && press == Press::SendNow).then_some(("keys", &*keys));
+      let values: Vec<_> = [("begins", &*begins)].into_iter().chain(by_key).collect();
+      icon_button(symbol, &words.t_args(label, values))
         .size(ButtonSize::Xs)
         .disabled(is_asked)
         .tooltip(tip(&says))
@@ -573,20 +580,19 @@ impl Row {
     let changes = (!is_from_another).then(|| button(Press::Change, "pencil", change, words.t("waiting.change")));
     let removes = button(Press::Remove, "x", remove, words.t(removes));
     let sends = message.can_go_now.then(|| {
-      if matches!(message.goes, Goes::AfterTurn { .. }) {
-        return button(
-          Press::SendNow,
-          "corner-left-up",
-          "waiting.steer_message",
-          words.t_args("waiting.steer", [("agent", written_out(&message.agent))]),
-        );
-      }
-      button(
-        Press::SendNow,
-        "arrow-up",
-        "waiting.send_message_now",
-        words.t("waiting.send_now"),
-      )
+      let steers = matches!(message.goes, Goes::AfterTurn { .. });
+      let symbol = if steers { "corner-left-up" } else { "arrow-up" };
+      let with_keys = |says| words.t_args(says, [("keys", &*keys)]);
+      let (label, says) = match (steers, has_ctrl_enter) {
+        (true, true) => ("waiting.steer_message_by_key", with_keys("waiting.steer_by_key")),
+        (true, false) => {
+          let agent = [("agent", written_out(&message.agent))];
+          ("waiting.steer_message", words.t_args("waiting.steer", agent))
+        }
+        (false, true) => ("waiting.send_message_now_by_key", with_keys("waiting.send_now_by_key")),
+        (false, false) => ("waiting.send_message_now", words.t("waiting.send_now")),
+      };
+      button(Press::SendNow, symbol, label, says)
     });
     components::Row::new()
       .with_children(sends)

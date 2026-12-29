@@ -146,6 +146,8 @@ impl Component for MessageBox {
         Press::Files(files) => attaching.files(files),
         Press::StopsEditing => editing::ends(&attaching.desk, &attaching.chat),
         Press::ChangesLast => changing::changes_the_last(&attaching.desk, &attaching.chat),
+        Press::SendWaiting if just_put::is_just_put(&attaching.desk, &attaching.chat) => {}
+        Press::SendWaiting => attaching.chat.send_first(),
         Press::LooksFor(letters) => naming.looks_for(letters),
       })
     };

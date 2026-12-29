@@ -24,7 +24,7 @@ use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::{self, Words};
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::notice::{failed, refused, stopped, working};
-use simpleharness_ui::picture::{Attached, Controls, Got, OpenPicture, Picture, Whose};
+use simpleharness_ui::picture::{Attached, Controls, Got, OpenPicture, Picture, Small, SmallPicture, Whose};
 use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::question::{Answer, Choice, End, Press, Question, Round, answers, choice};
@@ -661,6 +661,51 @@ fn parts_a_step_is_opened_by_its_whole_line() {
   screen.key("Space");
   assert!(!screen.is_there("inside"));
   assert_eq!(pressed.take(), ["line", "line"]);
+}
+
+#[test]
+fn parts_the_room_before_what_stands_at_the_end_of_a_step_opens_it() {
+  let pressed = Pressed::default();
+  let (opens, shows) = (pressed.adds("line"), pressed.adds("picture"));
+  let on_link: Arc<dyn Fn(usize) + Send + Sync> = {
+    let pressed = pressed.clone();
+    Arc::new(move |_| pressed.add("link"))
+  };
+  let mut screen = Screen::of((600, 200), move |ctx| {
+    let pictures = ["one", "two"].map(|id| SmallPicture {
+      id: id.into(),
+      label: id.to_owned(),
+      small: Small::NotYet,
+      on_open: shows.clone(),
+    });
+    let line = step("line", DONE, "Read")
+      .about([link("page.png")])
+      .on_link(on_link.clone())
+      .opens(Opens::Below { is_open: false }, opens.clone())
+      .at_end(ctx, Row::new().spacing(Space::Xs).with_children(pictures));
+    line.into()
+  });
+  let [line, one] = ["line", "one"].map(|id| screen.bounds(id));
+  let end = line.x + line.width;
+  assert!(one.x - end > 300.0);
+  let (top, middle, bottom) = (one.y + 1.0, one.center().1, one.y + one.height - 1.0);
+  let free = [
+    (end + 1.0, middle),
+    ((end + one.x) / 2.0, top),
+    ((end + one.x) / 2.0, bottom),
+    (one.x - 1.0, middle),
+    (line.x + 2.0, top),
+    (line.x + 2.0, middle),
+    (one.x + one.width + 1.0, middle),
+  ];
+  for (x, y) in free {
+    screen.click_at(x, y, MouseButton::Left, 1);
+    assert_eq!(pressed.take(), ["line"], "at {x}, {y}");
+  }
+  for (id, does) in [("one", "picture"), ("two", "picture"), ("line-0", "link")] {
+    screen.click(id);
+    assert_eq!(pressed.take(), [does]);
+  }
 }
 
 #[test]
