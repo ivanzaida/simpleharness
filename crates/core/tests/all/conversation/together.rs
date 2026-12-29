@@ -549,6 +549,6 @@ async fn together_one_of_an_older_runner_with_too_many_pictures_says_so_and_lets
   let again = Script::new([answers("Yes.")]);
   begins_next(&chat, by("Codex", &again)).await;
   shown.until_ended(2).await;
-  assert_eq!(turns(&shown.entries).last().unwrap(), "And?");
+  assert!(turns(&shown.entries).ends_with(&["And?".into(), "<Codex>".into()]));
   shown.until_waiting(&[("Look.", why)]).await;
 }

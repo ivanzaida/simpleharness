@@ -41,7 +41,6 @@ pub enum Message {
   Taken,
 }
 
-/// How many of them there was no room for.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Over {
   pub by_number: usize,
