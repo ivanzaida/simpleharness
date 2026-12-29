@@ -15,6 +15,7 @@ use simpleharness_link::helper::OfHelper;
 use simpleharness_link::later::{Planned, PlannedBy};
 use simpleharness_link::mail::SuggestedChat;
 use simpleharness_link::messages::Until;
+use simpleharness_link::on_screen;
 use simpleharness_link::question::Who;
 use simpleharness_link::scripts::{Allows, Script, ScriptAnswer, ScriptAsks, ScriptNews};
 use simpleharness_link::told;
@@ -230,11 +231,36 @@ fn is_word_of_the_person(entry: &Entry) -> bool {
   entry.planned_by.is_none() && matches!(entry.what, What::Said(_) | What::SaidMeanwhile(_))
 }
 
+pub struct AskedOnTheScreen {
+  pub question: u64,
+  pub helper: Option<u32>,
+  pub asks: on_screen::Asks,
+}
+
+/// `None` if no agent of this chat waits for it.
+pub(crate) fn asks_on_the_screen(who: &Who, question: &Question) -> Option<on_screen::Asks> {
+  // A command that the person has started asks for itself.
+  if who.agent.starts_with('/') {
+    return None;
+  }
+  Some(match question {
+    Question::GoesOn(asked) if !asked.is_asked_here => return None,
+    Question::Approval(_) => on_screen::Asks::Yes,
+    Question::Plan(_) => on_screen::Asks::Plan,
+    Question::Choices(_)
+    | Question::InPage(_)
+    | Question::ToRun(_)
+    | Question::OfScript(_)
+    | Question::GoesOn(_)
+    | Question::NewChat(_) => on_screen::Asks::Question,
+  })
+}
+
 struct OpenQuestion {
   asker: Asker,
   /// Also if a command that it has called asks.
   helper: Option<u32>,
-  asked: What,
+  on_the_screen: Option<on_screen::Asks>,
   waiting: Waiting,
 }
 
@@ -1247,11 +1273,14 @@ impl State {
     self.questions.values().any(|question| question.helper == Some(helper))
   }
 
-  pub fn open_questions(&self, hear: impl Fn(u64, &What)) {
-    self
-      .questions
-      .iter()
-      .for_each(|(number, open)| hear(*number, &open.asked));
+  pub fn asked_on_the_screen(&self) -> impl Iterator<Item = AskedOnTheScreen> {
+    self.questions.iter().filter_map(|(question, open)| {
+      Some(AskedOnTheScreen {
+        question: *question,
+        helper: open.helper,
+        asks: open.on_the_screen?,
+      })
+    })
   }
 
   pub fn has_questions(&self) -> bool {
@@ -1367,15 +1396,13 @@ impl State {
   }
 
   pub fn ask(&mut self, who: Who, question: Question, waiting: Waiting) -> u64 {
-    let (asker, helper) = (Asker::of(&who, &question), who.helper);
-    let asked = What::Asked { who, question };
     let open = OpenQuestion {
-      asker,
-      helper,
-      asked: asked.clone(),
+      asker: Asker::of(&who, &question),
+      helper: who.helper,
+      on_the_screen: asks_on_the_screen(&who, &question),
       waiting,
     };
-    let question = self.append(asked.into());
+    let question = self.append(What::Asked { who, question }.into());
     self.questions.insert(question, open);
     question
   }

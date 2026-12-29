@@ -1383,9 +1383,9 @@ impl Hand {
   fn let_go(&mut self) {
     if let Some(start) = self.dragged_from.take() {
       let _ = self.move_to(start.at);
-      let up = Event::Up(Button::Left);
-      if self.insists_on(&[Event::Move(start.at), up]).is_err() {
-        self.down.insert(0, up);
+      let lets_go = [Event::Move(start.at), Event::Up(Button::Left)];
+      if self.insists_on(&lets_go).is_err() {
+        self.down.splice(0..0, lets_go);
       }
       self.shown.drags_to(start);
     }
@@ -1684,20 +1684,24 @@ impl Hand {
     }
     self.sent = Some(Way::Real);
     self.front.sends_input();
+    let mut at = None;
     for event in events {
-      let lets_go = match event {
-        Event::Press(key) => Event::Lift(*key),
-        // What is dragged is let go of only where it was taken.
-        Event::Down(button) if events.contains(&Event::Up(*button)) => Event::Up(*button),
-        _ => continue,
-      };
-      if !self.down.contains(&lets_go) {
-        self.down.insert(0, lets_go);
+      match event {
+        Event::Press(key) => self.down.insert(0, Event::Lift(*key)),
+        Event::Move(to) => at = Some(Event::Move(*to)),
+        // What is dragged has its own way back. And wherever the mouse is by the next try, a button comes up only where it
+        // went down, or that would drag something there.
+        Event::Down(button) if events.contains(&Event::Up(*button)) && !self.down.contains(&Event::Up(*button)) => {
+          self.down.splice(0..0, at.into_iter().chain([Event::Up(*button)]));
+        }
+        _ => {}
       }
     }
     let sent = self.desk.send(events);
     match sent {
-      Ok(()) => self.down.retain(|lets_go| !events.contains(lets_go)),
+      Ok(()) => self
+        .down
+        .retain(|lets_go| matches!(lets_go, Event::Lift(_)) && !events.contains(lets_go)),
       // Windows can have taken the first of them.
       Err(_) => drop(self.lift_the_keys()),
     }
@@ -1753,7 +1757,10 @@ impl Drop for Hand {
     if let Some(theirs) = self.front.to_give_back() {
       self.desk.bring(theirs);
     }
-    if let Some(theirs) = self.their_pointer() {
+    // With a button that is still down it would drag something there.
+    if self.down.is_empty()
+      && let Some(theirs) = self.their_pointer()
+    {
       let _ = self.desk.send(&[Event::Move(theirs)]);
     }
     self.shown.has_the_mouse(false);

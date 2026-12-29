@@ -175,7 +175,6 @@ impl Computer {
     (Arc::new(computer), stopped)
   }
 
-  /// It begins what is to go on beside the calls, together with the first of them.
   pub fn at_the_first_call(&self, begins: impl FnOnce() -> JoinHandle<()> + Send + 'static) {
     self.on_screen.at_the_first_call(begins);
   }

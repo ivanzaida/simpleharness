@@ -363,6 +363,16 @@ impl Desk for MadeUpDesk {
   fn send(&mut self, events: &[Event]) -> Result<(), Trouble> {
     let (happens, count) = {
       let mut state = self.0.borrow_mut();
+      state.sent.push(events.to_vec());
+      state.sent_at.push(Instant::now());
+      let count = state.sent.len();
+      if state
+        .takes_not
+        .as_ref()
+        .is_some_and(|takes_not| takes_not(count, events))
+      {
+        return Err(Trouble::Refused("Windows did not take it.".into()));
+      }
       for event in events {
         if let Event::Move(to) = event {
           let begins = state.screen_begins.unwrap_or(Point {
@@ -374,16 +384,6 @@ impl Desk for MadeUpDesk {
             y: to.y.max(begins.y),
           };
         }
-      }
-      state.sent.push(events.to_vec());
-      state.sent_at.push(Instant::now());
-      let count = state.sent.len();
-      if state
-        .takes_not
-        .as_ref()
-        .is_some_and(|takes_not| takes_not(count, events))
-      {
-        return Err(Trouble::Refused("Windows did not take it.".into()));
       }
       (state.when_sent.clone(), state.sent.len())
     };

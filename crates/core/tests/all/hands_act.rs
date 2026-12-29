@@ -1950,22 +1950,25 @@ fn hands_type_no_password() {
 
 #[test]
 fn hands_write_nothing_more_into_a_field_that_has_become_one_for_a_password() {
-  let own = Own::new(vec![child("field", w!("EDIT"), 0, 0)]);
-  let (room, field) = (Room::new(own.handle), own.child("field"));
-  room
-    .world
-    .focuses(own::aim(own.handle, Some(element(field)), middle(field)));
-  own::when_told(field, move |message, _| {
-    if message == WM_CHAR {
-      ask(field, EM_SETPASSWORDCHAR, usize::from(b'*'), 0);
-    }
-  });
-  let refused = why(room.act(write("1234")));
-  assert!(
-    refused.contains("password") && refused.contains("1 of the 4 signs"),
-    "{refused}"
-  );
-  assert_eq!(text(field), "1");
+  // An emoji goes there in two halves.
+  for (typed, says) in [("1234", "1 of the 4 signs"), ("😀", "field for a password")] {
+    let own = Own::new(vec![child("field", w!("EDIT"), 0, 0)]);
+    let (room, field) = (Room::new(own.handle), own.child("field"));
+    room
+      .world
+      .focuses(own::aim(own.handle, Some(element(field)), middle(field)));
+    let came = Arc::new(AtomicU32::new(0));
+    let counts = came.clone();
+    own::when_told(field, move |message, _| {
+      if message == WM_CHAR {
+        counts.fetch_add(1, Ordering::SeqCst);
+        ask(field, EM_SETPASSWORDCHAR, usize::from(b'*'), 0);
+      }
+    });
+    let refused = why(room.act(write(typed)));
+    assert!(refused.contains("password") && refused.contains(says), "{refused}");
+    assert_eq!(came.load(Ordering::SeqCst), 1, "{typed}");
+  }
 }
 
 #[test]

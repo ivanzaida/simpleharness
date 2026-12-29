@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use simpleharness_link::chat::{ChatId, Question, What};
+use simpleharness_link::chat::{ChatId, What};
 use simpleharness_link::on_screen::{ALIVE_EVERY, Act, Asks, AtWork, Order, Said, Who};
 use simpleharness_link::settings::Project;
 use simpleharness_link::turn::{Ended, Helped, HelperNews};
@@ -13,7 +13,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 use tokio_util::task::AbortOnDropHandle;
 
-use crate::conversation::{Chats, Happened};
+use crate::conversation::{AskedOnTheScreen, Chats, Happened, asks_on_the_screen};
 use crate::process::{ProcessError, Running};
 use crate::settings::SettingsStore;
 use crate::tools::computer::Start;
@@ -134,34 +134,15 @@ impl OfChat {
       Happened::Now(_) | Happened::Goal(_) => return None,
       Happened::Entry(entry) => entry,
     };
-    Self::of_entry(entry.number, &entry.what)
-  }
-
-  fn of_entry(number: u64, what: &What) -> Option<Self> {
     let ends = |helper, ended: &Ended| Self::Ends {
       helper,
       was_stopped: *ended == Ended::Stopped,
     };
-    Some(match what {
-      // A command that the person has started asks for itself, and no agent waits for that.
-      What::Asked { who, .. } if who.agent.starts_with('/') => return None,
-      What::Asked {
-        question: Question::GoesOn(asked),
-        ..
-      } if !asked.is_asked_here => return None,
+    Some(match &entry.what {
       What::Asked { who, question } => Self::Asked {
-        question: number,
+        question: entry.number,
         helper: who.helper,
-        asks: match question {
-          Question::Approval(_) => Asks::Yes,
-          Question::Plan(_) => Asks::Plan,
-          Question::Choices(_)
-          | Question::InPage(_)
-          | Question::ToRun(_)
-          | Question::OfScript(_)
-          | Question::GoesOn(_)
-          | Question::NewChat(_) => Asks::Question,
-        },
+        asks: asks_on_the_screen(who, question)?,
       },
       What::Answered { question, .. } | What::Withdrawn { question } => Self::Settled(*question),
       What::Ended(ended) => ends(None, ended),
@@ -240,10 +221,9 @@ impl OnScreen {
       }
     }));
     // An agent can have asked something beside its first call.
-    self.chats.open_questions(|chat, number, asked| {
-      if let Some(of) = OfChat::of_entry(number, asked) {
-        self.tell(News::OfChat(chat, of));
-      }
+    self.chats.asked_on_the_screen(|chat, asked| {
+      let AskedOnTheScreen { question, helper, asks } = asked;
+      self.tell(News::OfChat(chat, OfChat::Asked { question, helper, asks }));
     });
     *held(&self.directs) = Some(AbortOnDropHandle::new(tokio::spawn(director.direct(heard))));
     *held(&self.beside) = beside.map(|begins| AbortOnDropHandle::new(begins()));

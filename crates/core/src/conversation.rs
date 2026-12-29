@@ -34,6 +34,8 @@ use changes::notes::{self, SETTLING};
 use database::Found;
 use keeper::{Begin, GoBack, Keeper, Order};
 use list::{List, to_its_end};
+pub use shared::AskedOnTheScreen;
+pub(crate) use shared::asks_on_the_screen;
 pub(crate) use shared::since_1970;
 use shared::{New, Running, Shared, State, WithFiles};
 
@@ -373,12 +375,13 @@ impl Chats {
   }
 
   /// Each chat is locked meanwhile, so a listener that is there already hears of every answer after this.
-  pub fn open_questions(&self, hear: impl Fn(ChatId, u64, &What)) {
+  pub fn asked_on_the_screen(&self, hear: impl Fn(ChatId, AskedOnTheScreen)) {
     for (id, chat) in &*self.chats() {
       chat
         .shared
         .state()
-        .open_questions(|number, asked| hear(*id, number, asked));
+        .asked_on_the_screen()
+        .for_each(|asked| hear(*id, asked));
     }
   }
 

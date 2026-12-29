@@ -15,8 +15,8 @@ use windows::Win32::UI::WindowsAndMessaging::WM_APP;
 
 use super::desk::MadeUpDesk;
 use super::layout::{GERMAN_LAYOUT, MadeUpLayout};
-use super::own::{self, Own, post_with, when_told};
-use super::{MINUTE, Room, THEIR_POINT, done, takes_only_real_input, why, write};
+use super::own::{self, Own, middle, post_with, when_told};
+use super::{MINUTE, Room, THEIR_POINT, done, drag, key, takes_only_real_input, why, write};
 use crate::support::windows::{button, password};
 
 const COMES_TO_A_KEY: u32 = WM_APP + 40;
@@ -280,7 +280,14 @@ fn hands_lift_the_keys_of_which_windows_has_not_taken_all() {
   };
   room.desk.does_not_take(|count, _| count == 2);
   assert!(why(room.act(ctrl_click)).contains("did not take"));
-  assert_eq!(room.desk.sent()[2], [Event::Up(Button::Left), Event::Lift(VK_CONTROL)]);
+  assert_eq!(
+    room.desk.sent()[2],
+    [
+      Event::Move(middle(own.child("draws"))),
+      Event::Up(Button::Left),
+      Event::Lift(VK_CONTROL)
+    ]
+  );
 }
 
 #[test]
@@ -301,23 +308,43 @@ fn hands_do_nothing_more_while_windows_does_not_let_them_lift_a_key() {
 }
 
 #[test]
-fn hands_let_go_of_what_they_drag_until_windows_takes_it() {
-  let (own, room) = takes_only_real_input();
-  let refusals = Cell::new(0);
-  room.desk.does_not_take(move |_, events| {
-    let is_refused = events.contains(&Event::Up(Button::Left)) && refusals.get() < 3;
-    refusals.set(refusals.get() + usize::from(is_refused));
-    is_refused
-  });
-  let at = room.at(own.child("draws"));
-  let dragged = room.act(Action::Drag { from: at, to: at });
-  assert!(why(dragged).contains("did not take"));
-  let sent = room.desk.sent();
-  let ups: Vec<_> = sent
-    .iter()
-    .filter(|events| events.contains(&Event::Up(Button::Left)))
-    .collect();
-  assert_eq!(ups.len(), 4);
+fn hands_let_go_of_what_they_drag_only_where_they_have_taken_it() {
+  for (goes_on, refusals) in [(true, 3), (false, 3), (false, 6)] {
+    let (own, room) = takes_only_real_input();
+    let (action, start, _) = drag(&own, &room);
+    let lets_go = [Event::Move(start), Event::Up(Button::Left)];
+    let left = Cell::new(refusals);
+    room.desk.does_not_take(move |_, events| {
+      let is_refused = events.contains(&Event::Up(Button::Left)) && left.get() > 0;
+      left.set(left.get() - usize::from(is_refused));
+      is_refused
+    });
+    let listening = room.listening.clone();
+    room.desk.when_sent(move |_, count| {
+      if count == 5 {
+        *listening.is_unseen.borrow_mut() = Some(Box::new(|| true));
+      }
+    });
+    let mut hand = room.hand();
+    room.act_with(&mut *hand, action).unwrap_err();
+    let tried = room.desk.sent().len();
+    assert_eq!(room.desk.sent()[tried - 3..], [&lets_go[..]; 3]);
+    assert_ne!(room.desk.is_at(), start, "it is still over another place");
+
+    *room.listening.is_unseen.borrow_mut() = None;
+    if goes_on {
+      room.act_with(&mut *hand, key("ctrl+s")).unwrap();
+    }
+    drop(hand);
+    let sent = room.desk.sent();
+    match refusals {
+      3 => assert_eq!(sent[tried], lets_go),
+      // The button is still down, so the mouse is not led anywhere.
+      _ => assert_eq!(sent[tried..], [&lets_go[..]; 3]),
+    }
+    let ups = sent.iter().flatten().filter(|event| matches!(event, Event::Up(_)));
+    assert_eq!(ups.count(), if refusals == 3 { 4 } else { 6 });
+  }
 }
 
 #[test]

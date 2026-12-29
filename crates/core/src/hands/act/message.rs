@@ -362,7 +362,11 @@ impl Taker {
   }
 
   pub fn sign(&self, sign: char) -> Result<(), Trouble> {
-    for unit in sign.encode_utf16(&mut [0; 2]) {
+    for (at, unit) in sign.encode_utf16(&mut [0; 2]).iter().enumerate() {
+      // Its first half can have made it a field for a password.
+      if at > 0 && self.is_password()? {
+        return Err(super::refused(super::PASSWORD));
+      }
       self.send(WM_CHAR, usize::from(*unit), 1)?;
     }
     Ok(())
