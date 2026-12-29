@@ -199,11 +199,11 @@ fn is_of_the_account(refusal: &Refusal) -> bool {
   of_it || too_old(refusal).is_some()
 }
 
-/// Only then somebody else can have found out what the last answer does not say.
-pub fn is_refused_elsewhere(known: &Known, account: &str, refusal: &Refusal) {
+/// It can know what the last answer does not say, if `is_later` than the time at which that was asked for.
+pub fn is_refused_elsewhere(known: &Known, account: &str, refusal: &Refusal, is_later: impl Fn(u64) -> bool) {
   if is_of_the_account(refusal) {
     ask_where::<ItsStanding>(known, Before::StaysUntilAnswered, |own, stand| {
-      own == account && !stand.is_open && stand.said.works().is_some()
+      own == account && !stand.is_open && is_later(stand.at) && stand.said.works().is_some()
     });
   }
 }
@@ -306,7 +306,7 @@ fn ask_for<Q: Question>(known: &Known, account: &str, answer: &Answer<Q::Is>, be
       && let Some(known) = window.upgrade().map(Known)
     {
       if let Some(refusal) = &why_not {
-        is_refused_elsewhere(&known, &account, refusal);
+        is_refused_elsewhere(&known, &account, refusal, |at| at < now);
       }
       if works {
         asks_for_refused_models(&known, &account, number);

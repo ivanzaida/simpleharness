@@ -90,7 +90,7 @@ pub(super) fn told(known: &Known, usage: Vec<AccountUsage>) {
     .collect();
   set(&known.0.usage, usage.into());
   for (account, refusal) in refused {
-    is_refused_elsewhere(known, &account, &refusal);
+    is_refused_elsewhere(known, &account, &refusal, |_| true);
   }
 }
 
