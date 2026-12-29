@@ -7,7 +7,6 @@ use tokio::time::sleep;
 /// Most commands are over by then, and one that begins while a message waits already is worth that much.
 const MOMENT: Duration = Duration::from_secs(1);
 
-/// Whether the person has steered with a message that the agent has not got yet.
 #[derive(Clone, Default)]
 pub struct Steered(Option<watch::Receiver<bool>>);
 

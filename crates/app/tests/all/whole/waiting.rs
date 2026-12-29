@@ -51,18 +51,18 @@ fn whole_gives_a_message_to_the_agent_after_its_step() {
     let second = waiting(&mut window, SECOND);
     window.awaits_in(&second, "when Claude Code is done");
     window.press(&format!("{second}-send"));
-    window.awaits("Claude Code hasn’t read this yet");
+    window.awaits("Claude Code reads this once you have answered");
     window.allows();
     window.awaits_that_it_is_gone(&second);
     window.awaits("You wrote this while I worked:");
-    window.awaits("All three tests pass.");
+    window.awaits("The tests go on, and I am told how they went.");
     window.awaits_the_end();
     let chat = window.text("lines");
     let at = |what: &str| chat.find(what).unwrap_or_else(|| panic!("“{what}” is not in {chat}"));
     let (asked, says) = (at(SECOND), at("You wrote this while I worked:"));
     assert_eq!(chat[asked..says].matches("Claude Code").count(), 1, "{chat}");
     assert_eq!(chat[..asked].matches("Claude Code").count(), 1, "{chat}");
-    assert!(says < at("All three tests pass."), "it is the same turn");
+    assert!(says < at("The tests go on"), "it is the same turn");
   });
 }
 

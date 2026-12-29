@@ -66,7 +66,6 @@ pub(super) struct Shared {
   changed: watch::Sender<()>,
   edited: watch::Sender<Arc<Vec<Edited>>>,
   to_save: Notify,
-  /// Whether the agent is to let go of what it waits for.
   lets_go: watch::Sender<bool>,
 }
 

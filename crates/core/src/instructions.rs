@@ -90,11 +90,10 @@ const ONLY_READS: &str = "You can only read here, and nothing else is asked for:
                           Reading a file that is likely to hold keys, such as `.env`, anything outside the workspace, and the web \
                           can ask the user, which happens by itself. If something should be changed, say so in your last message.";
 
-const IS_WOKEN: &str = "What takes long, run in the background. When it ends the app tells you, and you go on, also when your turn \
-                        is long over. So if nothing else is left to do, say what you wait for and end your turn. What the \
-                        app tells you begins with a line that says so, and is not from the user. If the user writes to you while \
-                        you wait for a command or a helper, you are let go at once, and it works on in the background: do not \
-                        start it again, do what the user says, and end your turn if that is all, even while it runs.";
+const IS_WOKEN: &str = "What takes long, run in the background. What you wait for when the user writes to you goes on there too: \
+                        never start it again. When it ends the app tells you, and you go on, also when your turn is long over. \
+                        So if nothing else is left to do, say what you wait for and end your turn. What the app tells you \
+                        begins with a line that says so, and is not from the user.";
 
 const HELPER_IS_WOKEN: &str = "What takes long, run in the background. When it ends the app tells you, but only as long as \
                                you work: what you need of it for your last message, wait for with `task_output`.";

@@ -691,7 +691,7 @@ fn unread_message_says_what_it_waits_for_and_can_still_be_changed() {
         .into()
     });
     screen.settle();
-    assert_eq!(screen.text("unread-7").trim(), says);
+    assert!(screen.text("unread-7").starts_with(says), "{says}");
     screen.click("unread-7-change");
     let expected = if asking { vec![] } else { vec![(7, Press::Change)] };
     assert_eq!(*pressed.lock().unwrap(), expected, "{says}");

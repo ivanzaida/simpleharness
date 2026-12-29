@@ -447,7 +447,6 @@ impl Front {
     self.wait_until(sleep(at_most)).await
   }
 
-  /// A command that still runs when `let_go` comes back goes to the background.
   pub async fn wait_until(&self, let_go: impl Future<Output = ()>) -> Task {
     let id = self.task.id;
     let is_settled = tokio::select! {

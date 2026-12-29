@@ -136,8 +136,12 @@ pub const ALL_PASS: &str = "All three tests pass.";
 pub async fn passing(scene: &mut Scene<'_>) {
   scene.say("I run the tests for CSV files.").await;
   let run = json!({"command": PASSING, "description": "Run the tests for CSV files"});
-  if scene.try_to("run_command", run).await.is_some() {
-    scene.say(ALL_PASS).await;
+  if let Some(answer) = scene.try_to("run_command", run).await {
+    let said = match answer.starts_with("It is still running") {
+      true => "The tests go on, and I am told how they went.",
+      false => ALL_PASS,
+    };
+    scene.say(said).await;
   }
 }
 

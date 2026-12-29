@@ -58,7 +58,6 @@ pub struct Call {
   pub came_back: Option<u64>,
   pub programs: Programs,
   ran: Option<Ran>,
-  /// Of a helper that works on without the one that waited for it.
   was_let_go: bool,
 }
 

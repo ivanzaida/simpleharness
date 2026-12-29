@@ -205,7 +205,6 @@ impl Toolbox for Hold {
   }
 }
 
-/// Its `hold` runs a command of ten minutes.
 pub struct TenMinutes {
   project: Project,
   tasks: Tasks,

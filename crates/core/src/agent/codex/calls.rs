@@ -61,7 +61,6 @@ impl Calls {
     is_free.then(|| Held(self))
   }
 
-  /// Codex is to get a message as soon as it has the answers that it waits for.
   pub fn is_steered(&self) -> bool {
     self.single().answered_while_steered
   }

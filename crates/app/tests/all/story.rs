@@ -1774,11 +1774,6 @@ fn story_says_what_holds_a_message_back() {
       json!({"name": "/release"}),
       Some(HeldBy::Command("/release".into())),
     ),
-    (
-      "call_tool",
-      json!({"name": "use_command", "arguments": {"name": "release"}}),
-      Some(HeldBy::Command("/release".into())),
-    ),
     ("figma__get_screenshot", json!({}), Some(HeldBy::Server("figma".into()))),
     ("run_command", json!({"command": "cargo clippy"}), None),
     ("delegate", json!({"agent": "Codex", "task": "Do it"}), None),

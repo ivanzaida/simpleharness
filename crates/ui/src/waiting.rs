@@ -601,7 +601,6 @@ impl Row {
   }
 }
 
-/// What cannot be left before its end, so that a message has to wait for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Holds {
   Page,

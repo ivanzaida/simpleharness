@@ -355,7 +355,6 @@ pub struct Meanwhile {
 pub trait Letters: Send + Sync + 'static {
   fn is_empty(&self) -> bool;
 
-  /// With a message of the person that is to be read at once.
   fn is_steered(&self) -> bool {
     false
   }
