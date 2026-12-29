@@ -57,6 +57,8 @@ does goes through the same check as a call of any other tool.
   become one, and an app can go on to one by itself. Where Windows does not say which field has the keyboard, nothing is typed.
 - **A [secret](commands.md#secrets)** that a command of the chat was given is `[hidden]` in the text that a script gives back, in the question to
   you and in the log. It is not blacked out in a picture: whoever allows an app shows the agent what stands in its window.
+  The memory of the chat has no picture of a window. In it, and in the end of the chat that is sent for a suggested message, every secret of
+  yours is `[hidden]`, also one that you have added after the agent saw it.
 - **A picture** has the size that the model can take without loss, and its points are counted in that picture.
 
 ## What you see of it
@@ -73,6 +75,7 @@ program. They are there without a window of simpleharness too, for a program of 
 - If the agent asks you for a yes, has a question or a plan, the sign says so.
 - All of it goes with the end of the turn, or 30 seconds after the last script. The program itself ends five minutes later, and with the
   runner.
+- An update of simpleharness waits until no agent uses a program. Stop on the sign lets it go on.
 
 ## When you are asked
 
