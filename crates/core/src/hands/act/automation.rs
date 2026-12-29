@@ -129,6 +129,11 @@ impl Automation {
 
   /// `None` as well if it takes long, if there is more than we take, and for a password.
   pub fn text(&self, element: &IUIAutomationElement) -> Option<String> {
+    self.text_and_selected(element).map(|(text, _)| text)
+  }
+
+  /// What is selected is `None` where the app does not say, and empty where nothing is.
+  pub fn text_and_selected(&self, element: &IUIAutomationElement) -> Option<(String, Option<String>)> {
     let element = Free::new(element.clone());
     within(LONGEST_READ, &self.stop, move || text_in(&element).ok().flatten()).flatten()
   }
@@ -159,21 +164,36 @@ pub struct Focused {
   pub is_as_before: bool,
 }
 
-fn text_in(element: &IUIAutomationElement) -> core::Result<Option<String>> {
+fn text_in(element: &IUIAutomationElement) -> core::Result<Option<(String, Option<String>)>> {
   // SAFETY: only calls of COM.
-  let text = unsafe {
+  let (text, selected) = unsafe {
     if element.CurrentIsPassword()?.as_bool() {
       return Ok(None);
     }
     match element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) {
-      Ok(pattern) => pattern.DocumentRange()?.GetText(LONGEST_TEXT as i32 + 1)?,
+      Ok(pattern) => (
+        pattern.DocumentRange()?.GetText(LONGEST_TEXT as i32 + 1)?,
+        selected_in(&pattern).ok(),
+      ),
       Err(_) => {
         let pattern: IUIAutomationValuePattern = element.GetCurrentPatternAs(UIA_ValuePatternId)?;
-        pattern.CurrentValue()?
+        (pattern.CurrentValue()?, None)
       }
     }
   };
-  Ok((text.len() <= LONGEST_TEXT).then(|| String::from_utf16_lossy(&text)))
+  Ok((text.len() <= LONGEST_TEXT).then(|| (String::from_utf16_lossy(&text), selected.flatten())))
+}
+
+fn selected_in(pattern: &IUIAutomationTextPattern) -> core::Result<Option<String>> {
+  // SAFETY: only calls of COM.
+  let selected = unsafe {
+    let all = pattern.GetSelection()?;
+    if all.Length()? != 1 {
+      return Ok(None);
+    }
+    all.GetElement(0)?.GetText(LONGEST_TEXT as i32 + 1)?
+  };
+  Ok(Some(String::from_utf16_lossy(&selected)))
 }
 
 fn own_window(element: &IUIAutomationElement) -> core::Result<Option<Handle>> {

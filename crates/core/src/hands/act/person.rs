@@ -52,6 +52,7 @@ const HOLDS: [VIRTUAL_KEY; 10] = [
 
 pub struct Person {
   heard: Arc<Heard>,
+  hears_since: Instant,
   thread: u32,
   listens: Option<JoinHandle<()>>,
 }
@@ -173,6 +174,7 @@ impl Person {
     match begins.recv() {
       Ok(Ok(thread)) => Ok(Self {
         heard,
+        hears_since: Instant::now(),
         thread,
         listens: Some(listens),
       }),
@@ -190,9 +192,10 @@ impl Person {
     self.heard.since().touches
   }
 
-  pub fn has_been_in(&self, window: Handle, since: Instant) -> bool {
+  /// Also if nobody has listened from then on.
+  pub fn can_have_been_in(&self, window: Handle, since: Instant) -> bool {
     let hits = &self.heard.since().hits;
-    hits.iter().any(|hit| hit.when >= since && hit.is_in_the_app_of(window))
+    since < self.hears_since || hits.iter().any(|hit| hit.when >= since && hit.is_in_the_app_of(window))
   }
 
   pub fn caps_lock(&self) -> CapsLock {
@@ -215,6 +218,25 @@ impl Person {
     match HOLDS.iter().any(is_down) {
       true => Duration::ZERO,
       false => self.heard.since().last.elapsed(),
+    }
+  }
+}
+
+#[cfg(test)]
+impl Person {
+  pub fn without_hooks(stop: Stop) -> Self {
+    let now = Instant::now();
+    let heard = Heard {
+      stop,
+      is_esc_for_us: AtomicBool::new(false),
+      since: Mutex::new(Since::new(now)),
+      in_front: || None,
+    };
+    Self {
+      heard: Arc::new(heard),
+      hears_since: now,
+      thread: 0,
+      listens: None,
     }
   }
 }
@@ -426,16 +448,7 @@ mod tests {
 
   #[test]
   fn hands_leave_esc_to_the_new_owner_while_the_first_chat_is_still_open() {
-    let listening = || Person {
-      heard: Arc::new(Heard {
-        stop: Stop::after(LONG),
-        is_esc_for_us: AtomicBool::new(false),
-        since: Mutex::new(Since::new(Instant::now())),
-        in_front: || None,
-      }),
-      thread: 0,
-      listens: None,
-    };
+    let listening = || Person::without_hooks(Stop::after(LONG));
     let (first, second) = (listening(), listening());
     first.ends_the_call_by_esc();
     let earlier = first.heard.clone();
@@ -535,24 +548,15 @@ mod tests {
 
   #[test]
   fn hands_know_in_which_window_the_person_was_also_after_they_went_on() {
-    let heard = Arc::new(Heard {
-      stop: Stop::after(LONG),
-      is_esc_for_us: AtomicBool::new(false),
-      since: Mutex::new(Since::new(Instant::now())),
-      in_front: || None,
-    });
-    let person = Person {
-      heard: heard.clone(),
-      thread: 0,
-      listens: None,
-    };
+    let person = Person::without_hooks(Stop::after(LONG));
+    let heard = &person.heard;
     let [first, second, third] = [Handle(4), Handle(8), Handle(12)];
     let began = Instant::now();
     heard.hears(0, Touch::Key(first));
     heard.hears(0, Touch::Click(second));
     heard.hears(OURS, Touch::Key(third));
     heard.hears(0, Touch::Mouse);
-    let been_in = |since| [first, second, third].map(|window| person.has_been_in(window, since));
+    let been_in = |since| [first, second, third].map(|window| person.can_have_been_in(window, since));
     assert_eq!(been_in(began), [true, true, false]);
     assert_eq!(been_in(Instant::now() + LONG), [false; 3]);
   }
@@ -611,6 +615,7 @@ mod tests {
     });
     let person = Person {
       heard,
+      hears_since: Instant::now(),
       thread: begins.recv().unwrap().unwrap(),
       listens: Some(listens),
     };

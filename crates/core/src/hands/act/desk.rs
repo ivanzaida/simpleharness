@@ -54,7 +54,8 @@ pub trait Desk {
   /// What came before the first question is not known.
   fn touches(&mut self) -> Touches;
 
-  /// Whether they have typed or clicked in the app of that window, also if they went on somewhere else.
+  /// Whether they have typed or clicked in the app of that window, also if they went on somewhere else, or if nobody can say
+  /// it for all of that time.
   fn has_the_person_been_in(&mut self, window: Handle, since: Instant) -> bool;
 
   fn is_modifier_held(&self) -> bool;
@@ -152,7 +153,7 @@ pub enum Event {
 
 pub struct ThisDesk {
   stop: Stop,
-  person: Option<Person>,
+  person: Listener,
   automation: Automation,
   focused: Option<IUIAutomationElement>,
   focuses: u32,
@@ -162,8 +163,8 @@ pub struct ThisDesk {
 impl ThisDesk {
   pub fn new(stop: Stop, automation: Automation) -> Self {
     Self {
+      person: Listener::new(stop.clone(), Person::listen),
       stop,
-      person: None,
       automation,
       focused: None,
       focuses: 0,
@@ -172,11 +173,36 @@ impl ThisDesk {
   }
 
   fn person(&mut self) -> Result<&Person, Trouble> {
+    self.person.get()
+  }
+}
+
+/// Windows can refuse it, and then it is tried again the next time that somebody asks.
+struct Listener {
+  stop: Stop,
+  listen: fn(Stop) -> Result<Person, Trouble>,
+  person: Option<Person>,
+}
+
+impl Listener {
+  fn new(stop: Stop, listen: fn(Stop) -> Result<Person, Trouble>) -> Self {
+    Self {
+      stop,
+      listen,
+      person: None,
+    }
+  }
+
+  fn get(&mut self) -> Result<&Person, Trouble> {
     let person = match self.person.take() {
       Some(person) => person,
-      None => Person::listen(self.stop.clone())?,
+      None => (self.listen)(self.stop.clone())?,
     };
     Ok(self.person.insert(person))
+  }
+
+  fn can_have_been_in(&mut self, window: Handle, since: Instant) -> bool {
+    self.get().map_or(true, |person| person.can_have_been_in(window, since))
   }
 }
 
@@ -247,7 +273,7 @@ impl Desk for ThisDesk {
   }
 
   fn has_the_person_been_in(&mut self, window: Handle, since: Instant) -> bool {
-    self.person().map_or(true, |person| person.has_been_in(window, since))
+    self.person.can_have_been_in(window, since)
   }
 
   fn is_modifier_held(&self) -> bool {
@@ -400,10 +426,30 @@ fn is_running(program: &str) -> windows::core::Result<bool> {
 
 #[cfg(test)]
 mod tests {
+  use std::cell::Cell;
+
   use windows::Win32::Foundation::E_ACCESSDENIED;
 
-  use super::{Desktop, Trouble, wait_for_desktop};
+  use super::{Desktop, Handle, Instant, Listener, Person, Stop, Trouble, wait_for_desktop};
   use crate::hands::Why;
+
+  #[test]
+  fn hands_do_not_say_that_the_person_was_away_while_nobody_could_listen() {
+    thread_local!(static ASKED: Cell<u32> = const { Cell::new(0) });
+    let mut listener = Listener::new(Stop::never(), |stop| match ASKED.replace(ASKED.get() + 1) {
+      0 | 1 => Err(Trouble::Refused("no hook".into())),
+      _ => Ok(Person::without_hooks(stop)),
+    });
+    let window = Handle(4);
+    let first_read = Instant::now();
+    assert!(listener.get().is_err());
+    assert!(listener.can_have_been_in(window, first_read));
+    // Now it listens, but what they did before nobody has heard.
+    assert!(listener.can_have_been_in(window, first_read));
+    assert!(listener.get().is_ok());
+    assert!(!listener.can_have_been_in(window, Instant::now()));
+    assert_eq!(ASKED.get(), 3);
+  }
 
   #[test]
   fn a_brief_desktop_switch_needs_a_fresh_clear_check() {

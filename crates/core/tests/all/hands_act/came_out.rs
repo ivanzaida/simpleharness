@@ -3,12 +3,13 @@ use std::time::Duration;
 
 use simpleharness_core::hands::act::Event;
 use simpleharness_core::hands::{Aim, CameOut, Handle, Way};
-use windows::Win32::UI::Controls::{EM_REPLACESEL, EM_SETPASSWORDCHAR};
+use windows::Win32::UI::Controls::{EM_REPLACESEL, EM_SETPASSWORDCHAR, EM_SETSEL};
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_RETURN, VK_TAB};
+use windows::Win32::UI::WindowsAndMessaging::WM_CHAR;
 use windows::core::w;
 
 use super::desk::MadeUpDesk;
-use super::own::{self, FIELD, Own, ask, ask_with, element, middle, text};
+use super::own::{self, FIELD, Own, ask, ask_with, element, middle, text, when_told};
 use super::{MULTILINE, Room, child, done, write};
 
 const MAKES_LETTERS_LARGE: u32 = 0x88;
@@ -78,6 +79,30 @@ fn hands_say_nothing_of_a_text_that_is_there_as_it_was_meant() {
   assert_eq!(told(&room, "Größe\n12 😀"), []);
   assert_eq!(told(&room, "Go on"), []);
   assert_eq!(text(own.child("first")), "Before. Größe\r\n12 😀Go on");
+}
+
+#[test]
+fn hands_tell_an_enter_that_is_missing_unless_it_has_replaced_what_was_selected() {
+  for ((from, to), all) in [((3, 3), vec![came_out("x\n", "x")]), ((3, 5), Vec::new())] {
+    let own = Own::new(vec![child("lines", w!("EDIT"), MULTILINE, 0)]);
+    let room = Room::new(own.handle);
+    let lines = own.child("lines");
+    ask_with(lines, EM_REPLACESEL, 0, "one\r\ntwo");
+    ask(lines, EM_SETSEL, from, to);
+    focuses(&room, lines, 1);
+    room.world.watch(&room.window, move || text(lines));
+    let is_missing = !all.is_empty();
+    when_told(lines, move |message, sign| {
+      if is_missing && (message, sign) == (WM_CHAR, usize::from(b'\r')) {
+        // It takes the place of the one that is there, so there are no more than before.
+        ask(lines, EM_SETSEL, 4, 6);
+      }
+    });
+    let mut hand = room.hand();
+    assert_eq!(room.act_with(&mut *hand, write("x\n")), done(Way::Message, true));
+    assert_eq!(hand.came_out_differently(), all);
+    assert_eq!(text(lines), "onex\r\ntwo");
+  }
 }
 
 #[test]

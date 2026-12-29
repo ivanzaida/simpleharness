@@ -25,6 +25,7 @@ struct Field {
   since: Instant,
   element: IUIAutomationElement,
   before: String,
+  selected: Option<String>,
   meant: String,
 }
 
@@ -40,12 +41,13 @@ impl Typed {
     // What was typed there first no longer says how all of it should be.
     self.fields.retain(|field| field.which != which);
     let since = Instant::now();
-    if let Some(before) = automation.text(element) {
+    if let Some((before, selected)) = automation.text_and_selected(element) {
       self.fields.push(Field {
         which,
         since,
         element: element.clone(),
         before,
+        selected,
         meant: String::new(),
       });
       self.is_in_the_last = true;
@@ -87,7 +89,7 @@ impl Field {
       let Some(now) = automation.text(&self.element) else {
         return Ok(None);
       };
-      let Some(came_out) = compared(&self.before, &self.meant, &now) else {
+      let Some(came_out) = compared(&self.before, self.selected.as_deref(), &self.meant, &now) else {
         return Ok(None);
       };
       let since = match last.take_if(|(before, _)| *before == now) {
@@ -104,17 +106,29 @@ impl Field {
 }
 
 /// `None` if it is there as it was meant.
-fn compared(before: &str, meant: &str, now: &str) -> Option<CameOut> {
+fn compared(before: &str, selected: Option<&str>, meant: &str, now: &str) -> Option<CameOut> {
   let [before, meant, now] = [before, meant, now].map(plain);
-  let came_out = differs(&before, &meant, &now);
+  let selected = selected.map(|selected| plain(selected).len());
+  let before = Before {
+    text: &before,
+    selected,
+  };
+  let came_out = differs(before, &meant, &now);
   // Most often a Tab leads on and stands nowhere.
   match meant.strip_suffix(&['\t']) {
-    Some(meant) => came_out.and_then(|_| differs(&before, meant, &now)),
+    Some(meant) => came_out.and_then(|_| differs(before, meant, &now)),
     None => came_out,
   }
 }
 
-fn differs(before: &[char], meant: &[char], now: &[char]) -> Option<CameOut> {
+#[derive(Clone, Copy)]
+struct Before<'a> {
+  text: &'a [char],
+  /// How many signs of it the first that was typed has replaced, where that is known.
+  selected: Option<usize>,
+}
+
+fn differs(before: Before, meant: &[char], now: &[char]) -> Option<CameOut> {
   let without_enter = without_last_lines(meant);
   if without_enter.is_empty() {
     return None;
@@ -124,7 +138,8 @@ fn differs(before: &[char], meant: &[char], now: &[char]) -> Option<CameOut> {
   let has_gone_on = ends_with_enter && (!now.contains(&'\n') || without_last_lines(now).is_empty());
   let is_there = match has_gone_on {
     true => now.is_empty() || without_last_lines(now).is_empty() || has(now, without_enter),
-    false => stands(before, meant, now) || stands(before, without_enter, now),
+    // Some apps leave out a line break at the very end of a field, and only there.
+    false => stands(before, meant, now, false) || stands(before, without_enter, now, ends_with_enter),
   };
   let meant = if has_gone_on { without_enter } else { meant };
   (!is_there).then(|| cut(meant, in_place_of(before, meant, now)))
@@ -134,18 +149,24 @@ fn has(now: &[char], meant: &[char]) -> bool {
   starts_like(meant, now).contains(&meant.len())
 }
 
-fn stands(before: &[char], meant: &[char], now: &[char]) -> bool {
+fn stands(Before { text: before, selected }: Before, meant: &[char], now: &[char], only_at_the_end: bool) -> bool {
   // Many apps give a last line of their own to every text.
   let ends = [(before, now), (without_last_lines(before), without_last_lines(now))];
-  let ends = ends.map(|(before, now)| (now.len(), same_at_the_end(before, now)));
+  let ends = ends.map(|(before, now)| (before.len(), now.len(), same_at_the_end(before, now)));
   let start = same_at_the_start(before, now);
   let alike = starts_like(meant, now);
+  let end = without_last_lines(now).len();
   (0..=start.min(now.len())).any(|at| {
-    let is_as_before = |&(length, kept): &(usize, usize)| {
+    let is_as_before = |&(length_before, length, kept): &(usize, usize, usize)| {
       let after = length.saturating_sub(at + meant.len());
-      after <= kept && at + after <= before.len()
+      let replaced = length_before.saturating_sub(at + after);
+      // Some apps give a text that only says what belongs into an empty field, and it goes with the first sign.
+      let is_all = at + after == 0;
+      after <= kept && at + after <= before.len() && (is_all || selected.is_none_or(|selected| selected == replaced))
     };
-    alike.get(at) == Some(&meant.len()) && ends.iter().any(is_as_before)
+    alike.get(at) == Some(&meant.len())
+      && (!only_at_the_end || at + meant.len() >= end)
+      && ends.iter().any(is_as_before)
   })
 }
 
@@ -163,11 +184,34 @@ fn without_last_lines(text: &[char]) -> &[char] {
 
 /// What was typed can begin like what stood behind it, and end like what stood before it. So it reaches as far into what
 /// seems unchanged as that is like what was meant, and no further.
-fn in_place_of<'a>(before: &[char], meant: &[char], now: &'a [char]) -> &'a [char] {
+fn in_place_of<'a>(before: Before, meant: &[char], now: &'a [char]) -> &'a [char] {
+  let known = before
+    .selected
+    .and_then(|selected| in_place_of_the_selected(before.text, selected, meant, now));
+  if let Some(known) = known {
+    return known;
+  }
+  let before = before.text;
   let start = where_the_change_begins(before, meant, now);
   let turned = |text: &[char]| text.iter().rev().copied().collect::<Vec<_>>();
   let [before, meant, rest] = [&before[start..], meant, &now[start..]].map(turned);
   &now[start..now.len() - where_the_change_begins(&before, &meant, &rest)]
+}
+
+/// `None` if more has changed than that.
+fn in_place_of_the_selected<'a>(
+  before: &[char],
+  selected: usize,
+  meant: &[char],
+  now: &'a [char],
+) -> Option<&'a [char]> {
+  let kept = before.len().checked_sub(selected)?;
+  let typed = now.len().checked_sub(kept)?;
+  let first = kept.saturating_sub(same_at_the_end(before, now));
+  let last = same_at_the_start(before, now).min(kept);
+  let alike = starts_like(meant, now);
+  let at = (first..=last).max_by_key(|&at| (alike.get(at).copied(), at))?;
+  now.get(at..at + typed)
 }
 
 fn where_the_change_begins(before: &[char], meant: &[char], now: &[char]) -> usize {
@@ -230,7 +274,11 @@ mod tests {
   use super::*;
 
   fn told(before: &str, meant: &str, now: &str) -> Option<(String, String)> {
-    compared(before, meant, now).map(|CameOut { meant, is }| (meant, is))
+    told_with(None, before, meant, now)
+  }
+
+  fn told_with(selected: Option<&str>, before: &str, meant: &str, now: &str) -> Option<(String, String)> {
+    compared(before, selected, meant, now).map(|CameOut { meant, is }| (meant, is))
   }
 
   #[test]
@@ -252,6 +300,7 @@ mod tests {
       ("one\n", "a\n", "one\na\n"),
       ("", "a\nb\n", "a\nb\n"),
       ("", "sent\n", "\n"),
+      ("one\n", "a\n", "one\na"),
     ] {
       assert_eq!(told(before, meant, now), None, "{meant:?} in {now:?}");
     }
@@ -268,12 +317,25 @@ mod tests {
       ("", "one\ntwo", "two", "two"),
       ("", "neme", "name\t", "name\t"),
       ("", "(\n", "()\n", "()\n"),
+      ("ab\ncd", "x\n", "axb\ncd", "x"),
       ("old\nlines", "(\n", "()\n", "()\n"),
       ("one two", "and ", "one adn two", "adn "),
       ("xxx", "xy", "xxxxz", "xz"),
     ] {
       assert_eq!(told(before, meant, now), Some((meant.into(), is.into())), "{now:?}");
     }
+  }
+
+  #[test]
+  fn hands_miss_an_enter_at_the_end_of_a_line_if_they_know_what_was_selected() {
+    let is = |selected, now| told_with(Some(selected), "one\ntwo", "x\n", now);
+    assert_eq!(is("", "onex\n\ntwo"), None);
+    assert_eq!(is("", "onex\ntwo"), Some(("x\n".into(), "x".into())));
+    assert_eq!(is("\n", "onex\ntwo"), None);
+    assert_eq!(is("one\ntwo", "x\n"), None);
+    assert_eq!(is("", "one\ntwox\n"), None);
+    assert_eq!(is("", "one\ntwox"), None);
+    assert_eq!(told_with(Some(""), "Search", "abc", "abc"), None);
   }
 
   #[test]
