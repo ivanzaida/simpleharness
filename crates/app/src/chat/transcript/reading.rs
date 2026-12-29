@@ -55,7 +55,6 @@ struct Placed {
 struct Opened {
   step: ElementRef,
   thought: Option<u64>,
-  grows: bool,
   height: f32,
 }
 
@@ -70,6 +69,8 @@ struct Moved {
 struct Folded {
   what: ElementRef,
   ended_at: f32,
+  /// Else only one that got shorter is moved back.
+  stays: bool,
 }
 
 impl PartialEq for Reading {
@@ -186,12 +187,12 @@ impl Reading {
   /// What is opened at the end would push its own line away from under the pointer. So nothing moves then but what has to,
   /// for it to be seen. An output or a picture can come some time after it was opened, and is seen as well.
   pub fn opens(&self, step: &ElementRef) {
-    self.follows(step, None, false);
+    self.follows(step, None);
   }
 
-  pub fn opens_thought(&self, step: &ElementRef, thought: u64, grows: bool) {
+  pub fn opens_thought(&self, step: &ElementRef, thought: u64) {
     self.folds_thought(thought);
-    self.follows(step, Some(thought), grows);
+    self.follows(step, Some(thought));
   }
 
   pub fn folds_thought(&self, thought: u64) {
@@ -199,7 +200,7 @@ impl Reading {
     self.lock().heights.retain(|key, _| !is_of_it(key));
   }
 
-  fn follows(&self, step: &ElementRef, thought: Option<u64>, grows: bool) {
+  fn follows(&self, step: &ElementRef, thought: Option<u64>) {
     let scroll = &self.scrolled().scroll;
     scroll.set_sticks_to_end(false);
     // lurq also stays where it was asked to go, until it is asked for something else.
@@ -209,7 +210,6 @@ impl Reading {
     kept.opened = Some(Opened {
       step: step.clone(),
       thought,
-      grows,
       height: step.height(),
     });
   }
@@ -219,7 +219,24 @@ impl Reading {
     self.lock().folded = Some(Folded {
       what: what.clone(),
       ended_at: what.y() + what.height(),
+      stays: false,
     });
+  }
+
+  /// For what gets higher or lower above it.
+  pub fn stays(&self, what: &ElementRef) {
+    self.lock().folded = Some(Folded {
+      what: what.clone(),
+      ended_at: what.y() + what.height(),
+      stays: true,
+    });
+  }
+
+  pub fn height_of_words(&self, thought: u64) -> f32 {
+    let kept = self.lock();
+    let heights = kept.heights.iter();
+    let own = heights.filter(|(key, _)| matches!(key, Key::Thought(of, _) if *of == thought));
+    own.map(|(_, height)| height).sum()
   }
 
   /// The number is for [`Self::leaves`].
@@ -310,11 +327,11 @@ impl Reading {
   }
 
   fn keeps_the_end_of_what_was_folded(&self) {
-    let Some(Folded { what, ended_at }) = self.lock().folded.take() else {
+    let Some(Folded { what, ended_at, stays }) = self.lock().folded.take() else {
       return;
     };
     let by = what.y() + what.height() - ended_at;
-    if by < 0.0 {
+    if by < 0.0 || stays && by > 0.0 {
       let scroll = &self.scrolled().scroll;
       scroll.set_scroll(0.0, scroll.scroll_y() + by);
     }
@@ -327,7 +344,6 @@ impl Reading {
     let Some(Opened {
       step,
       thought,
-      grows,
       height: was,
     }) = kept.opened.clone()
     else {
@@ -350,7 +366,6 @@ impl Reading {
     kept.opened = Some(Opened {
       step: step.clone(),
       thought,
-      grows,
       height,
     });
     // The rows of a thought are measured only after this has run for the layout they came with.
@@ -360,11 +375,6 @@ impl Reading {
     drop(kept);
     if has_grown {
       self.reveal(&step, height);
-      if grows {
-        // Whoever is at the end with all of it in view follows it from here on.
-        self.lock().opened = None;
-        scroll.set_sticks_to_end(true);
-      }
     }
     has_grown || is_to_come
   }

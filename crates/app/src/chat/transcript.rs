@@ -28,11 +28,11 @@ use tokio_util::task::AbortOnDropHandle;
 
 use self::lines::Lines;
 use self::reading::Reading;
-pub use self::row::{OnPress, leads_there, stands};
+pub use self::row::{OnPress, ROW_OF_A_STEP, leads_there, stands};
 pub use self::under::BETWEEN_BLOCKS;
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
-use crate::story::{Helper, Key, Line, last_turn_is_over};
+use crate::story::{AtWork, Helper, Key, Line, last_turn_is_over};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -52,6 +52,16 @@ impl TranscriptProps {
         let helper = self.helper(helpers);
         helper.map(|helper| helper.lines.clone()).unwrap_or_default()
       }),
+    }
+  }
+
+  pub fn work(&self) -> Option<Arc<AtWork>> {
+    match self.helper {
+      None => self.chat.work.get(),
+      Some(_) => self
+        .chat
+        .helpers
+        .with(|helpers| self.helper(helpers).and_then(|helper| helper.work.clone())),
     }
   }
 

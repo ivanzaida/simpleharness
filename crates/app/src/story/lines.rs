@@ -1,7 +1,7 @@
 pub mod event;
 pub mod lane;
 mod rows;
-mod thinking;
+pub mod thinking;
 
 use std::collections::{BTreeMap, HashMap};
 use std::mem;
@@ -20,8 +20,9 @@ use crate::story::context::Contexts;
 use crate::story::helpers::{Helping, Order};
 use crate::story::lines::event::{Event, News};
 use crate::story::lines::lane::Lane;
+use crate::story::lines::thinking::Activity;
 use crate::story::steps::mail::Reader;
-use crate::story::{Asked, CompactsEnd, Key, Line, OwnMessage, Says, Showed, Told, Word, woken};
+use crate::story::{Asked, AtWork, CompactsEnd, Key, Line, OwnMessage, Says, Showed, Told, Word, woken};
 
 #[derive(Default)]
 pub struct SoFar {
@@ -52,7 +53,7 @@ struct Chat {
 impl SoFar {
   pub fn sending(&mut self, since: Option<u64>) {
     self.chat.thinking.sending(since);
-    self.tell_thinking();
+    self.tell_what_it_does();
   }
 
   pub fn take(&mut self, next: Next) {
@@ -100,7 +101,7 @@ impl SoFar {
     if self.has_broken_off {
       self.chat.thinking.sending(None);
     }
-    self.chat.thinking.lost = at;
+    self.chat.thinking.is_lost(at, &mut self.chat.lane);
     self.chat.lane.breaks_off(at.is_some());
     for helping in self.chat.helpers.values_mut() {
       helping.breaks_off(at);
@@ -142,23 +143,21 @@ impl SoFar {
     self.last = self.last.min(to);
   }
 
-  fn tell_thinking(&mut self) {
-    self.told.thinking = self
-      .chat
-      .thinking
-      .shown()
-      .filter(|thought| thought.end.is_some() || !self.chat.asked.values().any(|asked| asked.in_chat()));
+  fn tell_what_it_does(&mut self) {
+    let (chat, told) = (&self.chat, &mut self.told);
+    let is_asked = chat.asked.values().any(|asked| asked.in_chat());
+    told.thinking = chat.thinking.thought().filter(|_| !self.has_broken_off);
+    told.work = work(&chat.thinking, &chat.lane, is_asked, told.work.as_ref());
   }
 
   fn tell(&mut self) {
-    self.tell_thinking();
     if mem::take(&mut self.chat.has_new_command) {
       self.chat.runs(&self.tasks);
     }
     let (chat, told) = (&mut self.chat, &mut self.told);
     chat.scripts.retain(|run, running| {
       running.steps.settle();
-      running.run.steps = running.steps.lines().clone();
+      running.run.steps = running.steps.lines_with_running();
       match &running.place {
         ScriptPlace::InCall(called) => {
           let lane = match called.helper {
@@ -184,17 +183,25 @@ impl SoFar {
     let lines = chat.lane.lines();
     match self.untold_lines.is_empty() {
       true => told.lines = lines.clone(),
-      false => keep(
-        &mut told.lines,
-        lines.iter().chain(&self.untold_lines).cloned().collect(),
-      ),
+      false => {
+        let (lines, plan) = lines.split_at(lines.len() - usize::from(chat.lane.ends_with_the_plan()));
+        keep(
+          &mut told.lines,
+          lines.iter().chain(&self.untold_lines).chain(plan).cloned().collect(),
+        );
+      }
     }
     let mail = match self.has_broken_off {
       true => Vec::new(),
       false => woken::keep(&told.mail, woken::queued(&self.untold)),
     };
     keep(&mut told.mail, mail);
-    let helpers: Vec<_> = chat.helpers.values_mut().map(Helping::told).collect();
+    let asked = &chat.asked;
+    let is_asked = |helper: u32| asked.values().any(|asked| asked.who.helper == Some(helper));
+    let helpers = chat.helpers.iter_mut();
+    let helpers: Vec<_> = helpers
+      .map(|(helper, helping)| helping.told(is_asked(*helper)))
+      .collect();
     keep(&mut told.helpers, helpers);
     keep(&mut told.asked, chat.asked.values().cloned().collect());
     let context = chat.contexts.told();
@@ -205,7 +212,27 @@ impl SoFar {
     if told.answers.as_deref() != answers {
       told.answers = answers.cloned().map(Arc::new);
     }
+    self.tell_what_it_does();
   }
+}
+
+pub fn work(does: &Activity, lane: &Lane, is_asked: bool, before: Option<&Arc<AtWork>>) -> Option<Arc<AtWork>> {
+  let running = lane.running();
+  // Other steps can go on while one waits for its answer.
+  let (turn, does, since) = match does.does().filter(|_| !is_asked) {
+    Some(does) => does,
+    None => does.runs().filter(|_| !running.is_empty())?,
+  };
+  let work = AtWork {
+    turn,
+    does,
+    since,
+    running: running.into(),
+  };
+  Some(match before {
+    Some(before) if **before == work => before.clone(),
+    _ => Arc::new(work),
+  })
 }
 
 fn keep<T>(told: &mut Arc<[Arc<T>]>, now: Vec<Arc<T>>) {
@@ -236,11 +263,14 @@ impl Chat {
   fn take(&mut self, event: &Event) {
     let (number, at, helper) = (event.number, event.at, event.helper);
     if helper.is_none() {
-      self.thinking.take(event, &mut self.lane);
+      self.thinking.take(event, Some(&mut self.lane));
       match &event.news {
         News::TakenBack(bytes) => self.contexts.takes_back(*bytes),
         _ => self.contexts.grows(event.bytes()),
       }
+    }
+    if let Some(helping) = helper.and_then(|helper| self.helpers.get_mut(&helper)) {
+      helping.activity.take(event, None);
     }
     if let News::Woken { mail, .. } = &event.news {
       mail.iter().for_each(|mail| self.has_mail(mail));
@@ -413,7 +443,7 @@ impl Chat {
       }
       News::CameBack { id, back } => {
         lane.goes_on();
-        let goes_on = lane.came_back(id, at, back.clone());
+        let goes_on = lane.came_back(number, id, at, back.clone());
         self.commands.extend(goes_on);
       }
       News::Holds(holds) => {
@@ -631,7 +661,7 @@ impl Running {
           }
         }
         News::CameBack { id, back } => {
-          self.steps.came_back(&id, at, back);
+          self.steps.came_back(number, &id, at, back);
         }
         _ => {}
       },

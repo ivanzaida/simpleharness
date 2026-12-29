@@ -2,6 +2,7 @@ pub mod accounts;
 pub mod agent_menu;
 pub mod answers;
 pub mod approval;
+pub mod at_work;
 mod bar;
 pub mod browser;
 pub mod chat;

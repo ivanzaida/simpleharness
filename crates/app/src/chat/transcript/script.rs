@@ -94,6 +94,7 @@ impl Component for ScriptLine {
         if let Says::Step(_) = step.says {
           let props = StepLineProps {
             nested: false,
+            begins_open: false,
             chat: chat.clone(),
             helper: None,
             line: step.clone(),

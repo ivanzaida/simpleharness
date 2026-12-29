@@ -65,6 +65,8 @@ impl Story {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Told {
+  pub work: Option<Arc<AtWork>>,
+  /// Only one with words.
   pub thinking: Option<Thinking>,
   pub lines: Arc<[Arc<Line>]>,
   pub asked: Arc<[Arc<Asked>]>,
@@ -90,12 +92,24 @@ pub fn last_turn_is_over(lines: &[Arc<Line>]) -> bool {
   turns.next().unwrap_or(true)
 }
 
+/// Also one that is put together with steps.
+pub fn thought_in(line: &Line, first: u64) -> Option<&Thinking> {
+  match &line.says {
+    Says::Thought(thought) => Some(thought).filter(|thought| thought.first == first),
+    Says::Step(Step {
+      opens: Opens::Steps(inside),
+      ..
+    }) => inside.iter().find_map(|line| thought_in(line, first)),
+    _ => None,
+  }
+}
+
 /// It is the same when the chat is read once more: what the person has opened is found again by it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Key {
   /// The number of the entry that the line begins with. For a text it is that of its first byte.
   Entry(u64),
-  /// The number of the first step, which is in there as an `Entry` of its own.
+  /// The number of the step that was over first, which is in there as an `Entry` of its own.
   Several(u64),
   Repeated(u64),
   GoesOnAfter(u64),
@@ -104,6 +118,17 @@ pub enum Key {
   Untold(u64),
   Unread(u64),
   Thought(u64, usize),
+  AtWork,
+}
+
+impl Line {
+  /// Steps that are put together, and a single one that can become that, keep it when another one joins them.
+  pub fn row(&self) -> Key {
+    match (self.key, &self.says) {
+      (Key::Entry(number), Says::Step(_)) => Key::Several(number),
+      (key, _) => key,
+    }
+  }
 }
 
 impl fmt::Display for Key {
@@ -117,6 +142,7 @@ impl fmt::Display for Key {
       Self::Untold(number) => write!(out, "{number}-untold"),
       Self::Unread(number) => write!(out, "{number}-unread"),
       Self::Thought(number, part) => write!(out, "{number}-words-{part}"),
+      Self::AtWork => write!(out, "at-work"),
     }
   }
 }
@@ -132,9 +158,27 @@ pub struct Thinking {
   pub turn: u64,
   pub first: u64,
   pub since: u64,
-  pub gap_since: Option<u64>,
   pub words: Arc<str>,
   pub end: Option<(u64, ThoughtEnd)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AtWork {
+  /// The number of the entry that has begun it, and 0 as long as it is only sent.
+  pub turn: u64,
+  pub does: Does,
+  /// In milliseconds since 1970.
+  pub since: u64,
+  /// These alone are told of while there are any. The one that runs longest comes first.
+  pub running: Arc<[Arc<Line>]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Does {
+  Thinks,
+  Writes,
+  /// For a step that has its own line.
+  Waits,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -544,6 +588,7 @@ pub struct Helper {
   pub can_go_on: bool,
   pub changed: Option<Lines>,
   pub lines: Arc<[Arc<Line>]>,
+  pub work: Option<Arc<AtWork>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

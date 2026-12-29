@@ -50,7 +50,7 @@ use tokio_util::task::{AbortOnDropHandle, TaskTracker};
 use crate::known::usage::UsedUp;
 use crate::outside::Outside;
 use crate::place::{Place, Places, Side};
-use crate::story::{Asked, Context, Helper, Key, Line, Queued};
+use crate::story::{Asked, AtWork, Context, Helper, Key, Line, Queued};
 
 #[derive(Clone)]
 pub struct Known(Arc<Inner>);
@@ -644,6 +644,7 @@ pub struct OpenParts {
   pub listed: Signal<Option<Arc<Shown>>>,
   pub opening: Signal<Opening>,
   pub lines: Signal<Arc<[Arc<Line>]>>,
+  pub work: Signal<Option<Arc<AtWork>>>,
   pub thinking: Signal<Option<crate::story::Thinking>>,
   pub asked: Signal<Arc<[Arc<Asked>]>>,
   pub helpers: Signal<Arc<[Arc<Helper>]>>,
@@ -926,6 +927,7 @@ impl OpenChat {
       listed: Signal::new(None),
       opening: Signal::new(opening),
       lines: Signal::new(Arc::default()),
+      work: Signal::new(None),
       thinking: Signal::new(None),
       asked: Signal::new(Arc::default()),
       helpers: Signal::new(Arc::default()),

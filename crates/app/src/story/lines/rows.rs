@@ -1,17 +1,16 @@
+use std::mem;
 use std::sync::Arc;
 
 use simpleharness_ui::step::State;
 
 use crate::story::lines::lane::{Item, What};
 use crate::story::steps::explored::Summary;
-use crate::story::{Key, Line, Says};
+use crate::story::{Key, Line, Opens, Says, Step};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
   #[default]
   Hidden,
-  /// Has no line and still ends what stands before it: a call that waits.
-  Between,
   KeepsTextsApart,
   Text,
   Steps,
@@ -23,12 +22,8 @@ impl Kind {
     matches!(self, Self::Text | Self::Steps)
   }
 
-  pub fn is_seen(self) -> bool {
+  pub(super) fn is_seen(self) -> bool {
     matches!(self, Self::Text | Self::Steps | Self::Alone)
-  }
-
-  pub(super) fn has_row(self) -> bool {
-    !matches!(self, Self::Hidden | Self::KeepsTextsApart)
   }
 
   fn joins_over(self, between: &[Item]) -> bool {
@@ -47,6 +42,10 @@ struct Row {
   is_stale: bool,
   summary: Option<Box<Summary>>,
   counted: usize,
+  /// Whether more can still join it.
+  is_open: bool,
+  /// How many lines it has, with the one that a thought will have once it is over.
+  high: usize,
 }
 
 impl Row {
@@ -58,6 +57,8 @@ impl Row {
       is_stale: true,
       summary: None,
       counted: 0,
+      is_open: false,
+      high: 0,
     }
   }
 
@@ -80,21 +81,21 @@ impl Rows {
 
   pub fn turns(&mut self, at: usize, was: Kind, items: &[Item]) {
     let kind = items[at].kind;
-    let is_same = was == kind || (!was.is_joined() && !kind.is_joined() && was.has_row() && kind.has_row());
+    let is_same = was == kind || (!was.is_joined() && !kind.is_joined() && was.is_seen() && kind.is_seen());
     if is_same {
       self.stays(at, kind);
       return;
     }
-    if was.has_row() {
+    if was.is_seen() {
       self.take(at, items);
     }
-    if kind.has_row() {
+    if kind.is_seen() {
       self.put(at, items);
     }
   }
 
   fn stays(&mut self, at: usize, kind: Kind) {
-    if !kind.has_row() {
+    if !kind.is_seen() {
       return;
     }
     let row = self.behind(at) - 1;
@@ -170,33 +171,70 @@ impl Rows {
   }
 
   pub fn build(&mut self, items: &[Item], keep: impl Fn(Option<&Arc<Line>>, Line) -> Arc<Line>) {
-    for row in self.0.iter_mut().filter(|row| row.is_stale) {
+    let mut is_open = true;
+    for row in self.0.iter_mut().rev() {
+      let was_open = mem::replace(&mut row.is_open, is_open);
+      // The reason why a turn has ended comes in place of what was at work, and moves nothing above it.
+      is_open = is_open && items[row.first()].is_end();
+      if !row.is_stale && (was_open == row.is_open || row.kind != Kind::Steps) {
+        continue;
+      }
       row.is_stale = false;
-      let old = std::mem::take(&mut row.lines);
+      let old = mem::take(&mut row.lines);
       let before = old.first();
       match row.kind {
-        Kind::Hidden | Kind::Between | Kind::KeepsTextsApart => {}
+        Kind::Hidden | Kind::KeepsTextsApart => {}
         Kind::Alone => row.lines.extend(items[row.first()].line.clone()),
         Kind::Text => row.lines.push(keep(before, text(row, items))),
         Kind::Steps => {
-          if row.summary.is_none() {
-            row.counted = 0;
-          }
-          let group = row.summary.get_or_insert_default();
-          let steps = row.items.iter().map(|at| &items[*at]);
-          for (call, step) in steps.clone().skip(row.counted).filter_map(Item::step) {
-            group.add(call, step);
-          }
-          row.counted = row.items.len();
-          if group.len() < 3 {
-            row.lines.extend(steps.filter_map(|item| item.line.clone()));
-          } else {
-            let line = folded(group, &row.items, items);
-            row.lines.push(keep(before, line));
-          }
+          let group = old.iter().find(|line| matches!(line.key, Key::Several(_)));
+          row.puts_together(items, |line| keep(group, line));
         }
       }
     }
+  }
+}
+
+impl Row {
+  fn puts_together(&mut self, items: &[Item], keep: impl Fn(Line) -> Arc<Line>) {
+    if self.summary.is_none() {
+      self.counted = 0;
+    }
+    let group = self.summary.get_or_insert_default();
+    let new = self.items.iter().skip(self.counted);
+    for (call, step) in new.filter_map(|at| items[*at].step()) {
+      group.add(call, step);
+    }
+    self.counted = self.items.len();
+    let is_step = |at: &usize| items[*at].step().is_some();
+    let line = |at: &usize| items[*at].line.clone();
+    let (thoughts, others): (Vec<usize>, Vec<usize>) = self.items.iter().partition(|at| items[**at].is_thought());
+    let (steps, plans): (Vec<usize>, Vec<usize>) = others.into_iter().partition(is_step);
+    let (Some(first), Some(last)) = (steps.first(), steps.last()) else {
+      self.lines.extend(self.items.iter().filter_map(line));
+      self.high = self.items.len();
+      return;
+    };
+    // While more can come, the last thought keeps its line, so that there are never fewer of them.
+    let inside = match self.is_open {
+      true => thoughts.len().saturating_sub(self.high.saturating_sub(1).max(1)),
+      false => thoughts.partition_point(|at| at < last),
+    };
+    let (inside, outside) = thoughts.split_at(inside);
+    let (above, below) = outside.split_at(outside.partition_point(|at| at < first));
+    let together = match (&*steps, inside) {
+      ([only], []) => line(only).expect("a step has a line"),
+      _ => {
+        let mut places = [&steps, inside].concat();
+        places.sort_unstable();
+        keep(folded(group, &places, items))
+      }
+    };
+    self.lines.extend(above.iter().filter_map(line));
+    self.lines.push(together);
+    self.lines.extend(below.iter().filter_map(line));
+    self.lines.extend(plans.iter().filter_map(line));
+    self.high = 1 + outside.len();
   }
 }
 
@@ -215,11 +253,12 @@ fn text(row: &Row, items: &[Item]) -> Line {
 }
 
 fn folded(group: &Summary, places: &[usize], items: &[Item]) -> Line {
-  let first = places
-    .iter()
-    .map(|at| &items[*at])
-    .find(|item| item.step().is_some())
-    .expect("the row has at least three steps");
+  let steps = places.iter().map(|at| &items[*at]);
+  let steps = steps.filter_map(|item| Some((item.number, item.step()?)));
+  // The one that was over first, for one that began before it can join the line later.
+  let (first, only) = steps
+    .min_by_key(|(number, (call, _))| (call.came_back.unwrap_or(u64::MAX), *number))
+    .expect("the row has a step");
   let same = |a: &usize, b: &usize| {
     let (Some((a, one)), Some((b, two))) = (items[*a].step(), items[*b].step()) else {
       return false;
@@ -227,14 +266,21 @@ fn folded(group: &Summary, places: &[usize], items: &[Item]) -> Line {
     // A failed step needs its own line, even between two calls of the same tool.
     matches!(one.state, State::Done { .. }) && matches!(two.state, State::Done { .. }) && a.same_tool(b)
   };
-  let inside = if group.only_reads() {
+  let inside: Arc<[_]> = if group.only_reads() {
     places.iter().filter_map(|at| items[*at].line.clone()).collect()
   } else {
     places.chunk_by(same).map(|run| repeated(run, items)).collect()
   };
+  let step = match group.len() {
+    1 => Step {
+      opens: Opens::Steps(inside),
+      ..only.1.clone()
+    },
+    _ => group.step(inside, None),
+  };
   Line {
-    key: Key::Several(first.number),
-    says: Says::Step(group.step(inside, None)),
+    key: Key::Several(first),
+    says: Says::Step(step),
   }
 }
 

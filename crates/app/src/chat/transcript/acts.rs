@@ -72,15 +72,17 @@ impl Standing {
 }
 
 fn number(key: Key) -> u64 {
-  let (Key::Entry(number)
-  | Key::Several(number)
-  | Key::Repeated(number)
-  | Key::GoesOnAfter(number)
-  | Key::Run(number)
-  | Key::Untold(number)
-  | Key::Unread(number)
-  | Key::Thought(number, _)) = key;
-  number
+  match key {
+    Key::Entry(number)
+    | Key::Several(number)
+    | Key::Repeated(number)
+    | Key::GoesOnAfter(number)
+    | Key::Run(number)
+    | Key::Untold(number)
+    | Key::Unread(number)
+    | Key::Thought(number, _) => number,
+    Key::AtWork => u64::MAX,
+  }
 }
 
 pub struct Acts {

@@ -1,0 +1,309 @@
+mod pace;
+
+use std::convert::Infallible;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::{Ctx, StreamEmitter};
+use lurq::components::Column;
+use lurq::core::{ElementRef, Memo};
+use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use simpleharness_ui::at_work::{self as drawn, Does};
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::step::Opens as Marks;
+use simpleharness_ui::theme::Space;
+
+use self::pace::{Now, Pace, Told};
+use crate::chat::step::output::forget;
+use crate::chat::step::{StepLine, StepLineProps, below, name, thought};
+use crate::chat::title::TitleNow;
+use crate::chat::transcript::TranscriptProps;
+use crate::chat::transcript::reading::Reading;
+use crate::desk::Desk;
+use crate::known::{Fold, OpenChat, lock};
+use crate::story::{AtWork, Key, Line, Opens, Says, Step};
+
+const ALL: Dimension = Dimension::Pct(100.0);
+const READ_OUT_EACH: u64 = 5000;
+
+/// Whether the steps at work are open, all of them together.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Unfolded(bool);
+
+fn whose(helper: Option<u32>) -> Key {
+  helper.map_or(Key::Entry(0), |helper| Key::Several(helper.into()))
+}
+
+pub fn nothing_runs(chat: &OpenChat, helper: Option<u32>) {
+  let unfolded = chat.own::<Unfolded>(whose(helper));
+  if unfolded.get_untracked().0 {
+    unfolded.set(Unfolded(false));
+  }
+}
+
+fn is_open(chat: &OpenChat, helper: Option<u32>, steps: &[Arc<Line>]) -> bool {
+  let Unfolded(all) = chat.own(whose(helper)).get();
+  // Each is read, for a memo or a render hears only of those.
+  let own = steps
+    .iter()
+    .filter(|line| chat.fold(line.key).get() == Fold::Open)
+    .count();
+  all || own > 0
+}
+
+fn step_of(line: &Line) -> Option<&Step> {
+  match &line.says {
+    Says::Step(step) => Some(step),
+    _ => None,
+  }
+}
+
+struct ReadOut {
+  says: Arc<str>,
+  at: u64,
+}
+
+pub struct AtWorkLine {
+  desk: Desk,
+  work: Memo<Option<Arc<AtWork>>>,
+  pace: Mutex<Pace>,
+  shown: Arc<Mutex<Now>>,
+  read_out: Mutex<Option<ReadOut>>,
+  title: TitleNow,
+  element: ElementRef,
+  on_press: Arc<dyn Fn() + Send + Sync>,
+  on_link: Arc<dyn Fn(usize) + Send + Sync>,
+}
+
+impl Component for AtWorkLine {
+  type Props = TranscriptProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let (desk, of) = (Desk::of(ctx), ctx.props::<TranscriptProps>().clone());
+    let (element, reading) = (ElementRef::new(), ctx.use_context::<Reading>());
+    let shown = Arc::new(Mutex::new(Now::Thinks));
+    let on_press = {
+      let (desk, of, shown, element) = (desk.clone(), of.clone(), shown.clone(), element.clone());
+      Arc::new(move || {
+        let steps = match &*lock(&shown) {
+          Now::Runs(steps) => steps.clone(),
+          _ => Arc::default(),
+        };
+        if steps.is_empty() {
+          if let Some(thought) = of.chat.thinking.get_untracked().filter(|_| of.helper.is_none()) {
+            thought::toggle_live(&of.chat, &thought, reading.as_ref(), &element);
+          }
+          return;
+        }
+        if let [only] = &*steps
+          && let Some(Opens::Pane(pane)) = step_of(only).map(|step| &step.opens)
+        {
+          desk.side.open(of.chat.pane_of(&desk.known, of.helper, pane));
+          return;
+        }
+        let was_open = is_open(&of.chat, of.helper, &steps);
+        if let Some(reading) = reading.as_ref().filter(|_| !was_open) {
+          reading.opens(&element);
+        }
+        for line in steps.iter() {
+          let fold = of.chat.fold(line.key);
+          if was_open {
+            forget(&of.chat, line.key);
+          }
+          fold.set(match was_open {
+            false if steps.len() == 1 => Fold::Open,
+            _ => Fold::AsItBegins,
+          });
+        }
+        of.chat.own(whose(of.helper)).set(Unfolded(!was_open));
+      })
+    };
+    let on_link = {
+      let (desk, of, shown) = (desk.clone(), of.clone(), shown.clone());
+      Arc::new(move |_| {
+        let first = match &*lock(&shown) {
+          Now::Runs(steps) => steps.first().cloned(),
+          _ => None,
+        };
+        if let Some(step) = first.as_deref().and_then(step_of) {
+          crate::chat::step::follows_link(&desk, &of.chat, of.helper, step);
+        }
+      })
+    };
+    let work = {
+      let of = of.clone();
+      ctx.memo(move || of.work())
+    };
+    Self {
+      desk,
+      work,
+      pace: Mutex::default(),
+      shown,
+      read_out: Mutex::default(),
+      title: TitleNow::default(),
+      element,
+      on_press,
+      on_link,
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let of = ctx.props::<TranscriptProps>().clone();
+    let Some(work) = self.work.get() else {
+      return Column::new();
+    };
+    let (words, now) = (Words::of(ctx), self.desk.clock.now());
+    let (told, next) = lock(&self.pace).at(now, &work);
+    lock(&self.shown).clone_from(&told.now);
+    let steps = match &told.now {
+      Now::Runs(steps) => steps.clone(),
+      _ => Arc::default(),
+    };
+    let does = self.does(&told, &words);
+    let (read_out, read_out_next) = self.read_out(now, does.in_words(&words).into());
+    self.asks_again_at(ctx, next.into_iter().chain(read_out_next).min());
+    let still_run: Vec<_> = steps
+      .iter()
+      .filter(|line| work.running.iter().any(|running| running.key == line.key))
+      .cloned()
+      .collect();
+    let opens = match &*still_run {
+      [] => self.opens_the_thought(&of, &steps),
+      [only] => match step_of(only).map(|step| &step.opens) {
+        None | Some(Opens::Nothing) => Marks::Nothing,
+        Some(Opens::Pane(_)) => Marks::Pane { is_open: false },
+        Some(_) => Marks::Below {
+          is_open: is_open(&of.chat, of.helper, &still_run),
+        },
+      },
+      _ => Marks::Below {
+        is_open: is_open(&of.chat, of.helper, &still_run),
+      },
+    };
+    let below = match (opens, &*still_run) {
+      (Marks::Below { is_open: true }, [only]) => step_of(only).and_then(|step| {
+        let (_, about) = step.did.says(&words, &self.desk.clock);
+        let id = format!("step-{}", only.key);
+        below(ctx, (&of.chat, of.helper), only, step, (&id, &name(&about)))
+      }),
+      (Marks::Below { is_open: true }, [_, ..]) => {
+        let lines: Vec<_> = still_run
+          .iter()
+          .map(|line| {
+            let props = StepLineProps {
+              chat: of.chat.clone(),
+              helper: of.helper,
+              line: line.clone(),
+              nested: true,
+              begins_open: true,
+            };
+            ctx.mount_keyed::<StepLine>(&line.key.to_string(), props)
+          })
+          .collect();
+        let lines = Column::new()
+          .width(ALL)
+          .padding_left(Space::Lg)
+          .overflow_visible()
+          .spacing(Space::Sm)
+          .with_children(lines);
+        Some(lines.into())
+      }
+      _ => None,
+    };
+    let line = drawn::AtWork {
+      id: match of.helper {
+        None => "at-work".into(),
+        Some(helper) => format!("at-work-{helper}").into(),
+      },
+      does,
+      since: told.since,
+      counts: told.counts,
+      opens,
+      link_in_pane: false,
+      on_press: self.on_press.clone(),
+      on_link: self.on_link.clone(),
+      read_out,
+      below,
+    };
+    Column::new()
+      .width(ALL)
+      .overflow_visible()
+      .ref_element(self.element.clone())
+      .child(line.element(&words))
+  }
+}
+
+impl AtWorkLine {
+  fn does(&self, told: &Told, words: &Words) -> Does {
+    let steps = match &told.now {
+      Now::Thinks => return Does::Thinks,
+      Now::Writes => return Does::Writes,
+      Now::Waits => return Does::Waits,
+      Now::Runs(steps) => steps,
+    };
+    let Some(step) = steps.first().and_then(|line| step_of(line)) else {
+      return Does::Waits;
+    };
+    let did = match step.did.chat() {
+      Some(chat) => &step.did.with_chat(self.title.get(&self.desk.known, chat)),
+      None => &step.did,
+    };
+    let (did, about) = did.says(words, &self.desk.clock);
+    Does::Runs {
+      did,
+      about: about.into(),
+      result: step.result(words),
+      more: steps.len() - 1,
+    }
+  }
+
+  fn opens_the_thought(&self, of: &TranscriptProps, told: &[Arc<Line>]) -> Marks {
+    // A step that is over stands there for a moment still, and has nothing below it.
+    if of.helper.is_some() || !told.is_empty() {
+      return Marks::Nothing;
+    }
+    let Some(first) = of.chat.thinking.with(|thought| {
+      let thought = thought.as_ref()?;
+      Some(thought::is_open(&of.chat, thought))
+    }) else {
+      return Marks::Nothing;
+    };
+    Marks::Below { is_open: first }
+  }
+
+  fn read_out(&self, now: u64, says: Arc<str>) -> (Arc<str>, Option<u64>) {
+    let mut told = lock(&self.read_out);
+    let before = told.get_or_insert_with(|| ReadOut {
+      says: says.clone(),
+      at: now,
+    });
+    if before.says == says {
+      return (says, None);
+    }
+    let next = before.at + READ_OUT_EACH;
+    if now < next {
+      return (before.says.clone(), Some(next));
+    }
+    *before = ReadOut {
+      says: says.clone(),
+      at: now,
+    };
+    (says, None)
+  }
+
+  fn asks_again_at(&self, ctx: &mut Ctx, next: Option<u64>) {
+    let clock = self.desk.clock.clone();
+    ctx.stream(next, move |next, told: StreamEmitter<u64, Infallible>| {
+      let clock = clock.clone();
+      async move {
+        if let Some(next) = next {
+          let left = next.saturating_sub(clock.now());
+          clock.after(Duration::from_millis(left)).await;
+          told.emit(next);
+        }
+      }
+    });
+  }
+}
