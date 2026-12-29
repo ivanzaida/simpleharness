@@ -444,7 +444,7 @@ impl Conversation {
         is_missed: letter.was_for.is_some() && matches!(goes, Goes::NotSent(_)),
         goes,
         was_for: letter.was_for,
-        is_passed_over: letter.is_planned,
+        was_planned: letter.is_planned,
         command: message.command.clone(),
         script: None,
       };

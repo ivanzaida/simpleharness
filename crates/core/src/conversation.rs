@@ -583,7 +583,7 @@ impl Chat {
     self.shared.has_first_to_send()
   }
 
-  /// As [`Self::send_now`], and `None` if none can go. Behind those that were sent now before it, for each press takes the next one.
+  /// As [`Self::send_now`], of the first one that has an arrow, and `None` if none has.
   pub fn send_first(&self) -> Result<Option<bool>, ChatError> {
     self.shared.send_first()
   }

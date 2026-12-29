@@ -79,7 +79,6 @@ pub(super) struct Slot {
   is_sent: bool,
   steers: bool,
   is_given: bool,
-  is_sent_now: bool,
   why: Option<Refusal>,
   /// Until an agent is about to get it, or it is held back, the disk still has it like this and not as one that waits.
   still_planned: Option<Arc<Plan>>,
@@ -88,10 +87,6 @@ pub(super) struct Slot {
 impl Slot {
   fn goes_after_step(&self, by: &Begun) -> bool {
     (self.steers || self.letter.planned.is_some()) && self.letter.goes_into_a_turn_of(by)
-  }
-
-  fn was_sent_now_and_waits(&self) -> bool {
-    self.is_sent && self.is_sent_now && !self.steers
   }
 }
 
@@ -113,14 +108,6 @@ impl ToSave {
     let pictures = self.gone.iter().flat_map(|(_, letter)| &letter.pictures);
     pictures.map(|picture| picture.name.clone())
   }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Order {
-  /// Before those that were sent now earlier.
-  Next,
-  /// Behind those, and never behind one that stood after it.
-  AsPressed,
 }
 
 struct Entered {
@@ -236,7 +223,6 @@ impl Queue {
       is_sent: true,
       steers: false,
       is_given: false,
-      is_sent_now: false,
       why: None,
       still_planned: None,
     };
@@ -343,7 +329,6 @@ impl Queue {
       is_sent: true,
       steers,
       is_given: false,
-      is_sent_now: false,
       why: None,
       still_planned: None,
     };
@@ -388,30 +373,20 @@ impl Queue {
   /// Without a place of its own, after a new start, it stands where its number says and is not sent.
   fn put_back(&mut self, number: u64, message: Message, by: Begun) {
     let at = self.slots.iter().position(|slot| slot.number == number);
-    let (at, is_sent, steers, is_sent_now, why, planned, script) = match at {
+    let (at, is_sent, steers, why, planned, script) = match at {
       Some(at) => {
         let Slot {
           is_sent,
           steers,
-          is_sent_now,
           why,
           letter,
           ..
         } = self.slots.remove(at);
-        let (planned, script) = (letter.planned.clone(), letter.script.clone());
-        (at, is_sent, steers, is_sent_now, why, planned, script)
+        (at, is_sent, steers, why, letter.planned.clone(), letter.script.clone())
       }
       None => {
         let behind = self.slots.iter().position(|slot| slot.number > number);
-        (
-          behind.unwrap_or(self.slots.len()),
-          false,
-          false,
-          false,
-          None,
-          None,
-          None,
-        )
+        (behind.unwrap_or(self.slots.len()), false, false, None, None, None)
       }
     };
     let letter = self.keep(message, by, planned, script);
@@ -424,7 +399,6 @@ impl Queue {
         is_sent,
         steers,
         is_given: false,
-        is_sent_now,
         why,
         still_planned: None,
       },
@@ -432,24 +406,11 @@ impl Queue {
   }
 
   /// To where it is the next one: `works` is the agent that still gets those in front that are for it.
-  fn send_now(&mut self, number: u64, works: Option<&Begun>, takes_messages: bool, order: Order) {
-    let stood_at = self.slots.iter().position(|slot| slot.number == number);
-    let Some((stood_at, mut slot)) = stood_at.zip(self.remove(number)) else {
-      return;
-    };
-    let pressed_before = match order {
-      Order::Next => None,
-      Order::AsPressed => {
-        let waits = |slot: &Slot| slot.was_sent_now_and_waits() && !slot.is_taken_out;
-        self.slots.iter().rposition(waits)
-      }
-    };
-    // One that was pressed before as well is the first of them now, or it would have been passed over.
-    let keeps_behind = pressed_before.is_some() && !slot.was_sent_now_and_waits();
-    (slot.is_sent, slot.is_sent_now, slot.why) = (true, true, None);
+  fn send_now(&mut self, number: u64, works: Option<&Begun>, takes_messages: bool) {
+    let Some(mut slot) = self.remove(number) else { return };
+    (slot.is_sent, slot.why) = (true, None);
     let mut at = self.after_steering();
-    let can_steer = takes_messages && works.is_some_and(|by| slot.letter.goes_into_a_turn_of(by));
-    if can_steer && slot.letter.planned.is_none() && !keeps_behind {
+    if takes_messages && works.is_some_and(|by| slot.letter.goes_into_a_turn_of(by)) && slot.letter.planned.is_none() {
       slot.steers = true;
     } else if let Some(by) = works.filter(|by| !slot.letter.goes_into_a_turn_of(by)) {
       let sent = self.slots.iter().enumerate();
@@ -457,30 +418,17 @@ impl Queue {
       let for_it = sent.take_while(|(_, slot)| slot.letter.goes_into_a_turn_of(by));
       at = for_it.last().map_or(at, |(at, _)| at + 1);
     }
-    if order == Order::AsPressed && !slot.steers {
-      at = pressed_before.map_or(at.min(stood_at), |before| at.max(before + 1));
-    }
     self.insert(at, slot);
   }
 
   /// `takes` is the agent at work, if it takes messages.
   fn first_to_send(&self, takes: Option<&Begun>) -> Option<u64> {
-    let can_go = |(slot, is_passed_over): &(&Slot, bool)| {
+    let can_go = |slot: &&Slot| {
       let is_on_its_way = slot.steers || slot.is_given;
       let can_steer = || takes.is_some_and(|by| slot.letter.goes_into_a_turn_of(by));
-      !is_passed_over && !is_on_its_way && (!slot.is_sent || can_steer())
+      slot.letter.planned.is_none() && !is_on_its_way && (!slot.is_sent || can_steer())
     };
-    self.here_or_passed_over().find(can_go).map(|(slot, _)| slot.number)
-  }
-
-  fn here_or_passed_over(&self) -> impl Iterator<Item = (&Slot, bool)> {
-    let mut is_behind = false;
-    self.here().map(move |slot| {
-      let waits = slot.was_sent_now_and_waits();
-      let is_passed_over = slot.letter.planned.is_some() || waits && is_behind;
-      is_behind |= waits;
-      (slot, is_passed_over)
-    })
+    self.here().find(can_go).map(|slot| slot.number)
   }
 
   fn enter(&mut self, number: u64) -> Option<Arc<Letter>> {
@@ -520,7 +468,7 @@ impl Queue {
       Some(turn) => after(&turn.by),
       None => Goes::Now,
     };
-    let shown = |slot: &Slot, is_passed_over, goes| Waiting {
+    let shown = |slot: &Slot, goes| Waiting {
       number: slot.number,
       words: if goes == Goes::Unread {
         slot.letter.text.clone()
@@ -532,14 +480,14 @@ impl Queue {
       goes,
       was_for: slot.letter.planned.as_ref().and_then(|origin| origin.was_for),
       is_missed: slot.letter.planned.as_ref().is_some_and(|origin| origin.is_missed),
-      is_passed_over,
+      was_planned: slot.letter.planned.is_some(),
       command: slot.letter.command.clone(),
       script: slot.letter.script.clone(),
     };
     let mut all = Vec::new();
-    for (slot, is_passed_over) in self.here_or_passed_over() {
+    for slot in self.here() {
       if !slot.is_sent {
-        all.push(shown(slot, is_passed_over, Goes::NotSent(slot.why.clone())));
+        all.push(shown(slot, Goes::NotSent(slot.why.clone())));
         continue;
       }
       if slot.steers {
@@ -547,7 +495,7 @@ impl Queue {
           ahead = Some(&slot.letter.by);
           goes = after(&slot.letter.by);
         }
-        all.push(shown(slot, is_passed_over, Goes::Unread));
+        all.push(shown(slot, Goes::Unread));
         continue;
       }
       let by = &slot.letter.by;
@@ -558,7 +506,7 @@ impl Queue {
       if !slot.goes_after_step(by) && goes == Goes::AfterStep {
         goes = after(by);
       }
-      all.push(shown(slot, is_passed_over, goes.clone()));
+      all.push(shown(slot, goes.clone()));
       if goes == Goes::Now {
         goes = after(by);
       }
@@ -664,7 +612,7 @@ impl State {
     self.queue.first_to_send(takes.map(|turn| &turn.by))
   }
 
-  fn send_now(&mut self, number: u64, order: Order) -> Result<bool, ChatError> {
+  fn send_now(&mut self, number: u64) -> Result<bool, ChatError> {
     if !self.is_planned(number) && self.queue.find(number).is_none_or(|slot| slot.is_given || slot.steers) {
       return Ok(false);
     }
@@ -678,7 +626,7 @@ impl State {
     }
     let works = self.turn.as_ref().map(|turn| turn.by.clone());
     let takes_messages = self.turn.as_ref().is_some_and(|turn| turn.takes_messages);
-    self.change_queue(|queue| queue.send_now(number, works.as_ref(), takes_messages, order));
+    self.change_queue(|queue| queue.send_now(number, works.as_ref(), takes_messages));
     Ok(!is_answering)
   }
 
@@ -892,7 +840,7 @@ impl Shared {
   }
 
   pub fn send_now(&self, number: u64) -> Result<bool, ChatError> {
-    self.change(|state| state.send_now(number, Order::Next))
+    self.change(|state| state.send_now(number))
   }
 
   pub fn has_first_to_send(&self) -> bool {
@@ -902,7 +850,7 @@ impl Shared {
   pub fn send_first(&self) -> Result<Option<bool>, ChatError> {
     self.change(|state| {
       let first = state.first_to_send();
-      first.map(|first| state.send_now(first, Order::AsPressed)).transpose()
+      first.map(|first| state.send_now(first)).transpose()
     })
   }
 
@@ -1048,7 +996,6 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Vec<Slot
       is_sent: false,
       steers: false,
       is_given: false,
-      is_sent_now: false,
       why: why.and_then(|why| serde_json::from_str(why).ok()),
       still_planned: None,
     });

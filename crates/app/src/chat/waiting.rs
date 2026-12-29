@@ -123,7 +123,7 @@ fn first_for_ctrl_enter<'r>(
   works: Option<&Begun>,
 ) -> Option<&'r Arc<Waiting>> {
   let mut rows = rows.iter();
-  rows.find(|row| !row.is_passed_over && !asked_back.contains(&row.number) && has_arrow(row, works))
+  rows.find(|row| !row.was_planned && !asked_back.contains(&row.number) && has_arrow(row, works))
 }
 
 fn has_arrow(row: &Waiting, works: Option<&Begun>) -> bool {

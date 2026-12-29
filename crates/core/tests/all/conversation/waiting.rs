@@ -391,7 +391,7 @@ async fn conversation_message_that_is_sent_now_is_the_next_one() {
 }
 
 #[tokio::test]
-async fn conversation_first_that_was_not_sent_goes_and_the_next_press_takes_the_next() {
+async fn conversation_first_that_was_not_sent_goes_and_one_in_the_box_does_not() {
   let runner = Runner::new().await;
   let chat = runner.chat().await;
   let mut shown = Shown::of(&chat);
@@ -414,22 +414,17 @@ async fn conversation_first_that_was_not_sent_goes_and_the_next_press_takes_the_
   shown
     .until_waiting(&[("2", Goes::Now), ("3", NOT_SENT), ("4", NOT_SENT)])
     .await;
-  assert_eq!(
-    chat.send_first().unwrap(),
-    Some(false),
-    "the first one is still on its way"
-  );
-  let both = [("2", Goes::Now), ("3", after("Claude Code")), ("4", NOT_SENT)];
-  shown.until_waiting(&both).await;
-  chat.put_back(first, taken, who).await.unwrap();
-  let four = [both[0].clone(), both[1].clone(), ("1", NOT_SENT), both[2].clone()];
-  shown.until_waiting(&four).await;
-
-  let [two, three] = ["2", "3"].map(|words| shown.number(words));
+  let two = shown.number("2");
   assert_eq!(begins_next(&chat, by("Claude Code", &agent)).await, two);
-  assert_eq!(begins_next(&chat, by("DeepSeek", &agent)).await, three);
+  shown.until_ended(2).await;
+  chat.put_back(first, taken, who).await.unwrap();
+  shown
+    .until_waiting(&[("1", NOT_SENT), ("3", NOT_SENT), ("4", NOT_SENT)])
+    .await;
+  assert_eq!(chat.send_first().unwrap(), Some(true), "it is the first again");
+  assert_eq!(begins_next(&chat, by("Codex", &agent)).await, first);
   shown.until_ended(3).await;
-  shown.until_waiting(&[("1", NOT_SENT), ("4", NOT_SENT)]).await;
+  shown.until_waiting(&[("3", NOT_SENT), ("4", NOT_SENT)]).await;
 }
 
 #[tokio::test]

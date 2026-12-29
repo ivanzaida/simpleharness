@@ -316,7 +316,7 @@ async fn later_messages_are_passed_over_for_the_first_that_waits() {
   shown.until_waiting(&rows).await;
   let passed_over = |shown: &Shown| -> Vec<_> {
     let rows = shown.waiting.iter().flatten();
-    rows.map(|row| row.is_passed_over).collect()
+    rows.map(|row| row.was_planned).collect()
   };
   assert_eq!(passed_over(&shown), [true, true, false]);
   assert_eq!(chat.send_first().unwrap(), Some(false));
@@ -344,7 +344,7 @@ async fn later_messages_are_passed_over_for_the_first_that_waits() {
     .flatten()
     .find(|row| row.words == "By hand")
     .unwrap();
-  assert!(by_hand.is_passed_over && by_hand.was_for.is_none());
+  assert!(by_hand.was_planned && by_hand.was_for.is_none());
   assert!(!chat.has_first_to_send());
 }
 

@@ -143,10 +143,9 @@ pub struct Waiting {
   /// It could not go at that time by itself, for the computer slept or was off.
   #[serde(default)]
   pub is_missed: bool,
-  /// [`Ask::SendFirst`](crate::messages::Ask::SendFirst) takes another one, for it was planned or keeps its place behind one that
-  /// was sent now before it.
+  /// Also if the person has sent it before its time, when `was_for` is empty.
   #[serde(default)]
-  pub is_passed_over: bool,
+  pub was_planned: bool,
   /// Such a one always begins a turn of its own.
   #[serde(default)]
   pub command: Option<Command>,

@@ -264,7 +264,7 @@ pub enum Ask {
     waiting: u64,
   },
   /// As [`Ask::SendNow`], of the first one that can go now by the queue of the runner: one that was not sent, or that the agent at
-  /// work can take. What was planned is passed over. Two of these send two, in their order. Nothing happens if there is none, as [`Reply::SentFirst`] says.
+  /// work can take. What was planned is passed over. [`Reply::SentFirst`] says whether there was one.
   SendFirst {
     chat: ChatId,
   },

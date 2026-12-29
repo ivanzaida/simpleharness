@@ -122,7 +122,7 @@ fn commands_go_with_a_message_on_each_of_its_ways() {
       goes: Goes::AfterTurn("Codex".into()),
       was_for: None,
       is_missed: false,
-      is_passed_over: false,
+      was_planned: false,
       command: Some(command.clone()),
       script: None,
     });
