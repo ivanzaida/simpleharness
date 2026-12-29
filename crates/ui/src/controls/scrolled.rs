@@ -7,8 +7,6 @@ use lurq::components::{Column, VirtualizedList};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::layout_kind::ScrollState;
 
-use super::focus;
-
 /// So near to its end counts for lurq as there.
 pub const NEAR: f32 = 2.0;
 
@@ -71,7 +69,6 @@ impl Scrolled {
       .tab_index(0)
       .describe("a11y_role", "region")
       .describe("a11y_name", label)
-      .focus_visible(|style| style.outline(focus()))
       .on_key_down(move |event: KeyboardEvent| {
         if event.focus_within && keyed.takes_key(&event) {
           event.stop_propagation();

@@ -6,6 +6,7 @@ use lurq::app::events::{CopyEvent, EditEvent, MouseEvent};
 use lurq::components::Column;
 use lurq::core::Signal;
 
+use crate::controls::focus;
 use crate::controls::scrolled::Scrolled;
 use crate::signals::set;
 
@@ -61,6 +62,7 @@ impl Reading {
     let pressed = self.clone();
     self
       .around(column, label)
+      .focus_visible(|style| style.outline(focus()))
       .id(self.id.clone())
       // It can stand in something that scrolls as well, which would else have its keys.
       .keys_first(true)
