@@ -300,6 +300,7 @@ fn hands_tell_when_they_have_the_mouse_and_wait_for_the_person() {
 #[test]
 fn hands_tell_that_they_go_on_in_another_field() {
   let (own, room) = takes_only_real_input();
+  room.desk.does_not_say_what_has_the_focus_in(own.child("draws"));
   room.world.comes_below(&room.window, button("next"));
   let (world, window) = (room.world.clone(), room.window.clone());
   room.desk.when_sent(move |_, count| {

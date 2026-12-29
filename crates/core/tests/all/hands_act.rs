@@ -1572,7 +1572,8 @@ fn hands_go_on_where_the_app_has_led_them() {
   }
 
   // The next field is for a password, and the app does not answer when it is asked what has the focus.
-  let (_own, room) = takes_only_real_input();
+  let (own, room) = takes_only_real_input();
+  room.desk.does_not_say_what_has_the_focus_in(own.child("draws"));
   let (world, window) = (room.world.clone(), room.window.clone());
   room.desk.when_sent(move |_, count| {
     if count == 3 {

@@ -527,7 +527,7 @@ fn runner_says_on_the_screen_what_was_asked_before_the_first_program() {
     let uses = is_asked.clone();
     let play = async move |stage: Stage| {
       let options = json!([{"label": "North"}, {"label": "South"}]);
-      let question = json!({"questions": [{"question": "Which one?", "header": "Harbour", "options": options}]});
+      let question = json!({"questions": [{"question": "Which harbour?", "options": options}]});
       let asks = stage.uses("ask_user", question);
       let looks = async {
         uses.notified().await;
