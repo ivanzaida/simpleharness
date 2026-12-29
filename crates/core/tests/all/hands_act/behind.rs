@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use simpleharness_core::hands::act::{ALT_GR, Event, Layout, SHIFT};
-use simpleharness_core::hands::{Action, Button, Done, Trouble, Way, Why};
+use simpleharness_core::hands::{Action, Aim, Button, Done, Trouble, Way, Why};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
   VIRTUAL_KEY, VK_A, VK_CONTROL, VK_E, VK_LCONTROL, VK_OEM_7, VK_RETURN, VK_RMENU, VK_SHIFT,
 };
@@ -15,8 +15,9 @@ use windows::Win32::UI::WindowsAndMessaging::WM_APP;
 
 use super::desk::MadeUpDesk;
 use super::layout::{GERMAN_LAYOUT, MadeUpLayout};
-use super::own::{Own, post_with, when_told};
-use super::{MINUTE, Room, done, takes_only_real_input, why, write};
+use super::own::{self, Own, post_with, when_told};
+use super::{MINUTE, Room, THEIR_POINT, done, takes_only_real_input, why, write};
+use crate::support::windows::{button, password};
 
 const COMES_TO_A_KEY: u32 = WM_APP + 40;
 const IS_PRESSED: usize = 1 << 16;
@@ -260,16 +261,15 @@ fn hands_lift_the_keys_also_when_nobody_sees_them_any_more() {
 #[test]
 fn hands_lift_the_keys_of_which_windows_has_not_taken_all() {
   let (pressed, lifted) = (press(&[VK_SHIFT, VK_OEM_7]), lift(&[VK_OEM_7, VK_SHIFT]));
-  // The second time it is the lift that is not taken, and then it is tried again at the end.
-  for (count, sent) in [
-    (1, vec![pressed.clone(), lifted.clone()]),
-    (2, vec![pressed, lifted.clone(), lifted]),
-  ] {
-    let behind = Behind::new(at_once);
-    behind.room.desk.does_not_take(count);
-    assert!(why(behind.room.act(write("Äb"))).contains("did not take"));
-    assert_eq!(behind.room.desk.sent(), sent);
-  }
+  let behind = Behind::new(at_once);
+  behind.room.desk.does_not_take(|count, _| count == 1);
+  assert!(why(behind.room.act(write("Äb"))).contains("did not take"));
+  assert_eq!(behind.room.desk.sent(), [pressed.clone(), lifted.clone()]);
+
+  let behind = Behind::new(at_once);
+  behind.room.desk.does_not_take(|count, _| count == 2);
+  assert_eq!(behind.room.act(write("Ä")), done(Way::Real, true));
+  assert_eq!(behind.room.desk.sent(), [pressed, lifted.clone(), lifted]);
 
   let (own, room) = takes_only_real_input();
   let ctrl_click = Action::Click {
@@ -278,9 +278,46 @@ fn hands_lift_the_keys_of_which_windows_has_not_taken_all() {
     times: 1,
     keys: "ctrl".into(),
   };
-  room.desk.does_not_take(2);
+  room.desk.does_not_take(|count, _| count == 2);
   assert!(why(room.act(ctrl_click)).contains("did not take"));
-  assert_eq!(room.desk.sent()[2], lift(&[VK_CONTROL]));
+  assert_eq!(room.desk.sent()[2], [Event::Up(Button::Left), Event::Lift(VK_CONTROL)]);
+}
+
+#[test]
+fn hands_do_nothing_more_while_windows_does_not_let_them_lift_a_key() {
+  let behind = Behind::new(at_once);
+  let (room, lifted) = (&behind.room, lift(&[VK_OEM_7, VK_SHIFT]));
+  room.desk.does_not_take(|count, _| (2..=7).contains(&count));
+  let mut hand = room.hand();
+  assert!(why(room.act_with(&mut *hand, write("Äa"))).contains("did not take"));
+  assert_eq!(room.desk.sent()[1..], [&lifted[..]; 3]);
+  // A script can go on after an error, and the hand is still the same one.
+  assert!(why(room.act_with(&mut *hand, write("a"))).contains("did not take"));
+  assert_eq!(room.desk.sent()[4..], [&lifted[..]; 3]);
+
+  assert_eq!(room.act_with(&mut *hand, write("a")), done(Way::Real, true));
+  assert_eq!(room.desk.sent()[7..], [lifted, press(&[VK_A]), lift(&[VK_A])]);
+  behind.has_read("Äa");
+}
+
+#[test]
+fn hands_let_go_of_what_they_drag_until_windows_takes_it() {
+  let (own, room) = takes_only_real_input();
+  let refusals = Cell::new(0);
+  room.desk.does_not_take(move |_, events| {
+    let is_refused = events.contains(&Event::Up(Button::Left)) && refusals.get() < 3;
+    refusals.set(refusals.get() + usize::from(is_refused));
+    is_refused
+  });
+  let at = room.at(own.child("draws"));
+  let dragged = room.act(Action::Drag { from: at, to: at });
+  assert!(why(dragged).contains("did not take"));
+  let sent = room.desk.sent();
+  let ups: Vec<_> = sent
+    .iter()
+    .filter(|events| events.contains(&Event::Up(Button::Left)))
+    .collect();
+  assert_eq!(ups.len(), 4);
 }
 
 #[test]
@@ -384,6 +421,31 @@ fn hands_send_nothing_more_once_another_control_with_a_password_has_the_focus() 
       "{refused}"
     );
     assert_eq!(desk.sent().len(), sent);
+  }
+}
+
+#[test]
+fn hands_look_before_each_key_where_windows_does_not_say_what_has_the_focus() {
+  for (now, says) in [
+    (Some(password("Code")), "password"),
+    (None, "does not say which control"),
+  ] {
+    let behind = Behind::new(at_once);
+    let (room, window) = (&behind.room, behind.room.window.handle);
+    room.desk.does_not_say_what_has_the_focus_in(window);
+    let aims = |control| Aim {
+      control,
+      ..own::aim(window, None, THEIR_POINT)
+    };
+    room.world.focuses(aims(Some(button("First digit"))));
+    let (world, next) = (room.world.clone(), aims(now));
+    behind.also_when_sent(move |_, _| world.focuses(next.clone()));
+    let refused = why(room.act(write("12")));
+    assert!(
+      refused.contains(says) && refused.contains("1 of the 2 signs"),
+      "{refused}"
+    );
+    assert_eq!(room.desk.sent().len(), 2);
   }
 }
 

@@ -18,6 +18,7 @@ pub struct MadeUpDesk(Rc<RefCell<State>>);
 
 type Happens = Rc<dyn Fn(&MadeUpDesk, usize)>;
 type SaysLayout = Rc<dyn Fn() -> Option<Box<dyn Layout>>>;
+type TakesNot = Rc<dyn Fn(usize, &[Event]) -> bool>;
 type Meanwhile = Box<dyn FnOnce()>;
 
 #[derive(Default)]
@@ -40,7 +41,7 @@ struct State {
   meanwhile: Option<Meanwhile>,
   sent: Vec<Vec<Event>>,
   sent_at: Vec<Instant>,
-  takes_not: Option<usize>,
+  takes_not: Option<TakesNot>,
   layout: Option<SaysLayout>,
   brought: Vec<Handle>,
   stays: bool,
@@ -94,8 +95,16 @@ impl MadeUpDesk {
   pub fn focuses(&self, window: Handle, is_password: bool) {
     self.0.borrow_mut().focus = Some(Focus {
       window,
-      control: None,
+      control: Some(0),
       is_password,
+    });
+  }
+
+  pub fn does_not_say_what_has_the_focus_in(&self, window: Handle) {
+    self.0.borrow_mut().focus = Some(Focus {
+      window,
+      control: None,
+      is_password: false,
     });
   }
 
@@ -220,8 +229,8 @@ impl MadeUpDesk {
     self.0.borrow().sent_at.clone()
   }
 
-  pub fn does_not_take(&self, count: usize) {
-    self.0.borrow_mut().takes_not = Some(count);
+  pub fn does_not_take(&self, which: impl Fn(usize, &[Event]) -> bool + 'static) {
+    self.0.borrow_mut().takes_not = Some(Rc::new(which));
   }
 
   pub fn brought(&self) -> Vec<Handle> {
@@ -279,7 +288,7 @@ impl Desk for MadeUpDesk {
     let state = self.0.borrow();
     let front = state.front.map(|window| Focus {
       window,
-      control: None,
+      control: Some(0),
       is_password: false,
     });
     state.focus.or(front)
@@ -368,7 +377,12 @@ impl Desk for MadeUpDesk {
       }
       state.sent.push(events.to_vec());
       state.sent_at.push(Instant::now());
-      if state.takes_not == Some(state.sent.len()) {
+      let count = state.sent.len();
+      if state
+        .takes_not
+        .as_ref()
+        .is_some_and(|takes_not| takes_not(count, events))
+      {
         return Err(Trouble::Refused("Windows did not take it.".into()));
       }
       (state.when_sent.clone(), state.sent.len())

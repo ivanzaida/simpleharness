@@ -520,6 +520,33 @@ fn runner_asks_and_shows_also_without_a_window() {
 }
 
 #[test]
+fn runner_says_on_the_screen_what_was_asked_before_the_first_program() {
+  with_programs(made_up(SCRIPTS), async |_, mut set| {
+    let chat = set.begin(Mode::Autopilot).await;
+    let (is_asked, asked) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let uses = is_asked.clone();
+    let play = async move |stage: Stage| {
+      let options = json!([{"label": "North"}, {"label": "South"}]);
+      let question = json!({"questions": [{"question": "Which one?", "header": "Harbour", "options": options}]});
+      let asks = stage.uses("ask_user", question);
+      let looks = async {
+        uses.notified().await;
+        succeeds(stage.uses("computer", script(NOTES)).await);
+        asked.notified().await;
+      };
+      tokio::join!(asks, looks);
+    };
+    set.cast.plays(CLAUDE, scene(play));
+    set.one.say(chat, CLAUDE, "Go.").await;
+    set.asked(chat).await;
+    is_asked.notify_one();
+    let who = set.at_work(chat).await;
+    set.says_that_it_asks(who, 1).await;
+    set.one.done(Ask::StopAll).await;
+  });
+}
+
+#[test]
 fn runner_says_on_the_screen_what_a_command_of_an_agent_asks() {
   with_programs(made_up(SCRIPTS), async |near, mut set| {
     has_a_command_that_asks(near);

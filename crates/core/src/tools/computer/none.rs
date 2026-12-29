@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use simpleharness_link::chat::ChatId;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::tool::Tool;
@@ -41,6 +42,8 @@ impl Computer {
   pub fn new(_: Means, _: Arc<Chats>, settings: Arc<SettingsStore>) -> (Arc<Self>, mpsc::UnboundedReceiver<Stopped>) {
     (Arc::new(Self { settings }), mpsc::unbounded_channel().1)
   }
+
+  pub fn at_the_first_call(&self, _: impl FnOnce() -> JoinHandle<()> + Send + 'static) {}
 
   pub fn is_on(&self) -> bool {
     false

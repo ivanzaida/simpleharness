@@ -234,6 +234,7 @@ struct OpenQuestion {
   asker: Asker,
   /// Also if a command that it has called asks.
   helper: Option<u32>,
+  asked: What,
   waiting: Waiting,
 }
 
@@ -1246,6 +1247,13 @@ impl State {
     self.questions.values().any(|question| question.helper == Some(helper))
   }
 
+  pub fn open_questions(&self, hear: impl Fn(u64, &What)) {
+    self
+      .questions
+      .iter()
+      .for_each(|(number, open)| hear(*number, &open.asked));
+  }
+
   pub fn has_questions(&self) -> bool {
     !self.questions.is_empty()
   }
@@ -1359,12 +1367,15 @@ impl State {
   }
 
   pub fn ask(&mut self, who: Who, question: Question, waiting: Waiting) -> u64 {
+    let (asker, helper) = (Asker::of(&who, &question), who.helper);
+    let asked = What::Asked { who, question };
     let open = OpenQuestion {
-      asker: Asker::of(&who, &question),
-      helper: who.helper,
+      asker,
+      helper,
+      asked: asked.clone(),
       waiting,
     };
-    let question = self.append(What::Asked { who, question }.into());
+    let question = self.append(asked.into());
     self.questions.insert(question, open);
     question
   }

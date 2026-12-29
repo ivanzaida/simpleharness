@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use simpleharness_link::on_screen::ARGUMENT;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::ToolDefinition;
@@ -39,7 +40,6 @@ pub const NAME: &str = "computer";
 const SECONDS: usize = 60;
 const MOST_SECONDS: usize = 600;
 
-/// A program of ours that the runner starts.
 #[derive(Clone, Debug)]
 pub struct Start {
   pub program: PathBuf,
@@ -162,7 +162,7 @@ impl Computer {
       patience,
       proof,
     } = means;
-    let (on_screen, stopped) = OnScreen::begin(chats, settings.clone(), screen, pace);
+    let (on_screen, stopped) = OnScreen::new(chats, settings.clone(), screen, pace);
     let computer = Self {
       hands,
       simulated_apps,
@@ -173,6 +173,11 @@ impl Computer {
       proof,
     };
     (Arc::new(computer), stopped)
+  }
+
+  /// It begins what is to go on beside the calls, together with the first of them.
+  pub fn at_the_first_call(&self, begins: impl FnOnce() -> JoinHandle<()> + Send + 'static) {
+    self.on_screen.at_the_first_call(begins);
   }
 
   pub fn is_on(&self) -> bool {

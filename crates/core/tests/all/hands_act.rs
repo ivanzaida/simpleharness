@@ -17,6 +17,7 @@ use simpleharness_link::on_screen::Act as Told;
 use windows::Win32::UI::Accessibility::{
   IUIAutomationElement, TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_NamePropertyId,
 };
+use windows::Win32::UI::Controls::EM_SETPASSWORDCHAR;
 use windows::Win32::UI::HiDpi::{
   DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_CONTEXT_UNAWARE, SetThreadDpiAwarenessContext,
 };
@@ -25,7 +26,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
   CB_ADDSTRING, CB_GETCOUNT, CB_GETCURSEL, CB_GETEDITSEL, CB_MSGMAX, CB_SETCURSEL, CBN_SELCHANGE, GetDesktopWindow,
-  GetForegroundWindow, IsIconic, SW_SHOWMINNOACTIVE, ShowWindow, WM_COMMAND,
+  GetForegroundWindow, IsIconic, SW_SHOWMINNOACTIVE, ShowWindow, WM_CHAR, WM_COMMAND,
 };
 use windows::core::{BSTR, w};
 
@@ -1944,6 +1945,26 @@ fn hands_type_no_password() {
     assert!(why(room.act(action)).contains("password"));
   }
   assert!(room.desk.sent().is_empty());
+}
+
+#[test]
+fn hands_write_nothing_more_into_a_field_that_has_become_one_for_a_password() {
+  let own = Own::new(vec![child("field", w!("EDIT"), 0, 0)]);
+  let (room, field) = (Room::new(own.handle), own.child("field"));
+  room
+    .world
+    .focuses(own::aim(own.handle, Some(element(field)), middle(field)));
+  own::when_told(field, move |message, _| {
+    if message == WM_CHAR {
+      ask(field, EM_SETPASSWORDCHAR, usize::from(b'*'), 0);
+    }
+  });
+  let refused = why(room.act(write("1234")));
+  assert!(
+    refused.contains("password") && refused.contains("1 of the 4 signs"),
+    "{refused}"
+  );
+  assert_eq!(text(field), "1");
 }
 
 #[test]

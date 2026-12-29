@@ -9,7 +9,7 @@
   const [valueOf, typeOf] = [read("value"), read("type")];
   const attribute = (field, name) => Element.prototype.getAttribute.call(field, name) ?? "";
   const isField = (node) => node instanceof HTMLInputElement;
-  const isKind = (type, autocomplete) => type.toLowerCase() === "password" || /password|one-time-code/.test(autocomplete);
+  const isKind = (type, autocomplete) => type.toLowerCase() === "password" || /password|one-time-code/i.test(autocomplete);
 
   const own = `${performance.timeOrigin}-${Math.random()}`;
   const known = new WeakSet();

@@ -5,9 +5,7 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::POINT;
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-  GetDoubleClickTime, GetKeyboardLayout, VIRTUAL_KEY, VK_MENU, VK_RETURN, VK_TAB,
-};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, GetKeyboardLayout, VK_MENU, VK_RETURN, VK_TAB};
 
 use super::patience::{Free, LONGEST_ANSWER, answers, aside};
 use super::{
@@ -47,6 +45,7 @@ const KEY_IS_DOWN: Duration = Duration::from_millis(12);
 const BETWEEN_KEYS: Duration = Duration::from_millis(8);
 /// So long a key can stay down after Esc or a click of the person.
 const KEY_IS_LOOKED_AFTER: Duration = Duration::from_millis(1);
+const TRIES_TO_LET_GO: usize = 3;
 const BETWEEN_NOTCHES: Duration = Duration::from_millis(5);
 /// Such a sign is not in the message of its key. The app asks Windows for it when it comes to that key, and gets the last
 /// one that was sent, so the next has to come later than that. Longer than an app takes to draw, at 60 pictures a second.
@@ -67,6 +66,9 @@ const MOST_MOVES: usize = 3;
 const NAMES_TOLD: usize = 20;
 
 const PASSWORD: &str = "That is a field for a password. It is the user's to type: ask them to do it.";
+const UNKNOWN_FOCUS: &str = "Windows does not say which control has the keyboard there, and it may be a field for a password. So \
+                             nothing was typed. Look again, and use `set` with the number of the field if it has one, or ask \
+                             the user to type it.";
 const DIALOG: &str = "The window takes nothing while a dialog of it is open. Work in the dialog first, it is among the \
                       windows of the app.";
 const OFF: &str =
@@ -211,8 +213,8 @@ struct Hand {
   waited_for_the_sign: Duration,
   asked_for_them: Option<Instant>,
   dragged_from: Option<Spot>,
-  /// The keys that are down, the last one first.
-  down: Vec<VIRTUAL_KEY>,
+  /// What lets go of all that is down, the last one first.
+  down: Vec<Event>,
   front: Front,
   /// Those of all windows that were used. Without a look it is only known by them whose window is in front.
   used: Vec<u32>,
@@ -238,6 +240,7 @@ struct Place {
 
 impl Act for Hand {
   fn start(&mut self, look: &mut dyn Look, app: &Allowed) -> Result<(), Trouble> {
+    self.lift_the_keys()?;
     self.call.waits_to_be_seen()?;
     self.call.stop.check()?;
     self.desk.is_free()?;
@@ -263,6 +266,7 @@ impl Act for Hand {
   }
 
   fn act(&mut self, look: &mut dyn Look, window: &Window, action: &Action) -> Result<Done, Trouble> {
+    self.lift_the_keys()?;
     self.sent = None;
     self.waited_for_them = Duration::ZERO;
     self.waited_for_the_sign = Duration::ZERO;
@@ -891,7 +895,11 @@ impl Hand {
         return Err(refused(MOVED));
       }
     }
-    Ok(())
+    // A sign before this one can have made it a field for a password.
+    match field.is_password()? {
+      true => Err(refused(PASSWORD)),
+      false => Ok(()),
+    }
   }
 
   fn write_real(
@@ -973,7 +981,7 @@ impl Hand {
   /// A look into a window can take seconds, and the person can begin in each of them. So they are asked for last.
   fn wait_in_place(&mut self, look: &mut dyn Look, window: &Window, place: &mut Place) -> Result<Focus, Trouble> {
     let mut came_between = self.person_came_between()?;
-    let mut was_led_on = false;
+    let (mut was_led_on, mut is_looked_at) = (false, false);
     loop {
       if came_between {
         let now = self.place(look, window)?;
@@ -982,17 +990,23 @@ impl Hand {
           return Err(refused(MOVED));
         }
         *place = now;
+        is_looked_at = false;
       }
       let focus = self.focus(look, window);
+      let is_unknown = !is_looked_at && focus.as_ref().is_ok_and(|focus| focus.control.is_none());
       match focus {
         // Without the person it was the app that has gone on to another field, as after Enter. Only once for a key: some give
         // another control at each question.
-        Ok(focus) if !was_led_on && Some(focus) != place.focus => {
+        Ok(focus) if is_unknown || !was_led_on && Some(focus) != place.focus => {
           let since = Instant::now();
           let aim = self.aim(look, window, Target::Focus);
           came_between = self.person_came_between()?;
           if !came_between {
             let aim = aim?;
+            if is_unknown {
+              self.takes_no_password(window, &aim)?;
+            }
+            is_looked_at = is_unknown;
             self.types_there(&aim);
             let (field, focus) = (aim.which, Some(focus));
             *place = Place { since, field, focus };
@@ -1006,6 +1020,19 @@ impl Hand {
           }
         }
       }
+    }
+  }
+
+  /// Only for where the keyboard is, when Windows does not say what has it.
+  fn takes_no_password(&self, window: &Window, aim: &Aim) -> Result<(), Trouble> {
+    let is_password = match &aim.element {
+      Some(element) => self.automation.is_password_with_the_focus(&window.app, element)?,
+      None => aim.control.as_ref().map(|control| control.is_password),
+    };
+    match is_password {
+      Some(false) => Ok(()),
+      Some(true) => Err(refused(PASSWORD)),
+      None => Err(refused(UNKNOWN_FOCUS)),
     }
   }
 
@@ -1053,10 +1080,21 @@ impl Hand {
     if self.down.is_empty() {
       return Ok(());
     }
-    let lifts: Vec<_> = self.down.iter().copied().map(Event::Lift).collect();
-    self.desk.send(&lifts)?;
+    let lets_go = self.down.clone();
+    self.insists_on(&lets_go)?;
     self.down.clear();
     Ok(())
+  }
+
+  fn insists_on(&mut self, events: &[Event]) -> Result<(), Trouble> {
+    let mut sent = self.desk.send(events);
+    for _ in 1..TRIES_TO_LET_GO {
+      if sent.is_ok() {
+        break;
+      }
+      sent = self.desk.send(events);
+    }
+    sent
   }
 
   fn scroll(
@@ -1345,7 +1383,10 @@ impl Hand {
   fn let_go(&mut self) {
     if let Some(start) = self.dragged_from.take() {
       let _ = self.move_to(start.at);
-      let _ = self.desk.send(&[Event::Move(start.at), Event::Up(Button::Left)]);
+      let up = Event::Up(Button::Left);
+      if self.insists_on(&[Event::Move(start.at), up]).is_err() {
+        self.down.insert(0, up);
+      }
       self.shown.drags_to(start);
     }
   }
@@ -1644,13 +1685,19 @@ impl Hand {
     self.sent = Some(Way::Real);
     self.front.sends_input();
     for event in events {
-      if let Event::Press(key) = event {
-        self.down.insert(0, *key);
+      let lets_go = match event {
+        Event::Press(key) => Event::Lift(*key),
+        // What is dragged is let go of only where it was taken.
+        Event::Down(button) if events.contains(&Event::Up(*button)) => Event::Up(*button),
+        _ => continue,
+      };
+      if !self.down.contains(&lets_go) {
+        self.down.insert(0, lets_go);
       }
     }
     let sent = self.desk.send(events);
     match sent {
-      Ok(()) => self.down.retain(|key| !events.contains(&Event::Lift(*key))),
+      Ok(()) => self.down.retain(|lets_go| !events.contains(lets_go)),
       // Windows can have taken the first of them.
       Err(_) => drop(self.lift_the_keys()),
     }

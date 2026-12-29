@@ -16,8 +16,8 @@ use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWi
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
   GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_LAUNCH_APP2,
-  VK_LBUTTON, VK_LCONTROL, VK_LSHIFT, VK_LWIN, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_RETURN, VK_RWIN, VK_SHIFT, VK_TAB,
-  VK_XBUTTON1, VK_XBUTTON2,
+  VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_RETURN, VK_RMENU, VK_RWIN,
+  VK_SHIFT, VK_TAB, VK_XBUTTON1, VK_XBUTTON2,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
   CallNextHookEx, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, KillTimer,
@@ -70,6 +70,8 @@ struct Since {
   touches: Touches,
   hits: Vec<Hit>,
   caps_lock: CapsLock,
+  agent_holds_alt: bool,
+  person_holds_alt: bool,
   front: Option<Handle>,
   fronts: Vec<Came>,
 }
@@ -81,6 +83,8 @@ impl Since {
       touches: Touches::default(),
       hits: Vec::new(),
       caps_lock: CapsLock::default(),
+      agent_holds_alt: false,
+      person_holds_alt: false,
       front: None,
       fronts: Vec::new(),
     }
@@ -91,6 +95,13 @@ impl Since {
     self.hits.retain(|other| other.window != hit.window);
     self.hits.push(hit);
     hit
+  }
+
+  fn sees_alt(&mut self, mark: usize, is_pressed: bool) {
+    match mark == OURS {
+      true => self.agent_holds_alt = is_pressed,
+      false => self.person_holds_alt = is_pressed,
+    }
   }
 
   fn comes_to_the_front(&mut self, window: Handle) {
@@ -352,10 +363,21 @@ unsafe extern "system" fn key(code: i32, what: WPARAM, about: LPARAM) -> LRESULT
         let is_ctrl_held = unsafe { GetAsyncKeyState(VK_CONTROL.0.into()) } < 0;
         let is_alt_held = key.flags.contains(LLKHF_ALTDOWN);
         let front = window::front().unwrap_or(Handle(0));
-        touch_of(VIRTUAL_KEY(key.vkCode as u16), is_ctrl_held, is_alt_held, front)
+        match VIRTUAL_KEY(key.vkCode as u16) {
+          // With the Alt of an agent the person has not switched windows but wants it to stop.
+          VK_ESCAPE if is_alt_held && only_the_agent_holds_alt() => Touch::Esc(front),
+          key => touch_of(key, is_ctrl_held, is_alt_held, front),
+        }
       }
       false => Touch::Other,
     };
+    if [VK_MENU, VK_LMENU, VK_RMENU].contains(&VIRTUAL_KEY(key.vkCode as u16)) {
+      EAR.with_borrow(|heard| {
+        if let Some(heard) = heard {
+          heard.since().sees_alt(key.dwExtraInfo, is_pressed);
+        }
+      });
+    }
     if !is_made_up(key) {
       hears(key.dwExtraInfo, touch);
     }
@@ -372,6 +394,13 @@ unsafe extern "system" fn key(code: i32, what: WPARAM, about: LPARAM) -> LRESULT
     });
   }
   taken
+}
+
+fn only_the_agent_holds_alt() -> bool {
+  EAR.with_borrow(|heard| {
+    let since = heard.as_ref().map(|heard| heard.since());
+    since.is_some_and(|since| since.agent_holds_alt && !since.person_holds_alt)
+  })
 }
 
 fn is_made_up(key: &KBDLLHOOKSTRUCT) -> bool {
@@ -597,6 +626,53 @@ mod tests {
     }
     assert!(!goes_by(VK_LSHIFT, WM_KEYDOWN));
     EAR.set(None);
+  }
+
+  #[test]
+  fn hands_stop_by_esc_also_while_they_hold_alt() {
+    let goes_by = |pressed: VIRTUAL_KEY, what: u32, mark: usize| {
+      let about = KBDLLHOOKSTRUCT {
+        vkCode: pressed.0.into(),
+        flags: LLKHF_ALTDOWN,
+        dwExtraInfo: mark,
+        ..Default::default()
+      };
+      // SAFETY: it is called as Windows does, and what it points to lives until it returns.
+      unsafe {
+        key(
+          HC_ACTION as i32,
+          WPARAM(what as usize),
+          LPARAM(&raw const about as isize),
+        )
+      };
+    };
+    let (down, up, theirs) = (WM_SYSKEYDOWN, WM_KEYUP, 0);
+    for alt in [VK_MENU, VK_LMENU, VK_RMENU] {
+      for (before, is_stopped) in [
+        (vec![(down, OURS)], true),
+        (vec![(down, theirs), (down, OURS), (up, theirs)], true),
+        (vec![(down, OURS), (down, theirs)], false),
+        (vec![(down, theirs), (down, OURS), (up, OURS)], false),
+        // It was down before anybody listened.
+        (vec![], false),
+      ] {
+        let heard = Arc::new(Heard {
+          stop: Stop::after(LONG),
+          is_esc_for_us: AtomicBool::new(true),
+          since: Mutex::new(Since::new(Instant::now())),
+          in_front: || None,
+        });
+        EAR.set(Some(heard.clone()));
+        for (what, mark) in &before {
+          goes_by(alt, *what, *mark);
+        }
+        goes_by(VK_ESCAPE, down, theirs);
+        EAR.set(None);
+        let stopped = heard.stop.check() == Err(Trouble::Stopped(Why::Esc));
+        assert_eq!(stopped, is_stopped, "{alt:?} {before:?}");
+        assert_eq!(heard.since().touches.window_switch.is_some(), !is_stopped, "{before:?}");
+      }
+    }
   }
 
   #[test]

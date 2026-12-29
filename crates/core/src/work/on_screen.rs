@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::future::pending;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use simpleharness_link::chat::{ChatId, Question, What};
@@ -9,6 +9,7 @@ use simpleharness_link::on_screen::{ALIVE_EVERY, Act, Asks, AtWork, Order, Said,
 use simpleharness_link::settings::Project;
 use simpleharness_link::turn::{Ended, Helped, HelperNews};
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 use tokio_util::task::AbortOnDropHandle;
 
@@ -56,7 +57,6 @@ impl Default for Pace {
   }
 }
 
-/// By the sign on the screen, or by Esc.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stopped {
   pub chat: ChatId,
@@ -70,7 +70,16 @@ pub struct OnScreen {
   chats: Arc<Chats>,
   pace: Pace,
   last_call: AtomicU64,
+  /// Until the first call: whoever lets no agent use programs has nothing of all this running.
+  first: Mutex<Option<First>>,
   directs: Mutex<Option<AbortOnDropHandle<()>>>,
+  beside: Mutex<Option<AbortOnDropHandle<()>>>,
+}
+
+struct First {
+  director: Director,
+  heard: mpsc::UnboundedReceiver<News>,
+  beside: Option<Box<dyn FnOnce() -> JoinHandle<()> + Send>>,
 }
 
 enum News {
@@ -119,17 +128,21 @@ enum OfChat {
 
 impl OfChat {
   fn of(happened: &Happened) -> Option<Self> {
-    let ends = |helper, ended: &Ended| Self::Ends {
-      helper,
-      was_stopped: *ended == Ended::Stopped,
-    };
     let entry = match happened {
       Happened::Begins { .. } => return Some(Self::TurnBegins),
       Happened::Deleted => return Some(Self::Deleted),
       Happened::Now(_) | Happened::Goal(_) => return None,
       Happened::Entry(entry) => entry,
     };
-    Some(match &entry.what {
+    Self::of_entry(entry.number, &entry.what)
+  }
+
+  fn of_entry(number: u64, what: &What) -> Option<Self> {
+    let ends = |helper, ended: &Ended| Self::Ends {
+      helper,
+      was_stopped: *ended == Ended::Stopped,
+    };
+    Some(match what {
       // A command that the person has started asks for itself, and no agent waits for that.
       What::Asked { who, .. } if who.agent.starts_with('/') => return None,
       What::Asked {
@@ -137,7 +150,7 @@ impl OfChat {
         ..
       } if !asked.is_asked_here => return None,
       What::Asked { who, question } => Self::Asked {
-        question: entry.number,
+        question: number,
         helper: who.helper,
         asks: match question {
           Question::Approval(_) => Asks::Yes,
@@ -162,8 +175,8 @@ impl OfChat {
 }
 
 impl OnScreen {
-  /// Nothing is started before a call begins. What comes back tells whom the person has stopped.
-  pub fn begin(
+  /// What comes back tells whom the person has stopped.
+  pub fn new(
     chats: Arc<Chats>,
     settings: Arc<SettingsStore>,
     program: Start,
@@ -172,14 +185,6 @@ impl OnScreen {
     let (news, heard) = mpsc::unbounded_channel();
     let (is_there, sees) = watch::channel(false);
     let (stops, stopped) = mpsc::unbounded_channel();
-    chats.tell({
-      let news = news.clone();
-      Box::new(move |chat, happened| {
-        if let Some(of) = OfChat::of(&happened) {
-          let _ = news.send(News::OfChat(chat, of));
-        }
-      })
-    });
     let director = Director {
       program,
       pace,
@@ -195,16 +200,53 @@ impl OnScreen {
       unused_since: Instant::now(),
       last_who: 0,
     };
-    let directs = tokio::spawn(director.direct(heard));
     let on_screen = Arc::new(Self {
       news,
       is_there: sees,
       chats,
       pace,
       last_call: AtomicU64::new(0),
-      directs: Mutex::new(Some(AbortOnDropHandle::new(directs))),
+      first: Mutex::new(Some(First {
+        director,
+        heard,
+        beside: None,
+      })),
+      directs: Mutex::default(),
+      beside: Mutex::default(),
     });
     (on_screen, stopped)
+  }
+
+  pub fn at_the_first_call(&self, begins: impl FnOnce() -> JoinHandle<()> + Send + 'static) {
+    if let Some(first) = &mut *held(&self.first) {
+      first.beside = Some(Box::new(begins));
+    }
+  }
+
+  fn starts(&self) {
+    let mut first = held(&self.first);
+    let Some(First {
+      director,
+      heard,
+      beside,
+    }) = first.take()
+    else {
+      return;
+    };
+    let news = self.news.clone();
+    self.chats.tell(Box::new(move |chat, happened| {
+      if let Some(of) = OfChat::of(&happened) {
+        let _ = news.send(News::OfChat(chat, of));
+      }
+    }));
+    // An agent can have asked something beside its first call.
+    self.chats.open_questions(|chat, number, asked| {
+      if let Some(of) = OfChat::of_entry(number, asked) {
+        self.tell(News::OfChat(chat, of));
+      }
+    });
+    *held(&self.directs) = Some(AbortOnDropHandle::new(tokio::spawn(director.direct(heard))));
+    *held(&self.beside) = beside.map(|begins| AbortOnDropHandle::new(begins()));
   }
 
   pub async fn begins(self: &Arc<Self>, chat: ChatId, helper: Option<u32>, agent: &str) -> Showing {
@@ -219,6 +261,7 @@ impl OnScreen {
       Ok(listed) => listed.title,
       Err(_) => String::new(),
     };
+    self.starts();
     let number = self.last_call.fetch_add(1, Ordering::Relaxed) + 1;
     let (is_over, over) = watch::channel(None);
     self.tell(News::Begins(Begins {
@@ -237,7 +280,7 @@ impl OnScreen {
 
   pub async fn close(&self) {
     self.tell(News::Close);
-    let directs = self.directs.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let directs = held(&self.directs).take();
     if let Some(directs) = directs {
       // If it broke, that is in the log already.
       let _ = directs.await;
@@ -247,6 +290,10 @@ impl OnScreen {
   fn tell(&self, news: News) {
     let _ = self.news.send(news);
   }
+}
+
+fn held<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+  what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// For one call. Once it is dropped the call is over.
@@ -303,7 +350,6 @@ impl Drop for Showing {
 }
 
 impl Over {
-  /// For the model.
   pub fn told(self) -> &'static str {
     match self {
       Self::Stopped => "The user has pressed Stop, and that ends the call. Ask them before you go on.",
@@ -727,5 +773,68 @@ impl Director {
         call.is_over.send_replace(Some(Over::Unseen));
       }
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use std::io;
+  use std::path::PathBuf;
+  use std::sync::atomic::AtomicBool;
+
+  use simpleharness_link::approval::Mode;
+  use tokio::runtime::Runtime;
+
+  use super::*;
+  use crate::keys::Keys;
+  use crate::secret::Secret;
+  use crate::store::Store;
+
+  struct NoKeys;
+
+  impl Keys for NoKeys {
+    fn read(&self, _: &str) -> io::Result<Option<Secret>> {
+      Ok(None)
+    }
+
+    fn write(&self, _: &str, _: &Secret) -> io::Result<()> {
+      Ok(())
+    }
+
+    fn remove(&self, _: &str) -> io::Result<()> {
+      Ok(())
+    }
+  }
+
+  #[test]
+  fn on_screen_nothing_runs_or_listens_before_the_first_call() {
+    let (runtime, folder) = (Runtime::new().unwrap(), tempfile::tempdir().unwrap());
+    let (chats, settings) = runtime.block_on(async {
+      let store = Arc::new(Store::open(&folder.path().join("a.db")).unwrap());
+      let settings = SettingsStore::open(store.clone(), Arc::new(NoKeys), folder.path()).await;
+      (Arc::new(Chats::open(store).await.unwrap()), Arc::new(settings.unwrap()))
+    });
+    let program = Start {
+      program: PathBuf::from("is-not-there.exe"),
+      arguments: Vec::new(),
+    };
+    // Out here nothing could be spawned, for there is no runtime.
+    let (on_screen, _stopped) = OnScreen::new(chats.clone(), settings, program, Pace::default());
+    let begins = Arc::new(AtomicBool::new(false));
+    let has_begun = begins.clone();
+    on_screen.at_the_first_call(move || {
+      begins.store(true, Ordering::Relaxed);
+      tokio::spawn(async {})
+    });
+    runtime.block_on(async {
+      let chat = chats.begin("app", Mode::Write).await.unwrap();
+      let runs = || held(&on_screen.directs).is_some() || has_begun.load(Ordering::Relaxed);
+      assert!(!runs());
+      assert_eq!(on_screen.news.strong_count(), 1, "somebody listens to the chats");
+      drop(on_screen.begins(chat.id(), None, "Codex").await);
+      assert!(runs() && has_begun.load(Ordering::Relaxed));
+      assert_eq!(on_screen.news.strong_count(), 2);
+      on_screen.close().await;
+    });
   }
 }

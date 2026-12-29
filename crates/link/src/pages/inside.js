@@ -208,7 +208,7 @@
   const secrets = new WeakSet();
   const isSecret = (element) => {
     if (localName(element) !== "input") return false;
-    const known = element.type === "password" || besideTheChat?.isSecret(element) || /password|one-time-code/.test(attribute(element, "autocomplete") ?? "");
+    const known = element.type === "password" || besideTheChat?.isSecret(element) || /password|one-time-code/i.test(attribute(element, "autocomplete") ?? "");
     if (known) secrets.add(element);
     return known || secrets.has(element);
   };

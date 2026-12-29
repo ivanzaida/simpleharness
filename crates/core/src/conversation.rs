@@ -372,6 +372,16 @@ impl Chats {
     Ok(self.store.write(suggestion::forget_words).await?)
   }
 
+  /// Each chat is locked meanwhile, so a listener that is there already hears of every answer after this.
+  pub fn open_questions(&self, hear: impl Fn(ChatId, u64, &What)) {
+    for (id, chat) in &*self.chats() {
+      chat
+        .shared
+        .state()
+        .open_questions(|number, asked| hear(*id, number, asked));
+    }
+  }
+
   pub fn working(&self) -> Vec<Arc<Chat>> {
     let chats = self.chats();
     let working = chats.values().filter(|chat| chat.shared.state().works());

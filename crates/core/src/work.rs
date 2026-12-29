@@ -128,7 +128,6 @@ pub struct Work {
   pictures: reply_picture::Pictures,
   telling: Mutex<()>,
   _finishes: AbortOnDropHandle<()>,
-  _stops: AbortOnDropHandle<()>,
 }
 
 impl Work {
@@ -215,7 +214,9 @@ impl Work {
     let notices = Notices::begin(parts.clone(), notifier, broken_off);
     let rooms = Arc::new(Rooms::new(parts.clone(), still.clone()));
     let _ = parts.rooms.set(Arc::downgrade(&rooms));
-    let stops = tokio::spawn(stop_all_who_are_stopped_on_the_screen(stopped, Arc::downgrade(&rooms)));
+    let rooms_of_them = Arc::downgrade(&rooms);
+    let stops = move || tokio::spawn(stop_all_who_are_stopped_on_the_screen(stopped, rooms_of_them));
+    parts.computer.at_the_first_call(stops);
     let work = Self {
       windows: Windows::new(parts.clone(), rooms.commands(), notices.clone()),
       notices,
@@ -228,7 +229,6 @@ impl Work {
       pictures: Default::default(),
       telling: Mutex::default(),
       _finishes: AbortOnDropHandle::new(finishes),
-      _stops: AbortOnDropHandle::new(stops),
     };
     work.tell_servers();
     Ok(work)

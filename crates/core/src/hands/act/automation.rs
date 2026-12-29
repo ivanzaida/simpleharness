@@ -112,6 +112,16 @@ impl Automation {
     self.is(app, element, |element| unsafe { element.CurrentIsPassword() })
   }
 
+  /// `None` if it does not have the focus itself, for then something inside it may.
+  pub fn is_password_with_the_focus(&self, app: &App, element: &IUIAutomationElement) -> Result<Option<bool>, Trouble> {
+    let answer = self.ask(app, element, |element| {
+      // SAFETY: only calls of COM.
+      let (has_focus, is_password) = unsafe { (element.CurrentHasKeyboardFocus()?, element.CurrentIsPassword()?) };
+      Ok(has_focus.as_bool().then(|| is_password.as_bool()))
+    })?;
+    Ok(answer.flatten())
+  }
+
   pub fn is_out_of_sight(&self, app: &App, element: &IUIAutomationElement) -> Result<bool, Trouble> {
     // SAFETY: only calls of COM.
     self.is(app, element, |element| unsafe { element.CurrentIsOffscreen() })
