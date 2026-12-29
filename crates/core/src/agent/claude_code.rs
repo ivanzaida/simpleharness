@@ -21,7 +21,7 @@ use tokio::time::{Instant, sleep_until};
 use super::search::{Found, Query, SearchError};
 use super::{
   Agent, AgentError, Browser, Endpoint, Fullness, LastLook, Look, Meanwhile, Model, Part, Ran, SIGHT_OF_CLAUDE, Source,
-  Standing, Steps, ToolAccess, Turn, Turns, Unsettled, UsedUpModel, served,
+  Standing, Steps, ToolAccess, Turn, Turns, Unsettled, UsedUpModel, picture, served,
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
@@ -791,22 +791,21 @@ impl Transcript {
         if self.told_answers.remove(&tool_use_id) {
           continue;
         }
-        let texts: Vec<_> = content
-          .blocks()
-          .into_iter()
-          .filter_map(|block| {
-            if let Block::Text { text } = block {
-              Some(text)
-            } else {
-              None
-            }
-          })
-          .collect();
+        let (mut texts, mut images) = (Vec::new(), Vec::new());
+        for block in content.blocks() {
+          match block {
+            // Claude Code says below a picture where it has put a file of it.
+            Block::Text { text } if !images.is_empty() && text.starts_with("[Image: source: ") => {}
+            Block::Text { text } => texts.push(text),
+            Block::Image { source } => images.extend(picture(&source["media_type"], &source["data"])),
+            _ => {}
+          }
+        }
         steps.push(Step::ToolResult {
           id: tool_use_id,
           answer: ToolAnswer {
             text: texts.join("\n"),
-            images: Vec::new(),
+            images,
             failed: is_error || is_unmarked,
           },
         });
@@ -1038,6 +1037,10 @@ enum Block {
   },
   Text {
     text: String,
+  },
+  Image {
+    #[serde(default)]
+    source: Value,
   },
   ToolUse {
     id: String,

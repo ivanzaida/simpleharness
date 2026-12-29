@@ -393,6 +393,34 @@ async fn codex_gives_calls_of_our_tools_that_are_called_like_its_own() {
 }
 
 #[tokio::test]
+async fn codex_gives_the_pictures_that_a_tool_brought() {
+  let arguments = json!({"path": "a.png"});
+  let item = json!({
+    "id": "item_0", "type": "mcp_tool_call", "server": "harness", "tool": "read_file", "arguments": arguments,
+    "result": {"content": [
+      {"type": "text", "text": "`a.png` is a PNG image."},
+      {"type": "image", "data": "c2Vlbg==", "mimeType": "image/png"},
+      {"type": "image", "data": "c2Vlbg==", "mimeType": "image/tiff"},
+    ]},
+    "error": null, "status": "completed",
+  });
+  let lines = format!(
+    "{}\n{{\"type\":\"turn.completed\"}}\n",
+    json!({"type": "item.completed", "item": item})
+  );
+  let (steps, end) = played(&Fake::new().says(&[lines.as_bytes()], 0)).await;
+  let answer = ToolAnswer {
+    images: vec![going_on::picture("image/png", b"seen")],
+    ..ToolAnswer::ok("`a.png` is a PNG image.")
+  };
+  assert_eq!(
+    steps,
+    [call("item_0", "read_file", arguments), result("item_0", answer)]
+  );
+  assert!(matches!(end, End::Done), "{end:?}");
+}
+
+#[tokio::test]
 async fn codex_may_look_for_resources_at_any_server() {
   let looks = [
     ("notes", "list_mcp_resources", json!({"server": "notes"})),
