@@ -220,6 +220,11 @@ impl Item {
     }
   }
 
+  /// An agent can be called like the person or the app, so the name alone does not say it.
+  fn is_of_person(&self) -> bool {
+    self.who == PERSON && self.kind == Kind::Words
+  }
+
   fn is_shortened(&self) -> bool {
     self.refused >= MOST_REFUSED
   }
@@ -228,6 +233,7 @@ impl Item {
 #[derive(Clone, PartialEq)]
 enum Kind {
   Words,
+  OfAgent,
   Call(String),
   End,
 }
@@ -543,7 +549,6 @@ impl History {
 
   fn cover_all(&mut self, cover: &Cover) {
     let hide = |text: &mut String| *text = cover(mem::take(text));
-    let is_of_agent = |item: &Item| item.kind == Kind::Words && item.who != PERSON && item.who != APP;
     let mut streams: HashMap<String, Vec<&mut String>> = HashMap::new();
     let about = self.about.iter_mut().flat_map(|about| {
       let About { app_said, message, .. } = about;
@@ -553,7 +558,7 @@ impl History {
     let all = all.chain(&mut self.app_said).chain(&mut self.message);
     let all = all.chain(&mut self.since).chain(&mut self.app_said_last);
     for item in all.chain(about) {
-      if is_of_agent(item) {
+      if item.kind == Kind::OfAgent {
         streams.entry(item.who.clone()).or_default().push(&mut item.text);
       } else {
         hide(&mut item.text);
@@ -569,7 +574,7 @@ impl History {
   }
 
   pub fn turn_goes_on(&mut self) {
-    let is_said = |item: &mut Item| item.who == PERSON;
+    let is_said = |item: &mut Item| item.is_of_person();
     let said = self.since.extract_if(.., is_said).reduce(|one, other| Item {
       pictures: [one.pictures.clone(), other.pictures.clone()].concat(),
       ..one.and(other)
@@ -586,7 +591,7 @@ impl History {
     self.is_planned = true;
     let all = self.before.iter_mut().chain(&mut self.message).chain(&mut self.since);
     all
-      .filter(|item| item.who == PERSON)
+      .filter(|item| item.is_of_person())
       .for_each(|item| item.who = GIVER.into());
   }
 
@@ -929,7 +934,7 @@ fn last_of_it(items: &[Item], cut: bool, order: &str) -> String {
   if items.is_empty() {
     return String::new();
   }
-  let last = match items.iter().any(|item| item.who == PERSON) {
+  let last = match items.iter().any(Item::is_of_person) {
     true => LAST_OF_BOTH,
     false => LAST_OF_IT,
   };
@@ -949,8 +954,8 @@ fn covered(text: String, cover: Option<&Cover>) -> String {
 fn say(items: &mut Vec<Item>, who: &str, step: &Step, cover: Option<&Cover>) {
   match step {
     Step::Text(text) => match items.last_mut() {
-      Some(last) if last.kind == Kind::Words && last.who == who => last.text.push_str(text),
-      _ => items.push(Item::new(who.into(), text.clone(), Kind::Words)),
+      Some(last) if last.kind == Kind::OfAgent && last.who == who => last.text.push_str(text),
+      _ => items.push(Item::new(who.into(), text.clone(), Kind::OfAgent)),
     },
     Step::TakenBack(bytes) => unsay(items, who, *bytes),
     step => use_tools(items, who, step, cover),
@@ -959,10 +964,10 @@ fn say(items: &mut Vec<Item>, who: &str, step: &Step, cover: Option<&Cover>) {
 
 fn unsay(items: &mut Vec<Item>, who: &str, mut bytes: u64) {
   let own = items.iter_mut().rev().filter(|item| item.who == who);
-  for item in own.take_while(|item| item.kind == Kind::Words) {
+  for item in own.take_while(|item| item.kind == Kind::OfAgent) {
     take_back(&mut item.text, &mut bytes);
   }
-  items.retain(|item| item.who != who || item.kind != Kind::Words || !item.text.is_empty());
+  items.retain(|item| item.who != who || item.kind != Kind::OfAgent || !item.text.is_empty());
 }
 
 fn use_tools(items: &mut Vec<Item>, who: &str, step: &Step, cover: Option<&Cover>) {
@@ -1193,6 +1198,35 @@ mod tests {
     assert_eq!(used("list_tasks", Value::Null), "list_tasks");
     let long = used("run_command", json!({"command": "ü".repeat(200)}));
     assert_eq!(long, format!("run_command: {}...", "ü".repeat(100)));
+  }
+
+  #[test]
+  fn conversation_history_knows_the_person_from_an_agent_with_their_name() {
+    let mut history = History::of("Codex", "a", Some(1), 0, true);
+    let steps = [
+      Step::Text("Fixed.".into()),
+      Step::TakenBack(100),
+      Step::Text("Not yet.".into()),
+    ];
+    let entries = [said("Fix it."), begun("User")]
+      .into_iter()
+      .chain(steps.map(What::Step))
+      .chain([What::SaidMeanwhile("Hurry.".into())]);
+    for (number, what) in (2..).zip(entries) {
+      history.add(Entry {
+        thinking_since: None,
+        number,
+        at: 0,
+        what,
+        pictures: Vec::new(),
+        planned_by: None,
+        command: None,
+      });
+    }
+    history.turn_goes_on();
+    assert_eq!(history.message.as_ref().unwrap().text, "Hurry.");
+    let before: Vec<_> = history.before.iter().map(|item| &*item.text).collect();
+    assert_eq!(before, ["Fix it.", "Not yet."]);
   }
 
   #[test]

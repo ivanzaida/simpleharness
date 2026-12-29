@@ -926,28 +926,31 @@ async fn memory_is_asked_for_without_a_secret_of_what_an_agent_is_told_first() {
       .replace("hunter2", "●●●")
   });
   let runner = Runner::new().await;
-  let mut window = Window::new(runner.chat().await, 0);
-  let works = does(vec![
-    session("s1"),
-    Step::Text("I take hun".into()),
-    demo,
-    Step::Text("ter2.".into()),
-  ]);
-  let codex = Script::new([works]);
-  window.ask("Take hunter2.", by("Codex", &codex)).await;
-  let deep_seek = Script::new([writes(WRITTEN), answers("Done.")]);
-  let other = || Answerer {
-    around: Arc::new(Covers(cover.clone())),
-    ..by("DeepSeek", &deep_seek)
-  };
-  window.chat.compact("Keep hunter2.".into(), other()).await.unwrap();
-  memories(&up_to(&mut window.watch, is_over).await).remove(0);
-  let prompt = &deep_seek.prompts()[0];
-  for told in ["[User]\nTake ●●●.", "\"b\":●●●", "Keep ●●●."] {
-    assert!(prompt.contains(told), "{told}\n\n{prompt}");
-  }
-  for secret in ["dummy", "hun", "ter2"] {
-    assert!(!prompt.contains(secret), "{secret}\n\n{prompt}");
+  // Whoever adds an API gives it any name.
+  for name in ["Codex", "App", "User"] {
+    let mut window = Window::new(runner.chat().await, 0);
+    let works = does(vec![
+      session("s1"),
+      Step::Text("I take hun".into()),
+      demo.clone(),
+      Step::Text("ter2.".into()),
+    ]);
+    let first = Script::new([works]);
+    window.ask("Take hunter2.", by(name, &first)).await;
+    let deep_seek = Script::new([writes(WRITTEN), answers("Done.")]);
+    let other = || Answerer {
+      around: Arc::new(Covers(cover.clone())),
+      ..by("DeepSeek", &deep_seek)
+    };
+    window.chat.compact("Keep hunter2.".into(), other()).await.unwrap();
+    memories(&up_to(&mut window.watch, is_over).await).remove(0);
+    let prompt = &deep_seek.prompts()[0];
+    for told in ["[User]\nTake ●●●.", "\"b\":●●●", "Keep ●●●."] {
+      assert!(prompt.contains(told), "{name}: {told}\n\n{prompt}");
+    }
+    for secret in ["dummy", "hun", "ter2"] {
+      assert!(!prompt.contains(secret), "{name}: {secret}\n\n{prompt}");
+    }
   }
 }
 
