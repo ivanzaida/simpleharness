@@ -381,6 +381,7 @@ impl State {
       Reason::Goal => {}
     }
     self.goal_hears_of_turn(reason);
+    self.suggestion_hears_of_turn();
     self.follows = false;
   }
 

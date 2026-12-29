@@ -204,6 +204,28 @@ fn to_the_end_dots_and_arrow_pass_over_into_each_other() {
 }
 
 #[test]
+fn to_the_end_has_its_arrow_under_the_pointer_also_while_an_agent_works() {
+  let mut shown = Shown::of(works("Codex"));
+  shown.screen.hold_still();
+  assert!(shown.dots().len() == 3 && shown.arrow() == 0.0);
+  shown.screen.hover(END);
+  shown.screen.after(PASSES_OVER * 2);
+  assert!(shown.dots().is_empty() && shown.arrow() == 1.0);
+  assert_eq!(shown.screen.label(END), "To the end, where Codex is working");
+
+  shown.tell(works("Claude Code"));
+  shown.screen.after(PASSES_OVER * 2);
+  assert!(
+    shown.dots().is_empty() && shown.arrow() == 1.0,
+    "news brings no dots back"
+  );
+
+  shown.screen.leave();
+  shown.screen.after(PASSES_OVER * 2);
+  assert!(shown.dots().len() == 3 && shown.arrow() == 0.0);
+}
+
+#[test]
 fn to_the_end_stands_still_without_the_animations_of_windows() {
   let mut shown = Shown::of(works("Claude Code"));
   shown.screen.hold_still();

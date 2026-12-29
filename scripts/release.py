@@ -18,6 +18,9 @@ PROGRAMS = {
 COMMAND = ["build", "--release", "--locked", "--no-default-features", "--package", OWN, "--package", f"{OWN}-core",
            *(word for program in PROGRAMS for word in ("--bin", program))]
 WINDOWED = 2  # IMAGE_SUBSYSTEM_WINDOWS_GUI
+IMPORTS, DELAYED_IMPORTS = (1, 20, 12), (13, 32, 4)  # number of the directory, size of an entry, where in it the name of the DLL is
+# What Windows has of it counts as well: with that a program would have two runtimes, its own and this one.
+C_RUNTIME = re.compile(r"(vcruntime|msvcp|msvcr|concrt|vccorlib|vcomp|mfc|ucrtbase|api-ms-win-crt-).*\.dll", re.I)
 FOR_DEVELOPMENT = {
     "SIMPLEHARNESS_DRIVEN": "it can be driven",
     "lurq_screenshot": "it has the MCP server of lurq",
@@ -43,7 +46,8 @@ def short(folder):
 
 
 def environment(root):
-    flags = [f"--remap-path-prefix={home}={name}" for home, name in homes(root).items()]
+    # A PC with nothing on it does not have the C runtime of Visual Studio. The crates that build C go by this flag too.
+    flags = ["-Ctarget-feature=+crt-static", *(f"--remap-path-prefix={home}={name}" for home, name in homes(root).items())]
     # The C in some dependencies names its files as well.
     named = dict.fromkeys(each for home in homes(root) for each in (home, short(home)))
     in_c = " ".join(shlex.quote(f"/d1trimfile:{each}") for each in named)
@@ -55,12 +59,39 @@ def subsystem(program):
     return struct.unpack_from("<H", program, begins + 24 + 68)[0]
 
 
+def dlls(program):
+    head = struct.unpack_from("<I", program, 0x3C)[0]
+    sections, size = struct.unpack_from("<H", program, head + 6)[0], struct.unpack_from("<H", program, head + 20)[0]
+    laid = [struct.unpack_from("<4I", program, head + 24 + size + 40 * number + 8) for number in range(sections)]
+
+    def at(address):
+        for _, begins, length, place in laid:
+            if begins <= address < begins + length:
+                return address - begins + place
+        raise ValueError(f"nothing of the file is at {address:#x}")
+
+    named = []
+    for number, step, name in (IMPORTS, DELAYED_IMPORTS):
+        table = struct.unpack_from("<I", program, head + 24 + 112 + 8 * number)[0]
+        entry = at(table) if table else None
+        while entry is not None and (address := struct.unpack_from("<I", program, entry + name)[0]):
+            begins = at(address)
+            named.append(program[begins:program.index(b"\0", begins)].decode("ascii"))
+            entry += step
+    return named
+
+
+def of_the_c_runtime(program):
+    return [f"it needs {name}" for name in dlls(program) if C_RUNTIME.fullmatch(name)]
+
+
 def holds(program, text):
     return any(text.lower().encode(way) in program for way in ("utf-8", "utf-16-le"))
 
 
 def faults(program, root):
     said = [] if subsystem(program) == WINDOWED else ["Windows opens a console for it"]
+    said += of_the_c_runtime(program)
     lower = program.lower()  # only the letters of ASCII, so nothing moves
     said += [why for mark, why in FOR_DEVELOPMENT.items() if holds(lower, mark)]
     for home in homes(root):

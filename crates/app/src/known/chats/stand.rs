@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Compacted, Entry, Goes, Next, Waiting, WaitingParts, What};
+use simpleharness_link::chat::{Compacted, Entry, Goes, Next, Suggestion, Waiting, WaitingParts, What};
 use simpleharness_link::goal::{Goal, State, Why};
 use simpleharness_link::later::Planned;
 use simpleharness_link::messages::Reply;
@@ -31,6 +31,7 @@ pub struct Stand {
   waiting: Arc<[Arc<Waiting>]>,
   planned: Arc<[Arc<Planned>]>,
   goal: Option<Arc<Goal>>,
+  suggestion: Option<Suggestion>,
   /// The window alone has these, until there is a runner again.
   go_back_later: Vec<Arc<Waiting>>,
   look: Option<Look>,
@@ -96,6 +97,7 @@ pub struct View {
   waiting: Arc<[Arc<Waiting>]>,
   planned: Arc<[Arc<Planned>]>,
   goal: Option<Arc<Goal>>,
+  suggestion: Option<Suggestion>,
   around: Option<Arc<Surroundings>>,
 }
 
@@ -110,6 +112,7 @@ impl View {
       waiting: Arc::default(),
       planned: Arc::default(),
       goal: None,
+      suggestion: None,
       around: None,
     }
   }
@@ -130,6 +133,7 @@ impl View {
     set(&chat.mail, told.mail);
     set(&chat.planned, self.planned);
     set(&chat.goal, self.goal);
+    set(&chat.suggestion, self.suggestion);
     set(&chat.tasks, self.tasks);
     set(&chat.files, self.files);
     set(&chat.surroundings, self.around);
@@ -158,6 +162,7 @@ impl Stand {
       waiting: Arc::default(),
       planned: Arc::default(),
       goal: None,
+      suggestion: None,
       go_back_later: Vec::new(),
       look: None,
       works: Works::default(),
@@ -274,6 +279,7 @@ impl Stand {
             entered,
             takes_messages,
             goal,
+            suggestion,
             ..
           } = &mut next
           {
@@ -283,6 +289,7 @@ impl Stand {
               self.story.sending(None);
             }
             self.goal = goal.take().map(|goal| Arc::new(*goal));
+            self.suggestion = suggestion.take();
             self.planned = as_before(&self.planned, std::mem::take(planned));
             self.waiting = as_before(&self.waiting, std::mem::take(waiting));
             let is_told = |row: &Arc<Waiting>| self.waiting.iter().any(|told| told.number == row.number);
@@ -322,6 +329,7 @@ impl Stand {
     self.view.takes_messages = self.takes_messages;
     self.view.planned = self.planned.clone();
     self.view.goal = self.goal.clone();
+    self.view.suggestion = self.suggestion.clone();
     let has_ended = self.works.last_end > until.max(self.told_end);
     self.told_end = self.told_end.max(self.works.last_end);
     has_ended

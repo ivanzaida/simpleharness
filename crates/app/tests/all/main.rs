@@ -57,6 +57,7 @@ mod sidebar;
 mod slash;
 mod stage;
 mod story;
+mod suggesting;
 mod transcript;
 mod under_box;
 mod under_messages;

@@ -83,6 +83,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `think` | thinks aloud for eight seconds, then answers |
 | `ponder` | thinks silently for eight seconds, then answers |
 | `slow` | answers word by word for about half a minute, with a table, a list and code |
+| `next` | answers at once. What is suggested as your next message after it is long |
 | `full` | tells of a context that is nearly full, and sums up the older part of the chat for itself for four seconds |
 | `much` | makes a chat of more than three thousand entries in about ten seconds |
 | `reach` | for a goal: writes a step into `goal.md` and asks for a command that counts them. It fails until there are three |
@@ -131,6 +132,8 @@ They are in `target/practice/ferry-times/.simpleharness/commands`. Change one, a
   that is broken, and you have `commit`, `greet` and a `plan` of your own. Behind `/plan` a word of this list does what it does otherwise, but only
   reading is allowed; anything else shows a plan. `/compact` takes four seconds, and with `limit`, `broken`, `nothing` or `slow` behind it it
   fails or takes longer.
+- From the second reply on, the empty message box suggests the word that stands behind the last one in this list, five seconds after the
+  reply. Tab takes it, so Tab and Enter lead through all of them.
 - An agent that is chosen in the middle of a chat first repeats what was said before. So does one that has worked on what
   somebody has gone back behind, and the first one in a chat that begins from another.
 - `page`, `browser`, `link`, and the page that `search` reads at the end, need Edge or Chrome on this computer. It is started without a window

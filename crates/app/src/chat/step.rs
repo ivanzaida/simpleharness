@@ -73,15 +73,12 @@ fn is_open(fold: Fold, step: &Step, nested: bool) -> bool {
   match fold {
     Fold::Open => true,
     Fold::Folded => false,
-    Fold::AsItBegins if matches!(&step.opens, Opens::Command { pictures, .. } if !pictures.is_empty()) => true,
-    Fold::AsItBegins if nested || step.is_check() || matches!(step.opens, Opens::Steps(_)) => false,
-    Fold::AsItBegins if let Opens::Message(message) = &step.opens => {
-      matches!(step.state, State::Failed { .. }) || (message.is_question && message.waits.is_some())
-    }
-    Fold::AsItBegins => matches!(
-      (step.state, &step.opens),
-      (State::Failed { .. }, _) | (_, Opens::Pictures(_)) | (State::Running { .. }, Opens::Written(_))
-    ),
+    Fold::AsItBegins if matches!(step.state, State::Failed { .. }) => false,
+    Fold::AsItBegins => match &step.opens {
+      Opens::Command { pictures, .. } => !pictures.is_empty(),
+      Opens::Pictures(_) => !nested,
+      _ => false,
+    },
   }
 }
 

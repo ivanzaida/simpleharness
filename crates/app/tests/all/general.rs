@@ -651,7 +651,7 @@ fn general_mode_is_chosen_by_a_press_and_not_by_an_arrow_key() {
   assert_eq!(screen.focus().as_deref(), Some("mode-autopilot"));
   assert!(asked(&stage).is_empty() && is_marked(&mut screen, "mode-write"));
   screen.key("Tab");
-  assert_eq!(screen.focus().as_deref(), Some("notify"));
+  assert_eq!(screen.focus().as_deref(), Some("suggest-next"));
   screen.key("Shift+Tab");
   assert_eq!(screen.focus().as_deref(), Some("mode-write"));
   for (arrow, press, mode) in [

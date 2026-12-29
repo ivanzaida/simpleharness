@@ -39,7 +39,7 @@ use crate::tools::schedule::Schedule;
 use crate::tools::send_message::SendMessage;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::web_search::WebSearch;
-use crate::tools::{Door, Toolbox};
+use crate::tools::{Door, ToolDefinition, Toolbox};
 use crate::work::limits::Limits;
 use crate::work::pages::Pages;
 use crate::work::project::Lists;
@@ -55,6 +55,7 @@ mod others;
 mod pictures;
 pub(super) mod refusal;
 mod scripts;
+mod suggesting;
 mod system;
 mod waking;
 #[cfg(feature = "testing")]
@@ -553,6 +554,12 @@ impl Room {
   }
 
   async fn answerer(&self, with: &With) -> Result<Answerer, Refusal> {
+    self.kit.chat_history.renew().await;
+    Ok(self.answerer_as_offered(with).await?.0)
+  }
+
+  /// With the tools that its instructions tell of, for what the room offers can change at any time.
+  async fn answerer_as_offered(&self, with: &With) -> Result<(Answerer, Vec<ToolDefinition>), Refusal> {
     let settings = self.kit.settings();
     let Begun {
       agent: name,
@@ -563,12 +570,12 @@ impl Room {
     let agent = self.kit.agent(&account).await.map_err(of_settings)?;
 
     self.kit.renew().await?;
-    self.kit.chat_history.renew().await;
     let delegates = &self.not_for_helpers.delegates;
     delegates.store(settings.general.delegation, Ordering::Relaxed);
-    let offered = self.door.definitions().into_iter().map(|tool| tool.name).collect();
-    let instructions = self.kit.instructions(agent.clone(), offered).await?;
-    Ok(Answerer {
+    let offered = self.door.definitions();
+    let names = offered.iter().map(|tool| tool.name.clone()).collect();
+    let instructions = self.kit.instructions(agent.clone(), names).await?;
+    let by = Answerer {
       agent,
       name,
       tools: Arc::new(self.door.used_by(&account)),
@@ -578,7 +585,8 @@ impl Room {
       effort,
       instructions,
       workspace: self.kit.folder.clone().into(),
-    })
+    };
+    Ok((by, offered))
   }
 
   /// An agent never does more than the windows show. So a stricter mode counts before it is saved, for that is when

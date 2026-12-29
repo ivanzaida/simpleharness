@@ -54,6 +54,7 @@ mod pieces;
 mod plan_first;
 mod scripts;
 mod shared;
+mod suggestion;
 mod turns;
 mod waiting;
 mod watch;
@@ -79,6 +80,8 @@ pub use list::{Happened, ListNews, ListWatch, Listener};
 pub(crate) use look_back::{Cover, LookBack, Said as SaidBefore, Search as SearchBack, Words};
 pub(crate) use scripts::Wrote;
 pub use scripts::{NotAnswered, Sent, TurnReply};
+pub(crate) use suggestion::TABLES as SUGGESTIONS;
+pub use suggestion::{Spent, SuggestionDue};
 pub(crate) use turns::TABLES as TURNS;
 pub(crate) use waiting::TABLES as WAITING;
 pub use watch::Watch;
@@ -359,6 +362,12 @@ impl Chats {
   pub fn break_off_goals(&self) {
     let chats: Vec<_> = self.chats().values().cloned().collect();
     chats.iter().for_each(|chat| chat.goal_is_broken_off());
+  }
+
+  pub async fn forget_suggestions(&self) -> Result<(), ChatError> {
+    let chats: Vec<_> = self.chats().values().cloned().collect();
+    chats.iter().for_each(|chat| chat.forgets_suggestion());
+    Ok(self.store.write(suggestion::forget_words).await?)
   }
 
   pub fn working(&self) -> Vec<Arc<Chat>> {

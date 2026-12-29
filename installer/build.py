@@ -35,6 +35,8 @@ def actions(work):
     run("rustc", "--edition=2024", "--crate-type=cdylib", "--target=x86_64-pc-windows-msvc", "-Dwarnings", "-Copt-level=s", "-Cpanic=abort",
         "-Cstrip=symbols", "-Ctarget-feature=+crt-static", "-Clinker=rust-lld.exe", f"--remap-path-prefix={ROOT}=simpleharness", "-o", made,
         HERE / "actions.rs", cwd=ROOT)
+    if wrong := release.of_the_c_runtime(made.read_bytes()):
+        sys.exit("installer: actions.dll does not run on every PC:\n" + "\n".join(wrong))
     return made
 
 

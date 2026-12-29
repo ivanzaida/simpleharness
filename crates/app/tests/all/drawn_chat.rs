@@ -237,6 +237,7 @@ fn drawn_a_turn_from_its_begin_to_its_end() {
 
   let stage = stage_with(chats::tests_failed());
   let mut screen = opened(&stage, CSV);
+  open_line(&mut screen, "step-", "cargo fmt");
   looks(&mut screen, "tests-failed");
 
   let stage = stage_with(chats::code_in_a_reply());

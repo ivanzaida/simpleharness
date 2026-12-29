@@ -4,8 +4,8 @@ use serde_json::Value;
 use simpleharness_link::approval::{Decision, FileChange, Mode};
 use simpleharness_link::changes::{Edited, Lines, Returning};
 use simpleharness_link::chat::{
-  Begun, Changed, ChatId, Compacted, Entry, Goes, Listed, Message, Now, Outcome, Picture, Question, Reply, Waiting,
-  What,
+  Begun, Changed, ChatId, Compacted, Entry, Goes, Listed, Message, Now, Outcome, Picture, Question, Reply, Suggestion,
+  Waiting, What,
 };
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::{Check, Goal, Run, State as OfGoal};
@@ -39,6 +39,7 @@ pub struct Conversation {
   pub(super) entered: Vec<(u64, u64)>,
   pub untold: Vec<Untold>,
   pub goal: Option<Goal>,
+  pub suggestion: Option<Suggestion>,
   pub commands: Vec<Run>,
   pub(super) plans: Vec<Plan>,
   pub(super) last_plan: u64,
@@ -140,6 +141,7 @@ impl Conversation {
       entered: Vec::new(),
       untold: Vec::new(),
       goal: None,
+      suggestion: None,
       commands: Vec::new(),
       plans: Vec::new(),
       last_plan: 0,

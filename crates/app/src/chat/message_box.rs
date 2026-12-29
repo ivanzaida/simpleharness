@@ -12,7 +12,7 @@ use lurq::components::Column;
 use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use simpleharness_link::chat::{Now, Question};
+use simpleharness_link::chat::{Now, Question, SuggestionStage};
 use simpleharness_link::goal::{self, Goal};
 use simpleharness_link::messages::Shown;
 use simpleharness_link::settings::{AgentKind, deepseek};
@@ -55,6 +55,7 @@ pub struct MessageBox {
   is_turn_open: Memo<bool>,
   works_between_turns: Memo<bool>,
   command_that_runs: Memo<Option<String>>,
+  is_suggesting: Memo<bool>,
 }
 
 impl Component for MessageBox {
@@ -120,6 +121,10 @@ impl Component for MessageBox {
         })
       })
     };
+    let is_suggesting = {
+      let settings = desk.known.settings().clone();
+      ctx.memo(move || settings.with(|settings| settings.general.suggest_next))
+    };
     let on_press = {
       let (words, focus, naming) = (Words::of(ctx), ctx.focus_handle(), naming.clone());
       let attaching = Attaching {
@@ -159,6 +164,7 @@ impl Component for MessageBox {
       is_turn_open,
       works_between_turns,
       command_that_runs,
+      is_suggesting,
     }
   }
 
@@ -190,6 +196,7 @@ impl Component for MessageBox {
       edits,
       text: draft.text,
       hint: self.hint(&words, works).to_string(),
+      suggestion: self.suggestion(),
       sees_no_pictures: !pictures.is_empty() && state != State::NotYet && self.sees_no_pictures(),
       pictures,
       state,
@@ -257,6 +264,17 @@ impl MessageBox {
       Now::Working => true,
     };
     has_asked || chat.listed.get().as_ref().is_some_and(works) || Queue::of(chat).with(Queue::message) == Message::Taken
+  }
+
+  fn suggestion(&self) -> Option<Arc<str>> {
+    let is_on = self.is_suggesting.get();
+    self
+      .chat
+      .suggestion
+      .with(|suggestion| match suggestion.as_ref()?.stage {
+        SuggestionStage::Words(ref words) if is_on => Some(words.as_str().into()),
+        _ => None,
+      })
   }
 
   fn is_in_a_turn(&self) -> bool {
