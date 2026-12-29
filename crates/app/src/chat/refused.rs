@@ -27,7 +27,6 @@ pub fn forget_all_refused(chat: &OpenChat) {
   set(&chat.own(Key::Entry(0)), ReadAlready::default());
 }
 
-/// The agent that has a message which was to be changed or removed.
 #[derive(Clone, Default, PartialEq)]
 pub struct ReadAlready(pub Option<String>);
 

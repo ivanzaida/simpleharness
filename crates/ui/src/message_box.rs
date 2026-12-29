@@ -77,7 +77,6 @@ pub enum State {
 pub enum Edits {
   Earlier,
   Waiting,
-  /// A copy of a message that was sent.
   Sent,
   Planned(Times),
 }
@@ -94,7 +93,6 @@ pub enum Press {
   /// Folders and what is no picture as well.
   Files(Vec<PathBuf>),
   StopsEditing,
-  /// With the byte that the caret stands before.
   GoesBack(usize),
   GoesForward(usize),
   DoesNotSend,
@@ -314,7 +312,6 @@ impl Component for Whole {
     }
   }
 
-  /// The field of another draft is there only now.
   fn after_layout(&self) {
     let mut goes_to = self.caret_goes_to.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(caret) = *goes_to
@@ -385,7 +382,11 @@ impl Whole {
       plain(&words.t("message_box.does_not_send"))
         .size(ButtonSize::Sm)
         .style(ButtonPart::Root, |root| {
-          root.height(height::PANE_BUTTON).padding_x(Space::Xs).radius(Radius::Md)
+          root
+            .height(height::PANE_BUTTON)
+            .padding_x(Space::Xs)
+            .radius(Radius::Md)
+            .foreground(Shade::Text)
         })
         .id(does_not_send)
         .disabled(message.is_locked())
@@ -409,8 +410,12 @@ impl Whole {
       .describe("a11y_role", "status")
       .child(symbol(sign).size(IconSize::Sm))
       .child(says)
-      .with_children(does_not_send)
-      .child(cross);
+      .child(
+        Row::new()
+          .align_items(Alignment::Center)
+          .with_children(does_not_send)
+          .child(cross),
+      );
     Some(line)
   }
 

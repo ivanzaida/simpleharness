@@ -654,9 +654,7 @@ pub struct OpenParts {
   pub planned: Signal<Arc<[Arc<Planned>]>>,
   /// Whether an agent has one of these can stay unsure until its turn ends.
   pub asked_back: Signal<Arc<BTreeSet<u64>>>,
-  /// Given back, and not told of by the runner yet.
   pub goes_back: Signal<BTreeSet<u64>>,
-  /// The numbers under which those have waited that are in the chat now.
   pub entered: Signal<BTreeSet<u64>>,
   /// `None` as long as the runner has not said it.
   pub surroundings: Signal<Option<Arc<Surroundings>>>,
@@ -675,7 +673,6 @@ pub struct OpenParts {
   /// What stands in the box is `in_box`: while a message is edited, this is what stood there before.
   pub draft: Draft,
   pub editing: Signal<Option<Arc<Editing>>>,
-  /// Where it comes to stand in the next draft that the box gets.
   pub caret: Signal<Option<usize>>,
   pub sending: Signal<bool>,
   pub refused: Signal<Option<NotDone>>,
@@ -723,7 +720,6 @@ pub struct Draft {
   pub text: Signal<String>,
   pub pictures: Signal<Arc<[Attached]>>,
   pub picked: Signal<Option<Command>>,
-  /// Where the caret stood when the Up key led to another one.
   pub left_at: Signal<Option<usize>>,
 }
 
@@ -825,13 +821,11 @@ pub enum Edits {
   },
   Waiting {
     row: Arc<Waiting>,
-    /// The numbers of those that stand before it in the queue.
     before: BTreeSet<u64>,
     /// Nobody else has it any more.
     taken: Box<TakenOut>,
     chosen_before: Option<With>,
   },
-  /// A copy, which goes as a new message.
   Sent {
     place: AmongSent,
   },
@@ -1208,7 +1202,6 @@ impl OpenChat {
     chats::tell_now(self, untold, with, then);
   }
 
-  /// `None` once the window is gone.
   pub fn runs_for(&self, time: Duration) -> Option<(Handle, impl Future<Output = ()> + Send + use<>)> {
     let known = self.known.upgrade()?;
     Some((known.runtime.clone(), known.clock.after(time)))

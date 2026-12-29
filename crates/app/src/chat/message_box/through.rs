@@ -85,14 +85,12 @@ impl Sent {
 #[derive(Default)]
 struct TakenBack(Vec<Sent>);
 
-/// As the person has left them, by the place of the message.
 #[derive(Default)]
 struct Copies(BTreeMap<AmongSent, Draft>);
 
 #[derive(Default)]
 struct Under {
-  /// The runner is asked for this one.
-  awaits: Option<u64>,
+  awaits_answer_for: Option<u64>,
   pressed_meanwhile: VecDeque<(Way, usize)>,
 }
 
@@ -109,7 +107,7 @@ pub fn forgets_copies(chat: &OpenChat) {
 fn is_blocked(chat: &OpenChat, under: &Under) -> bool {
   let is_asked = |number: u64| !chat.asked_back.with(|asked| asked.contains(&number));
   let (awaits, goes_back) = (
-    under.awaits.is_some_and(is_asked),
+    under.awaits_answer_for.is_some_and(is_asked),
     chat.goes_back.with(BTreeSet::is_empty),
   );
   awaits || !goes_back
@@ -185,7 +183,7 @@ fn next(chat: &OpenChat, way: Way) -> Option<Next> {
     is_of_the_person && !asked_back.contains(&row.number) && !held.contains(&row.number)
   };
   let rows: Vec<_> = rows.iter().filter(can_come).cloned().collect();
-  let sent = sent(chat);
+  let sent = sent_oldest_first(chat);
   let newest = || sent.last().cloned().map(Next::Sent);
   let top = chat.editing.get_untracked();
   match (top.as_deref().map(|top| &top.what), way) {
@@ -214,8 +212,7 @@ fn next(chat: &OpenChat, way: Way) -> Option<Next> {
   }
 }
 
-/// The oldest one first.
-fn sent(chat: &OpenChat) -> Vec<Sent> {
+fn sent_oldest_first(chat: &OpenChat) -> Vec<Sent> {
   let mut all: Vec<_> = chat
     .lines
     .with_untracked(|lines| lines.iter().filter_map(|line| Sent::of(line)).collect());
@@ -223,7 +220,6 @@ fn sent(chat: &OpenChat) -> Vec<Sent> {
     .own::<TakenBack>(Key::Entry(0))
     .with_untracked(|taken| all.extend(taken.0.iter().cloned()));
   all.sort_by_key(|sent| sent.place);
-  // Of several that are the same the last one stays.
   all.reverse();
   all.dedup_by(|earlier, later| earlier.text == later.text && earlier.pictures.is_same(&later.pictures));
   all.reverse();
@@ -266,7 +262,7 @@ fn brings(chat: &OpenChat, row: Arc<Waiting>, way: Way) {
   let under = chat.own::<Under>(Key::Entry(0));
   let (own, was_in_box, number) = (chat.clone(), in_box(chat), row.number);
   let before = stand_before(chat, number);
-  under.update(|under| under.awaits = Some(number));
+  under.update(|under| under.awaits_answer_for = Some(number));
   chat.take_out(number, move |taken| {
     match taken {
       Ok(Some(taken)) if has_gone_on(&own, number, &was_in_box) => own.put_back(row, taken),
@@ -286,7 +282,7 @@ fn brings(chat: &OpenChat, row: Arc<Waiting>, way: Way) {
       Err(refusal) => own.refused.set(Some(refusal.into())),
     }
     under.update(|under| {
-      under.awaits.take_if(|awaits| *awaits == number);
+      under.awaits_answer_for.take_if(|awaits| *awaits == number);
     });
   });
 }
@@ -361,7 +357,7 @@ enum Changed {
   IsEmpty,
 }
 
-/// Before the choice of the agent is again what it was.
+/// Compares the agent that is chosen now, so it comes before `chooses_as_before`.
 fn changed(chat: &OpenChat, editing: &Editing) -> Changed {
   let Edits::Waiting { taken, .. } = &editing.what else {
     return Changed::No;
@@ -404,7 +400,6 @@ fn goes_to_its_place(chat: &OpenChat, editing: &Editing, changed: Changed) {
   }
 }
 
-/// With its words as they were last, or as they were before if none is left.
 pub fn is_taken_back(chat: &OpenChat, editing: &Editing) {
   let Edits::Waiting { taken, .. } = &editing.what else {
     return;

@@ -354,7 +354,6 @@ fn waiting_message_that_is_given_up_goes_back_as_it_was() {
   }
 }
 
-/// What the scene has said first.
 fn first_said(stage: &Stage) -> String {
   let said = entries(stage).into_iter().find_map(|entry| match entry.what {
     What::Said(text) => Some(text),
