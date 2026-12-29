@@ -43,6 +43,11 @@ impl Secrets {
     settings.now().secrets_of(project).into_iter().cloned().collect()
   }
 
+  pub fn count_of_hidden(&self) -> Option<u64> {
+    let (settings, project) = self.of.as_ref()?;
+    Some(settings.count_of_hidden(project))
+  }
+
   pub fn has(&self, name: &str) -> bool {
     self.all().iter().any(|secret| is_same_name(&secret.name, name))
   }

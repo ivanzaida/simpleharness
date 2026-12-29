@@ -1817,6 +1817,39 @@ async fn practice_suggests_the_next_message_until_the_switch_is_off() {
 }
 
 #[tokio::test]
+async fn practice_suggests_nothing_after_a_secret_of_another_window_until_the_next_reply() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let other = practice.window().await;
+  let chat = chatting.chat;
+  let stage = move |screen: &Screen| screen.open[&chat].suggestion.clone().map(|suggestion| suggestion.stage);
+  for (is_changed, words) in [(false, "hello"), (true, "next"), (false, "next")] {
+    chatting.say(words).await;
+    assert_eq!(chatting.end().await, Ended::Done);
+    chatting
+      .screen
+      .until(|screen| stage(screen) == Some(SuggestionStage::Wanted))
+      .await;
+    if is_changed {
+      let secret = NewSecret {
+        name: "TOKEN".into(),
+        value: Typed::new("made-up/Value.4711"),
+        purpose: String::new(),
+        project: None,
+      };
+      other.change(Change::AddSecret(secret)).await;
+    }
+    let reply = chatting.open().suggestion.as_ref().unwrap().reply;
+    chatting.screen.done(Ask::Suggest { chat, reply }).await;
+    let is_over = |screen: &Screen| !matches!(stage(screen), Some(SuggestionStage::Wanted | SuggestionStage::OnItsWay));
+    chatting.screen.until(is_over).await;
+    let has_words = matches!(stage(&chatting.screen), Some(SuggestionStage::Words(_)));
+    // The first reply gets none anyway.
+    assert_eq!(has_words, words == "next" && !is_changed);
+  }
+}
+
+#[tokio::test]
 async fn practice_fails_and_goes_on() {
   let practice = Practice::new().await;
   let mut chatting = practice.chat(None).await;

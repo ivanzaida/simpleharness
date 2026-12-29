@@ -848,8 +848,8 @@ impl Around for Secrets {
     Box::pin(async { known.map(|()| Arc::new(|text: String| text.replace("hunter2", "●●●")) as Cover) })
   }
 
-  fn hides_something(&self) -> bool {
-    true
+  fn count_of_hidden(&self) -> Option<u64> {
+    Some(0)
   }
 }
 

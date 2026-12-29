@@ -490,10 +490,6 @@ impl Hidden {
     forms.sort_by_key(|form| std::cmp::Reverse(form.text.len()));
   }
 
-  pub fn is_empty(&self) -> bool {
-    self.forms().is_empty()
-  }
-
   pub fn text(&self, text: String) -> String {
     let (covered, _) = self.cover(b"", text.as_bytes(), true);
     covered.map_or(text, |bytes| String::from_utf8_lossy(&bytes).into_owned())

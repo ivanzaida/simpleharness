@@ -66,9 +66,8 @@ impl ChatHistory {
     self.covers.clone().cover().await
   }
 
-  pub fn hides_something(&self) -> bool {
-    let Covers { secrets, hidden, .. } = &*self.covers;
-    !hidden.is_empty() || !secrets.hidden().is_empty()
+  pub fn count_of_hidden(&self) -> Option<u64> {
+    self.covers.secrets.count_of_hidden()
   }
 
   /// Only between two turns, for an agent is told of its tools when a turn begins.

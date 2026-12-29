@@ -5,7 +5,6 @@ use futures_util::future::BoxFuture;
 use serde_json::json;
 use simpleharness_link::turn::{Step, Usage, take_back};
 use simpleharness_link::visible::seen;
-use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep};
 
 use super::{Came, SuggestionDue};
@@ -86,7 +85,7 @@ impl Chat {
   /// It gets `offered` and not the tools of `by`, which the room can change before the agent asks for them.
   pub async fn asks_for_suggestion(&self, due: SuggestionDue, by: Answerer, offered: Vec<ToolDefinition>) {
     let came = match by.around.cover().await {
-      Ok(cover) => match self.known_for_suggestion(&due, &by, &offered, cover.clone()).await {
+      Ok(cover) => match self.known_for_suggestion(&due, cover.clone()).await {
         Ok(knows) => ask(knows, &due, by, offered, &cover).await,
         Err(error) => {
           tracing::warn!(%error, chat = self.id(), "no next message is suggested, for the chat cannot be read");
@@ -105,26 +104,15 @@ impl Chat {
     self.shared.change(|state| state.suggestion_came(&due, came));
   }
 
-  async fn known_for_suggestion(
-    &self,
-    due: &SuggestionDue,
-    by: &Answerer,
-    offered: &[ToolDefinition],
-    cover: Cover,
-  ) -> Result<Knows, ChatError> {
-    let (chat, begun, from_cache) = (self.id(), due.by.clone(), due.from_cache);
-    let session = self.shared.store.read(move |look| {
-      let session = from_cache.then(|| database::session(look, chat, &begun.agent, &begun.account));
-      Ok(session.transpose()?.flatten().and_then(|session| session.name))
-    });
-    if let Some(session) = session.await?
-      && has_no_secret(&session, by, offered, &cover).await
-    {
-      return Ok(Knows::WholeChat { session });
-    }
-    let begun = due.by.clone();
+  async fn known_for_suggestion(&self, due: &SuggestionDue, cover: Cover) -> Result<Knows, ChatError> {
+    let (chat, by, from_cache) = (self.id(), due.by.clone(), due.from_cache);
     let knows = self.shared.store.read(move |look| {
-      let mut transcript = Transcript::with(&begun.agent, MOST_OF_A_RESULT, cover);
+      if from_cache
+        && let Some(session) = database::session(look, chat, &by.agent, &by.account)?.and_then(|session| session.name)
+      {
+        return Ok(Knows::WholeChat { session });
+      }
+      let mut transcript = Transcript::with(&by.agent, MOST_OF_A_RESULT, cover);
       database::between(look, chat, 0, u64::MAX, |entry| transcript.add(entry))?;
       Ok(Knows::End {
         transcript: transcript.told_with_last_of_person(MOST_OF_THE_END),
@@ -132,31 +120,6 @@ impl Chat {
     });
     Ok(knows.await?)
   }
-}
-
-/// An agent sends its session as it is, so nothing in that can be hidden. The chat does not show all that is in it, such as the
-/// text of a skill.
-async fn has_no_secret(session: &str, by: &Answerer, offered: &[ToolDefinition], cover: &Cover) -> bool {
-  if !by.around.hides_something() {
-    return true;
-  }
-  let mut sent = match by.agent.sent_again(session).await {
-    Ok(Some(sent)) => sent,
-    Ok(None) => return false,
-    Err(error) => {
-      tracing::warn!(%error, "a suggestion gets only the end of the chat, for its session cannot be read");
-      return false;
-    }
-  };
-  sent.push(by.instructions.clone());
-  sent.extend(
-    offered
-      .iter()
-      .map(|tool| format!("{}\n{}", tool.description, tool.parameters)),
-  );
-  let cover = cover.clone();
-  let looks = spawn_blocking(move || sent.into_iter().all(|text| cover(text.clone()) == text));
-  looks.await.unwrap_or(false)
 }
 
 async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, offered: Vec<ToolDefinition>, cover: &Cover) -> Came {
@@ -190,7 +153,8 @@ async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, offered: Vec<ToolD
     in_words: None,
     parts: Vec::new(),
   };
-  if due.stop.is_cancelled() {
+  // The agent sends its session as it is, so nothing may be hidden now that the last turn has still sent.
+  if due.stop.is_cancelled() || by.around.count_of_hidden() != Some(due.hidden) {
     return came;
   }
   came.was_sent = true;

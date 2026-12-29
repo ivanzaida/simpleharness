@@ -185,7 +185,13 @@ impl ChatApi {
       });
     }
     let (id, no_trace) = (turn.session.as_deref(), turn.leaves_no_trace);
-    let session = self.session(id, said, no_trace).await?;
+    let session = Session::begin(self.sessions.as_ref(), &self.base_url, id, said, no_trace).await;
+    let session = session.map_err(|error| match error {
+      SessionError::Gone => AgentError::SessionLost {
+        agent: self.name.clone(),
+      },
+      SessionError::Store(error) => self.not_saved(&error),
+    })?;
     let mut context = Context::of(known.map(|known| known.context_window));
     // Of its own accord only if the memory of the chat comes too late, or if that is too long for this model.
     context.is_last_resort = no_trace || steps.mail().can_make_room();
@@ -230,16 +236,6 @@ impl ChatApi {
     }
     let (name, count) = (&self.name, MOST_REQUESTS);
     Err(self.failed(told!("chat_api.too_many_requests", name, count)))
-  }
-
-  async fn session(&self, id: Option<&str>, said: Vec<Message>, leaves_no_trace: bool) -> Result<Session, AgentError> {
-    let session = Session::begin(self.sessions.as_ref(), &self.base_url, id, said, leaves_no_trace).await;
-    session.map_err(|error| match error {
-      SessionError::Gone => AgentError::SessionLost {
-        agent: self.name.clone(),
-      },
-      SessionError::Store(error) => self.not_saved(&error),
-    })
   }
 
   async fn converse(&self, talk: &mut Talk<'_>) -> Result<(), AgentError> {
@@ -726,22 +722,6 @@ impl Agent for ChatApi {
         Value::Bool(false) => Err(self.out_of_money()),
         _ => Ok(Standing::default()),
       }
-    })
-  }
-
-  fn sent_again<'a>(&'a self, session: &'a str) -> BoxFuture<'a, Result<Option<Vec<String>>, AgentError>> {
-    Box::pin(async move {
-      let session = self.session(Some(session), Vec::new(), true).await?;
-      let mut texts: Vec<_> = session
-        .messages
-        .iter()
-        .flat_map(Message::texts)
-        .map(str::to_owned)
-        .collect();
-      // A secret can go over several answers, with calls between them.
-      texts.push(session.messages.iter().filter_map(Message::answer).collect());
-      texts.push(session.messages.iter().filter_map(Message::reasoning).collect());
-      Ok(Some(texts))
     })
   }
 

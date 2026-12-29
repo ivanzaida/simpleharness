@@ -10,7 +10,6 @@ const WORDS: &str = "Commit this and push";
 
 #[derive(Clone, Copy, Debug)]
 enum Way {
-  FromTheCache,
   CompactsByItself,
   AfterCompact,
   OnlyTheEnd,
@@ -20,12 +19,7 @@ enum Way {
 async fn suggestion_sends_no_secret_of_the_project_or_for_all() {
   const OF_PROJECT: &str = "made-up/Project.4711";
   const FOR_ALL: &str = "made-up/Everywhere.0815";
-  for way in [
-    Way::FromTheCache,
-    Way::CompactsByItself,
-    Way::AfterCompact,
-    Way::OnlyTheEnd,
-  ] {
+  for way in [Way::CompactsByItself, Way::AfterCompact, Way::OnlyTheEnd] {
     let office = Office::new(&[]).await;
     let api = NewAccount {
       agent: simpleharness_link::settings::deepseek(),
@@ -37,7 +31,7 @@ async fn suggestion_sends_no_secret_of_the_project_or_for_all() {
     let api = office.parts.settings.change(Change::AddAccount(api)).await;
     let api = api.unwrap().unwrap();
     let (account, cached) = match way {
-      Way::FromTheCache | Way::CompactsByItself => (CLAUDE, 900),
+      Way::CompactsByItself => (CLAUDE, 900),
       Way::AfterCompact => (CLAUDE, 0),
       Way::OnlyTheEnd => (&*api, 0),
     };
@@ -60,6 +54,18 @@ async fn suggestion_sends_no_secret_of_the_project_or_for_all() {
         }
       })
     };
+    for (name, value, project) in [
+      ("HERE", OF_PROJECT, Some(office.project.clone())),
+      ("ALL", FOR_ALL, None),
+    ] {
+      let secret = Change::AddSecret(NewSecret {
+        name: name.into(),
+        value: Typed::new(value),
+        purpose: String::new(),
+        project,
+      });
+      office.change(secret).await;
+    }
     let room = office.room(Mode::Autopilot).await;
     let mut screen = Screen::of(&room);
     office.cast.plays(account, does(&format!("I took {FOR_ALL}."), 100));
@@ -90,22 +96,10 @@ async fn suggestion_sends_no_secret_of_the_project_or_for_all() {
         office.cast.plays(account, does("Done.", 100));
         screen.say(&room, "Go on.", account).await;
       }
-      Way::FromTheCache | Way::OnlyTheEnd => {
+      Way::OnlyTheEnd => {
         office.cast.plays(account, does("Done.", 100));
         screen.say(&room, "Go on.", account).await;
       }
-    }
-    for (name, value, project) in [
-      ("HERE", OF_PROJECT, Some(office.project.clone())),
-      ("ALL", FOR_ALL, None),
-    ] {
-      let secret = Change::AddSecret(NewSecret {
-        name: name.into(),
-        value: Typed::new(value),
-        purpose: String::new(),
-        project,
-      });
-      office.change(secret).await;
     }
     let before = office.cast.given().len();
     office.cast.plays(account, does(WORDS, 100));
@@ -127,31 +121,95 @@ async fn suggestion_sends_no_secret_of_the_project_or_for_all() {
   }
 }
 
+fn secret(value: &str, project: Option<&str>) -> Change {
+  Change::AddSecret(NewSecret {
+    name: "TOKEN".into(),
+    value: Typed::new(value),
+    purpose: String::new(),
+    project: project.map(Into::into),
+  })
+}
+
 #[tokio::test]
 async fn suggestion_is_none_if_the_value_of_a_secret_is_gone() {
   let office = Office::new(&[]).await;
-  let room = with_two_replies(&office).await;
   let before = office.keys.names();
-  let secret = Change::AddSecret(NewSecret {
-    name: "TOKEN".into(),
-    value: Typed::new("made-up/Value.4711"),
-    purpose: String::new(),
-    project: None,
-  });
-  office.change(secret).await;
+  office.change(secret("made-up/Value.4711", None)).await;
   for key in office.keys.names().iter().filter(|key| !before.contains(key)) {
     office.keys.remove(key).unwrap();
   }
-  let id = room.chat().id();
-  room.chat().all_saved().await;
-  drop(room);
-  let log = office.path(&format!("logs/{id}.jsonl"));
-  until(|| ToolLog::open(&log).is_ok()).await;
-  let office = office.restart().await;
-  let room = office.open(id).await;
+  let room = with_two_replies(&office).await;
   suggests(&room).await;
   until(|| stage(&room).is_none()).await;
   assert_eq!(office.cast.given().len(), 2, "nothing went out");
+}
+
+#[tokio::test]
+async fn suggestion_waits_for_the_next_reply_once_something_else_is_hidden() {
+  let office = Office::new(&[]).await;
+  let project = Some(&*office.project);
+  let room = with_two_replies(&office).await;
+  let given_up = CancellationToken::new();
+  let new = |value| Typed::new(value);
+  office.change(secret("made-up/Value.0", project)).await;
+  let id = office.parts.settings.now().secrets[0].id.clone();
+  let api = NewAccount {
+    agent: simpleharness_link::settings::deepseek(),
+    name: "Main".into(),
+    key: Some(new("sk-made-up-1")),
+    model: None,
+    effort: None,
+  };
+  let changes = [
+    secret("made-up/Value.1", None),
+    Change::ReplaceSecret {
+      secret: id.clone(),
+      value: new("made-up/Value.2"),
+    },
+    Change::RemoveSecret(id),
+    Change::AddAccount(api),
+  ];
+  for change in changes {
+    let which = format!("{change:?}");
+    for is_changed in [false, true] {
+      let mut sent = office.cast.given().len();
+      office.cast.plays(CLAUDE, replies("Done."));
+      let with = with(CLAUDE);
+      let said = room.say(message("Go on."), &with, None, &given_up);
+      in_time(said).await.unwrap();
+      sent += 1;
+      until(|| office.cast.given().len() == sent && stage(&room) == Some(SuggestionStage::Wanted)).await;
+      if is_changed {
+        office.change(change.clone()).await;
+      } else {
+        office.cast.plays(CLAUDE, replies(WORDS));
+        sent += 1;
+      }
+      suggests(&room).await;
+      let expected = (!is_changed).then(|| SuggestionStage::Words(WORDS.into()));
+      until(|| stage(&room) == expected).await;
+      assert_eq!(office.cast.given().len(), sent, "{which}");
+    }
+  }
+}
+
+#[tokio::test]
+async fn suggestion_does_not_mind_what_is_hidden_elsewhere_and_when_a_secret_was_used() {
+  let office = Office::new(&[]).await;
+  office.change(secret("made-up/Value.0", None)).await;
+  let room = with_two_replies(&office).await;
+  let other = office.path("other");
+  std::fs::create_dir(&other).unwrap();
+  let other = other.to_str().unwrap().to_owned();
+  let settings = &office.parts.settings;
+  let other = settings.change(Change::AddProject(other)).await.unwrap().unwrap();
+  office.change(secret("made-up/Value.1", Some(&other))).await;
+  let id = settings.now().secrets[0].id.clone();
+  settings.have_been_used(vec![id], 100_000);
+  until(|| settings.now().secrets[0].used.is_some()).await;
+  office.cast.plays(CLAUDE, replies(WORDS));
+  suggests(&room).await;
+  until(|| stage(&room) == Some(SuggestionStage::Words(WORDS.into()))).await;
 }
 
 fn replies(words: &'static str) -> Scene {
@@ -303,35 +361,42 @@ fn has_history((tools, _): &Offered) -> bool {
 
 #[tokio::test]
 async fn suggestion_offers_what_the_turn_of_the_reply_did_if_that_was_summed_up_in_it() {
-  for restarts in [false, true] {
-    let mut offers = Offers::new().await;
-    offers.say("Hello.", false).await;
-    for (said, sums_up) in [("It is long.", true), ("Go on.", false)] {
-      let of_reply = offers.say(said, sums_up).await;
-      assert_eq!(has_history(&of_reply), !sums_up);
-      if restarts {
-        offers = offers.restart().await;
-      }
-      assert_eq!(offers.suggestion().await, of_reply, "{said} {restarts}");
-    }
+  let mut offers = Offers::new().await;
+  offers.say("Hello.", false).await;
+  for (said, sums_up) in [("It is long.", true), ("Go on.", false)] {
+    let of_reply = offers.say(said, sums_up).await;
+    assert_eq!(has_history(&of_reply), !sums_up);
+    assert_eq!(offers.suggestion().await, of_reply, "{said}");
   }
 }
 
 #[tokio::test]
 async fn suggestion_offers_what_the_turn_of_the_reply_did_if_that_took_the_summary_away() {
-  for restarts in [false, true] {
-    let mut offers = Offers::new().await;
-    offers.say("Hello.", false).await;
-    let long = offers.room.chat().newest() + 1;
-    offers.say("It is long.", true).await;
-    let of_reply = offers.say_instead(long, "It is short.").await;
-    assert!(has_history(&of_reply), "it was summed up until the message went");
-    if restarts {
-      offers = offers.restart().await;
-    }
-    assert_eq!(offers.suggestion().await, of_reply, "{restarts}");
-    assert!(!has_history(&offers.say("Go on.", false).await));
-  }
+  let mut offers = Offers::new().await;
+  offers.say("Hello.", false).await;
+  let long = offers.room.chat().newest() + 1;
+  offers.say("It is long.", true).await;
+  let of_reply = offers.say_instead(long, "It is short.").await;
+  assert!(has_history(&of_reply), "it was summed up until the message went");
+  assert_eq!(offers.suggestion().await, of_reply);
+  assert!(!has_history(&offers.say("Go on.", false).await));
+}
+
+#[tokio::test]
+async fn suggestion_waits_for_the_next_reply_after_a_restart() {
+  let mut offers = Offers::new().await;
+  offers.say("Hello.", false).await;
+  offers.say("Go on.", false).await;
+  let reply = offers.room.chat().suggestion().unwrap().reply;
+  offers.office.change(secret("made-up/Value.4711", None)).await;
+  let mut offers = offers.restart().await;
+  assert_eq!(stage(&offers.room), None);
+  in_time(offers.room.suggests(reply, &CancellationToken::new()))
+    .await
+    .unwrap();
+  assert_eq!(offers.office.cast.given().len(), 2);
+  offers.say("Go on.", false).await;
+  offers.suggestion().await;
 }
 
 #[tokio::test]

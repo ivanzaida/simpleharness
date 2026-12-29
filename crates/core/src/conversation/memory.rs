@@ -5,15 +5,14 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use rusqlite::{Connection, OptionalExtension, params};
-use serde_json::Value;
 use simpleharness_link::chat::{Begun, ChatId, Entry, Question, Reply, What};
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::{Goal, State as GoalState};
 use simpleharness_link::memory::{About, Background, Memory, SaidBefore, Written};
 use simpleharness_link::question::{PlanReply, ProposedPlan};
-use simpleharness_link::turn::{Helped, HelperNews, Step, Usage};
+use simpleharness_link::turn::{Helped, HelperNews, Usage};
 use simpleharness_link::visible::written_out;
-use simpleharness_link::woken::{Became, OfTask};
+use simpleharness_link::woken::Became;
 
 use super::changes::Files;
 use super::database::{between, raw, sql};
@@ -42,15 +41,19 @@ pub trait Around: Send + Sync + 'static {
     Box::pin(async { Ok(Arc::new(|text| text) as Cover) })
   }
 
-  /// Whether [`Around::cover`] knew of anything.
-  fn hides_something(&self) -> bool {
-    false
+  /// It grows with each change of the values that have to be hidden. `None` if nobody knows.
+  fn count_of_hidden(&self) -> Option<u64> {
+    None
   }
 
   fn forget_what_was_read(&self) {}
 }
 
-impl Around for () {}
+impl Around for () {
+  fn count_of_hidden(&self) -> Option<u64> {
+    Some(0)
+  }
+}
 
 pub(super) fn request(keep: &str, is_wanted: bool) -> String {
   let why = match is_wanted {
@@ -149,7 +152,7 @@ pub(super) fn make(look: &Connection, chat: ChatId, parts: Parts, cover: &Cover)
     last(look, chat)?.saturating_sub(1),
     u64::MAX,
     |mut entry| {
-      cover_what_is_cut(&mut entry.what, cover);
+      cover_what_the_app_tells(&mut entry.what, cover);
       history.add(entry);
     },
   )?;
@@ -209,29 +212,18 @@ pub(super) fn make(look: &Connection, chat: ChatId, parts: Parts, cover: &Cover)
   })
 }
 
-/// Of these the one who tells them again leaves out a part, and half a secret is not found. The rest is covered once it is told,
-/// also the pieces of a text, for a secret can go over several of them.
-pub(super) fn cover_what_is_cut(what: &mut What, cover: &Cover) {
+/// The words for it leave out a part, and half a secret is not found.
+pub(super) fn cover_what_the_app_tells(what: &mut What, cover: &Cover) {
   let hide = |text: &mut String| *text = cover(take(text));
-  let hide_in_task = |of: &mut OfTask| {
-    hide(&mut of.command);
-    of.lines.iter_mut().for_each(hide);
-    hide(&mut of.printed);
-  };
   match what {
-    What::Step(step)
-    | What::Helped(Helped {
-      what: HelperNews::Step(step),
-      ..
-    }) => match step {
-      Step::ToolCall(call) => cover_arguments(&mut call.arguments, cover),
-      Step::ToolResult { answer, .. } => hide(&mut answer.text),
-      _ => {}
-    },
     What::Woken(all) | What::WokenMeanwhile(all) => {
       for of in all {
         match of {
-          Became::Task(of) => hide_in_task(of),
+          Became::Task(of) => {
+            hide(&mut of.command);
+            of.lines.iter_mut().for_each(hide);
+            hide(&mut of.printed);
+          }
           Became::Helper(of) => hide(&mut of.said),
           Became::Mail(of) => hide(&mut of.text),
           Became::File(_) => {}
@@ -240,28 +232,6 @@ pub(super) fn cover_what_is_cut(what: &mut What, cover: &Cover) {
     }
     What::Checked(checked) => hide(&mut checked.said),
     _ => {}
-  }
-}
-
-fn cover_arguments(value: &mut Value, cover: &Cover) {
-  match value {
-    Value::String(text) => *text = cover(take(text)),
-    Value::Number(number) => {
-      let number = number.to_string();
-      let covered = cover(number.clone());
-      if covered != number {
-        *value = covered.into();
-      }
-    }
-    Value::Array(all) => all.iter_mut().for_each(|value| cover_arguments(value, cover)),
-    Value::Object(all) => {
-      let covered = take(all).into_iter().map(|(name, mut value)| {
-        cover_arguments(&mut value, cover);
-        (cover(name), value)
-      });
-      *all = covered.collect();
-    }
-    Value::Null | Value::Bool(_) => {}
   }
 }
 
@@ -475,15 +445,6 @@ mod tests {
       ..Written::default()
     };
     assert_eq!(read("All is well.\n"), written);
-  }
-
-  #[test]
-  fn memory_has_no_half_of_a_secret_in_the_arguments_of_a_call() {
-    let cover: Cover = Arc::new(|text| text.replace("4711", "[hidden]").replace("path", "[hidden]"));
-    let mut arguments = serde_json::json!({"path": ["a 4711", 4711, 5, true], "b": {"c": "path"}});
-    cover_arguments(&mut arguments, &cover);
-    let covered = serde_json::json!({"[hidden]": ["a [hidden]", "[hidden]", 5, true], "b": {"c": "[hidden]"}});
-    assert_eq!(arguments, covered);
   }
 
   #[test]

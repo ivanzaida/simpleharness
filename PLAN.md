@@ -1031,10 +1031,11 @@ and its helpers is on the page `Worktrees and Helpers`.
   compacts by itself after the reply, it is asked for behind that, and gets only the end of the chat.
 - There is none while an agent works, asks or waits for a yes, while a goal is at work, at a limit, and in a chat that has only begun. Where
   such a request turns out not to come from the cache, the chat asks for no more.
-- What it sends of the chat has the secrets of the project and those for all blacked out, as the memory has. What an agent has of the
-  chat it sends as it is. So where there are such secrets, Claude Code and Codex get only the end of the chat, for nobody can look into
-  what they have, and a chat API does if one of them is in it. If the
-  value of one of them cannot be read, is gone or is damaged, nothing is asked.
+- An agent sends what it has of the chat as it is. So once a value that has to be hidden was added, replaced or removed since the last
+  reply, nothing is asked until the next one: a secret of the project or of all projects, the key of an account or a value of an MCP
+  server. The same after the runner was started again.
+- Where only the end of the chat is sent, the secrets of the project and those for all are blacked out in it, as in the memory. If the
+  value of one of them cannot be read, is gone or is damaged, nothing is asked at all.
 - "Suggest my next message" under General turns it off, and then nothing is asked.
 
 ## Not in the first version

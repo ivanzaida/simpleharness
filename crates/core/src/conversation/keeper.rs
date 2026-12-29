@@ -807,6 +807,7 @@ impl Keeper {
       self.shared.end_compacting(&compacts, Compacted::Stopped);
     }
     let turn = self.turn.take();
+    let hidden = turn.as_ref().and_then(|turn| turn.given.by.around.count_of_hidden());
     let full = turn.filter(|turn| turn.fill.wants_memory() && !turn.given.stop.is_cancelled());
     let full = full.map(|turn| turn.given.by).filter(|_| ended == Ended::Done);
     self.tell_news();
@@ -818,6 +819,7 @@ impl Keeper {
     let asked: Vec<_> = iter::from_fn(|| self.questions.try_recv().ok()).collect();
     let compacts = self.shared.change(|state| {
       session.into_iter().for_each(|session| state.remember(session));
+      state.suggestion_hears_of_hidden(hidden);
       state.end(ended);
       let by = full?;
       if state.asks_the_person() {

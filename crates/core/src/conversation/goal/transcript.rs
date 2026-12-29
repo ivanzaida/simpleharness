@@ -5,7 +5,7 @@ use simpleharness_link::chat::{Entry, What};
 use simpleharness_link::turn::{Helped, HelperNews, Step, take_back};
 
 use super::words::retold;
-use crate::conversation::memory::{Cover, cover_what_is_cut};
+use crate::conversation::memory::{Cover, cover_what_the_app_tells};
 use crate::conversation::woken::words as woken;
 
 /// In bytes, some 30,000 tokens.
@@ -50,7 +50,7 @@ impl Transcript {
 
   pub fn add(&mut self, mut entry: Entry) {
     if let Some(cover) = &self.cover {
-      cover_what_is_cut(&mut entry.what, cover);
+      cover_what_the_app_tells(&mut entry.what, cover);
     }
     let agent = self.agent.clone();
     let of = if entry.planned_by.is_none() {
@@ -109,13 +109,14 @@ impl Transcript {
         }
       }
       Step::ToolCall(call) => {
-        let used = format!("{} {}", call.tool, call.arguments);
+        // Before it is cut, for half a secret is not found.
+        let used = self.covered(format!("{} {}", call.tool, call.arguments));
         self.push(&format!("{who} calls"), both_ends(&used, MOST_OF_A_CALL), Of::Else);
       }
       Step::ToolResult { answer, .. } => {
         let most = self.most_of_a_result.unwrap_or(MOST_OF_A_RESULT);
         let how = if answer.failed { "This has failed:\n" } else { "" };
-        let text = format!("{how}{}", both_ends(&answer.text, most));
+        let text = format!("{how}{}", both_ends(&self.covered(answer.text), most));
         self.push(&format!("What {who} got back"), text, Of::Else);
       }
       _ => {}
@@ -150,6 +151,13 @@ impl Transcript {
     match behind.iter().map(String::len).sum::<usize>() <= room {
       true => newest(&written, most),
       false => format!("{last}\n\n{}", newest(behind, room)),
+    }
+  }
+
+  fn covered(&self, text: String) -> String {
+    match &self.cover {
+      Some(cover) => cover(text),
+      None => text,
     }
   }
 
