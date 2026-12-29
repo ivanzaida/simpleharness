@@ -20,8 +20,8 @@ use tokio::time::{Instant, sleep_until};
 
 use super::search::{Found, Query, SearchError};
 use super::{
-  Agent, AgentError, Browser, Endpoint, Fullness, LastLook, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess,
-  Turn, Turns, Unsettled, UsedUpModel, served,
+  Agent, AgentError, Browser, Endpoint, Fullness, LastLook, Meanwhile, Model, Part, Ran, Source, Standing, Steps,
+  ToolAccess, Turn, Turns, Unsettled, UsedUpModel, served,
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
@@ -216,6 +216,7 @@ impl ClaudeCode {
 
   async fn launch(&self, turn: Turn, access: &ToolAccess, folder: &TempDir) -> Result<Launch, AgentError> {
     let folder = folder.path();
+    let message = message_of(&turn);
     let servers = folder.join("mcp.json");
     write(&servers, &servers_file(access).to_string()).await?;
     let instructions = folder.join("instructions.md");
@@ -237,7 +238,7 @@ impl ClaudeCode {
       // Then it says when it takes one that comes while it works.
       .arg("--replay-user-messages")
       .keep_input_open()
-      .input(format!("{}\n", message(&turn.prompt, &turn.images)))
+      .input(format!("{}\n", message))
       .arg("--include-partial-messages")
       // Without this a conversation keeps the instructions of its first turn, whatever a later one brings.
       .args(["--system-prompt-snapshot", "off"])
@@ -418,18 +419,44 @@ async fn write(file: &Path, text: &str) -> Result<(), AgentError> {
   tokio::fs::write(file, text).await.map_err(unwritten)
 }
 
+/// Each message of the person is a block of its own if there are several.
+fn message_of(turn: &Turn) -> Value {
+  let is_of_person = |part: &Part| !part.is_earlier && !part.is_from_app;
+  if turn.parts.iter().filter(|part| is_of_person(part)).count() < 2 {
+    return message(&turn.prompt, &turn.images);
+  }
+  let blocks = turn
+    .parts
+    .chunk_by(|one, next| !is_of_person(one) && !is_of_person(next));
+  let content = blocks.flat_map(|parts| {
+    let texts: Vec<_> = parts.iter().map(|part| &*part.text).collect();
+    let images = parts.iter().flat_map(|part| &part.images);
+    blocks_of(&texts.join("\n\n"), images)
+  });
+  of_user(content.collect())
+}
+
 fn message(prompt: &str, images: &[Image]) -> Value {
+  of_user(blocks_of(prompt, images.iter()))
+}
+
+fn of_user(content: Vec<Value>) -> Value {
+  json!({"type": "user", "message": {"role": "user", "content": content}})
+}
+
+fn blocks_of<'a>(prompt: &str, images: impl Iterator<Item = &'a Image>) -> Vec<Value> {
   let mut content = Vec::new();
   // The API refuses a text of nothing but white space.
-  if images.is_empty() || !prompt.trim().is_empty() {
+  let mut images = images.peekable();
+  if images.peek().is_none() || !prompt.trim().is_empty() {
     // With its commands disabled it still answers `/usage` without the model, unless something comes before it.
     content.push(json!({"type": "text", "text": format!("\n{prompt}")}));
   }
-  content.extend(images.iter().map(|image| {
+  content.extend(images.map(|image| {
     let data = BASE64_STANDARD.encode(&image.bytes);
     json!({"type": "image", "source": {"type": "base64", "media_type": image.media_type, "data": data}})
   }));
-  json!({"type": "user", "message": {"role": "user", "content": content}})
+  content
 }
 
 /// Claude Code leaves a message out if one with the same number is in the conversation already.

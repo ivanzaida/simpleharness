@@ -46,7 +46,7 @@ use pages::Pages;
 use project::Lists;
 use refusal::refused;
 use room::kit;
-use room::{Agents, NewTool, OfSettings, Parts, Room, Which, begun, can_be_used, prepare_message};
+use room::{Agents, NewTool, OfSettings, Parts, Room, Which, begun, can_be_used, prepare_message, prepare_to_wait};
 use rooms::{AtDoor, Rooms};
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
@@ -501,7 +501,7 @@ impl Work {
       } => {
         says_something(&message)?;
         let chat = chats.chat(chat).await?;
-        prepare_message(&mut message, &CancellationToken::new()).await?;
+        prepare_to_wait(&mut message, &CancellationToken::new()).await?;
         let by = match chat.taken_out(waiting) {
           Some(by) => by,
           None => begun(&settings.now(), &with)?,

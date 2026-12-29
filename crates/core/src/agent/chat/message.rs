@@ -230,14 +230,14 @@ impl From<Part> for Message {
   }
 }
 
-pub fn written(instructions: &str, messages: &[Message], sees: bool) -> Vec<Value> {
+pub fn written(instructions: &str, messages: &[Message], sees: bool, takes_parts: bool) -> Vec<Value> {
   let mut written = Vec::new();
   if !instructions.is_empty() {
     written.push(json!({"role": "system", "content": instructions}));
   }
   // In OpenAI's format only the person's messages can have pictures, so one from a tool waits here until every call has
-  // its answer. Two messages of the person in a row become one, for the templates of some models do not take them. A server
-  // that takes pictures takes parts as well, and there each stays one of its own.
+  // its answer. Two messages of the person in a row become one, for the templates of some models do not take them. In it each
+  // is a part of its own, unless the server has shown that it takes none.
   let mut parts = Vec::new();
   let mut said = 0;
   for message in messages {
@@ -265,7 +265,7 @@ pub fn written(instructions: &str, messages: &[Message], sees: bool) -> Vec<Valu
       Message::Model {
         text, reasoning, calls, ..
       } => {
-        written.extend(person(std::mem::take(&mut parts), sees && said > 1));
+        written.extend(person(std::mem::take(&mut parts), takes_parts && said > 1));
         said = 0;
         let content = Some(text).filter(|text| !text.is_empty());
         let mut message = json!({"role": "assistant", "content": content});
@@ -295,7 +295,7 @@ pub fn written(instructions: &str, messages: &[Message], sees: bool) -> Vec<Valu
       }
     }
   }
-  written.extend(person(parts, sees && said > 1));
+  written.extend(person(parts, takes_parts && said > 1));
   written
 }
 

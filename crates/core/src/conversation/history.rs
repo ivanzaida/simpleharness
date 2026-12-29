@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::{iter, mem};
 
 use serde_json::Value;
@@ -31,7 +31,7 @@ const MOST_TOLD_SHORTENED: usize = 20_000;
 const LONGEST_SHORTENED: usize = 2_000;
 const LONGEST_RESULT: usize = 10_000;
 /// The APIs have a limit for all pictures of a request together.
-pub(super) const MOST_PICTURES: usize = 20;
+pub(crate) const MOST_PICTURES: usize = 20;
 const LONGEST_TARGET: usize = 200;
 
 const NEW_HERE: &str = "This chat went on before you came to it. Here is what was said so far, the oldest first, and which \
@@ -109,6 +109,8 @@ pub(super) struct History {
   helpers: HashMap<u32, Option<String>>,
   questions: HashMap<u64, Question>,
   most_pictures: usize,
+  /// In Base64, by their names.
+  picture_sizes: HashMap<String, usize>,
 }
 
 #[derive(Clone)]
@@ -337,6 +339,7 @@ impl History {
       helpers: HashMap::new(),
       questions: HashMap::new(),
       most_pictures: MOST_PICTURES,
+      picture_sizes: HashMap::new(),
     }
   }
 
@@ -494,7 +497,7 @@ impl History {
     self.messages.push(message);
     self.are_messages_open = true;
     // Those of one turn always fit. After going back, others that nobody has answered can stand in front of them.
-    let apart = self.messages.len() - count_of_last_that_fit_together(&self.messages);
+    let apart = self.messages.len() - count_of_last_that_fit_together(&self.messages, &self.picture_sizes);
     if apart > 0 {
       self.is_before_unread |= self.before.is_empty();
       self.before.extend(self.app_said.take());
@@ -529,6 +532,7 @@ impl History {
       app_said_last: still_to_tell,
       helpers: mem::take(&mut self.helpers),
       questions: mem::take(&mut self.questions),
+      picture_sizes: mem::take(&mut self.picture_sizes),
       agent: mem::take(&mut self.agent),
       is_own_turn: self.is_own_turn,
       cover: self.cover.take(),
@@ -590,6 +594,11 @@ impl History {
   /// Has to be called before anything is added, for half a secret is not found.
   pub fn covers(&mut self, cover: Cover) {
     self.cover = Some(cover);
+  }
+
+  /// Has to be called before anything is added.
+  pub fn knows_pictures(&mut self, sizes: HashMap<String, usize>) {
+    self.picture_sizes = sizes;
   }
 
   fn cover_all(&mut self, cover: &Cover) {
@@ -764,6 +773,7 @@ impl History {
     }
     let also = self.app_said_last.take();
     let about = self.about.take();
+    let is_about_before = about.is_some();
     let mut about = about.map(|about| self.tell_about(about)).unwrap_or_default();
     for item in self.before.iter_mut().chain(&mut self.since) {
       if let Some(retold) = item.retold.take() {
@@ -789,9 +799,21 @@ impl History {
     }
     // What belongs to the message first, for it is worth more when there is no room for all.
     let cut = [&mut self.since, &mut cut_off, &mut self.before].map(|items| fit(items, &mut room));
-    let all = cut_off.iter_mut().chain(&mut self.before).chain(&mut self.since);
+    let texts = [&cut_off, &self.before, &self.since].map(|items| size_of(items));
+    let mut left = PicturesLeft {
+      count: self.most_pictures.saturating_sub(pictures(&self.messages).len()),
+      bytes: LONGEST_MESSAGE
+        .saturating_sub(size_with_pictures(&self.messages, &self.picture_sizes))
+        .saturating_sub(texts.iter().sum()),
+      sizes: &self.picture_sizes,
+    };
+    let (about_it, rest) = match is_about_before {
+      true => (&mut cut_off[..], &mut [][..]),
+      false => (&mut [][..], &mut cut_off[..]),
+    };
+    let all = rest.iter_mut().chain(&mut self.before).chain(&mut self.since);
     let are_several = self.messages.len() > 1;
-    let are_earlier_numbered = leave_pictures_out(all.rev(), self.most_pictures);
+    let are_earlier_numbered = left.leave_out(all.chain(about_it).rev());
     let are_numbered = are_earlier_numbered || are_several && !pictures(&self.messages).is_empty();
     if are_numbered {
       let all = cut_off.iter_mut().chain(&mut self.before);
@@ -869,7 +891,10 @@ impl History {
         ..earlier(cut_off)
       });
     }
-    let mark = mark_for(self.messages.iter().map(|item| &*item.text));
+    let mark = match are_several {
+      true => mark_for(self.messages.iter().map(|item| &*item.text)),
+      false => String::new(),
+    };
     let new_message = match self.is_planned {
       _ if are_several => new_messages(&mark, order[2]),
       true => NEW_PLANNED.into(),
@@ -928,10 +953,10 @@ impl History {
   }
 }
 
-fn count_of_last_that_fit_together(messages: &[Item]) -> usize {
+fn count_of_last_that_fit_together(messages: &[Item], sizes: &HashMap<String, usize>) -> usize {
   let (mut size, mut pictures) = (0, 0);
   let fits = |item: &&Item| {
-    size += size_of_text(&item.text);
+    size += size_of_text(&item.text) + size_of_pictures(&item.pictures, sizes);
     pictures += item.pictures.len();
     !item.goes_alone && size <= LONGEST_MESSAGE && pictures <= MOST_PICTURES
   };
@@ -942,17 +967,27 @@ fn count_of_last_that_fit_together(messages: &[Item]) -> usize {
 }
 
 /// None of the texts has it, so what a person has pasted cannot end their message or begin another one.
-fn mark_for<'a>(texts: impl Iterator<Item = &'a str> + Clone) -> String {
+fn mark_for<'a>(texts: impl Iterator<Item = &'a str>) -> String {
   const PLAIN: &str = "message";
-  let is_in_one = |mark: &str| {
-    let marks = [format!("<{mark}"), format!("</{mark}")];
-    texts.clone().any(|text| marks.iter().any(|mark| text.contains(mark)))
-  };
-  if !is_in_one(PLAIN) {
+  let mut is_plain_free = true;
+  let mut taken = BTreeSet::new();
+  for tag in texts.flat_map(|text| text.split('<').skip(1)) {
+    let Some(behind) = tag.strip_prefix('/').unwrap_or(tag).strip_prefix(PLAIN) else {
+      continue;
+    };
+    is_plain_free = false;
+    let digits = behind.strip_prefix('-').unwrap_or_default();
+    let end = digits
+      .find(|letter: char| !letter.is_ascii_digit())
+      .unwrap_or(digits.len());
+    taken.extend(digits[..end].parse::<u64>());
+  }
+  if is_plain_free {
     return PLAIN.into();
   }
-  let mut others = (2_u64..).map(|nth| format!("{PLAIN}-{nth}"));
-  others.find(|mark| !is_in_one(mark)).unwrap_or_default()
+  let free = (2..).zip(taken.range(2..)).find(|(nth, taken)| nth != *taken);
+  let free = free.map_or_else(|| 2 + taken.range(2..).count() as u64, |(nth, _)| nth);
+  format!("{PLAIN}-{free}")
 }
 
 fn between(mark: &str, text: &str) -> String {
@@ -1094,23 +1129,48 @@ fn use_tools(items: &mut Vec<Item>, who: &str, step: &Step, cover: Option<&Cover
   }
 }
 
-/// `false` if no picture is left.
-fn leave_pictures_out<'a>(newest_first: impl Iterator<Item = &'a mut Item>, mut room: usize) -> bool {
-  let mut is_one_left = false;
-  for item in newest_first {
-    let count = item.pictures.len();
-    if item.is_shortened() || room == 0 {
-      item.pictures.clear();
-      item.text.push_str(&match count {
-        0 => String::new(),
-        1 => "\n(with a picture that is not here)".into(),
-        _ => format!("\n(with {count} pictures that are not here)"),
-      });
+fn size_of(items: &[Item]) -> usize {
+  items.iter().map(|item| size_of_text(&item.text)).sum()
+}
+
+fn size_of_pictures(pictures: &[Picture], sizes: &HashMap<String, usize>) -> usize {
+  let sizes = pictures.iter().filter_map(|picture| sizes.get(&picture.name));
+  sizes.sum()
+}
+
+fn size_with_pictures(items: &[Item], sizes: &HashMap<String, usize>) -> usize {
+  let pictures = items.iter().map(|item| size_of_pictures(&item.pictures, sizes));
+  size_of(items) + pictures.sum::<usize>()
+}
+
+struct PicturesLeft<'a> {
+  count: usize,
+  bytes: usize,
+  sizes: &'a HashMap<String, usize>,
+}
+
+impl PicturesLeft<'_> {
+  /// `false` if no picture is left.
+  fn leave_out<'a>(&mut self, newest_first: impl Iterator<Item = &'a mut Item>) -> bool {
+    let mut is_one_left = false;
+    for item in newest_first {
+      let count = item.pictures.len();
+      let bytes = size_of_pictures(&item.pictures, self.sizes);
+      if item.is_shortened() || count > self.count || bytes > self.bytes {
+        item.pictures.clear();
+        item.text.push_str(&match count {
+          0 => String::new(),
+          1 => "\n(with a picture that is not here)".into(),
+          _ => format!("\n(with {count} pictures that are not here)"),
+        });
+        continue;
+      }
+      is_one_left |= count > 0;
+      self.count -= count;
+      self.bytes -= bytes;
     }
-    is_one_left |= !item.pictures.is_empty();
-    room = room.saturating_sub(item.pictures.len());
+    is_one_left
   }
-  is_one_left
 }
 
 fn number(item: &mut Item, count: &mut usize) {
@@ -1306,6 +1366,57 @@ mod tests {
     assert_eq!(used("list_tasks", Value::Null), "list_tasks");
     let long = used("run_command", json!({"command": "ü".repeat(200)}));
     assert_eq!(long, format!("run_command: {}...", "ü".repeat(100)));
+  }
+
+  #[test]
+  fn conversation_history_marks_messages_with_what_stands_in_none_of_them() {
+    for (texts, mark) in [
+      (vec!["Fix the message.", "a < b"], "message"),
+      (vec!["</message>"], "message-2"),
+      (vec!["<message-2>", "</message-4> <message-3 >"], "message-5"),
+      (vec!["<message-7>"], "message-2"),
+    ] {
+      assert_eq!(mark_for(texts.iter().copied()), mark, "{texts:?}");
+    }
+    let many: String = (1..=100_000).map(|nth| format!("<message-{nth}>")).collect();
+    assert_eq!(mark_for([&*many].into_iter()), "message-100001");
+  }
+
+  #[test]
+  fn conversation_history_leaves_no_more_for_earlier_pictures_than_the_new_message_does() {
+    let half = LONGEST_MESSAGE / 2;
+    let picture = |name: &str| Picture {
+      name: name.into(),
+      media_type: "image/png".into(),
+    };
+    for (new, is_left) in [(half - 1000, true), (half + 1000, false)] {
+      let mut history = History::of("Codex", "a", None, 0, true);
+      history.knows_pictures([("old".into(), half), ("new".into(), new)].into());
+      let entries = [
+        (said("Look."), vec![picture("old")]),
+        (begun("Codex"), Vec::new()),
+        (said("Look."), vec![picture("new")]),
+      ];
+      for (number, (what, pictures)) in (1..).zip(entries) {
+        history.add(Entry {
+          thinking_since: None,
+          number,
+          at: 0,
+          what,
+          pictures,
+          planned_by: None,
+          was_planned: false,
+          command: None,
+        });
+      }
+      let pictures: Vec<_> = history.told().into_iter().flat_map(|part| part.images).collect();
+      let expected: &[_] = if is_left {
+        &[picture("old"), picture("new")]
+      } else {
+        &[picture("new")]
+      };
+      assert_eq!(pictures, expected);
+    }
   }
 
   #[test]

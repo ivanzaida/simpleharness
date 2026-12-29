@@ -152,7 +152,8 @@ pub(super) fn go_back(
       newest: number,
     };
   }
-  let (undone_time, untold) = (gone.at..now + 1, gone.told);
+  let undone_since = if gone.at == 0 { now } else { gone.at };
+  let (undone_time, untold) = (undone_since..now + 1, gone.told);
   let (still_there, gone): (_, Vec<_>) = gone.helpers.iter().partition(|helper| staying.contains_key(helper));
   forget_helpers(change, chat, &json(&gone)?)?;
   let last = staying
@@ -227,7 +228,10 @@ impl Gone {
       if (tells || gone.at == 0 || names_pictures(entry))
         && let Ok(Entry { at, what, pictures, .. }) = serde_json::from_str(entry)
       {
-        gone.at = if gone.at == 0 { at } else { gone.at };
+        // One that has waited has the time at which it was sent, and what began while it waited stays.
+        if gone.at == 0 && !matches!(what, What::Said(_) | What::SentBy { .. } | What::SaidMeanwhile(_)) {
+          gone.at = at;
+        }
         gone.pictures.extend(pictures.into_iter().map(|picture| picture.name));
         match what {
           What::Begun(by) => {
@@ -345,7 +349,7 @@ fn put_back_in_list(change: &Transaction, chat: ChatId) -> rusqlite::Result<Opti
       continue;
     }
     if let Ok(entry) = serde_json::from_str::<Entry>(entry) {
-      at = at.or(Some(entry.at));
+      at = at.max(Some(entry.at));
       if let What::Ended(ended) = &entry.what {
         outcome = Some(Outcome::from(ended));
       }

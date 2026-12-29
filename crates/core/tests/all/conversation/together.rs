@@ -277,7 +277,6 @@ async fn together_only_as_much_goes_as_one_message_may_have() {
     (vec![of_pictures(12), of_pictures(8)], vec![2]),
     (vec![of_pictures(12), of_pictures(9)], vec![1, 1]),
     (vec![of_pictures(20), message("And?")], vec![2]),
-    (vec![of_pictures(25), message("And?")], vec![1, 1]),
   ] {
     let go = CancellationToken::new();
     let turns = [until(&go, vec![]), answers("One."), answers("Two.")];
@@ -421,6 +420,7 @@ async fn together_one_that_was_left_by_going_back_is_only_told_to_what_cannot_go
     let own: Vec<_> = turn.parts.iter().filter(|part| !part.is_earlier).collect();
     assert_eq!(own.len(), 1, "only the new one is what it is asked for");
     assert_eq!(own[0].images.len(), count);
+    assert_eq!(turn.images.len(), if count == 20 { 20 } else { 1 });
     assert_eq!(own[0].text.contains("<review>"), is_command);
     let earlier = turn.parts.iter().find(|part| part.is_earlier).unwrap();
     let begins = "Here is what the user had written before";
@@ -489,4 +489,34 @@ async fn together_each_has_the_time_at_which_it_was_sent() {
     .rev()
     .find(|entry| matches!(entry.what, What::Begun(_)));
   assert!(sent_at("Beta.") + 30 <= begun.unwrap().at);
+}
+
+#[tokio::test]
+async fn together_one_with_too_many_pictures_goes_to_nobody_and_keeps_all_of_them() {
+  let go = CancellationToken::new();
+  let agent = Script::new([until(&go, vec![])]);
+  let (_runner, chat, mut shown) = working(&agent).await;
+  let many = Message {
+    images: (0..21).map(|nth| image(&[nth])).collect(),
+    ..message("Look.")
+  };
+  waits_with(&chat, many.clone()).await;
+  waits(&chat, "And?", "Codex").await;
+  go.cancel();
+  assert!(in_time(chat.follows()).await);
+  let (next, ..) = chat.next_to_send().unwrap();
+  let refused = in_time(chat.send(next, by("Codex", &agent))).await;
+  assert!(matches!(refused, Err(ChatError::TooManyPictures)), "{refused:?}");
+  let why = Refusal {
+    kind: FailureKind::Other,
+    told: ChatError::TooManyPictures.told(),
+  };
+  assert!(chat.cannot_go(next, why.clone()));
+  shown
+    .until_waiting(&[("Look.", Goes::NotSent(Some(why))), ("And?", NOT_SENT)])
+    .await;
+  assert!(matches!(chat.send_now(next), Err(ChatError::TooManyPictures)));
+  let (taken, _) = chat.take_out(next, pending()).await.unwrap().unwrap();
+  assert_eq!(taken, many);
+  assert_eq!(agent.turns().len(), 1);
 }

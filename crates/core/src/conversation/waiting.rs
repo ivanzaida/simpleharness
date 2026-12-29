@@ -145,8 +145,14 @@ impl Slot {
     self.is_sent_alone || planned.is_some() || command.is_some() || script.is_some()
   }
 
+  fn has_too_many_pictures(&self) -> bool {
+    self.letter.pictures.len() > MOST_PICTURES
+  }
+
   fn goes_after_step(&self, by: &Begun) -> bool {
-    (self.steers || self.letter.planned.is_some()) && self.letter.goes_into_a_turn_of(by)
+    !self.has_too_many_pictures()
+      && (self.steers || self.letter.planned.is_some())
+      && self.letter.goes_into_a_turn_of(by)
   }
 }
 
@@ -718,6 +724,11 @@ impl Queue {
     !gone.is_empty()
   }
 
+  /// A runner before this one has taken it like that.
+  pub fn has_too_many_pictures(&self, number: u64) -> bool {
+    self.find(number).is_some_and(Slot::has_too_many_pictures)
+  }
+
   pub fn is_compact(&self, number: u64) -> bool {
     self
       .find(number)
@@ -792,6 +803,9 @@ impl State {
     let is_on_its_way = |slot: &Slot| slot.is_given || slot.steers && self.is_answering();
     if !self.is_planned(number) && self.queue.find(number).is_none_or(is_on_its_way) {
       return Ok(false);
+    }
+    if self.queue.has_too_many_pictures(number) {
+      return Err(ChatError::TooManyPictures);
     }
     let is_answering = self.is_answering();
     if !is_answering {

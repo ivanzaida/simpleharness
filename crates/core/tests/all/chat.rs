@@ -2488,25 +2488,33 @@ async fn chat_runs_several_tasks_of_one_step_at_the_same_time_and_nothing_else()
 }
 
 #[tokio::test]
-async fn chat_keeps_messages_of_the_person_apart_where_a_server_takes_parts() {
+async fn chat_keeps_messages_of_the_person_apart_unless_the_server_takes_no_parts() {
   let person = |text: &str| Part {
     is_earlier: false,
     ..told(text, Vec::new())
   };
-  for sees in [true, false] {
-    let desk = Desk::with([]);
-    let model = Model::start([Say::text("Both.")]).await;
+  let no_parts = refusal(
+    400,
+    r#"{"error": {"message": "invalid type: sequence, expected a string"}}"#,
+  );
+  let parts = json!([{"type": "text", "text": "Alpha."}, {"type": "text", "text": "Beta."}]);
+  let one = json!("Alpha.\n\nBeta.");
+  for (answers, expected) in [
+    (vec![Say::text("Both.")], vec![parts.clone()]),
+    (vec![no_parts, Say::text("Both.")], vec![parts, one]),
+  ] {
+    let model = Model::start(answers).await;
     let turn = Turn {
       parts: vec![person("Alpha."), person("Beta.")],
-      ..turn("Alpha.\n\nBeta.", desk, None)
+      ..turn("Alpha.\n\nBeta.", Desk::with([]), None)
     };
-    let (_, end) = finish(Kept::new().api(&model.url).with_sight(sees), turn).await;
+    let (_, end) = finish(Kept::new().api(&model.url), turn).await;
     assert!(matches!(end, End::Done), "{end:?}");
-    let expected = match sees {
-      true => json!([{"type": "text", "text": "Alpha."}, {"type": "text", "text": "Beta."}]),
-      false => json!("Alpha.\n\nBeta."),
-    };
-    let sent = &model.asked()[0].body["messages"];
-    assert_eq!(sent.as_array().unwrap().last().unwrap()["content"], expected);
+    let sent = sent(&model);
+    let last: Vec<_> = sent
+      .iter()
+      .map(|sent| sent.last().unwrap()["content"].clone())
+      .collect();
+    assert_eq!(last, expected);
   }
 }

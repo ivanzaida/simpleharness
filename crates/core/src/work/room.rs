@@ -24,7 +24,7 @@ use crate::agent::{self, Agent};
 use crate::browser::Browser;
 use crate::clock::Clock;
 use crate::commands::{Commands, OfProject, SoFar};
-use crate::conversation::{Answerer, Around, Chat, ChatError, Chats, Cover, Forgotten, size};
+use crate::conversation::{Answerer, Around, Chat, ChatError, Chats, Cover, Forgotten, MOST_PICTURES, size};
 use crate::event::{Failure, FailureKind};
 use crate::helpers::{Helpers, Past};
 use crate::mcp::Servers;
@@ -746,6 +746,14 @@ impl Room {
 }
 
 pub(super) async fn prepare_message(message: &mut Message, given_up: &CancellationToken) -> Result<(), Refusal> {
+  if message.images.len() > MOST_PICTURES {
+    return Err(of_chat(ChatError::TooManyPictures));
+  }
+  prepare_to_wait(message, given_up).await
+}
+
+/// Also with too many pictures, for what a runner before this one has taken goes back as it was.
+pub(super) async fn prepare_to_wait(message: &mut Message, given_up: &CancellationToken) -> Result<(), Refusal> {
   message.images = pictures::fit(std::mem::take(&mut message.images), given_up).await?;
   match size(message) > LONGEST_MESSAGE {
     true => Err(refused(told!("chat.message_too_long"))),

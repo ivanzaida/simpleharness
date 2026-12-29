@@ -76,7 +76,7 @@ pub use goal::Due;
 pub(crate) use goal::TABLES as GOALS;
 pub(crate) use goal::why_of;
 pub(crate) use helpers::{Again, LABELS, MailOfHelpers, Retold};
-pub(crate) use history::CutOff;
+pub(crate) use history::{CutOff, MOST_PICTURES};
 pub(crate) use later::TABLES as LATER;
 pub use later::{MOST as MOST_PLANNED, Plans, TakenBack, ToPlan, Upcoming, stopped};
 pub use list::{Happened, ListNews, ListWatch, Listener};
@@ -123,6 +123,8 @@ pub enum ChatError {
   #[error("{}", self.told())]
   TooManyWait,
   #[error("{}", self.told())]
+  TooManyPictures,
+  #[error("{}", self.told())]
   TooManyPlanned,
   #[error("{}", self.told())]
   TooManyRuns,
@@ -164,6 +166,7 @@ impl ChatError {
       Self::ReplyGone => told!("chat.reply_gone"),
       Self::ReplyGoesOn => told!("chat.reply_goes_on"),
       Self::TooManyWait => told!("chat.too_many_wait", count = waiting::MOST),
+      Self::TooManyPictures => told!("chat.too_many_pictures", count = MOST_PICTURES),
       Self::TooManyPlanned => told!("later.too_many", count = later::MOST),
       Self::TooManyRuns => told!("chat.too_many_runs", count = scripts::MOST),
       Self::Runs => told!("chat.runs"),
@@ -659,7 +662,13 @@ impl Chat {
 
   /// With all that go together with it. `false` if it is not the next one any more.
   pub async fn send(&self, waiting: u64, by: Answerer) -> Result<bool, ChatError> {
-    let reason = self.shared.state().queue.reason(waiting);
+    let (reason, has_too_many_pictures) = {
+      let queue = &self.shared.state().queue;
+      (queue.reason(waiting), queue.has_too_many_pictures(waiting))
+    };
+    if has_too_many_pictures {
+      return Err(ChatError::TooManyPictures);
+    }
     let enters = |state: &mut State| state.enter_as_next(waiting);
     self.begin_by_itself(reason, by, enters).await
   }

@@ -541,6 +541,16 @@ pub(super) fn picture(look: &Connection, chat: ChatId, name: &str) -> rusqlite::
   found.optional()
 }
 
+/// In Base64.
+pub(super) fn picture_sizes(look: &Connection, chat: ChatId) -> rusqlite::Result<HashMap<String, usize>> {
+  let mut find = look.prepare_cached("SELECT name, length(bytes) FROM chat_pictures WHERE chat = ?")?;
+  let sizes = find.query_map([sql(chat)], |row| {
+    let bytes = row.get::<_, i64>(1)?.unsigned_abs() as usize;
+    Ok((row.get(0)?, bytes.div_ceil(3) * 4))
+  })?;
+  sizes.collect()
+}
+
 pub(super) fn texts(look: &Connection, chat: ChatId, hashes: Vec<String>) -> rusqlite::Result<Texts> {
   let mut find = look.prepare_cached("SELECT text FROM chat_texts WHERE chat = ? AND hash = ?")?;
   let mut texts = Texts::new();
