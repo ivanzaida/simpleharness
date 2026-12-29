@@ -25,6 +25,8 @@ use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const TEN_LINES: f32 = 196.0;
+/// What a step has to run for before the line at work tells of it.
+const TOLD_OF_AFTER: Duration = Duration::from_millis(500);
 const ROW_AND_REST_BELOW: f32 = 8.0 + 24.0 + 8.0;
 
 fn with(chat: Conversation) -> Stage {
@@ -94,9 +96,24 @@ fn opens(screen: &mut Screen<'_>, says: &str, what: &str) -> String {
   let line = step(screen, says);
   tabs_to(screen, &line);
   screen.key("Enter");
-  let below = format!("{line}-{what}");
-  screen.awaits_id(&below);
-  below
+  below(screen, &line, what)
+}
+
+/// What the line at work has below it bears the name of the step.
+#[track_caller]
+fn below(screen: &mut Screen<'_>, line: &str, what: &str) -> String {
+  if !line.starts_with("at-work") {
+    let below = format!("{line}-{what}");
+    screen.awaits_id(&below);
+    return below;
+  }
+  let mut found = None;
+  screen.until(&format!("the step at work has its {what}"), |screen| {
+    let ids = screen.ids("step-");
+    found = ids.into_iter().find(|id| id.ends_with(&format!("-{what}")));
+    found.is_some()
+  });
+  found.unwrap()
 }
 
 fn numbered(lines: usize) -> String {
@@ -122,10 +139,18 @@ fn all(screen: &Screen<'_>, begin: &str) -> Vec<String> {
 
 #[track_caller]
 fn step(screen: &mut Screen<'_>, says: &str) -> String {
+  let find = |screen: &mut Screen<'_>| {
+    let steps = all(screen, "step-");
+    let at_work = screen.ids("at-work").into_iter().filter(|id| !id.ends_with("-told"));
+    steps.into_iter().chain(at_work).find(|id| screen.text(id).contains(says))
+  };
+  screen.settle();
+  if find(screen).is_none() {
+    screen.wait(TOLD_OF_AFTER);
+  }
   let mut found = None;
   screen.until(&format!("a step says “{says}”"), |screen| {
-    let steps = all(screen, "step-");
-    found = steps.into_iter().find(|id| screen.text(id).contains(says));
+    found = find(screen);
     found.is_some()
   });
   found.unwrap()
@@ -784,7 +809,7 @@ fn transcript_says_what_of_a_long_output_is_not_shown_and_what_is_not_kept() {
     let running = step(&mut screen, command);
     screen.click(&running);
     screen.awaits(last);
-    let output = format!("{running}-output");
+    let output = below(&mut screen, &running, "output");
     screen.scroll(&output, -1_000_000.0);
     screen.until("its beginning is there", |screen| screen.text(&output).contains(says));
     screen.click(&running);
@@ -978,7 +1003,8 @@ fn transcript_makes_a_short_output_no_higher_than_it_is() {
   screen.click(&running);
   screen.awaits("running 3 tests");
   screen.settle();
-  let height = screen.bounds(&format!("{running}-output")).height;
+  let output = below(&mut screen, &running, "output");
+  let height = screen.bounds(&output).height;
   assert_eq!(height, 7.0 * 18.0 + 16.0);
 }
 
@@ -1031,11 +1057,10 @@ fn transcript_shows_a_file_while_it_is_written() {
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   let writing = step(&mut screen, "Writing rows.rs");
-  let file = format!("{writing}-file");
   screen.settle();
-  assert!(!screen.is_there(&file), "it does not open by itself");
+  assert!(!screen.shows("let row_1 = 1;"), "it does not open by itself");
   screen.click(&writing);
-  screen.awaits_id(&file);
+  let file = below(&mut screen, &writing, "file");
   assert!(screen.shows("let row_1 = 1;"), "of a long one the beginning is there");
   assert!(!screen.shows("let row_40 = 40;"));
   screen.click(&writing);

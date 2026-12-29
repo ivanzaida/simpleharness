@@ -53,7 +53,7 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 58] = [
+const WORDS: [&str; 59] = [
   "tally",
   "read",
   "edit",
@@ -72,6 +72,7 @@ const WORDS: [&str; 58] = [
   "question",
   "questions",
   "plan",
+  "steps",
   "propose",
   "delegate",
   "pair",
@@ -1103,6 +1104,24 @@ async fn practice_works_along_a_plan() {
     assert_eq!((plan.len(), count("completed")), (10, done));
     assert_eq!(count("in_progress"), usize::from(done < 10));
   }
+}
+
+#[tokio::test]
+async fn practice_takes_steps_and_thinks_aloud_between_them() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  assert_eq!(chatting.say_and_allow("steps").await.len(), 3);
+  let calls = chatting.calls();
+  assert!(calls.iter().all(|(_, answer)| !answer.failed), "{calls:?}");
+  assert_eq!(calls.len(), 31);
+  let since = chatting.since();
+  let is_command = |what: &What| matches!(what, What::Step(Step::ToolCall(call)) if call.tool == "run_command");
+  let first = since.iter().position(is_command).unwrap();
+  let begins_with = &since[first..];
+  let ended = |what: &What| matches!(what, What::Step(Step::ToolResult { .. }));
+  let all_at_once = begins_with.iter().take_while(|what| !ended(what));
+  assert_eq!(all_at_once.filter(|what| is_command(what)).count(), 3);
+  assert!(since.iter().any(|what| matches!(what, What::Step(Step::Thought(_)))));
 }
 
 #[tokio::test]

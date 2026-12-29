@@ -166,6 +166,10 @@ pub async fn secret(scene: &mut Scene<'_>) {
   }
 }
 
+pub fn pause(seconds: u32, says: &str) -> String {
+  format!("{SLEEP} {seconds}; {SAY}'{says}: done'")
+}
+
 pub async fn failing(scene: &mut Scene<'_>) {
   scene.say("I run the tests once more.").await;
   let run = json!({"command": FAILING, "description": "Run the tests for CSV files"});

@@ -129,3 +129,115 @@ pub fn since(line: &Line) -> Option<u64> {
     _ => None,
   }
 }
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::story::{Did, Key, Opens, Step};
+
+  fn step(number: u64, since: u64) -> Arc<Line> {
+    let did = Did {
+      key: "steps.group.used",
+      key_of_helper: "steps.group.used",
+      places: Vec::new(),
+      has_chat: false,
+    };
+    Arc::new(Line {
+      key: Key::Entry(number),
+      says: Says::Step(Step {
+        state: State::Running { since },
+        did,
+        lines: None,
+        result: Vec::new(),
+        pictures: Arc::default(),
+        opens: Opens::Nothing,
+      }),
+    })
+  }
+
+  fn work(does: Does, since: u64, running: &[(u64, u64)]) -> AtWork {
+    AtWork {
+      turn: 1,
+      does,
+      since,
+      running: running.iter().map(|(number, since)| step(*number, *since)).collect(),
+    }
+  }
+
+  fn says(pace: &mut Pace, now: u64, work: &AtWork) -> (String, u64) {
+    let (told, _) = pace.at(now, work);
+    let says = match told.now {
+      Now::Runs(steps) => steps.iter().map(|line| line.key.to_string()).collect::<Vec<_>>().join(" "),
+      now => format!("{now:?}"),
+    };
+    (says, told.since)
+  }
+
+  #[test]
+  fn at_work_tells_of_no_step_that_is_over_within_half_a_second() {
+    let mut pace = Pace::default();
+    let thinks = work(Does::Thinks, 0, &[]);
+    assert_eq!(says(&mut pace, 1000, &thinks), ("Thinks".into(), 0));
+    let runs = work(Does::Waits, 1000, &[(5, 1000)]);
+    let (told, next) = pace.at(1499, &runs);
+    assert_eq!((told.now, told.since, next), (Now::Thinks, 0, Some(1500)));
+    assert_eq!(
+      says(&mut pace, 1499, &work(Does::Thinks, 1499, &[])),
+      ("Thinks".into(), 0),
+      "it has thought all the time"
+    );
+    assert_eq!(says(&mut pace, 1500, &runs), ("5".into(), 1000));
+  }
+
+  #[test]
+  fn at_work_thinks_no_less_than_half_a_second_between_two_steps() {
+    let mut pace = Pace::default();
+    let runs = work(Does::Waits, 0, &[(5, 0)]);
+    assert_eq!(says(&mut pace, 900, &runs), ("5".into(), 0));
+    let thinks = work(Does::Thinks, 1000, &[]);
+    assert_eq!(says(&mut pace, 1000, &thinks), ("5".into(), 0));
+    assert_eq!(says(&mut pace, 1499, &thinks), ("5".into(), 0));
+    assert_eq!(says(&mut pace, 1500, &thinks), ("Thinks".into(), 1000));
+    let next = work(Does::Waits, 1100, &[(6, 1100)]);
+    assert_eq!(says(&mut pace, 1600, &next), ("Thinks".into(), 1000));
+    assert_eq!(says(&mut pace, 2000, &next), ("6".into(), 1100));
+
+    let gap = work(Does::Thinks, 3000, &[]);
+    assert_eq!(says(&mut pace, 3000, &gap).0, "6");
+    let soon = work(Does::Waits, 3300, &[(7, 3300)]);
+    assert_eq!(says(&mut pace, 3600, &soon).0, "6", "7 is told of in a moment");
+    assert_eq!(says(&mut pace, 3800, &soon).0, "7");
+  }
+
+  #[test]
+  fn at_work_goes_back_to_thinking_while_one_short_step_follows_the_other() {
+    let mut pace = Pace::default();
+    says(&mut pace, 900, &work(Does::Waits, 0, &[(5, 0)]));
+    for now in (1000..=2000).step_by(100) {
+      let short = work(Does::Waits, now, &[(now, now)]);
+      let told = says(&mut pace, now, &short).0;
+      assert_eq!(told, if now < 1600 { "5" } else { "Thinks" }, "at {now}");
+    }
+  }
+
+  #[test]
+  fn at_work_says_at_once_that_it_writes_and_counts_after_three_seconds() {
+    let mut pace = Pace::default();
+    says(&mut pace, 900, &work(Does::Waits, 0, &[(5, 0)]));
+    let writes = work(Does::Writes, 1000, &[]);
+    let (told, next) = pace.at(1000, &writes);
+    assert_eq!((told.now, told.counts, next), (Now::Writes, false, Some(4000)));
+    let (told, next) = pace.at(4000, &writes);
+    assert_eq!((told.now, told.counts, next), (Now::Writes, true, None));
+  }
+
+  #[test]
+  fn at_work_names_the_step_that_has_run_longest_and_only_those_that_are_told_of() {
+    let mut pace = Pace::default();
+    let runs = work(Does::Waits, 0, &[(5, 0), (6, 200), (7, 900)]);
+    assert_eq!(says(&mut pace, 1000, &runs), ("5 6".into(), 0));
+    assert_eq!(says(&mut pace, 1400, &runs), ("5 6 7".into(), 0));
+    let fewer = work(Does::Waits, 0, &[(7, 900)]);
+    assert_eq!(says(&mut pace, 1500, &fewer), ("7".into(), 900));
+  }
+}
