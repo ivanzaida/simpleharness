@@ -12,9 +12,16 @@ use crate::story::Key;
 #[derive(Default)]
 pub struct Queue {
   next: u64,
+  /// The window in which files are chosen can stay open while another message comes into the box.
+  choosing: Vec<Choosing>,
   read: VecDeque<Reading>,
   message: Message,
   sent: Option<Draft>,
+}
+
+struct Choosing {
+  number: u64,
+  draft: Draft,
 }
 
 struct Reading {
@@ -55,6 +62,26 @@ impl Queue {
     self.next
   }
 
+  pub fn begins_to_choose(&mut self, draft: Draft) -> u64 {
+    self.next += 1;
+    self.choosing.push(Choosing {
+      number: self.next,
+      draft,
+    });
+    self.next
+  }
+
+  /// `None` as with `draft_of`.
+  pub fn has_chosen(&mut self, choosing: u64, what: ToRead) -> Option<u64> {
+    let at = self.choosing.iter().position(|one| one.number == choosing)?;
+    let Choosing { draft, .. } = self.choosing.remove(at);
+    Some(self.joins(what, draft))
+  }
+
+  pub fn times_choosing(&self, draft: &Draft) -> usize {
+    self.choosing.iter().filter(|one| one.draft == *draft).count()
+  }
+
   /// `None` if nobody wants it any more.
   pub fn draft_of(&self, number: u64) -> Option<Draft> {
     let own = self.read.iter().find(|reading| reading.number == number);
@@ -92,11 +119,14 @@ impl Queue {
 
   pub fn forgets(&mut self, draft: &Draft) {
     self.read.retain(|reading| reading.draft != *draft);
+    self.choosing.retain(|one| one.draft != *draft);
   }
 
   pub fn moves(&mut self, from: &Draft, to: &Draft) {
     let own = self.read.iter_mut().filter(|reading| reading.draft == *from);
     own.for_each(|reading| reading.draft = to.clone());
+    let own = self.choosing.iter_mut().filter(|one| one.draft == *from);
+    own.for_each(|one| one.draft = to.clone());
   }
 
   pub fn sends(&mut self, draft: Draft) -> bool {

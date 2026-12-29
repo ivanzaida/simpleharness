@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use futures_util::FutureExt;
-use futures_util::future::join_all;
+use futures_util::future::{BoxFuture, Shared, join_all};
 use lurq::app::events::ClipboardImage;
 use lurq::core::Signal;
 use simpleharness_link::chat::Picture;
@@ -38,16 +38,22 @@ pub struct Attaching {
 impl Attaching {
   pub fn chosen(&self, words: &Words) {
     let (choosing, own) = (self.desk.outside.pictures(words, &self.desk.window), self.clone());
+    let (queue, kept_open) = (Queue::of(&self.chat), self.chat.keep_open());
+    let number = change(&queue, |queue| queue.begins_to_choose(self.chat.in_box_untracked()));
     // Not as `desk.spawn` does it: a closing window would wait for a dialog that is open, or for a slow drive.
     self.desk.runtime().spawn(async move {
+      let _kept_open = kept_open;
       let chosen = choosing.await;
-      own.files(chosen.iter().filter_map(|file| Some(file.path()?.to_owned())).collect());
+      let what = of_files(chosen.iter().filter_map(|file| Some(file.path()?.to_owned())).collect());
+      let read = what.read.clone();
+      if let Some(number) = change(&queue, |queue| queue.has_chosen(number, what)) {
+        own.comes_once_read(number, read);
+      }
     });
   }
 
   pub fn files(&self, files: Vec<PathBuf>) {
-    let pictures = files.iter().filter(|file| media_type(file).is_some()).count();
-    self.reads(pictures, apart(move || read(&files)));
+    self.goes_on_with(of_files(files));
   }
 
   pub fn pasted(&self, picture: ClipboardImage) {
@@ -65,15 +71,19 @@ impl Attaching {
   }
 
   pub fn reads(&self, pictures: usize, read: impl Future<Output = Read> + Send + 'static) {
-    self.goes_on_with(ToRead {
-      pictures,
-      read: read.boxed().shared(),
-    });
+    self.goes_on_with(to_read(pictures, read));
   }
 
   pub fn goes_on_with(&self, what: ToRead) {
-    let (own, queue, read) = (self.clone(), Queue::of(&self.chat), what.read.clone());
-    let number = change(&queue, |queue| queue.joins(what, own.chat.in_box_untracked()));
+    let read = what.read.clone();
+    let number = change(&Queue::of(&self.chat), |queue| {
+      queue.joins(what, self.chat.in_box_untracked())
+    });
+    self.comes_once_read(number, read);
+  }
+
+  fn comes_once_read(&self, number: u64, read: Shared<BoxFuture<'static, Read>>) {
+    let (own, queue) = (self.clone(), Queue::of(&self.chat));
     let kept_open = self.chat.keep_open();
     self.desk.runtime().spawn(async move {
       let _kept_open = kept_open;
@@ -169,6 +179,18 @@ pub struct Read {
   pub pictures: Vec<Attached>,
   pub others: Vec<String>,
   pub no_longer_kept: usize,
+}
+
+fn to_read(pictures: usize, read: impl Future<Output = Read> + Send + 'static) -> ToRead {
+  ToRead {
+    pictures,
+    read: read.boxed().shared(),
+  }
+}
+
+fn of_files(files: Vec<PathBuf>) -> ToRead {
+  let pictures = files.iter().filter(|file| media_type(file).is_some()).count();
+  to_read(pictures, apart(move || read(&files)))
 }
 
 async fn apart(read: impl FnOnce() -> Read + Send + 'static) -> Read {

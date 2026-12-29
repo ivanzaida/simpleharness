@@ -266,12 +266,12 @@ fn steps(desk: &Desk, chat: &OpenChat, way: Way, caret: usize) {
   }
 }
 
-/// A waiting message goes back to its place without those that are still being read.
+/// A waiting message goes back to its place without those that are still being read or chosen.
 fn would_lose_pictures(chat: &OpenChat) -> bool {
   let top = chat.editing.get_untracked();
   top.is_some_and(|top| {
-    let awaited = || Queue::of(chat).with_untracked(|queue| queue.awaited(&top.draft));
-    matches!(top.what, Edits::Waiting { .. }) && awaited() > 0
+    let to_come = |queue: &Queue| queue.awaited(&top.draft) + queue.times_choosing(&top.draft);
+    matches!(top.what, Edits::Waiting { .. }) && Queue::of(chat).with_untracked(to_come) > 0
   })
 }
 

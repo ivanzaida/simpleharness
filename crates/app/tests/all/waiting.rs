@@ -741,11 +741,24 @@ enum Does {
   Pastes,
   DropsAFile,
   AttachesSlowly,
+  ChoosesAFile,
+  ChoosesAFileLate,
+  ChoosesNoFile,
   Types,
   ChoosesAnAgent,
   Leaves,
   PressesEsc,
   PressesEnter,
+}
+
+impl Does {
+  fn attaches(self) -> bool {
+    use Does::*;
+    matches!(
+      self,
+      Pastes | DropsAFile | AttachesSlowly | ChoosesAFile | ChoosesAFileLate
+    )
+  }
 }
 
 #[test]
@@ -755,6 +768,9 @@ fn message_that_is_changed_loses_nothing_while_the_next_one_is_on_its_way() {
     Pastes,
     DropsAFile,
     AttachesSlowly,
+    ChoosesAFile,
+    ChoosesAFileLate,
+    ChoosesNoFile,
     Types,
     ChoosesAnAgent,
     Leaves,
@@ -776,7 +792,10 @@ fn loses_nothing(does: Does, is_answered_first: bool, case: &str) {
   screen.write(DRAFT);
   changes(&mut screen, REVIEW);
   screen.wait(DOUBLE);
-  let middle = screen.bounds("message").center();
+  let (middle, attach) = (
+    screen.bounds("message").center(),
+    screen.bounds("message-attach").center(),
+  );
   let mut held = Some(stage.holds(is_take_out));
   for _ in 0..2 {
     screen.key("Up");
@@ -786,10 +805,19 @@ fn loses_nothing(does: Does, is_answered_first: bool, case: &str) {
     held.take().unwrap().go();
     stage.rests();
   }
-  let mut slow = None;
+  let (mut slow, mut picker) = (None, None);
+  let file = drawn("timetable-page-after.png");
   match does {
+    Does::ChoosesAFile => {
+      stage.picks_pictures([file.clone()]);
+      screen.click_at(attach.0, attach.1, MouseButton::Left, 1);
+    }
+    Does::ChoosesAFileLate | Does::ChoosesNoFile => {
+      picker = Some(stage.picks_pictures_later());
+      screen.click_at(attach.0, attach.1, MouseButton::Left, 1);
+    }
     Does::Pastes => screen.paste(ClipboardContent::image(pixels())),
-    Does::DropsAFile => assert!(screen.drop_files_at(middle, [drawn("timetable-page-after.png")])),
+    Does::DropsAFile => assert!(screen.drop_files_at(middle, [file.clone()])),
     Does::AttachesSlowly => slow = Some(attaches_a_picture(&screen)),
     Does::Types => screen.write("!"),
     Does::ChoosesAnAgent => shown(&screen).chosen.set(Some(with_the_same())),
@@ -814,7 +842,11 @@ fn loses_nothing(does: Does, is_answered_first: bool, case: &str) {
     if let Some(slow) = slow {
       let _ = slow.send(());
     }
-    let pictures = usize::from(matches!(does, Does::Pastes | Does::DropsAFile | Does::AttachesSlowly));
+    if let Some(picker) = picker {
+      let picked = does.attaches().then_some(file);
+      picker.send(picked.into_iter().collect()).unwrap();
+    }
+    let pictures = usize::from(does.attaches());
     let draft = shown(&screen).in_box_untracked();
     screen.until("it is read", |_| {
       draft.pictures.with_untracked(|all| all.len() == pictures)
@@ -822,10 +854,13 @@ fn loses_nothing(does: Does, is_answered_first: bool, case: &str) {
     screen.settle();
     assert!(screen.value(TEXT).contains(REVIEW), "{case}: no press is left over");
     screen.wait(DOUBLE);
+    screen.click(TEXT);
     screen.key("Enter");
   }
   waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
   assert_eq!(screen.value(TEXT), DRAFT, "{case}");
+  let own = shown(&screen).in_box_untracked().pictures.get_untracked();
+  assert!(own.is_empty(), "{case}");
   assert!(!screen.is_there(BANNER), "{case}");
 
   let rows = shown(&screen).waiting.get_untracked();
@@ -837,8 +872,29 @@ fn loses_nothing(does: Does, is_answered_first: bool, case: &str) {
   };
   assert_eq!(accounts, [same, agent], "{case}");
   let pictures: Vec<_> = rows.iter().map(|row| row.pictures.len()).collect();
-  let own = matches!(does, Does::Pastes | Does::DropsAFile | Does::AttachesSlowly);
-  assert_eq!(pictures, [0, usize::from(own)], "{case}");
+  assert_eq!(pictures, [0, usize::from(does.attaches())], "{case}");
+}
+
+#[test]
+fn picture_that_is_chosen_after_its_message_went_back_goes_to_no_other_one() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  two_wait(&mut screen);
+  screen.write(DRAFT);
+  changes(&mut screen, REVIEW);
+  screen.wait(DOUBLE);
+  let picker = stage.picks_pictures_later();
+  screen.click("message-attach");
+  screen.click(TEXT);
+  screen.key("Escape");
+  has_in_the_box(&mut screen, DRAFT);
+  picker.send(vec![drawn("timetable-page-after.png")]).unwrap();
+  stage.rests();
+  screen.settle();
+  assert!(shown(&screen).draft.pictures.get_untracked().is_empty());
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
+  let rows = shown(&screen).waiting.get_untracked();
+  assert!(rows.iter().all(|row| row.pictures.is_empty()));
 }
 
 #[test]
