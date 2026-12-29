@@ -360,6 +360,7 @@ that fades happen at once. Dialogs always appear at once.
 | `Side Pane` | the details column and its states, the context of each agent, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 | `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
+| `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, its settings, two screens in the light theme, and the page `Phone` in the settings of the computer |
 
 The screens are built from references to `Components`, and those take every colour, size and distance from the variables
 shown on `Foundations`. In the code the variables become one lurq theme, and each component one lurq component of the same
@@ -1241,6 +1242,27 @@ comparing files; clipboard, files dragged into the window, input of other script
 **To be decided then:** whether the app stays when its last window closes; which chips and
 versions of macOS. Until then it is built for the chip of the Mac that builds it, and for macOS 14.4 and later. The system remembers
 permissions by the app's signature and its name `dev.lurq.simpleharness`, so neither changes.
+
+## On an iPhone
+
+Not in the first version, and drawn on the pages `iPhone - Components` and `iPhone - Screens`. The app is one more window onto the
+runner of your computer, built with lurq: agents, files and keys stay on the computer.
+
+- **Only in your own Wi-Fi.** Nothing goes over a server of ours. What is sent is encrypted there as well. The page `Phone` in the
+  settings of the computer turns it on; it is off at first, and then the runner does not listen on the network.
+- **Connecting:** the page shows a QR code that works once and for 5 minutes, and the phone scans it. An address and a short code can
+  be typed instead. Later the phone finds the computer by itself. "Remove" on the computer or "Disconnect" on the phone ends it.
+- **What it can do:** see all chats, with those that need you at the top; read one, with its steps and its plan; write, add photos and
+  dictate; stop an agent; allow or deny a command or a change; answer a question; start a plan or say what should be different; begin
+  a chat in a project that is there. Face ID is asked before something is allowed or a plan started, unless you turn that off.
+- **What it cannot:** large changes, the browser, computer use, accounts, secrets, new projects.
+- **No notices while it is closed**, for those need a server. It shows what has happened as soon as it is opened.
+- **How it looks:** by Apple's Human Interface Guidelines, with our colours. Its text styles at their sizes, growing with the size set
+  on the iPhone; touch targets of at least 44 by 44; glass only for bars, the message box and other controls above the content; sheets
+  from below for approvals, questions, plans and a new chat; words on buttons with capitals, as Apple writes them. lurq has none of
+  Apple's own controls, so glass, sheets and switches are drawn by us.
+- **Before building:** a short trial of lurq on a real iPhone, with the keyboard, scrolling a long chat, dictation and the glass. It
+  needs a Mac and an Apple developer account.
 
 ## Needed from you
 
