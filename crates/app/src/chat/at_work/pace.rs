@@ -80,7 +80,7 @@ impl Pace {
     let first = long.first().and_then(|line| since(line));
     let is = if let Some(since) = first {
       (Now::Runs(long), since)
-    } else if work.running.is_empty() && work.does == Does::Writes {
+    } else if work.does == Does::Writes {
       (Now::Writes, work.since)
     } else if waits && is_long(work.since) {
       (Now::Waits, work.since)

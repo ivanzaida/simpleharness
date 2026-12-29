@@ -689,8 +689,7 @@ fn helpers_show_the_task_the_steps_and_the_answer_of_the_chosen_one() {
     "tests · DeepSeek",
     "Task from Claude Code Add tests for read_rows",
     "deepseek-flash",
-    "Read csv.rs",
-    "Read error.rs",
+    "Explored 2 files",
     "Wrote csv_rows.rs",
     "I added three tests in tests/csv_rows.rs",
   ];

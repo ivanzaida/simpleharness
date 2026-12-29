@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use lurq::layout::render_list::GlyphCmd;
@@ -183,6 +184,7 @@ fn plays_at_the_end(by: &Begun) {
   assert_eq!(score.steps, 30);
   let mut beats = score.beats.iter().peekable();
   let mut stood = painted(&mut screen);
+  let mut told = BTreeSet::new();
   for now in (0..score.at).step_by(TICK as usize) {
     stage.chat(CSV, |chat| chat.at = scene::now() + now);
     let mut may_move = false;
@@ -202,12 +204,15 @@ fn plays_at_the_end(by: &Begun) {
     }
     let says = screen.text("at-work");
     assert!(!says.contains("short"), "after {now} ms it says {says}");
+    told.extend(says.split(' ').filter(|word| word.starts_with("long")).map(str::to_owned));
+    told.extend(["Thinking", "Writing", "2 more"].iter().filter(|word| says.contains(**word)).map(|word| (*word).to_owned()));
     screen.wait(Duration::from_millis(TICK));
     let stands = painted(&mut screen);
     assert!(may_move || stands.stands_as(&stood), "after {now} ms: {stands:?}, before {stood:?}");
     stood = stands;
   }
   assert!(beats.next().is_none());
+  assert!(told.len() > 10, "{told:?}");
 }
 
 fn plays_for_who_has_scrolled_up(by: &Begun) {

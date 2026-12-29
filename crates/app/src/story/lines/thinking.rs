@@ -65,8 +65,8 @@ impl Activity {
       return None;
     }
     Some(match () {
-      () if !self.calls.is_empty() => Does::Waits,
       () if self.writing => Does::Writes,
+      () if !self.calls.is_empty() => Does::Waits,
       () => Does::Thinks,
     })
   }

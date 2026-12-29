@@ -19,7 +19,7 @@ use super::under::{BETWEEN_BLOCKS, Part, Pointed, ROW_BELOW, Under};
 use super::{ALL, TranscriptProps, reading_of};
 use crate::chat::step::thought::{self, Held, held};
 use crate::desk::Desk;
-use crate::story::{Key, Line, Says, Showed, Thinking, thought_in};
+use crate::story::{Does, Key, Line, Says, Showed, Thinking, thought_in};
 
 pub const BELOW_UNREAD: f32 = Space::Sm.px();
 
@@ -370,6 +370,7 @@ impl Component for Lines {
         let (lines, has_work) = (of.lines(), has_work.get());
         Arc::new(match of.helper {
           None => {
+            thought::hears_changes(&of.chat);
             let (live, held) = (of.chat.thinking.get(), held(&of.chat).get());
             let stands = Stands {
               live: live.as_ref(),
@@ -395,7 +396,10 @@ impl Component for Lines {
       let of = of.clone();
       ctx.memo(move || {
         let (lines, goes_on) = (of.lines(), of.goes_on());
-        growing(&lines).filter(|_| goes_on)
+        let is_over = of
+          .work()
+          .is_some_and(|work| !work.running.is_empty() && work.does != Does::Writes);
+        growing(&lines).filter(|_| goes_on && !is_over)
       })
     };
     if of.helper.is_none() {

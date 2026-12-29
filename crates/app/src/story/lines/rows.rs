@@ -226,7 +226,11 @@ impl Row {
       ([only], []) => line(only).expect("a step has a line"),
       _ => {
         let mut places = [&steps, inside].concat();
-        places.sort_unstable();
+        // A step that was over later comes below, or it would push down what one reads there.
+        places.sort_by_key(|at| match items[*at].step() {
+          Some((call, _)) => call.came_back.unwrap_or(u64::MAX),
+          None => items[*at].number,
+        });
         keep(folded(group, &places, items))
       }
     };

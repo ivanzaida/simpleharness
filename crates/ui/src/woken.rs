@@ -445,6 +445,7 @@ fn line(ctx: &mut Ctx, woken: &Woken, happened: &Said) -> Element {
     name: format!("{shown} {}", happened.whole),
     opens: woken.opens,
     shade: if is_open { Shade::Text } else { Shade::Soft },
+    keeps_the_focus: false,
     on_press: (woken.opens != Opens::Nothing).then(|| Arc::new(move || on_press(Press::Opens)) as _),
   };
   frame.around(ctx, inside)

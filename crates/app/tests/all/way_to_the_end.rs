@@ -23,6 +23,8 @@ use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const AT_REST: f32 = 40.0;
+const BETWEEN_STEPS: f32 = 8.0;
+const BELOW_THE_WORK: f32 = 12.0;
 const TEXT: &str = "message-text";
 const LINES: &str = "lines";
 const END: &str = "lines-end";
@@ -139,12 +141,15 @@ fn way_to_the_end_as_much_is_free_below_the_last_block_whatever_it_is() {
   let read = block(&mut screen, "step-", "Read");
   is_the_last_block_at_rest(&mut screen, &read);
   screen.wait(SECOND);
-  let thinks = block(&mut screen, "step-", "Thinking");
-  is_the_last_block_at_rest(&mut screen, &thinks);
+  screen.awaits("Thinking");
+  screen.settle();
+  let (work, read) = (screen.bounds("at-work"), screen.bounds(&read));
+  assert_eq!(work.y, bottom(read) + BETWEEN_STEPS, "it is where the row under a reply comes");
+  assert_eq!(edge(&mut screen) - bottom(work), BELOW_THE_WORK);
   stage.chat(CSV, |chat| chat.step(Step::Thought("Which file is it?".into())));
   screen.awaits("Which file is it?");
-  let words = format!("{}-words-0", block(&mut screen, "step-", "Thinking"));
-  is_the_last_block_at_rest(&mut screen, &words);
+  let words = screen.ids("step-").into_iter().find(|id| id.ends_with("-words-0"));
+  is_the_last_block_at_rest(&mut screen, &words.expect("the thought is told"));
   stage.chat(CSV, plan);
   screen.awaits("Skip blank lines");
   let framed = screen.ids("plan-").into_iter().find(|id| id.ends_with("-block"));

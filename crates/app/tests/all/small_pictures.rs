@@ -78,6 +78,11 @@ fn step(screen: &mut Screen<'_>, says: &str) -> String {
     let number = id["step-".len()..].trim_end_matches("-more").trim_end_matches("-times");
     number.parse::<u64>().is_ok()
   };
+  screen.settle();
+  let folded = screen.ids("step-").into_iter().filter(is_step).last();
+  if !screen.texts().contains(says) {
+    screen.click(&folded.expect("there are steps"));
+  }
   let mut found = None;
   screen.until(&format!("a step says “{says}”"), |screen| {
     let mut steps = screen.ids("step-").into_iter().filter(is_step);
@@ -223,12 +228,14 @@ fn small_pictures_come_with_the_result_and_the_line_keeps_the_focus() {
   chat.calls("p", "browser", json!({"code": "await page.screenshot();"}));
   let stage = with(chat);
   let mut screen = opened(&stage);
-  let line = step(&mut screen, "Using the browser");
   screen.settle();
-  assert!(tiles_of_none(&screen, &line));
-  tabs_to(&mut screen, &line);
+  screen.wait(Duration::from_millis(500));
+  screen.awaits("Using the browser");
+  assert!(screen.ids("step-").iter().all(|id| !id.contains("-small-")));
+  tabs_to(&mut screen, "at-work");
   let held = stage.holds(|ask| matches!(ask, Ask::Picture { .. }));
   stage.chat(CSV, |chat| brings(chat, "p", vec![page(1)]));
+  let line = step(&mut screen, "Used the browser");
   let tile = format!("{line}-small-1");
   screen.awaits_id(&tile);
   assert!(waits(&mut screen, &tile));
@@ -236,7 +243,7 @@ fn small_pictures_come_with_the_result_and_the_line_keeps_the_focus() {
   drop(held);
   are_there(&mut screen, &line, 1);
   assert_eq!(screen.bounds(&tile), stood);
-  assert_eq!(screen.focus(), Some(line));
+  assert_eq!(screen.focus().as_deref(), Some("at-work"));
 }
 
 #[test]

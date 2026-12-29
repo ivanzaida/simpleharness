@@ -1,19 +1,21 @@
 mod pace;
 
-use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, StreamEmitter};
+use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{ElementRef, Memo};
+use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::at_work::{self as drawn, Does};
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::step::Opens as Marks;
 use simpleharness_ui::theme::Space;
+use tokio::sync::watch;
+use tokio_util::task::AbortOnDropHandle;
 
 use self::pace::{Now, Pace, Told};
 use crate::chat::step::output::forget;
@@ -71,6 +73,9 @@ pub struct AtWorkLine {
   pace: Mutex<Pace>,
   shown: Arc<Mutex<Now>>,
   read_out: Mutex<Option<ReadOut>>,
+  asks_again_at: watch::Sender<Option<u64>>,
+  asks_again: Signal<u64>,
+  _asks: AbortOnDropHandle<()>,
   title: TitleNow,
   element: ElementRef,
   on_press: Arc<dyn Fn() + Send + Sync>,
@@ -136,12 +141,20 @@ impl Component for AtWorkLine {
       let of = of.clone();
       ctx.memo(move || of.work())
     };
+    let (asks_again_at, next) = watch::channel(None);
+    let asks_again = ctx.signal(0);
+    let asks = desk
+      .runtime()
+      .spawn(asks_at(next, desk.clock.clone(), asks_again.clone()));
     Self {
       desk,
       work,
       pace: Mutex::default(),
       shown,
       read_out: Mutex::default(),
+      asks_again_at,
+      asks_again,
+      _asks: AbortOnDropHandle::new(asks),
       title: TitleNow::default(),
       element,
       on_press,
@@ -154,6 +167,7 @@ impl Component for AtWorkLine {
     let Some(work) = self.work.get() else {
       return Column::new();
     };
+    self.asks_again.get();
     let (words, now) = (Words::of(ctx), self.desk.clock.now());
     let (told, next) = lock(&self.pace).at(now, &work);
     lock(&self.shown).clone_from(&told.now);
@@ -163,7 +177,8 @@ impl Component for AtWorkLine {
     };
     let does = self.does(&told, &words);
     let (read_out, read_out_next) = self.read_out(now, does.in_words(&words).into());
-    self.asks_again_at(ctx, next.into_iter().chain(read_out_next).min());
+    let next = next.into_iter().chain(read_out_next).min();
+    self.asks_again_at.send_if_modified(|at| std::mem::replace(at, next) != next);
     let still_run: Vec<_> = steps
       .iter()
       .filter(|line| work.running.iter().any(|running| running.key == line.key))
@@ -235,6 +250,28 @@ impl Component for AtWorkLine {
   }
 }
 
+async fn asks_at(mut next: watch::Receiver<Option<u64>>, clock: Clock, asks_again: Signal<u64>) {
+  loop {
+    let at = *next.borrow_and_update();
+    let changed = match at {
+      None => next.changed().await,
+      Some(at) => {
+        let left = Duration::from_millis(at.saturating_sub(clock.now()));
+        tokio::select! {
+          changed = next.changed() => changed,
+          () = clock.after(left) => {
+            asks_again.set(at);
+            next.changed().await
+          }
+        }
+      }
+    };
+    if changed.is_err() {
+      return;
+    }
+  }
+}
+
 impl AtWorkLine {
   fn does(&self, told: &Told, words: &Words) -> Does {
     let steps = match &told.now {
@@ -291,19 +328,5 @@ impl AtWorkLine {
       at: now,
     };
     (says, None)
-  }
-
-  fn asks_again_at(&self, ctx: &mut Ctx, next: Option<u64>) {
-    let clock = self.desk.clock.clone();
-    ctx.stream(next, move |next, told: StreamEmitter<u64, Infallible>| {
-      let clock = clock.clone();
-      async move {
-        if let Some(next) = next {
-          let left = next.saturating_sub(clock.now());
-          clock.after(Duration::from_millis(left)).await;
-          told.emit(next);
-        }
-      }
-    });
   }
 }

@@ -247,13 +247,15 @@ fn quick_a_command_that_prints_renders_its_step() {
     screen.settle();
   };
   let opens = |stage: &Stage, screen: &mut Screen| {
-    press_step(screen, "cargo test");
+    screen.wait(SECOND);
+    screen.click("at-work");
+    screen.settle();
     // After a press the list renders once more by itself.
     prints(stage, screen);
   };
   let renders = [
     ("LineRow", 1),
-    ("StepLine", 1),
+    ("AtWorkLine", 1),
     ("Printing", 1),
     ("OutputView", 2),
     ("Lines", 1),
@@ -265,11 +267,14 @@ fn quick_a_command_that_prints_renders_its_step() {
 #[test]
 fn quick_a_step_that_opens_renders_no_more_in_a_long_chat() {
   let opens = |_: &Stage, screen: &mut Screen| press_step(screen, "server tool");
-  let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens));
+  let without_the_row_at_the_edge = |mut cost: Cost| {
+    assert!(cost.renders.remove("LineRow").is_none_or(|rows| rows == 1), "{cost:?}");
+    cost
+  };
+  let costs = costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens);
+  let cost = the_same(costs.map(without_the_row_at_the_edge));
   at_most(&cost, 8, 95);
-  for part in ["LineRow", "Lines"] {
-    assert!(!cost.renders.contains_key(part), "{cost:?}");
-  }
+  assert!(!cost.renders.contains_key("Lines"), "{cost:?}");
 }
 
 #[test]
@@ -277,10 +282,10 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   let leaves = |_: &Stage, screen: &mut Screen| screen.open(ROUTES);
   let opens = |_: &Stage, screen: &mut Screen| screen.open(CSV);
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &leaves, &opens));
-  at_most(&cost, 3, 829);
+  at_most(&cost, 3, 834);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 347, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 351, "{cost:?}");
 }
 
 #[test]
@@ -322,7 +327,9 @@ fn quick_the_pointer_over_the_sidebar_renders_nothing() {
 #[test]
 fn quick_a_second_renders_what_counts_it() {
   let waits = |_: &Stage, screen: &mut Screen| screen.wait(SECOND);
-  for cost in costs([FEW, MANY], &nothing, &waits) {
+  // By then the line at work tells of the command, how long that runs, and a screen reader has heard of it.
+  let has_waited = |_: &Stage, screen: &mut Screen| screen.wait(6 * SECOND);
+  for cost in costs([FEW, MANY], &has_waited, &waits) {
     // On a busy computer not all that count hear of the second in time for the same frame.
     assert!(cost.renders.keys().eq(&["Counting"]), "{cost:?}");
     assert!(cost.renders["Counting"] <= 5, "{cost:?}");
@@ -417,13 +424,14 @@ fn quick_a_minute_renders_the_chats_whose_age_changes() {
     ("When", passed),
   ];
   assert_eq!(cost.renders, renders.into());
-  at_most(&cost, 3, 55);
+  at_most(&cost, 3, 61);
 }
 
 #[test]
 fn quick_a_ring_turns_without_a_render_and_at_rest_nothing_is_drawn() {
   let stage = Stage::with(world(MANY));
   let mut screen = opened(&stage);
+  screen.wait(6 * SECOND);
   screen.hold_still();
   let mut drawn = 0;
   let cost = screen.cost(|screen| drawn = screen.draws_in(SECOND));
@@ -464,11 +472,12 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
   let opens = |_: &Stage, screen: &mut Screen| screen.desk.side.open(Pane::Helpers { helper: Some(1) });
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &knows, &opens));
   at_most(&cost, 3, 570);
-  // One is that of the step in the chat, and three are in the pane: the task, the name of the helper and the room below.
-  assert_eq!(cost.renders["LineRow"], 4, "{cost:?}");
-  // `StepLine` is there twice, in the app and in `ui`.
-  assert_eq!(cost.renders["StepLine"], 2, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 93, "{cost:?}");
+  // One is that of the step in the chat, and four are in the pane: the task, the name of the helper, its line at work and the
+  // room below.
+  assert_eq!(cost.renders["LineRow"], 5, "{cost:?}");
+  // `StepLine` is there twice, in the app and in `ui`, and draws the line at work as well.
+  assert_eq!(cost.renders["StepLine"], 3, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 100, "{cost:?}");
 
   let opens = |_: &Stage, screen: &mut Screen| screen.click("title-bar-changes");
   for cost in costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens) {
@@ -498,7 +507,7 @@ fn quick_a_narrower_window_renders_only_what_the_room_changes() {
     renders
   };
   assert_eq!(but_what_each_third_row_has(&few), but_what_each_third_row_has(&many));
-  assert!(many.renders.values().sum::<usize>() <= 34, "{many:?}");
+  assert!(many.renders.values().sum::<usize>() <= 36, "{many:?}");
   at_most(&many, 3, 446);
 }
 

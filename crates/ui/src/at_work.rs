@@ -84,6 +84,7 @@ impl AtWork {
       .counts(self.counts)
       .opens(self.opens, self.on_press)
       .link_in_pane(self.link_in_pane)
+      .keeps_the_focus()
       .on_link(self.on_link);
     if let Some(below) = self.below {
       line = line.below(below);

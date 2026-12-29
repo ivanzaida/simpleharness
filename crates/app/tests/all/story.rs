@@ -1026,8 +1026,8 @@ fn story_a_picture_is_folded_with_the_other_steps() {
   let Opens::Steps(inside) = &group.opens else {
     panic!("{told:?}");
   };
-  assert_eq!(read(inside), ["Read [a.rs]", "Read [page.png]", "Read [b.rs]"]);
-  let single = step_of(&inside[1]);
+  assert_eq!(read(inside), ["Read [a.rs]", "Read [b.rs]", "Read [page.png]"]);
+  let single = step_of(&inside[2]);
   assert_eq!(single.pictures, group.pictures);
   assert!(step_of(&inside[0]).pictures.is_empty());
   let Opens::Pictures(pictures) = &single.opens else {
@@ -2800,7 +2800,7 @@ fn story_a_read_that_asked_joins_the_others() {
   let Opens::Steps(inside) = &step_of(last(&shown)).opens else {
     panic!("{shown:?}");
   };
-  assert_eq!(read(inside), ["Read [a]", "Read [b]", "Listed the files"]);
+  assert_eq!(read(inside), ["Read [a]", "Listed the files", "Read [b]"], "in the order they were over");
 }
 
 fn asks_to_change(chat: &mut Conversation, id: &str, who: Who) -> u64 {
