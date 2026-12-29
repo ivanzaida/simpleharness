@@ -37,7 +37,6 @@ impl Steered {
     Self(Some(steering))
   }
 
-  /// Gives the turn in which the person has steered.
   pub async fn lets_go(self) -> u64 {
     if let Some(mut steering) = self.0
       && let Ok(steering) = steering.wait_for(Option::is_some).await
@@ -48,7 +47,6 @@ impl Steered {
     pending().await
   }
 
-  /// As [`Self::lets_go`], but one that begins while a message waits already may be over in a moment.
   pub async fn lets_go_of_command(self) -> u64 {
     let now = self.0.as_ref().and_then(|steering| steering.borrow().clone());
     if let Some(now) = now

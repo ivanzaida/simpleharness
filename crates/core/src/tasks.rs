@@ -283,7 +283,6 @@ impl Tasks {
     self.get(id).ok_or(TaskError::Unknown)
   }
 
-  /// The agent waited for them in that turn, until the person steered.
   pub(crate) async fn stop_let_go(&self, turn: u64) {
     let of_turn: Vec<_> = {
       let known = self.known();
