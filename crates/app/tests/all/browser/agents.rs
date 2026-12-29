@@ -502,11 +502,9 @@ fn browser_agent_is_out_until_the_page_is_given_back() {
   window.screen.wait(Duration::from_secs(600));
   calls.iter().for_each(|call| window.has_no_answer(*call));
   assert_eq!((page.reads_so_far(), page.take_done()), (0, Vec::new()));
-  assert!(
-    window.screen.shows("Waiting") && window.screen.shows("for the page"),
-    "{}",
-    window.screen.texts()
-  );
+  let says = window.screen.text("at-work");
+  assert!(says.contains("Waiting for the page"), "{says}");
+  assert!(!says.contains(" min"), "it does not count what you take: {says}");
 
   let listed = window.asks(&who("Codex"), None, Does::List);
   let Ok(Said::Pages(pages)) = window.answers(listed) else {

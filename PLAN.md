@@ -641,6 +641,10 @@ What the screens share:
   or moves, only its words change, after three seconds with the time.
   - Several steps at once are this one line as well, "Running cargo test, 2 more". A click shows them all, and what one of them prints.
   - What takes less than half a second is not told in it, and only counts in the line of those that are done.
+  - A command or an edit that you have not allowed yet does not run, so the line tells neither of it nor of those that wait behind it.
+    Its time begins with your yes.
+  - A script in the browser leads from this line to its page, and has no time while you have that page. When it asks you to do something
+    there, its step stands in its own place with what it asks, and the line comes back when you are done.
   - At the end of the turn what stands under a reply takes its place, as high as it was. A question, an approval, "No answer yet" and the
     reason why a turn has ended take its place as well.
   - From a text on there is room above it for the line of the steps that follow, so that nothing moves when that comes. The room stays
@@ -649,7 +653,8 @@ What the screens share:
   - Steps that you have opened while they run stay in this list until the last of them is over, and are opened nowhere else until then.
   - Only what an agent writes, and what needs you, moves the text up. What you have opened stays open.
   - If the agent tells its thoughts, all of them stand above it in grey and grow downwards, without a scroll of their own. A press
-    folds them for the rest of the turn.
+    folds them for the rest of the turn. In a chat that does not fill the window yet they push this line and the plan down as they grow,
+    as text does.
   - Then a line in their place says "Thought" with the time, and they fold into it gently and by themselves, but for one that you opened. A press opens all of it,
     which looks as it did while it came. After Stop it says "stopped" too. Without words nothing stays behind.
   - What Claude Code writes to you between two steps is no thought, though it comes as one: it stands in the chat as text. Claude Code
