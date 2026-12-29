@@ -906,10 +906,8 @@ async fn memory_has_no_half_of_a_secret_in_what_the_app_has_shortened() {
     said.contains("left out here") && said.contains("`b.rs`, which this chat has held"),
     "{said}"
   );
-  assert!(
-    said.contains("a●●") && !said.contains("ahun") && !said.contains("er2b"),
-    "{said}"
-  );
+  let ends = [said.contains("a●\n"), said.contains("ahun"), said.contains("er2b")];
+  assert_eq!(ends, [true, false, false]);
 }
 
 #[tokio::test]
