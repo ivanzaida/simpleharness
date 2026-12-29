@@ -142,8 +142,11 @@ fn whole_messages_for_the_same_agent_go_together_and_each_stays_one_of_its_own()
     for words in [CHANGED, SECOND] {
       let message = window.last_with_text("message-", words);
       let number = message.strip_prefix("message-").unwrap();
-      for button in ["change", "copy", "back"] {
-        assert!(window.is_there(&format!("under-{number}-{button}")), "{button} of {words}");
+      for button in ["edit", "copy", "back"] {
+        assert!(
+          window.is_there(&format!("under-{number}-{button}")),
+          "{button} of {words}"
+        );
       }
     }
   });

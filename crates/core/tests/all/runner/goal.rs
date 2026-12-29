@@ -218,7 +218,11 @@ fn goal_goes_on_with_all_that_waits_in_one_turn() {
     let messages = asked[1].body["messages"].as_array().unwrap();
     let is_of_user = |words: &str| {
       let mut all = messages.iter().filter(|message| message["role"] == "user");
-      all.any(|message| message["content"].to_string().contains(&format!("<message>\\n{words}\\n</message>")))
+      all.any(|message| {
+        message["content"]
+          .to_string()
+          .contains(&format!("<message>\\n{words}\\n</message>"))
+      })
     };
     assert!(
       is_of_user("Make it red.") && is_of_user("Make it blue."),

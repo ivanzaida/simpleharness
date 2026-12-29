@@ -111,10 +111,8 @@ pub(super) struct Slot {
   letter: Arc<Letter>,
   /// Then only its place is still here.
   is_taken_out: bool,
-  /// The window in which somebody is changing it.
   in_box_of: Option<u64>,
   is_sent: bool,
-  /// Its straight arrow was pressed.
   is_sent_alone: bool,
   steers: bool,
   is_given: bool,
@@ -303,7 +301,6 @@ impl Queue {
     self.here().filter(|slot| slot.is_sent)
   }
 
-  /// Those that go by themselves, up to the first one that is being changed.
   fn in_line(&self) -> impl Iterator<Item = &Slot> {
     let ahead = self.slots.iter().take_while(|slot| !slot.holds_others_back());
     ahead.filter(|slot| slot.is_sent && !slot.is_taken_out)
@@ -337,7 +334,6 @@ impl Queue {
     held.unwrap_or(self.slots.len())
   }
 
-  /// Whether one that is being changed has others in front of it or behind it that go by themselves.
   fn is_among_others(&self, number: u64) -> bool {
     let is_held = |slot: &Slot| slot.number == number && slot.holds_others_back();
     let is_other = |slot: &Slot| {
@@ -820,7 +816,6 @@ impl State {
     Some((keep, letter.planned.is_some()))
   }
 
-  /// With all that go together with it.
   pub fn enter_as_next(&mut self, number: u64) -> bool {
     let next = self.queue.next_turn();
     let Some(first) = next.first().filter(|slot| self.follows && slot.number == number) else {

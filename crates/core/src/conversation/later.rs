@@ -252,7 +252,7 @@ impl Later {
       planned: None,
       command: message.command,
       script: None,
-      // It goes alone.
+      // It goes alone, whatever its size.
       size: 0,
     }
   }

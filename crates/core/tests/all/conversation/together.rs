@@ -14,7 +14,6 @@ use super::*;
 const NOT_SENT: Goes = Goes::NotSent(None);
 const WINDOW: u64 = 7;
 
-/// The words of the person and who has begun to answer them, in the order of the chat.
 fn turns(entries: &[Entry]) -> Vec<String> {
   let turns = entries.iter().filter_map(|entry| match &entry.what {
     What::Said(text) => Some(text.clone()),
@@ -167,7 +166,9 @@ async fn together_going_back_to_one_takes_those_after_it() {
   assert_eq!(go_back(&chat, beta).await.unwrap(), message("Beta."));
   assert_eq!(turns(&all(&chat).await), ["Go.", "<Codex>", "Alpha."]);
 
-  shown.until(|shown| turns(&shown.entries).last().unwrap() == "Alpha.").await;
+  shown
+    .until(|shown| turns(&shown.entries).last().unwrap() == "Alpha.")
+    .await;
   chat.say(message("Delta."), by("Codex", &agent)).await.unwrap();
   shown.until_ended(2).await;
   let both = "<message>\nAlpha.\n</message>\n\n<message>\nDelta.\n</message>";

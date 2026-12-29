@@ -2489,7 +2489,11 @@ fn waiting_message_that_was_taken_back_or_put_back_holds_up_nothing_any_more() {
     let stage = working();
     let mut screen = opened(&stage);
     two_wait(&mut screen);
-    let is_let_go = || !stage.asked(|ask| matches!(ask, Ask::LetGo { .. }).then_some(())).is_empty();
+    let is_let_go = || {
+      !stage
+        .asked(|ask| matches!(ask, Ask::LetGo { .. }).then_some(()))
+        .is_empty()
+    };
     match how {
       "removed" => presses(&mut screen, KEEP, "remove"),
       _ => {

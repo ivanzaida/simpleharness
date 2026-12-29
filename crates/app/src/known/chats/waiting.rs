@@ -64,7 +64,6 @@ pub fn remove(chat: &OpenChat, waiting: u64, then: impl FnOnce(Result<TookOut, R
   takes_out(chat, waiting, then, |_, act| act());
 }
 
-/// Until then nothing goes that waits behind it.
 pub fn let_go(chat: &OpenChat, waiting: u64) {
   if let Some((known, id)) = of(chat) {
     let let_go = asking(&known, Ask::LetGo { chat: id, waiting });

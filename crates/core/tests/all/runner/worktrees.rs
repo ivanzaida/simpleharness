@@ -460,12 +460,7 @@ fn runner_stops_the_making_of_a_worktree_and_keeps_the_message() {
     set.one.say(chat, &set.account, "Two").await;
     is_there(&reached).await;
     let made = set.worktree(chat, Stage::Making).await;
-    until_rows(
-      &mut set.one,
-      chat,
-      &[("One", Goes::Now), ("Two", Goes::Now)],
-    )
-    .await;
+    until_rows(&mut set.one, chat, &[("One", Goes::Now), ("Two", Goes::Now)]).await;
     set.one.until(|one| one.now(chat) == Some(Now::Working)).await;
     assert_eq!(set.look(made.id).await.busy, Some(Busy::Making));
     is_a_sentence(&set.one.refused(Ask::Delete(chat)).await);

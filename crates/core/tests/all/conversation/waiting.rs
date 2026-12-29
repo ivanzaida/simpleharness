@@ -163,10 +163,7 @@ async fn conversation_message_waits_until_the_turn_is_done() {
   assert!(!refused.unwrap(), "nobody works");
 
   let go = CancellationToken::new();
-  let agent = Script::new([
-    until(&go, vec![session("a"), text("I work.")]),
-    answers("It is red."),
-  ]);
+  let agent = Script::new([until(&go, vec![session("a"), text("I work.")]), answers("It is red.")]);
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
   let shows = Message {
     text: "What is this?".into(),

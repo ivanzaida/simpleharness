@@ -92,7 +92,6 @@ pub(super) struct History {
   app_said: Option<Item>,
   /// All with which the turn begins. Empty if the agent has them already.
   messages: Vec<Item>,
-  /// No turn has begun with them yet.
   are_messages_open: bool,
   app_said_last: Option<Item>,
   is_planned: bool,
@@ -853,7 +852,6 @@ impl History {
     }
     let new_message = match self.is_planned {
       _ if are_several => {
-        // Behind the order the messages come at once.
         let intro = NEW_MESSAGES.trim_end_matches(':');
         match order[2] {
           "" => NEW_MESSAGES.to_owned(),
