@@ -464,12 +464,14 @@ fn small_pictures_left_behind_in_a_hurry_do_not_pile_up_before_those_in_view() {
     .map(|image| ImageKey::of_bytes(&image.bytes))
     .collect();
   let cap = Some(ImageSizeCap::new(224, 224));
-  let state = |key: &ImageKey| decoded_images().state(*key, cap);
+  let is_loading = |key: &&ImageKey| {
+    let state = decoded_images().state(**key, cap);
+    state.is_some_and(|state| state.is_loading())
+  };
+  // Only what loads in both rounds was loading at one moment, the one between them.
   let decoding = || {
-    keys
-      .iter()
-      .filter(|key| state(key).is_some_and(|state| state.is_loading()))
-      .count()
+    let first: Vec<_> = keys.iter().filter(is_loading).collect();
+    first.into_iter().filter(is_loading).count()
   };
   let stage = with(chat);
   let mut screen = opened(&stage);
