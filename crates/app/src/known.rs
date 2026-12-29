@@ -9,6 +9,7 @@ mod suggesting;
 mod usage;
 mod worktrees;
 
+pub use accounts::{is_too_old, too_old};
 pub use busy::Busy;
 pub use changing::{Held, Is};
 pub use usage::{Room, allowances};
@@ -495,6 +496,10 @@ impl Known {
   /// Asks the runner only the first time as well, and after that it takes `renew_installed`.
   pub fn installed(&self, account: &str) -> Signal<Said<Option<Installed>>> {
     accounts::installed(self, account)
+  }
+
+  pub fn program(&self, account: &str) -> Option<Installed> {
+    accounts::program(self, account)
   }
 
   pub fn renew_installed(&self) {

@@ -13,7 +13,7 @@ use url::Position;
 use super::line::{AccountLine, AccountLineProps};
 use super::stands::{Answers, newest, press, version};
 use crate::desk::Desk;
-use crate::known::{self, Agent};
+use crate::known::{self, Agent, is_too_old};
 use crate::place::Dialog;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -65,9 +65,18 @@ impl Component for AgentGroup {
       .map(|account| self.answers.about(known, &account.id))
       .collect();
     let latest = newest(&answers);
-    let update = latest.and_then(|answer| answer.update(&words));
+    let has_program = matches!(kind, AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. });
+    let first = accounts.first().filter(|_| has_program);
+    let installed = first.and_then(|first| match known.installed(&first.id).get() {
+      known::Said::Is(installed) => installed,
+      _ => None,
+    });
+    let update = match &installed {
+      Some(installed) => is_too_old(installed).then(|| version(installed, &words)),
+      None => latest.and_then(|answer| answer.update(&words)),
+    };
     let needs_update = update.is_some();
-    let missing = latest.filter(|newest| newest.is_missing());
+    let missing = latest.filter(|newest| newest.is_missing() && !needs_update);
     let is_missing = missing.is_some();
     let said = match &kind {
       _ if missing.is_some_and(|newest| newest.is_asked) => Some(Said::waits(&*words.t("agents.checking"))),
@@ -75,12 +84,7 @@ impl Component for AgentGroup {
       _ if is_missing => Some(Said::quiet(&*words.t("agents.not_installed"))),
       AgentKind::Api { address, .. } => Some(Said::quiet(&address[Position::BeforeHost..Position::AfterPort])),
       AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => {
-        // All accounts of an agent have the same program.
-        let first = accounts.first().map(|first| known.installed(&first.id).get());
-        match first {
-          Some(known::Said::Is(Some(installed))) => Some(version(&installed, &words)),
-          _ => None,
-        }
+        installed.as_ref().map(|installed| version(installed, &words))
       }
     };
     let is_added = matches!(kind, AgentKind::Api { .. }) && kind.name() != deepseek().name();

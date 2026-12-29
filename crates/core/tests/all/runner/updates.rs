@@ -1223,6 +1223,25 @@ fn update_look_without_a_list_says_nothing_about_versions() {
 }
 
 #[test]
+fn update_or_not_a_codex_that_is_refused_is_said_to_be_too_old() {
+  let world = World::with(None);
+  world.shipmap.becomes(|shelf| shelf.versions = Some(VERSIONS.into()));
+  let installed = Installed::with("2.2.0", "0.163.9");
+  world.runs_with(installed.clone(), "1.0.0", async |near| {
+    let one = Screen::following(near).await;
+    for (version, is_refused) in [("0.163.9", true), ("0.164.0", false), ("0.137.0-alpha.1", true)] {
+      installed.becomes("2.2.0", version);
+      let codex = program_of(&one, "codex").await;
+      let trial = is_refused.then(|| Trial::TooOld("0.164.0".into()));
+      assert_eq!((&*codex.version, codex.trial), (version, trial));
+      let refused = one.ask(Ask::Standing("codex".into())).await;
+      let says = refused.err().is_some_and(|refusal| refusal.told.key == "codex.too_old");
+      assert_eq!(says, is_refused, "{version}");
+    }
+  });
+}
+
+#[test]
 fn update_look_that_is_switched_off_brings_no_versions() {
   let world = World::with(None);
   world.shipmap.becomes(|shelf| {

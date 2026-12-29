@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use simpleharness_link::agent::Installed;
+use simpleharness_link::agent::{Installed, Trial};
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome};
 use simpleharness_link::commands::Command;
@@ -335,7 +335,10 @@ impl Work {
         let settings = settings.now();
         let of_account = settings.account(&account).zip(version);
         let installed = of_account.map(|(account, version)| Installed {
-          trial: self.updating.trial(&account.agent, &version),
+          trial: match agent.needs_instead_of(&version) {
+            Some(oldest) => Some(Trial::TooOld(oldest)),
+            None => self.updating.trial(&account.agent, &version),
+          },
           version,
         });
         return Ok(Reply::Installed(installed));

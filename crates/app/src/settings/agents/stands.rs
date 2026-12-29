@@ -12,7 +12,7 @@ use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 
 use crate::desk::Desk;
-use crate::known::{self, Agent, AtLimit, Known, Mend, SignInTo};
+use crate::known::{self, Agent, AtLimit, Known, Mend, SignInTo, is_too_old, too_old};
 
 #[derive(Clone, Default)]
 pub struct Answers(Arc<Mutex<Heard>>);
@@ -77,13 +77,17 @@ impl Answers {
 
   pub fn what_helps(&self, known: &Known, account: &str) -> Option<Help> {
     let signing_in = known.sign_in_of(&SignInTo::Account(account.to_owned()));
-    let answer = self.about(known, account);
+    let (answer, program) = (self.about(known, account), known.program(account));
     if signing_in.is_some_and(|own| own.refused.is_none()) {
       return Some(Help::Cancel);
     }
+    if program.as_ref().is_some_and(is_too_old) {
+      return Some(Help::HowToUpdate);
+    }
     let refusal = answer.last?.err()?;
     if too_old(&refusal).is_some() {
-      return Some(Help::HowToUpdate);
+      // What is installed by now would do.
+      return program.is_none().then_some(Help::HowToUpdate);
     }
     known.mend(account, &refusal.kind).map(|mend| match mend {
       Mend::SignIn => Help::SignIn,
@@ -105,19 +109,8 @@ pub fn version(Installed { version, trial }: &Installed, words: &Words) -> Said 
   match trial {
     None => Said::quiet(&*words.t_args("agents.version", [version])),
     Some(Trial::NotTried) => Said::quiet(&*words.t_args("agents.version_not_tried", [version])),
+    Some(Trial::TooOld(oldest)) => update(words, (version.1, oldest)),
     Some(Trial::Breaks(what)) => Said::trouble(&*words.t_args("agents.version_breaks", [version, ("what", &**what)])),
-  }
-}
-
-fn too_old(refusal: &Refusal) -> Option<(&str, &str)> {
-  use simpleharness_link::told::Value;
-  let told = &refusal.told;
-  if told.key != "codex.too_old" {
-    return None;
-  }
-  match (told.values.get("version")?, told.values.get("oldest")?) {
-    (Value::Text(version), Value::Text(oldest)) => Some((version, oldest)),
-    _ => None,
   }
 }
 
@@ -225,7 +218,10 @@ impl Stands {
       Now::IsAsked => Said::waits(&*words.t("agents.checking")),
       Now::Works(standing) => self.works(standing, account, clock, words),
       Now::Fails(refusal) => match self.helps {
-        Some(Help::HowToUpdate) => update(words, too_old(refusal).expect("the program needs updating")),
+        Some(Help::HowToUpdate) => match too_old(refusal) {
+          Some(versions) => update(words, versions),
+          None => Said::trouble(&*words.told(&refusal.told)),
+        },
         Some(Help::HowToInstall) => Said::quiet(&*words.t("agents.not_installed")),
         Some(Help::SignIn) => Said::trouble(&*words.t("agents.signed_out")),
         Some(Help::ReplaceKey) => {

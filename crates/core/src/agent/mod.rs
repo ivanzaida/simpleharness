@@ -89,6 +89,11 @@ pub trait Agent: Send + Sync + 'static {
     Box::pin(async { None })
   }
 
+  /// The oldest version that it works with, if this one is older.
+  fn needs_instead_of(&self, _version: &str) -> Option<String> {
+    None
+  }
+
   /// Whether [`Agent::standing`] fails if the balance is used up. Only then a good one means that some is left.
   fn standing_knows_the_balance(&self) -> bool {
     false

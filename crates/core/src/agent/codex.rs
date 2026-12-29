@@ -631,6 +631,10 @@ impl Agent for Codex {
     Box::pin(self.installed())
   }
 
+  fn needs_instead_of(&self, version: &str) -> Option<String> {
+    (number(version)? < OLDEST).then(|| written(OLDEST))
+  }
+
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {
     Box::pin(self.list_models())
   }
@@ -837,7 +841,6 @@ fn is_new_enough(program: &Path, (version, exit): (String, Exit)) -> Result<(), 
     }));
   };
   if version < OLDEST {
-    let written = |(major, minor, patch)| format!("{major}.{minor}.{patch}");
     let (version, oldest) = (written(version), written(OLDEST));
     return Err(AgentError::Failed(told!(
       "codex.too_old",
@@ -956,6 +959,10 @@ fn quoted(text: &str) -> String {
 }
 
 /// The version can have something like `-alpha.1` behind it.
+fn written((major, minor, patch): (u32, u32, u32)) -> String {
+  format!("{major}.{minor}.{patch}")
+}
+
 fn number(said: &str) -> Option<(u32, u32, u32)> {
   let version = said.split_whitespace().last()?.split('-').next()?;
   let mut parts = version.split('.').map(str::parse);

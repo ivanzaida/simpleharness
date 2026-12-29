@@ -150,6 +150,9 @@ impl World {
       Ask::ClaudeLogins => return Ok(Reply::LoginMethods(Vec::new())),
       Ask::Standing(account) => return self.standing(account).map(Reply::Standing),
       Ask::Installed(account) => {
+        if matches!(self.standing(account), Err(refusal) if refusal.kind == FailureKind::NotInstalled) {
+          return Ok(Reply::Installed(None));
+        }
         let account = self.settings.account(account).ok_or_else(|| refusal(NO_ACCOUNT))?;
         return Ok(Reply::Installed(self.installed.get(account.agent.name()).cloned()));
       }

@@ -1,14 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::mem;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use futures_util::FutureExt;
 use lurq::core::{Effect, Signal};
-use simpleharness_link::agent::{Installed, Model, Standing};
+use simpleharness_link::agent::{Installed, Model, Standing, Trial};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::server::{Server, ServerStatus};
 use simpleharness_link::settings::{Account, Change, NewAccount, Settings};
+use simpleharness_link::told::Value;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::signals::{Truth, set, until};
 use tokio::sync::oneshot;
@@ -30,6 +32,7 @@ pub struct Asked {
   told: OnceLock<Truth<Told, Arc<Settings>>>,
   sign_ins: OnceLock<Truth<SignIns, Arc<[SigningIn]>>>,
   times_signed_in: Mutex<HashMap<SignInTo, Signal<u64>>>,
+  questions: AtomicU64,
 }
 
 type Answers<T> = Mutex<HashMap<String, Answer<T>>>;
@@ -52,8 +55,9 @@ impl<T> Clone for Answer<T> {
 
 struct Stand<T> {
   said: Said<T>,
-  /// An answer to an earlier question is passed over.
+  /// Counted over all questions. An answer to an earlier one is passed over.
   number: u64,
+  is_open: bool,
   at: u64,
   is_lost: bool,
 }
@@ -64,6 +68,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Answer<T> {
     let stand = Stand {
       said: Said::Asking,
       number: 0,
+      is_open: false,
       at: 0,
       is_lost: false,
     };
@@ -88,6 +93,8 @@ trait Question: 'static {
   fn is_only_better_than_none(_: &Reply) -> bool {
     false
   }
+
+  fn is_answered(_: &Known, _account: &str) {}
 }
 
 struct ItsStanding;
@@ -109,6 +116,10 @@ impl Question for ItsStanding {
       _ => None,
     }
   }
+
+  fn is_answered(known: &Known, account: &str) {
+    settle(known, account);
+  }
 }
 
 struct ItsProgram;
@@ -128,6 +139,18 @@ impl Question for ItsProgram {
     match reply {
       Reply::Installed(installed) => Some(installed),
       _ => None,
+    }
+  }
+
+  fn is_answered(known: &Known, account: &str) {
+    let settings = known.settings().get_untracked();
+    let Some(asked) = settings.account(account) else {
+      return;
+    };
+    for own in &settings.accounts {
+      if own.agent.name() == asked.agent.name() {
+        settle(known, &own.id);
+      }
     }
   }
 }
@@ -170,6 +193,80 @@ pub fn installed(known: &Known, account: &str) -> Signal<Said<Option<Installed>>
   want::<ItsProgram>(known, account)
 }
 
+/// Without asking for it. All accounts of an agent have the same program, and it is asked for with the first of them.
+pub fn program(known: &Known, account: &str) -> Option<Installed> {
+  let settings = known.settings().get();
+  let first = first_of_its_agent(&settings, account)?;
+  let says = {
+    let mut answers = lock(&known.0.asked.installed);
+    answers.entry(first.to_owned()).or_insert_with(Answer::new).says.clone()
+  };
+  match says.get() {
+    Said::Is(installed) => installed,
+    _ => None,
+  }
+}
+
+fn first_of_its_agent<'s>(settings: &'s Settings, account: &str) -> Option<&'s str> {
+  let agent = settings.account(account)?.agent.name();
+  let mut accounts = settings.accounts.iter();
+  accounts.find(|own| own.agent.name() == agent).map(|first| &*first.id)
+}
+
+/// The version and the oldest one that would do.
+pub fn too_old(refusal: &Refusal) -> Option<(&str, &str)> {
+  let told = &refusal.told;
+  if told.key != "codex.too_old" {
+    return None;
+  }
+  match (told.values.get("version")?, told.values.get("oldest")?) {
+    (Value::Text(version), Value::Text(oldest)) => Some((version, oldest)),
+    _ => None,
+  }
+}
+
+/// The program can be replaced between the question for the account and that for the program. If the answers cannot both be
+/// true, the earlier question is asked again, and only once.
+fn settle(known: &Known, account: &str) {
+  let settings = known.settings().get_untracked();
+  let Some(first) = first_of_its_agent(&settings, account) else {
+    return;
+  };
+  let standing = lock(&known.0.asked.standings).get(account).cloned();
+  let program = lock(&known.0.asked.installed).get(first).cloned();
+  let (Some(standing), Some(program)) = (standing, program) else {
+    return;
+  };
+  let installed = program.stand.change(|stand| match &stand.said {
+    Said::Is(Some(installed)) if !stand.is_open => Some((stand.number, is_too_old(installed))),
+    _ => None,
+  });
+  let Some((program_asked, is_too_old)) = installed else {
+    return;
+  };
+  let contradicts = standing.stand.change(|stand| match &stand.said {
+    Said::Refused(refusal) if !stand.is_open => {
+      let cannot_be = refusal.kind == FailureKind::NotInstalled || (!is_too_old && too_old(refusal).is_some());
+      cannot_be.then_some(stand.number)
+    }
+    _ => None,
+  });
+  match contradicts {
+    Some(asked) if asked < program_asked => {
+      ask_for::<ItsStanding>(known, account, &standing, Before::IsGone, false);
+      ask_where::<ItsModels>(known, Before::IsGone, |own, stand| {
+        own == account && matches!(stand.said, Said::Refused(_))
+      });
+    }
+    Some(_) => ask_for::<ItsProgram>(known, first, &program, Before::StaysUntilAnswered, false),
+    None => {}
+  }
+}
+
+pub fn is_too_old(installed: &Installed) -> bool {
+  matches!(installed.trial, Some(Trial::TooOld(_)))
+}
+
 pub fn models(known: &Known, account: &str) -> Signal<Said<Arc<[Model]>>> {
   want::<ItsModels>(known, account)
 }
@@ -189,7 +286,7 @@ fn want<Q: Question>(known: &Known, account: &str) -> Signal<Said<Q::Is>> {
     }
     answer.clone()
   };
-  ask_for::<Q>(known, account, &answer, Before::IsGone);
+  ask_for::<Q>(known, account, &answer, Before::IsGone, true);
   answer.says
 }
 
@@ -201,10 +298,11 @@ enum Before {
   StaysUntilAnswered,
 }
 
-fn ask_for<Q: Question>(known: &Known, account: &str, answer: &Answer<Q::Is>, before: Before) {
+fn ask_for<Q: Question>(known: &Known, account: &str, answer: &Answer<Q::Is>, before: Before, settles: bool) {
   let now = known.0.clock.now();
   let number = answer.stand.change(|stand| {
-    stand.number += 1;
+    stand.number = known.0.asked.questions.fetch_add(1, Ordering::Relaxed) + 1;
+    stand.is_open = true;
     let stays = match before {
       Before::IsGone => false,
       Before::StaysUntilRenewed => matches!(stand.said, Said::Is(_)),
@@ -222,10 +320,13 @@ fn ask_for<Q: Question>(known: &Known, account: &str, answer: &Answer<Q::Is>, be
   let (window, account) = (Arc::downgrade(&known.0), account.to_owned());
   known.spawn(async move {
     let said = asked.await;
+    let mut is_newest = false;
     let has_no_account = stand.change(|stand| {
       if stand.number != number {
         return false;
       }
+      is_newest = true;
+      stand.is_open = false;
       stand.is_lost = matches!(said, Err(No::Lost(_)));
       let has_some = matches!(stand.said, Said::Is(_));
       match said {
@@ -252,6 +353,12 @@ fn ask_for<Q: Question>(known: &Known, account: &str, answer: &Answer<Q::Is>, be
         own == account && stand.at < now
       });
     }
+    if is_newest
+      && settles
+      && let Some(known) = window.upgrade().map(Known)
+    {
+      Q::is_answered(&known, &account);
+    }
     // The next runner can have come before this was known to be lost, and has then asked for the others alone.
     if another.now_or_never().is_some()
       && let Some(known) = window.upgrade().map(Known)
@@ -271,7 +378,7 @@ fn ask_where<Q: Question>(known: &Known, before: Before, which: impl Fn(&str, &m
   };
   for (account, answer) in answers {
     if answer.stand.change(|stand| which(&account, stand)) {
-      ask_for::<Q>(known, &account, &answer, before);
+      ask_for::<Q>(known, &account, &answer, before, true);
     }
   }
 }

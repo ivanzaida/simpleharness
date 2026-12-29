@@ -19,7 +19,7 @@ pub struct Standing {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Installed {
   pub version: String,
-  /// `None` also while there is no list of the versions that were tried.
+  /// `None` also while there is no list of the versions that were tried. [`Trial::TooOld`] needs none.
   pub trial: Option<Trial>,
 }
 
@@ -28,6 +28,8 @@ pub struct Installed {
 pub enum Trial {
   NotTried,
   Breaks(String),
+  /// It is refused. The oldest version that is not.
+  TooOld(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -141,7 +141,7 @@ impl Component for Accounts {
       .width(ALL)
       .spacing(Space::Sm)
       .child(card(agents))
-      .child(Element::component::<Note>(note))
+      .child(Element::component_keyed::<Note>(note.accounts.join(" "), note))
   }
 }
 
@@ -151,25 +151,27 @@ struct NoteProps {
 }
 
 struct Note {
-  known: Known,
-  answers: Answers,
+  has_menu: Memo<bool>,
 }
 
 impl Component for Note {
   type Props = NoteProps;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let (known, answers) = (Desk::of(ctx).known.clone(), Answers::of(ctx));
+    let accounts = ctx.props::<NoteProps>().accounts.clone();
     Self {
-      known: Desk::of(ctx).known.clone(),
-      answers: Answers::of(ctx),
+      has_menu: ctx.memo(move || {
+        // All are asked, for a memo follows only what its first run has read.
+        let helps: Vec<_> = accounts.iter().map(|id| answers.what_helps(&known, id)).collect();
+        helps.iter().any(Option::is_none)
+      }),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
-    let mut accounts = ctx.props::<NoteProps>().accounts.iter();
-    let has_menu = |account: &String| self.answers.what_helps(&self.known, account).is_none();
-    note(&match accounts.any(has_menu) {
+    note(&match self.has_menu.get() {
       true => words.t("agents.model_on_the_right"),
       false => words.t("agents.first_account_helps"),
     })
