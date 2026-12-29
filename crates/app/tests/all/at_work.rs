@@ -715,7 +715,6 @@ fn at_work_what_opened_steps_have_printed_stays_until_the_last_is_over() {
   assert_eq!(screen.said(&line, "a11y_expanded").as_deref(), Some("false"));
 }
 
-/// The place of the reply and, while it is there, of the line at work or else of the reason, in each frame.
 fn ends_after_a_part(how: Ended) -> (Vec<f32>, f32, f32) {
   let stage = begun("Look.");
   let mut screen = Screen::on(&stage);

@@ -184,7 +184,6 @@ impl Work {
   }
 }
 
-/// The room for steps that is above what has come in place of the line at work.
 fn room_above(before: &[Arc<Line>]) -> f32 {
   let is_thought = |line: &&Arc<Line>| matches!(line.says, Says::Thought(_));
   let thoughts = before.iter().rev().take_while(is_thought).count();

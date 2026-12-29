@@ -637,6 +637,8 @@ What the screens share:
   - What takes less than half a second is not told in it, and only counts in the line of those that are done.
   - At the end of the turn what stands under a reply takes its place, as high as it was. A question, an approval, "No answer yet" and the
     reason why a turn has ended take its place as well.
+  - Until the first step after a text is done, there is room for its line above it, so that nothing moves when that comes.
+  - When you have stopped a turn, what stands under a reply is beside "Try again". When it broke off, that comes with your next message.
   - Only what an agent writes, and what needs you, moves the text up. What you have opened stays open.
   - If the agent tells its thoughts, all of them stand above it in grey and grow downwards, without a scroll of their own. A press
     folds them for the rest of the turn.

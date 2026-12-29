@@ -91,7 +91,6 @@ pub fn last_turn_is_over(lines: &[Arc<Line>]) -> bool {
   turns.next().unwrap_or(true)
 }
 
-/// Also one that is put together with steps.
 pub fn thought_in(line: &Line, first: u64) -> Option<&Thinking> {
   match &line.says {
     Says::Thought(thought) => Some(thought).filter(|thought| thought.first == first),
