@@ -41,6 +41,7 @@ mod meanwhile;
 mod memory;
 mod picked;
 mod shortened;
+mod suggesting;
 mod told;
 mod waiting;
 mod woken;

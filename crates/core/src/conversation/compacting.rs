@@ -23,7 +23,7 @@ use crate::tools::{ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 const LONGEST: usize = 64 * 1024;
 /// A model that has been told so often that nothing runs now does not write anything any more.
 const MOST_CALLS: u32 = 8;
-const NOTHING_RUNS: &str =
+pub(super) const NOTHING_RUNS: &str =
   "Nothing was done. You are only to write the memory now, and no tool runs for that. Answer with it.";
 
 pub(super) struct Compacts {
@@ -52,15 +52,18 @@ impl Compacts {
 }
 
 /// It offers the same tools as in a turn: so the request begins as all others did, and the provider still has that.
-pub(super) struct NoneRuns(pub Arc<dyn Toolbox>);
+pub(super) struct NoneRuns {
+  pub tools: Arc<dyn Toolbox>,
+  pub told: &'static str,
+}
 
 impl Toolbox for NoneRuns {
   fn definitions(&self) -> Vec<ToolDefinition> {
-    self.0.definitions()
+    self.tools.definitions()
   }
 
   fn call<'a>(&'a self, _: &'a str, _: ToolCall) -> BoxFuture<'a, ToolAnswer> {
-    Box::pin(async { ToolAnswer::failed(NOTHING_RUNS) })
+    Box::pin(async { ToolAnswer::failed(self.told) })
   }
 }
 
@@ -120,6 +123,10 @@ pub(super) fn failed(told: Told) -> Compacted {
 impl State {
   fn compacts(&mut self, by: Answerer, keep: String, alone: bool) -> Compacts {
     self.follows = false;
+    match alone {
+      true => self.suggestion_stops(),
+      false => self.suggestion_goes(),
+    }
     let stop = CancellationToken::new();
     let begun = self.append_compacts(&by, keep.clone(), alone);
     self.turn = Some(Running::compacting(begun, &by, stop.clone()));

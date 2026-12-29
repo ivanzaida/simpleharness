@@ -83,6 +83,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `think` | thinks aloud for eight seconds, then answers |
 | `ponder` | thinks silently for eight seconds, then answers |
 | `slow` | answers word by word for about half a minute, with a table, a list and code |
+| `next` | answers at once. What is suggested as your next message after it is long |
 | `full` | tells of a context that is nearly full, and compacts by itself for four seconds, quicker than the app. So the app has the memory written right after the turn |
 | `fill` | looks for what is left to do in the project, and then has 95 % of its context in use: the app has the memory written in the middle of the turn, which goes on and lists the `.md` files |
 | `much` | makes a chat of more than three thousand entries in about ten seconds |
@@ -132,6 +133,8 @@ They are in `target/practice/ferry-times/.simpleharness/commands`. Change one, a
   that is broken, and you have `commit`, `greet` and a `plan` of your own. Behind `/plan` a word of this list does what it does otherwise, but only
   reading is allowed; anything else shows a plan. `/compact` takes four seconds, and with `limit`, `broken`, `nothing` or `slow` behind it it
   fails or takes longer. After it any agent of the chat first repeats the memory that it was told.
+- From the second reply on, the empty message box suggests the word that stands behind the last one in this list, five seconds after the
+  reply. Tab takes it, so Tab and Enter lead through all of them.
 - An agent that is chosen in the middle of a chat first repeats what was said before. So does one that has worked on what
   somebody has gone back behind, and the first one in a chat that begins from another.
 - `page`, `browser`, `link`, and the page that `search` reads at the end, need Edge or Chrome on this computer. It is started without a window

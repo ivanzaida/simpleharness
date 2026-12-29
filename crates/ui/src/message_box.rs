@@ -107,6 +107,8 @@ pub struct MessageBox {
   /// One for each draft, by which the box knows that it is another one. Whoever has it empties it once the message is taken.
   pub text: Signal<String>,
   pub hint: String,
+  /// In place of `hint` while the box is empty, and Tab makes it the text.
+  pub suggestion: Option<Arc<str>>,
   pub edits: Option<Edits>,
   pub pictures: Arc<[Attached]>,
   pub sees_no_pictures: bool,
@@ -130,7 +132,7 @@ impl PartialEq for MessageBox {
     (&self.id, &self.hint, self.sees_no_pictures, self.state)
       == (&other.id, &other.hint, other.sees_no_pictures, other.state)
       && (&self.edits, self.agent_works, self.names_files) == (&other.edits, other.agent_works, other.names_files)
-      && self.delivery == other.delivery
+      && (&self.delivery, &self.suggestion) == (&other.delivery, &other.suggestion)
       && self.pictures == other.pictures
       && (self.text.id(), self.focus.id()) == (other.text.id(), other.focus.id())
       && Arc::ptr_eq(&self.agent, &other.agent)
@@ -160,6 +162,11 @@ impl MessageBox {
 
   fn can_name_files(&self) -> bool {
     self.names_files && !self.is_locked()
+  }
+
+  fn suggested(&self) -> Option<&Arc<str>> {
+    let is_free = !self.agent_works && self.edits.is_none() && self.pictures.is_empty() && !self.is_locked();
+    self.suggestion.as_ref().filter(|_| is_free)
   }
 
   fn above_content(&self) -> f32 {
@@ -404,7 +411,7 @@ impl Whole {
       .rows(1, MOST_LINES)
       .text_style(ink(if is_locked { Shade::Soft } else { Shade::Text }))
       .placeholder_style(ink(Shade::Soft))
-      .placeholder(&written_out(&message.hint))
+      .placeholder(&written_out(message.suggested().map_or(&message.hint, |words| words)))
       .controller(self.naming.field.clone())
       .width(ALL)
       .padding_right(Space::Sm)
@@ -469,6 +476,7 @@ impl Whole {
       .cursor(CursorIcon::Text)
       .on_key_down(self.sends(message, goes))
       .on_key_down(self.changes_the_last(message))
+      .on_key_down(self.takes_the_suggestion(message))
       .on_key_down(self.stays_after_esc())
       .on_paste(pastes(message))
       // Another draft gets another field, or Ctrl+Z would bring back what was written in the one before.
@@ -543,6 +551,25 @@ impl Whole {
     }
   }
 
+  fn takes_the_suggestion(&self, message: &MessageBox) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
+    let (keys, naming, text) = (self.keys.clone(), self.naming.clone(), message.text.clone());
+    let suggested = message.suggested().cloned();
+    move |event: KeyboardEvent| {
+      let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
+      let is_own = event.key == "Tab" && is_plain && event.focus_within;
+      let is_free = !event.composing && !event.default_prevented() && !keys.is_held();
+      if let Some(words) = &suggested
+        && is_own
+        && is_free
+        && text.with_untracked(String::is_empty)
+        && naming.takes_suggestion(words)
+      {
+        event.stop_propagation();
+        event.prevent_default();
+      }
+    }
+  }
+
   /// lurq takes the focus from a field with Esc.
   fn stays_after_esc(&self) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
     let (focus, field) = (self.focus.clone(), self.field.clone());
@@ -575,12 +602,20 @@ impl Whole {
     });
     // Its place is there already while nothing is in the box, or the name of the agent would be cut with the first letter.
     let least = least + later.as_ref().map_or(0.0, |_| Space::Xxs.px() + height::ROW);
+    let takes_it = message.suggested().map(|_| {
+      let takes_it = TakesItProps {
+        id: message.part("takes-suggestion"),
+        text: message.text.clone(),
+      };
+      Element::component_keyed::<TakesIt>(format!("takes-{}", message.text.id()), takes_it)
+    });
     let begins = Row::new()
       .flex_full(1.0, 1.0, None)
       .min_width(height::ROW + least)
       .spacing(Space::Xxs)
       .align_items(Alignment::Center)
       .child(plus)
+      .with_children(takes_it)
       .with_children(later)
       .with_children(note);
     let goes = GoProps {
@@ -814,17 +849,77 @@ impl Component for SendsLater {
       .flex_full(1.0, 1.0, None)
       .min_width(height::ROW)
       .spacing(Space::Sm)
-      .child(ctx.mount_keyed::<SteeringHint>("steer", message.part("steer")))
+      .child(ctx.mount_keyed::<KeyHint>(
+        "steer",
+        KeyHintProps {
+          id: message.part("steer"),
+          says: steers(ctx),
+        },
+      ))
   }
 }
 
-struct SteeringHint {
+fn steers(ctx: &Ctx) -> Arc<str> {
+  let words = Words::of(ctx);
+  words.t_args("message_box.steer", [("keys", words.t(CTRL_ENTER))])
+}
+
+#[derive(Clone)]
+struct TakesItProps {
+  id: String,
+  text: Signal<String>,
+}
+
+impl PartialEq for TakesItProps {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, self.text.id()) == (&other.id, other.text.id())
+  }
+}
+
+/// By itself, because it goes with the first letter.
+struct TakesIt {
+  is_empty: Memo<bool>,
+}
+
+impl Component for TakesIt {
+  type Props = TakesItProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let text = ctx.props::<TakesItProps>().text.clone();
+    Self {
+      is_empty: ctx.memo(move || text.with(String::is_empty)),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    if !self.is_empty.get() {
+      return Row::new();
+    }
+    let hint = KeyHintProps {
+      id: ctx.props::<TakesItProps>().id.clone(),
+      says: Words::of(ctx).t("message_box.takes_suggestion"),
+    };
+    Row::new()
+      .flex_full(1.0, 1.0, None)
+      .min_width(0.0)
+      .align_items(Alignment::Center)
+      .child(ctx.mount::<KeyHint>(hint))
+  }
+}
+
+#[derive(Clone, PartialEq)]
+struct KeyHintProps {
+  id: String,
+  says: Arc<str>,
+}
+
+struct KeyHint {
   space: ElementRef,
   width: Signal<f32>,
 }
 
-impl Component for SteeringHint {
-  type Props = String;
+impl Component for KeyHint {
+  type Props = KeyHintProps;
 
   fn create(_: &mut Ctx) -> Self {
     let space = ElementRef::new();
@@ -837,10 +932,9 @@ impl Component for SteeringHint {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let words = Words::of(ctx);
-    let hint = words.t_args("message_box.steer", [("keys", words.t(CTRL_ENTER))]);
-    let fits = self.width.get() >= crate::woken::wide(ctx.app_ref(), &hint, Type::Caption);
-    let label = fits.then(|| crate::rows::noted(&hint, Type::Caption, Shade::Soft).id(ctx.props::<String>().clone()));
+    let KeyHintProps { id, says } = ctx.props::<KeyHintProps>().clone();
+    let fits = self.width.get() >= crate::woken::wide(ctx.app_ref(), &says, Type::Caption);
+    let label = fits.then(|| crate::rows::noted(&says, Type::Caption, Shade::Soft).id(id));
     Row::new()
       .ref_element(self.space.clone())
       .flex_full(1.0, 1.0, None)

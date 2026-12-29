@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::back::Forgotten;
 use super::changes::{self, COUNTING};
-use super::compacting::{Compacts, NoneRuns, Summary, failed};
+use super::compacting::{Compacts, NOTHING_RUNS, NoneRuns, Summary, failed};
 use super::database::{self, Session};
 use super::fill::{Fill, keep_window};
 use super::history::{self, History};
@@ -29,7 +29,7 @@ use crate::commands::SoFar;
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
 use crate::question::{Asked, Question};
 use crate::tools::change::News;
-use crate::tools::{Image, delegate, find_tools, send_message};
+use crate::tools::{Image, chat_history, delegate, find_tools, send_message};
 
 pub(super) struct Begin {
   pub begun: u64,
@@ -508,6 +508,15 @@ impl Keeper {
       Ok(known) => known,
       Err(error) => return self.end(Ended::Failed(not_begun(&error)), None).await,
     };
+    let offers_history = given
+      .by
+      .tools
+      .definitions()
+      .iter()
+      .any(|tool| tool.name == chat_history::NAME);
+    self
+      .shared
+      .change(|state| state.suggestion_hears_of_beginning(offers_history));
     self.spelled_out = spelled_out.or(self.spelled_out.take());
     let turn = turn_of(&given.by, session.clone(), parts, in_words);
     let mail = Mail::new(OfTurn {
@@ -559,7 +568,10 @@ impl Keeper {
     let goes_on = session.is_some();
     let turn = turn_of(&compacts.by, session, parts, in_words);
     let turn = agent::Turn {
-      tools: Arc::new(NoneRuns(turn.tools)),
+      tools: Arc::new(NoneRuns {
+        tools: turn.tools,
+        told: NOTHING_RUNS,
+      }),
       leaves_no_trace: true,
       ..turn
     };

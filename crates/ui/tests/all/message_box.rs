@@ -40,6 +40,7 @@ struct Draft {
   state: Signal<State>,
   works: Signal<bool>,
   delivery: simpleharness_ui::message_box::Delivery,
+  suggestion: Signal<Option<Arc<str>>>,
   edits: Signal<Option<Edits>>,
   focus: Signal<u64>,
   names: Signal<Option<Names>>,
@@ -56,6 +57,7 @@ impl Draft {
       state: Signal::new(State::Ready),
       works: Signal::new(false),
       delivery: Default::default(),
+      suggestion: Signal::new(None),
       edits: Signal::new(None),
       focus: Signal::new(0),
       names: Signal::new(None),
@@ -117,6 +119,7 @@ impl Draft {
       id: "message".into(),
       text,
       hint: "Ask for a follow-up".to_owned(),
+      suggestion: self.suggestion.get(),
       edits: self.edits.get(),
       pictures: self.pictures.get().into(),
       sees_no_pictures: self.sees_none.get(),
@@ -1456,4 +1459,104 @@ fn message_box_ctrl_enter_steers_only_when_available_and_the_hint_needs_room() {
   assert!(!screen.is_there("message-steer"));
   screen.key("Enter");
   assert_eq!(draft.taken(), [Press::Send]);
+}
+
+const SUGGESTED: &str = "Commit this and push";
+const TAKES: &str = "message-takes-suggestion";
+
+fn suggesting(pictures: usize) -> Draft {
+  let draft = Draft::new("", pictures);
+  draft.suggestion.set(Some(SUGGESTED.into()));
+  draft
+}
+
+#[test]
+fn message_box_suggests_in_grey_and_tab_takes_it() {
+  let draft = suggesting(0);
+  let mut screen = draft.screen();
+  assert!(screen.shows(SUGGESTED) && !screen.shows("Ask for a follow-up"));
+  assert_eq!(screen.text(TAKES), "Tab to take it");
+  screen.picture("message-suggested");
+  screen.click("message-text");
+  screen.key("Enter");
+  screen.key("Ctrl+Enter");
+  assert_eq!((draft.taken(), draft.written()), (Vec::new(), String::new()));
+  screen.key("Tab");
+  screen.settle();
+  assert_eq!(draft.written(), SUGGESTED);
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  assert!(!screen.is_there(TAKES));
+  screen.write(".");
+  screen.settle();
+  assert_eq!(draft.written(), format!("{SUGGESTED}."), "the caret is at the end");
+  screen.key("Backspace");
+  screen.key("Enter");
+  assert_eq!(draft.taken(), [Press::Send]);
+}
+
+#[test]
+fn message_box_gives_a_suggestion_back_with_ctrl_z() {
+  let draft = suggesting(0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  screen.key("Tab");
+  screen.settle();
+  assert_eq!(draft.written(), SUGGESTED);
+  screen.key("Ctrl+Z");
+  screen.settle();
+  assert_eq!(draft.written(), "");
+  assert!(screen.shows(SUGGESTED) && screen.is_there(TAKES));
+}
+
+#[test]
+fn message_box_lets_a_suggestion_go_with_a_letter_and_a_picture() {
+  let draft = suggesting(0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  screen.write("N");
+  screen.settle();
+  assert!(!screen.shows(SUGGESTED) && !screen.is_there(TAKES));
+  screen.key("Tab");
+  screen.settle();
+  assert_eq!(draft.written(), "N");
+  assert_ne!(screen.focus().as_deref(), Some("message-text"), "Tab leads on");
+  screen.click("message-text");
+  screen.key("Backspace");
+  screen.settle();
+  assert!(screen.shows(SUGGESTED) && screen.is_there(TAKES));
+  draft.attach(1);
+  screen.settle();
+  assert!(!screen.shows(SUGGESTED) && screen.shows("Ask for a follow-up"));
+  assert!(!screen.is_there(TAKES));
+}
+
+#[test]
+fn message_box_tab_leads_on_without_a_suggestion_and_shift_tab_always() {
+  for (draft, key) in [(Draft::new("", 0), "Tab"), (suggesting(0), "Shift+Tab")] {
+    let mut screen = draft.screen();
+    screen.click("message-text");
+    screen.key(key);
+    screen.settle();
+    assert_eq!(draft.written(), "", "{key}");
+    assert_ne!(screen.focus().as_deref(), Some("message-text"), "{key}");
+  }
+  for (works, edits) in [(true, None), (false, Some(Edits::Earlier))] {
+    let draft = suggesting(0);
+    draft.works.set(works);
+    draft.edits.set(edits);
+    let mut screen = draft.screen();
+    assert!(!screen.shows(SUGGESTED) && !screen.is_there(TAKES));
+  }
+}
+
+#[test]
+fn message_box_shows_all_of_a_long_suggestion_in_a_narrow_window() {
+  let draft = Draft::new("", 0);
+  let long = "Skip blank lines in the nightly import as well, and add a test for it. ".repeat(3);
+  let long: Arc<str> = long.chars().take(200).collect::<String>().into();
+  draft.suggestion.set(Some(long));
+  let mut screen = draft.shown((320, 700));
+  assert!(screen.sticks_out_of("message").is_empty());
+  screen.picture("message-suggested-narrow");
+  assert!(screen.bounds("message-text").height >= 4.0 * LINE);
 }

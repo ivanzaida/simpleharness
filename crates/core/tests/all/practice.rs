@@ -11,7 +11,9 @@ use jiff::Timestamp;
 use serde_json::Value;
 use simpleharness_link::agent::{AccountUsage, Amount, Credits, Unsaid};
 use simpleharness_link::approval::{Decision, Mode, Need, Offer, Part};
-use simpleharness_link::chat::{ChatId, Compacted, Entry, Goes, Message, Now, Question, Reply as Answer, What};
+use simpleharness_link::chat::{
+  ChatId, Compacted, Entry, Goes, Message, Now, Question, Reply as Answer, SuggestionStage, What,
+};
 use simpleharness_link::commands::{Command as Slash, Whose};
 use simpleharness_link::goal::{By, Check, Checked, Goal, OfGoal, State, Why};
 use simpleharness_link::helper::{OfHelper, WorktreeOfChat};
@@ -51,7 +53,7 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 57] = [
+const WORDS: [&str; 58] = [
   "tally",
   "read",
   "edit",
@@ -103,6 +105,7 @@ const WORDS: [&str; 57] = [
   "think",
   "ponder",
   "slow",
+  "next",
   "full",
   "fill",
   "much",
@@ -1776,6 +1779,41 @@ async fn practice_says_what_was_denied() {
     );
     assert!(!said.contains(otherwise), "{word}: {said}");
   }
+}
+
+#[tokio::test]
+async fn practice_suggests_the_next_message_until_the_switch_is_off() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let chat = chatting.chat;
+  let stage = move |screen: &Screen| screen.open[&chat].suggestion.clone().map(|suggestion| suggestion.stage);
+  let words = move |screen: &Screen| match stage(screen) {
+    Some(SuggestionStage::Words(words)) => Some(words),
+    _ => None,
+  };
+  for (word, begins) in [
+    ("next", None),
+    ("next", Some("think about the ferry")),
+    ("hello", Some("read")),
+  ] {
+    chatting.say(word).await;
+    assert_eq!(chatting.end().await, Ended::Done);
+    chatting
+      .screen
+      .until(|screen| stage(screen) == Some(SuggestionStage::Wanted))
+      .await;
+    let reply = chatting.open().suggestion.as_ref().unwrap().reply;
+    chatting.screen.done(Ask::Suggest { chat, reply }).await;
+    match begins {
+      None => chatting.screen.until(|screen| stage(screen).is_none()).await,
+      Some(begins) => {
+        chatting.screen.until(|screen| words(screen).is_some()).await;
+        assert!(words(&chatting.screen).unwrap().starts_with(begins));
+      }
+    }
+  }
+  chatting.screen.change(Change::SuggestNext(false)).await;
+  chatting.screen.until(|screen| stage(screen).is_none()).await;
 }
 
 #[tokio::test]

@@ -267,6 +267,7 @@ impl Component for Around {
       id: "message".into(),
       text: own.lies_over.get().unwrap_or_else(|| own.text.clone()),
       hint: "Describe a task, / for commands, @ for files".to_owned(),
+      suggestion: None,
       edits: own.edits.get(),
       pictures: Arc::default(),
       sees_no_pictures: false,

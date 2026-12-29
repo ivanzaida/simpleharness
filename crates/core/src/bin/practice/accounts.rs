@@ -19,7 +19,7 @@ use super::models;
 use super::place::{Memory, Place};
 use super::scene::{Scene, unique};
 use super::site::{self, Site};
-use super::told::{Told, first_word, in_short, keep, last_said, picked, repeated, wants_plan};
+use super::told::{Told, first_word, in_short, keep, last_said, picked, repeated, wants_next, wants_plan};
 use super::{usage, words};
 
 const WRONG: &str = "wrong";
@@ -117,6 +117,12 @@ impl Actor {
       let window = models::window(&self.account.agent, turn.model.as_deref());
       let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &before, window);
       words::write_memory(&mut scene, keep, &before.word).await?;
+      scene.end().await;
+      return Ok(());
+    }
+    if turn.leaves_no_trace && wants_next(&turn.prompt) {
+      let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &before, 0);
+      words::suggest(&mut scene, &before.word).await;
       scene.end().await;
       return Ok(());
     }

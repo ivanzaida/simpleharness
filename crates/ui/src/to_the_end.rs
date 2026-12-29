@@ -6,6 +6,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::theme::ShadowStyle;
 use lurq::components::{Row, Stack};
+use lurq::core::Signal;
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
@@ -69,13 +70,17 @@ impl ToTheEnd {
   }
 }
 
-struct Drawn;
+struct Drawn {
+  is_under_the_pointer: Signal<bool>,
+}
 
 impl Component for Drawn {
   type Props = ToTheEnd;
 
-  fn create(_: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      is_under_the_pointer: ctx.signal(false),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -97,11 +102,13 @@ impl Component for Drawn {
       .id(shown.id.clone())
       .on_click(Keys::of(ctx).presses().once(&shown.id, move || on_press()))
       .mount(ctx);
+    // Whoever is about to press sees where it leads.
+    let works = shown.works.as_deref().filter(|_| !self.is_under_the_pointer.get());
     let arrow = Row::new()
       .child(icon("arrow-down").color(Shade::Text))
-      .opacity(if shown.works.is_some() { 0.0 } else { 1.0 })
+      .opacity(if works.is_some() { 0.0 } else { 1.0 })
       .transition(Transition::opacity().duration(PASSES_OVER));
-    let dots = shown.works.as_deref().map(|agent| dots(agent, is_still));
+    let dots = works.map(|agent| dots(agent, is_still));
     let mark = shown.has_new_answer.then(|| {
       Row::new()
         .absolute(SIDE - MARK - MARK_FROM_THE_RIGHT, 0.0, MARK, MARK)
@@ -109,8 +116,14 @@ impl Component for Drawn {
         .background(Shade::Link)
         .pointer_events_none()
     });
+    let points = |is_there| {
+      let is_under_the_pointer = self.is_under_the_pointer.clone();
+      move || is_under_the_pointer.set(is_there)
+    };
     Stack::new()
       .size(SIDE, SIDE)
+      .on_mouse_enter(points(true))
+      .on_mouse_leave(points(false))
       .overflow_visible()
       .presence()
       .child(button)

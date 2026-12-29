@@ -19,6 +19,7 @@ use super::helpers::Open;
 use super::later::{self, Plan};
 use super::pieces;
 use super::scripts;
+use super::suggestion;
 use super::turns::{self, Turn};
 use super::waiting::{self, Slot, ToSave};
 use super::woken;
@@ -141,6 +142,7 @@ pub(super) struct Batch {
   pub untold: Option<woken::ToSave>,
   pub later: Option<later::ToSave>,
   pub goal: Option<goal::ToSave>,
+  pub suggestion: Option<suggestion::ToSave>,
 }
 
 pub(super) fn begin(
@@ -302,6 +304,9 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
   }
   if let Some(goal) = &batch.goal {
     goal::save(change, batch.chat, goal)?;
+  }
+  if let Some(suggestion) = &batch.suggestion {
+    suggestion::save(change, batch.chat, suggestion)?;
   }
   // Each of the two tables can still name what the other one has let go.
   waiting::remove_pictures_without_a_name(change, batch.chat, pictures)?;
@@ -592,6 +597,7 @@ pub(super) struct Found {
   pub untold: Vec<woken::Slot>,
   pub later: Vec<Plan>,
   pub goal: Option<Kept>,
+  pub suggestion: Option<suggestion::Kept>,
 }
 
 pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<Found>> {
@@ -609,6 +615,7 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<F
     untold: woken::find(look, chat)?,
     later: later::find(look, chat)?,
     goal: goal::find(look, chat)?,
+    suggestion: suggestion::find(look, chat)?,
   }))
 }
 

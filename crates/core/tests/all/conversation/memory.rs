@@ -19,8 +19,8 @@ use super::picked::codex;
 use super::waiting::{Shown, begins_next, begun_by, until, waits};
 use super::*;
 
-const WINDOW: u64 = 1_000;
-const WRITTEN: &str = "## Decided\nBlocks, not lines.\n\n## Did not work\nLines.\n\n## Found out\nPort 7.\n\n## Where the \
+pub const WINDOW: u64 = 1_000;
+pub const WRITTEN: &str = "## Decided\nBlocks, not lines.\n\n## Did not work\nLines.\n\n## Found out\nPort 7.\n\n## Where the \
                        work stands\nThe reader is done.";
 
 fn fills(name: &str, holds: u64, behind: Vec<Step>) -> Part {
@@ -53,7 +53,7 @@ fn fills_from_memory(name: &str) -> Part {
   })
 }
 
-async fn makes_room(steps: &Steps) {
+pub async fn makes_room(steps: &Steps) {
   let full = Fullness {
     holds: None,
     fits: Some(WINDOW),
@@ -76,11 +76,11 @@ fn ends_with(name: &str, words: &str, holds: u64) -> Part {
   ])
 }
 
-fn writes(words: &str) -> Part {
+pub fn writes(words: &str) -> Part {
   does(vec![session("aside"), text(words)])
 }
 
-fn is_over(what: &What) -> bool {
+pub fn is_over(what: &What) -> bool {
   matches!(what, What::Compacted(_))
 }
 

@@ -3341,6 +3341,7 @@ fn waiting(entries: Vec<Entry>, untold: Vec<Untold>) -> Next {
   Next::Waiting {
     more: false,
     goal: None,
+    suggestion: None,
     entered: Vec::new(),
     takes_messages: false,
     entries,

@@ -21,7 +21,10 @@ mod web;
 
 const FIRST_WEEK: u32 = 24;
 
-pub const WORDS: [(&str, &str); 57] = [
+const LONG_SUGGESTION: &str = "think about the ferry at 19:05 that is missing on the page, and say in which of the files it gets \
+                               lost before you change anything";
+
+pub const WORDS: [(&str, &str); 58] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -134,6 +137,10 @@ pub const WORDS: [(&str, &str); 57] = [
   ("ponder", "thinks in silence, then answers"),
   ("slow", "answers word by word, for half a minute"),
   (
+    "next",
+    "answers at once, and what it suggests as your next message is long",
+  ),
+  (
     "full",
     "sums up the older part of the chat for itself, quicker than the app, which then writes the memory",
   ),
@@ -200,6 +207,11 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "pane" => web::pane(scene).await,
     "search" => web::search(scene).await,
     "server" => web::server(scene).await,
+    "next" => {
+      scene
+        .say("Five seconds after this the empty message box has a suggestion of two lines.")
+        .await;
+    }
     "think" | "ponder" => {
       if word == "think" {
         scene.aloud().await;
@@ -284,6 +296,19 @@ pub async fn write_memory(scene: &mut Scene<'_>, keep: &str, last_word: &str) ->
   );
   scene.say(&memory).await;
   Ok(())
+}
+
+pub async fn suggest(scene: &mut Scene<'_>, last_word: &str) {
+  scene.think(Duration::from_secs(1)).await;
+  let words = match last_word {
+    "next" => LONG_SUGGESTION,
+    // The one behind it in the list, so that Tab and Enter lead through all of them.
+    last => {
+      let behind = WORDS.iter().skip_while(|(word, _)| *word != last).nth(1);
+      behind.map_or(WORDS[0].0, |(word, _)| word)
+    }
+  };
+  scene.say(words).await;
 }
 
 fn list() -> String {

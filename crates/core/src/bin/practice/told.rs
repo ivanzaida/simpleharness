@@ -1,5 +1,5 @@
 //! `conversation/history.rs`, `conversation/woken/words.rs`, `helpers/words.rs`, `conversation/compacting.rs`,
-//! `conversation/goal/words.rs`, `commands.rs` and `skills/offered.rs` put this text together for a model. The sentences and marks here are taken from there.
+//! `conversation/goal/words.rs`, `conversation/suggestion/request.rs`, `commands.rs` and `skills/offered.rs` put this text together for a model. The sentences and marks here are taken from there.
 
 const CHAT: (&str, &str) = ("<chat>\n", "</chat>\n\n");
 const BEHIND_CUT_OFF: &str = "</cut-off>\n\n";
@@ -30,6 +30,7 @@ const ABOUT: (&str, &str) = (
   "This is what your turn is about, and what it tells you still counts:\n\n",
   "\n</message>\n\n",
 );
+const WANTS_NEXT: &str = "What will the user most likely want to write next in this chat?";
 const KEEP: (&str, &str) = ("This is what the user has said about what to keep:\n\n", "\n\nUse ");
 const PICKED: [&str; 5] = [
   "The skill `",
@@ -126,6 +127,10 @@ pub fn wants_plan(message: &str) -> bool {
 pub fn last_said(memory: &str) -> Option<&str> {
   let (_, last) = memory.rsplit_once(LAST_SAID.0)?;
   Some(last.split_once(LAST_SAID.1)?.0)
+}
+
+pub fn wants_next(prompt: &str) -> bool {
+  prompt.contains(WANTS_NEXT)
 }
 
 /// `None` if it is not asked for a memory.

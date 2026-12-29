@@ -344,6 +344,7 @@ fn chat_news_arrive_as_they_were_sent() {
   let with_list = Next::Waiting {
     more: false,
     goal: None,
+    suggestion: None,
     entered: Vec::new(),
     takes_messages: true,
     entries: entries(),
