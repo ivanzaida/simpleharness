@@ -249,7 +249,7 @@ pub fn removes(desk: &Desk, chat: &OpenChat, waiting: u64) {
   let own = chat.clone();
   let rows = chat.waiting.get_untracked();
   let row = rows.iter().find(|row| row.number == waiting).cloned();
-  chat.take_out(waiting, move |taken| match taken {
+  chat.remove(waiting, move |taken| match taken {
     Ok(TookOut::Here(_) | TookOut::Gone) => {}
     Ok(TookOut::AgentHasIt) => row.iter().for_each(|row| says_who_has_it(&own, row)),
     Err(refusal) => own.refused.set(Some(refusal.into())),

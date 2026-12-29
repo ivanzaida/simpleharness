@@ -43,18 +43,37 @@ fn held_planned(answer: Result<Reply, No>) -> HeldPlanned {
 
 /// `then` may hold nothing of the window, which can close before the answer comes.
 pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Result<TookOut, Refusal>) + Send + 'static) {
+  let kept_open = chat.keep_open();
+  takes_out(chat, waiting, then, move |chat, act| {
+    in_turn(chat, move || {
+      let _kept_open = kept_open;
+      act();
+    });
+  });
+}
+
+/// It does not keep the chat open: one that is left with nothing is given up, but not while something can still come back.
+pub fn remove(chat: &OpenChat, waiting: u64, then: impl FnOnce(Result<TookOut, Refusal>) + Send + 'static) {
+  takes_out(chat, waiting, then, |_, act| act());
+}
+
+fn takes_out(
+  chat: &OpenChat,
+  waiting: u64,
+  then: impl FnOnce(Result<TookOut, Refusal>) + Send + 'static,
+  acts: impl FnOnce(&OpenChat, Box<dyn FnOnce() + Send>) + Send + 'static,
+) {
   let Some((known, id)) = of(chat) else {
     return;
   };
   let mut asked = Box::pin(asking(&known, Ask::TakeOut { chat: id, waiting }));
   let (is_late, runtime) = (known.0.clock.after(PATIENCE), known.0.runtime.clone());
-  let (chat, kept_open) = (chat.clone(), chat.keep_open());
+  let chat = chat.clone();
   let then = {
     let own = chat.clone();
     move |taken: Result<TookOut, Refusal>| {
       let chat = own.clone();
-      in_turn(&own, move || {
-        let _kept_open = kept_open;
+      let act = move || {
         let is_there = |all: &Arc<BTreeMap<u64, GivenBack>>| all.get(&waiting).is_some_and(|given| given.is_answered);
         if taken.is_ok() && chat.given_back.with_untracked(is_there) {
           chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&waiting));
@@ -68,7 +87,8 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Result<TookOut,
             .asked_back
             .update(|asked| _ = Arc::make_mut(asked).remove(&waiting));
         }
-      });
+      };
+      acts(&own, Box::new(act));
     }
   };
   known.spawn(async move {

@@ -1191,6 +1191,10 @@ impl OpenChat {
     chats::take_out(self, waiting, then);
   }
 
+  pub fn remove(&self, waiting: u64, then: impl FnOnce(Result<TookOut, Refusal>) + Send + 'static) {
+    chats::remove(self, waiting, then);
+  }
+
   pub fn hold_planned(&self, planned: u64, then: impl FnOnce(Result<Option<TakenOut>, Refusal>) + Send + 'static) {
     chats::hold_planned(self, planned, then);
   }
