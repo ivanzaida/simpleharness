@@ -1,6 +1,8 @@
 #![allow(dead_code)]
 
 pub mod clock;
+#[cfg(windows)]
+pub mod computer;
 pub mod files;
 pub mod keys;
 pub mod letters;

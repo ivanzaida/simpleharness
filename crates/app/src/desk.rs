@@ -92,7 +92,7 @@ impl Desk {
     known.is_looked_at_in(window.clone());
     let wanted = Signal::new(None);
     let opened = opens_what_is_wanted(known.clone(), places.clone(), wanted.clone());
-    let pages = Pages::new(web, &known, runtime.clone());
+    let pages = Pages::new(web, &known, (&side, &places), clock.clone(), runtime.clone());
     Self(Arc::new(Inner {
       known,
       keys: Keys::new(dialogs.clone(), places.in_front().clone()),

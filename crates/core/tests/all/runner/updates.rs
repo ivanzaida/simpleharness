@@ -33,7 +33,7 @@ use crate::support::clock::Played;
 use crate::support::program::{self, here, types};
 use crate::support::shipmap::{Is, Shipmap};
 
-fn install(version: &str) -> Ask {
+pub(super) fn install(version: &str) -> Ask {
   Ask::Update {
     version: version.into(),
     stops_everything: false,
@@ -84,7 +84,7 @@ async fn installs(ready: Ready, near: &Near) {
     .unwrap();
 }
 
-struct World {
+pub(super) struct World {
   folder: tempfile::TempDir,
   server: Runtime,
   shipmap: Shipmap,
@@ -94,7 +94,7 @@ struct World {
 }
 
 impl World {
-  fn with(newest: Option<&'static str>) -> Self {
+  pub(super) fn with(newest: Option<&'static str>) -> Self {
     let server = Runtime::new().unwrap();
     Self {
       folder: tempfile::tempdir().unwrap(),
@@ -106,6 +106,13 @@ impl World {
     }
   }
 
+  pub(super) fn updates(&self, version: &str) -> Updates {
+    Updates {
+      source: self.shipmap.source(version),
+      installer: self.shop.clone(),
+    }
+  }
+
   fn runs(&self, version: &str, test: impl AsyncFnOnce(&Near)) {
     self.runs_with(Arc::new(Seats(self.desk.clone())), version, test);
   }
@@ -113,10 +120,7 @@ impl World {
   fn runs_with(&self, agents: Arc<dyn Agents>, version: &str, test: impl AsyncFnOnce(&Near)) {
     let means = Means {
       clock: self.clock.clone(),
-      updates: Some(Updates {
-        source: self.shipmap.source(version),
-        installer: self.shop.clone(),
-      }),
+      updates: Some(self.updates(version)),
       ..means(agents)
     };
     near_in(self.folder.path(), means, test);
@@ -127,16 +131,16 @@ fn now(screen: &Screen) -> &Update {
   screen.update.as_ref().unwrap()
 }
 
-fn offered(screen: &Screen) -> Option<&str> {
+pub(super) fn offered(screen: &Screen) -> Option<&str> {
   now(screen).offer.as_ref().map(|offer| &*offer.version)
 }
 
-async fn until_stands(screen: &mut Screen, is_so: impl Fn(&Stands) -> bool) {
+pub(super) async fn until_stands(screen: &mut Screen, is_so: impl Fn(&Stands) -> bool) {
   screen.until(|screen| is_so(&now(screen).stands)).await;
 }
 
 /// It has all the time it needs to do what it must not do.
-async fn nothing_comes() {
+pub(super) async fn nothing_comes() {
   sleep(Duration::from_millis(300)).await;
 }
 

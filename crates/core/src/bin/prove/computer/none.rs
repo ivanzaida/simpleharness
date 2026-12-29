@@ -1,7 +1,7 @@
 use std::io;
 
 use serde::{Deserialize, Serialize};
-use simpleharness_core::work::room::NewTool;
+use simpleharness_core::tools::computer::Means;
 
 use super::arguments::Trials;
 use super::window::{Source, Trouble};
@@ -10,7 +10,7 @@ use super::window::{Source, Trouble};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Terms {}
 
-pub fn tool(terms: Terms) -> io::Result<NewTool> {
+pub fn means(terms: Terms) -> io::Result<Means> {
   match terms {}
 }
 

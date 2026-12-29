@@ -2,6 +2,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde_json::json;
+use simpleharness_core::agent::{SIGHT_OF_CLAUDE, SIGHT_OF_DEEPSEEK, SIGHT_OF_OPENAI};
 use simpleharness_core::hands::Largest;
 use simpleharness_link::agent::Model as Offered;
 use simpleharness_link::approval::{Decision, Mode};
@@ -18,7 +19,7 @@ use super::super::model::{Model, Say};
 use super::super::runner::{StandIns, local};
 use super::super::trial::Trial;
 use super::super::window::{Source, Trouble, Window, unexpected};
-use super::measure::{last_answer, tokens, unfinished, was_ended_by_esc};
+use super::measure::{last_answer, tokens, unfinished};
 use super::tasks::{Task, message};
 use super::{Terms, Worked, limit, unless};
 
@@ -101,15 +102,14 @@ fn name(model: &Offered) -> String {
   }
 }
 
-/// `modules/computer-use.md` says under "Pictures" where the sizes are from.
 fn sees(who: Who, model: Option<&Offered>) -> Option<Largest> {
-  let (side, pixels) = match who {
-    Who::Claude => (1920, 1920 * 1080),
-    Who::Codex => (1600, 1600 * 900),
-    Who::DeepSeek => (1920, 1300 * 1300),
+  let largest = match who {
+    Who::Claude => SIGHT_OF_CLAUDE,
+    Who::Codex => SIGHT_OF_OPENAI,
+    Who::DeepSeek => SIGHT_OF_DEEPSEEK,
   };
   let is_blind = model.is_some_and(|model| model.sees_pictures == Some(false));
-  (!is_blind).then_some(Largest { side, pixels })
+  (!is_blind).then_some(largest)
 }
 
 impl Agent<'_> {
@@ -140,6 +140,7 @@ impl Agent<'_> {
     });
 
     let mut window = Window::open(&local(&trial.data(), &instead)?).await?;
+    window.printer.full_refusals = true;
     let account = window
       .hire(&[(self.actor, model.as_ref())], self.source)
       .await?
@@ -148,14 +149,15 @@ impl Agent<'_> {
     let began = Instant::now();
     window.say(&account, &message(task, folder)).await?;
     let is_over = |window: &Window| !window.view.ends().is_empty();
-    let is_stopped = |window: &Window| was_ended_by_esc(&window.view.entries);
     let mut person = person;
-    let in_time = window.until(&mut person, |window| is_over(window) || is_stopped(window));
+    let in_time = window.until(&mut person, is_over);
     let is_late = match timeout(limit(), in_time).await {
       Ok(heard) => heard.map(|()| false)?,
       Err(_) => true,
     };
     let took = began.elapsed();
+    // Later it can also be us.
+    let was_stopped_by_the_person = window.view.ends().into_iter().any(|ended| *ended == Ended::Stopped);
     if !is_over(&window) {
       // It can have ended meanwhile, and then there is nothing to stop.
       if let Err(why) = window.ask(Ask::Stop(chat)).await {
@@ -178,7 +180,7 @@ impl Agent<'_> {
       chat: Some(chat),
       tokens: tokens(&window.view.entries),
       why_all_is_over: match failure {
-        _ if is_stopped(&window) => Some("Esc was pressed."),
+        _ if was_stopped_by_the_person => Some("Esc or Stop was pressed."),
         Some(FailureKind::NotInstalled) => Some("The agent is not installed."),
         Some(FailureKind::SignedOut) => Some("The agent is signed out."),
         Some(FailureKind::KeyRefused) => Some("The key was refused."),

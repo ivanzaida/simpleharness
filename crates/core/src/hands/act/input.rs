@@ -1,10 +1,10 @@
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-  INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
-  KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL,
+  HKL, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
+  KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL,
   MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE,
-  MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, MapVirtualKeyW,
+  MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, MapVirtualKeyExW,
   SendInput, VIRTUAL_KEY, VK_DELETE, VK_DOWN, VK_END, VK_HOME, VK_INSERT, VK_LBUTTON, VK_LEFT, VK_MBUTTON, VK_NEXT,
-  VK_PRIOR, VK_RBUTTON, VK_RIGHT, VK_UP,
+  VK_PRIOR, VK_RBUTTON, VK_RIGHT, VK_RMENU, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
   GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
@@ -15,17 +15,18 @@ use super::desk::Event;
 use super::person::OURS;
 use crate::hands::{Area, Button, Point, Trouble};
 
-/// Without this mark they are the keys of the number pad, which are digits while shift is held.
-const EXTENDED: [VIRTUAL_KEY; 10] = [
-  VK_INSERT, VK_DELETE, VK_HOME, VK_END, VK_PRIOR, VK_NEXT, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
+/// Without this mark they are the keys of the number pad, which are digits while shift is held, and AltGr is the left Alt.
+const EXTENDED: [VIRTUAL_KEY; 11] = [
+  VK_INSERT, VK_DELETE, VK_HOME, VK_END, VK_PRIOR, VK_NEXT, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RMENU,
 ];
 
 pub fn is_extended(key: VIRTUAL_KEY) -> bool {
   EXTENDED.contains(&key)
 }
 
-pub fn send(events: &[Event]) -> Result<(), Trouble> {
-  let inputs: Vec<INPUT> = events.iter().flat_map(|event| inputs(*event, screens())).collect();
+pub fn send(events: &[Event], layout: HKL) -> Result<(), Trouble> {
+  let inputs = events.iter().flat_map(|event| inputs(*event, screens(), layout));
+  let inputs: Vec<INPUT> = inputs.collect();
   match go(&inputs) == inputs.len() {
     true => Ok(()),
     false => Err(Trouble::Refused(
@@ -74,7 +75,7 @@ fn physical(button: Button) -> Button {
   }
 }
 
-fn inputs(event: Event, screens: Area) -> Vec<INPUT> {
+fn inputs(event: Event, screens: Area, layout: HKL) -> Vec<INPUT> {
   let button = |button, [left, right, middle]: [MOUSE_EVENT_FLAGS; 3]| {
     let flags = match physical(button) {
       Button::Left => left,
@@ -93,13 +94,13 @@ fn inputs(event: Event, screens: Area) -> Vec<INPUT> {
       [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_MIDDLEDOWN],
     ),
     Event::Up(which) => button(which, [MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_MIDDLEUP]),
-    Event::Press(which) => vec![key(which, KEYBD_EVENT_FLAGS(0))],
-    Event::Lift(which) => vec![key(which, KEYEVENTF_KEYUP)],
-    Event::Sign(sign) => {
-      let units = sign.encode_utf16(&mut [0; 2]).to_vec();
-      let both = |unit: u16| [unicode(unit, KEYBD_EVENT_FLAGS(0)), unicode(unit, KEYEVENTF_KEYUP)];
-      units.into_iter().flat_map(both).collect()
-    }
+    Event::Press(which) => vec![key(which, KEYBD_EVENT_FLAGS(0), layout)],
+    Event::Lift(which) => vec![key(which, KEYEVENTF_KEYUP, layout)],
+    Event::Sign(sign) => sign
+      .encode_utf16(&mut [0; 2])
+      .iter()
+      .flat_map(|unit| [unicode(*unit, KEYBD_EVENT_FLAGS(0)), unicode(*unit, KEYEVENTF_KEYUP)])
+      .collect(),
     Event::Wheel { down, right } => {
       let notch = WHEEL_DELTA as i32;
       let turned = [(MOUSEEVENTF_WHEEL, -down), (MOUSEEVENTF_HWHEEL, right)];
@@ -138,9 +139,9 @@ fn mouse(flags: MOUSE_EVENT_FLAGS, at: Point, wheel: i32) -> INPUT {
   }
 }
 
-fn key(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+fn key(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS, layout: HKL) -> INPUT {
   // SAFETY: it only reads a table.
-  let scan = unsafe { MapVirtualKeyW(key.0.into(), MAPVK_VK_TO_VSC) } as u16;
+  let scan = unsafe { MapVirtualKeyExW(key.0.into(), MAPVK_VK_TO_VSC, Some(layout)) } as u16;
   let flags = match is_extended(key) {
     true => flags | KEYEVENTF_EXTENDEDKEY,
     false => flags,
@@ -208,7 +209,10 @@ mod tests {
       Event::Lift(VK_LEFT),
       Event::Wheel { down: 2, right: 0 },
     ];
-    let sent: Vec<_> = events.into_iter().flat_map(|event| inputs(event, screens())).collect();
+    let sent: Vec<_> = events
+      .into_iter()
+      .flat_map(|event| inputs(event, screens(), HKL::default()))
+      .collect();
     assert_eq!(sent.len(), 7);
     let (mouse, keys): (Vec<_>, Vec<_>) = sent.into_iter().partition(|input| input.r#type == INPUT_MOUSE);
     // SAFETY: what they are was looked at above.

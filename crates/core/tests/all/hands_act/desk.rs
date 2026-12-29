@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use simpleharness_core::hands::act::{Came, Desk, Event, Focus, Hit, Touches};
+use simpleharness_core::hands::act::{Came, Desk, Event, Focus, Hit, Layout, Touches};
 use simpleharness_core::hands::{Handle, Point, Trouble};
 use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT};
@@ -17,6 +17,8 @@ const LONG: Duration = Duration::from_secs(60 * 60);
 pub struct MadeUpDesk(Rc<RefCell<State>>);
 
 type Happens = Rc<dyn Fn(&MadeUpDesk, usize)>;
+type SaysLayout = Rc<dyn Fn() -> Option<Box<dyn Layout>>>;
+type TakesNot = Rc<dyn Fn(usize, &[Event]) -> bool>;
 type Meanwhile = Box<dyn FnOnce()>;
 
 #[derive(Default)]
@@ -26,13 +28,21 @@ struct State {
   fronts: Vec<Came>,
   focus: Option<Focus>,
   at: Option<Handle>,
+  covered: Option<(Handle, Instant)>,
+  covered_only: Option<(Point, Handle)>,
+  is_busy_when_asked_next: bool,
+  has_no_animations: bool,
   pointer: Point,
   touched: Option<Instant>,
   touches: Touches,
+  hits: Vec<Hit>,
   holds_ctrl_for: Option<Duration>,
   holds_ctrl_until: Option<Instant>,
   meanwhile: Option<Meanwhile>,
   sent: Vec<Vec<Event>>,
+  sent_at: Vec<Instant>,
+  takes_not: Option<TakesNot>,
+  layout: Option<SaysLayout>,
   brought: Vec<Handle>,
   stays: bool,
   screen_begins: Option<Point>,
@@ -85,14 +95,46 @@ impl MadeUpDesk {
   pub fn focuses(&self, window: Handle, is_password: bool) {
     self.0.borrow_mut().focus = Some(Focus {
       window,
-      control: None,
+      control: Some(0),
       is_password,
     });
+  }
+
+  pub fn does_not_say_what_has_the_focus_in(&self, window: Handle) {
+    self.0.borrow_mut().focus = Some(Focus {
+      window,
+      control: None,
+      is_password: false,
+    });
+  }
+
+  pub fn focuses_control(&self, window: Handle, control: u32) {
+    self.0.borrow_mut().focus = Some(Focus {
+      window,
+      control: Some(control),
+      is_password: false,
+    });
+  }
+
+  pub fn has_layout(&self, says: impl Fn() -> Option<Box<dyn Layout>> + 'static) {
+    self.0.borrow_mut().layout = Some(Rc::new(says));
   }
 
   /// Without it, whatever really stands there.
   pub fn covers(&self, window: Handle) {
     self.0.borrow_mut().at = Some(window);
+  }
+
+  pub fn is_covered_for(&self, how_long: Duration, window: Handle) {
+    self.0.borrow_mut().covered = Some((window, Instant::now() + how_long));
+  }
+
+  pub fn covers_only(&self, place: Option<(Point, Handle)>) {
+    self.0.borrow_mut().covered_only = place;
+  }
+
+  pub fn person_is_busy_when_asked_next(&self) {
+    self.0.borrow_mut().is_busy_when_asked_next = true;
   }
 
   pub fn person_touches(&self) {
@@ -104,6 +146,8 @@ impl MadeUpDesk {
     self.person_touches();
     let mut state = self.0.borrow_mut();
     state.touches.key = state.touched;
+    let hit = state.front.map(|front| Hit::on(front, state.now()));
+    state.hits.extend(hit);
   }
 
   pub fn person_presses_ctrl_n(&self) {
@@ -142,6 +186,7 @@ impl MadeUpDesk {
     let mut state = self.0.borrow_mut();
     let click = Hit::on(window, state.now());
     state.touches.click = Some(click);
+    state.hits.push(click);
     click.window
   }
 
@@ -172,8 +217,20 @@ impl MadeUpDesk {
     self.0.borrow_mut().when_brought = Some(Rc::new(happens));
   }
 
+  pub fn turns_the_animations_off(&self) {
+    self.0.borrow_mut().has_no_animations = true;
+  }
+
   pub fn sent(&self) -> Vec<Vec<Event>> {
     self.0.borrow().sent.clone()
+  }
+
+  pub fn sent_at(&self) -> Vec<Instant> {
+    self.0.borrow().sent_at.clone()
+  }
+
+  pub fn does_not_take(&self, which: impl Fn(usize, &[Event]) -> bool + 'static) {
+    self.0.borrow_mut().takes_not = Some(Rc::new(which));
   }
 
   pub fn brought(&self) -> Vec<Handle> {
@@ -190,11 +247,11 @@ impl MadeUpDesk {
 
   pub fn typed(&self) -> String {
     let sent = self.sent().into_iter().flatten();
-    let signs = sent.filter_map(|event| match event {
-      Event::Sign(sign) => Some(sign),
-      _ => None,
+    let units = sent.flat_map(|event| match event {
+      Event::Sign(sign) => sign.encode_utf16(&mut [0; 2]).to_vec(),
+      _ => Vec::new(),
     });
-    signs.collect()
+    String::from_utf16_lossy(&units.collect::<Vec<_>>())
   }
 }
 
@@ -231,7 +288,7 @@ impl Desk for MadeUpDesk {
     let state = self.0.borrow();
     let front = state.front.map(|window| Focus {
       window,
-      control: None,
+      control: Some(0),
       is_password: false,
     });
     state.focus.or(front)
@@ -240,7 +297,14 @@ impl Desk for MadeUpDesk {
   fn window_at(&self, point: Point) -> Option<Handle> {
     // SAFETY: it only asks which window is there.
     let real = unsafe { WindowFromPoint(POINT { x: point.x, y: point.y }) };
-    self.0.borrow().at.or((!real.is_invalid()).then(|| real.into()))
+    let state = self.0.borrow();
+    let covered = state.covered.filter(|(_, until)| Instant::now() < *until);
+    let covered_only = state.covered_only.filter(|(place, _)| *place == point);
+    let made_up = covered
+      .map(|(window, _)| window)
+      .or(covered_only.map(|(_, window)| window));
+    let made_up = made_up.or(state.at);
+    made_up.or((!real.is_invalid()).then(|| real.into()))
   }
 
   fn pointer(&self) -> Option<Point> {
@@ -248,6 +312,9 @@ impl Desk for MadeUpDesk {
   }
 
   fn idle(&mut self) -> Result<Duration, Trouble> {
+    if mem::take(&mut self.0.borrow_mut().is_busy_when_asked_next) {
+      return Ok(Duration::ZERO);
+    }
     let state = self.0.borrow();
     let idle = |touched| state.now().saturating_duration_since(touched);
     Ok(state.touched.map_or(LONG, idle))
@@ -279,9 +346,33 @@ impl Desk for MadeUpDesk {
     is_held
   }
 
+  fn has_no_animations(&self) -> bool {
+    self.0.borrow().has_no_animations
+  }
+
+  fn has_the_person_been_in(&mut self, window: Handle, since: Instant) -> bool {
+    let state = self.0.borrow();
+    let is_so = |hit: &Hit| hit.when >= since && hit.is_in_the_app_of(window);
+    state.hits.iter().any(is_so)
+  }
+
+  fn layout(&mut self, _window: Handle) -> Option<Box<dyn Layout>> {
+    self.0.borrow().layout.as_ref().and_then(|says| says())
+  }
+
   fn send(&mut self, events: &[Event]) -> Result<(), Trouble> {
     let (happens, count) = {
       let mut state = self.0.borrow_mut();
+      state.sent.push(events.to_vec());
+      state.sent_at.push(Instant::now());
+      let count = state.sent.len();
+      if state
+        .takes_not
+        .as_ref()
+        .is_some_and(|takes_not| takes_not(count, events))
+      {
+        return Err(Trouble::Refused("Windows did not take it.".into()));
+      }
       for event in events {
         if let Event::Move(to) = event {
           let begins = state.screen_begins.unwrap_or(Point {
@@ -294,7 +385,6 @@ impl Desk for MadeUpDesk {
           };
         }
       }
-      state.sent.push(events.to_vec());
       (state.when_sent.clone(), state.sent.len())
     };
     if let Some(happens) = happens {

@@ -8,7 +8,7 @@ use simpleharness_link::chat::{Entry, Next};
 use super::*;
 use crate::web::Site;
 
-async fn number(room: &Room, text: &str) -> u64 {
+pub async fn number(room: &Room, text: &str) -> u64 {
   let is_it = |what: &What| *what == What::Said(text.into());
   let mut watch = room.chat().watch(0);
   loop {

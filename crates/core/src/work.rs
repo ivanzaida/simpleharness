@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt::{self, Write};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
@@ -21,7 +21,8 @@ use simpleharness_link::turn::FailureKind;
 use simpleharness_link::visible::seen;
 use simpleharness_link::worktree::WorktreeId;
 
-use tokio::task::spawn_blocking;
+use tokio::sync::mpsc;
+use tokio::task::{JoinSet, spawn_blocking};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
@@ -37,17 +38,19 @@ use crate::settings::{SettingsStore, folder};
 use crate::store::Store;
 use crate::tasks::Outputs;
 use crate::times::Rule;
+use crate::tools::computer::{self, Computer};
 use crate::tools::web_search::WebSearch;
 use crate::update::{Ready, Updates};
 use crate::worktrees::Worktrees;
 use daily::Daily;
 use limits::Limits;
 use notices::{Notices, Notifier};
+use on_screen::Stopped;
 use pages::Pages;
 use project::Lists;
 use refusal::refused;
 use room::kit;
-use room::{Agents, NewTool, OfSettings, Parts, Room, Which, begun, can_be_used, prepare_message};
+use room::{Agents, OfSettings, Parts, Room, Which, begun, can_be_used, prepare_message};
 use rooms::{AtDoor, Rooms};
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
@@ -61,6 +64,7 @@ use worktrees::is_to_be_made;
 pub mod limits;
 mod log;
 pub mod notices;
+pub mod on_screen;
 pub mod pages;
 pub mod program;
 mod project;
@@ -94,11 +98,11 @@ pub struct Means {
   pub browser: browser::Options,
   /// `None` for the accounts in the settings.
   pub searchers: Option<Arc<dyn Searchers>>,
-  pub more_tools: Vec<NewTool>,
   pub usage_not_twice_within: Duration,
   pub notifier: Arc<dyn Notifier>,
   pub clock: Arc<dyn Clock>,
   pub git: Option<PathBuf>,
+  pub computer: computer::Means,
   /// `None` where no other version can be installed.
   pub updates: Option<Updates>,
 }
@@ -111,11 +115,11 @@ impl Means {
       agents: Arc::new(OfSettings),
       browser: browser::Options::default(),
       searchers: None,
-      more_tools: Vec::new(),
       usage_not_twice_within: usage::NOT_TWICE_WITHIN,
       notifier: notices::of_this_computer(),
       clock: Arc::new(SystemClock::default()),
       git: None,
+      computer: computer::Means::default(),
       updates: Updates::of_this_computer(),
     }
   }
@@ -146,11 +150,11 @@ impl Work {
       agents,
       browser,
       searchers,
-      more_tools,
       usage_not_twice_within,
       notifier,
       clock,
       git,
+      computer,
       updates,
     } = means;
     let logs = folder.join("calls");
@@ -196,7 +200,9 @@ impl Work {
     let finishes = worktrees.clone();
     let finishes = tokio::spawn(async move { finishes.finish().await });
 
+    let (computer, stopped) = Computer::new(computer, chats.clone(), settings.clone());
     let parts = Arc::new(Parts {
+      computer,
       chats,
       worktrees,
       servers: Arc::new(Servers::with_count(keys, settings.count_of_tokens())),
@@ -207,7 +213,6 @@ impl Work {
       browser: Browser::with(browser),
       pages: Arc::new(Pages::default()),
       search: Arc::new(search),
-      more_tools,
       data: folder.to_owned(),
       logs,
       home,
@@ -223,6 +228,9 @@ impl Work {
     let notices = Notices::begin(parts.clone(), notifier, broken_off);
     let rooms = Arc::new(Rooms::new(parts.clone(), still.clone()));
     let _ = parts.rooms.set(Arc::downgrade(&rooms));
+    let rooms_of_them = Arc::downgrade(&rooms);
+    let stops = move || tokio::spawn(stop_all_who_are_stopped_on_the_screen(stopped, rooms_of_them));
+    parts.computer.at_the_first_call(stops);
     let work = Self {
       windows: Windows::new(parts.clone(), rooms.commands(), notices.clone(), updating.follow()),
       notices,
@@ -259,6 +267,7 @@ impl Work {
     self.rooms.stop_all().await;
     self.notices.close_once_all_is_told().await;
     self.parts.browser.close().await;
+    self.parts.computer.close().await;
     self.parts.limits.save().await;
     self.parts.usage.save().await;
     self.still.save().await;
@@ -807,7 +816,11 @@ impl Work {
       Ask::StopSuggesting(chat) => chats.chat(chat).await?.stops_suggestion(),
 
       Ask::PageSays { call, answer } => self.parts.pages.says(window, call, answer),
-      Ask::PageWaits { call, for_person } => self.parts.pages.waits(window, call, for_person),
+      Ask::PageWaits {
+        call,
+        for_person,
+        until,
+      } => self.parts.pages.waits(window, call, for_person, until),
 
       Ask::StopAll => {
         self.pictures.stop(None);
@@ -1022,6 +1035,22 @@ impl Service for Work {
 
   fn ends_with_its_windows(&self) -> bool {
     self.still.lasts() || self.updating.is_installing()
+  }
+}
+
+async fn stop_all_who_are_stopped_on_the_screen(mut stopped: mpsc::UnboundedReceiver<Stopped>, rooms: Weak<Rooms>) {
+  let mut stopping = JoinSet::new();
+  while let Some(Stopped { chat, helper }) = stopped.recv().await {
+    let Some(rooms) = rooms.upgrade() else { return };
+    // Side by side, for one that does not end must not keep the others at work.
+    stopping.spawn(async move {
+      match (helper, rooms.there(chat)) {
+        (None, _) => rooms.stop(chat).await,
+        (Some(helper), Some(room)) => room.stop_helper(helper).await,
+        (Some(_), None) => {}
+      }
+    });
+    while stopping.try_join_next().is_some() {}
   }
 }
 

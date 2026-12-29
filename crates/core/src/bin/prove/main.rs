@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use simpleharness_core::work::on_screen::stand_in;
 use simpleharness_link::settings::Typed;
 use tokio::runtime::Builder;
 use tokio::time::sleep;
@@ -48,6 +49,7 @@ fn main() -> ExitCode {
   match given.first().and_then(|first| first.to_str()) {
     Some(runner::RUNNER) => return runner::run(given.split_off(1)),
     Some(delegate::WINDOW) => return delegate::window(),
+    Some(runner::SCREEN) => stand_in(None),
     _ => {}
   }
   let given = given.into_iter().map(|word| word.to_string_lossy().into_owned());

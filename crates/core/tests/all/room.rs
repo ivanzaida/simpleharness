@@ -15,13 +15,7 @@ use simpleharness_core::settings::{AgentKind, Change, NewAccount, NewSecret, Set
 use simpleharness_core::tasks::TaskState;
 use simpleharness_core::tools::ToolDefinition;
 use simpleharness_core::tools::approval::Mode;
-#[cfg(windows)]
-use simpleharness_core::tools::computer::{self, Computer, Form, Named};
 use simpleharness_core::tools::log::ToolLog;
-#[cfg(windows)]
-use simpleharness_core::work::Means;
-#[cfg(windows)]
-use simpleharness_core::work::room::NewTool;
 use simpleharness_core::work::room::{Agents, OfSettings, Room};
 use simpleharness_link::approval::{Decision, Need, Offer};
 use simpleharness_link::chat::{Now, Question, Reply, What};
@@ -49,6 +43,8 @@ mod looking_back;
 pub mod notes;
 pub mod office;
 mod plans;
+#[cfg(windows)]
+mod programs;
 mod scripts;
 mod servers;
 mod slash;
@@ -712,33 +708,6 @@ fn gate() -> (oneshot::Sender<()>, impl Future<Output = ()> + Send) {
 }
 
 #[cfg(windows)]
-#[tokio::test]
-async fn room_has_the_tool_for_apps_only_where_a_proof_gives_it() {
-  let offered = async |more_tools: Vec<NewTool>| {
-    let mut office = Office::new(&[]).await;
-    Arc::get_mut(&mut office.parts).unwrap().more_tools = more_tools;
-    let room = office.room(Mode::Autopilot).await;
-    let (tell, told) = oneshot::channel();
-    let play = async move |stage: Stage| tell.send(stage.offered()).unwrap();
-    office.cast.plays(CLAUDE, scene(play));
-    Screen::of(&room).say(&room, "Begin.", CLAUDE).await;
-    told.await.unwrap()
-  };
-  let ordinary = offered(Means::of_this_computer().more_tools).await;
-  assert!(!ordinary.contains(&"computer".into()), "{ordinary:?}");
-  let new: NewTool = Box::new(|| {
-    Arc::new(Computer::new(computer::Setup {
-      program: "nobody starts it".into(),
-      arguments: Vec::new(),
-      allow: Arc::new(Named(Vec::new())),
-      form: Form::Script,
-      sees: None,
-    }))
-  });
-  let of_a_proof = offered(vec![new]).await;
-  assert!(of_a_proof.contains(&"computer".into()), "{of_a_proof:?}");
-}
-
 #[tokio::test]
 async fn room_takes_what_is_set_with_the_next_turn() {
   let office = Office::new(&[("app/a.txt", "one"), ("other/b.txt", "two")]).await;

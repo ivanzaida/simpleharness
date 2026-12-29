@@ -17,6 +17,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::event::{End, Event, Step};
+use crate::hands::Largest;
 use crate::process::ProcessError;
 use crate::secret::Secret;
 use crate::server::ToolServer;
@@ -36,6 +37,20 @@ pub use claude_code::ClaudeCode;
 pub use codex::Codex;
 pub use simpleharness_link::agent::{LoginMethod, Model, Standing};
 pub(crate) use turns::Turns;
+
+/// `modules/computer-use.md` says under "Pictures" where the sizes are from.
+pub const SIGHT_OF_CLAUDE: Largest = Largest {
+  side: 1920,
+  pixels: 1920 * 1080,
+};
+pub const SIGHT_OF_OPENAI: Largest = Largest {
+  side: 1600,
+  pixels: 1600 * 900,
+};
+pub const SIGHT_OF_DEEPSEEK: Largest = Largest {
+  side: 1920,
+  pixels: 1300 * 1300,
+};
 
 /// Whoever has pressed Stop waits for it.
 const LONGEST_LAST_LOOK: Duration = Duration::from_secs(6);
@@ -137,6 +152,11 @@ pub trait Agent: Send + Sync + 'static {
   /// Not needed where the model calls our own names rightly, as that of Codex does.
   fn tool_name(&self, tool: &str) -> String {
     tool.into()
+  }
+
+  /// The largest picture that this model takes as it is, or its default one. `None` if it sees none.
+  fn sight(&self, _model: Option<&str>) -> Option<Largest> {
+    None
   }
 
   /// Whether it asks [`Steps::mail`] after its calls. Of all others, what a person writes meanwhile waits for the end of the

@@ -14,6 +14,7 @@ use super::remembered;
 use crate::agent::search::{Found, Query, SearchError};
 use crate::agent::{Agent, AgentError, Look, Model, Ran, Source, Standing, Steps, Turn};
 use crate::event::since_1970;
+use crate::hands::Largest;
 use crate::settings::SettingsStore;
 use crate::store::{Store, StoreError};
 use crate::tasks::now;
@@ -298,6 +299,10 @@ impl Agent for Watched {
       }
       usage
     })
+  }
+
+  fn sight(&self, model: Option<&str>) -> Option<Largest> {
+    self.agent.sight(model)
   }
 
   fn takes_messages(&self) -> bool {
