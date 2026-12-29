@@ -764,6 +764,7 @@ impl Here {
       | Ask::GoBackWithFiles { .. }
       | Ask::TryAgain { .. }
       | Ask::TakeOut { .. }
+      | Ask::LetGo { .. }
       | Ask::PutBack { .. }
       | Ask::PutBackChanged { .. }
       | Ask::Stop(_)

@@ -7,6 +7,9 @@ const NEW: [&str; 2] = [
   "This is the user's new message to you:\n\n",
   "This is the new message to you:\n\n",
 ];
+const TOGETHER: &str = "These are the user's new messages to you, ";
+const EACH: (&str, &str) = ("<message>\n", "\n</message>");
+const SEVERAL: &str = "Your turn is about several messages of the user, ";
 const BEHIND_ROLE: &str = "This is your task:\n\n";
 const PLANNED: (&str, &str) = ("[`", " not be here.]\n\n");
 const BY_SCRIPT: (&str, &str) = ("[This message comes from `/", " not written it themselves.]\n\n");
@@ -14,7 +17,7 @@ const BEGUN: &str = "\n\n<begun>\n";
 const NO_MESSAGE: [&str; 3] = [
   "Go on where you stopped.",
   "Your last answer was cut off before it was finished.",
-  "Your last turn ended before you had said or done anything about the last message.",
+  "Your last turn ended before you had said or done anything about what you were last sent.",
 ];
 const FROM_APP: &str = "[This comes from the app that you are in, and not from the user.]\n\n";
 const APP_ENDS: &str = "If nothing is left to do, say so in a few words.";
@@ -54,8 +57,8 @@ pub struct Told<'a> {
   /// All of the chat if the agent is new there.
   pub before: Option<&'a str>,
   pub by_app: Option<&'a str>,
-  /// `None` if it is to go on with the last one, or if only the app says something.
-  pub message: Option<&'a str>,
+  /// Empty if it is to go on with the last one, or if only the app says something.
+  pub messages: Vec<&'a str>,
   /// Also if it was another agent that began.
   pub is_begun: bool,
   pub memory: Option<&'a str>,
@@ -77,7 +80,10 @@ impl<'a> Told<'a> {
     let goes_on = goes_on.and_then(|(_, rest)| rest.split_once(TURN_GOES_ON.1));
     let (is_same_turn, rest) = goes_on.map_or((false, rest), |(_, behind)| (true, behind));
     // What it is told a second time, for the memory does not have it.
-    let mut rest = rest;
+    let several = rest.trim_start().strip_prefix(SEVERAL);
+    let mut rest = several
+      .and_then(|rest| rest.split_once("\n\n"))
+      .map_or(rest, |(_, rest)| rest);
     while let Some(about) = rest.trim_start().strip_prefix(ABOUT.0) {
       rest = about.split_once(ABOUT.1).map_or("", |(_, behind)| behind);
     }
@@ -85,7 +91,7 @@ impl<'a> Told<'a> {
       Some((ahead, app)) => {
         let (app, behind) = app.split_once(APP_ENDS).unwrap_or_else(|| {
           // Of a check it says nothing at the end.
-          let new = NEW.iter().filter_map(|new| app.find(new)).min();
+          let new = NEW.iter().chain([&TOGETHER]).filter_map(|new| app.find(new)).min();
           app.split_at(new.unwrap_or(app.len()))
         });
         let rest = if ahead.is_empty() { behind } else { ahead };
@@ -105,11 +111,25 @@ impl<'a> Told<'a> {
     Self {
       before,
       by_app,
-      message: is_message.then_some(message),
+      messages: match message.starts_with(TOGETHER) {
+        true => each(message),
+        false => is_message.then_some(message).into_iter().collect(),
+      },
       is_begun: is_again || begun || is_same_turn,
       memory,
     }
   }
+}
+
+fn each(mut together: &str) -> Vec<&str> {
+  let mut all = Vec::new();
+  while let Some((_, begins)) = together.split_once(EACH.0)
+    && let Some((message, rest)) = begins.split_once(EACH.1)
+  {
+    all.push(message);
+    together = rest;
+  }
+  all
 }
 
 pub fn picked(message: &str) -> Option<&str> {
@@ -247,7 +267,7 @@ mod tests {
   fn practice_finds_the_message_in_what_it_is_told() {
     let plain = Told::of("read\nand more");
     assert_eq!(
-      (plain.before, plain.message, plain.is_begun),
+      (plain.before, plain.messages.first().copied(), plain.is_begun),
       (None, Some("read\nand more"), false)
     );
     assert_eq!(plain.by_app, None);
@@ -257,19 +277,35 @@ mod tests {
     let expected = Told {
       before: Some("[User]\nedit\n\n[Codex]\nDone."),
       by_app: None,
-      message: Some("limit"),
+      messages: vec!["limit"],
       is_begun: true,
       memory: None,
     };
     assert_eq!(Told::of(whole), expected);
     let with_role = Told::of("You review.\n\nThis is your task:\n\nedit: look at it.");
-    assert_eq!(with_role.message, Some("edit: look at it."));
+    assert_eq!(with_role.messages.first().copied(), Some("edit: look at it."));
     let cut_off = Told::of("Your last answer was cut off before it was finished. Go on where you stopped.");
-    assert_eq!((cut_off.message, cut_off.is_begun), (None, true));
+    assert_eq!((cut_off.messages.first().copied(), cut_off.is_begun), (None, true));
     let new = "Your last answer was cut off before it was finished. Here is the last of it.\n\n<cut-off>\n[User]\nAnd \
                b.\n</cut-off>\n\nThis is the user's new message to you:\n\nread";
     let new = Told::of(new);
-    assert_eq!((new.before, new.message, new.is_begun), (None, Some("read"), false));
+    assert_eq!(
+      (new.before, new.messages.first().copied(), new.is_begun),
+      (None, Some("read"), false)
+    );
+    let intro =
+      "These are the user's new messages to you, in the order in which they were sent. Each stands in <message>:";
+    let both = "<message>\nread\n\nand more\n</message>\n\n<message>\nedit\n</message>";
+    let begun = "\n\n<begun>\n[Codex]\nI begin.\n</begun>\n\nWhat stands in <begun> was already done.";
+    for (before, behind) in [("", ""), ("<chat>\n[User]\nHi.\n</chat>\n\n", begun)] {
+      let told = format!("{before}{intro}\n\n{both}{behind}");
+      let told = Told::of(&told);
+      assert_eq!(told.messages, ["read\n\nand more", "edit"]);
+      assert_eq!(
+        (told.before.is_some(), told.is_begun),
+        (!before.is_empty(), !behind.is_empty())
+      );
+    }
     let note = "[`Codex` has planned this message with the tool `schedule`, to come now. The user has not written it, and may \
                 not be here.]\n\nread";
     let behind = format!("<chat>\n[User]\nedit\n</chat>\n\nThis is the new message to you:\n\n{note}");
@@ -277,7 +313,10 @@ mod tests {
                   it themselves.]\n\nread";
     for (told, before) in [(note, None), (&behind, Some("[User]\nedit")), (script, None)] {
       let planned = Told::of(told);
-      assert_eq!((planned.before, planned.message), (before, Some("read")));
+      assert_eq!(
+        (planned.before, planned.messages.first().copied()),
+        (before, Some("read"))
+      );
     }
   }
 
@@ -305,7 +344,7 @@ mod tests {
     ] {
       let told = Told::of(prompt);
       assert_eq!(
-        (told.before, told.message, told.is_begun),
+        (told.before, told.messages.first().copied(), told.is_begun),
         (before, message, is_begun),
         "{prompt}"
       );
@@ -351,11 +390,17 @@ mod tests {
     let short =
       "> The goal of the user is not reached yet:\n> Checked with the command `cargo test`: exit code 1 after 3.0 s.\n";
     let alone = Told::of(check);
-    assert_eq!((alone.message, in_short(alone.by_app.unwrap()).as_str()), (None, short));
+    assert_eq!(
+      (
+        alone.messages.first().copied(),
+        in_short(alone.by_app.unwrap()).as_str()
+      ),
+      (None, short)
+    );
     let with = format!("{check}\n\nThis is the user's new message to you:\n\nedit, please");
     let with = Told::of(&with);
     assert_eq!(
-      (with.message, in_short(with.by_app.unwrap()).as_str()),
+      (with.messages.first().copied(), in_short(with.by_app.unwrap()).as_str()),
       (Some("edit, please"), short)
     );
   }
@@ -388,7 +433,7 @@ mod tests {
       assert!(memory.ends_with("All is well."));
       assert_eq!((last_said(memory), told.by_app), (Some("long, please"), None));
       assert_eq!(
-        (told.before, told.message, told.is_begun),
+        (told.before, told.messages.first().copied(), told.is_begun),
         (before, message, is_begun),
         "{prompt}"
       );

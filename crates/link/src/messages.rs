@@ -251,7 +251,14 @@ pub enum Ask {
   },
   /// Of a message that waits. Then nobody else gets it. If an agent is just getting it, the answer comes once that is sure.
   /// One that is planned goes at none of its times any more.
+  /// Nothing that waits behind it goes until it is back, is sent with its number as the place, is let go with [`Ask::LetGo`], or
+  /// this window is gone.
   TakeOut {
+    chat: ChatId,
+    waiting: u64,
+  },
+  /// Of one that this window has taken out and does not give back.
+  LetGo {
     chat: ChatId,
     waiting: u64,
   },

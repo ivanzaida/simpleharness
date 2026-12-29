@@ -29,7 +29,7 @@ const MOST_TOLD_SHORTENED: usize = 20_000;
 const LONGEST_SHORTENED: usize = 2_000;
 const LONGEST_RESULT: usize = 10_000;
 /// The APIs have a limit for all pictures of a request together.
-const MOST_PICTURES: usize = 20;
+pub(super) const MOST_PICTURES: usize = 20;
 const LONGEST_TARGET: usize = 200;
 
 const NEW_HERE: &str = "This chat went on before you came to it. Here is what was said so far, the oldest first, and which \
@@ -57,10 +57,15 @@ const LAST_OF_IT: &str = "Here is the last that you had said and done in it, in 
                           conversation.";
 const LAST_OF_BOTH: &str = "Here is the last of it, with what the user has written to you meanwhile, in case it is \
                             missing in your own conversation.";
-const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about the last message.";
+const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about what you were last sent.";
 const LEFT_OUT: &str = "(What came before this is left out, because it is too long.)\n\n";
 const NEW_MESSAGE: &str = "This is the user's new message to you:";
 const NEW_PLANNED: &str = "This is the new message to you:";
+const NEW_MESSAGES: &str = "These are the user's new messages to you, in the order in which they were sent. Each stands in <message>, \
+                            word for word. Read all of them before you begin. Where two of them contradict each other, the later \
+                            one counts:";
+const LATER_COUNTS: &str = "Your turn is about several messages of the user, in the order in which they were sent. Where two of them \
+                            contradict each other, the later one counts.";
 const NUMBERED: &str = " The pictures are numbered in the order in which you get them with this.";
 const LOOK_AGAIN: &str = "Files may have changed by it, so read them before you rely on them.";
 
@@ -85,8 +90,10 @@ pub(super) struct History {
   cut_off: CutOff,
   before: Vec<Item>,
   app_said: Option<Item>,
-  /// `None` if the agent has it already.
-  message: Option<Item>,
+  /// All with which the turn begins. Empty if the agent has them already.
+  messages: Vec<Item>,
+  /// No turn has begun with them yet.
+  are_messages_open: bool,
   app_said_last: Option<Item>,
   is_planned: bool,
   since: Vec<Item>,
@@ -112,7 +119,7 @@ enum Begins {
 #[derive(Clone)]
 struct About {
   app_said: Option<Item>,
-  message: Option<Item>,
+  messages: Vec<Item>,
   is_in_memory: bool,
   /// These are told together with the memory if the message is the last one in it.
   pictures_are_told: bool,
@@ -143,19 +150,29 @@ pub(super) struct StillToTell {
 impl About {
   fn of(memory: &Memory) -> Option<Self> {
     let about = memory.about.clone()?;
-    let is_it = |said: &SaidBefore| said.number == about.number;
-    let has_all = |said: &SaidBefore| is_it(said) && said.text == about.text;
-    let is_in_memory = about.app_said.is_empty() && about.command.is_none() && memory.said.iter().any(has_all);
-    let pictures_are_told = memory.said.last().is_some_and(is_it);
+    let is_said = |number: u64, text: &str| {
+      let mut said = memory.said.iter();
+      said.any(|said| said.number == number && said.text == text)
+    };
+    let are_said =
+      is_said(about.number, &about.text) && about.before.iter().all(|said| is_said(said.number, &said.text));
+    let is_in_memory = about.app_said.is_empty() && about.command.is_none() && are_said;
+    let pictures_are_told = memory.said.last().is_some_and(|said| said.number == about.number);
     let has_message = !about.text.is_empty() || !about.pictures.is_empty();
+    let last = has_message.then(|| Item {
+      number: about.number,
+      said_first: Some(about.said_first).filter(|first| !first.is_empty()),
+      command: about.command,
+      ..Item::of_person(about.text, about.pictures)
+    });
+    let before = about.before.into_iter().map(|said| Item {
+      number: said.number,
+      command: said.command,
+      ..Item::of_person(said.text, said.pictures)
+    });
     Some(Self {
       app_said: (!about.app_said.is_empty()).then(|| Item::new(APP.into(), about.app_said, Kind::Words)),
-      message: has_message.then(|| Item {
-        number: about.number,
-        said_first: Some(about.said_first).filter(|first| !first.is_empty()),
-        command: about.command,
-        ..Item::of_person(about.text, about.pictures)
-      }),
+      messages: before.chain(last).collect(),
       is_in_memory,
       pictures_are_told,
     })
@@ -301,7 +318,8 @@ impl History {
       cut_off: CutOff::default(),
       before: Vec::new(),
       app_said: None,
-      message: None,
+      messages: Vec::new(),
+      are_messages_open: false,
       app_said_last: None,
       is_planned: false,
       since: Vec::new(),
@@ -367,20 +385,16 @@ impl History {
     }
     match entry.what {
       What::Said(text) => {
-        self.is_all_over();
-        self.app_said = self.app_said_last.take();
         self.is_planned = entry.planned_by.is_some();
         let text = later::told(entry.planned_by.as_ref(), text);
-        self.message = Some(Item {
+        self.is_new_message(Item {
           number: entry.number,
           ..Item::of_person(text, entry.pictures).with(entry.command)
         });
       }
       What::SentBy { script, text } => {
-        self.is_all_over();
-        self.app_said = self.app_said_last.take();
         self.is_planned = true;
-        self.message = Some(Item {
+        self.is_new_message(Item {
           number: entry.number,
           said_first: Some(sent_by(&script)),
           ..Item::of_person(text, entry.pictures).with(entry.command)
@@ -408,6 +422,7 @@ impl History {
       What::WokenMeanwhile(all) => self.since.push(Item::of_app(&all)),
       What::Begun(begun) => {
         self.is_about_what_the_app_said();
+        self.are_messages_open = false;
         self.is_own_turn = begun.agent == self.name && begun.account == self.account;
         self.others |= !self.is_own_turn;
         (self.heard, self.named, self.is_done) = (false, false, false);
@@ -464,6 +479,15 @@ impl History {
     }
   }
 
+  fn is_new_message(&mut self, message: Item) {
+    if !self.are_messages_open || self.app_said_last.is_some() {
+      self.is_all_over();
+      self.app_said = self.app_said_last.take();
+    }
+    self.messages.push(message);
+    self.are_messages_open = true;
+  }
+
   fn begins_with(&mut self, begins: Begins) {
     let anew = Self::of(&self.name, &self.account, None, self.lost, self.keeps_what_was_cut_off);
     let while_written = self.while_written.min(self.since.len());
@@ -502,14 +526,14 @@ impl History {
   pub fn what_is_still_to_tell(self) -> StillToTell {
     let words = |item: Option<Item>| item.map(|item| item.text).unwrap_or_default();
     let in_next_turn = words(self.app_said_last);
-    let is_from_memory = self.app_said.is_none() && self.message.is_none();
-    let (app_said, message) = match (self.app_said, self.message, self.about) {
-      _ if self.is_done => (None, None),
+    let is_from_memory = self.app_said.is_none() && self.messages.is_empty();
+    let (app_said, mut messages) = match self.about {
+      _ if self.is_done => (None, Vec::new()),
       // It is the second memory in the same turn.
-      (None, None, Some(about)) => (about.app_said, about.message),
-      (app_said, message, _) => (app_said, message),
+      Some(about) if is_from_memory => (about.app_said, about.messages),
+      _ => (self.app_said, self.messages),
     };
-    if app_said.is_none() && message.is_none() {
+    if app_said.is_none() && messages.is_empty() {
       return StillToTell {
         about: None,
         is_from_memory,
@@ -520,8 +544,15 @@ impl History {
       app_said: words(app_said),
       ..link::About::default()
     };
-    if let Some(message) = message {
+    if let Some(message) = messages.pop() {
+      let before = messages.into_iter().map(|message| SaidBefore {
+        number: message.number,
+        text: message.text,
+        pictures: message.pictures,
+        command: message.command,
+      });
       about = link::About {
+        before: before.collect(),
         number: message.number,
         said_first: message.said_first.unwrap_or_default(),
         text: message.text,
@@ -551,11 +582,11 @@ impl History {
     let hide = |text: &mut String| *text = cover(mem::take(text));
     let mut streams: HashMap<String, Vec<&mut String>> = HashMap::new();
     let about = self.about.iter_mut().flat_map(|about| {
-      let About { app_said, message, .. } = about;
-      app_said.iter_mut().chain(message)
+      let About { app_said, messages, .. } = about;
+      app_said.iter_mut().chain(messages)
     });
     let all = self.cut_off.0.iter_mut().chain(&mut self.before);
-    let all = all.chain(&mut self.app_said).chain(&mut self.message);
+    let all = all.chain(&mut self.app_said).chain(&mut self.messages);
     let all = all.chain(&mut self.since).chain(&mut self.app_said_last);
     for item in all.chain(about) {
       if item.kind == Kind::OfAgent {
@@ -575,21 +606,18 @@ impl History {
 
   pub fn turn_goes_on(&mut self) {
     let is_said = |item: &mut Item| item.is_of_person();
-    let said = self.since.extract_if(.., is_said).reduce(|one, other| Item {
-      pictures: [one.pictures.clone(), other.pictures.clone()].concat(),
-      ..one.and(other)
-    });
+    let said = self.since.extract_if(.., is_said).collect();
     let about = self.about.take();
     self.is_all_over();
     self.about = about;
-    self.message = said;
+    self.messages = said;
     self.app_said = Some(Item::new(APP.into(), TURN_GOES_ON.into(), Kind::Words));
   }
 
   /// What it was asked for came from an agent. It has to be known by then.
   pub fn is_of_a_helper(&mut self) {
     self.is_planned = true;
-    let all = self.before.iter_mut().chain(&mut self.message).chain(&mut self.since);
+    let all = self.before.iter_mut().chain(&mut self.messages).chain(&mut self.since);
     all
       .filter(|item| item.is_of_person())
       .for_each(|item| item.who = GIVER.into());
@@ -613,28 +641,28 @@ impl History {
     &mut self,
     told: impl Fn(&Command, &str) -> Result<String, Told>,
   ) -> Result<Option<SpelledOut>, Told> {
-    let about = self.about.as_mut().and_then(|about| about.message.as_mut());
-    if let Some(message) = about
-      && let Some(command) = &message.command
-    {
-      message.text = told(command, &message.text)?;
+    for message in self.about.iter_mut().flat_map(|about| &mut about.messages) {
+      if let Some(command) = &message.command {
+        message.text = told(command, &message.text)?;
+      }
     }
-    if let Some(message) = &mut self.message
-      && let Some(command) = &message.command
-    {
-      message.text = told(command, &message.text)?;
-      return Ok(Some(SpelledOut {
-        number: message.number,
-        text: message.text.clone(),
-      }));
+    let mut spelled_out = None;
+    for message in &mut self.messages {
+      if let Some(command) = &message.command {
+        message.text = told(command, &message.text)?;
+        spelled_out = Some(SpelledOut {
+          number: message.number,
+          text: message.text.clone(),
+        });
+      }
     }
-    Ok(None)
+    Ok(spelled_out)
   }
 
   fn is_all_over(&mut self) {
     self.about = None;
     self.before.extend(self.app_said.take());
-    self.before.extend(self.message.take());
+    self.before.append(&mut self.messages);
     self.before.append(&mut self.since);
   }
 
@@ -644,10 +672,10 @@ impl History {
       .before
       .iter_mut()
       .chain(&mut self.app_said)
-      .chain(&mut self.message);
+      .chain(&mut self.messages);
     let all = all.chain(&mut self.since);
     let all = all.chain(&mut self.cut_off.0);
-    let about = self.about.as_mut().and_then(|about| about.message.as_mut());
+    let about = self.about.iter_mut().flat_map(|about| &mut about.messages);
     let all = all.chain(about);
     match ended {
       _ if self.heard || has_arrived(self.named, ended) => all.for_each(|item| item.arrived = true),
@@ -665,7 +693,7 @@ impl History {
   }
 
   pub fn without_earlier_pictures(&self) -> Option<Self> {
-    let about = self.about.as_ref().and_then(|about| about.message.as_ref());
+    let about = self.about.iter().flat_map(|about| &about.messages);
     let mut all = self
       .before
       .iter()
@@ -681,28 +709,35 @@ impl History {
   fn tell_about(&mut self, about: About) -> Vec<Part<Picture>> {
     let marked = |text: String| format!("{ABOUT}\n\n<message>\n{text}\n</message>");
     let app_said = about.app_said.map(|said| from_app(marked(said.text)));
-    let mut message = about.message;
-    if let Some(message) = &mut message {
-      if about.pictures_are_told {
-        message.pictures.clear();
-      }
-      if about.is_in_memory && message.pictures.is_empty() {
-        return Vec::new();
-      }
+    let mut messages = about.messages;
+    if let Some(last) = messages.last_mut().filter(|_| about.pictures_are_told) {
+      last.pictures.clear();
+    }
+    let count = messages.len();
+    let later_counts = || from_app(LATER_COUNTS.into());
+    if about.is_in_memory && messages.iter().all(|message| message.pictures.is_empty()) {
+      return (count > 1).then(later_counts).into_iter().collect();
+    }
+    for (message, nth) in messages.iter_mut().zip(1..) {
+      let whose = match count {
+        1 => PICTURES_OF_TURN.into(),
+        _ => format!("This belongs to message {nth} of the {count} that your turn is about."),
+      };
       let pictures = Item {
         pictures: mem::take(&mut message.pictures),
         refused: message.refused,
-        ..Item::new(APP.into(), PICTURES_OF_TURN.into(), Kind::Words)
+        ..Item::new(APP.into(), whose, Kind::Words)
       };
       if !pictures.pictures.is_empty() {
         self.cut_off.0.push(pictures);
       }
     }
-    let message = message.map(|message| {
+    let later_counts = (count > 1).then(later_counts);
+    let messages = messages.into_iter().map(|message| {
       let text = message.said_first.unwrap_or_default() + &message.text;
       new(marked(text), Vec::new())
     });
-    app_said.into_iter().chain(message).collect()
+    app_said.into_iter().chain(later_counts).chain(messages).collect()
   }
 
   pub fn told(mut self) -> Vec<Part<Picture>> {
@@ -718,7 +753,7 @@ impl History {
         item.text = retold;
       }
     }
-    for item in self.before.iter_mut().chain(&mut self.message) {
+    for item in self.before.iter_mut().chain(&mut self.messages) {
       if let Some(first) = item.said_first.take() {
         item.text.insert_str(0, &first);
       }
@@ -738,20 +773,23 @@ impl History {
     // What belongs to the message first, for it is worth more when there is no room for all.
     let cut = [&mut self.since, &mut cut_off, &mut self.before].map(|items| fit(items, &mut room));
     let all = cut_off.iter_mut().chain(&mut self.before).chain(&mut self.since);
-    let are_numbered = leave_pictures_out(all.rev(), self.most_pictures);
+    let are_several = self.messages.len() > 1;
+    let are_earlier_numbered = leave_pictures_out(all.rev(), self.most_pictures);
+    let are_numbered = are_earlier_numbered || are_several && !pictures(&self.messages).is_empty();
     if are_numbered {
       let all = cut_off.iter_mut().chain(&mut self.before);
       let mut count = 0;
-      for item in all.chain(&mut self.message).chain(&mut self.since) {
+      for item in all.chain(&mut self.messages).chain(&mut self.since) {
         number(item, &mut count);
       }
     }
     let mut order = if are_numbered { NUMBERED } else { "" };
-    let mut order_with = |items: &[Item]| match items {
+    let order_with = |items: &[Item]| match items {
       [] => "",
       _ => mem::take(&mut order),
     };
-    let order = [&self.before, &cut_off, &self.since].map(|items| order_with(items));
+    let several = if are_several { &self.messages[..] } else { &[] };
+    let order = [&self.before, &cut_off, several, &self.since].map(order_with);
     let begun = written(&self.since, cut[0]);
     let [pictures_before, pictures_since] = [&cut_off, &self.since].map(|items| pictures(items));
     let cut_off = match &self.begins {
@@ -770,7 +808,7 @@ impl History {
       None => last_of_it(&cut_off, cut[1], order[1]),
     };
     let also = also.map(|item| from_app(item.text));
-    if self.message.is_none() && self.app_said.is_none() {
+    if self.messages.is_empty() && self.app_said.is_none() {
       let ended = match (self.silent, cut_off.is_empty()) {
         (true, _) => format!("{NOTHING_YET} "),
         (false, true) => format!("{CUT_OFF} "),
@@ -784,8 +822,8 @@ impl History {
         (true, true) => format!("{ended}Answer it. If that was begun in an earlier turn, go on from there."),
         (false, _) => format!(
           "{ended}Others then went on with it:{numbered}\n\n<begun>\n{begun}</begun>\n\n{LOOK_AGAIN} See what is still \
-           to be done for the user's last message, and finish it.",
-          numbered = order[2],
+           to be done for what the user has sent last, and finish it.",
+          numbered = order[3],
         ),
       };
       let again = new(prompt, [pictures_before, pictures_since].concat());
@@ -813,8 +851,21 @@ impl History {
         ..earlier(cut_off)
       });
     }
-    let new_message = if self.is_planned { NEW_PLANNED } else { NEW_MESSAGE };
-    if let [.., last] = &mut parts[..] {
+    let new_message = match self.is_planned {
+      _ if are_several => {
+        // Behind the order the messages come at once.
+        let intro = NEW_MESSAGES.trim_end_matches(':');
+        match order[2] {
+          "" => NEW_MESSAGES.to_owned(),
+          numbered => format!("{intro}.{numbered}"),
+        }
+      }
+      true => NEW_PLANNED.into(),
+      false => NEW_MESSAGE.into(),
+    };
+    if are_several && parts.is_empty() && about.is_empty() && self.app_said.is_none() {
+      parts.push(from_app(new_message.clone()));
+    } else if let [.., last] = &mut parts[..] {
       let ends = if self.before.is_empty() { "" } else { "\n</chat>" };
       last.text.push_str(ends);
       if self.app_said.is_none() {
@@ -822,26 +873,31 @@ impl History {
       }
     }
     let mut app_said = self.app_said.map(|item| from_app(item.text));
-    let mut message = self.message.map(|item| new(item.text, item.pictures));
-    if let (Some(app_said), Some(_)) = (about.last_mut().or(app_said.as_mut()), &message) {
+    let messages = self.messages.into_iter().map(|item| match are_several {
+      true => new(format!("<message>\n{}\n</message>", item.text), item.pictures),
+      false => new(item.text, item.pictures),
+    });
+    let mut messages: Vec<_> = messages.collect();
+    if let (Some(app_said), false) = (about.last_mut().or(app_said.as_mut()), messages.is_empty()) {
       app_said.text.push_str(&format!("\n\n{new_message}"));
     }
     let begun = (!begun.is_empty()).then(|| {
-      let was_done = match message {
-        Some(_) => "done for this message",
-        None => "said and done about this",
+      let was_done = match messages.len() {
+        0 => "said and done about this",
+        1 => "done for this message",
+        _ => "done for these messages",
       };
       let text = format!(
         "<begun>\n{begun}</begun>\n\nWhat stands in <begun> was already {was_done}, and then cut off. {LOOK_AGAIN}\
          {numbered} Finish it.",
-        numbered = order[2],
+        numbered = order[3],
       );
       Part {
         images: pictures_since,
         ..earlier(text)
       }
     });
-    let begun = match (&mut message, begun) {
+    let begun = match (messages.last_mut(), begun) {
       (Some(message), Some(begun)) => {
         message.text.push_str(&format!("\n\n{}", begun.text));
         message.images.extend(begun.images);
@@ -852,7 +908,7 @@ impl History {
     let new = app_said
       .into_iter()
       .chain(about)
-      .chain(message)
+      .chain(messages)
       .chain(begun)
       .chain(also);
     parts.extend(new);
@@ -1097,7 +1153,8 @@ fn written(items: &[Item], cut: bool) -> String {
 }
 
 fn blocks(items: &[Item]) -> Vec<Part<Picture>> {
-  let of_one = items.chunk_by(|one, next| one.who == next.who);
+  let begins_a_turn = |item: &Item| item.is_of_person() && item.number > 0;
+  let of_one = items.chunk_by(|one, next| one.who == next.who && !begins_a_turn(next));
   let blocks = of_one.map(|items| {
     let who = items.first().map(|item| format!("[{}]", item.who));
     let texts = items.iter().map(|item| item.text.trim_matches('\n').to_owned());
@@ -1225,7 +1282,7 @@ mod tests {
       });
     }
     history.turn_goes_on();
-    assert_eq!(history.message.as_ref().unwrap().text, "Hurry.");
+    assert_eq!(history.messages[0].text, "Hurry.");
     let before: Vec<_> = history.before.iter().map(|item| &*item.text).collect();
     assert_eq!(before, ["Fix it.", "Not yet."]);
   }

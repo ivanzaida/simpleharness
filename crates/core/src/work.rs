@@ -481,11 +481,25 @@ impl Work {
         if let Some((message, by, times)) = chat.take_planned_out(waiting).await? {
           return Ok(Reply::TookOut(Some(taken_out(message, by, Some(times)))));
         }
-        let taken = chat.take_out(waiting, window.gone()).await?;
+        let holder = self.windows.number(window);
+        let taken = chat.take_into_box(waiting, holder, window.gone()).await?;
+        if taken.is_some() {
+          let (window, chat) = (window.clone(), chat.clone());
+          tokio::spawn(async move {
+            tokio::select! {
+              () = window.gone() => chat.let_go(waiting, Some(holder)),
+              () = chat.is_no_longer_in_box(waiting, holder) => {}
+            }
+          });
+        }
         if taken.is_none() && chat.has_entered(waiting) {
           return Ok(Reply::AgentHasIt);
         }
         return Ok(Reply::TookOut(taken.map(|(message, by)| taken_out(message, by, None))));
+      }
+      Ask::LetGo { chat, waiting } => {
+        let holder = self.windows.number(window);
+        chats.chat(chat).await?.let_go(waiting, Some(holder));
       }
       // Without a room: its project may be gone, and what the person has written must not go with it.
       Ask::PutBack {

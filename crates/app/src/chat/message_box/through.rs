@@ -580,6 +580,7 @@ pub fn is_taken_back(chat: &OpenChat, editing: &Editing) {
   let Edits::Waiting { row, taken, .. } = &editing.what else {
     return;
   };
+  chat.let_go(row.number);
   if row.was_planned || row.script.is_some() {
     return;
   }

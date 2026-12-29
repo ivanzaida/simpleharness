@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::io;
 use std::pin::pin;
 use std::sync::Arc;
 
@@ -10,10 +11,12 @@ use simpleharness_link::commands::Command;
 use simpleharness_link::later::PlannedBy;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::scripts::Script;
+use simpleharness_link::wire::LONGEST_MESSAGE;
 
 use super::ChatError;
 use super::alone::Reason;
 use super::database::{json, raw, sql};
+use super::history::MOST_PICTURES;
 use super::kind::names_pictures;
 use super::later::{self, Origin, Plan};
 use super::shared::{New, Running, Shared, State, named};
@@ -58,6 +61,38 @@ pub(super) struct Letter {
   /// The run that has sent it and waits for the answer. So this begins a turn of its own as well.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub script: Option<Script>,
+  /// As [`size`]. 0 if a runner before this one has kept it without.
+  #[serde(default)]
+  pub size: usize,
+}
+
+/// As a window sends it: escaped, and with its pictures as Base64.
+pub(crate) fn size(message: &Message) -> usize {
+  struct Count(usize);
+
+  impl io::Write for Count {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+      self.0 += bytes.len();
+      Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+      Ok(())
+    }
+  }
+
+  const QUOTES: usize = 2;
+  let mut count = Count(0);
+  let written = serde_json::to_writer(&mut count, &message.text).and_then(|()| {
+    if let Some(command) = &message.command {
+      serde_json::to_writer(&mut count, command)?;
+    }
+    if !message.images.is_empty() {
+      serde_json::to_writer(&mut count, &message.images)?;
+    }
+    Ok(())
+  });
+  written.map_or(usize::MAX, |()| count.0 - QUOTES)
 }
 
 impl Letter {
@@ -76,7 +111,11 @@ pub(super) struct Slot {
   letter: Arc<Letter>,
   /// Then only its place is still here.
   is_taken_out: bool,
+  /// The window in which somebody is changing it.
+  in_box_of: Option<u64>,
   is_sent: bool,
+  /// Its straight arrow was pressed.
+  is_sent_alone: bool,
   steers: bool,
   is_given: bool,
   why: Option<Refusal>,
@@ -85,6 +124,20 @@ pub(super) struct Slot {
 }
 
 impl Slot {
+  fn holds_others_back(&self) -> bool {
+    self.is_sent && self.in_box_of.is_some()
+  }
+
+  fn goes_alone(&self) -> bool {
+    let Letter {
+      planned,
+      command,
+      script,
+      ..
+    } = &*self.letter;
+    self.is_sent_alone || planned.is_some() || command.is_some() || script.is_some()
+  }
+
   fn goes_after_step(&self, by: &Begun) -> bool {
     (self.steers || self.letter.planned.is_some()) && self.letter.goes_into_a_turn_of(by)
   }
@@ -220,7 +273,9 @@ impl Queue {
       number,
       letter: letter.into(),
       is_taken_out: false,
+      in_box_of: None,
       is_sent: true,
+      is_sent_alone: false,
       steers: false,
       is_given: false,
       why: None,
@@ -246,6 +301,67 @@ impl Queue {
 
   fn sent(&self) -> impl Iterator<Item = &Slot> {
     self.here().filter(|slot| slot.is_sent)
+  }
+
+  /// Those that go by themselves, up to the first one that is being changed.
+  fn in_line(&self) -> impl Iterator<Item = &Slot> {
+    let ahead = self.slots.iter().take_while(|slot| !slot.holds_others_back());
+    ahead.filter(|slot| slot.is_sent && !slot.is_taken_out)
+  }
+
+  fn next_turn(&self) -> Vec<&Slot> {
+    let mut line = self.in_line();
+    let Some(first) = line.next() else {
+      return Vec::new();
+    };
+    let mut together = vec![first];
+    if first.goes_alone() {
+      return together;
+    }
+    let (mut size, mut pictures) = (first.letter.size, first.letter.pictures.len());
+    for slot in line {
+      let letter = &slot.letter;
+      size += letter.size;
+      pictures += letter.pictures.len();
+      let fits = size <= LONGEST_MESSAGE && (letter.pictures.is_empty() || pictures <= MOST_PICTURES);
+      if slot.goes_alone() || letter.by != first.letter.by || !fits {
+        break;
+      }
+      together.push(slot);
+    }
+    together
+  }
+
+  fn first_held(&self) -> usize {
+    let held = self.slots.iter().position(Slot::holds_others_back);
+    held.unwrap_or(self.slots.len())
+  }
+
+  /// Whether one that is being changed has others in front of it or behind it that go by themselves.
+  fn is_among_others(&self, number: u64) -> bool {
+    let is_held = |slot: &Slot| slot.number == number && slot.holds_others_back();
+    let is_other = |slot: &Slot| {
+      let goes = slot.is_sent && !slot.is_taken_out;
+      slot.number != number && (goes || slot.holds_others_back())
+    };
+    self.slots.iter().any(is_held) && self.slots.iter().any(is_other)
+  }
+
+  fn is_in_box_of(&self, number: u64, window: u64) -> bool {
+    let mut slots = self.slots.iter();
+    slots.any(|slot| slot.number == number && slot.in_box_of == Some(window))
+  }
+
+  /// `None` for whichever window has it.
+  fn let_go(&mut self, number: u64, window: Option<u64>) {
+    let is_it = |slot: &&mut Slot| {
+      let is_its = window.is_none() || slot.in_box_of == window;
+      slot.number == number && slot.in_box_of.is_some() && is_its
+    };
+    if let Some(slot) = self.slots.iter_mut().find(is_it) {
+      slot.in_box_of = None;
+      self.version += 1;
+    }
   }
 
   fn find(&self, number: u64) -> Option<&Slot> {
@@ -326,7 +442,9 @@ impl Queue {
       number: self.last,
       letter,
       is_taken_out: false,
+      in_box_of: None,
       is_sent: true,
+      is_sent_alone: false,
       steers,
       is_given: false,
       why: None,
@@ -337,6 +455,7 @@ impl Queue {
   }
 
   fn keep(&mut self, message: Message, by: Begun, planned: Option<Origin>, script: Option<Script>) -> Arc<Letter> {
+    let size = size(&message);
     let images = named(message.images);
     let pictures = images.iter().map(|(picture, _)| picture.clone()).collect();
     self.images.extend(images);
@@ -347,10 +466,11 @@ impl Queue {
       planned,
       command: message.command,
       script,
+      size,
     })
   }
 
-  fn take_out(&mut self, number: u64) -> bool {
+  fn take_out(&mut self, number: u64, into_box_of: Option<u64>) -> bool {
     let mut free = self.slots.iter_mut().filter(|slot| !slot.is_given);
     let Some(slot) = free.find(|slot| slot.number == number) else {
       return false;
@@ -358,12 +478,13 @@ impl Queue {
     if std::mem::replace(&mut slot.is_taken_out, true) {
       return false;
     }
-    slot.still_planned = None;
+    (slot.still_planned, slot.in_box_of) = (None, into_box_of);
     self.gone.push((number, slot.letter.clone()));
     self.version += 1;
-    let places = self.slots.iter().filter(|slot| slot.is_taken_out).count();
+    let is_only_a_place = |slot: &Slot| slot.is_taken_out && slot.in_box_of.is_none();
+    let places = self.slots.iter().filter(|slot| is_only_a_place(slot)).count();
     if places > MOST_PLACES_KEPT
-      && let Some(first) = self.slots.iter().position(|slot| slot.is_taken_out)
+      && let Some(first) = self.slots.iter().position(is_only_a_place)
     {
       self.slots.remove(first);
     }
@@ -403,7 +524,9 @@ impl Queue {
         number,
         letter,
         is_taken_out: false,
+        in_box_of: None,
         is_sent,
+        is_sent_alone: false,
         steers,
         is_given: false,
         why,
@@ -416,6 +539,8 @@ impl Queue {
   fn send_now(&mut self, number: u64, works: Option<&Begun>, takes_messages: bool) {
     let Some(mut slot) = self.remove(number) else { return };
     (slot.is_sent, slot.why) = (true, None);
+    // Nobody works who could still get it in the middle of a turn.
+    slot.steers &= works.is_some();
     let mut at = self.after_steering();
     if takes_messages && works.is_some_and(|by| slot.letter.goes_into_a_turn_of(by)) && slot.letter.planned.is_none() {
       slot.steers = true;
@@ -425,17 +550,25 @@ impl Queue {
       let for_it = sent.take_while(|(_, slot)| slot.letter.goes_into_a_turn_of(by));
       at = for_it.last().map_or(at, |(at, _)| at + 1);
     }
+    slot.is_sent_alone = !slot.steers;
+    if !slot.steers {
+      at = at.min(self.first_held());
+    }
     self.insert(at, slot);
   }
 
   /// `takes` is the agent at work, if it takes messages.
-  fn first_to_send(&self, takes: Option<&Begun>) -> Option<u64> {
-    let can_go = |slot: &&Slot| {
-      let is_on_its_way = slot.steers || slot.is_given;
+  fn first_to_send(&self, works: bool, takes: Option<&Begun>) -> Option<u64> {
+    let held = self.first_held();
+    let can_go = |(at, slot): &(usize, &Slot)| {
+      let stands_still = !slot.is_sent || !works && *at > held;
+      let is_on_its_way = slot.is_given || slot.steers && !stands_still;
       let can_steer = || takes.is_some_and(|by| slot.letter.goes_into_a_turn_of(by));
-      slot.letter.planned.is_none() && !is_on_its_way && (!slot.is_sent || can_steer())
+      let is_here = !slot.is_taken_out && slot.letter.planned.is_none();
+      is_here && !is_on_its_way && (stands_still || can_steer())
     };
-    self.here().find(can_go).map(|slot| slot.number)
+    let mut slots = self.slots.iter().enumerate();
+    slots.find(can_go).map(|(_, slot)| slot.number)
   }
 
   fn enter(&mut self, number: u64) -> Option<Arc<Letter>> {
@@ -451,14 +584,16 @@ impl Queue {
   }
 
   pub fn next(&self) -> Option<u64> {
-    self.sent().next().map(|slot| slot.number)
+    self.in_line().next().map(|slot| slot.number)
   }
 
   /// Also of those that were taken out, for they come back as they were.
   pub fn hold_back(&mut self) -> bool {
     let some_go = self.sent().next().is_some();
     let slots = self.slots.iter_mut();
-    slots.for_each(|slot| (slot.is_sent, slot.steers, slot.still_planned) = (false, false, None));
+    slots.for_each(|slot| {
+      (slot.is_sent, slot.is_sent_alone, slot.steers, slot.still_planned) = (false, false, false, None);
+    });
     self.version += u64::from(some_go);
     some_go
   }
@@ -495,10 +630,21 @@ impl Queue {
       command: slot.letter.command.clone(),
       script: slot.letter.script.clone(),
     };
+    let next: Vec<_> = match works {
+      Some(_) => Vec::new(),
+      None => self.next_turn().iter().map(|slot| slot.number).collect(),
+    };
+    let held = self.first_held();
     let mut all = Vec::new();
-    for slot in self.here() {
-      if !slot.is_sent {
+    for (at, slot) in self.slots.iter().enumerate().filter(|(_, slot)| !slot.is_taken_out) {
+      if !slot.is_sent || works.is_none() && at > held {
         all.push(shown(slot, Goes::NotSent(slot.why.clone())));
+        continue;
+      }
+      if !slot.steers && next.contains(&slot.number) {
+        ahead = Some(&slot.letter.by);
+        goes = after(&slot.letter.by);
+        all.push(shown(slot, Goes::Now));
         continue;
       }
       if slot.steers {
@@ -620,11 +766,13 @@ impl State {
 
   fn first_to_send(&self) -> Option<u64> {
     let takes = self.turn.as_ref().filter(|turn| turn.takes_messages);
-    self.queue.first_to_send(takes.map(|turn| &turn.by))
+    let works = self.turn.is_some();
+    self.queue.first_to_send(works, takes.map(|turn| &turn.by))
   }
 
   fn send_now(&mut self, number: u64) -> Result<bool, ChatError> {
-    if !self.is_planned(number) && self.queue.find(number).is_none_or(|slot| slot.is_given || slot.steers) {
+    let is_on_its_way = |slot: &Slot| slot.is_given || slot.steers && self.is_answering();
+    if !self.is_planned(number) && self.queue.find(number).is_none_or(is_on_its_way) {
       return Ok(false);
     }
     let is_answering = self.is_answering();
@@ -672,13 +820,17 @@ impl State {
     Some((keep, letter.planned.is_some()))
   }
 
+  /// With all that go together with it.
   pub fn enter_as_next(&mut self, number: u64) -> bool {
-    let is_next = self.follows && self.queue.next() == Some(number);
-    if let Some(slot) = self.queue.find(number).filter(|_| is_next) {
-      let agent = slot.letter.by.agent.clone();
-      self.tell_first(&agent);
-    }
-    is_next && self.enter(number, What::Said)
+    let next = self.queue.next_turn();
+    let Some(first) = next.first().filter(|slot| self.follows && slot.number == number) else {
+      return false;
+    };
+    let agent = first.letter.by.agent.clone();
+    let numbers: Vec<_> = next.iter().map(|slot| slot.number).collect();
+    self.tell_first(&agent);
+    numbers.iter().for_each(|number| _ = self.enter(*number, What::Said));
+    true
   }
 }
 
@@ -792,6 +944,7 @@ impl Shared {
   pub async fn take_out_of_queue(
     &self,
     number: u64,
+    into_box_of: Option<u64>,
     gone: impl Future<Output = ()>,
   ) -> Result<Option<(Message, Begun)>, ChatError> {
     let mut gone = pin!(gone);
@@ -809,7 +962,7 @@ impl Shared {
       let Some(letter) = letter else { return Ok(None) };
       // Before it is taken out, for then nobody keeps them.
       let images = self.images(&letter).await?;
-      if !self.change(|state| state.change_queue(|queue| queue.take_out(number))) {
+      if !self.change(|state| state.change_queue(|queue| queue.take_out(number, into_box_of))) {
         continue;
       }
       self.queue_saved().await;
@@ -825,6 +978,19 @@ impl Shared {
       self.put_back(number, message, by).await?;
       return Ok(None);
     }
+  }
+
+  pub fn let_go(&self, number: u64, window: Option<u64>) {
+    self.change(|state| state.change_queue(|queue| queue.let_go(number, window)));
+  }
+
+  pub async fn is_no_longer_in_box(&self, number: u64, window: u64) {
+    let is_out = |state: &mut State| (state.gone || !state.queue.is_in_box_of(number, window)).then_some(());
+    self.until(is_out).await;
+  }
+
+  pub fn is_among_others(&self, number: u64) -> bool {
+    self.state().queue.is_among_others(number)
   }
 
   pub fn taken_out(&self, number: u64) -> Option<Begun> {
@@ -874,7 +1040,7 @@ impl Shared {
   /// The message is without its pictures.
   pub fn next_to_send(&self) -> Option<(u64, Begun, Message)> {
     let state = self.state();
-    let next = state.queue.sent().next().filter(|_| state.follows)?;
+    let next = state.queue.in_line().next().filter(|_| state.follows)?;
     let Letter { text, by, command, .. } = &*next.letter;
     let message = Message {
       text: text.clone(),
@@ -1005,7 +1171,9 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Vec<Slot
       number,
       letter: letter.into(),
       is_taken_out: false,
+      in_box_of: None,
       is_sent: false,
+      is_sent_alone: false,
       steers: false,
       is_given: false,
       why: why.and_then(|why| serde_json::from_str(why).ok()),

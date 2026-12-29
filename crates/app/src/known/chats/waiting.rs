@@ -54,7 +54,23 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Result<TookOut,
 
 /// It does not keep the chat open: one that is left with nothing is given up, but not while something can still come back.
 pub fn remove(chat: &OpenChat, waiting: u64, then: impl FnOnce(Result<TookOut, Refusal>) + Send + 'static) {
+  let own = chat.clone();
+  let then = move |taken: Result<TookOut, Refusal>| {
+    if let Ok(TookOut::Here(_)) = taken {
+      let_go(&own, waiting);
+    }
+    then(taken);
+  };
   takes_out(chat, waiting, then, |_, act| act());
+}
+
+/// Until then nothing goes that waits behind it.
+pub fn let_go(chat: &OpenChat, waiting: u64) {
+  if let Some((known, id)) = of(chat) {
+    let let_go = asking(&known, Ask::LetGo { chat: id, waiting });
+    // The next runner sends nothing by itself.
+    known.spawn(async move { drop(let_go.await) });
+  }
 }
 
 fn takes_out(

@@ -252,6 +252,8 @@ impl Later {
       planned: None,
       command: message.command,
       script: None,
+      // It goes alone.
+      size: 0,
     }
   }
 
@@ -399,7 +401,7 @@ impl State {
       is_any_missed |= is_missed;
     }
     self.change_later(|later| later.comes_back |= goes || is_any_missed);
-    let begins = goes && !self.is_answering();
+    let begins = goes && !self.is_answering() && self.queue.next().is_some();
     self.follows |= begins;
     begins
   }

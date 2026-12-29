@@ -87,7 +87,7 @@ pub use scripts::{NotAnswered, Sent, TurnReply};
 pub(crate) use suggestion::TABLES as SUGGESTIONS;
 pub use suggestion::{Spent, SuggestionDue};
 pub(crate) use turns::TABLES as TURNS;
-pub(crate) use waiting::TABLES as WAITING;
+pub(crate) use waiting::{TABLES as WAITING, size};
 pub use watch::Watch;
 pub(crate) use woken::TABLES as UNTOLD;
 pub(crate) use woken::asking::Answered;
@@ -577,7 +577,31 @@ impl Chat {
     waiting: u64,
     gone: impl Future<Output = ()>,
   ) -> Result<Option<(Message, Begun)>, ChatError> {
-    self.shared.take_out_of_queue(waiting, gone).await
+    self.shared.take_out_of_queue(waiting, None, gone).await
+  }
+
+  /// As [`Self::take_out`], but nothing behind it goes until it is back, is sent, or [`Self::let_go`] says that it is neither.
+  pub async fn take_into_box(
+    &self,
+    waiting: u64,
+    window: u64,
+    gone: impl Future<Output = ()>,
+  ) -> Result<Option<(Message, Begun)>, ChatError> {
+    self.shared.take_out_of_queue(waiting, Some(window), gone).await
+  }
+
+  /// `None` for whichever window has it.
+  pub fn let_go(&self, waiting: u64, window: Option<u64>) {
+    self.shared.let_go(waiting, window);
+  }
+
+  pub async fn is_no_longer_in_box(&self, waiting: u64, window: u64) {
+    self.shared.is_no_longer_in_box(waiting, window).await;
+  }
+
+  /// Then it has to wait at its place, also if nobody works.
+  pub fn is_among_others(&self, waiting: u64) -> bool {
+    self.shared.is_among_others(waiting)
   }
 
   pub fn has_entered(&self, waiting: u64) -> bool {
@@ -611,7 +635,7 @@ impl Chat {
     self.shared.follows().await
   }
 
-  /// As long as its turn neither begins nor cannot, the chat counts as working.
+  /// Only the first of those that go together. As long as their turn neither begins nor cannot, the chat counts as working.
   pub fn next_to_send(&self) -> Option<(u64, Begun, Message)> {
     self.shared.next_to_send()
   }
@@ -632,7 +656,7 @@ impl Chat {
     self.shared.change(State::stands_still);
   }
 
-  /// `false` if it is not the next one any more.
+  /// With all that go together with it. `false` if it is not the next one any more.
   pub async fn send(&self, waiting: u64, by: Answerer) -> Result<bool, ChatError> {
     let reason = self.shared.state().queue.reason(waiting);
     let enters = |state: &mut State| state.enter_as_next(waiting);

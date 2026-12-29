@@ -674,8 +674,8 @@ async fn conversation_shows_a_slow_window_no_message_twice() {
   let much = || does((0..3).map(|_| text(&"a".repeat(600_000))).collect());
   let agent = Script::new([until(&go, vec![]), much(), much(), much()]);
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
-  for words in ["1", "2", "3"] {
-    waits(&chat, words, "Codex").await;
+  for (words, agent) in [("1", "Codex"), ("2", "DeepSeek"), ("3", "Codex")] {
+    waits(&chat, words, agent).await;
   }
   let mut shown = Shown::of(&chat);
   shown.until(|shown| shown.words() == ["1", "2", "3"]).await;

@@ -30,6 +30,12 @@ fn memory() -> Memory {
       text: "/plan Fix it.".into(),
       command: Some(Command::Plan),
       pictures: Vec::new(),
+      before: vec![SaidBefore {
+        number: 1,
+        text: "Look at it.".into(),
+        pictures: Vec::new(),
+        command: None,
+      }],
     }),
     still_to_tell: "The task has ended.".into(),
     goal: Some("The tests pass".into()),

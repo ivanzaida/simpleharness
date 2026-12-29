@@ -57,6 +57,9 @@ pub struct About {
   pub command: Option<Command>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub pictures: Vec<Picture>,
+  /// The messages with which the turn has begun as well, the oldest first. The other fields are of the last one.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub before: Vec<SaidBefore>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

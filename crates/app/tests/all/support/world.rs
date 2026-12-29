@@ -272,6 +272,7 @@ impl World {
         }
         return Ok(Reply::TookOut(taken));
       }
+      Ask::LetGo { chat, .. } => _ = self.chat_mut(*chat)?,
       Ask::PutBack {
         chat,
         waiting,
