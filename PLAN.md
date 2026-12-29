@@ -478,7 +478,7 @@ What the screens share:
     a click beside it close it.
 - Command output and tool calls open inside the chat, under their own line. No step opens by itself: one that failed says so in orange
   and stays folded until you open it. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
-  - The steps between two texts of an agent are one folded line from the first one on, so that nothing jumps when more come. A single
+  - The steps between two texts of an agent are one folded line. While they are the last, they are in the line at work. A single
     step says what it was, two or more what was done, with the lines changed and the time:
     "Edited 2 files, ran 3 commands +41 −8 1 min 12 s". What changed files comes first, then commands, what was read, and the servers
     used; where there is no room, servers are cut first. When the last step failed, the line says so in orange and stays folded.
@@ -631,11 +631,13 @@ What the screens share:
   - The card takes at most half the window. Then the plan scrolls while its title, the line and the button stay in view.
   - Afterwards the chat has "Planned" with the title and "approved", "sent back" or "closed without an answer", and "stopped" if you
     pressed Stop. The approved plan is open while the turn goes on. Opened, one that was sent back has your words under it.
-- Plan of an agent: the last thing in its turn while it works, open, the step at work brighter than the others. Open, it stands in the thin
-  frame of the answers that you have given an agent, so that it is not taken for one more step. Of more than eight steps you see the
+- Plan of an agent: right above the line at work while it works, open, the step at work brighter than the others and those not begun with
+  a dashed circle. Its headline is one sentence of the agent on what it does; without one it says "Plan". Open, it stands in the thin
+  frame of the answers that you have given an agent, so that it is not taken for one more step. Between the parts of a reply are 12
+  pixels, and 16 above and below this frame. Of more than eight steps you see the
   last one done, the one at work and the next three, between "Show earlier" and "Show more", each with the number hidden there. When the
   turn is over, the plan folds where it was last changed, into a line without a frame: "Plan 5 of 5 done", or "Plan 2 of 4 done" if the
-  turn broke off. Opened then, it has its frame again and shows all its steps, and the one at which the agent stopped has a dashed circle.
+  turn broke off. Opened then, it has its frame again and shows all its steps, and the one at which the agent stopped has a circle with a pause in it.
 - A turn that broke off says why at its end, in one orange row with "Try again". Before that button stands what mends the reason:
   "Sign in", "Replace key", "Add key" or "How to install". Only the last turn of a chat has the buttons. What has no room in the row is
   read under the pointer or the focus.
@@ -646,18 +648,24 @@ What the screens share:
     over, it says "Try again".
   - A turn that you stopped has a grey line with "Try again" instead.
 - **Nothing jumps while an agent works.** One line says what it does now, from the message you send to the end of the turn: "Thinking",
-  "Running cargo test", "Reading a.rs", "Writing". It is the last in the chat, right above the plan, which is always lowest. It never goes
-  or moves, only its words change, after three seconds with the time.
-  - A command says what it does in the words that its agent has written for it, "Checks the whole workspace for warnings 7 s", while it runs
+  "Running cargo test", "Reading a.rs", "Writing". It is always the last in the chat, below the plan. It never goes or moves, only its
+  words change. Three dots in the colour of the agent move before it, and stand still for a person who wants less motion.
+  - After its words it says how many steps the agent has made since its last text or your message, from the second on, and how long that
+    has taken, after three seconds: "Checking the whole workspace for warnings 15 steps 1 min 39 s". A click shows the steps below it,
+    as folded steps are shown, and more come there as they begin. Without steps the time is that of what it says.
+  - When a text comes, the steps before it fold into the grey line above that text, and the count begins anew.
+  - A command says what it does in the words that its agent has written for it, "Checking the whole workspace for warnings", while it runs
     and in the line of its step afterwards. The command itself is seen once the step is opened, and in its place where the agent has
     written nothing. In an approval the command comes first, for what an agent says of it is no proof.
-  - Several steps at once are this one line as well, "Running cargo test, 2 more". A click shows them all, and what one of them prints.
+  - Several steps at once are this one line as well. It names the one that has run longest. A click shows them all, and what one of them
+    prints.
   - What takes less than half a second is not told in it, and only counts in the line of those that are done.
   - An agent's commands and edits run one at a time, so the line tells only of the one whose turn it is, and not of those that wait
     behind it. While it needs your yes it does not run and is not told of either. Its time begins with your yes, or with its turn.
   - A script in the browser leads from this line to its page, and has no time while you have that page. When it asks you to do something
     there, its step stands in its own place with what it asks, and the line comes back when you are done.
-  - At the end of the turn what stands under a reply takes its place, as high as it was. A question, an approval, "No answer yet" and the
+  - At the end of the turn what stands under a reply takes its place, as high as it was, and gives the sum of the whole turn: "15 steps
+    +41 −8 1 min 39 s". A question, an approval, "No answer yet" and the
     reason why a turn has ended take its place as well.
   - From a text on there is room above it for the line of the steps that follow, so that nothing moves when that comes. The room stays
     when the turn ends, until your next message.
