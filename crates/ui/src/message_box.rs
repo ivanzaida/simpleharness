@@ -3,15 +3,17 @@ mod naming;
 mod slash;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FocusHandle, Timeout};
 use lurq::app::events::{ClipboardImage, KeyboardEvent, PasteEvent, TextInputEvent};
 use lurq::app::theme::IconSize;
-use lurq::components::{CaretInfo, Column, Row, ScrollVertical, Text, TextInput, TextOverflow};
+use lurq::components::{
+  CaretInfo, Column, InputEditError, Row, ScrollVertical, Text, TextInput, TextInputController, TextOverflow,
+};
 use lurq::core::{ElementRef, Memo, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{ScrollState, ShrinkLimit};
@@ -36,6 +38,7 @@ use crate::menu::Handle;
 use crate::picture::Attached;
 use crate::presses::DOUBLE;
 use crate::send_later::SendLater;
+use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
@@ -67,6 +70,8 @@ pub enum State {
   NoAccount,
   /// For a moment only, so the plus does not dim as with `CannotSend`.
   NotYet,
+  /// One can go on writing, but nothing goes and nothing else comes into the box.
+  AwaitsPictures,
   OnItsWay,
 }
 
@@ -74,6 +79,7 @@ pub enum State {
 pub enum Edits {
   Earlier,
   Waiting,
+  Sent,
   Planned(Times),
 }
 
@@ -89,7 +95,9 @@ pub enum Press {
   /// Folders and what is no picture as well.
   Files(Vec<PathBuf>),
   StopsEditing,
-  ChangesLast,
+  GoesBack(usize),
+  GoesForward(usize),
+  DoesNotSend,
   LooksFor(Option<Arc<str>>),
   SendLater(When),
   SendWaiting,
@@ -118,6 +126,8 @@ pub struct MessageBox {
   pub delivery: Delivery,
   /// Each other number asks for the focus, also one from before the box was there. With 0 nobody has asked.
   pub focus: Signal<u64>,
+  /// The byte before which the caret comes to stand in the next draft, which takes it from here. Nobody renders with it.
+  pub caret: Signal<Option<usize>>,
   /// Without a project there is no file to name.
   pub names_files: bool,
   /// Made once, as `on_press`.
@@ -161,6 +171,10 @@ impl MessageBox {
     self.state == State::OnItsWay
   }
 
+  fn stays_as_it_is(&self) -> bool {
+    matches!(self.state, State::OnItsWay | State::AwaitsPictures)
+  }
+
   fn can_name_files(&self) -> bool {
     self.names_files && !self.is_locked()
   }
@@ -180,6 +194,10 @@ impl MessageBox {
   /// An earlier message is gone once another one stands in its place, and until then it cannot wait.
   fn can_be_planned(&self) -> bool {
     self.edits != Some(Edits::Earlier)
+  }
+
+  fn is_taken_back_when_empty(&self) -> bool {
+    self.edits == Some(Edits::Waiting)
   }
 
   fn can_attach(&self) -> bool {
@@ -207,6 +225,7 @@ struct Whole {
   on_later: Arc<dyn Fn(When) + Send + Sync>,
   drops: Drops,
   has_drops_around: bool,
+  caret_goes_to: Mutex<Option<usize>>,
 }
 
 impl Component for Whole {
@@ -230,6 +249,7 @@ impl Component for Whole {
       many: AtomicUsize::new(ctx.props::<MessageBox>().pictures.len()),
       draft: AtomicUsize::new(ctx.props::<MessageBox>().text.id()),
       clock: Handle::new(ctx),
+      caret_goes_to: Mutex::default(),
     }
   }
 
@@ -245,7 +265,13 @@ impl Component for Whole {
       self.goes_on_writing(ctx);
     }
     let draft = message.text.id();
-    if self.draft.swap(draft, Ordering::Relaxed) != draft || !message.can_be_planned() {
+    let is_another = self.draft.swap(draft, Ordering::Relaxed) != draft;
+    if is_another {
+      let mut goes_to = self.caret_goes_to.lock().unwrap_or_else(PoisonError::into_inner);
+      *goes_to = message.caret.with_untracked(|caret| *caret);
+      set(&message.caret, None);
+    }
+    if is_another || !message.can_be_planned() {
       goes_on_without_the_clock(ctx, &self.clock, &self.field);
     }
     let asks = Asks {
@@ -291,6 +317,15 @@ impl Component for Whole {
       false => self.drops.on(whole),
     }
   }
+
+  fn after_layout(&self) {
+    let mut goes_to = self.caret_goes_to.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(caret) = *goes_to
+      && self.naming.field.select(caret, caret) != Err(InputEditError::NotMounted)
+    {
+      *goes_to = None;
+    }
+  }
 }
 
 impl Whole {
@@ -319,13 +354,22 @@ impl Whole {
 
   fn editing(&self, ctx: &mut Ctx, message: &MessageBox) -> Option<Row> {
     let (words, stop) = (Words::of(ctx), message.part("stop-editing"));
-    let (says, ends) = match message.edits.as_ref()? {
+    let edits = message.edits.as_ref()?;
+    let (says, ends) = match edits {
       Edits::Earlier => (told(&words.t("message_box.editing")).into(), "message_box.stop_editing"),
       Edits::Waiting => (told(&words.t("message_box.changing")).into(), "message_box.put_back"),
+      Edits::Sent => (
+        told(&words.t("message_box.sent_before")).into(),
+        "message_box.leave_copy",
+      ),
       Edits::Planned(times) => (
         ctx.mount_keyed::<ForItsTime>("for", times.clone()),
         "message_box.put_back",
       ),
+    };
+    let sign = match edits {
+      Edits::Sent => "history",
+      Edits::Earlier | Edits::Waiting | Edits::Planned(_) => "pencil",
     };
     let stops = self.keys.presses().once(&stop, message.on(Press::StopsEditing));
     let cross = icon_button("x", &words.t(ends))
@@ -338,6 +382,24 @@ impl Whole {
       .focuses(&self.field)
       .on_click(stops)
       .mount(ctx);
+    let does_not_send = message.part("does-not-send");
+    let does_not_send = (*edits == Edits::Waiting).then(|| {
+      let takes_back = self.keys.presses().once(&does_not_send, message.on(Press::DoesNotSend));
+      plain(&words.t("message_box.does_not_send"))
+        .size(ButtonSize::Sm)
+        .style(ButtonPart::Root, |root| {
+          root
+            .height(height::PANE_BUTTON)
+            .padding_x(Space::Xs)
+            .radius(Radius::Md)
+            .foreground(Shade::Text)
+        })
+        .id(does_not_send)
+        .disabled(message.is_locked())
+        .focuses(&self.field)
+        .on_click(takes_back)
+        .mount(ctx)
+    });
     let says = Column::new()
       .flex_full(1.0, 1.0, None)
       .min_width(0.0)
@@ -352,9 +414,14 @@ impl Whole {
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
       .describe("a11y_role", "status")
-      .child(symbol("pencil").size(IconSize::Sm))
+      .child(symbol(sign).size(IconSize::Sm))
       .child(says)
-      .child(cross);
+      .child(
+        Row::new()
+          .align_items(Alignment::Center)
+          .with_children(does_not_send)
+          .child(cross),
+      );
     Some(line)
   }
 
@@ -476,7 +543,7 @@ impl Whole {
       .padding_bottom(Space::Md.px() - LEADING)
       .cursor(CursorIcon::Text)
       .on_key_down(self.sends(message, goes))
-      .on_key_down(self.changes_the_last(message))
+      .on_key_down(self.goes_through_the_messages(message))
       .on_key_down(self.takes_the_suggestion(message))
       .on_key_down(self.stays_after_esc())
       .on_paste(pastes(message))
@@ -489,13 +556,19 @@ impl Whole {
     let enters = match message.state {
       State::Ready => Some(send),
       State::NoAccount => Some(Press::SendWithoutAccount),
-      State::CannotSend | State::NotYet | State::OnItsWay => None,
+      State::CannotSend | State::NotYet | State::AwaitsPictures | State::OnItsWay => None,
     };
-    let (enters, is_locked) = (enters.map(|press| message.on(press)), message.is_locked());
+    let (enters, stays) = (enters.map(|press| message.on(press)), message.stays_as_it_is());
     let has_menu = message.can_name_files();
+    let takes_back = message
+      .is_taken_back_when_empty()
+      .then(|| message.on(Press::DoesNotSend));
     Arc::new(move || {
       let has_something = has_pictures || text.with_untracked(|text| says_something(text));
-      if is_locked || !has_something || naming.has_acted(&text) {
+      if let Some(takes_back) = takes_back.as_ref().filter(|_| !stays && !has_something) {
+        return takes_back();
+      }
+      if stays || !has_something || naming.has_acted(&text) {
         return;
       }
       if naming.can_go(&text) {
@@ -544,14 +617,26 @@ impl Whole {
     }
   }
 
-  fn changes_the_last(&self, message: &MessageBox) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
-    let (keys, text, changes) = (self.keys.clone(), message.text.clone(), message.on(Press::ChangesLast));
-    let can = message.edits.is_none() && message.pictures.is_empty() && !message.is_locked();
+  fn goes_through_the_messages(&self, message: &MessageBox) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
+    let (keys, field, text) = (self.keys.clone(), self.naming.field.clone(), message.text.clone());
+    let (clock, on_press, is_locked) = (self.clock.clone(), message.on_press.clone(), message.is_locked());
     move |event: KeyboardEvent| {
+      let goes: fn(usize) -> Press = match &*event.key {
+        "ArrowUp" => Press::GoesBack,
+        "ArrowDown" => Press::GoesForward,
+        _ => return,
+      };
       let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
-      let is_own = event.key == "ArrowUp" && is_plain && event.focus_within && !event.composing;
-      if can && is_own && !keys.is_held() && text.with_untracked(String::is_empty) {
-        changes();
+      let is_free = event.focus_within && !event.composing && !event.default_prevented();
+      if is_locked || !is_plain || !is_free || keys.is_held() || clock.is_open_or_still_drawn() {
+        return;
+      }
+      let end = match &*event.key {
+        "ArrowUp" => 0,
+        _ => text.with_untracked(String::len),
+      };
+      if let Some(caret) = unselected_caret_in_shown_row_of(&field, end) {
+        on_press(goes(caret));
       }
     }
   }
@@ -652,7 +737,14 @@ impl Whole {
       let counted = self.naming.counted_in_render(&message.text)?;
       counted.counts.note.filter(|_| counted.can_go)
     };
+    let awaited = message
+      .pictures
+      .iter()
+      .filter(|picture| picture.is_being_prepared)
+      .count();
     let (symbol, says) = match message.state {
+      State::AwaitsPictures if awaited > 0 => (Some(spinner()), words.t_count("message_box.preparing", awaited)),
+      State::AwaitsPictures => (Some(spinner()), words.t("message_box.choosing")),
       State::OnItsWay if many > 0 => (Some(spinner()), words.t_count("message_box.preparing", many)),
       _ if many > 0 && message.sees_no_pictures => (
         Some(symbol("image-off").size(IconSize::Sm)),
@@ -671,6 +763,13 @@ impl Whole {
       .child(cut(&says, Type::Label, &self.note).color(Shade::Soft));
     Some(tip(&says).when_cut(&self.note).mount(ctx, note))
   }
+}
+
+fn unselected_caret_in_shown_row_of(field: &TextInputController, byte: usize) -> Option<usize> {
+  let selection = field.selection().ok()?;
+  let (caret, there) = (field.caret_point(selection.caret).ok()?, field.caret_point(byte).ok()?);
+  let is_in_it = (caret.y - there.y).abs() < caret.height / 2.0;
+  (selection.range().is_empty() && is_in_it).then_some(selection.caret)
 }
 
 /// lurq makes a new line with each Enter, whatever is held beside it. It is refused here and not where the key comes, for Ctrl+Enter
@@ -931,7 +1030,7 @@ impl Component for KeyHint {
     let width = Signal::new(0.0);
     space.observe_rect_before_paint({
       let width = width.clone();
-      move |rect| crate::signals::set(&width, rect.width)
+      move |rect| set(&width, rect.width)
     });
     Self { space, width }
   }
@@ -1004,7 +1103,9 @@ impl Component for Go {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let GoProps { message, naming, field } = ctx.props::<GoProps>().clone();
-    let has_something = !message.pictures.is_empty() || self.has_words.get();
+    let is_empty = message.pictures.is_empty() && !self.has_words.get();
+    let takes_back = is_empty && message.is_taken_back_when_empty();
+    let has_something = !is_empty || takes_back;
     let last = match message.agent_works {
       true if !has_something => Last::Stop,
       false if message.is_locked() => Last::TakeBack,
@@ -1029,9 +1130,10 @@ impl Component for Go {
     let why_not = why_not.and_then(|counted| naming.why_not(ctx, &counted.counts));
     let can_go = counted.as_ref().is_none_or(|counted| counted.can_go);
     let acts = sends && counted.as_ref().is_some_and(Counted::acts);
-    let is_ready = acts || message.state == State::Ready;
+    let is_ready = message.state == State::Ready || (acts || takes_back) && !message.stays_as_it_is();
     let can = !sends || is_ready && !rests && has_something && can_go;
     let (name, label, press) = match last {
+      Last::Send if takes_back => ("send", "message_box.does_not_send", Press::DoesNotSend),
       Last::Send => ("send", "message_box.send", Press::Send),
       Last::Stop => ("stop", "common.stop", Press::Stop),
       Last::TakeBack => ("take-back", "message_box.take_back", Press::TakeBack),
@@ -1062,8 +1164,8 @@ impl Component for Go {
     };
     let button = match (why_not, message.state) {
       (Some(why_not), _) => button.tooltip(tip(&why_not)),
-      (None, State::NoAccount) if sends => button.tooltip(tip(&words.t("common.add_account_first"))),
-      (None, _) if sends && !acts && message.delivery.queue_after.is_some() => {
+      (None, State::NoAccount) if sends && !takes_back => button.tooltip(tip(&words.t("common.add_account_first"))),
+      (None, _) if sends && !acts && !takes_back && message.delivery.queue_after.is_some() => {
         let agent = message.delivery.queue_after.as_deref().unwrap_or_default();
         button.tooltip(tip(&words.t_args("message_box.queue", [("agent", written_out(agent))])))
       }

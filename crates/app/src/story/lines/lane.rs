@@ -322,7 +322,7 @@ impl Lane {
   }
 
   /// It is no turn, and has the last one stay as it is: what has failed in that can still be tried again.
-  pub fn compacts(&mut self, number: u64, at: u64, by: &Begun, keep: &str, alone: bool) {
+  pub fn compacts(&mut self, number: u64, at: u64, by: &Begun, keep: &str, was_planned: bool, alone: bool) {
     self.goes_on();
     let last_end = self.last_end.take();
     self.cannot_be_tried();
@@ -330,6 +330,7 @@ impl Lane {
     let compacts = Compacts {
       by: by.clone(),
       keep: keep.to_owned(),
+      was_planned,
       alone,
       in_turn: self.turns.last().is_some_and(|turn| turn.over.is_none()),
       since: at,

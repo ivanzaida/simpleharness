@@ -316,6 +316,7 @@ impl Chat {
               pictures: Arc::default(),
               at,
               is_meanwhile: false,
+              was_planned: false,
               command: Some(command),
             };
             ScriptPlace::InChat(lane.started(says, run.clone()))
@@ -348,6 +349,7 @@ impl Chat {
         text,
         pictures,
         planned_by,
+        was_planned,
         is_meanwhile,
         command,
       } => {
@@ -357,6 +359,7 @@ impl Chat {
             pictures: pictures.clone(),
             at,
             is_meanwhile: *is_meanwhile,
+            was_planned: *was_planned,
             command: command.clone(),
           },
           Some(by) => Says::OwnMessage(OwnMessage {
@@ -435,7 +438,12 @@ impl Chat {
         lane.goes_on();
         lane.has_summed_up(number);
       }
-      News::Compacts { by, keep, alone } => lane.compacts(number, at, by, keep, *alone),
+      News::Compacts {
+        by,
+        keep,
+        was_planned,
+        alone,
+      } => lane.compacts(number, at, by, keep, *was_planned, *alone),
       News::Compacted(end) => {
         lane.compacted(at, end);
         if let CompactsEnd::Memory { memory, .. } = end {

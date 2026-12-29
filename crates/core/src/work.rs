@@ -482,6 +482,9 @@ impl Work {
           return Ok(Reply::TookOut(Some(taken_out(message, by, Some(times)))));
         }
         let taken = chat.take_out(waiting, window.gone()).await?;
+        if taken.is_none() && chat.has_entered(waiting) {
+          return Ok(Reply::AgentHasIt);
+        }
         return Ok(Reply::TookOut(taken.map(|(message, by)| taken_out(message, by, None))));
       }
       // Without a room: its project may be gone, and what the person has written must not go with it.
@@ -499,6 +502,18 @@ impl Work {
           None => begun(&settings.now(), &with)?,
         };
         chat.put_back(waiting, message, by).await?;
+      }
+      Ask::PutBackChanged {
+        chat: id,
+        waiting,
+        mut message,
+        with,
+      } => {
+        says_something(&message)?;
+        let chat = chats.chat(id).await?;
+        self.can_be_used(id, &message).await?;
+        prepare_message(&mut message, &CancellationToken::new()).await?;
+        chat.put_back(waiting, message, begun(&settings.now(), &with)?).await?;
       }
       Ask::SendNow { chat, waiting } => {
         let door = self.rooms.door_to_begin(chat).await?;

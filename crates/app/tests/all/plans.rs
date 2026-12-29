@@ -77,6 +77,7 @@ fn page(stage: &Stage) -> Screen<'_> {
       },
       agent_works: true,
       focus: desk.places.message_box().clone(),
+      caret: Signal::new(None),
       names_files: true,
       names: names.clone(),
       agent: agent.clone(),

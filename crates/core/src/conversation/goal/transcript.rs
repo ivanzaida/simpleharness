@@ -249,6 +249,7 @@ mod tests {
       what,
       pictures: Vec::new(),
       planned_by: None,
+      was_planned: false,
       command: None,
     }
   }

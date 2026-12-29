@@ -47,6 +47,8 @@ use simpleharness_ui::signals::set;
 use tokio::runtime::Handle;
 use tokio_util::task::{AbortOnDropHandle, TaskTracker};
 
+use crate::chat::attached::Kept;
+use crate::chat::message_box::through::PlaceAmongSent;
 use crate::known::usage::UsedUp;
 use crate::outside::Outside;
 use crate::place::{Place, Places, Side};
@@ -659,6 +661,8 @@ pub struct OpenParts {
   pub planned: Signal<Arc<[Arc<Planned>]>>,
   /// Whether an agent has one of these can stay unsure until its turn ends.
   pub asked_back: Signal<Arc<BTreeSet<u64>>>,
+  /// Until an agent reads them or somebody takes them out again. The news of the chat can tell of them later than the runner answers.
+  pub given_back: Signal<Arc<BTreeMap<u64, GivenBack>>>,
   /// `None` as long as the runner has not said it.
   pub surroundings: Signal<Option<Arc<Surroundings>>>,
 
@@ -676,6 +680,7 @@ pub struct OpenParts {
   /// What stands in the box is `in_box`: while a message is edited, this is what stood there before.
   pub draft: Draft,
   pub editing: Signal<Option<Arc<Editing>>>,
+  pub caret: Signal<Option<usize>>,
   pub sending: Signal<bool>,
   pub refused: Signal<Option<NotDone>>,
 
@@ -722,6 +727,7 @@ pub struct Draft {
   pub text: Signal<String>,
   pub pictures: Signal<Arc<[Attached]>>,
   pub picked: Signal<Option<Command>>,
+  pub left_at: Signal<Option<usize>>,
 }
 
 impl PartialEq for Draft {
@@ -736,6 +742,7 @@ impl Draft {
       text: Signal::new(text),
       pictures: Signal::new(pictures),
       picked: Signal::new(None),
+      left_at: Signal::new(None),
     }
   }
 
@@ -795,11 +802,6 @@ impl Draft {
     self.begins_with_command(message.command);
   }
 
-  pub fn begins_with_draft(&self, draft: &Self) {
-    self.begins_with(&draft.text.get_untracked(), &draft.pictures.get_untracked());
-    self.begins_with_command(draft.picked.get_untracked());
-  }
-
   /// Once its text is there.
   pub fn begins_with_command(&self, command: Option<Command>) {
     let is_written = |command: &Command| self.text.with_untracked(|text| command.words(text).is_some());
@@ -815,15 +817,38 @@ pub struct Editing {
   pub stood_there_before: Option<Arc<Editing>>,
 }
 
+#[derive(Clone, PartialEq)]
+pub struct InQueue {
+  pub row: Arc<Waiting>,
+  pub before: BTreeSet<u64>,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct GivenBack {
+  pub place: InQueue,
+  pub is_answered: bool,
+}
+
+pub enum TookOut {
+  Here(Box<TakenOut>),
+  AgentHasIt,
+  Gone,
+}
+
 pub enum Edits {
   Earlier {
     entry: u64,
   },
   Waiting {
     row: Arc<Waiting>,
+    before: BTreeSet<u64>,
     /// Nobody else has it any more.
     taken: Box<TakenOut>,
     chosen_before: Option<With>,
+  },
+  Sent {
+    place: PlaceAmongSent,
+    kept: Signal<Kept>,
   },
   /// The runner keeps it as it was, and holds it back meanwhile.
   Planned {
@@ -837,21 +862,21 @@ impl Editing {
   pub fn earlier(&self) -> Option<u64> {
     match self.what {
       Edits::Earlier { entry } => Some(entry),
-      Edits::Waiting { .. } | Edits::Planned { .. } => None,
+      Edits::Waiting { .. } | Edits::Sent { .. } | Edits::Planned { .. } => None,
     }
   }
 
   pub fn planned(&self) -> Option<u64> {
     match self.what {
       Edits::Planned { number, .. } => Some(number),
-      Edits::Earlier { .. } | Edits::Waiting { .. } => None,
+      Edits::Earlier { .. } | Edits::Waiting { .. } | Edits::Sent { .. } => None,
     }
   }
 
   pub fn awaits_the_runner(&self) -> bool {
     match &self.what {
       Edits::Planned { held, .. } => held.with(|held| !matches!(held.is, Is::There { .. })),
-      Edits::Earlier { .. } | Edits::Waiting { .. } => false,
+      Edits::Earlier { .. } | Edits::Waiting { .. } | Edits::Sent { .. } => false,
     }
   }
 }
@@ -940,12 +965,14 @@ impl OpenChat {
       mail: Signal::new(Arc::default()),
       planned: Signal::new(Arc::default()),
       asked_back: Signal::new(Arc::default()),
+      given_back: Signal::new(Arc::default()),
       surroundings: Signal::new(None),
       chosen: Signal::new(None),
       chosen_mode: Signal::new(None),
       in_worktree: Signal::new(None),
       draft: Draft::new(String::new(), Arc::default()),
       editing: Signal::new(None),
+      caret: Signal::new(None),
       sending: Signal::new(false),
       refused: Signal::new(None),
       known,
@@ -1162,8 +1189,12 @@ impl OpenChat {
     chats::stop(self);
   }
 
-  pub fn take_out(&self, waiting: u64, then: impl FnOnce(Result<Option<TakenOut>, Refusal>) + Send + 'static) {
+  pub fn take_out(&self, waiting: u64, then: impl FnOnce(Result<TookOut, Refusal>) + Send + 'static) {
     chats::take_out(self, waiting, then);
+  }
+
+  pub fn remove(&self, waiting: u64, then: impl FnOnce(Result<TookOut, Refusal>) + Send + 'static) {
+    chats::remove(self, waiting, then);
   }
 
   pub fn hold_planned(&self, planned: u64, then: impl FnOnce(Result<Option<TakenOut>, Refusal>) + Send + 'static) {
@@ -1174,8 +1205,12 @@ impl OpenChat {
     chats::let_go_planned(self, planned);
   }
 
-  pub fn put_back(&self, row: Arc<Waiting>, taken: TakenOut) {
+  pub fn put_back(&self, row: InQueue, taken: TakenOut) {
     chats::put_back(self, row, taken);
+  }
+
+  pub fn put_back_changed(&self, row: InQueue, changed: TakenOut) {
+    chats::put_back_changed(self, row, changed);
   }
 
   pub fn send_now(&self, waiting: u64) {
@@ -1213,6 +1248,13 @@ impl OpenChat {
   }
 
   fn read_messages(&self, entered: &[(u64, u64)]) {
+    let is_known = |all: &Arc<BTreeMap<u64, GivenBack>>| entered.iter().any(|(waiting, _)| all.contains_key(waiting));
+    if self.given_back.with_untracked(is_known) {
+      self.given_back.update(|all| {
+        let all = Arc::make_mut(all);
+        entered.iter().for_each(|(waiting, _)| _ = all.remove(waiting));
+      });
+    }
     let mut own = lock(&self.own);
     let fold = TypeId::of::<Fold>();
     for &(waiting, entry) in entered {

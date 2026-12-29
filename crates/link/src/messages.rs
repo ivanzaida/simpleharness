@@ -263,6 +263,14 @@ pub enum Ask {
     message: Message,
     with: With,
   },
+  /// As [`Ask::PutBack`], of one that the person has changed: then `with` counts as well. It is no more sent by this than it was
+  /// before.
+  PutBackChanged {
+    chat: ChatId,
+    waiting: u64,
+    message: Message,
+    with: With,
+  },
   /// If an agent works, one for it comes to the front. One for another, or with a command, is the next after this turn.
   /// Otherwise its turn begins at once, and this is refused like [`Ask::Say`]. Nothing happens if it does not wait any more.
   /// One that is planned goes now and not at its time. If it repeats, it goes now as well.
@@ -500,8 +508,10 @@ pub enum Reply {
   DocumentedModels(Vec<Model>),
   Begun(ChatId),
   WentBack(Message),
-  /// `None` if it does not wait any more: an agent has got it, or another window has taken it out.
+  /// `None` if it does not wait any more, for another window has taken it out.
   TookOut(Option<TakenOut>),
+  /// Instead of [`Reply::TookOut`].
+  AgentHasIt,
   /// `false` if none could go.
   SentFirst(bool),
   /// Those that stay come first.

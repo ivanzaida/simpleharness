@@ -87,6 +87,7 @@ fn boxes() -> Shown {
     is_last_awaited: false,
     is_edited: false,
     is_waiting: false,
+    is_sent: false,
     is_planned: false,
     agent: 0,
     state: State::Ready,
@@ -157,7 +158,16 @@ fn boxes() -> Shown {
       "While one is still being read",
       tried(Begins {
         is_last_awaited: true,
+        state: State::AwaitsPictures,
         ..of("message-awaited", lost, 2)
+      }),
+    )
+    .within(
+      COLUMN,
+      "While pictures are being chosen",
+      tried(Begins {
+        state: State::AwaitsPictures,
+        ..of("message-choosing", lost, 0)
       }),
     )
     .within(
@@ -185,6 +195,24 @@ fn boxes() -> Shown {
         is_waiting: true,
         works: true,
         ..of("message-changed", waits, 0)
+      }),
+    )
+    .within(
+      COLUMN,
+      "A copy of a message that was sent before",
+      tried(Begins {
+        is_sent: true,
+        works: true,
+        ..of("message-sent-before", waits, 0)
+      }),
+    )
+    .within(
+      NARROWEST,
+      "A message that waits being changed with the least room",
+      tried(Begins {
+        is_waiting: true,
+        works: true,
+        ..of("message-changed-narrow", waits, 0)
       }),
     )
     .within(
@@ -348,6 +376,7 @@ struct Begins {
   is_last_awaited: bool,
   is_edited: bool,
   is_waiting: bool,
+  is_sent: bool,
   is_planned: bool,
   agent: usize,
   state: State,
@@ -416,6 +445,7 @@ impl Component for Tried {
       edits: Signal::new(match begins {
         Begins { is_edited: true, .. } => Some(Edits::Earlier),
         Begins { is_waiting: true, .. } => Some(Edits::Waiting),
+        Begins { is_sent: true, .. } => Some(Edits::Sent),
         Begins { is_planned: true, .. } => Some(in_the_evening(&Clock::of(ctx))),
         _ => None,
       }),
@@ -500,6 +530,7 @@ impl Component for Tried {
         card_has_enter: false,
       },
       focus: self.focus.clone(),
+      caret: Signal::new(None),
       names_files: true,
       names: self.chat.names.clone(),
       agent: self.agent.clone(),
@@ -645,8 +676,8 @@ impl Chat {
         set(&self.is_account_needed, true);
         self.focus.focus(&self.add);
       }
-      Press::StopsEditing | Press::SendLater(_) => self.is_emptied(),
-      Press::ChangesLast | Press::SendWaiting => {}
+      Press::StopsEditing | Press::DoesNotSend | Press::SendLater(_) => self.is_emptied(),
+      Press::GoesBack(_) | Press::GoesForward(_) | Press::SendWaiting => {}
       Press::LooksFor(letters) => set(&self.names, letters.map(|letters| file_menu::found(&letters))),
     }
   }

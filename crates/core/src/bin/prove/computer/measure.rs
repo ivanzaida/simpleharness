@@ -142,6 +142,7 @@ mod tests {
       pictures: Vec::new(),
       command: None,
       planned_by: None,
+      was_planned: false,
     };
     (1..).zip(whats).map(entry).collect()
   }

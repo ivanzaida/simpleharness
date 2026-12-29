@@ -543,6 +543,7 @@ fn page_with_the_box(stage: &Stage) -> Screen<'_> {
       delivery: Default::default(),
       agent_works: false,
       focus: desk.places.message_box().clone(),
+      caret: Signal::new(None),
       names_files: true,
       names: Signal::new(None),
       agent: Arc::new(|_| Row::new().into()),

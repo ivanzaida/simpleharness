@@ -250,7 +250,7 @@ async fn is_gone(known: &Known, chat: ChatId, before: u64, editing: &Editing) ->
   match editing.what {
     Edits::Earlier { entry } => entry >= before,
     // Nobody else has it any more.
-    Edits::Waiting { .. } => false,
+    Edits::Waiting { .. } | Edits::Sent { .. } => false,
     // What an agent has planned since then goes as well, and only the runner knows when that was.
     Edits::Planned { number: planned, .. } => {
       let held = asking(known, Ask::HoldPlanned { chat, planned }).await;

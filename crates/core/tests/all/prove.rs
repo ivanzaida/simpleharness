@@ -111,6 +111,7 @@ fn told(whats: impl IntoIterator<Item = What>) -> Vec<Told> {
     what,
     pictures: Vec::new(),
     planned_by: None,
+    was_planned: false,
     command: None,
   };
   (1..).zip(whats).map(entry).collect()

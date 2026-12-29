@@ -212,6 +212,7 @@ impl Conversation {
       what,
       pictures,
       planned_by: None,
+      was_planned: false,
       command: None,
     };
     if !self.entries.last_mut().is_some_and(|last| last.join_piece(&entry)) {
@@ -278,6 +279,7 @@ impl Conversation {
       agent: agent.to_owned(),
       one_of: one_of.map(|(number, all)| OneOf { number, all }),
     });
+    entry.was_planned = true;
     number
   }
 
@@ -572,6 +574,10 @@ impl Conversation {
     self.helps(helper, HelperNews::Stage(HelperStage::Works));
   }
 
+  pub fn waits_as_planned(&mut self, number: u64, taken: TakenOut, by: Begun, is_missed: bool) {
+    self.comes(number, taken, by, Some(self.at), is_missed);
+  }
+
   pub(super) fn comes(&mut self, number: u64, taken: TakenOut, by: Begun, was_for: Option<u64>, is_missed: bool) {
     self.letters.push(Letter {
       number,
@@ -680,13 +686,13 @@ impl Conversation {
         number,
         taken,
         by,
-        steers,
+        is_planned,
         ..
       } = self.letters.remove(at);
       self.begins_with(&taken.message, &by, None);
-      if steers {
-        self.entered.push((number, self.entries[self.entries.len() - 2].number));
-      }
+      let said = self.entries.len() - 2;
+      self.entries[said].was_planned = is_planned;
+      self.entered.push((number, self.entries[said].number));
     }
   }
 

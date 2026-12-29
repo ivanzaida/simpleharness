@@ -580,6 +580,10 @@ impl Chat {
     self.shared.take_out_of_queue(waiting, gone).await
   }
 
+  pub fn has_entered(&self, waiting: u64) -> bool {
+    self.shared.state().queue.has_entered(waiting, u64::MAX)
+  }
+
   pub fn taken_out(&self, waiting: u64) -> Option<Begun> {
     self.shared.taken_out(waiting)
   }

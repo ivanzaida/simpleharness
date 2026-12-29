@@ -18,7 +18,7 @@ use simpleharness_link::window::{Heard, Link};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::screen::Backstage;
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 use url::Url;
 
 use super::conversation::Conversation;
@@ -191,7 +191,13 @@ impl Stage {
   }
 
   pub fn picks_pictures(&self, pictures: impl IntoIterator<Item = PathBuf>) {
-    self.outside.picks_pictures(pictures);
+    let _ = self.picks_pictures_later().send(pictures.into_iter().collect());
+  }
+
+  pub fn picks_pictures_later(&self) -> oneshot::Sender<Vec<PathBuf>> {
+    let (picked, pictures) = oneshot::channel();
+    lock(&self.outside.pictures).push_back(pictures);
+    picked
   }
 
   /// Without a word from lurq, as while a window is minimized.
@@ -278,7 +284,7 @@ impl Drop for Held {
 pub struct System {
   browser: Box<dyn Fn(&str) + Send + Sync>,
   folders: Mutex<VecDeque<PathBuf>>,
-  pictures: Mutex<VecDeque<Vec<PathBuf>>>,
+  pictures: Mutex<VecDeque<oneshot::Receiver<Vec<PathBuf>>>>,
   is_in_front: AtomicBool,
   fronts: AtomicUsize,
   opened: Mutex<Vec<String>>,
@@ -299,10 +305,6 @@ impl System {
   pub fn picks(&self, folder: impl Into<PathBuf>) {
     lock(&self.folders).push_back(folder.into());
   }
-
-  pub fn picks_pictures(&self, pictures: impl IntoIterator<Item = PathBuf>) {
-    lock(&self.pictures).push_back(pictures.into_iter().collect());
-  }
 }
 
 impl Outside for System {
@@ -316,8 +318,12 @@ impl Outside for System {
   }
 
   fn pictures(&self, _: &Words, _: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>> {
-    let pictures = lock(&self.pictures).pop_front().unwrap_or_default();
-    Box::pin(async { pictures.into_iter().map(DroppedFile::from_path).collect() })
+    let pictures = lock(&self.pictures).pop_front();
+    Box::pin(async {
+      let Some(pictures) = pictures else { return Vec::new() };
+      let picked = pictures.await.unwrap_or_default();
+      picked.into_iter().map(DroppedFile::from_path).collect()
+    })
   }
 
   fn is_on_a_screen(&self, place: &WindowPlace) -> bool {

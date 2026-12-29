@@ -123,7 +123,7 @@ fn pictures(screen: &Screen<'_>) -> Vec<String> {
   ids.into_iter().filter(|id| !id.ends_with("-remove")).collect()
 }
 
-fn pixels() -> ClipboardImage {
+pub fn pixels() -> ClipboardImage {
   ClipboardImage::from_rgba(2, 1, vec![255; 8]).unwrap()
 }
 
@@ -147,6 +147,16 @@ fn attaching(screen: &Screen<'_>) -> Attaching {
 
 /// It goes on once what this gives is dropped.
 #[must_use]
+/// For this the message waits once it is sent. For what a person attaches it cannot be sent at all.
+pub fn looks_up_slowly(screen: &Screen<'_>, pictures: usize, read: Read) -> oneshot::Sender<()> {
+  let (reads, wait) = oneshot::channel();
+  attaching(screen).looks_up_first(pictures, async {
+    let _ = wait.await;
+    read
+  });
+  reads
+}
+
 pub fn reads_slowly(screen: &Screen<'_>, pictures: usize, read: Read) -> oneshot::Sender<()> {
   let (reads, wait) = oneshot::channel();
   attaching(screen).reads(pictures, async {
@@ -555,7 +565,7 @@ fn message_box_forgets_what_it_has_left_out_once_the_message_is_sent() {
 }
 
 #[test]
-fn message_box_says_what_it_left_out_when_the_message_did_not_wait_to_hear_it() {
+fn message_box_says_what_it_left_out_before_the_message_can_be_sent() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage, CSV);
   let read = Read {
@@ -567,10 +577,11 @@ fn message_box_says_what_it_left_out_when_the_message_did_not_wait_to_hear_it() 
   screen.write("Look here");
   screen.key("Enter");
   screen.settle();
-  assert_eq!(said(&stage), []);
   drop(reads);
-  screen.awaits_id(STOP);
   screen.awaits("notes.png was left out.");
+  screen.settle();
+  assert_eq!(said(&stage), []);
+  assert_eq!(screen.value(TEXT), "Look here");
 }
 
 #[test]
@@ -704,6 +715,7 @@ fn message_box_sends_what_was_pasted_right_before_enter() {
   screen.write("What is wrong here?");
   screen.paste(ClipboardContent::image(large.clone()));
   screen.paste(ClipboardContent::image(pixels()));
+  screen.until("both are read", |screen| names(&shown(screen)).len() == 2);
   screen.key("Enter");
   screen.awaits_id(STOP);
   let said = said(&stage);
@@ -719,7 +731,7 @@ fn message_box_sends_what_was_pasted_right_before_enter() {
 }
 
 #[test]
-fn message_box_waits_with_the_message_for_what_is_still_being_read() {
+fn message_box_sends_nothing_until_what_was_attached_is_read() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage, CSV);
   let [page, printed] = both();
@@ -738,30 +750,17 @@ fn message_box_waits_with_the_message_for_what_is_still_being_read() {
     "each waits for the one before it"
   );
   assert_eq!(screen.label("message-awaited-0"), "2 of 3");
+  assert!(screen.shows("Preparing 2 pictures"));
   screen.picture("pictures-being-read");
 
   screen.key("Enter");
   screen.settle();
-  assert!(screen.shows("Preparing 3 pictures"));
-  screen.write("x");
-  screen.key("Enter");
-  screen.click(TAKE_BACK);
-  screen.settle();
-  assert!(screen.is_there(SEND));
-  screen.wait(DOUBLE);
-  screen.click(SEND);
-  screen.settle();
-  assert!(
-    screen.is_there(SEND),
-    "it was pressed twice and is not sent all the same"
-  );
-  assert_eq!(screen.value(TEXT), LOST);
-  assert!(stops(&stage).is_empty(), "the runner knows nothing of it");
-
-  screen.key("Enter");
-  screen.settle();
-  assert_eq!(said(&stage), []);
+  assert!(screen.is_dimmed(SEND));
   drop(reads);
+  screen.until("all are read", |screen| names(&shown(screen)).len() == 3);
+  screen.wait(DOUBLE);
+  assert_eq!(said(&stage), [], "it does not go by itself");
+  screen.key("Enter");
   screen.awaits_id(STOP);
   let said = said(&stage);
   let [(_, message, _)] = &said[..] else {
@@ -783,11 +782,8 @@ fn message_box_gives_back_a_message_in_which_nothing_is_left() {
     others: vec!["map.png".to_owned()],
     ..Read::default()
   };
-  let reads = reads_slowly(&screen, 1, read);
-  screen.settle();
+  attaching(&screen).looks_up_first(1, async { read });
   screen.key("Enter");
-  screen.awaits_id(TAKE_BACK);
-  drop(reads);
   screen.awaits("map.png was left out.");
   screen.awaits_id(SEND);
   assert_eq!(said(&stage), []);
@@ -798,7 +794,7 @@ fn message_box_gives_back_a_message_in_which_nothing_is_left() {
 }
 
 #[test]
-fn message_box_keeps_the_recipient_at_send_while_reading_pictures() {
+fn message_box_keeps_the_recipient_at_send_while_it_waits() {
   for removed in [false, true] {
     let stage = Stage::drawn();
     let first = With {
@@ -817,7 +813,7 @@ fn message_box_keeps_the_recipient_at_send_while_reading_pictures() {
       pictures: vec![picture.clone()],
       ..Read::default()
     };
-    let reads = reads_slowly(&screen, 1, read);
+    let reads = looks_up_slowly(&screen, 1, read);
     screen.settle();
     screen.key("Enter");
     screen.awaits_id(TAKE_BACK);
@@ -863,7 +859,7 @@ fn message_box_sends_to_the_project_in_which_enter_was_pressed() {
     pictures: vec![scene::attached()],
     ..Read::default()
   };
-  let reads = reads_slowly(&screen, 1, read);
+  let reads = looks_up_slowly(&screen, 1, read);
   screen.settle();
   screen.key("Enter");
   let project = Some(PHOTO_SORTER.to_owned());
@@ -888,7 +884,7 @@ fn opens_another_page_while_it_waits<'s>(
   let project = Some(FERRY_TIMES.to_owned());
   screen.desk.places.go(Place::NewChat { project });
   screen.settle();
-  let reads = reads_slowly(&screen, 1, read);
+  let reads = looks_up_slowly(&screen, 1, read);
   screen.write("Read the winter timetable");
   screen.key("Enter");
   screen.awaits_id(TAKE_BACK);

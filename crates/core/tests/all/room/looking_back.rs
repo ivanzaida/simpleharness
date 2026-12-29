@@ -66,6 +66,7 @@ fn entry(what: What) -> Entry {
     thinking_since: None,
     pictures: Vec::new(),
     planned_by: None,
+    was_planned: false,
     command: None,
   }
 }

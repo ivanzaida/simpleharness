@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 use super::{OnItsWay, delete, list, show_again, stand};
 use crate::chat::message_box::editing::goes_into_the_draft;
 use crate::chat::message_box::just_put::is_put;
+use crate::chat::message_box::through::{forgets_copies, forgets_presses};
 use crate::chat::slash::as_sent;
 use crate::known::chats::list::List;
 use crate::known::chats::stand::Stand;
@@ -149,9 +150,14 @@ impl Sending {
     match said {
       Ok(()) => {
         match &self.editing {
-          Some(_) => drop(chat.stops_editing()),
+          Some(_) => {
+            chat.stops_editing();
+            forgets_presses(&chat);
+            chat.caret_goes_where_the_up_key_left_it();
+          }
           None => chat.draft.is_emptied(),
         }
+        forgets_copies(&chat);
         remembered::uses(&known, with);
         if let Some(Command::Skill { file, .. }) = command {
           remembered::uses_skill(&known, file);
@@ -226,13 +232,13 @@ impl Sending {
         with,
         when,
       },
-      (Some(Edits::Waiting { .. }) | None, Some(when)) => Ask::Plan {
+      (Some(Edits::Waiting { .. } | Edits::Sent { .. }) | None, Some(when)) => Ask::Plan {
         chat: id,
         message,
         with,
         when,
       },
-      (Some(Edits::Waiting { .. }) | None, None) if self.steer => Ask::Steer {
+      (Some(Edits::Waiting { .. } | Edits::Sent { .. }) | None, None) if self.steer => Ask::Steer {
         thinking_since: self.thinking_since,
         chat: id,
         message,
@@ -249,7 +255,7 @@ impl Sending {
         with,
         place: Some(row.number),
       },
-      (None, None) => Ask::Say {
+      (Some(Edits::Sent { .. }) | None, None) => Ask::Say {
         thinking_since: self.thinking_since,
         chat: id,
         message,

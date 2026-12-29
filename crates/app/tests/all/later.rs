@@ -1,6 +1,9 @@
-use std::time::Duration;
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use lurq::app::events::MouseButton;
+use lurq::core::Effect;
 use lurq::layout::quad::QuadContent;
 use serde_json::json;
 use simpleharness::chat::attached::Read;
@@ -12,8 +15,9 @@ use simpleharness_link::messages::{Ask, TakenOut, With};
 use simpleharness_link::turn::Ended;
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::Mark;
+use simpleharness_ui::screen::PATIENCE;
 
-use crate::message_box::{both, reads_slowly};
+use crate::message_box::{both, looks_up_slowly, reads_slowly};
 use crate::sidebar::mark;
 use crate::support::conversation::Conversation;
 use crate::support::later::with;
@@ -760,12 +764,11 @@ fn later_message_that_comes_with_the_second_press_of_a_double_click_leaves_the_f
     let (x, y) = point(&mut screen, &format!("{}-change", row(numbers[0])));
     screen.click_at(x, y, MouseButton::Left, 1);
     screen.settle();
-    let own = shown(&screen);
     match comes_before_the_next_frame {
       true => screen.before_the_next_frame(|screen| {
         screen.click_at(x, y, MouseButton::Left, 1);
         hold.go();
-        stage.until("the message is there", || own.editing.with_untracked(Option::is_some));
+        stage.rests();
       }),
       false => {
         screen.click_at(x, y, MouseButton::Left, 1);
@@ -878,7 +881,7 @@ fn later_message_comes_over_one_that_waited_and_was_wanted_before() {
 }
 
 #[test]
-fn later_message_comes_although_a_picture_of_the_box_was_still_read() {
+fn later_message_comes_only_once_the_picture_of_the_box_is_read() {
   let mut chat = scene::csv(Far::Fixed);
   let evening = in_the_evening(&mut chat);
   let stage = Stage::with(scene::world_with(chat));
@@ -888,14 +891,17 @@ fn later_message_comes_although_a_picture_of_the_box_was_still_read() {
     ..Read::default()
   };
   let reads = reads_slowly(&screen, 1, read);
-  let hold = stage.holds(is_hold);
-  presses(&mut screen, &format!("{}-change", row(evening)));
+  let pencil = format!("{}-change", row(evening));
+  presses(&mut screen, &pencil);
+  stage.rests();
+  assert!(stage.asked(|ask| is_hold(ask).then_some(())).is_empty());
   drop(reads);
   let draft = shown(&screen).draft.clone();
   screen.until("the picture is there", |_| {
     draft.pictures.with_untracked(|own| own.len() == 1)
   });
-  hold.go();
+  screen.wait(DOUBLE);
+  presses(&mut screen, &pencil);
   screen.until("the message is in the box", |screen| screen.value(TEXT) == REVIEW);
 }
 
@@ -1424,6 +1430,73 @@ fn later_message_that_somebody_else_has_changed_while_its_chat_was_left_leaves_i
   assert_eq!(screen.value(TEXT), format!("{REVIEW}{MORE}\n\n{DRAFT}"));
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Comes {
+  WhileTheChatIsLeft,
+  WhileTheWordsGoOver,
+  Afterwards,
+}
+
+#[test]
+fn later_message_that_somebody_else_has_changed_leaves_the_picture_that_was_on_its_way_in_the_box() {
+  for comes in [Comes::WhileTheChatIsLeft, Comes::WhileTheWordsGoOver, Comes::Afterwards] {
+    for more in ["", MORE] {
+      let mut chat = scene::csv(Far::Fixed);
+      let evening = in_the_evening(&mut chat);
+      let stage = Stage::with(scene::world_with(chat));
+      let mut screen = opened(&stage);
+      is_changing(&mut screen, evening, more);
+      let read = Read {
+        pictures: vec![scene::attached()],
+        ..Read::default()
+      };
+      let mut reads = Some(reads_slowly(&screen, 1, read));
+      let chat = shown(&screen);
+      let changed = chat.in_box_untracked();
+      let is_read = move || changed.pictures.with_untracked(|all| !all.is_empty());
+      screen.open(ROUTES);
+      stage.crash();
+      stage.chat(CSV, |chat| {
+        chat.lets_go_planned(evening);
+        chat.has_other_words(evening, FILES);
+      });
+      let known = screen.desk.known.clone();
+      screen.until("the next runner is there", |_| !known.is_away());
+      let mut holds_up = None;
+      match comes {
+        Comes::WhileTheChatIsLeft => {
+          drop(reads.take());
+          screen.until("it is read", |_| is_read());
+        }
+        Comes::WhileTheWordsGoOver => {
+          let (words, reads) = (chat.draft.text.clone(), Mutex::new(reads.take()));
+          holds_up = Some(Effect::new(move || {
+            if words.with(String::is_empty) {
+              return;
+            }
+            drop(reads.lock().unwrap().take());
+            let began = Instant::now();
+            while !is_read() {
+              assert!(began.elapsed() < PATIENCE, "it is not read");
+              thread::sleep(Duration::from_millis(1));
+            }
+          }));
+        }
+        Comes::Afterwards => {}
+      }
+      screen.open(CSV);
+      screen.settle();
+      drop(reads);
+      let case = format!("{comes:?}, {more:?}");
+      screen.until(&case, |screen| pictures(screen).len() == 1);
+      assert!(!screen.is_there(BANNER), "{case}");
+      assert_eq!(screen.value(TEXT), format!("{REVIEW}{more}"), "{case}");
+      assert_eq!(chat.draft.pictures.get_untracked().len(), 1, "{case}");
+      drop(holds_up);
+    }
+  }
+}
+
 #[test]
 fn later_series_that_has_gone_without_a_window_is_still_being_changed() {
   let mut chat = scene::csv(Far::Fixed);
@@ -1740,7 +1813,7 @@ fn later_message_whose_picture_is_still_read_does_not_keep_stop_from_the_agent()
     pictures: vec![scene::attached()],
     ..Read::default()
   };
-  let reads = reads_slowly(&screen, 1, read);
+  let reads = looks_up_slowly(&screen, 1, read);
   writes(&mut screen, LOG);
   opens_the_menu(&mut screen);
   screen.click("message-later-tomorrow");

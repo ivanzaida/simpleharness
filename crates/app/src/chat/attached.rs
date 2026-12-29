@@ -4,7 +4,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use futures_util::FutureExt;
 use futures_util::future::join_all;
 use lurq::app::events::ClipboardImage;
 use lurq::core::Signal;
@@ -15,7 +14,7 @@ use simpleharness_ui::picture::{self as drawn, Got};
 use simpleharness_ui::signals::{set, until};
 use tokio::task::spawn_blocking;
 
-use self::queue::{Queue, ToRead, change};
+use self::queue::{ComesFrom, Queue, change};
 use crate::chat::message_box::sent::{RefusedPicture, forget_refused, goes};
 use crate::chat::picture::bytes::{Bytes, look_up};
 use crate::desk::Desk;
@@ -37,17 +36,18 @@ pub struct Attaching {
 
 impl Attaching {
   pub fn chosen(&self, words: &Words) {
-    let (choosing, own) = (self.desk.outside.pictures(words, &self.desk.window), self.clone());
-    // Not as `desk.spawn` does it: a closing window would wait for a dialog that is open, or for a slow drive.
-    self.desk.runtime().spawn(async move {
+    let choosing = self.desk.outside.pictures(words, &self.desk.window);
+    let (queue, number) = (Queue::of(&self.chat), self.joins(0, ComesFrom::ThePerson));
+    self.comes_once_read(number, async move {
       let chosen = choosing.await;
-      own.files(chosen.iter().filter_map(|file| Some(file.path()?.to_owned())).collect());
+      let files: Vec<_> = chosen.iter().filter_map(|file| Some(file.path()?.to_owned())).collect();
+      change(&queue, |queue| queue.has_chosen(number, pictures_among(&files)));
+      apart(move || read(&files)).await
     });
   }
 
   pub fn files(&self, files: Vec<PathBuf>) {
-    let pictures = files.iter().filter(|file| media_type(file).is_some()).count();
-    self.reads(pictures, apart(move || read(&files)));
+    self.reads(pictures_among(&files), apart(move || read(&files)));
   }
 
   pub fn pasted(&self, picture: ClipboardImage) {
@@ -65,16 +65,22 @@ impl Attaching {
   }
 
   pub fn reads(&self, pictures: usize, read: impl Future<Output = Read> + Send + 'static) {
-    self.goes_on_with(ToRead {
-      pictures,
-      read: read.boxed().shared(),
-    });
+    self.comes_once_read(self.joins(pictures, ComesFrom::ThePerson), read);
   }
 
-  pub fn goes_on_with(&self, what: ToRead) {
-    let (own, queue, read) = (self.clone(), Queue::of(&self.chat), what.read.clone());
-    let number = change(&queue, |queue| queue.joins(what, own.chat.in_box_untracked()));
+  pub fn looks_up_first(&self, pictures: usize, read: impl Future<Output = Read> + Send + 'static) {
+    self.comes_once_read(self.joins(pictures, ComesFrom::AMessage), read);
+  }
+
+  fn joins(&self, pictures: usize, comes_from: ComesFrom) -> u64 {
+    let draft = self.chat.in_box_untracked();
+    change(&Queue::of(&self.chat), |queue| queue.joins(draft, pictures, comes_from))
+  }
+
+  fn comes_once_read(&self, number: u64, read: impl Future<Output = Read> + Send + 'static) {
+    let (own, queue) = (self.clone(), Queue::of(&self.chat));
     let kept_open = self.chat.keep_open();
+    // Not as `desk.spawn` does it: a closing window would wait for a dialog that is open, or for a slow drive.
     self.desk.runtime().spawn(async move {
       let _kept_open = kept_open;
       let read = tokio::select! {
@@ -103,31 +109,65 @@ impl Attaching {
   }
 
   pub fn kept_with_a_message(&self, pictures: &[Picture]) {
-    let Some(number) = self.chat.number.get_untracked().filter(|_| !pictures.is_empty()) else {
-      return;
-    };
+    if let Some(got) = self.looks_up(pictures) {
+      self.looks_up_first(pictures.len(), async move {
+        let Kept { pictures, missing } = got.await;
+        Read {
+          pictures: pictures.to_vec(),
+          no_longer_kept: missing.len(),
+          ..Read::default()
+        }
+      });
+    }
+  }
+
+  /// The copy itself says what is missing, for it can be out of the box by the time that this is known.
+  pub fn kept_with_a_copied_message(&self, pictures: &[Picture], kept: Signal<Kept>) {
+    if let Some(got) = self.looks_up(pictures) {
+      self.looks_up_first(pictures.len(), async move {
+        let got = got.await;
+        let pictures = got.pictures.to_vec();
+        kept.set(got);
+        Read {
+          pictures,
+          ..Read::default()
+        }
+      });
+    }
+  }
+
+  fn looks_up(&self, pictures: &[Picture]) -> Option<impl Future<Output = Kept> + Send + use<>> {
+    let number = self.chat.number.get_untracked().filter(|_| !pictures.is_empty())?;
     let pictures = pictures.to_vec();
     let (desk, bytes) = (self.desk.clone(), self.chat.own::<Bytes>(Key::Entry(0)).get_untracked());
-    self.reads(pictures.len(), async move {
+    Some(async move {
       let got = pictures
         .iter()
         .map(|picture| look_up(&desk, &bytes, number, &picture.name));
-      let there = join_all(got).await.into_iter().filter_map(|got| match got {
-        Got::There(Image { media_type, bytes }) => {
-          // The box tells its pictures apart by their bytes, and the same one can be in a message twice.
-          let bytes = Arc::from(&*bytes);
-          Some(Attached::from(Image { media_type, bytes }))
+      let (mut there, mut missing) = (Vec::new(), Vec::new());
+      for (at, got) in join_all(got).await.into_iter().enumerate() {
+        match got {
+          Got::There(Image { media_type, bytes }) => {
+            // The box tells its pictures apart by their bytes, and the same one can be in a message twice.
+            let bytes = Arc::from(&*bytes);
+            there.push(Attached::from(Image { media_type, bytes }));
+          }
+          Got::NotYet | Got::Never => missing.push(at + 1),
         }
-        Got::NotYet | Got::Never => None,
-      });
-      let there: Vec<Attached> = there.collect();
-      Read {
-        no_longer_kept: pictures.len() - there.len(),
-        pictures: there,
-        ..Read::default()
       }
-    });
+      Kept {
+        pictures: there.into(),
+        missing: missing.into(),
+      }
+    })
   }
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct Kept {
+  pub pictures: Arc<[Attached]>,
+  /// Counted from one, as a person sees them numbered.
+  pub missing: Arc<[usize]>,
 }
 
 #[derive(Clone, Default)]
@@ -135,6 +175,10 @@ pub struct Read {
   pub pictures: Vec<Attached>,
   pub others: Vec<String>,
   pub no_longer_kept: usize,
+}
+
+fn pictures_among(files: &[PathBuf]) -> usize {
+  files.iter().filter(|file| media_type(file).is_some()).count()
 }
 
 async fn apart(read: impl FnOnce() -> Read + Send + 'static) -> Read {

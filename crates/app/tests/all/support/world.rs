@@ -267,6 +267,9 @@ impl World {
       Ask::TakeOut { chat, waiting } => {
         let chat = self.chat_mut(*chat)?;
         let taken = chat.takes_planned_out(*waiting).or_else(|| chat.take_out(*waiting));
+        if taken.is_none() && chat.entered.iter().any(|(entered, _)| entered == waiting) {
+          return Ok(Reply::AgentHasIt);
+        }
         return Ok(Reply::TookOut(taken));
       }
       Ask::PutBack {
@@ -279,6 +282,22 @@ impl World {
           Some(by) => by,
           None => self.begun(with)?,
         };
+        let taken = TakenOut {
+          message: message.clone(),
+          with: with.clone(),
+          times: None,
+        };
+        let chat = self.chat_mut(*chat)?;
+        chat.at = now;
+        chat.put_back(*waiting, taken, by);
+      }
+      Ask::PutBackChanged {
+        chat,
+        waiting,
+        message,
+        with,
+      } => {
+        let by = self.begun(with)?;
         let taken = TakenOut {
           message: message.clone(),
           with: with.clone(),

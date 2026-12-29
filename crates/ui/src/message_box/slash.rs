@@ -27,6 +27,11 @@ pub trait Commands: Send + Sync + 'static {
   /// Once one that [`Takes::Stands`] is in the box, or one that [`Takes::Acts`] has gone from it.
   fn is_taken(&self, id: &str);
 
+  /// Without this it does not wait for a list either, or it would act by itself once that is there.
+  fn lets_enter_act(&self) -> bool {
+    true
+  }
+
   /// Before the text has it.
   fn hears_edit(&self, edit: &Edit<'_>);
 }

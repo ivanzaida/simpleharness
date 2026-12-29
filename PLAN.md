@@ -502,6 +502,10 @@ What the screens share:
     After three rows they scroll. What is not PNG, JPEG, GIF or WebP is left out, and a line above the box says so.
   - Beside the plus stands "This model can't see pictures" while there are some and the chosen model is known to see none. The
     message can be sent all the same.
+  - From the click on the plus, a paste or a drop until each picture is there, was refused or the choice was called off, the box stays
+    with its message: Enter, Ctrl+Enter, Up, Down, Esc, the cross and "Don't send" do nothing, not later by themselves either, Send is
+    dim, and the box says "Choosing pictures" or "Preparing 2 pictures". You can go on typing and leave the chat; the picture stays
+    with the message for which it was chosen.
   - Before a message with pictures is in the chat, the runner looks at them. That can take seconds: "Preparing 2 pictures". Stop
     gives you the message back.
   - What the runner refuses in a chat stands in orange above the box until you close it, and what you wrote stays in the box. A
@@ -519,16 +523,17 @@ What the screens share:
   - Where nothing can be steered, Ctrl+Enter does what Enter does, and a row has no such arrow: for another agent or model, for a
     command, and when no agent works. While an approval, a question or a plan waits, Ctrl+Enter belongs to it, also with words in the
     box. "Ctrl+Enter to steer" stands beside the clock once something is in the box, but in none of these cases, nor without room for it.
-  - The pencil puts a message that waits or is not read yet into the box to change it, as the Up key in the empty box does with the last
-    one; what you had typed there comes back once it is sent. Meanwhile it is in neither row nor chat. Enter puts it back where it was,
-    and Ctrl+Enter steers it. Its cross and Esc put it back as it was, and so does closing the window. The cross in the row or below the
-    message removes it. If the agent was faster, the message stays in the chat and your box as it is. As long as nobody can say which
-    of you was, it says "asking if Claude Code has it", which can last until the agent is done. If you have written something else by
-    then, or are in another chat, the message stays where it was.
+  - The pencil puts a message that waits or is not read yet into the box to change it, as the Up key does; what you had typed there
+    comes back once it is sent. Meanwhile it is in neither row nor chat. Enter puts it back where it was, and Ctrl+Enter steers it. Its
+    cross and Esc put it back as it was, and so does closing the window. The cross in the row or below the message removes it. If the
+    agent was faster, the message stays in the chat and your box as it is. As long as nobody can say which of you was, it says "asking if
+    Claude Code has it", which can last until the agent is done. If you have written something else by then, or are in another chat, the
+    message stays where it was.
   - The Up key, with the caret in the first line of the box, goes back through one row: what you are writing, then the messages that wait,
     the last one first, then those that you have sent in this chat, the newest first. Down, in the last line, goes forward again, and what
     you were writing is there as it was. One that waits is that message itself, as with the pencil. One that was sent is a copy: "Sent
-    before. Enter sends it again as a new message." Its pictures come along. In a new chat there is nothing to go back to.
+    before. Enter sends it again as a new message." Its pictures come along, and one that is no longer kept is named by its number. What was
+    planned for a time is not in the row, before it goes or after. In a new chat there is nothing to go back to.
   - "Don't send" beside the cross takes a message that waits, or that the agent has not read yet, back for good; to send it with nothing in
     it does the same. The Up key still finds it among those that were sent. If the agent was faster, it says so and the message stays.
   - After Stop, an error or a limit nothing goes by itself: the rows stay and say "not sent", what was not read leaves the chat for a row

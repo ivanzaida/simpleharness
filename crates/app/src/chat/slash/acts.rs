@@ -6,8 +6,6 @@ use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::signals::until;
 
 use super::ours::Ours;
-use crate::chat::attached::Attaching;
-use crate::chat::attached::queue::{Queue, ToRead, change};
 use crate::chat::message_box::just_put::is_put;
 use crate::chat::{agent_menu, under_box};
 use crate::desk::Desk;
@@ -59,22 +57,17 @@ fn edits_an_earlier_one(chat: &OpenChat) -> bool {
 
 fn goes_into_a_new_chat(desk: &Desk, chat: &OpenChat) {
   let draft = chat.in_box_untracked();
-  let is_empty = draft.is_empty() && Queue::of(chat).with_untracked(|queue| queue.awaited(&draft)) == 0;
-  if is_empty {
+  if draft.is_empty() {
     return desk.new_chat();
   }
   if chat.number.get_untracked().is_none() {
     return;
   }
-  let (pictures, still_read) = change(&Queue::of(chat), |queue| {
-    (draft.pictures.get_untracked(), queue.gives_away(&draft))
-  });
   let along = Along {
     desk: desk.clone(),
     from: chat.clone(),
     text: draft.text.get_untracked().trim().to_owned(),
-    pictures,
-    still_read,
+    pictures: draft.pictures.get_untracked(),
   };
   draft.is_emptied();
   let new = desk.known.new_chat();
@@ -94,7 +87,6 @@ struct Along {
   from: OpenChat,
   text: String,
   pictures: Arc<[Attached]>,
-  still_read: Vec<ToRead>,
 }
 
 impl Along {
@@ -105,7 +97,6 @@ impl Along {
       from,
       text,
       pictures,
-      still_read,
     } = self;
     let settings = desk.known.settings().get_untracked();
     let project = from.project.get_untracked();
@@ -115,11 +106,6 @@ impl Along {
       desk.known.move_new(project);
     }
     new.draft.begins_with(&text, &pictures);
-    let attaching = Attaching {
-      desk: desk.clone(),
-      chat: new.clone(),
-    };
-    still_read.into_iter().for_each(|what| attaching.goes_on_with(what));
     is_put(&desk.clock, new);
     match project {
       Some(_) => desk.places.go(Place::NewChat { project }),

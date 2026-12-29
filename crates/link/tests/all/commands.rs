@@ -112,6 +112,7 @@ fn commands_go_with_a_message_on_each_of_its_ways() {
       what: What::Said(message.text.clone()),
       pictures: Vec::new(),
       planned_by: None,
+      was_planned: false,
       command: Some(command.clone()),
     });
     arrives(&Waiting {
