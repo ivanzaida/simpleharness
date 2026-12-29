@@ -860,9 +860,9 @@ fn message_box_goes_through_the_messages_from_its_first_and_last_row() {
     assert_eq!(draft.taken(), [Press::GoesForward(0)]);
   }
 
-  let wraps = "night bus ".repeat(12);
-  let whole = format!("{wraps}\nlast");
-  screen.write(&whole);
+  screen.write(&"night bus ".repeat(12));
+  screen.key("Shift+Enter");
+  screen.write("last");
   screen.key("Up");
   assert_eq!(draft.taken(), [], "it goes one line up");
   screen.key("Down");

@@ -519,12 +519,12 @@ What the screens share:
   - Where nothing can be steered, Ctrl+Enter does what Enter does, and a row has no such arrow: for another agent or model, for a
     command, and when no agent works. While an approval, a question or a plan waits, Ctrl+Enter belongs to it, also with words in the
     box. "Ctrl+Enter to steer" stands beside the clock once something is in the box, but in none of these cases, nor without room for it.
-  - The pencil puts a message that waits or is not read yet into the box to change it, as the Up key does; what
-    you had typed there comes back once it is sent. Meanwhile it is in neither row nor chat. Enter puts it back where it was,
-    and Ctrl+Enter steers it. Its cross and Esc put it back as it was, and so does closing the window. The cross in the row or below the
-    message removes it. If the agent was faster, the message stays in the chat and your box as it is. As long as nobody can say which
-    of you was, it says "asking if Claude Code has it", which can last until the agent is done. If you have written something else by
-    then, or are in another chat, the message stays where it was.
+  - The pencil puts a message that waits or is not read yet into the box to change it, as the Up key does; what you had typed there
+    comes back once it is sent. Meanwhile it is in neither row nor chat. Enter puts it back where it was, and Ctrl+Enter steers it. Its
+    cross and Esc put it back as it was, and so does closing the window. The cross in the row or below the message removes it. If the
+    agent was faster, the message stays in the chat and your box as it is. As long as nobody can say which of you was, it says "asking if
+    Claude Code has it", which can last until the agent is done. If you have written something else by then, or are in another chat, the
+    message stays where it was.
   - The Up key, with the caret in the first line of the box, goes back through one row: what you are writing, then the messages that wait,
     the last one first, then those that you have sent in this chat, the newest first. Down, in the last line, goes forward again, and what
     you were writing is there as it was. One that waits is that message itself, as with the pencil. One that was sent is a copy: "Sent

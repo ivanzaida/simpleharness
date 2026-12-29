@@ -663,17 +663,9 @@ impl Conversation {
 
   fn next_begins(&mut self) {
     if let Some(at) = self.next_letter() {
-      let Letter {
-        number,
-        taken,
-        by,
-        steers,
-        ..
-      } = self.letters.remove(at);
+      let Letter { number, taken, by, .. } = self.letters.remove(at);
       self.begins_with(&taken.message, &by, None);
-      if steers {
-        self.entered.push((number, self.entries[self.entries.len() - 2].number));
-      }
+      self.entered.push((number, self.entries[self.entries.len() - 2].number));
     }
   }
 

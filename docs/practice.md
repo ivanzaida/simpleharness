@@ -125,6 +125,9 @@ They are in `target/practice/ferry-times/.simpleharness/commands`. Change one, a
   you write again.
 - What is sent while an agent works, it gets after its next call and repeats it: with `plan` that takes a second, and with `command`
   until its question is answered. After `slow`, which calls nothing, it begins the next turn.
+- To go through your messages, send `slow`, then two more while it works, and press Up in the empty box: the last one that waits comes first,
+  then the other, then a copy of `slow`. Down leads back. "Don't send" takes one back that waits, and Up still finds it. Press Ctrl+Enter
+  behind `plan` and then the pencil at once: when the agent was faster, a line above the box says so.
 - After `broken`, `limit`, `silent` or a stop, "Try again" brings an answer, with the same account or another one.
 - A helper does what the first word of its task says. After a stop or a fault it can go on, by itself or with its agent. While an account is at its limit, use a second account or wait for the limit to pass. The project has
   the role `reviewer`, in whose file something is not followed, and one that is broken.

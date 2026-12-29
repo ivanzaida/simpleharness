@@ -758,7 +758,7 @@ fn waiting_message_that_nobody_is_sure_of_does_not_hold_up_what_else_is_done() {
   let mut screen = opened(&stage);
   sends(&mut screen, REVIEW, with(CODEX));
   sends(&mut screen, KEEP, with_the_same());
-  let held = stage.holds(is_take_out);
+  let held = stage.holds(|ask| matches!(ask, Ask::TakeOut { waiting: 2, .. }));
   screen.key("Up");
   screen.settle();
   screen.wait(PATIENCE);
@@ -769,6 +769,7 @@ fn waiting_message_that_nobody_is_sure_of_does_not_hold_up_what_else_is_done() {
   screen.key("Escape");
   screen.settle();
   assert_eq!(asked(&stage), ["say", "say", "take out", "take out", "put back"]);
+  screen.wait(DOUBLE);
   screen.write(DRAFT);
   screen.key("Enter");
   waits(&mut screen, &[(REVIEW, ""), (KEEP, ASKING), (DRAFT, "")]);
@@ -1606,8 +1607,9 @@ fn waiting_steering_can_be_changed_cancelled_and_taken_back() {
   steer(&mut screen, KEEP);
   screen.wait(DOUBLE);
   screen.key("Up");
-  screen.awaits_id(BANNER);
-  assert_eq!(screen.value(TEXT), KEEP);
+  has_in_the_box(&mut screen, REVIEW);
+  screen.key("Up");
+  has_in_the_box(&mut screen, KEEP);
   assert!(!screen.text("lines").contains(KEEP));
   screen.key("Esc");
   screen.awaits(UNREAD);

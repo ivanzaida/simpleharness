@@ -477,6 +477,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("gauge", '\u{e1bf}'),
   ("git-branch", '\u{e0e2}'),
   ("globe", '\u{e0e8}'),
+  ("history", '\u{e1f5}'),
   ("image", '\u{e0f6}'),
   ("image-off", '\u{e1c0}'),
   ("key-round", '\u{e4a3}'),

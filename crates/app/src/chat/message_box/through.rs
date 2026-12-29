@@ -10,6 +10,7 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::words::slash;
 
 use super::changing::{has_gone_on, in_box, says_who_has_it};
+use super::just_put::is_no_longer_just_put;
 use crate::chat::attached::Attaching;
 use crate::chat::attached::queue::{Queue, change};
 use crate::chat::refused::forget_all_refused;
@@ -153,6 +154,7 @@ fn steps(desk: &Desk, chat: &OpenChat, way: Way, caret: usize) {
     return;
   }
   let Some(next) = next(chat, way) else { return };
+  is_no_longer_just_put(chat);
   if !is_one_of_the_row {
     draft.left_at.set(Some(caret));
   }
