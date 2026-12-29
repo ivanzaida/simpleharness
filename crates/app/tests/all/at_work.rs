@@ -690,11 +690,9 @@ fn at_work_the_line_stands_between_the_steps_and_the_plan_in_every_window() {
   }
 }
 
-fn prints(chat: &mut Conversation, task: u32, command: &str) {
-  let call = format!("call-{task}");
-  chat.calls(&call, "run_command", json!({ "command": command }));
-  chat.runs(Task {
-    id: task,
+fn task(chat: &Conversation, id: u32, call: String, command: &str) -> Task {
+  Task {
+    id,
     who: who("Codex"),
     call,
     command: command.to_owned(),
@@ -704,7 +702,13 @@ fn prints(chat: &mut Conversation, task: u32, command: &str) {
     background: false,
     begun: chat.at,
     state: TaskState::Running,
-  });
+  }
+}
+
+fn prints(chat: &mut Conversation, task: u32, command: &str) {
+  let call = format!("call-{task}");
+  chat.calls(&call, "run_command", json!({ "command": command }));
+  chat.runs(self::task(chat, task, call, command));
   chat.prints(task, &format!("{command} says this\n"));
 }
 
@@ -978,5 +982,19 @@ fn at_work_commands_that_are_not_allowed_yet_wait_and_their_time_begins_with_the
   screen.awaits("Running");
   let says = screen.text("at-work");
   assert!(says.contains("build") && !says.contains("more"), "{says}");
+  assert!(!says.contains(" s"), "it has only begun: {says}");
+
+  goes_to(&stage, 4500, |chat| chat.gives("build", "Exit code 0 after 1.0 s."));
+  for _ in 0..8 {
+    screen.settle();
+    screen.wait(Duration::from_millis(500));
+  }
+  assert!(!screen.shows("Running"), "{}", screen.texts());
+  goes_to(&stage, 8500, |chat| chat.runs(task(chat, 1, "test".to_owned(), "test")));
+  screen.settle();
+  screen.wait(Duration::from_millis(500));
+  screen.awaits("Running");
+  let says = screen.text("at-work");
+  assert!(says.contains("test") && !says.contains("more"), "{says}");
   assert!(!says.contains(" s"), "it has only begun: {says}");
 }

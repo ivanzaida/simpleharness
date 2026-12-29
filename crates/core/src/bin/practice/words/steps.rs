@@ -14,7 +14,7 @@ const PLAN: [&str; 3] = [
 
 pub async fn take(scene: &mut Scene<'_>) {
   scene
-    .say("I look through all of it first, and then I run three things at once.")
+    .say("I look through all of it first, and then I give three commands together, which run one after the other.")
     .await;
   if !goes_along(scene, 0).await {
     return;

@@ -50,7 +50,7 @@ pub struct Call {
   pub mail: OfMail,
   pub back: Option<(u64, Back)>,
   /// The runner takes the changes of an agent one at a time, and does not even ask about this one before its turn.
-  pub is_behind: bool,
+  pub awaits_its_turn: bool,
   pub has_begun: bool,
   its_turn_came: Option<u64>,
   /// The number of the entry with its answer.
@@ -133,7 +133,7 @@ impl Call {
       aims: None,
       mail: OfMail::default(),
       back: None,
-      is_behind: false,
+      awaits_its_turn: false,
       has_begun: false,
       its_turn_came: None,
       came_back: None,
@@ -166,11 +166,11 @@ impl Call {
     self.permit.since(self.its_turn_came.unwrap_or(self.at))
   }
 
-  pub fn stands_behind(&mut self, is_behind: bool, at: u64) {
-    if self.is_behind && !is_behind {
+  pub fn awaits_its_turn(&mut self, awaits: bool, at: u64) {
+    if self.awaits_its_turn && !awaits {
       self.its_turn_came = Some(at);
     }
-    self.is_behind = is_behind;
+    self.awaits_its_turn = awaits;
   }
 
   /// Of a command that goes on in the background the agent speaks by its number, and that says nothing to a person.
@@ -200,7 +200,7 @@ impl Call {
 
   pub fn shown(&self, over: Option<&Ended>) -> Shown {
     let goes_on = self.back.is_none() && over.is_none();
-    if goes_on && (!self.permit.open().is_empty() || self.mail.is_held_back || self.is_behind) {
+    if goes_on && (!self.permit.open().is_empty() || self.mail.is_held_back || self.awaits_its_turn) {
       return Shown::Nothing;
     }
     if let Some(says) = self.suggests().filter(|_| goes_on) {

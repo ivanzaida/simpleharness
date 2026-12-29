@@ -842,18 +842,13 @@ impl Lane {
       call.is_some_and(|call| is_a_change(&call.tool) && call.back.is_none())
     });
     let open: Vec<_> = open.collect();
-    let is_its_turn = |place: usize| {
-      let call = self.call(place);
-      call.is_some_and(|call| call.permit.was_asked || call.has_begun)
-    };
-    let mut in_turn: BTreeSet<_> = open.iter().copied().filter(|place| is_its_turn(*place)).collect();
-    if in_turn.is_empty() && !self.ahead.permits.values().any(Permit::asks_for_a_change) {
-      in_turn.extend(open.first());
-    }
+    // An edit has no task, but alone it would be asked about at once.
+    let may_edit = open.len() == 1 && !self.ahead.permits.values().any(Permit::asks_for_a_change);
     for place in open {
-      let is_behind = !in_turn.contains(&place);
-      if let Some(call) = self.call_mut(place).filter(|call| call.is_behind != is_behind) {
-        call.stands_behind(is_behind, at);
+      let Some(call) = self.call_mut(place) else { continue };
+      let runs = call.permit.was_asked || call.has_begun || call.is_edit() && may_edit;
+      if call.awaits_its_turn == runs {
+        call.awaits_its_turn(!runs, at);
         self.touched.insert(place);
       }
     }

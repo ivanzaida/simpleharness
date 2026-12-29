@@ -347,6 +347,11 @@ fn command(chat: &Conversation, id: u32, call: &str, command: &str) -> Task {
   }
 }
 
+fn begins(chat: &mut Conversation, call: &str, given: &str) {
+  let id = u32::try_from(chat.tasks.len()).unwrap() + 100;
+  chat.runs(command(chat, id, call, given));
+}
+
 fn choice(question: &str, labels: &[&str]) -> Choice {
   let options = labels.iter().map(|label| ChoiceOption {
     label: (*label).to_owned(),
@@ -769,7 +774,12 @@ fn story_every_tool_has_its_words() {
   for (tool, arguments, running, over) in known {
     let mut chat = begun();
     chat.calls("a", tool, arguments);
-    assert_eq!(after_the_byline(&chat), [format!("running: {running}")]);
+    let mut begun = chat.clone();
+    if tool == "run_command" {
+      assert!(after_the_byline(&chat).is_empty(), "nothing says yet that it runs");
+      begins(&mut begun, "a", "cargo check");
+    }
+    assert_eq!(after_the_byline(&begun), [format!("running: {running}")]);
 
     for (how, word) in [
       (Ended::Stopped, "stopped"),
@@ -1362,7 +1372,7 @@ fn story_a_command_goes_on_in_the_background() {
     "run_command",
     json!({"command": "serve", "run_in_background": true}),
   );
-  assert_eq!(step_says(&last_step(&chat)), "running: Starting `serve`");
+  assert!(running(&told(&chat)).is_empty(), "nothing says yet that it runs");
   chat.gives(
     "b",
     "It runs in the background, as task 4. `task_output` reads what it prints.",
@@ -1898,7 +1908,7 @@ fn story_a_command_of_a_helper_has_its_task() {
   };
   chat.runs(task);
   let shown = told(&chat);
-  assert_eq!(step_of(running(&shown).last().unwrap()).opens, Opens::Nothing);
+  assert!(running(&shown).is_empty(), "the task is not that of the chat");
   let its = of_helper(&shown);
   assert_eq!(
     step_of(its.last().unwrap()).opens,
@@ -1922,6 +1932,7 @@ fn story_keeps_what_an_agent_says_of_its_command_with_the_command() {
   let of = |command: &str, agent: &str, says: &str| Some((command.to_owned(), agent.to_owned(), says.to_owned()));
   let mut chat = begun();
   chat.calls("a", "run_command", json!({"command": "ls", "description": "Lists it"}));
+  begins(&mut chat, "a", "ls");
   assert_eq!(explains(&last_step(&chat)), of("ls", "Codex", "Lists it"));
   chat.gives("a", "");
   let lines = "cd src\n\n  ls\u{202e}";
@@ -1930,29 +1941,32 @@ fn story_keeps_what_an_agent_says_of_its_command_with_the_command() {
     "run_command",
     json!({"command": lines, "description": "Lists it"}),
   );
+  begins(&mut chat, "a2", lines);
   assert_eq!(explains(&last_step(&chat)), of(lines, "Codex", "Lists it"));
   chat.gives("a2", "");
-  for description in [json!(null), json!(" \n"), json!(7)] {
+  for (id, description) in [("b", json!(null)), ("c", json!(" \n")), ("d", json!(7))] {
     let without = json!({"command": "ls", "description": description});
-    chat.calls("b", "run_command", without);
+    chat.calls(id, "run_command", without);
+    begins(&mut chat, id, "ls");
     assert_eq!(explains(&last_step(&chat)), None, "{description}");
-    chat.gives("b", "");
+    chat.gives(id, "");
   }
   chat.calls("b2", "run_command", json!({"command": format!("{lines}\n")}));
+  begins(&mut chat, "b2", lines);
   assert_eq!(
     step_says(&last_step(&chat)),
     "running: Running `cd src\n\n  ls\\u{202E}`"
   );
   chat.gives("b2", "");
   let background = json!({"command": "npm start", "description": "Starts it", "run_in_background": true});
-  chat.uses("c", "run_command", background, "It runs in the background, as task 3.");
+  chat.uses("s", "run_command", background, "It runs in the background, as task 3.");
   chat.runs(Task {
     background: true,
-    ..command(&chat, 3, "c", "npm start")
+    ..command(&chat, 3, "s", "npm start")
   });
   let started = told(&chat);
   assert_eq!(explains(step_of(last(&started))), of("npm start", "Codex", "Starts it"));
-  chat.calls("d", "task_output", json!({"task": 3}));
+  chat.calls("o", "task_output", json!({"task": 3}));
   let read = step_of(last(&told(&chat))).clone();
   assert_eq!(step_says(&read), "running: Reading the output of `npm start`");
   assert_eq!(explains(&read), of("npm start", "Codex", "Starts it"));
@@ -1962,6 +1976,11 @@ fn story_keeps_what_an_agent_says_of_its_command_with_the_command() {
   hands(&mut chat, 1, "e", "docs");
   let its = json!({"command": "its", "description": "Its own"});
   chat.as_helper(1, |chat| chat.calls("f", "run_command", its));
+  let task = Task {
+    who: helper("DeepSeek", "Codex", 1),
+    ..command(&chat, 9, "f", "its")
+  };
+  chat.runs(task);
   let shown = told(&chat);
   let its = of_helper(&shown);
   assert_eq!(explains(step_of(its.last().unwrap())), of("its", "DeepSeek", "Its own"));
@@ -3407,8 +3426,8 @@ fn story_changes_behind_one_that_was_asked_about_do_not_run() {
   chat.calls("r", "read_file", json!({"path": "r"}));
   assert_eq!(
     after_the_byline(&chat),
-    ["running: Running `a`", "running: Reading r"],
-    "the others wait for their turn"
+    ["running: Reading r"],
+    "nothing says yet that one of them runs"
   );
   let question = chat.asks(who("Codex"), runs(all[0].clone(), "a", false));
   assert_eq!(after_the_byline(&chat), ["running: Reading r"]);
@@ -3433,9 +3452,7 @@ fn story_changes_behind_one_that_was_asked_about_do_not_run() {
 
   chat.wait(4);
   chat.gives("a", "Exit code 0 after 4.0 s.");
-  let next = running(&told(&chat));
-  assert_eq!(read(&next), ["running: Running `b`"]);
-  assert_eq!(begun_at(&next[0]), chat.at, "not since it was called");
+  assert!(running(&told(&chat)).is_empty(), "nobody was asked about the next one");
   chat.asks(who("Codex"), runs(all[1].clone(), "b", false));
   assert!(told(&chat).work.is_none());
 }
@@ -3469,7 +3486,9 @@ fn story_a_command_that_is_not_asked_about_yet_waits_behind_one_that_was_allowed
   // Allowed for the rest of the chat, so only its task says that it runs. The runner need not take them in their order.
   let mut other = chat.clone();
   for (chat, runs, waits) in [(&mut chat, "check", 2), (&mut other, "compare", 1)] {
-    chat.wait(1);
+    chat.wait(4);
+    let waiting = told(chat).work.expect("the turn goes on");
+    assert!(waiting.running.is_empty(), "{:?}", waiting.running);
     let task = command(chat, 1, runs, runs);
     chat.runs(task);
     runs_alone(chat, runs);
@@ -4139,7 +4158,7 @@ fn story_background_tasks_belong_to_the_script_run_even_after_it_ends() {
       story.tasks(&chat.tasks);
     }
     let shown = story.told();
-    assert_eq!(step_of(&running(&shown)[0]).opens, Opens::Nothing);
+    assert!(running(&shown).is_empty(), "the tasks are not those of the agent");
     let opens = shown
       .lines
       .iter()
@@ -4398,7 +4417,8 @@ fn story_folds_edits_reads_and_a_command_as_it_ends() {
   chat.edits("again", edited("setup.rs", 1, 1, who("Codex")));
   chat.gives("again", "Done");
   chat.calls("cmd", "run_command", json!({"command":"cargo test"}));
-  let before = told_of(&chat.entries, 1, &[]);
+  begins(&mut chat, "cmd", "cargo test");
+  let before = told_of(&chat.entries, 1, &chat.tasks);
   assert_eq!(before, told(&chat));
   assert_eq!(
     read(&with_running(&before))[2..],
@@ -4409,7 +4429,7 @@ fn story_folds_edits_reads_and_a_command_as_it_ends() {
     ]
   );
   chat.gives("cmd", "Exit code 0 after 3.0 s.");
-  let after = told_of(&chat.entries, 1, &[]);
+  let after = told_of(&chat.entries, 1, &chat.tasks);
   assert_eq!(after, told(&chat));
   assert_eq!(before.lines[2].key, after.lines[2].key);
   assert_eq!(
