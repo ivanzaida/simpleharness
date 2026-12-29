@@ -29,9 +29,9 @@ static ROOM: Semaphore = Semaphore::const_new((LARGEST_UNPACKED >> 20) as usize)
 /// JPEG and GIF can hold no longer side. A PNG can: a line of 200 million pixels fits into 25 KB.
 const MOST_ON_A_SIDE: u32 = 65_535;
 /// In one answer, also those that cannot be shown. From the 21st on, Claude takes smaller images only.
-const MOST_IMAGES: usize = 20;
+pub const MOST_IMAGES: usize = 20;
 /// Of all in one answer: every further request of the chat carries them again.
-const MOST_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+pub const MOST_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 
 pub struct Seen {
   pub image: Image,

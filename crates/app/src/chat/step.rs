@@ -31,7 +31,7 @@ use crate::chat::transcript::reading::Reading;
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat};
 use crate::place::{Pane, Place, Side};
-use crate::story::{Line, Message, Opens, Says, Step, Unread};
+use crate::story::{Key, Line, Message, Opens, Says, Step, Unread};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -66,6 +66,7 @@ pub struct StepLine {
   link: Shown,
   title: TitleNow,
   element: ElementRef,
+  placed: Option<(Reading, Key, u64)>,
   on_press: Arc<dyn Fn() + Send + Sync>,
   on_link: Arc<dyn Fn(usize) + Send + Sync>,
 }
@@ -108,21 +109,17 @@ impl Component for StepLine {
     let (key, fold) = (line.key, chat.fold(line.key));
     let line = Arc::new(Mutex::new(line));
     let (element, of_link) = (ElementRef::new(), chat.clone());
+    let reading = ctx.use_context::<Reading>();
+    let placed = reading.clone().map(|reading| {
+      let number = reading.step(key, &element, nested, fold.get_untracked() == Fold::Open);
+      (reading, key, number)
+    });
     let on_press = {
       let (desk, line, fold, element) = (desk.clone(), line.clone(), fold.clone(), element.clone());
-      let reading = ctx.use_context::<Reading>();
-      if let Some(reading) = &reading {
-        reading.step(key, &element, nested, fold.get_untracked() == Fold::Open);
-      }
       Arc::new(move || {
         let line = now(&line);
         if let Says::Thought(thought) = &line.says {
-          if fold.get_untracked() != Fold::Open
-            && let Some(reading) = &reading
-          {
-            reading.opens(&element);
-          }
-          thought::toggle(&chat, thought);
+          thought::toggle(&chat, thought, reading.as_ref(), &element, nested);
           return;
         }
         let Says::Step(step) = &line.says else { return };
@@ -164,6 +161,7 @@ impl Component for StepLine {
       link: Shown::default(),
       title: TitleNow::default(),
       element,
+      placed,
       on_press,
       on_link,
     }
@@ -182,7 +180,7 @@ impl Component for StepLine {
         .width(ALL)
         .overflow_visible()
         .ref_element(self.element.clone())
-        .child(thought::draw(ctx, &chat, thought, true, self.on_press.clone()));
+        .child(thought::draw(ctx, &chat, thought, true, nested, self.on_press.clone()));
     }
     let Says::Step(said) = &line.says else {
       return Column::new();
@@ -251,6 +249,12 @@ impl Component for StepLine {
       .ref_element(self.element.clone())
       .child(shown)
       .with_children(helped)
+  }
+
+  fn on_unmounted(&self) {
+    if let Some((reading, key, number)) = &self.placed {
+      reading.leaves(*key, *number);
+    }
   }
 }
 

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::CopyEvent;
-use lurq::app::theme::{IconSize, ShadowStyle};
+use lurq::app::theme::IconSize;
 use lurq::components::{self, Column, Row, Text, TextOverflow};
 use lurq::core::{ElementRef, RectObserver, Ref, Signal};
 use lurq::layout::Alignment;
@@ -14,12 +14,12 @@ use lurq::layout::text_style::{TextAlign, TextStyle};
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::{Button, ButtonPart, ButtonSize, ButtonVariant, Icon};
+use lurq::ui::{Button, ButtonSize, ButtonVariant, Icon};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 use url::Url;
 
-use crate::controls::{focus, icon_button, spinner, tip};
+use crate::controls::{focus, spinner, tip};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::notice::object_among;
@@ -631,10 +631,19 @@ pub(crate) fn link_or_name(
   chat: &str,
   on_open: Option<Arc<dyn Fn() + Send + Sync>>,
 ) -> Element {
-  let Some(on_open) = on_open else {
-    return cut(chat, Type::Label).color(Shade::Soft).into();
-  };
-  let id = format!("{id}-chat");
+  match on_open {
+    Some(on_open) => small_link(ctx, format!("{id}-chat"), chat, on_open),
+    None => cut(chat, Type::Label).color(Shade::Soft).into(),
+  }
+}
+
+pub fn file_link(ctx: &mut Ctx, id: &str, path: &str, on_open: Arc<dyn Fn() + Send + Sync>) -> Element {
+  let line = Row::new().max_width(ALL).height(LINE).align_items(Alignment::Center);
+  let link = small_link(ctx, id.to_owned(), &written_out(path), on_open);
+  line.overflow_visible().child(link).into()
+}
+
+fn small_link(ctx: &mut Ctx, id: String, name: &str, on_open: Arc<dyn Fn() + Send + Sync>) -> Element {
   let link = components::Button::empty()
     .flex_shrink(1.0)
     .min_width(0.0)
@@ -643,22 +652,8 @@ pub(crate) fn link_or_name(
     .cursor(CursorIcon::Pointer)
     .tab_index(0)
     .describe("a11y_role", "link")
-    .describe("a11y_name", chat)
+    .describe("a11y_name", name)
     .on_click(Keys::of(ctx).presses().once(&id, move || on_open()))
-    .child(cut(chat, Type::Label).color(Shade::Link));
+    .child(cut(name, Type::Label).color(Shade::Link));
   Element::from(link).id(id)
-}
-
-/// The label becomes a tooltip only with `.mount(ctx)`.
-pub fn to_the_end(words: &Words) -> Button {
-  icon_button("arrow-down", &words.t("chat.to_the_end"))
-    .size(ButtonSize::Md)
-    .style(ButtonPart::Root, |root| {
-      root
-        .background(Shade::Raised)
-        .foreground(Shade::Text)
-        .border(Border::inside(1.0, Shade::Edge))
-        .radius(Radius::Full)
-        .shadow(ShadowStyle::Md)
-    })
 }

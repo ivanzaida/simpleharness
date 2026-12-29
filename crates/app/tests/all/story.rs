@@ -8,15 +8,17 @@ use simpleharness::place::Pane;
 use simpleharness::start::TEXTS;
 use simpleharness::story::words::together;
 use simpleharness::story::{
-  self, Answers, Became, Context, Happened, HelperIsAt, Key, Line, Opens, ProposedPlan as ShownPlan, Says,
+  self, Answers, Became, Context, Happened, HelperIsAt, Key, Line, Opens, ProposedPlan as ShownPlan, Says, Showed,
   Step as Shown, Story, Told, Woken, WokenBy, Word as Holds,
 };
 use simpleharness_link::approval::{Approval, Decision, Need, Offer, Part};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Compacted, Entry, Next, Picture, Question, Reply, What};
+use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::goal::{By, Checked};
 use simpleharness_link::helper::{Stage as At, Stopper};
 use simpleharness_link::question::{AskedInPage, Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
+use simpleharness_link::scripts::{ScriptEnded, ScriptNews};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
 use simpleharness_link::tools::{Became as ProgramBecame, Refusal};
@@ -66,8 +68,23 @@ fn says(line: &Line) -> String {
       ..
     } => format!(">> {text}"),
     Says::You { text, .. } => format!("> {text}"),
-    Says::Script(run) => run.text.clone(),
-    Says::FromScript { script, text, .. } => format!("/{}> {text}", script.name),
+    Says::Script(run) => format!("ran /{}", run.script.name),
+    Says::FromScript {
+      script,
+      showed,
+      is_named,
+    } => {
+      let showed = match showed {
+        Showed::Text(text) => text.clone(),
+        Showed::File(path) => format!("file {path}"),
+        Showed::Markdown(text) => format!("markdown {text}"),
+        Showed::Pictures(all) => format!("{} pictures", all.len()),
+        Showed::Notice { title, text } => format!("notice {title}: {text}"),
+        Showed::Sent(text) => format!("sent {text}"),
+      };
+      let name = if *is_named { script.name.as_str() } else { "" };
+      format!("/{name}> {showed}")
+    }
     Says::OwnMessage(own) => format!("{}> {}", own.by.agent, own.text),
     Says::Agent { by, .. } => format!("@{}", by.agent),
     Says::Task(task) => format!("task: {task}"),
@@ -664,6 +681,37 @@ fn tools() -> Vec<ToolSays> {
     ("helpers", json!({}), "Using `helpers`", "Used `helpers`"),
     ("list_chats", json!({}), "Listing the chats", "Listed the chats"),
     (
+      "chat_history",
+      json!({"search": "column list"}),
+      "Searching this chat “column list”",
+      "Searched this chat “column list”",
+    ),
+    (
+      "chat_history",
+      json!({"from": 14, "to": 16}),
+      "Reading this chat messages 14 to 16",
+      "Read this chat messages 14 to 16",
+    ),
+    (
+      "chat_history",
+      json!({"from": 14, "to": 14}),
+      "Reading this chat message 14",
+      "Read this chat message 14",
+    ),
+    (
+      "chat_history",
+      json!({"from": 14}),
+      "Reading this chat from message 14",
+      "Read this chat from message 14",
+    ),
+    (
+      "chat_history",
+      json!({"picture": "14-1"}),
+      "Looking at a picture of this chat",
+      "Looked at a picture of this chat",
+    ),
+    ("chat_history", json!({}), "Using `chat_history`", "Used `chat_history`"),
+    (
       "send_message",
       json!({"chat": 7, "message": "Is the feed done?"}),
       "Writing to another chat",
@@ -727,6 +775,69 @@ fn story_every_tool_has_its_words() {
       "update_plan" => assert!(said.is_empty()),
       _ => assert!(said[0].starts_with(over), "{said:?}"),
     }
+  }
+}
+
+#[test]
+fn story_says_what_an_agent_has_found_in_its_chat() {
+  let search = json!({"search": "column\n list"});
+  let read = json!({"from": 14, "to": 90});
+  for (arguments, answer, says) in [
+    (
+      &search,
+      "3 places in this chat with all of these words, the newest first. The words",
+      "Searched this chat “column list” (3 places)",
+    ),
+    (
+      &search,
+      "1 place before message 9 with all of these words. The words",
+      "Searched this chat “column list” (1 place)",
+    ),
+    (
+      &search,
+      "0 places in this chat with all of these words. Try",
+      "Searched this chat “column list” (0 places)",
+    ),
+    (
+      &search,
+      "100 places or more in this chat with all of these words",
+      "Searched this chat “column list” (100 places or more)",
+    ),
+    (
+      &read,
+      "Messages 14 to 16 of 240 in this chat. The words",
+      "Read this chat messages 14 to 16",
+    ),
+    (
+      &read,
+      "Message 14 of 240 in this chat. The words",
+      "Read this chat message 14",
+    ),
+  ] {
+    let mut chat = begun();
+    chat.calls("a", "chat_history", arguments.clone());
+    chat.gives("a", answer);
+    chat.calls("b", "chat_history", arguments.clone());
+    chat.gives("b", answer);
+    assert_eq!(after_the_byline(&chat), [says, says], "each is a step like any other");
+  }
+}
+
+#[test]
+fn story_has_what_an_agent_looks_through_stand_out_with_what_it_does() {
+  for (arguments, does, did) in [
+    (json!({"search": "csv"}), "Searching this chat", "Searched this chat"),
+    (json!({"from": 14}), "Reading this chat", "Read this chat"),
+    (json!({"from": 14, "to": 14}), "Reading this chat", "Read this chat"),
+    (json!({"from": 14, "to": 16}), "Reading this chat", "Read this chat"),
+    (json!({"picture": "14-1"}), "Looking at", "Looked at"),
+  ] {
+    let mut chat = begun();
+    chat.calls("a", "chat_history", arguments);
+    let stands_out = |chat: &Conversation| told_step(chat, 1).did.says(words(), clock()).0;
+    assert_eq!(stands_out(&chat), does);
+    chat.gives("a", "Fine.");
+    assert_eq!(stands_out(&chat), did);
   }
 }
 
@@ -3618,8 +3729,7 @@ fn story_keeps_what_no_agent_has_been_told_behind_all_that_was_said() {
 
 #[test]
 fn story_background_tasks_belong_to_the_script_run_even_after_it_ends() {
-  use simpleharness_link::commands::Whose;
-  use simpleharness_link::scripts::{Script, ScriptEnded, ScriptNews};
+  use simpleharness_link::scripts::Script;
 
   let mut chat = begun();
   chat.calls("a", "run_command", json!({"command": "mine"}));
@@ -4118,8 +4228,7 @@ fn story_goes_on_after_a_check_of_the_goal_without_another_byline() {
 
 #[test]
 fn story_script_called_by_an_agent_opens_as_one_step_with_its_own_steps() {
-  use simpleharness_link::commands::Whose;
-  use simpleharness_link::scripts::{Called, ScriptEnded, ScriptNews};
+  use simpleharness_link::scripts::Called;
   let mut chat = begun();
   chat.calls("c", "use_command", json!({"name":"image"}));
   let run = chat.add(What::Runs {
@@ -4156,4 +4265,149 @@ fn story_script_called_by_an_agent_opens_as_one_step_with_its_own_steps() {
   assert_eq!(steps.len(), 1);
   assert!(says(&steps[0]).contains("boat.png"));
   assert!(!lines(&chat).contains(&"/image".to_owned()));
+}
+
+fn starts(chat: &mut Conversation, text: &str) -> u64 {
+  chat.add(What::Runs {
+    called: None,
+    name: text[1..].split(' ').next().unwrap().into(),
+    whose: Whose::Project,
+    file: "poster.js".into(),
+    text: text.into(),
+  })
+}
+
+fn of_script(chat: &mut Conversation, run: u64, what: ScriptNews) {
+  chat.add(What::OfScript { run, what });
+}
+
+fn shows_a_picture(chat: &mut Conversation, run: u64) {
+  let call = ToolCall {
+    id: "p".into(),
+    tool: "read_file".into(),
+    arguments: json!({"path": "boat.png", "picture": true}),
+  };
+  of_script(chat, run, ScriptNews::Step(Step::ToolCall(call)));
+  let picture = chat.keep(&scene::picture());
+  let what = ScriptNews::Step(Step::ToolResult {
+    id: "p".into(),
+    answer: ToolAnswer::ok("boat.png"),
+  });
+  chat.add_with(What::OfScript { run, what }, vec![picture]);
+}
+
+#[test]
+fn story_command_of_the_person_is_their_message_with_what_it_shows_below_its_line() {
+  let mut chat = begun();
+  chat.text("Done.");
+  chat.ends(Ended::Done);
+  let run = starts(&mut chat, "/poster a boat");
+  let waiting = told(&chat);
+  assert_eq!(after_the_byline(&chat), ["Done.", "> /poster a boat", "ran /poster"]);
+  let message = &waiting.lines[3];
+  let command = Command::Script {
+    name: "poster".into(),
+    file: "poster.js".into(),
+  };
+  assert!(matches!(&message.says, Says::You { command: Some(own), .. } if *own == command));
+  assert_eq!((message.key, waiting.lines[4].key), (Key::Entry(run), Key::Run(run)));
+  assert!(matches!(&waiting.lines[1].says, Says::Agent { ended: Some(_), .. }));
+
+  of_script(&mut chat, run, ScriptNews::Starts);
+  shows_a_picture(&mut chat, run);
+  of_script(&mut chat, run, ScriptNews::ShowsFile("boat.png".into()));
+  let markdown = ScriptNews::ShowsMarkdown {
+    text: "**Done.**".into(),
+    reads: Vec::new(),
+  };
+  of_script(&mut chat, run, markdown);
+  let notice = ScriptNews::Notice {
+    title: "Boat".into(),
+    text: "It is there".into(),
+  };
+  of_script(&mut chat, run, notice);
+  of_script(&mut chat, run, ScriptNews::Shows("Bye".into()));
+  of_script(&mut chat, run, ScriptNews::Ended(ScriptEnded::Done));
+  assert_eq!(
+    after_the_byline(&chat)[1..],
+    [
+      "> /poster a boat",
+      "ran /poster",
+      "/> 1 pictures",
+      "/> file boat.png",
+      "/> markdown **Done.**",
+      "/poster> notice Boat: It is there",
+      "/> Bye",
+    ]
+  );
+  let told = told(&chat);
+  let Says::Script(run) = &told.lines[4].says else {
+    panic!()
+  };
+  assert_eq!(run.steps.len(), 1);
+  let file = Pane::File {
+    path: "boat.png".into(),
+  };
+  assert_eq!(
+    step_of(&run.steps[0]).opens,
+    Opens::Pane(file),
+    "its picture stands below"
+  );
+}
+
+#[test]
+fn story_agent_that_goes_on_after_a_command_of_the_person_is_named_again() {
+  let mut chat = begun();
+  chat.text("I look.");
+  let run = starts(&mut chat, "/poster");
+  of_script(&mut chat, run, ScriptNews::Starts);
+  of_script(&mut chat, run, ScriptNews::Shows("One".into()));
+  chat.text("I go on.");
+  chat.uses("r", "read_file", json!({"path": "a.rs"}), "1\tHello");
+  of_script(&mut chat, run, ScriptNews::Shows("Two".into()));
+  of_script(&mut chat, run, ScriptNews::Shows("Three".into()));
+  of_script(&mut chat, run, ScriptNews::Ended(ScriptEnded::Done));
+  let before = told(&chat);
+  chat.text("All done.");
+  chat.ends(Ended::Done);
+  let shown = lines(&chat);
+  let reads = &shown[shown.iter().position(|line| line == "I go on.").unwrap() + 1];
+  assert_eq!(
+    shown,
+    [
+      "> Go",
+      "@Codex",
+      "I look.",
+      "> /poster",
+      "ran /poster",
+      "/> One",
+      "@Codex",
+      "I go on.",
+      reads,
+      "/poster> Two",
+      "/> Three",
+      "@Codex",
+      "All done.",
+    ]
+  );
+  let ended = |told: &Told| -> Vec<bool> {
+    let agents = told.lines.iter().filter_map(|line| match &line.says {
+      Says::Agent { ended, .. } => Some(ended.is_some()),
+      _ => None,
+    });
+    agents.collect()
+  };
+  assert_eq!(ended(&before), [false, false]);
+  assert_eq!(ended(&told(&chat)), [false, false, true]);
+}
+
+#[test]
+fn story_agent_that_has_said_nothing_yet_is_named_only_after_the_command() {
+  let mut chat = begun();
+  let run = starts(&mut chat, "/poster");
+  of_script(&mut chat, run, ScriptNews::Starts);
+  of_script(&mut chat, run, ScriptNews::Ended(ScriptEnded::Done));
+  assert_eq!(lines(&chat), ["> Go", "@Codex", "> /poster", "ran /poster"]);
+  chat.text("Hello.");
+  assert_eq!(lines(&chat), ["> Go", "> /poster", "ran /poster", "@Codex", "Hello."]);
 }

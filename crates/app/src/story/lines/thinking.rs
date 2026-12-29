@@ -148,13 +148,10 @@ impl Activity {
         return None;
       }
       thought.end = Some((at, ThoughtEnd::Interrupted));
-      thought.words = self.words.as_str().into();
     } else if !self.unblocked() {
       return None;
-    } else {
-      let start = self.words.ceil_char_boundary(self.words.len().saturating_sub(4096));
-      thought.words = self.words[start..].into();
     }
+    thought.words = self.words.as_str().into();
     Some(thought)
   }
 }

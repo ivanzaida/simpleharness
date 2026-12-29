@@ -21,8 +21,6 @@
   "no_longer_runs": "It no longer runs, and what it printed is not kept.",
   "opening": "The chat is being opened",
   "own_message_copied": "Planned by {{agent}}: {{words}}",
-  "plan": "Plan",
-  "plan_done": "{{done}} of {{all}} done",
   "planned": "Planned {{title}}",
   "printed": "What {{command}} printed",
   "sent_back": "sent back",

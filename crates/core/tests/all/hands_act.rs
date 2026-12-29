@@ -34,7 +34,10 @@ use desk::MadeUpDesk;
 use made::{Made, compile};
 use own::{Child, Own, ask, ask_with, automation, element, middle, place, text};
 
+mod behind;
+mod came_out;
 mod desk;
+mod layout;
 mod live;
 mod made;
 mod own;

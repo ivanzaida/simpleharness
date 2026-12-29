@@ -10,6 +10,7 @@ use simpleharness_link::scripts::{Count, Only, Since, Want};
 
 use super::{ALL, Approval, Asking, MARK, from_the_left, leads};
 use crate::controls::focus;
+use crate::controls::scrolled::WheelWithin;
 use crate::i18n::Words;
 use crate::rows::{changed, cut};
 use crate::theme::{Shade, Space, Type, height};
@@ -323,6 +324,7 @@ impl Asking {
     let body = ScrollVertical::new(body.ref_element(end))
       .ref_element(room)
       .with_scroll_state(self.scrolled.clone())
+      .on_scroll(WheelWithin::takes(ctx))
       .width(ALL)
       .flex_shrink(1.0)
       .min_height(0.0)

@@ -17,7 +17,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::question::{self, ChoiceOption, Picked};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
-use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, summed_up, to_the_end, your_message};
+use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, summed_up, your_message};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::explained::Explained;
@@ -29,8 +29,9 @@ use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::question::{Answer, Choice, End, Press, Question, Round, answers, choice};
 use simpleharness_ui::screen::{PATIENCE, now};
-use simpleharness_ui::step::{Opens, State, Word, step, sums_up, unanswered};
+use simpleharness_ui::step::{Opens, State, Thought, Word, step, sums_up, unanswered};
 use simpleharness_ui::theme::{self, Shade, Space};
+use simpleharness_ui::to_the_end::ToTheEnd;
 
 use crate::coloured::painted_in;
 use crate::controls::{Paper, rgb};
@@ -86,6 +87,15 @@ fn rendered(renders: &BTreeMap<&'static str, usize>, expected: &[(&str, usize)])
   assert_eq!(renders, expected);
 }
 
+fn way_to_the_end(id: &str, on_press: impl Fn() + Send + Sync + 'static) -> ToTheEnd {
+  ToTheEnd {
+    id: id.into(),
+    works: None,
+    has_new_answer: false,
+    on_press: Arc::new(on_press),
+  }
+}
+
 #[test]
 fn parts_are_as_large_as_drawn() {
   let choice_of = |name: &str, note: Option<&str>| Choice {
@@ -104,7 +114,7 @@ fn parts_are_as_large_as_drawn() {
     let named = |id: &str, part: Element| Row::new().width(656.0).child(part.id(id));
     let row = |id: &str, part: Element| Row::new().child(Column::new().id(id).child(part));
     let again = || [quiet("Try again").on_click(|_| {})];
-    let to_the_end = to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx);
+    let to_the_end = way_to_the_end("to-the-end", || {});
     Column::new()
       .spacing(Space::Xs)
       .child(named("short", message("Run the tests and review the change.")))
@@ -1109,7 +1119,7 @@ fn parts_the_buttons_of_the_chat_can_be_pressed() {
         Lines { added: 1, removed: 0 },
         does("changes"),
       ))
-      .child(to_the_end(&words).id("end").on_click(move |_| end()).mount(ctx))
+      .child(way_to_the_end("end", end))
       .child(fold(&words, "earlier", Fold::Earlier { hidden: 10 }, does("earlier")))
       .child(failed(
         ctx,
@@ -2404,4 +2414,32 @@ fn parts_a_path_in_a_notice_is_copied_as_it_is() {
   screen.drag((12.0, 18.0), (560.0, 18.0));
   screen.key("Ctrl+C");
   assert_eq!(screen.copied().as_deref(), Some(text));
+}
+
+#[test]
+fn a_thought_is_cut_between_lines_and_its_first_parts_stay_while_it_grows() {
+  let line = "Ä clue about the reader.\n";
+  for text in [
+    line.repeat(1000),
+    format!("{line}\n\n").repeat(1000),
+    "word ".repeat(5000),
+    "ä".repeat(9000),
+    line.replace('\n', "\r\n").repeat(1000),
+  ] {
+    let all: Vec<&str> = Thought::parts_of(&text).collect();
+    assert!(all.len() > 3 && all.iter().all(|part| !part.is_empty() && part.len() <= 4096));
+    let letters = |text: &str| text.chars().filter(|char| !char.is_whitespace()).count();
+    assert_eq!(all.iter().map(|part| letters(part)).sum::<usize>(), letters(&text));
+    if text.contains('\n') {
+      let joined = all.join("\n").replace('\r', "");
+      assert_eq!(joined, text.trim_end().replace('\r', ""));
+      assert!(all.iter().all(|part| !part.ends_with('\n')));
+    }
+    for end in (1..text.len()).step_by(997) {
+      let before: Vec<&str> = Thought::parts_of(&text[..text.floor_char_boundary(end)]).collect();
+      let stay = before.len().saturating_sub(1);
+      assert_eq!(before[..stay], all[..stay]);
+    }
+  }
+  assert_eq!(Thought::parts_of(" \n ").count(), 0);
 }

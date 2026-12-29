@@ -14552,7 +14552,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "Three steps or more between two texts of an agent are one folded line: what was done, the lines changed and the time. When the last step failed it says so in orange and stays folded. Opened, one tool used several times in a row is one line too. A picture, a question, a plan, a helper, a workflow and a background task stand alone, and so does what runs now. Thoughts between the steps divide nothing and are not named; opened, they stand where they were.",
+                  "content": "Three steps or more between two texts of an agent are one folded line: what was done, the lines changed and the time. When the last step failed it says so in orange and stays folded. Opened, one tool used several times in a row is one line too. Pictures that a step brought stand small at the right end of its line, three at most and then a number; a click opens one over the window. A question, a plan, a helper, a workflow and a background task stand alone, and so does what runs now. Thoughts between the steps divide nothing and are not named; opened, they stand where they were.",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -14803,6 +14803,125 @@
                           "content": "4 times, 36 s"
                         }
                       }
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "DDeSs",
+                  "name": "Step with Pictures",
+                  "width": "fill_container",
+                  "reusable": true,
+                  "gap": "$space-sm",
+                  "justifyContent": "space_between",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "id": "L0nXX",
+                      "type": "ref",
+                      "ref": "egk6Z",
+                      "name": "Steps Line",
+                      "variant": {
+                        "state": "done"
+                      },
+                      "descendants": {
+                        "mgxcD": {
+                          "content": "Ran"
+                        },
+                        "nhFzp": {
+                          "content": "2 commands, explored 5 files",
+                          "fontSize": "$size-label",
+                          "fontFamily": "$font-ui"
+                        },
+                        "hwRjb": {
+                          "content": "6 s"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "sJv7U",
+                      "name": "Step Pictures",
+                      "gap": "$space-xs",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "kqsbg",
+                          "name": "Small Picture",
+                          "width": 56,
+                          "height": 32,
+                          "stroke": "$edge",
+                          "strokeWidth": 1,
+                          "strokeAlignment": "inner",
+                          "fill": {
+                            "type": "image",
+                            "enabled": true,
+                            "url": "pictures/timetable-page-before.png",
+                            "mode": "cover"
+                          },
+                          "cornerRadius": "$radius-sm"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "CM67P",
+                          "name": "Small Picture",
+                          "width": 56,
+                          "height": 32,
+                          "stroke": "$edge",
+                          "strokeWidth": 1,
+                          "strokeAlignment": "inner",
+                          "fill": {
+                            "type": "image",
+                            "enabled": true,
+                            "url": "pictures/timetable-page-after.png",
+                            "mode": "cover"
+                          },
+                          "cornerRadius": "$radius-sm"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "j9YJNi",
+                          "name": "Small Picture",
+                          "width": 56,
+                          "height": 32,
+                          "stroke": "$edge",
+                          "strokeWidth": 1,
+                          "strokeAlignment": "inner",
+                          "fill": {
+                            "type": "image",
+                            "enabled": true,
+                            "url": "pictures/timetable-page-phone.png",
+                            "mode": "cover"
+                          },
+                          "cornerRadius": "$radius-sm"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "DHh9S",
+                          "name": "More Pictures",
+                          "width": 32,
+                          "height": 32,
+                          "stroke": "$edge",
+                          "strokeWidth": 1,
+                          "strokeAlignment": "inner",
+                          "cornerRadius": "$radius-sm",
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "ZxcYZ",
+                              "name": "More Pictures Text",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "content": "+2"
+                            }
+                          ]
+                        }
+                      ]
                     }
                   ]
                 }
@@ -15316,6 +15435,19 @@
                           "fontWeight": "$weight-regular",
                           "content": "Editing your message. When you send it, all that came after it is removed. Files stay as they are.",
                           "textGrowth": "fixed-width"
+                        },
+                        {
+                          "type": "text",
+                          "id": "iY6Y1",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Do Not Send",
+                          "enabled": false,
+                          "fill": "$text",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "content": "Don’t send"
                         },
                         {
                           "type": "icon",
@@ -16303,9 +16435,40 @@
                     "O1NEh": {
                       "content": "Changing a message that waits. It isn’t sent until you are done."
                     },
+                    "iY6Y1": {
+                      "enabled": true
+                    },
                     "gQPt0": {
                       "content": "Review the change and run all tests, also those of the nightly import.",
                       "fill": "$text"
+                    },
+                    "p7gMk": {
+                      "enabled": true
+                    }
+                  }
+                },
+                {
+                  "id": "Q1EfJ",
+                  "type": "ref",
+                  "ref": "NB1A9",
+                  "name": "A message that was sent before",
+                  "width": "fill_container",
+                  "descendants": {
+                    "ep5H4": {
+                      "enabled": true
+                    },
+                    "He1NO": {
+                      "icon": "history"
+                    },
+                    "O1NEh": {
+                      "content": "Sent before. Enter sends it again as a new message."
+                    },
+                    "iY6Y1": {
+                      "enabled": false
+                    },
+                    "gQPt0": {
+                      "fill": "$text",
+                      "content": "Review the change and run all tests, also those of the nightly import."
                     },
                     "p7gMk": {
                       "enabled": true
@@ -17096,45 +17259,44 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "A step of the browser. Its pictures stand under the folded line; opened, it has the script and what came back as well",
+                  "content": "A step of the browser. Its picture stands small at the end of the folded line; opened, the step has the script, the picture and what came back",
                   "textGrowth": "fixed-width"
                 },
                 {
-                  "id": "f65O0",
+                  "id": "rrYvC",
                   "type": "ref",
-                  "ref": "egk6Z",
+                  "ref": "DDeSs",
                   "name": "Used Browser Step folded",
-                  "variant": {
-                    "state": "done"
-                  },
                   "width": "fill_container",
                   "descendants": {
-                    "mgxcD": {
+                    "L0nXX/mgxcD": {
                       "content": "Used"
                     },
-                    "nhFzp": {
+                    "L0nXX/nhFzp": {
                       "content": "the browser",
                       "fontSize": "$size-label",
-                      "fontFamily": "$font-ui",
-                      "fontWeight": "$weight-regular"
+                      "fontFamily": "$font-ui"
                     },
-                    "hwRjb": {
+                    "L0nXX/hwRjb": {
                       "content": "localhost:8080, 4 s"
+                    },
+                    "kqsbg": {
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "pictures/timetable-page-phone.png",
+                        "mode": "cover"
+                      }
+                    },
+                    "CM67P": {
+                      "enabled": false
+                    },
+                    "j9YJNi": {
+                      "enabled": false
+                    },
+                    "DHh9S": {
+                      "enabled": false
                     }
-                  }
-                },
-                {
-                  "id": "eQ29l",
-                  "type": "ref",
-                  "ref": "RQbZS",
-                  "name": "Picture",
-                  "width": 167,
-                  "height": 240,
-                  "fill": {
-                    "type": "image",
-                    "enabled": true,
-                    "url": "pictures/timetable-page-phone.png",
-                    "mode": "cover"
                   }
                 },
                 {
@@ -28411,7 +28573,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "In the chat: yours above your message, 120 high; a tool’s under its line, at most 240 high. None of yours is narrower than 90, none of a tool’s than 120: of a very tall one you see the upper part",
+                  "content": "In the chat: yours above your message, 120 high; a tool’s in its opened step, at most 240 high, and small at the end of its line. None of yours is narrower than 90, none of a tool’s than 120: of a very tall one you see the upper part",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -52683,92 +52845,24 @@
                                           "content": "The import keeps that row now, but the page is older: it was built on Friday, before the fix. I’ll build it again and look at it."
                                         },
                                         {
-                                          "id": "DxpDN",
+                                          "id": "AxU7K",
                                           "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Ran Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Ran"
-                                            },
-                                            "nhFzp": {
-                                              "content": "cargo run -- build-site"
-                                            },
-                                            "hwRjb": {
-                                              "content": "4 s"
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "lR1za",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Ran Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Ran"
-                                            },
-                                            "nhFzp": {
-                                              "content": "npx playwright screenshot http://localhost:8080 page.png"
-                                            },
-                                            "hwRjb": {
-                                              "content": "2 s"
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "type": "frame",
-                                          "id": "oObtB",
-                                          "name": "Opened Picture",
+                                          "ref": "DDeSs",
+                                          "name": "Steps with Pictures",
                                           "width": "fill_container",
-                                          "layout": "vertical",
-                                          "gap": "$space-sm",
-                                          "children": [
-                                            {
-                                              "id": "yllUe",
-                                              "type": "ref",
-                                              "ref": "egk6Z",
-                                              "name": "Read Step",
-                                              "variant": {
-                                                "state": "open"
-                                              },
-                                              "descendants": {
-                                                "nCu0J": {
-                                                  "content": "Read"
-                                                },
-                                                "F5HjS": {
-                                                  "content": "page.png",
-                                                  "fontSize": "$size-label",
-                                                  "fontFamily": "$font-ui",
-                                                  "fontWeight": "$weight-regular",
-                                                  "fill": "$link"
-                                                },
-                                                "rKpNA": {
-                                                  "enabled": false
-                                                }
-                                              }
+                                          "descendants": {
+                                            "L0nXX/nhFzp": {
+                                              "content": "2 commands, explored 3 files",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui"
                                             },
-                                            {
-                                              "id": "s4uyP",
-                                              "type": "ref",
-                                              "ref": "RQbZS",
-                                              "name": "Picture",
-                                              "width": 384,
-                                              "height": 240,
-                                              "fill": {
-                                                "type": "image",
-                                                "enabled": true,
-                                                "url": "pictures/timetable-page-after.png",
-                                                "mode": "cover"
-                                              }
+                                            "L0nXX/hwRjb": {
+                                              "content": "7 s"
+                                            },
+                                            "DHh9S": {
+                                              "enabled": false
                                             }
-                                          ]
+                                          }
                                         },
                                         {
                                           "id": "j7GLyC",
@@ -53071,92 +53165,24 @@
                                           "content": "The import keeps that row now, but the page is older: it was built on Friday, before the fix. I’ll build it again and look at it."
                                         },
                                         {
-                                          "id": "UAoL8",
+                                          "id": "VUnOq",
                                           "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Ran Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Ran"
-                                            },
-                                            "nhFzp": {
-                                              "content": "cargo run -- build-site"
-                                            },
-                                            "hwRjb": {
-                                              "content": "4 s"
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "gJDkJ",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Ran Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Ran"
-                                            },
-                                            "nhFzp": {
-                                              "content": "npx playwright screenshot http://localhost:8080 page.png"
-                                            },
-                                            "hwRjb": {
-                                              "content": "2 s"
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "type": "frame",
-                                          "id": "RCtAm",
-                                          "name": "Opened Picture",
+                                          "ref": "DDeSs",
+                                          "name": "Steps with Pictures",
                                           "width": "fill_container",
-                                          "layout": "vertical",
-                                          "gap": "$space-sm",
-                                          "children": [
-                                            {
-                                              "id": "A1Lb9",
-                                              "type": "ref",
-                                              "ref": "egk6Z",
-                                              "name": "Read Step",
-                                              "variant": {
-                                                "state": "open"
-                                              },
-                                              "descendants": {
-                                                "nCu0J": {
-                                                  "content": "Read"
-                                                },
-                                                "F5HjS": {
-                                                  "fill": "$link",
-                                                  "content": "page.png",
-                                                  "fontSize": "$size-label",
-                                                  "fontFamily": "$font-ui",
-                                                  "fontWeight": "$weight-regular"
-                                                },
-                                                "rKpNA": {
-                                                  "enabled": false
-                                                }
-                                              }
+                                          "descendants": {
+                                            "L0nXX/nhFzp": {
+                                              "content": "2 commands, explored 3 files",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui"
                                             },
-                                            {
-                                              "id": "y0uKh",
-                                              "type": "ref",
-                                              "ref": "RQbZS",
-                                              "name": "Picture",
-                                              "width": 384,
-                                              "height": 240,
-                                              "fill": {
-                                                "type": "image",
-                                                "enabled": true,
-                                                "url": "pictures/timetable-page-after.png",
-                                                "mode": "cover"
-                                              }
+                                            "L0nXX/hwRjb": {
+                                              "content": "7 s"
+                                            },
+                                            "DHh9S": {
+                                              "enabled": false
                                             }
-                                          ]
+                                          }
                                         },
                                         {
                                           "id": "QQ9Ok",
@@ -66853,41 +66879,40 @@
                                           "content": "I’ll open it at the width of a phone."
                                         },
                                         {
-                                          "id": "A3yLt",
+                                          "id": "C1qsy4",
                                           "type": "ref",
-                                          "ref": "egk6Z",
+                                          "ref": "DDeSs",
                                           "name": "Used Browser Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
                                           "width": "fill_container",
                                           "descendants": {
-                                            "mgxcD": {
+                                            "L0nXX/mgxcD": {
                                               "content": "Used"
                                             },
-                                            "nhFzp": {
+                                            "L0nXX/nhFzp": {
                                               "content": "the browser",
                                               "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
+                                              "fontFamily": "$font-ui"
                                             },
-                                            "hwRjb": {
+                                            "L0nXX/hwRjb": {
                                               "content": "localhost:8080, 4 s"
+                                            },
+                                            "kqsbg": {
+                                              "fill": {
+                                                "type": "image",
+                                                "enabled": true,
+                                                "url": "pictures/timetable-page-phone.png",
+                                                "mode": "cover"
+                                              }
+                                            },
+                                            "CM67P": {
+                                              "enabled": false
+                                            },
+                                            "j9YJNi": {
+                                              "enabled": false
+                                            },
+                                            "DHh9S": {
+                                              "enabled": false
                                             }
-                                          }
-                                        },
-                                        {
-                                          "id": "W30xX",
-                                          "type": "ref",
-                                          "ref": "RQbZS",
-                                          "name": "Picture",
-                                          "width": 167,
-                                          "height": 240,
-                                          "fill": {
-                                            "type": "image",
-                                            "enabled": true,
-                                            "url": "pictures/timetable-page-phone.png",
-                                            "mode": "cover"
                                           }
                                         },
                                         {
@@ -84189,6 +84214,421 @@
               ]
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "f6zlS",
+          "x": 11296,
+          "y": 18040,
+          "name": "Next Message Suggested",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "zc5eZ",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "Gk0Fg",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container"
+                },
+                {
+                  "type": "frame",
+                  "id": "QqqNp",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "y5m8ZV",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "fQqFt",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "cnBk5",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "dcZrE",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "ulqo1",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "CpXLW",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "long"
+                                      },
+                                      "descendants": {
+                                        "k4FKWd": {
+                                          "content": "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "V5V5Q",
+                                      "name": "Claude Code Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "s0HGcm",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Claude Code Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "claude"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Claude Code"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Opus 5.6"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "kQP2h",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "1 file, 1 search",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "QcYDh",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The loop only keeps lines that end with a newline, so a file without one at the end loses its last row. I’ll remove that check."
+                                        },
+                                        {
+                                          "id": "HzCsr",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "fill": "$link",
+                                              "content": "csv.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+1"
+                                            },
+                                            "pzxiI": {
+                                              "enabled": true,
+                                              "content": "−1"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "jBuF3",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Delegated Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Delegated"
+                                            },
+                                            "nhFzp": {
+                                              "content": "tests to DeepSeek",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+22"
+                                            },
+                                            "hwRjb": {
+                                              "content": "1 min 14 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "C0tcS",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "Fixed. A last line without a newline is now kept, and three tests cover it. I haven’t run them yet."
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "JVdDk",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "Run the tests and review the change."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "BEETY",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "X45a9a",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "pg9Gk",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "3 files",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "Y43vj",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The fix looks right. I’ll run the new tests to be sure."
+                                        },
+                                        {
+                                          "id": "C5IRBO",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test --test csv_rows"
+                                            },
+                                            "hwRjb": {
+                                              "content": "3 passed, 6 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "djUeA",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "All three tests pass and the fix is right. One thing that was there before: a blank line inside a file goes to parse_row, which rejects it and stops the import. I haven’t changed that."
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "WvePR",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "MbVLE",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Commit this and push",
+                                      "fill": "$soft"
+                                    },
+                                    "uXKJi": {
+                                      "enabled": true,
+                                      "content": "Tab to take it"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "V9dNAi",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "lzVi7",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "QwPLx",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "jnrAW": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -84468,6 +84908,64 @@
                                   "lineHeight": "$leading",
                                   "content": "The workspace is the project folder and its trusted folders. You can change the mode in any chat, under the message box.",
                                   "textGrowth": "fixed-width"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "RrVec",
+                              "name": "Suggestions Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "Irz2d",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Suggestions Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Message box"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "Twij4",
+                                  "name": "Suggestions Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "kFROh",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Suggestions Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Suggest my next message"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "In grey in the empty box after each reply, and Tab takes it. Each is one more short request to the model of the chat."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "Z9pS8": {
+                                          "enabled": true
+                                        }
+                                      }
+                                    }
+                                  ]
                                 }
                               ]
                             },

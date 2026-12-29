@@ -270,8 +270,12 @@ unsafe extern "system" fn draws(window: HWND, message: u32, what: WPARAM, about:
 }
 
 fn post(window: Handle, message: u32) {
-  // SAFETY: it says nothing but its number.
-  let _ = unsafe { PostMessageW(Some(window.into()), message, WPARAM(0), LPARAM(0)) };
+  post_with(window, message, 0);
+}
+
+pub fn post_with(window: Handle, message: u32, what: usize) {
+  // SAFETY: it says nothing but two numbers.
+  let _ = unsafe { PostMessageW(Some(window.into()), message, WPARAM(what), LPARAM(0)) };
 }
 
 pub fn ask(window: Handle, message: u32, what: usize, about: isize) -> isize {

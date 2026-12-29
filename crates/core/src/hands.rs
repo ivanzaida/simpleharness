@@ -52,6 +52,11 @@ pub enum Trouble {
   Renumbered(String),
   #[error("{app} does not answer. Wait and look again, or tell the user that it hangs.")]
   Hangs { app: String },
+  #[error(
+    "{app} does not answer. Wait and look again, or tell the user that it hangs. Before that {done} of the {all} signs \
+     were typed."
+  )]
+  HangsWhileTyping { app: String, done: usize, all: usize },
   /// A script that catches it ends all the same.
   #[error("{0}")]
   Stopped(Why),
@@ -204,6 +209,13 @@ pub enum Target {
   Focus,
 }
 
+/// Of a text that was typed and what stands there now, only what differs with a little around it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CameOut {
+  pub meant: String,
+  pub is: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct Aim {
   /// `None` where the app tells Windows nothing of its controls.
@@ -321,6 +333,11 @@ pub trait Act {
 
   /// Until nothing has changed for a moment, or a limit is reached. [`Act::act`] ends with it.
   fn settle(&mut self, look: &mut dyn Look, window: &Window) -> Result<(), Trouble>;
+
+  /// Since it was last asked, and only where a field says what stands in it.
+  fn came_out_differently(&mut self) -> Vec<CameOut> {
+    Vec::new()
+  }
 }
 
 #[derive(Clone, Debug, PartialEq)]

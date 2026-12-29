@@ -1,12 +1,14 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use lurq::app::ctx::Ctx;
+use lurq::app::events::ScrollEvent;
 use lurq::components::VirtualizedList;
-use lurq::core::{ElementRef, Signal};
-use simpleharness_ui::controls::scrolled::{NEAR, Scrolled};
+use lurq::core::{ElementRect, ElementRef, Signal};
+use simpleharness_ui::controls::scrolled::{NEAR, Scrolled, WheelWithin};
 use simpleharness_ui::signals::set;
 
+use crate::known::lock;
 use crate::story::Key;
 
 /// Within so much above the end of the view lies the button that leads to the end.
@@ -18,12 +20,17 @@ pub struct Reading(Arc<Inner>);
 struct Inner {
   scrolled: Scrolled,
   is_away: Signal<bool>,
+  last_seen_answer: Signal<Option<u64>>,
+  within: WheelWithin,
+  turned: Mutex<Option<Turned>>,
+  turns: Signal<u64>,
   kept: Mutex<Kept>,
 }
 
 struct Kept {
   heights: HashMap<Key, f32>,
-  steps: HashMap<Key, (ElementRef, bool)>,
+  steps: HashMap<Key, Placed>,
+  last_placed: u64,
   moved: Option<Moved>,
   y: f32,
   is_at_end: bool,
@@ -31,15 +38,32 @@ struct Kept {
   folded: Option<Folded>,
 }
 
+#[derive(Clone, Copy)]
+enum Turned {
+  By(f32),
+  /// A notch glides, and further ones add to where it is going.
+  Glides(f32),
+}
+
+struct Placed {
+  step: ElementRef,
+  nested: bool,
+  number: u64,
+}
+
 #[derive(Clone)]
 struct Opened {
   step: ElementRef,
+  thought: Option<u64>,
+  grows: bool,
   height: f32,
 }
 
 struct Moved {
   step: ElementRef,
-  was_at: f32,
+  was: ElementRect,
+  /// Which share of it stood above the view, for in a group it is narrower and so higher.
+  read: f32,
   priority: (bool, bool),
 }
 
@@ -62,9 +86,14 @@ impl Default for Reading {
     Self(Arc::new(Inner {
       scrolled,
       is_away: Signal::new(false),
+      last_seen_answer: Signal::new(None),
+      within: WheelWithin::default(),
+      turned: Mutex::default(),
+      turns: Signal::new(0),
       kept: Mutex::new(Kept {
         heights: HashMap::new(),
         steps: HashMap::new(),
+        last_placed: 0,
         moved: None,
         y: 0.0,
         is_at_end: true,
@@ -82,6 +111,51 @@ impl Reading {
 
   pub fn is_away(&self) -> &Signal<bool> {
     &self.0.is_away
+  }
+
+  pub fn last_seen_answer(&self) -> &Signal<Option<u64>> {
+    &self.0.last_seen_answer
+  }
+
+  pub fn covered_below(&self) -> &Signal<f32> {
+    &self.scrolled().covered_below
+  }
+
+  pub fn within(&self) -> &WheelWithin {
+    &self.0.within
+  }
+
+  /// For what lies over the lines and not within them, which would not hear a wheel that turns there. Whether something in it
+  /// scrolls instead is known only after this.
+  pub fn hears_wheel(&self) -> impl Fn(ScrollEvent) + Send + Sync + 'static {
+    let reading = self.clone();
+    move |event: ScrollEvent| {
+      if event.delta_y == 0.0 {
+        return;
+      }
+      reading.0.within.turns();
+      let mut turned = lock(&reading.0.turned);
+      *turned = Some(match (*turned, event.notched) {
+        (Some(Turned::By(by)), false) => Turned::By(by - event.delta_y),
+        (_, false) => Turned::By(-event.delta_y),
+        (Some(Turned::Glides(to)), true) => Turned::Glides(to - event.delta_y),
+        (_, true) => Turned::Glides(reading.scrolled().scroll.scroll_target().1 - event.delta_y),
+      });
+      drop(turned);
+      reading.0.turns.update(|turns| *turns += 1);
+    }
+  }
+
+  /// In a render, for only there lurq lets something glide.
+  pub fn goes_with_the_wheel(&self, ctx: &Ctx) {
+    self.0.turns.get();
+    let turned = lock(&self.0.turned).take();
+    let scroll = &self.scrolled().scroll;
+    match turned.filter(|_| !self.0.within.is_taken()) {
+      Some(Turned::By(by)) => scroll.scroll_by(0.0, by),
+      Some(Turned::Glides(to)) => ctx.scroll_state_to(scroll, 0.0, to),
+      None => {}
+    }
   }
 
   pub fn list<'c, T>(&self, ctx: &'c mut Ctx, lines: &Arc<Vec<T>>) -> VirtualizedList<'c, T> {
@@ -112,6 +186,20 @@ impl Reading {
   /// What is opened at the end would push its own line away from under the pointer. So nothing moves then but what has to,
   /// for it to be seen. An output or a picture can come some time after it was opened, and is seen as well.
   pub fn opens(&self, step: &ElementRef) {
+    self.follows(step, None, false);
+  }
+
+  pub fn opens_thought(&self, step: &ElementRef, thought: u64, grows: bool) {
+    self.folds_thought(thought);
+    self.follows(step, Some(thought), grows);
+  }
+
+  pub fn folds_thought(&self, thought: u64) {
+    let is_of_it = |key: &Key| matches!(key, Key::Thought(of, _) if *of == thought);
+    self.lock().heights.retain(|key, _| !is_of_it(key));
+  }
+
+  fn follows(&self, step: &ElementRef, thought: Option<u64>, grows: bool) {
     let scroll = &self.scrolled().scroll;
     scroll.set_sticks_to_end(false);
     // lurq also stays where it was asked to go, until it is asked for something else.
@@ -120,6 +208,8 @@ impl Reading {
     kept.y = scroll.scroll_y();
     kept.opened = Some(Opened {
       step: step.clone(),
+      thought,
+      grows,
       height: step.height(),
     });
   }
@@ -132,38 +222,65 @@ impl Reading {
     });
   }
 
-  pub fn step(&self, key: Key, step: &ElementRef, nested: bool, open: bool) {
-    if !matches!(key, Key::Entry(_)) {
-      return;
+  /// The number is for [`Self::leaves`].
+  pub fn step(&self, key: Key, step: &ElementRef, nested: bool, open: bool) -> u64 {
+    let is_words = matches!(key, Key::Thought(..));
+    if !is_words && !matches!(key, Key::Entry(_)) {
+      return 0;
     }
     let mut kept = self.lock();
-    let Some((old, was_nested)) = kept.steps.insert(key, (step.clone(), nested)) else {
-      return;
+    kept.last_placed += 1;
+    let number = kept.last_placed;
+    let placed = Placed {
+      step: step.clone(),
+      nested,
+      number,
+    };
+    let Some(Placed {
+      step: old,
+      nested: was_nested,
+      ..
+    }) = kept.steps.insert(key, placed)
+    else {
+      return number;
     };
     // Prefer the output being read, then a step already inside the group over the call that just joined it.
     let priority = (open, was_nested);
-    if !nested || kept.moved.as_ref().is_some_and(|moved| moved.priority >= priority) {
-      return;
+    if !nested || is_words && kept.is_at_end || kept.moved.as_ref().is_some_and(|moved| moved.priority >= priority) {
+      return number;
     }
-    let view = self.scrolled().region.bounds();
-    let was = old.bounds();
-    if was.y < view.y + view.height && was.y + was.height > view.y {
+    let (view, was) = (self.scrolled().region.bounds(), old.bounds());
+    if was.y < view.y + view.height - self.covered_below().get_untracked() && was.y + was.height > view.y {
       kept.moved = Some(Moved {
         step: step.clone(),
-        was_at: was.y,
+        was,
+        read: match is_words {
+          true => ((view.y - was.y) / was.height).max(0.0),
+          false => 0.0,
+        },
         priority,
       });
+    }
+    number
+  }
+
+  /// lurq leaves the bounds of an element that is gone as they were. In a group its place is taken before it goes.
+  pub fn leaves(&self, key: Key, number: u64) {
+    let mut kept = self.lock();
+    if kept.steps.get(&key).is_some_and(|placed| placed.number == number) {
+      kept.steps.remove(&key);
     }
   }
 
   fn keep_step_in_view(&self) -> bool {
     let mut kept = self.lock();
-    kept.steps.retain(|_, (step, _)| step.is_attached());
+    kept.steps.retain(|_, placed| placed.step.is_attached());
     let Some(moved) = kept.moved.take() else { return false };
     if !moved.step.is_attached() {
       return false;
     }
-    let by = moved.step.y() - moved.was_at;
+    let (now, was) = (moved.step.bounds(), moved.was);
+    let by = now.y - was.y + (moved.read * (now.height - was.height)).round();
     let scroll = &self.scrolled().scroll;
     if by != 0.0 {
       scroll.set_scroll(0.0, scroll.scroll_y() + by);
@@ -207,10 +324,21 @@ impl Reading {
   fn follows_what_was_opened(&self) -> bool {
     let scroll = &self.scrolled().scroll;
     let mut kept = self.lock();
-    let Some(Opened { step, height: was }) = kept.opened.clone() else {
+    let Some(Opened {
+      step,
+      thought,
+      grows,
+      height: was,
+    }) = kept.opened.clone()
+    else {
       return false;
     };
-    let height = step.height();
+    let words = kept.heights.iter().filter_map(|(key, height)| match key {
+      Key::Thought(of, _) if Some(*of) == thought => Some(*height),
+      _ => None,
+    });
+    let words = words.reduce(|all, height| all + height);
+    let height = step.height() + words.unwrap_or_default();
     let moved = |y: f32| (y - kept.y).abs() > NEAR / 2.0;
     let has_moved = moved(scroll.scroll_y()) || moved(scroll.scroll_target().1);
     if has_moved || height < was || !step.is_attached() {
@@ -221,21 +349,34 @@ impl Reading {
     }
     kept.opened = Some(Opened {
       step: step.clone(),
+      thought,
+      grows,
       height,
     });
+    // The rows of a thought are measured only after this has run for the layout they came with.
+    let is_to_come = thought.is_some() && words.is_none();
     // A regrouped step already anchors the scroll. Revealing its taller parent would scroll twice.
     let has_grown = height > was && kept.moved.is_none();
     drop(kept);
     if has_grown {
-      self.reveal(&step);
+      self.reveal(&step, height);
+      if grows {
+        // Whoever is at the end with all of it in view follows it from here on.
+        self.lock().opened = None;
+        scroll.set_sticks_to_end(true);
+      }
     }
-    has_grown
+    has_grown || is_to_come
   }
 
-  fn reveal(&self, step: &ElementRef) {
-    let Scrolled { scroll, region, .. } = self.scrolled();
+  fn reveal(&self, step: &ElementRef, height: f32) {
+    let Scrolled {
+      scroll,
+      region,
+      covered_below,
+    } = self.scrolled();
     let (step, view) = (step.bounds(), region.bounds());
-    let below = step.y + step.height + BUTTON - view.y - view.height;
+    let below = step.y + height + BUTTON + covered_below.get_untracked() - view.y - view.height;
     let by = below.min(step.y - view.y);
     if by > 0.0 {
       scroll.set_scroll(0.0, scroll.scroll_y() + by);
@@ -243,6 +384,6 @@ impl Reading {
   }
 
   fn lock(&self) -> MutexGuard<'_, Kept> {
-    self.0.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    lock(&self.0.kept)
   }
 }

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
-use lurq::app::events::KeyboardEvent;
+use lurq::app::events::{KeyboardEvent, ScrollEvent};
 use lurq::app::theme::{BorderSize, IconSize, ShadowStyle};
 use lurq::components::{Column, Popup, Row, ScrollVertical, Text, TextInput, TextInputController};
 use lurq::core::{ElementRef, Signal};
@@ -189,6 +189,10 @@ impl Scroll {
     Self(self.0.with_scroll_state(state))
   }
 
+  pub(crate) fn on_scroll(self, hears: impl Fn(ScrollEvent) + Send + Sync + 'static) -> Self {
+    Self(self.0.on_scroll(hears))
+  }
+
   /// lurq gives the bar each press within four pixels of its track, and not of its thumb. As wide as the thumb and so far to
   /// the edge, the track leaves the rows beside the gap all of theirs.
   pub(crate) fn bar_in(self, ctx: &Ctx, gap: Space) -> Self {
@@ -365,6 +369,15 @@ impl Component for RenameField {
       .child(field)
       .with_children(below.map(|why| refusal(&self.field.element_ref(), &why)))
   }
+}
+
+pub(crate) fn framed(column: Column) -> Column {
+  column
+    .width(ALL)
+    .padding_horizontal(Space::Lg)
+    .padding_vertical(Space::Md)
+    .rounded(Radius::Xl)
+    .border_inside(1.0, Shade::Line)
 }
 
 /// Not disabled: lurq takes the focus from such a button, and here it stays for when it can be pressed again.

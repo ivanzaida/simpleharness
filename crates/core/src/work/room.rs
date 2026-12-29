@@ -146,6 +146,7 @@ pub struct Room {
 }
 
 struct NotForHelpers {
+  chat_history: Arc<dyn Tool>,
   present_plan: Arc<dyn Tool>,
   schedule: Arc<dyn Tool>,
   others: Arc<dyn Others>,
@@ -162,7 +163,11 @@ struct ForTurn {
 impl Shelf for NotForHelpers {
   fn tools(&self) -> Vec<Arc<dyn Tool>> {
     let for_turn = self.for_turn.read().unwrap_or_else(PoisonError::into_inner);
-    let mut tools = vec![self.present_plan.clone(), self.schedule.clone()];
+    let mut tools = vec![
+      self.present_plan.clone(),
+      self.schedule.clone(),
+      self.chat_history.clone(),
+    ];
     tools.extend(for_turn.send_message.clone());
     tools.extend(self.with_others.iter().cloned());
     tools.extend(for_turn.others.iter().cloned());
@@ -183,8 +188,7 @@ impl Room {
         .is_some_and(|chat| chat.is_answering() || chat.has_helpers_at_work())
     };
     let turn_of = move |who: &Who| in_turn.upgrade()?.turn_of(who);
-    let (questions, changes, programs) = (chat.questions(), chat.changes(), chat.programs());
-    let kit = Kit::open(parts, listed, questions, changes, programs, works, turn_of).await?;
+    let kit = Kit::open(parts, listed, &chat, works, turn_of).await?;
     kit.keep_folders();
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
     chat.stop_turn().await;
@@ -207,6 +211,7 @@ impl Room {
     looked_at.into_iter().for_each(|helper| chat.has_looked_at(helper));
     let others: Arc<dyn Others> = Arc::new(OfRoom::new(kit.parts().clone(), &chat, &kit));
     let not_for_helpers = Arc::new(NotForHelpers {
+      chat_history: kit.chat_history.clone(),
       present_plan: Arc::new(PresentPlan::new(chat.questions(), kit.desk.clone())),
       schedule: Arc::new(Schedule::new(chat.plans(), clock)),
       with_others: vec![
@@ -539,6 +544,7 @@ impl Room {
     let agent = self.kit.agent(&account).await.map_err(of_settings)?;
 
     self.kit.renew().await?;
+    self.kit.chat_history.renew().await;
     let access = self.kit.computer.access();
     let send_message = SendMessage {
       helpers: Arc::downgrade(&self.helpers),

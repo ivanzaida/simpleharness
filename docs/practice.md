@@ -70,6 +70,8 @@ The first word of a message says what the agent does, in every chat and with eve
 | `review` | has the project reviewed by a helper with the role `reviewer`, which can only read and says so when it wants to change something |
 | `tally` | finds and calls `/tally` as the agent and reports the line count. Open the step to see which files it read |
 | `later` | asks whether it may write to itself in two minutes, and then every five minutes, three times; the first one does `read`, the others `command` |
+| `lookup` | searches all that was said in the chat for `csv`, best after `read`. It finds the tool for that first, and has it at once after `full` or `/compact` |
+| `reread` | reads the first three messages of the chat word for word, and repeats them |
 | `page` | asks for a page of the web, http://ferries.example/timetable |
 | `browser` | asks to open http://ferries.example/tickets, looks at it, books a ticket there and takes two pictures |
 | `computer` | asks to use the program Parcel List, looks at it, asks for your mouse and keyboard, and marks a parcel as paid, which takes three seconds. First switch it on under General |
@@ -109,6 +111,7 @@ There are commands in JavaScript as well, in the menu of `/` from task 110 on. E
 | `/changelog 0.5.0` | runs git, gives the agent something to do that begins with `read`, and writes `CHANGELOG.md`. Without a version it asks for one |
 | `/standup` | has no manifest, so it wants nothing: asks for words and for a choice, and fills the message box |
 | `/build` | shows a line, and fails because it wants `npm`, which it has not named |
+| `/poster` | shows the picture `harbour.png`, a line with its path that opens it, and a text in Markdown with a table. With the name of a picture that is not there, such as `/poster gone.png`, it fails and says why |
 | `/publish` | gives the secret `FERRY_API_KEY` to a program, and shows what that prints. If it is not there, "Add secret" opens |
 | `/endless` | shows a line and goes on until Stop |
 | `/tally` | one of the person's own: reads the code and says how many lines are new since the last time |

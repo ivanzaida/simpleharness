@@ -42,8 +42,8 @@ fn at(screen: &mut Screen<'_>, id: &str) -> Option<(f32, f32)> {
   })
 }
 
-fn lines(screen: &Screen<'_>) -> ElementRect {
-  screen.desk.side.lines().bounds()
+fn lines(screen: &mut Screen<'_>) -> ElementRect {
+  screen.bounds("lines-in-sight")
 }
 
 fn is_marked(screen: &mut Screen<'_>, id: &str) -> bool {
@@ -555,7 +555,7 @@ fn frame_keeps_the_pane_that_a_press_on_the_lines_opens() {
           "{width}: {opens:?}"
         );
       }
-      let lines = lines(&screen);
+      let lines = lines(&mut screen);
       screen.click_at(lines.x + 4.0, step.center().1, MouseButton::Left, 1);
       screen.settle();
       assert!(side.panes().get_untracked().is_empty(), "{width}: beside the step");
@@ -602,7 +602,7 @@ fn frame_makes_a_pane_as_wide_as_the_window() {
   side.enlarge(true);
   screen.settle();
   assert!(!screen.is_there("place-of-sidebar") && !screen.is_there("place-of-details"));
-  let (pane, lines) = (screen.bounds("place-of-panes"), lines(&screen));
+  let (pane, lines) = (screen.bounds("place-of-panes"), lines(&mut screen));
   assert_eq!((pane.x, pane.width), (8.0, SIZE.0 as f32 - 16.0));
   assert_eq!((pane.y, pane.height), (lines.y, lines.height));
   side.enlarge(false);
@@ -760,7 +760,7 @@ fn frame_lays_over_the_page_what_has_no_place_beside_it() {
   assert!(!screen.is_there("sidebar-over"), "one at a time");
   assert!(is_marked(&mut screen, "title-bar-details"));
   screen.picture("frame-details-over");
-  let (details, lines) = (screen.bounds("details-over"), lines(&screen));
+  let (details, lines) = (screen.bounds("details-over"), lines(&mut screen));
   assert_eq!((details.x + details.width, details.width), (792.0, 312.0));
   assert_eq!((details.y, details.height), (lines.y, lines.height));
   screen.resize(SIZE.0, SIZE.1);
@@ -1018,7 +1018,7 @@ fn frame_leads_whoever_opens_a_pane_in_the_details_into_it_and_back() {
       screen.key("Enter");
       assert!(has_focus_in(&mut screen, "place-of-panes"), "{row} at {width}");
       assert!(!screen.is_there("place-of-details"), "{row} at {width}");
-      let covers = screen.bounds("place-of-panes").x < lines(&screen).x + lines(&screen).width;
+      let covers = screen.bounds("place-of-panes").x < lines(&mut screen).x + lines(&mut screen).width;
       assert_eq!(covers, lies_over, "{row} at {width}");
       screen.key("Tab");
       assert!(has_focus_in(&mut screen, "place-of-panes"), "{row} at {width}");

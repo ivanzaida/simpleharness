@@ -13,7 +13,7 @@ pub struct BuiltIn {
 }
 
 /// The settings show them in this order. Not all of them are [on](on).
-pub const BUILT_IN: [BuiltIn; 30] = [
+pub const BUILT_IN: [BuiltIn; 31] = [
   tool("read_file", None),
   tool("list_files", None),
   tool("search", None),
@@ -26,6 +26,7 @@ pub const BUILT_IN: [BuiltIn; 30] = [
   tool("skill", None),
   tool("delegate", None),
   tool("helpers", None),
+  tool("chat_history", None),
   tool("list_chats", None),
   tool("start_chat", None),
   tool("hold_file", None),

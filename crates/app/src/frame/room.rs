@@ -241,6 +241,10 @@ impl Layout {
     &self.0.over_anchor
   }
 
+  pub fn covers_the_lines(&self) -> bool {
+    self.0.fit.get().panes == Some(Stands::Over { is_large: true })
+  }
+
   pub fn has_sidebar(&self) -> bool {
     self.0.fit.get().sidebar && self.0.desk.side.sidebar().get()
   }

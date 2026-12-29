@@ -191,7 +191,7 @@ impl Conversation {
     self.add_with(what, Vec::new())
   }
 
-  fn add_with(&mut self, what: What, pictures: Vec<Picture>) -> u64 {
+  pub fn add_with(&mut self, what: What, pictures: Vec<Picture>) -> u64 {
     let length = length(&what);
     if length == 0 {
       // An empty piece of a text gets no number.

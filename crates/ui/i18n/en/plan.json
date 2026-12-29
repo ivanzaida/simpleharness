@@ -1,6 +1,8 @@
 {
   "at_work": "At work",
+  "count": "{{done}} of {{all}} done",
   "done": "Done",
+  "plan": "Plan",
   "show_earlier": "Show earlier",
   "stopped_here": "Stopped here",
   "to_come": "To come"

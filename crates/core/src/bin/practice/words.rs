@@ -15,13 +15,14 @@ mod files;
 mod goal;
 mod helpers;
 mod later;
+mod looking_back;
 pub mod programs;
 mod together;
 mod web;
 
 const FIRST_WEEK: u32 = 24;
 
-pub const WORDS: [(&str, &str); 56] = [
+pub const WORDS: [(&str, &str); 58] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -107,6 +108,8 @@ pub const WORDS: [(&str, &str); 56] = [
     "later",
     "plans a message to itself in two minutes, and one that comes again every five minutes",
   ),
+  ("lookup", "searches all that was said in this chat for a word"),
+  ("reread", "reads the first messages of this chat, word for word"),
   ("page", "reads a page of the web"),
   (
     "browser",
@@ -194,6 +197,8 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
       }
     }
     "later" => later::later(scene).await,
+    "lookup" => looking_back::search(scene).await,
+    "reread" => looking_back::read(scene).await,
     "page" => web::page(scene).await,
     "browser" => web::browser(scene).await,
     "link" => web::link(scene).await,

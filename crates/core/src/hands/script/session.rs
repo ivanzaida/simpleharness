@@ -12,8 +12,8 @@ use super::words::{Awaited, Spot, Step, refused};
 use crate::hands::look::Tree;
 use crate::hands::look::text::{even_if_out_of_sight, numbered, usual_lines, with_its_card};
 use crate::hands::{
-  Act, Action, Allowed, Call, Control, Done, Handle, Largest, Look, Mark, Seen, Stands, Target, Tells, Trouble, Wanted,
-  Why, Window, World, has,
+  Act, Action, Allowed, Call, CameOut, Control, Done, Handle, Largest, Look, Mark, Seen, Stands, Target, Tells,
+  Trouble, Wanted, Why, Window, World, has,
 };
 use crate::question::Who;
 
@@ -30,6 +30,7 @@ pub struct Session {
   pub shown: Shown,
   pub counts_in: &'static str,
   pub past: Vec<Past>,
+  pub came_out: Vec<(Option<u32>, CameOut)>,
   pub stopped: Option<Why>,
   pub broken: Option<Box<dyn Any + Send>>,
   /// To ask them again would only take as long again.
@@ -130,6 +131,7 @@ impl Session {
       shown: Shown::default(),
       counts_in,
       past: Vec::new(),
+      came_out: Vec::new(),
       stopped: None,
       broken: None,
       hang: Vec::new(),
@@ -147,7 +149,7 @@ impl Session {
   pub fn heed(&mut self, trouble: &Trouble) {
     match trouble {
       Trouble::Stopped(why) => self.stopped = Some(*why),
-      Trouble::Hangs { app } => self.hang.push(app.clone()),
+      Trouble::Hangs { app } | Trouble::HangsWhileTyping { app, .. } => self.hang.push(app.clone()),
       _ => {}
     }
   }
@@ -532,10 +534,12 @@ impl Session {
     let (look, act) = self.hand()?;
     let field = writes.and_then(|(target, ..)| look.will_write(&window, target).ok().flatten());
     let went = act.act(look, &window, &action);
+    let came_out = act.came_out_differently();
     if let (Ok(_), Some(field), Some((_, text, replaces_all))) = (&went, field, writes) {
       // Without it the numbers near the field are only new ones.
       let _ = look.has_written(&window, field, text, replaces_all);
     }
+    self.came_out.extend(came_out.into_iter().map(|text| (at, text)));
     if self.hear(at).iter().any(|past| past.done.is_some()) {
       self.windows[to].done_when_acted_in = Some(self.past.len());
       self.acted_in_last = Some(to);

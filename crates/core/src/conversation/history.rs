@@ -174,6 +174,32 @@ enum Kind {
   End,
 }
 
+pub(super) fn answered(question: Option<Question>, reply: Reply) -> Option<String> {
+  Some(match (question, reply) {
+    (Some(Question::Choices(choices)), Reply::Picked(picked)) => picks(&choices, &picked),
+    (Some(Question::Plan(plan)), Reply::Plan(reply)) => retold(&plan, Some(&reply)),
+    (Some(Question::Plan(plan)), Reply::Dropped) => retold(&plan, None),
+    (Some(Question::InPage(asked)), reply) => {
+      let answer = match reply {
+        Reply::InPage { done: true } => "done",
+        _ => "not now",
+      };
+      format!("(was asked in a page at {}: \"{}\": {answer})", asked.site, asked.words)
+    }
+    (_, Reply::Decision(Decision::Deny { why: Some(why) })) => format!("(said no to a call: {why})"),
+    _ => return None,
+  })
+}
+
+pub(super) fn how_it_ended(ended: &Ended) -> Option<String> {
+  Some(match ended {
+    Ended::Done => return None,
+    Ended::Failed(failure) => format!("(could not go on: {})", failure.told.sentence),
+    Ended::Stopped => "(was stopped by the user)".into(),
+    Ended::Interrupted => "(was interrupted)".into(),
+  })
+}
+
 const PERSON: &str = "User";
 const APP: &str = "App";
 const GIVER: &str = "Whoever gave you the task";
@@ -330,19 +356,8 @@ impl History {
         self.questions.insert(entry.number, question);
       }
       What::Answered { question, reply } => {
-        let words = match (self.questions.remove(&question), reply) {
-          (Some(Question::Choices(choices)), Reply::Picked(picked)) => picks(&choices, &picked),
-          (Some(Question::Plan(plan)), Reply::Plan(reply)) => retold(&plan, Some(&reply)),
-          (Some(Question::Plan(plan)), Reply::Dropped) => retold(&plan, None),
-          (Some(Question::InPage(asked)), reply) => {
-            let answer = match reply {
-              Reply::InPage { done: true } => "done",
-              _ => "not now",
-            };
-            format!("(was asked in a page at {}: \"{}\": {answer})", asked.site, asked.words)
-          }
-          (_, Reply::Decision(Decision::Deny { why: Some(why) })) => format!("(said no to a call: {why})"),
-          _ => return,
+        let Some(words) = answered(self.questions.remove(&question), reply) else {
+          return;
         };
         self.push(PERSON.into(), words, Kind::Words);
       }
@@ -355,12 +370,7 @@ impl History {
         if self.is_own_turn {
           self.count(&ended);
         }
-        let how = match ended {
-          Ended::Done => return,
-          Ended::Failed(failure) => format!("(could not go on: {})", failure.told.sentence),
-          Ended::Stopped => "(was stopped by the user)".into(),
-          Ended::Interrupted => "(was interrupted)".into(),
-        };
+        let Some(how) = how_it_ended(&ended) else { return };
         self.push(agent, how, Kind::End);
       }
     }

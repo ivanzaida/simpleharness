@@ -44,6 +44,13 @@ does goes through the same check as a call of any other tool.
   it, or how to wait for it or scroll to it. If a script shows more than there is room for, or fails with too long an error, what comes out
   ends before the first control in it, and what we say before that names no new number. A control that a script has waited for by its name is
   in the answer with all that is near it. A point counts only while that place of the window looks as in the picture.
+- **What it types** with your keyboard goes out as the keys of the layout that the app has just then, with Shift or AltGr where a sign needs
+  them, whatever Caps Lock says. So it arrives exactly also in an app that is behind. A sign that no key of the layout types, such as an emoji
+  or a letter of another script, is sent without a key and more slowly, about 50 in a second, and so is all text where a method of input for
+  Chinese, Japanese, Korean or Vietnamese takes the keys. In an app that is behind such a sign can get lost.
+- **It is looked at in the end** whether the text stands there as it was meant, if the field tells its text and has no more than 100,000
+  characters. If not, the agent is told both, cut to what differs, and types nothing again by itself: the app may have made the first letter
+  large or closed a bracket. If you type or click in that app meanwhile, nothing is said of it.
 - **A field for a password** is never read, and nothing is typed into it: that is left to you.
 - **A [secret](commands.md#secrets)** that a command of the chat was given is `[hidden]` in the text that a script gives back, in the question to
   you and in the log. It is not blacked out in a picture: whoever allows an app shows the agent what stands in its window.

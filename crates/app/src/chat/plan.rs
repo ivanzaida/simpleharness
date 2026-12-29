@@ -3,14 +3,11 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
 use lurq::core::{Ref, Signal};
 use lurq::node::Element;
-use lurq::node::dimension::Dimension;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::plan::{self, Fold as Row, PlanState, PlanStep};
-use simpleharness_ui::step::{Opens, State, step};
 
 use crate::known::{Fold, OpenChat};
 use crate::story::{Key, Plan};
@@ -43,19 +40,14 @@ impl Component for PlanLine {
     let is_open = self.folding.is_open(&chat, key, plan.works);
     let done = plan.steps.iter().filter(|step| step.state == PlanState::Done).count();
     let words = Words::of(ctx);
-    let (done, all) = (words.number(done), words.number(plan.steps.len()));
-    let done = words.t_args("transcript.plan_done", [("done", done), ("all", all)]);
-    let line = step(
-      format!("plan-{key}"),
-      State::Done { after: None },
-      &words.t("transcript.plan"),
-    )
-    .result(Some(done.to_string()))
-    .opens(Opens::Below { is_open }, self.folding.on_press());
-    match is_open {
-      true => line.below(steps(&words, &Keys::of(ctx), &chat, key, &plan)),
-      false => line,
-    }
+    let shown = plan::Plan {
+      id: format!("plan-{key}").into(),
+      done,
+      all: plan.steps.len(),
+      steps: is_open.then(|| steps(&words, &Keys::of(ctx), &chat, key, &plan)),
+      on_press: self.folding.on_press(),
+    };
+    plan::plan(&words, shown)
   }
 }
 
@@ -65,7 +57,7 @@ struct Unfolded {
   later: bool,
 }
 
-fn steps(words: &Words, keys: &Keys, chat: &OpenChat, key: Key, plan: &Plan) -> Column {
+fn steps(words: &Words, keys: &Keys, chat: &OpenChat, key: Key, plan: &Plan) -> Vec<Element> {
   let all = plan.steps.len();
   let near = match plan.works && all > MOST {
     true => around_the_one_at_work(&plan.steps),
@@ -96,12 +88,7 @@ fn steps(words: &Words, keys: &Keys, chat: &OpenChat, key: Key, plan: &Plan) -> 
     let hidden = Row::More { hidden: all - near.end };
     folds("more", hidden, now.later, |now| now.later = !now.later)
   });
-  Column::new()
-    .width(Dimension::Pct(100.0))
-    .describe("a11y_role", "list")
-    .with_children(earlier)
-    .with_children(shown)
-    .with_children(later)
+  earlier.into_iter().chain(shown).chain(later).collect()
 }
 
 fn around_the_one_at_work(steps: &[PlanStep]) -> Range<usize> {

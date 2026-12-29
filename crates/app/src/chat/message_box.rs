@@ -54,6 +54,7 @@ pub struct MessageBox {
   helpers_that_work_on: Memo<Option<usize>>,
   is_turn_open: Memo<bool>,
   works_between_turns: Memo<bool>,
+  command_that_runs: Memo<Option<String>>,
 }
 
 impl Component for MessageBox {
@@ -108,6 +109,17 @@ impl Component for MessageBox {
         runs_a_script || has_helpers || has_goal
       })
     };
+    let command_that_runs = {
+      let lines = chat.lines.clone();
+      ctx.memo(move || {
+        lines.with(|lines| {
+          lines.iter().rev().find_map(|line| match &line.says {
+            Says::Script(run) if run.began.is_some() && run.end.is_none() => Some(run.script.name.clone()),
+            _ => None,
+          })
+        })
+      })
+    };
     let on_press = {
       let (words, focus, naming) = (Words::of(ctx), ctx.focus_handle(), naming.clone());
       let attaching = Attaching {
@@ -144,6 +156,7 @@ impl Component for MessageBox {
       helpers_that_work_on,
       is_turn_open,
       works_between_turns,
+      command_that_runs,
     }
   }
 
@@ -320,6 +333,11 @@ impl MessageBox {
         })
         .then_some("message_box.waits"),
     };
+    if waits.is_none()
+      && let Some(name) = self.command_that_runs.get()
+    {
+      return words.t_args("message_box.runs", [("command", format!("/{name}"))]);
+    }
     if waits.is_none()
       && let Some(helpers) = self.helpers_that_work_on.get()
     {

@@ -54,7 +54,7 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 56] = [
+const WORDS: [&str; 58] = [
   "tally",
   "read",
   "edit",
@@ -92,6 +92,8 @@ const WORDS: [&str; 56] = [
   "astra",
   "review",
   "later",
+  "lookup",
+  "reread",
   "page",
   "browser",
   "link",
@@ -1186,6 +1188,32 @@ async fn practice_plans_messages_to_itself_and_does_what_they_say() {
 }
 
 #[tokio::test]
+async fn practice_looks_up_what_was_said_in_the_chat() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  chatting.say("What about the csv?").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  chatting.say("lookup").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert_eq!(chatting.tools(), ["find_tools", "chat_history"], "it has to be found");
+  let found = chatting.answer_of("chat_history").text;
+  assert!(found.contains("What about the csv?"), "{found}");
+  assert!(chatting.text().contains("found 1 place."), "{}", chatting.text());
+
+  chatting.say("full").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  chatting.say("reread").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert_eq!(
+    chatting.tools(),
+    ["chat_history"],
+    "it is offered once there is a summary"
+  );
+  let read = chatting.answer_of("chat_history").text;
+  assert!(read.starts_with("Messages 1 to 3 of "), "{read}");
+}
+
+#[tokio::test]
 async fn practice_gives_work_to_another_agent() {
   let practice = Practice::new().await;
   let mut chatting = practice.chat(None).await;
@@ -1913,6 +1941,7 @@ async fn practice_has_skills_and_commands_to_pick() {
     ("build", false, false, false),
     ("changelog", false, false, false),
     ("endless", false, false, false),
+    ("poster", false, false, false),
     ("publish", false, false, false),
     ("standup", false, false, false),
     ("tally", true, false, false),
@@ -2603,8 +2632,12 @@ async fn practice_has_commands_in_javascript_that_ask_and_tell_the_agent() {
     ends.collect()
   };
   let chat = chatting.chat;
-  for (number, name) in ["changelog", "build", "tally"].into_iter().enumerate() {
-    chatting.pick(script(name), &format!("/{name} 0.5.0")).await;
+  for (number, name) in ["changelog", "build", "tally", "poster harbour.png", "poster gone.png"]
+    .into_iter()
+    .enumerate()
+  {
+    let (command, words) = name.split_once(' ').unwrap_or((name, "0.5.0"));
+    chatting.pick(script(command), &format!("/{command} {words}")).await;
     let is_question = |entry: &Entry| match &entry.what {
       What::Asked {
         question: Question::ToRun(_),
@@ -2633,6 +2666,25 @@ async fn practice_has_commands_in_javascript_that_ask_and_tell_the_agent() {
   assert_eq!(fault.kind, FaultKind::NotNamed(NotNamed::Run("npm".into())));
   let changelog = chatting.read("CHANGELOG.md");
   assert!(changelog.starts_with("## 0.5.0, 20"), "{changelog}");
+
+  let ScriptEnded::Failed(fault) = &ends[4] else {
+    panic!("{ends:?}")
+  };
+  assert!(fault.words.contains("gone.png"), "{fault:?}");
+  assert_eq!(ends[3], ScriptEnded::Done);
+  let shown = chatting.open().entries.iter().filter_map(|entry| match &entry.what {
+    What::OfScript { what, .. } if !entry.pictures.is_empty() => Some(matches!(what, ScriptNews::Step(_))),
+    What::OfScript {
+      what: ScriptNews::ShowsFile(path),
+      ..
+    } => Some(path == "harbour.png"),
+    What::OfScript {
+      what: ScriptNews::ShowsMarkdown { text, .. },
+      ..
+    } => Some(text.contains("| A1 | 07:40 |")),
+    _ => None,
+  });
+  assert_eq!(shown.collect::<Vec<_>>(), [true; 3]);
 }
 
 fn goal(screen: &Screen, chat: ChatId) -> Option<&Goal> {

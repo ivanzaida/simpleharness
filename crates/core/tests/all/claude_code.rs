@@ -218,8 +218,8 @@ fn steps_of_two_tools() -> Vec<Step> {
     session(),
     // Once, though six lines of the recording say it.
     context(),
-    Step::Thought("The reader first.".into()),
-    text("I will look at the reader."),
+    text("The reader first."),
+    text("\n\nI will look at the reader."),
     call("toolu_1", "read_file", json!({"path": "src/reader.py"})),
     result("toolu_1", ToolAnswer::ok("1\treturn line.split(';')")),
     call("toolu_2", "edit_file", edit()),
@@ -292,10 +292,10 @@ async fn claude_code_says_the_words_as_they_are_written() {
   let expected = [
     vec![
       session(),
-      Step::Thought("The reader ".into()),
-      Step::Thought("first.".into()),
       context(),
-      text("I will look"),
+      text("The reader "),
+      text("first."),
+      text("\n\nI will look"),
       text(" at the reader."),
     ],
     has_read("toolu_1", "src/reader.py").into(),
@@ -314,14 +314,51 @@ async fn claude_code_says_the_words_as_they_are_written() {
 
   let (whole, end) = run_replay(&without_pieces(IN_PIECES), 0).await;
   assert!(matches!(end, End::Done), "{end:?}");
-  let reply = |steps: Vec<Step>| {
-    steps
-      .into_iter()
-      .filter(|s| !matches!(s, Step::Thought(_)))
-      .collect::<Vec<_>>()
+  assert_eq!(joined(&steps), joined(&whole));
+  assert!(whole.contains(&text("\n\nI will look at the reader.")), "{whole:?}");
+}
+
+#[tokio::test]
+async fn claude_code_tells_a_note_to_the_person_from_a_thought() {
+  let shown = |display: &str| {
+    IN_PIECES.replace(
+      r#""thinking_display":"updates""#,
+      &format!(r#""thinking_display":"{display}""#),
+    )
   };
-  assert_eq!(joined(&reply(steps)), joined(&reply(whole.clone())));
-  assert!(whole.contains(&text("I will look at the reader.")), "{whole:?}");
+  let words = |steps: &[Step]| {
+    let mut thought = String::new();
+    let mut said = String::new();
+    for step in steps {
+      match step {
+        Step::Thought(text) => thought.push_str(text),
+        Step::Text(text) => said.push_str(text),
+        _ => {}
+      }
+    }
+    (thought, said)
+  };
+  for recording in [IN_PIECES.to_owned(), without_pieces(IN_PIECES)] {
+    let (steps, _) = run_replay(&recording, 0).await;
+    let (thought, said) = words(&steps);
+    assert_eq!(thought, "");
+    assert!(
+      said.starts_with("The reader first.\n\nI will look at the reader."),
+      "{said}"
+    );
+  }
+  for recording in [shown("summarized"), without_pieces(&shown("summarized"))] {
+    let (steps, _) = run_replay(&recording, 0).await;
+    let (thought, said) = words(&steps);
+    assert_eq!(thought, "The reader first.");
+    assert!(said.starts_with("I will look at the reader."), "{said}");
+  }
+
+  let empty = IN_PIECES.replace(r#""thinking":"The reader first.""#, r#""thinking":"""#);
+  let (steps, _) = run_replay(&without_pieces(&empty), 0).await;
+  let (thought, said) = words(&steps);
+  assert_eq!(thought, "");
+  assert!(said.starts_with("I will look at the reader."), "{said}");
 }
 
 #[tokio::test]
@@ -1437,7 +1474,7 @@ async fn claude_code_ends_when_the_turn_is_stopped() {
   let mut events = start(Arc::new(agent(&program)), turn(&program), stop.clone());
   assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Session(_)))));
   assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Context(_)))));
-  assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Thought(_)))));
+  assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Text(_)))));
   assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Text(_)))));
   until(|| held.exists()).await;
   assert!(!has_let_go(&held), "it was not running");

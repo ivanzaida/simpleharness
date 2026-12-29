@@ -6,6 +6,7 @@ use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::{ElementRef, Memo};
 use lurq::layout::Alignment;
+use lurq::layout::layout_kind::Sticky;
 use lurq::node::Element;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
@@ -14,7 +15,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::output;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
-use simpleharness_ui::step::sums_up;
+use simpleharness_ui::step::{Thought, sums_up};
 use simpleharness_ui::theme::{Space, height};
 use simpleharness_ui::under_message::LEFT_OF_WORDS;
 use simpleharness_ui::waiting::{OnPress as OnWaiting, UnreadLine};
@@ -22,8 +23,9 @@ use simpleharness_ui::words::is_on_this_pc;
 
 use super::acts::Standing;
 use super::goes_on::{GoesOn, GoesOnProps};
-use super::lines::Item;
+use super::lines::{BELOW_UNREAD, Item, above_part};
 use super::reading::Reading;
+use super::script::{FromScript, FromScriptProps, ScriptLine};
 use super::under::{Part, Pointed, ROW_BELOW, Under, UnderRow};
 use super::yours::{Yours, YoursProps};
 use super::{ALL, TranscriptProps};
@@ -35,6 +37,7 @@ use crate::chat::own_message::{OwnMessageLine, OwnMessageLineProps};
 use crate::chat::picture::small;
 use crate::chat::plan::{PlanLine, PlanLineProps};
 use crate::chat::planned::{PlannedLine, PlannedLineProps};
+use crate::chat::step::thought::{self, LiveThought, LiveThoughtProps, ThoughtPart};
 use crate::chat::step::{StepLine, StepLineProps};
 use crate::chat::unanswered::{UnansweredLine, UnansweredLineProps};
 use crate::chat::woken::{WokenLines, WokenLinesProps};
@@ -42,13 +45,13 @@ use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::place::Pane;
 use crate::side::helpers::{HelperTask, HelperTaskProps};
-use crate::story::{Key, Line, Says, WokenBy};
+use crate::story::{Key, Line, Says, Showed, WokenBy};
 
 const WIDEST: f32 = 720.0;
 const BESIDE: f32 = 46.0;
 
 /// Only for what is not measured yet.
-const ROW: f32 = 20.0;
+pub const ROW: f32 = 20.0;
 const ACROSS: usize = 90;
 const PICTURES: f32 = 120.0;
 const REPLY_PICTURE: f32 = 166.0 + Space::Sm.px();
@@ -88,12 +91,19 @@ fn around(helper: Option<u32>, column: Column) -> Column {
     .child(column)
 }
 
+fn lines(text: &str) -> usize {
+  let ends = text.bytes().filter(|byte| *byte == b'\n').count();
+  ends + text.len().div_ceil(ACROSS)
+}
+
+pub fn about_text(text: &str) -> f32 {
+  lines(text) as f32 * ROW
+}
+
 pub fn about(says: &Says) -> f32 {
-  let lines = |text: &str| {
-    let ends = text.bytes().filter(|byte| *byte == b'\n').count();
-    ends + text.len().div_ceil(ACROSS)
-  };
-  let rows = |text: &str| lines(text) as f32 * ROW;
+  let rows = about_text;
+  let reply =
+    |text: &str| rows(text) + text.matches("![").count().div_ceil(REPLY_PICTURES_IN_A_ROW) as f32 * REPLY_PICTURE;
   match says {
     Says::You { text, pictures, .. } => {
       let pictures = if pictures.is_empty() { 0.0 } else { PICTURES };
@@ -103,12 +113,20 @@ pub fn about(says: &Says) -> f32 {
       };
       pictures + lines as f32 * ROW + 2.0 * Space::Sm.px() + ROW_BELOW
     }
-    Says::FromScript { text, .. } => ROW + rows(text),
+    Says::FromScript { showed, is_named, .. } => {
+      let name = if *is_named { ROW } else { 0.0 };
+      name
+        + match showed {
+          Showed::Text(text) | Showed::Sent(text) => rows(text),
+          Showed::File(_) => ROW,
+          Showed::Markdown(text) => reply(text),
+          Showed::Pictures(all) => all.len().div_ceil(REPLY_PICTURES_IN_A_ROW) as f32 * PICTURES,
+          Showed::Notice { title, text } => rows(title) + rows(text),
+        }
+    }
     Says::Script(_) => ROW,
     Says::Task(text) => rows(text) + 2.0 * Space::Md.px(),
-    Says::Text(text) => {
-      rows(text) + text.matches("![").count().div_ceil(REPLY_PICTURES_IN_A_ROW) as f32 * REPLY_PICTURE
-    }
+    Says::Text(text) => reply(text),
     Says::Answers(card) => {
       let pairs = card
         .answers
@@ -167,10 +185,63 @@ impl PartialEq for RowProps {
   }
 }
 
+#[derive(Clone, PartialEq)]
+enum Behind {
+  Room { more: f32 },
+  KeepsClear,
+}
+
+#[derive(Clone, PartialEq)]
+struct BehindTheBoxProps {
+  reading: Reading,
+  has: Behind,
+}
+
+/// By itself, so that a box that gets higher renders no row.
+struct BehindTheBox;
+
+impl Component for BehindTheBox {
+  type Props = BehindTheBoxProps;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let BehindTheBoxProps { reading, has } = ctx.props::<BehindTheBoxProps>().clone();
+    let covered = reading.covered_below().get();
+    let row = Column::new().width(ALL);
+    match has {
+      Behind::Room { more } => row.height(more + covered),
+      // What takes the focus is scrolled by lurq to where nothing that sticks to the edge covers it, and lurq knows of nothing
+      // else that lies there.
+      Behind::KeepsClear => row.height(0.0).sticky(Sticky::bottom(covered)),
+    }
+  }
+}
+
+/// One of the rows that are built has to have it, and only those near the view are. Each that has it costs each time that one
+/// scrolls.
+fn has_what_keeps_clear(item: &Item, line: Option<&Line>) -> bool {
+  const EACH: usize = 3;
+  const CAN_FILL_THE_VIEW: usize = 1000;
+  let is_high = |line: &Line| match &line.says {
+    Says::Text(text) => text.len() > CAN_FILL_THE_VIEW,
+    _ => matches!(line.key, Key::Several(_)),
+  };
+  match item {
+    Item::Line { at, .. } => at % EACH == 0 || line.is_some_and(is_high),
+    // A part of a long thought can fill the view by itself.
+    Item::LiveThought { .. } | Item::Thought { .. } | Item::Unread(..) => true,
+    Item::Under(_) | Item::Bottom(_) | Item::RoomBehindTheBox { .. } => false,
+  }
+}
+
 pub struct LineRow {
   line: Memo<Option<Arc<Line>>>,
   grows: Memo<bool>,
   has_thought: Option<Memo<bool>>,
+  words: Option<Memo<Option<Arc<str>>>>,
   key: Option<Key>,
   reading: Reading,
   element: ElementRef,
@@ -191,8 +262,9 @@ impl Component for LineRow {
       ..
     } = ctx.props::<RowProps>().clone();
     let key = item.key();
+    let desk = Desk::of(ctx);
+    let clock = desk.clock.clone();
     if let Some(Key::Entry(entry)) = key {
-      let desk = Desk::of(ctx);
       let link = ctx.props::<RowProps>().on_press.clone();
       ctx.provide(crate::chat::picture::replies(
         desk,
@@ -204,20 +276,39 @@ impl Component for LineRow {
     }
     let was_at = AtomicUsize::new(match item {
       Item::Line { at, .. } => at,
-      Item::Under(_) | Item::Unread(..) | Item::Bottom(_) => 0,
+      _ => 0,
     });
     let standing = Standing::of(ctx);
     let stands_at = match &item {
       Item::Under(under) => Some(under.head.key),
-      Item::Line { .. } | Item::Unread(..) | Item::Bottom(_) => key,
+      _ => key,
     };
     let goes_with_the_edited = stands_at.map(|key| standing.goes_with_the_edited(ctx, key));
     let has_thought = (matches!(item, Item::Bottom(_)) && of.helper.is_none()).then(|| {
-      let thinking = of.chat.thinking.clone();
-      ctx.memo(move || thinking.with(Option::is_some))
+      let chat = of.chat.clone();
+      ctx.memo(move || {
+        let has_rows = thought::live(&chat, &clock).is_some();
+        chat.thinking.with(Option::is_some) && !has_rows
+      })
     });
+    let words = match item {
+      Item::Thought { first, part, .. } => {
+        let of = of.clone();
+        Some(ctx.memo(move || {
+          let (lines, live) = (of.lines(), of.chat.thinking.get());
+          let done = lines.iter().rev().find_map(|line| match &line.says {
+            Says::Thought(thought) if thought.first == first => Some(thought),
+            _ => None,
+          });
+          let thought = done.or(live.as_ref().filter(|live| live.first == first))?;
+          Thought::parts_of(&thought.words).nth(part).map(Arc::from)
+        }))
+      }
+      _ => None,
+    };
+    let has_line = matches!(item, Item::Line { .. } | Item::LiveThought { .. });
     let line = ctx.memo(move || {
-      key?;
+      key.filter(|_| has_line)?;
       let lines = of.lines();
       let is_it = |line: &&Arc<Line>| Some(line.key) == key;
       let at = was_at.load(Ordering::Relaxed);
@@ -232,6 +323,7 @@ impl Component for LineRow {
       line,
       grows: ctx.memo(move || growing.get().is_some_and(|growing| Some(growing) == key)),
       has_thought,
+      words,
       key,
       reading,
       element: ElementRef::new(),
@@ -245,8 +337,30 @@ impl Component for LineRow {
     let props = ctx.props::<RowProps>().clone();
     let is_dimmed = self.goes_with_the_edited.as_ref().is_some_and(Memo::get);
     let dims = |row: Column| if is_dimmed { row.opacity(SOON_REMOVED) } else { row };
+    let line = self.line.get();
+    let behind = |ctx: &mut Ctx, has: Behind| {
+      let reading = props.reading.clone();
+      ctx.mount_keyed::<BehindTheBox>("behind", BehindTheBoxProps { reading, has })
+    };
+    let has_what_keeps_clear = props.of.helper.is_none() && has_what_keeps_clear(&props.item, line.as_deref());
+    let keeps_clear = has_what_keeps_clear.then(|| behind(ctx, Behind::KeepsClear));
     let above = match &props.item {
       Item::Line { above, .. } => *above,
+      Item::LiveThought { .. } => Space::Sm.px(),
+      Item::Thought { first, part, .. } => {
+        let Some(words) = self.words.as_ref().and_then(Memo::get) else {
+          return Column::new();
+        };
+        let row = column(props.of.helper, above_part(*part)).child(ThoughtPart {
+          thought: *first,
+          part: *part,
+          words,
+          nested: false,
+        });
+        return dims(around(props.of.helper, self.watched(row)))
+          .with_children(keeps_clear)
+          .ref_element(self.element.clone());
+      }
       Item::Under(under) => {
         let row = Column::new()
           .width(ALL)
@@ -276,20 +390,41 @@ impl Component for LineRow {
           .spacing(Space::Sm)
           .child(message)
           .child(line)
-          .padding_bottom(Space::Sm);
-        return around(None, block);
+          .padding_bottom(BELOW_UNREAD);
+        return around(None, block).with_children(keeps_clear);
       }
       Item::Bottom(height) => {
         let bottom = Column::new().width(ALL).min_height(*height).overflow_visible();
         return if self.has_thought.as_ref().is_some_and(Memo::get) {
-          bottom.child(ctx.mount::<crate::chat::step::thought::LiveThought>(props.of.chat.clone()))
+          bottom.child(ctx.mount::<LiveThought>(LiveThoughtProps {
+            chat: props.of.chat.clone(),
+            has_row: false,
+          }))
         } else {
           bottom
         };
       }
+      Item::RoomBehindTheBox { more } => {
+        return Column::new()
+          .width(ALL)
+          .child(behind(ctx, Behind::Room { more: *more }));
+      }
     };
-    let Some(line) = self.line.get() else {
-      return Column::new();
+    let Some(line) = line else {
+      if !matches!(props.item, Item::LiveThought { .. }) {
+        return Column::new();
+      }
+      let live = ctx.mount_keyed::<LiveThought>(
+        "live-thought",
+        LiveThoughtProps {
+          chat: props.of.chat.clone(),
+          has_row: true,
+        },
+      );
+      let row = Column::new().width(ALL).overflow_visible().child(live);
+      return dims(self.watched(row))
+        .with_children(keeps_clear)
+        .ref_element(self.element.clone());
     };
     let said = self.said(ctx, &props, &line);
     let column = column(props.of.helper, above);
@@ -309,7 +444,9 @@ impl Component for LineRow {
       }
       None => self.watched(column.child(said)),
     };
-    dims(around(props.of.helper, column)).ref_element(self.element.clone())
+    dims(around(props.of.helper, column))
+      .with_children(keeps_clear)
+      .ref_element(self.element.clone())
   }
 
   fn after_layout(&self) {
@@ -344,7 +481,22 @@ impl LineRow {
         command,
         ..
       } => yours(ctx, chat, key, text, pictures, command.clone()),
-      Says::Script(_) | Says::FromScript { .. } => ctx.mount_keyed::<super::script::ScriptLine>(
+      Says::FromScript {
+        script,
+        showed,
+        is_named,
+      } => ctx.mount_keyed::<FromScript>(
+        "from-script",
+        FromScriptProps {
+          chat,
+          key,
+          script: script.clone(),
+          showed: showed.clone(),
+          is_named: *is_named,
+          on_press: props.on_press.clone(),
+        },
+      ),
+      Says::Script(_) => ctx.mount_keyed::<ScriptLine>(
         "script",
         StepLineProps {
           nested: false,

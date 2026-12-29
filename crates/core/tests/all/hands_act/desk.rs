@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use simpleharness_core::hands::act::{Came, Desk, Event, Focus, Hit, Touches};
+use simpleharness_core::hands::act::{Came, Desk, Event, Focus, Hit, Layout, Touches};
 use simpleharness_core::hands::{Handle, Point, Trouble};
 use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT};
@@ -17,6 +17,7 @@ const LONG: Duration = Duration::from_secs(60 * 60);
 pub struct MadeUpDesk(Rc<RefCell<State>>);
 
 type Happens = Rc<dyn Fn(&MadeUpDesk, usize)>;
+type SaysLayout = Rc<dyn Fn() -> Option<Box<dyn Layout>>>;
 type Meanwhile = Box<dyn FnOnce()>;
 
 #[derive(Default)]
@@ -33,10 +34,12 @@ struct State {
   pointer: Point,
   touched: Option<Instant>,
   touches: Touches,
+  hits: Vec<Hit>,
   holds_ctrl_for: Option<Duration>,
   holds_ctrl_until: Option<Instant>,
   meanwhile: Option<Meanwhile>,
   sent: Vec<Vec<Event>>,
+  layout: Option<SaysLayout>,
   brought: Vec<Handle>,
   stays: bool,
   screen_begins: Option<Point>,
@@ -94,6 +97,18 @@ impl MadeUpDesk {
     });
   }
 
+  pub fn focuses_control(&self, window: Handle, control: u32) {
+    self.0.borrow_mut().focus = Some(Focus {
+      window,
+      control: Some(control),
+      is_password: false,
+    });
+  }
+
+  pub fn has_layout(&self, says: impl Fn() -> Option<Box<dyn Layout>> + 'static) {
+    self.0.borrow_mut().layout = Some(Rc::new(says));
+  }
+
   /// Without it, whatever really stands there.
   pub fn covers(&self, window: Handle) {
     self.0.borrow_mut().at = Some(window);
@@ -120,6 +135,8 @@ impl MadeUpDesk {
     self.person_touches();
     let mut state = self.0.borrow_mut();
     state.touches.key = state.touched;
+    let hit = state.front.map(|front| Hit::on(front, state.now()));
+    state.hits.extend(hit);
   }
 
   pub fn person_presses_ctrl_n(&self) {
@@ -158,6 +175,7 @@ impl MadeUpDesk {
     let mut state = self.0.borrow_mut();
     let click = Hit::on(window, state.now());
     state.touches.click = Some(click);
+    state.hits.push(click);
     click.window
   }
 
@@ -210,11 +228,11 @@ impl MadeUpDesk {
 
   pub fn typed(&self) -> String {
     let sent = self.sent().into_iter().flatten();
-    let signs = sent.filter_map(|event| match event {
-      Event::Sign(sign) => Some(sign),
-      _ => None,
+    let units = sent.flat_map(|event| match event {
+      Event::Sign(sign) => sign.encode_utf16(&mut [0; 2]).to_vec(),
+      _ => Vec::new(),
     });
-    signs.collect()
+    String::from_utf16_lossy(&units.collect::<Vec<_>>())
   }
 }
 
@@ -311,6 +329,16 @@ impl Desk for MadeUpDesk {
 
   fn has_no_animations(&self) -> bool {
     self.0.borrow().has_no_animations
+  }
+
+  fn has_the_person_been_in(&mut self, window: Handle, since: Instant) -> bool {
+    let state = self.0.borrow();
+    let is_so = |hit: &Hit| hit.when >= since && hit.is_in_the_app_of(window);
+    state.hits.iter().any(is_so)
+  }
+
+  fn layout(&mut self, _window: Handle) -> Option<Box<dyn Layout>> {
+    self.0.borrow().layout.as_ref().and_then(|says| says())
   }
 
   fn send(&mut self, events: &[Event]) -> Result<(), Trouble> {

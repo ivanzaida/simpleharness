@@ -16,6 +16,7 @@ use simpleharness_core::work::room::OfSettings;
 use simpleharness_link::approval::{Decision, Mode};
 use simpleharness_link::chat::{ChatId, Message, Reply as Answer, What};
 use simpleharness_link::messages::{Ask, Reply, ReplyPicture, Until};
+use simpleharness_link::scripts::{Allows, ScriptNews};
 use simpleharness_link::serve::Service;
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, Typed};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Image, Step};
@@ -23,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::near::{Near, asks, near, near_in, until};
 use super::screen::{Screen, is_a_sentence, say, soon, with};
+use super::scripts::{answers, starts, until_ended};
 use super::{means, project};
 use crate::room::office::{CLAUDE, CODEX, Cast, Stage, says, scene};
 use crate::support::model::Say;
@@ -30,7 +32,7 @@ use crate::support::project::succeeds;
 use crate::support::repository::{commit, git};
 use crate::web::{Site, answered, to};
 
-fn blank(width: u32, height: u32) -> Image {
+pub fn blank(width: u32, height: u32) -> Image {
   let mut packed = Cursor::new(Vec::new());
   let blank = DynamicImage::new_luma8(width, height);
   blank.write_to(&mut packed, ImageFormat::Png).unwrap();
@@ -656,5 +658,95 @@ fn runner_shows_no_picture_from_the_folder_of_a_chat_that_has_lost_its_worktree(
     std::fs::remove_file(folder.join(".git")).unwrap();
     let lost = asks_for(&screen, chat, entry, "a.png", false).await;
     assert_eq!(lost, ReplyPicture::Missing);
+  });
+}
+
+#[test]
+fn runner_shows_in_the_markdown_of_a_command_only_the_files_that_it_may_read() {
+  let folder = tempfile::tempdir().unwrap();
+  let mut then = None;
+  near_in(folder.path(), on_the_web(), async |near| {
+    let site = site().await;
+    let (mut screen, _model, account, project) = near.set_up([Say::text("Look.")]).await;
+    let files = Path::new(&project);
+    for name in ["out", "mine", ".simpleharness/commands"] {
+      std::fs::create_dir_all(files.join(name)).unwrap();
+    }
+    for name in ["out/boat.png", "mine/boat.png"] {
+      std::fs::write(files.join(name), &blank(40, 20).bytes).unwrap();
+    }
+    let command = "import { show } from 'app';
+export const manifest = { api: 1, uses: { project: { read: ['out/*'] } } };
+export default () => show({ markdown: '![Boat](out/boat.png)' });";
+    std::fs::write(files.join(".simpleharness/commands/report.js"), command).unwrap();
+    let chat = screen.begin(&project, Some(Mode::Autopilot)).await;
+    screen.open(chat).await;
+    starts(&screen, &(chat, account.clone(), project.clone()), "/report").await;
+    answers(&mut screen, chat, Answer::ToRun(Allows::Once)).await;
+    until_ended(&mut screen, chat, 1).await;
+    let entry = {
+      let mut entries = screen.open[&chat].entries.iter();
+      let is_markdown = |what: &What| {
+        matches!(
+          what,
+          What::OfScript {
+            what: ScriptNews::ShowsMarkdown { .. },
+            ..
+          }
+        )
+      };
+      entries.find(|entry| is_markdown(&entry.what)).unwrap().number
+    };
+    let got = asks_for(&screen, chat, entry, "out/boat.png", false).await;
+    assert!(matches!(got, ReplyPicture::Local { .. }), "{got:?}");
+    let whole = files.join("out/boat.png").display().to_string();
+    let got = asks_for(&screen, chat, entry, &whole, false).await;
+    assert!(matches!(got, ReplyPicture::Local { .. }), "{got:?}");
+    let got = asks_for(&screen, chat, entry, "out/gone.png", false).await;
+    assert_eq!(got, ReplyPicture::Missing);
+    for path in ["mine/boat.png", "mine/gone.png", "out/../mine/boat.png"] {
+      assert_eq!(
+        asks_for(&screen, chat, entry, path, true).await,
+        ReplyPicture::Link,
+        "{path}"
+      );
+    }
+
+    let one = at(&site, "a.test", "/one.png");
+    let loaded = ReplyPicture::Loaded(blank(40, 20));
+    assert_eq!(asks_for(&screen, chat, entry, &one, false).await, loaded);
+    assert_eq!(log(near, chat)[0]["agent"], json!("/report"));
+    screen
+      .done(Ask::Mode {
+        chat,
+        mode: Mode::Write,
+      })
+      .await;
+    let two = at(&site, "a.test", "/two.png");
+    let waits = asks_for(&screen, chat, entry, &two, false).await;
+    assert_eq!(waits, ReplyPicture::Ask(at(&site, "a.test", "")));
+
+    screen.say(chat, &account, "And you?").await;
+    screen.until_ended(chat, 1).await;
+    let reply = screen.open[&chat].last();
+    let got = asks_for(&screen, chat, reply, "mine/boat.png", false).await;
+    assert!(matches!(got, ReplyPicture::Local { .. }), "{got:?}");
+    let until = Until::ThroughReply(reply);
+    let copy = match screen.ask(Ask::BeginFrom { chat, until }).await {
+      Ok(Reply::BegunFrom { chat, .. }) => chat.id,
+      other => panic!("{other:?}"),
+    };
+    then = Some((chat, copy, entry));
+  });
+  let (chat, copy, entry) = then.unwrap();
+  near_in(folder.path(), on_the_web(), async |near| {
+    let mut screen = Screen::following(near).await;
+    for chat in [chat, copy] {
+      screen.open(chat).await;
+      let got = asks_for(&screen, chat, entry, "out/boat.png", false).await;
+      assert!(matches!(got, ReplyPicture::Local { .. }), "{got:?}");
+      let got = asks_for(&screen, chat, entry, "mine/boat.png", false).await;
+      assert_eq!(got, ReplyPicture::Link);
+    }
   });
 }
