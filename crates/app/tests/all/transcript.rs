@@ -2041,7 +2041,15 @@ fn transcript_shows_the_pictures_of_a_message_and_of_a_step() {
   assert_eq!(two.x, one.x + one.width + 8.0);
   assert_eq!(one.y, two.y);
   let read = step(&mut screen, "Read page.png");
-  let brought = screen.bounds(&format!("{read}-picture-1"));
+  let brought = format!("{read}-picture-1");
+  assert!(!screen.is_there(&brought));
+  tabs_to(&mut screen, &read);
+  screen.key("Enter");
+  screen.until("it is large", |screen| {
+    screen.said(&brought, "a11y_role").as_deref() == Some("button")
+  });
+  screen.settle();
+  let brought = screen.bounds(&brought);
   let line = screen.bounds(&read);
   assert_eq!((brought.width, brought.height), (384.0, 240.0));
   assert_eq!((brought.x, brought.y), (line.x, line.y + line.height + 8.0));
@@ -2083,7 +2091,11 @@ fn transcript_shows_the_pictures_of_a_message_and_of_a_step() {
   screen.click_at(20.0, 500.0, lurq::app::events::MouseButton::Left, 1);
   screen.settle();
   assert!(!screen.is_there("picture-over"));
-  assert_eq!(pictures(&stage).len(), 3, "each is asked for once");
+  assert_eq!(
+    pictures(&stage).len(),
+    4,
+    "each once, and that of the step again: its line keeps it only small"
+  );
 }
 
 #[test]
@@ -2197,14 +2209,20 @@ fn transcript_shows_what_was_done_in_the_browser() {
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   let used = step(&mut screen, "Used the browser localhost:8080, 4 s");
-  let picture = format!("{used}-picture-1");
-  screen.awaits_id(&picture);
+  let (picture, small) = (format!("{used}-picture-1"), format!("{used}-small-1"));
+  screen.awaits_id(&small);
+  screen.settle();
+  assert!(!screen.is_there(&picture));
   assert!(!screen.shows("Title: Ferry times"));
   screen.picture("transcript-browser");
 
   screen.click(&used);
   screen.awaits("Title: Ferry times");
+  screen.until("it is large", |screen| {
+    screen.said(&picture, "a11y_role").as_deref() == Some("button")
+  });
   screen.settle();
+  assert!(!screen.is_there(&small));
   let [script, back] = ["script", "back"].map(|half| screen.bounds(&format!("{used}-{half}")));
   let between = screen.bounds(&picture);
   assert!(script.y + script.height < between.y && between.y + between.height < back.y);
@@ -2214,7 +2232,7 @@ fn transcript_shows_what_was_done_in_the_browser() {
 
   screen.click(&used);
   screen.settle();
-  assert!(screen.is_there(&picture) && !screen.shows("Title: Ferry times"));
+  assert!(screen.is_there(&small) && !screen.is_there(&picture) && !screen.shows("Title: Ferry times"));
 }
 
 #[test]

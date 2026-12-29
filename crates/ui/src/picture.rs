@@ -1,4 +1,5 @@
 mod over;
+mod small;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -19,6 +20,7 @@ use simpleharness_link::turn::Image;
 use simpleharness_link::visible::written_out;
 
 pub use self::over::{Large, over};
+pub use self::small::{MorePictures, SMALL_HIGH, Small, SmallPicture, Why};
 use crate::controls::{focus, icon_button, spinner, symbol, tip};
 use crate::i18n::Words;
 use crate::keys::Keys;
