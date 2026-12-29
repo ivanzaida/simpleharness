@@ -760,12 +760,11 @@ fn later_message_that_comes_with_the_second_press_of_a_double_click_leaves_the_f
     let (x, y) = point(&mut screen, &format!("{}-change", row(numbers[0])));
     screen.click_at(x, y, MouseButton::Left, 1);
     screen.settle();
-    let own = shown(&screen);
     match comes_before_the_next_frame {
       true => screen.before_the_next_frame(|screen| {
         screen.click_at(x, y, MouseButton::Left, 1);
         hold.go();
-        stage.until("the message is there", || own.editing.with_untracked(Option::is_some));
+        stage.rests();
       }),
       false => {
         screen.click_at(x, y, MouseButton::Left, 1);

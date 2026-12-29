@@ -776,6 +776,7 @@ fn loses_nothing(does: Does, is_answered_first: bool, case: &str) {
   screen.write(DRAFT);
   changes(&mut screen, REVIEW);
   screen.wait(DOUBLE);
+  let middle = screen.bounds("message").center();
   let mut held = Some(stage.holds(is_take_out));
   for _ in 0..2 {
     screen.key("Up");
@@ -788,7 +789,7 @@ fn loses_nothing(does: Does, is_answered_first: bool, case: &str) {
   let mut slow = None;
   match does {
     Does::Pastes => screen.paste(ClipboardContent::image(pixels())),
-    Does::DropsAFile => assert!(screen.drop_files("message", [drawn("timetable-page-after.png")])),
+    Does::DropsAFile => assert!(screen.drop_files_at(middle, [drawn("timetable-page-after.png")])),
     Does::AttachesSlowly => slow = Some(attaches_a_picture(&screen)),
     Does::Types => screen.write("!"),
     Does::ChoosesAnAgent => shown(&screen).chosen.set(Some(with_the_same())),
@@ -838,6 +839,24 @@ fn loses_nothing(does: Does, is_answered_first: bool, case: &str) {
   let pictures: Vec<_> = rows.iter().map(|row| row.pictures.len()).collect();
   let own = matches!(does, Does::Pastes | Does::DropsAFile | Does::AttachesSlowly);
   assert_eq!(pictures, [0, usize::from(own)], "{case}");
+}
+
+#[test]
+fn message_that_has_come_back_without_a_turn_of_the_window_waits_on_when_the_window_closes() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  two_wait(&mut screen);
+  screen.write(DRAFT);
+  let held = stage.holds(is_take_out);
+  screen.key("Up");
+  held.go();
+  stage.rests();
+  assert_eq!(asked(&stage).pop(), Some("take out"));
+  stage.block_on(screen.desk.known.leave());
+  drop(screen);
+  let mut screen = opened(&stage);
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
+  assert_eq!(screen.value(TEXT), DRAFT);
 }
 
 #[test]

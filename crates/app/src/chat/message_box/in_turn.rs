@@ -2,6 +2,8 @@ use std::collections::VecDeque;
 use std::mem;
 use std::sync::Mutex;
 
+use lurq::core::Signal;
+
 use crate::known::{OpenChat, lock};
 use crate::story::Key;
 
@@ -64,8 +66,16 @@ pub fn has_acts(chat: &OpenChat) -> bool {
     .with(|turns| !lock(&turns.acts).is_empty())
 }
 
+/// Also what these lead to: a key that was pressed before the next input is not to find what that one has done.
 pub fn acts(chat: &OpenChat) {
-  let mut now = VecDeque::new();
-  chat.own::<InTurn>(Key::Entry(0)).update(|turns| now = turns.takes());
-  now.into_iter().for_each(|act| act());
+  let turns = chat.own::<InTurn>(Key::Entry(0));
+  while has_acts_now(&turns) {
+    let mut now = VecDeque::new();
+    turns.update(|turns| now = turns.takes());
+    now.into_iter().for_each(|act| act());
+  }
+}
+
+fn has_acts_now(turns: &Signal<InTurn>) -> bool {
+  turns.with_untracked(|turns| !lock(&turns.acts).is_empty())
 }
