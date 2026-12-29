@@ -45,8 +45,10 @@ fn whole_agent_works_in_a_page_that_the_person_takes_over_answers_in_and_closes(
     window.press("close-browser");
     window.awaits_in("browser-in-use", "is using this page.");
     window.press("browser-close-anyway");
-    window.awaits(CLOSED);
     window.awaits_the_end();
+    let closed = window.last_with_text("step-", "Used the browser");
+    window.press(&closed);
+    window.awaits(CLOSED);
     assert!(!window.is_there("browser-page"));
     assert_eq!(web.pages().len(), 1, "the one that nobody uses stays");
   });

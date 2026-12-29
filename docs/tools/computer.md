@@ -8,7 +8,7 @@ whose model sees no pictures.
 
 It is off until you switch it on in the settings, for in Autopilot nothing asks. While it is off no agent is told of it. Switched on, it is
 there from your next message on. Switched off, it ends at once, also in the middle of a script. For files, commands and web pages an agent
-has better tools, and is told so. On a Mac there is neither the tool nor the switch yet.
+has better tools, and is told so. On a Mac there is neither the tool nor the switch.
 
 ## `computer`
 
@@ -45,7 +45,9 @@ does goes through the same check as a call of any other tool.
   ends before the first control in it, and what we say before that names no new number. A control that a script has waited for by its name is
   in the answer with all that is near it. A point counts only while that place of the window looks as in the picture.
 - **What it types** with your keyboard goes out as the keys of the layout that the app has just then, with Shift or AltGr where a sign needs
-  them, whatever Caps Lock says. So it arrives exactly also in an app that is behind. A sign that no key of the layout types, such as an emoji
+  them, whatever Caps Lock says. So it arrives exactly also in an app that is behind. Each key is down for 12 milliseconds, with Shift or AltGr
+  held around it, and 8 more pass before the next one, for the new Notepad loses signs that come faster: a text of 1,000 signs takes about
+  25 seconds. Esc, a click of yours and the end of the script lift at once what is still down. A sign that no key of the layout types, such as an emoji
   or a letter of another script, is sent without a key and more slowly, about 50 in a second, and so is all text where a method of input for
   Chinese, Japanese, Korean or Vietnamese takes the keys. In an app that is behind such a sign can get lost.
 - **It is looked at in the end** whether the text stands there as it was meant, if the field tells its text and has no more than 100,000

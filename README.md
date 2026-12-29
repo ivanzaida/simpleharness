@@ -4,11 +4,12 @@ simpleharness is a Windows desktop app for working on one project with several c
 It runs Claude Code and Codex, and connects to DeepSeek and other APIs that support OpenAI-style chat completions.
 You can ask one agent to trace a bug, switch to another in the same chat to fix it, and review the changes together.
 The agents share tools for reading files, editing them and running commands.
+On Windows they can also [use the programs on your PC](#let-agents-use-programs), once you switch that on.
 With `/goal All tests pass` an agent works on by itself, turn after turn, until a command or a model says that this holds.
 It has no limit of time or cost, so look at it now and then; you can pause or end it at any moment.
 
 **There is no finished download yet.** You can build and install the app from this repository on Windows 11 x64.
-On a Mac it runs as a preview: there is no browser pane and no computer use yet.
+On a Mac it runs as a preview: there is no browser pane, and agents cannot use your programs.
 
 ## What you need
 
@@ -79,6 +80,14 @@ Remove **simpleharness** under Installed apps in the settings of Windows. That l
 - **Chats and settings** lie in `%LOCALAPPDATA%\simpleharness`. To take them away too, delete this folder.
 - **Keys and tokens** are in Windows Credential Manager, under Windows Credentials. Their names begin with `simpleharness/`: open each
   and choose Remove.
+
+## Let agents use programs
+
+On Windows an agent can look at the window of a program, click and type in it, with any model. This is off until you turn on
+**Let agents use programs** under Settings, General. An agent then asks before it first uses a program in a chat, but **in Autopilot
+it does not ask**. While it works you see its cursor, a frame around the window and a sign with **Stop**. Where it needs your mouse and
+keyboard the sign says so, and Esc stops it. It types into no field for a password.
+What stands in a window can mislead an agent, and a program has your sign-ins: [what it can and cannot do](docs/tools/computer.md).
 
 ## Give commands a token
 

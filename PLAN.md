@@ -39,7 +39,7 @@ You pick the agent for each message, and any agent can hand a subtask to another
 | Shared components | Defined in a crate of their own, `ui`, with all that our look changes in lurq's. A demo window, `handbook`, shows every one of them; it and the desktop app link to `ui` | you |
 | Text in the app | All that a person reads comes from i18n, a folder of texts for each language. English is the only one for now; the handbook may keep its labels in the code | you |
 | Searching the web and reading pages | With a headless Chromium, no search service and no key | you; that it is the installed Edge or Chrome is proposed |
-| Computer use | One generic method for every model, not worse than that of Codex, Claude and DeepSeek's harness. No live video, as OpenAI's Skydive has it | you; that it is a script which works on one app's window is proposed |
+| Computer use | One generic method for every model, not worse than that of Codex, Claude and DeepSeek's harness. No live video, as OpenAI's Skydive has it. A script of the agent works on one app's window. On Windows only | you |
 | Storage | One SQLite database for chats and settings, built so that ten chats at once never find it locked | you; one writer thread is proposed |
 | A crash of the window | The work goes on: a runner of its own does it, and the window only shows it | you |
 | Window and runner | They talk only through messages (IPC), and the runner is abstract, so that one on another computer, over SSH for example, can follow without rewriting the app | you |
@@ -137,7 +137,7 @@ each does, takes and refuses.
   and `chat_history`, with which an agent looks up what was said earlier in its chat.
 - **Step 4, those that need the window or a service of their own:** `edit_notebook`, `code_info`, `browser`, `computer`, `generate_image`,
   `worktree`, `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
-  and calls them through `call_tool`, so that not every request carries thirty descriptions. A helper does not have `schedule` either.
+  and calls them through `call_tool`, so that not every request carries thirty descriptions. Only `computer` is offered directly, while it is switched on. A helper does not have `schedule` either.
 
 ### Modes and trusted folders
 
@@ -726,7 +726,7 @@ for a while. The `browser` tool uses the same one, and its pages stay open betwe
 
 ### Computer use
 
-`computer` lets an agent work in the apps on your PC. What it does and when it asks is in `docs/tools/computer.md`.
+`computer` lets an agent work in the apps on your PC, on Windows only: on a Mac nothing offers it. It is off until you switch it on. What it does and when it asks is in `docs/tools/computer.md`.
 
 - The agent writes a short script that works on one app's window, and gets back what has changed. So one call does many steps. DeepSeek's
   harness has the same built in, Codex works much like it as far as reports of its users show, and OpenAI recommends it for its own API.
@@ -736,6 +736,7 @@ for a while. The `browser` tool uses the same one, and its pages stay open betwe
   then does not hold up the runner, and Stop ends it at once. The runner decides what is allowed.
 - What shows you where an agent works is drawn by the app, which the runner starts for that once more, as `simpleharness.exe --on-screen`. So it
   is there without a window too, and while it is not, the hands do nothing.
+- Neither `simpleharness-hands.exe` nor what draws on the screen starts before an agent calls the tool for the first time.
 - Whether it is good enough is measured, not claimed: about ten real tasks, each with the same model in its maker's app and in ours. It is
   done when no model does worse with us.
 
@@ -845,7 +846,7 @@ Each step is one module or more.
 
 Decided on 2026-12-25, but for the messages between agents. All are drawn before they are built.
 
-**Computer use:** an agent works in programs on your screen that you have allowed. It is drawn on the page `Computer Use`.
+**Computer use, for Windows only:** an agent works in programs on your screen that you have allowed. It is there since 2026-12-29 and is drawn on the page `Computer Use`.
 
 - It asks before it first uses a program, and your yes holds for the whole chat. A switch in the settings turns all of it on; at first it
   is off, for in Autopilot no program asks.
