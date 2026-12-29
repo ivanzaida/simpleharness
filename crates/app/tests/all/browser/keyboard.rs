@@ -15,10 +15,10 @@ use crate::support::screen::{Screen, light};
 use crate::support::stage::Stage;
 use crate::support::web::{PlayedPage, STOPS};
 
-const TEXT: &str = "message-text";
-const A_PAUSE: Duration = Duration::from_millis(500);
+pub const TEXT: &str = "message-text";
+pub const A_PAUSE: Duration = Duration::from_millis(500);
 
-fn all_that_is_asked() -> [Question; 7] {
+pub fn all_that_is_asked() -> [Question; 7] {
   let text = "Import 128 rows?";
   [
     Question::Says { text: text.into() },
@@ -50,7 +50,7 @@ fn picker(picks: Picks, value: &str) -> Opens {
   })
 }
 
-fn all_that_is_opened() -> [(&'static str, Opens); 5] {
+pub fn all_that_is_opened() -> [(&'static str, Opens); 5] {
   let choice = |(number, label): (usize, &str)| Choice {
     number,
     label: label.into(),
@@ -977,14 +977,14 @@ fn browser_offers_to_save_a_file_above_the_page() {
   assert_eq!(screen.value(TEXT), "abcdabcd");
 }
 
-fn goes_into(screen: &mut Screen<'_>, folder: &str) {
+pub fn goes_into(screen: &mut Screen<'_>, folder: &str) {
   screen.wait(Duration::from_secs(1));
   screen.click("under-box-project");
   screen.click(&format!("choose-project-{folder}"));
   screen.settle();
 }
 
-fn with_a_new_chat(stage: &Stage) -> Screen<'_> {
+pub fn with_a_new_chat(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::on(stage);
   screen.desk.places.go(Place::NewChat {
     project: Some(FERRY_TIMES.to_owned()),

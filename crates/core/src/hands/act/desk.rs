@@ -1,22 +1,29 @@
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{CloseHandle, POINT};
+use windows::Win32::Foundation::{CloseHandle, E_UNEXPECTED, ERROR_NO_MORE_FILES, POINT};
 use windows::Win32::System::Diagnostics::ToolHelp::{
   CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::RemoteDesktop::{
-  WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx,
+  WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK, WTSFreeMemory, WTSINFOEXW,
+  WTSQuerySessionInformationW, WTSSessionInfoEx,
 };
 use windows::Win32::System::StationsAndDesktops::{
   CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_SWITCHDESKTOP, OpenInputDesktop,
 };
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT};
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetForegroundWindow, WindowFromPoint};
-use windows::core::PWSTR;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+  GetAsyncKeyState, GetKeyboardLayout, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+  GetCursorPos, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow,
+  SystemParametersInfoW, WindowFromPoint,
+};
+use windows::core::{BOOL, PWSTR};
 
 use super::automation::Automation;
 use super::input;
+use super::keys::{Installed, Layout};
 use super::person::Person;
 use crate::hands::{Button, Handle, Point, Stop, Trouble, window};
 
@@ -47,7 +54,16 @@ pub trait Desk {
   /// What came before the first question is not known.
   fn touches(&mut self) -> Touches;
 
+  /// Whether they have typed or clicked in the app of that window, also if they went on somewhere else, or if nobody can say
+  /// it for all of that time.
+  fn has_the_person_been_in(&mut self, window: Handle, since: Instant) -> bool;
+
   fn is_modifier_held(&self) -> bool;
+
+  fn has_no_animations(&self) -> bool;
+
+  /// What the keys type in that window just now. `None` where something takes them to make other signs of several.
+  fn layout(&mut self, window: Handle) -> Option<Box<dyn Layout>>;
 
   /// In one piece: nothing of the person comes between.
   fn send(&mut self, events: &[Event]) -> Result<(), Trouble>;
@@ -95,6 +111,11 @@ impl Hit {
       process: window::process_of(window),
     }
   }
+
+  /// A list that drops down is a window of its own.
+  pub fn is_in_the_app_of(&self, window: Handle) -> bool {
+    self.window == window || self.process != 0 && self.process == window::process_of(window)
+  }
 }
 
 #[derive(Clone, Debug)]
@@ -132,7 +153,7 @@ pub enum Event {
 
 pub struct ThisDesk {
   stop: Stop,
-  person: Option<Person>,
+  person: Listener,
   automation: Automation,
   focused: Option<IUIAutomationElement>,
   focuses: u32,
@@ -142,8 +163,8 @@ pub struct ThisDesk {
 impl ThisDesk {
   pub fn new(stop: Stop, automation: Automation) -> Self {
     Self {
+      person: Listener::new(stop.clone(), Person::listen),
       stop,
-      person: None,
       automation,
       focused: None,
       focuses: 0,
@@ -152,29 +173,42 @@ impl ThisDesk {
   }
 
   fn person(&mut self) -> Result<&Person, Trouble> {
+    self.person.get()
+  }
+}
+
+/// Windows can refuse it, and then it is tried again the next time that somebody asks.
+struct Listener {
+  stop: Stop,
+  listen: fn(Stop) -> Result<Person, Trouble>,
+  person: Option<Person>,
+}
+
+impl Listener {
+  fn new(stop: Stop, listen: fn(Stop) -> Result<Person, Trouble>) -> Self {
+    Self {
+      stop,
+      listen,
+      person: None,
+    }
+  }
+
+  fn get(&mut self) -> Result<&Person, Trouble> {
     let person = match self.person.take() {
       Some(person) => person,
-      None => Person::listen(self.stop.clone())?,
+      None => (self.listen)(self.stop.clone())?,
     };
     Ok(self.person.insert(person))
+  }
+
+  fn can_have_been_in(&mut self, window: Handle, since: Instant) -> bool {
+    self.get().map_or(true, |person| person.can_have_been_in(window, since))
   }
 }
 
 impl Desk for ThisDesk {
   fn is_free(&mut self) -> Result<(), Trouble> {
-    if is_locked() {
-      return Err(Trouble::Refused(
-        "The screen is locked, so no app can be used. The user has to unlock it.".into(),
-      ));
-    }
-    match is_asked_about_rights() {
-      true => Err(Trouble::Refused(
-        "Windows asks the user about rights just now, and nothing can be done until they have answered. That is \
-         theirs to decide: tell them, and go on afterwards."
-          .into(),
-      )),
-      false => Ok(()),
-    }
+    wait_for_desktop(desktop, || self.stop.wait(super::BEAT))
   }
 
   fn front(&self) -> Option<Handle> {
@@ -238,14 +272,41 @@ impl Desk for ThisDesk {
     self.person().map(Person::touches).unwrap_or_default()
   }
 
+  fn has_the_person_been_in(&mut self, window: Handle, since: Instant) -> bool {
+    self.person.can_have_been_in(window, since)
+  }
+
   fn is_modifier_held(&self) -> bool {
     // SAFETY: it only asks for the state of a key.
     let is_down = |key: &VIRTUAL_KEY| unsafe { GetAsyncKeyState(key.0.into()) } < 0;
     [VK_CONTROL, VK_SHIFT, VK_MENU].iter().any(is_down)
   }
 
+  fn has_no_animations(&self) -> bool {
+    let mut moves = BOOL(1);
+    // SAFETY: Windows writes one number.
+    let asked = unsafe {
+      SystemParametersInfoW(
+        SPI_GETCLIENTAREAANIMATION,
+        0,
+        Some((&raw mut moves).cast()),
+        SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+      )
+    };
+    asked.is_ok() && !moves.as_bool()
+  }
+
+  fn layout(&mut self, window: Handle) -> Option<Box<dyn Layout>> {
+    let caps_lock = self.person().ok()?.caps_lock();
+    let layout = Installed::in_thread(window::thread_of(window), caps_lock)?;
+    Some(Box::new(layout))
+  }
+
   fn send(&mut self, events: &[Event]) -> Result<(), Trouble> {
-    input::send(events)?;
+    let focus = window::keyboard_in(0).and_then(|keyboard| keyboard.focus);
+    // SAFETY: it only asks for the layout of a thread.
+    let layout = unsafe { GetKeyboardLayout(focus.map_or(0, window::thread_of)) };
+    input::send(events, layout)?;
     for event in events {
       match event {
         Event::Down(button) => self.holds = Some(*button),
@@ -257,48 +318,90 @@ impl Desk for ThisDesk {
   }
 }
 
-fn is_locked() -> bool {
+fn is_locked() -> windows::core::Result<bool> {
   let mut about = PWSTR::null();
   let mut length = 0;
   // SAFETY: Windows gives its own memory, which is as long as it says and is given back below.
   unsafe {
-    let asked = WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut about, &mut length);
-    if asked.is_err() || about.is_null() {
-      return false;
+    WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut about, &mut length)?;
+    if about.is_null() {
+      return Err(E_UNEXPECTED.into());
     }
     let is_whole = length as usize >= size_of::<WTSINFOEXW>();
     let about_it = about.0.cast::<WTSINFOEXW>();
-    let is_locked = is_whole
-      && (*about_it).Level == 1
-      && (*about_it).Data.WTSInfoExLevel1.SessionFlags as u32 == WTS_SESSIONSTATE_LOCK;
+    let state = (is_whole && (*about_it).Level == 1).then(|| (*about_it).Data.WTSInfoExLevel1.SessionFlags as u32);
     WTSFreeMemory(about.0.cast());
-    is_locked
-  }
-}
-
-/// On a screen of its own, or on this one if somebody has set it so.
-fn is_asked_about_rights() -> bool {
-  // SAFETY: the desktop is only opened, and closed again.
-  match unsafe { OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_SWITCHDESKTOP) } {
-    Ok(desktop) => {
-      // SAFETY: we have just opened it.
-      let _ = unsafe { CloseDesktop(desktop) };
-      is_running(ASKS_ABOUT_RIGHTS)
+    match state {
+      Some(WTS_SESSIONSTATE_LOCK) => Ok(true),
+      Some(WTS_SESSIONSTATE_UNLOCK) => Ok(false),
+      _ => Err(E_UNEXPECTED.into()),
     }
-    Err(_) => true,
   }
 }
 
-fn is_running(program: &str) -> bool {
+enum Desktop {
+  Free,
+  Locked,
+  Consent,
+  Unavailable(windows::core::HRESULT),
+}
+
+fn desktop() -> Desktop {
+  match is_locked() {
+    Ok(true) => return Desktop::Locked,
+    Ok(false) => {}
+    Err(error) => return Desktop::Unavailable(error.code()),
+  }
+  // SAFETY: the desktop is only opened, and closed again.
+  let input = match unsafe { OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_SWITCHDESKTOP) } {
+    Ok(input) => input,
+    Err(error) => return Desktop::Unavailable(error.code()),
+  };
+  // SAFETY: we have just opened it.
+  let _ = unsafe { CloseDesktop(input) };
+  match is_running(ASKS_ABOUT_RIGHTS) {
+    Ok(true) => Desktop::Consent,
+    Ok(false) => Desktop::Free,
+    Err(error) => Desktop::Unavailable(error.code()),
+  }
+}
+
+fn wait_for_desktop(
+  mut check: impl FnMut() -> Desktop,
+  mut pause: impl FnMut() -> Result<(), Trouble>,
+) -> Result<(), Trouble> {
+  // A desktop switch can be brief. Only the check may repeat, before aiming or sending anything.
+  let mut left = 10;
+  loop {
+    let state = check();
+    let part = match state {
+      Desktop::Free => return Ok(()),
+      Desktop::Locked => return Err(Trouble::Refused(
+        "The screen is locked. Nothing was pressed in this step. Ask the user to unlock it, then look again.".into(),
+      )),
+      Desktop::Consent if left == 0 => return Err(Trouble::Refused(
+        "Windows asks the user about rights. Nothing was pressed in this step. Tell the user and let them decide, then look again.".into(),
+      )),
+      Desktop::Unavailable(code) if left == 0 => return Err(Trouble::Refused(format!(
+        "Windows did not let the input desktop be checked ({code:?}). Nothing was pressed in this step. Ask the user whether it is safe to continue, then look again."
+      ))),
+      Desktop::Consent => "consent",
+      Desktop::Unavailable(_) => "desktop",
+    };
+    left -= 1;
+    let _part = super::timing::start(part);
+    pause()?;
+  }
+}
+
+fn is_running(program: &str) -> windows::core::Result<bool> {
   let mut process = PROCESSENTRY32W {
     dwSize: size_of::<PROCESSENTRY32W>() as u32,
     ..Default::default()
   };
   // SAFETY: `process` says how large it is, and the list is closed at the end.
   unsafe {
-    let Ok(all) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
-      return false;
-    };
+    let all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?;
     let mut next = Process32FirstW(all, &mut process);
     let mut found = false;
     while next.is_ok() && !found {
@@ -311,6 +414,102 @@ fn is_running(program: &str) -> bool {
       next = Process32NextW(all, &mut process);
     }
     let _ = CloseHandle(all);
-    found
+    if !found
+      && let Err(error) = next
+      && error.code() != ERROR_NO_MORE_FILES.to_hresult()
+    {
+      return Err(error);
+    }
+    Ok(found)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use std::cell::Cell;
+
+  use windows::Win32::Foundation::E_ACCESSDENIED;
+
+  use super::{Desktop, Handle, Instant, Listener, Person, Stop, Trouble, wait_for_desktop};
+  use crate::hands::Why;
+
+  #[test]
+  fn hands_do_not_say_that_the_person_was_away_while_nobody_could_listen() {
+    thread_local!(static ASKED: Cell<u32> = const { Cell::new(0) });
+    let mut listener = Listener::new(Stop::never(), |stop| match ASKED.replace(ASKED.get() + 1) {
+      0 | 1 => Err(Trouble::Refused("no hook".into())),
+      _ => Ok(Person::without_hooks(stop)),
+    });
+    let window = Handle(4);
+    let first_read = Instant::now();
+    assert!(listener.get().is_err());
+    assert!(listener.can_have_been_in(window, first_read));
+    // Now it listens, but what they did before nobody has heard.
+    assert!(listener.can_have_been_in(window, first_read));
+    assert!(listener.get().is_ok());
+    assert!(!listener.can_have_been_in(window, Instant::now()));
+    assert_eq!(ASKED.get(), 3);
+  }
+
+  #[test]
+  fn a_brief_desktop_switch_needs_a_fresh_clear_check() {
+    let mut states = [Desktop::Unavailable(E_ACCESSDENIED), Desktop::Consent, Desktop::Free].into_iter();
+    let mut waits = 0;
+    wait_for_desktop(
+      || states.next().unwrap(),
+      || {
+        waits += 1;
+        Ok(())
+      },
+    )
+    .unwrap();
+    assert_eq!(waits, 2);
+    assert!(states.next().is_none());
+  }
+
+  #[test]
+  fn an_unavailable_desktop_or_pending_consent_still_refuses_the_step() {
+    for consent in [false, true] {
+      let mut waits = 0;
+      let error = wait_for_desktop(
+        || {
+          if consent {
+            Desktop::Consent
+          } else {
+            Desktop::Unavailable(E_ACCESSDENIED)
+          }
+        },
+        || {
+          waits += 1;
+          assert!(waits <= 10);
+          Ok(())
+        },
+      )
+      .unwrap_err()
+      .to_string();
+      assert_eq!(waits, 10);
+      assert!(
+        error.contains(if consent { "rights" } else { "input desktop" }),
+        "{error}"
+      );
+      assert!(
+        error.contains("Nothing was pressed") && error.contains("look again"),
+        "{error}"
+      );
+    }
+  }
+
+  #[test]
+  fn a_lock_or_stop_during_a_desktop_switch_ends_the_wait() {
+    let mut states = [Desktop::Unavailable(E_ACCESSDENIED), Desktop::Locked].into_iter();
+    let error = wait_for_desktop(|| states.next().unwrap(), || Ok(())).unwrap_err();
+    assert!(error.to_string().contains("locked"));
+    let mut states = [Desktop::Consent, Desktop::Free].into_iter();
+    let stopped = Trouble::Stopped(Why::Esc);
+    assert_eq!(
+      wait_for_desktop(|| states.next().unwrap(), || Err(stopped.clone())),
+      Err(stopped)
+    );
+    assert_eq!(states.len(), 1);
   }
 }

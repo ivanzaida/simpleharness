@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::{Write, stdout};
 use std::ops::{Deref, DerefMut};
+use std::path::Path;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -9,17 +10,20 @@ use simpleharness::closing;
 use simpleharness::desk::Desk;
 use simpleharness::frame::Frame;
 use simpleharness::start::TEXTS;
+use simpleharness::web::Web;
+use simpleharness::web::system::Browser;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n;
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::screen::{self, Backstage, zone};
+use tokio::runtime::Handle;
 
 use super::computer::Computer;
 use super::hands::Hands;
 use crate::support::screen::SIZE;
 use crate::support::stage::System;
 use crate::support::web::Played;
-use crate::support::window;
+use crate::support::{window, words};
 
 /// Builds can run beside the tests, and other tests as well.
 const PATIENCE: Duration = Duration::from_secs(300);
@@ -42,9 +46,50 @@ pub struct Window {
 
 impl Window {
   pub fn open(computer: &Computer, hands: Hands) -> Self {
+    Self::with_pages(computer, hands).0
+  }
+
+  pub fn with_pages(computer: &Computer, hands: Hands) -> (Self, Arc<Played>) {
+    let (clock, mut played) = (Self::clock(), None);
+    let own = Self::with(computer, hands, clock.clone(), |runtime| {
+      let web = Arc::new(Played::new(clock, runtime));
+      played = Some(web.clone());
+      web
+    });
+    (own, played.expect("it was just made"))
+  }
+
+  pub fn browsing(computer: &Computer, folder: &Path) -> Self {
+    let clock = Self::clock();
+    let mut own = Self::with(computer, Hands::Mouse, clock.clone(), |runtime| {
+      Arc::new(Browser::new(folder.to_owned(), clock, words().clone(), runtime))
+    });
+    // A real browser draws nowhere else.
+    own.screen.has_a_window();
+    own
+  }
+
+  /// Nobody draws its pages any more when the browser ends.
+  pub fn ends_with_its_browser(self) {
+    self.desk.pages.end();
+    let Self {
+      desk,
+      screen,
+      backstage,
+      ..
+    } = self;
+    backstage.block_on(desk.known.leave());
+    drop(screen);
+    desk.pages.end_the_browser();
+  }
+
+  fn clock() -> Clock {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     // It goes on with the real one in `until`, and at once where a person would only wait.
-    let clock = Clock::standing(now.as_millis().try_into().unwrap(), zone());
+    Clock::standing(now.as_millis().try_into().unwrap(), zone())
+  }
+
+  fn with(computer: &Computer, hands: Hands, clock: Clock, web: impl FnOnce(Handle) -> Arc<dyn Web>) -> Self {
     let log = computer.data().join("runner.log");
     let says = move || {
       let log = fs::read_to_string(&log).unwrap_or_default();
@@ -56,7 +101,7 @@ impl Window {
     let outside = Arc::new(System::new(&backstage));
     let runtime = backstage.runtime();
     let counted = window::Window::new();
-    let web = Arc::new(Played::default());
+    let web = web(runtime.clone());
     let desk = Desk::new(
       computer.runner(),
       clock,

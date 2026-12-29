@@ -9,6 +9,7 @@ use crate::mail::{AskedToGoOn, SuggestedChat};
 use crate::messages::Refusal;
 use crate::question::{AskedInPage, Choice, Picked, PlanReply, ProposedPlan, Who};
 use crate::scripts::{Allows, Script, ScriptAnswer, ScriptAsks, ScriptNews, ToRun};
+use crate::tools::OfProgram;
 use crate::turn::{Ended, Failure, Helped, HelperNews, Image, Step};
 use crate::woken::{Became, Untold};
 use crate::worktree::Worktree;
@@ -31,6 +32,13 @@ pub struct Listed {
   pub now: Now,
   /// While a turn runs, this is still about the one before it.
   pub ended: Option<Outcome>,
+  /// Each turn that began with an entry before this one is over, also while `now` says that the chat works: the next one can
+  /// follow at once.
+  #[serde(default)]
+  pub over_before: u64,
+  /// But for the helpers that go on after their turn, by the entries with which they began.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub still_open: Vec<u64>,
   /// In milliseconds since 1970, like the next one.
   #[serde(default)]
   pub next_planned: Option<u64>,
@@ -326,6 +334,8 @@ pub enum What {
   Helped(Helped),
   /// Comes before the result of the call, but can come before its step, and after the end of a turn that was stopped.
   Changed(Changed),
+  /// Comes as [`What::Changed`] does.
+  Program(OfProgram),
   /// Can come before the step of the call that it is about. `question` in the next two is the number of this entry.
   /// Several can be open at once, from the agent and from each of its helpers, and each is answered for itself. One of a helper
   /// outlives the turn if the helper does.

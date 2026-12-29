@@ -218,16 +218,25 @@ page complains of at a site that is not allowed, or while you have it to yoursel
 | `browser.shown()` | the pages that are open there and that agents of this chat may use, also some that you have opened. Those that are yours alone are not named |
 | `look`, `click`, `fill`, `press`, `selectOption`, `mouse.wheel`, `waitForSelector`, `waitForURL`, `screenshot`, `close` | as above, with a number from the last look at this page or `text=`. No other selectors, one choice at a time, and the left button only |
 | `await shown.problems()` | as above, but asked of the window |
-| `await shown.ask("Please sign in.")` | shows you the words over the page and waits for as long as you take: `true` for "Done", `false` for "Not now". The chat waits for you meanwhile, with the dot and the notice of Windows |
+| `await shown.ask("Please sign in.")` | shows you the words over the page and waits for as long as you take: `true` for "Done", `false` for "Not now". The chat waits for you meanwhile, with the dot and the notice of Windows. If another agent is asking you in the same page, this one comes after it |
 
-Everything else is only for hidden pages, and the error says what to do instead: `evaluate`, files, `hover` and sizes.
+Everything else is only for hidden pages, and the error says what to do instead: `evaluate`, files, `hover` and sizes. The keys for
+copying and pasting are refused, for what is in the clipboard is yours, and `F5` loads a page anew without sending its form again.
+
+What you type into a field for a password or a one-time code reaches no agent, also when you or the page make it readable, when the
+page shows it elsewhere or has it in its next address: `***` stands there, and `text=` finds nothing of it. As long as such a field in
+sight has something in it that the agent has not written itself, there is no picture, for the eye that the browser puts into the field
+leaves no sign by which one could tell. The same holds for a frame of another site that you have typed in.
 
 What it asks is [the same](#what-it-asks), with these differences. A page can go to another site between two acts, for you use it as
 well. Then nothing is done or read there before you have allowed that site, and until then the agent is told only the site, such as
 `https://login.example`, for the rest of an address can hold the key to a sign-in. You are asked only if the page is still there: if
-it has gone back to the site that was allowed, the agent goes on there. `waitForURL` compares the whole address, so it asks too.
+it has gone back to the site that was allowed, the agent goes on there. If a press has led there by way of others, such as from one
+server of this computer over the web to another one, each of them is asked about as if the page stood there. Where you have led the
+page yourself counts only if it has gone on from there by itself. `waitForURL` compares the whole address, so it asks too.
 Closing a page asks nothing at any site, and neither does `ask`, which only shows you the agent's words. A page of your own that you
-have let agents into does not ask again for the site where it is.
+have let agents into does not ask again for the site where it is. An agent cannot take it to another one, and once it goes there the
+agents are out.
 
 The page is in the window and ends with it. An agent is told each of these, and its turn goes on:
 
@@ -236,10 +245,20 @@ The page is in the window and ends with it. An agent is told each of these, and 
 | no window is open | there is no page that you could see. It uses hidden ones, and says in its answer what only you can do |
 | the window goes while an act runs | nobody knows whether that was still done, so the agent does not simply repeat it. The page is gone, with what was typed and signed in to. It is never done in a hidden page instead |
 | you close the page, or keep it for yourself | it goes on without it |
-| you use the page, have taken it over or are asked something there | the call waits for you, and its 60 seconds stand still. The agent is told that the page may be at another place by then. Only `browser.shown()` does not wait: it says that the page is there, and where |
+| you come into the page in the middle of a press | nobody knows whether that was still done, so the agent looks before it goes on |
+| you use the page, have taken it over or are asked something there, by an agent or by the page itself | the call waits for you, and its 60 seconds stand still. The agent is told that the page may be at another place by then. Only `browser.shown()` does not wait: it says that the page is there, and where |
+| you have the keyboard in a field of the page, at a button or a link that you have come to with Tab, or in the address | `click`, `fill`, `press`, `selectOption` and `close` wait until you have left it, for your next key would go elsewhere. All else goes on |
 | the window does not answer | after these 60 seconds the script ends |
 
+If the page asks you something by itself, or you stay in a field, the chat waits for you after a moment as it does with `ask`, with the
+dot and the notice of Windows, until the page has its answer or you have left it. Once you take the page over the chat asks nothing about
+it, for then the agent goes on only when you give it back.
+
+On a Mac no agent works in the pages beside the chat yet, for WebKit does not let us look into them as Edge does. The agent is told to use a
+hidden page instead.
+
 A page stays open after the turn, and when a turn is stopped. The next call finds it with `browser.shown()`, also that of a helper.
+Each page that an agent has opened has cookies and sign-ins of its own, which are gone once it is closed.
 With several windows, further pages open where the chat has some already, or else where you look at the chat.
 
 ### What script and page may do

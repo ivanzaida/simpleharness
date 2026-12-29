@@ -245,7 +245,7 @@ fn on_the_screen() -> Vec<Handle> {
       let _ = EnumWindows(Some(each), list);
     }
   });
-  windows.retain(|window| can_be_seen(*window));
+  windows.retain(|window| can_be_seen(*window) && !window::shows_an_agent(*window));
   windows
 }
 
@@ -283,6 +283,12 @@ pub fn windows(app: &App) -> Vec<Window> {
   let attached: Vec<Handle> = found.iter().flat_map(|window| popups_front_first(*window)).collect();
   found.sort_by_key(|window| (attached.contains(window), Some(*window) != front));
   found.into_iter().map(|handle| window(handle, app)).collect()
+}
+
+pub fn window_of(app: &App, handle: Handle) -> Option<Window> {
+  let is_there =
+    can_be_seen(handle) && !window::shows_an_agent(handle) && !click_goes_through(handle) && is_of(app, handle);
+  is_there.then(|| window(handle, app))
 }
 
 pub fn window(handle: Handle, app: &App) -> Window {

@@ -14,9 +14,10 @@ use simpleharness_link::told::Told;
 use tokio::time::sleep;
 use url::Url;
 
-use super::{Agent, AgentError, Model, Ran, Source, Standing, Steps, Turn};
+use super::{Agent, AgentError, Model, Ran, SIGHT_OF_DEEPSEEK, SIGHT_OF_OPENAI, Source, Standing, Steps, Turn};
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
+use crate::hands::Largest;
 use crate::here::past_proxy;
 use crate::reach;
 use crate::secret::Secret;
@@ -718,6 +719,17 @@ impl Agent for ChatApi {
         _ => Ok(Standing::default()),
       }
     })
+  }
+
+  fn sight(&self, model: Option<&str>) -> Option<Largest> {
+    let known = model
+      .or(self.maker.default_model())
+      .and_then(|model| self.maker.model(model));
+    let size = match self.maker {
+      Maker::DeepSeek => SIGHT_OF_DEEPSEEK,
+      Maker::OpenRouter | Maker::Other => SIGHT_OF_OPENAI,
+    };
+    known.map_or(self.sees, |known| known.sees).then_some(size)
   }
 
   fn takes_messages(&self) -> bool {

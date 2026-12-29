@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use simpleharness_core::work::on_screen::stand_in;
 use simpleharness_link::settings::Typed;
 use tokio::runtime::Builder;
 use tokio::time::sleep;
@@ -48,6 +49,7 @@ fn main() -> ExitCode {
   match given.first().and_then(|first| first.to_str()) {
     Some(runner::RUNNER) => return runner::run(given.split_off(1)),
     Some(delegate::WINDOW) => return delegate::window(),
+    Some(runner::SCREEN) => stand_in(None),
     _ => {}
   }
   let given = given.into_iter().map(|word| word.to_string_lossy().into_owned());
@@ -58,6 +60,10 @@ fn main() -> ExitCode {
       return ExitCode::from(2);
     }
   };
+  if matches!(&wanted.what, What::Computer(_)) {
+    // SAFETY: there is no other thread yet, and the hands of a proof are told to time each part.
+    unsafe { env::set_var("SIMPLEHARNESS_PARTS", "1") };
+  }
   let source = source(&wanted, key);
   let runtime = Builder::new_multi_thread().enable_all().build().map_err(Trouble::from);
   if let What::Computer(trials) = &wanted.what {

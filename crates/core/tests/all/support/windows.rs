@@ -1,19 +1,22 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::iter;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
+use std::{iter, mem, ptr};
 
 use simpleharness_core::hands::look::cards::Numbers;
 use simpleharness_core::hands::look::{Node, Tree, text};
 use simpleharness_core::hands::{
-  Act, Action, Aim, Allowed, App, Area, Call, Control, Did, Done, Handle, Largest, Look, Mark, Offer, Picture, Point,
-  Program, Runner, Seen, Since, Stands, Stop, Target, Tells, Trouble, Wanted, Way, Window, Wish, World,
+  Act, Action, Aim, Allowed, App, Area, Call, CameOut, Control, Did, Done, Handle, Largest, Look, Mark, Offer, Picture,
+  Point, Program, Runner, Seen, Since, Stands, Stop, Target, Tells, Trouble, Wanted, Way, Window, Wish, World,
 };
 use simpleharness_core::question::Who;
 use simpleharness_core::tools::Image;
-use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor};
+use simpleharness_link::on_screen;
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, SetPropW};
+use windows::core::HSTRING;
 
 pub const HEIGHT: i32 = 20;
 pub const WIDTH: i32 = 100;
@@ -34,11 +37,14 @@ struct Scene {
   marks: VecDeque<(Mark, Moment)>,
   most_marks: usize,
   held: HashSet<Mark>,
-  last_at_rest: Option<Moment>,
+  last_rest: Option<(Handle, Option<String>, Option<String>)>,
+  reads: Cell<u32>,
+  last_aim: Option<(Handle, Mark)>,
   sees: bool,
   who: Option<Who>,
   numbers: Numbers,
   aims: HashMap<u32, Aim>,
+  has_the_focus: Option<Aim>,
   hang: Vec<App>,
   need_input: Vec<App>,
   when_started: HashMap<String, Happens>,
@@ -48,6 +54,7 @@ struct Scene {
   when_given_back: Option<Happens>,
   fail_once_sent: HashMap<String, Trouble>,
   done: Vec<Action>,
+  came_out: Vec<CameOut>,
   hands_given_back: u32,
 }
 
@@ -182,6 +189,14 @@ impl MadeUp {
 
   pub fn aims(&self, number: u32, aim: Aim) {
     self.0.borrow_mut().aims.insert(number, aim);
+  }
+
+  pub fn focuses(&self, aim: Aim) {
+    self.0.borrow_mut().has_the_focus = Some(aim);
+  }
+
+  pub fn types_otherwise(&self, texts: impl IntoIterator<Item = CameOut>) {
+    self.0.borrow_mut().came_out.extend(texts);
   }
 
   pub fn number(&self, name: &str) -> u32 {
@@ -368,6 +383,14 @@ impl MadeUp {
     self.0.borrow().hands_given_back
   }
 
+  pub fn reads(&self) -> u32 {
+    self.0.borrow().reads.get()
+  }
+
+  pub fn forget_reads(&self) {
+    self.0.borrow().reads.set(0);
+  }
+
   fn change(&self, window: &Window, change: impl FnOnce(&mut Made)) {
     let mut scene = self.0.borrow_mut();
     let mut windows = scene.windows.iter_mut();
@@ -377,6 +400,7 @@ impl MadeUp {
   fn now(&self, window: &Window) -> Result<(Window, Moment), Trouble> {
     self.answers(&window.app)?;
     let scene = self.0.borrow();
+    scene.reads.set(scene.reads.get() + 1);
     let mut windows = scene.windows.iter();
     let made = windows.find(|made| made.window.handle == window.handle);
     let made = made.ok_or(Trouble::Closed)?;
@@ -647,9 +671,19 @@ impl Look for MadeUp {
   }
 
   fn has_moved(&mut self, window: &Window) -> Result<bool, Trouble> {
-    let now = self.now(window)?.1;
-    let then = self.0.borrow_mut().last_at_rest.replace(now.clone());
-    Ok(then.is_some_and(|then| then.window == now.window && then != now) && !self.is_late(window))
+    self.answers(&window.app)?;
+    let now = {
+      let scene = self.0.borrow();
+      let made = scene.windows.iter().find(|made| made.window.handle == window.handle);
+      let made = made.ok_or(Trouble::Closed)?;
+      (
+        made.window.handle,
+        made.watched.as_ref().map(|says| says()),
+        made.drawn.as_ref().map(|like| like()),
+      )
+    };
+    let then = self.0.borrow_mut().last_rest.replace(now.clone());
+    Ok(then.is_some_and(|then| then.0 == now.0 && then != now) && !self.is_late(window))
   }
 
   fn will_write(&mut self, window: &Window, target: Target) -> Result<Option<u32>, Trouble> {
@@ -666,35 +700,86 @@ impl Look for MadeUp {
   }
 
   fn has_written(&mut self, window: &Window, _: u32, text: &str, replaces_all: bool) -> Result<(), Trouble> {
-    self.now(window)?;
+    self.answers(&window.app)?;
+    if !self
+      .0
+      .borrow()
+      .windows
+      .iter()
+      .any(|made| made.window.handle == window.handle)
+    {
+      return Err(Trouble::Closed);
+    }
     let tree = self.flat_tree(window, true);
     self.numbers(|numbers, who| numbers.has_written(who, window.handle, &tree, text, replaces_all));
     Ok(())
   }
 
+  fn last_place(&self, window: &Window, target: Target) -> Option<(Handle, Point)> {
+    let Target::Control(number) = target else { return None };
+    if let Some(aim) = self.0.borrow().aims.get(&number) {
+      return aim.is_in_sight.then_some((aim.handle, aim.point));
+    }
+    let known = self.numbers(|numbers, who| numbers.find(who, window.handle, number).cloned());
+    let which = known.ok()?.control;
+    let scene = self.0.borrow();
+    let mut read = scene.marks.iter().rev();
+    let (_, last) = read.find(|(_, then)| then.window == window.handle)?;
+    let Area { x, y, width, height } = last.controls.iter().find(|control| control.number == which)?.place;
+    let at = Point {
+      x: window.place.x + x + width / 2,
+      y: window.place.y + y + height / 2,
+    };
+    Some((window.handle, at))
+  }
+
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble> {
+    self.0.borrow_mut().last_aim = None;
+    if let (Target::Focus, Some(aim)) = (target, &self.0.borrow().has_the_focus) {
+      return Ok(aim.clone());
+    }
     let Target::Control(number) = target else {
-      return self.aim_in(window, target);
+      let (window, moment) = self.now(window)?;
+      let aim = self.aim_in(&window, target, &moment);
+      if aim.is_ok() {
+        let mark = self.keep(moment);
+        self.0.borrow_mut().last_aim = Some((window.handle, mark));
+      }
+      return aim;
     };
     if let Some(aim) = self.0.borrow().aims.get(&number) {
       return Ok(aim.clone());
     }
-    let (window, _) = self.now(window)?;
+    let (window, moment) = self.now(window)?;
     let tree = self.flat_tree(&window, true);
     let which = self.numbers(|numbers, who| Ok(numbers.find(who, window.handle, number)?.control))?;
-    let aim = self.aim_in(&window, Target::Control(which));
-    self.numbers(|numbers, who| {
+    let base = self.aim_in(&window, Target::Control(which), &moment);
+    let aim = self.numbers(|numbers, who| {
       numbers.aim(who, window.handle, number, tree, |tree, at| Aim {
         control: Some(tree.nodes[at].as_control()),
-        ..aim.expect("it is in the window")
+        ..base.expect("it is in the window")
       })
-    })
+    });
+    if aim.is_ok() {
+      let mark = self.keep(moment);
+      self.0.borrow_mut().last_aim = Some((window.handle, mark));
+    }
+    aim
+  }
+
+  fn aim_mark(&self, window: &Window) -> Option<Mark> {
+    self
+      .0
+      .borrow()
+      .last_aim
+      .filter(|(handle, _)| *handle == window.handle)
+      .map(|(_, mark)| mark)
   }
 }
 
 impl MadeUp {
-  fn aim_in(&self, window: &Window, target: Target) -> Result<Aim, Trouble> {
-    let (window, now) = self.now(window)?;
+  fn aim_in(&self, window: &Window, target: Target, now: &Moment) -> Result<Aim, Trouble> {
+    let window = window.clone();
     let (control, at) = match target {
       Target::Control(which) => {
         let control = now.controls.iter().find(|control| control.number == which);
@@ -702,7 +787,7 @@ impl MadeUp {
       }
       Target::Point { at, seen } => {
         let then = self.then(seen, &window)?;
-        let [before, there] = [&then, &now].map(|moment| front_at(at, &moment.controls).cloned());
+        let [before, there] = [&then, now].map(|moment| front_at(at, &moment.controls).cloned());
         let numbers = [&before, &there].map(|control| control.as_ref().map(|control| control.number));
         if numbers[0] != numbers[1] {
           return Err(Trouble::Changed);
@@ -830,6 +915,7 @@ impl Act for Hand {
   }
 
   fn act(&mut self, look: &mut dyn Look, window: &Window, action: &Action) -> Result<Done, Trouble> {
+    self.call.waits_to_be_seen()?;
     self.call.stop.check()?;
     let mut control = self.aim(look, window, action)?;
     let way = match self.world.0.borrow().need_input.contains(&window.app) {
@@ -878,6 +964,10 @@ impl Act for Hand {
     self.call.stop.check()?;
     self.world.now(window).map(drop)
   }
+
+  fn came_out_differently(&mut self) -> Vec<CameOut> {
+    mem::take(&mut self.world.0.borrow_mut().came_out)
+  }
 }
 
 impl Drop for Hand {
@@ -895,6 +985,20 @@ pub struct Listening {
   pub asked: RefCell<Vec<Wish>>,
   pub did: RefCell<Vec<Did>>,
   pub refuses: RefCell<Vec<Wish>>,
+  pub told: RefCell<Vec<on_screen::Act>>,
+  pub is_watched: Cell<bool>,
+  pub is_unseen: RefCell<Option<IsSo>>,
+  pub when_told: RefCell<Option<Told>>,
+  pub once_it_would_wait: RefCell<Option<Box<dyn FnOnce()>>>,
+}
+
+type Told = Rc<dyn Fn(&on_screen::Act)>;
+type IsSo = Box<dyn Fn() -> bool>;
+
+pub fn marks_as_showing_an_agent(window: Handle) {
+  let is_so = HANDLE(ptr::without_provenance_mut(1));
+  // SAFETY: the window is of the test, and the name lives until it returns.
+  unsafe { SetPropW(window.into(), &HSTRING::from(on_screen::WINDOW_PROPERTY), Some(is_so)) }.unwrap();
 }
 
 impl Listening {
@@ -914,5 +1018,27 @@ impl Runner for Listening {
 
   fn did(&self, did: &Did) {
     self.did.borrow_mut().push(did.clone());
+  }
+
+  fn does(&self, act: &on_screen::Act) {
+    self.told.borrow_mut().push(act.clone());
+    let happens = self.when_told.borrow().clone();
+    if let Some(happens) = happens {
+      happens(act);
+    }
+  }
+
+  /// It is asked for right before a wait for the cursor.
+  fn is_watched(&self) -> bool {
+    if self.is_watched.get()
+      && let Some(happens) = self.once_it_would_wait.take()
+    {
+      happens();
+    }
+    self.is_watched.get()
+  }
+
+  fn has_lost_sight(&self) -> bool {
+    self.is_unseen.borrow().as_ref().is_some_and(|is_so| is_so())
   }
 }

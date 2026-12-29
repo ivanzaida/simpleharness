@@ -18,7 +18,7 @@ use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::iter::successors;
 use std::ops::Deref;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use lurq::app::window::WindowHandle;
 use lurq::core::{Effect, Memo, Signal};
@@ -50,6 +50,7 @@ use crate::known::usage::UsedUp;
 use crate::outside::Outside;
 use crate::place::{Place, Places, Side};
 use crate::story::{Asked, Context, Helper, Key, Line, Queued};
+use crate::web::agent::Wanted;
 
 #[derive(Clone)]
 pub struct Known(Arc<Inner>);
@@ -79,8 +80,11 @@ struct Inner {
   worktrees: worktrees::OfRunner,
   looking: Mutex<Option<AbortOnDropHandle<()>>>,
   suggesting: Mutex<Option<AbortOnDropHandle<()>>>,
+  in_pages: OnceLock<HearsOfPages>,
   rules: Mutex<Vec<Effect>>,
 }
+
+type HearsOfPages = Box<dyn Fn(Wanted) + Send + Sync>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Connection {
@@ -138,6 +142,7 @@ impl Known {
         worktrees: worktrees::OfRunner::default(),
         looking: Mutex::default(),
         suggesting: Mutex::default(),
+        in_pages: OnceLock::new(),
         rules: Mutex::default(),
       }
     }));
@@ -203,6 +208,21 @@ impl Known {
 
   pub(crate) fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
     self.0.doing.spawn_on(what, &self.0.runtime);
+  }
+
+  /// On its way when this returns, and nobody waits for what comes of it.
+  pub(crate) fn tells(&self, ask: Ask) {
+    let asked = connection::asking(self, ask);
+    self.0.runtime.spawn(async move { drop(asked.await) });
+  }
+
+  /// `hears` is called on a thread that must not wait. Without anybody who hears no agent gets into a page.
+  pub(crate) fn hears_of_pages(&self, hears: impl Fn(Wanted) + Send + Sync + 'static) {
+    let _ = self.0.in_pages.set(Box::new(hears));
+  }
+
+  pub(crate) fn chat(&self, chat: ChatId) -> OpenChat {
+    chats::chat(self, chat)
   }
 
   pub async fn begin_from(&self, chat: ChatId, until: Until) -> Result<(OpenChat, Option<Message>), Refusal> {

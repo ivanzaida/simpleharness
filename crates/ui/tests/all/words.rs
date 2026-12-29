@@ -455,6 +455,8 @@ fn words_what_is_called_by_a_name() {
       mode: Mode::Read,
       now: Now::Idle,
       ended: None,
+      over_before: 0,
+      still_open: Vec::new(),
       next_planned: None,
       agent_has_planned: false,
       missed: None,

@@ -11,8 +11,10 @@ pub mod hands;
 /// On a Mac there are no hands yet, but what a log says of them can be read.
 #[cfg(not(windows))]
 pub mod hands {
+  mod app;
   mod did;
 
+  pub use app::{App, Largest, Program};
   pub use did::{Did, Done, Way};
 }
 pub mod helpers;

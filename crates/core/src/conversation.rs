@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use jiff::{Timestamp, ZonedDateTime};
@@ -11,8 +11,10 @@ use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Outcome, Reply, W
 use simpleharness_link::later::{Planned, Times, When};
 use simpleharness_link::mail::SuggestedChat;
 use simpleharness_link::messages::{Refusal, Until};
+use simpleharness_link::question::Who;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
+use simpleharness_link::tools::OfProgram;
 use simpleharness_link::turn::Helped;
 use tokio::sync::{mpsc, oneshot, watch as latest};
 use tokio::time::timeout;
@@ -237,7 +239,7 @@ impl Chats {
     })
   }
 
-  /// Only the first one hears of anything.
+  /// Each hears of what happens after this.
   pub fn tell(&self, listener: Listener) {
     self.list.tell(listener);
   }
@@ -386,6 +388,17 @@ impl Chats {
   }
 }
 
+#[derive(Clone)]
+pub struct Programs(Weak<Shared>);
+
+impl Programs {
+  pub fn tell(&self, of: OfProgram) {
+    if let Some(shared) = self.0.upgrade() {
+      shared.append_program(of);
+    }
+  }
+}
+
 /// Dropping the last handle is like a crash: the agent is stopped, and its turn gets its end only at the next start.
 pub struct Chat {
   shared: Arc<Shared>,
@@ -447,6 +460,11 @@ impl Chat {
     self.shared.change(State::hears_the_person);
   }
 
+  /// `None` for a helper of a turn that was stopped, which can ask later.
+  pub fn turn_of(&self, who: &Who) -> Option<u64> {
+    self.shared.state().turn_of(who.helper)
+  }
+
   /// What is asked while no turn runs is dropped, which means no.
   pub fn questions(&self) -> Questions {
     self.questions.clone()
@@ -458,6 +476,10 @@ impl Chat {
 
   pub fn refresh_changes(&self) {
     self.changes.refresh.notify_one();
+  }
+
+  pub fn programs(&self) -> Programs {
+    Programs(Arc::downgrade(&self.shared))
   }
 
   pub fn changed_files(&self) -> latest::Receiver<Arc<Vec<Edited>>> {

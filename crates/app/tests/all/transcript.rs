@@ -17,6 +17,7 @@ use simpleharness_link::chat::{Question, Reply as Answer, What};
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::task::{Printed, Task, TaskState};
+use simpleharness_link::tools::Became as ProgramBecame;
 use simpleharness_link::turn::{Ended, Step, SumsUp, ToolAnswer};
 
 use crate::support::conversation::{Conversation, who};
@@ -2233,6 +2234,101 @@ fn transcript_shows_what_was_done_in_the_browser() {
   screen.click(&used);
   screen.settle();
   assert!(screen.is_there(&small) && !screen.is_there(&picture) && !screen.shows("Title: Ferry times"));
+}
+
+#[test]
+fn transcript_shows_what_was_done_with_a_program() {
+  let mut chat = begun("Mark the parcel as paid.");
+  let code =
+    "const win = computer.open(\"Parcel List\").window();\nwin.press(mark);\nshow(win.look({ picture: true }));";
+  chat.calls("a", "computer", json!({ "code": code }));
+  chat.program("a", "Parcel List", ProgramBecame::Used);
+  chat.wait(4);
+  chat.step(Step::ToolResult {
+    id: "a".to_owned(),
+    answer: ToolAnswer {
+      images: vec![scene::picture_of(390, 560, [230, 236, 248])],
+      ..ToolAnswer::ok("{\"changed\": true}")
+    },
+  });
+  chat.text("It is paid.");
+  let stage = with(ended(chat));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let used = step(&mut screen, "Used Parcel List 4 s");
+  let (picture, small) = (format!("{used}-picture-1"), format!("{used}-small-1"));
+  screen.until("it is small", |screen| {
+    screen.said(&small, "a11y_name").as_deref() == Some("Picture, Parcel List")
+  });
+  screen.settle();
+  assert!(!screen.is_there(&picture) && !screen.shows("win.press") && !screen.shows("changed"));
+  screen.picture("transcript-program");
+
+  screen.click(&used);
+  screen.awaits("changed");
+  screen.until("it is large", |screen| {
+    screen.said(&picture, "a11y_role").as_deref() == Some("button")
+  });
+  screen.settle();
+  assert!(screen.shows("win.press") && !screen.is_there(&small));
+  let [script, back] = ["script", "back"].map(|half| screen.bounds(&format!("{used}-{half}")));
+  let between = screen.bounds(&picture);
+  assert!(script.y + script.height < between.y && between.y + between.height < back.y);
+  screen.picture("transcript-program-open");
+
+  screen.click(&used);
+  screen.awaits_id(&small);
+  screen.settle();
+  assert!(!screen.is_there(&picture) && !screen.shows("changed"));
+}
+
+#[test]
+fn transcript_shows_many_program_steps_and_pictures() {
+  let mut chat = begun("Do twenty things.");
+  for at in 0..20u8 {
+    let id = format!("c{at}");
+    chat.calls(&id, "computer", json!({ "code": format!("show({at});") }));
+    chat.program(&id, "Parcel List", ProgramBecame::Used);
+    chat.wait(1);
+    let pictures = [
+      scene::picture_of(320 + u32::from(at), 200, [100 + at, 120, 140]),
+      scene::picture_of(320 + u32::from(at), 200, [100 + at, 140, 120]),
+    ];
+    chat.step(Step::ToolResult {
+      id,
+      answer: ToolAnswer {
+        images: pictures.to_vec(),
+        ..ToolAnswer::ok("")
+      },
+    });
+  }
+  chat.text("All of them are done.");
+  let stage = with(ended(chat));
+  let mut screen = Screen::on(&stage);
+  screen.resize(1440, 12000);
+  screen.open(CSV);
+  screen.settle();
+  let small = |screen: &Screen<'_>, of: &str| {
+    let ids = screen.ids(&format!("{of}-small-")).into_iter();
+    ids.filter(|id| !id.ends_with("-more")).count()
+  };
+  let [group] = &all(&screen, "step-")[..] else {
+    panic!("{}", screen.outline());
+  };
+  assert_eq!(small(&screen, group), 3);
+  assert!(screen.is_there(&format!("{group}-small-more")));
+  screen.click(group);
+  screen.settle();
+  let same = all(&screen, "step-").pop().unwrap();
+  screen.click(&same);
+  screen.settle();
+  let single = all(&screen, "step-")
+    .into_iter()
+    .filter(|id| ![group, &same].contains(&id));
+  let single = single.collect::<Vec<_>>();
+  assert_eq!(single.len(), 20);
+  let pictures = single.iter().map(|step| small(&screen, step));
+  assert_eq!(pictures.sum::<usize>(), 40);
 }
 
 #[test]

@@ -734,6 +734,8 @@ for a while. The `browser` tool uses the same one, and its pages stay open betwe
   nothing of its controls with the picture.
 - The script and all that touches other windows run in a program of its own, `simpleharness-hands.exe`, beside the runner. An app that hangs
   then does not hold up the runner, and Stop ends it at once. The runner decides what is allowed.
+- What shows you where an agent works is drawn by the app, which the runner starts for that once more, as `simpleharness.exe --on-screen`. So it
+  is there without a window too, and while it is not, the hands do nothing.
 - Whether it is good enough is measured, not claimed: about ten real tasks, each with the same model in its maker's app and in ours. It is
   done when no model does worse with us.
 
@@ -867,9 +869,27 @@ system has: that of Edge on Windows, WebKit on a Mac. It is drawn on the page `S
   F6 leads from the message box to the page, to its address and back, and Ctrl+Enter in the pane allows nothing in the chat.
 - An address that you type stays in its tab as long as it is the same kind of page. From a server on this PC to the web or back it gets a
   tab of its own beside it. A page of a new chat goes with it into another project, with the sign-ins of that one.
-- An agent in a page waits while you click, type or scroll there. "Take over" puts it out until you give the page back.
-- Closing the pane or a tab while an agent is using a page asks first, in the pane. If it is closed anyway, the agent is told and goes on
-  without the page. Where no agent is using one, closing the pane only puts it away, and its pages stay on the card `Browser`.
+- A page that closes itself waits while you have the keyboard in its address, and stays if you send it elsewhere.
+- An agent in a page waits while you click, type or scroll there, and for two seconds after it, and as long as the page asks you
+  something or has a menu or a list of yours open. "Take over" puts it out until you give the page back. Meanwhile it neither does nor
+  reads anything there.
+- No agent takes the keyboard from you. While you have it in a field of a page, at a button that you have come to with Tab, or in the
+  address, whatever would lead it away waits until you have left that place, also if you pause: a press, a key, a text, closing the page.
+  An agent can still look and scroll. If you come back with F6, you are where you had left the page, wherever an agent has been since.
+- While an agent does something in a page, what the page asks is refused and told to it. A list, a file dialog or a window that a page
+  opens later, after a press of an agent, is not opened either.
+- When an agent waits in a page for something that only you can end, the chat says so after a moment as with any question, with the dot
+  and the notice of Windows: a question of the page itself comes into sight, or you still have the keyboard there. It takes that back as
+  soon as it is no longer what the agent waits for, such as after "Take over".
+- What you type into a field for a password or a code gets to no agent, however readable the page makes it. While something stands in
+  such a field, an agent gets no picture of it.
+- A page of yours is open to agents only for the site where you have let them in. They cannot take it elsewhere, and once it goes there
+  they are out.
+- A page that an agent opens comes to the front beside the chat. It never takes the focus, stays behind the page or the address in which
+  you have the keyboard, and does not lay itself over the chat in a narrow window: there the step leads to it.
+- Closing the pane or a tab with its cross while an agent is using a page asks first, in the pane: "Close anyway" or "Keep open". If it is
+  closed anyway, the agent is told and goes on without the page. Where no agent is using one, closing the pane only puts it away, and its
+  pages stay on the card `Browser`. So does Esc in a narrow window.
 - For what is yours to do, such as signing in, it asks you and waits. No script of an agent runs in a page of the pane, for it could read
   a password while you type it.
 - An agent has two kinds of page and says which it wants: hidden ones of its own, as before, for its checks, and those in the pane for what
@@ -1161,7 +1181,7 @@ comparing files; clipboard, files dragged into the window, input of other script
 | Notices, and the address `simpleharness://` | macOS takes notices only from the signed app, and asks you before the first one whether you want any. It starts no second program for an address or a press on a notice, but tells the window |
 | Title bar | the system's three buttons at the left |
 | Reading web pages, and the `browser` tool | a Mac has no Chromium of its own, so Chrome or Edge has to be installed |
-| The browser in the side pane | `lurq_browser` has WebKit there in place of Edge, which does not tell as much. With 0.90 a page never asks for the place or for notices, nor whether you want to leave it with something written in it, and of an address with a `#` nobody hears why it did not come. The tests `browser::real` run on both and leave out on a Mac what waits for lurq. In `simpleharness.app` a page gets no camera and no microphone, for the app does not say to macOS that it wants them |
+| The browser in the side pane | `lurq_browser` has WebKit there in place of Edge, which does not tell as much. With 0.90 a page never asks for the place or for notices, nor whether you want to leave it with something written in it, and of an address with a `#` nobody hears why it did not come. The tests `browser::real` run on both and leave out on a Mac what waits for lurq. Agents do not work in its pages there, for they need the DevTools that only Edge has. In `simpleharness.app` a page gets no camera and no microphone, for the app does not say to macOS that it wants them |
 | Computer use | other ways to see, press and draw over programs, and two permissions that you give in the system's settings |
 | Installing and updating | the app bundle is there and is signed. For other people Apple has to check it, and the licences of what only a Mac takes have to be listed |
 

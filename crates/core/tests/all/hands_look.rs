@@ -28,9 +28,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-use crate::support::windows::Listening;
+use crate::support::windows::{Listening, marks_as_showing_an_agent};
 
 mod apart;
+mod covered;
 mod made;
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -321,6 +322,54 @@ fn look_lists_the_controls_of_a_window() {
   let is_numbered = numbered(&inside.text).any(|(_, line)| line.contains("\"Send\""));
   assert!(inside.text.contains("\"Send\"") && !is_numbered, "{}", inside.text);
   assert!(!inside.text.contains("\"Save\""), "{}", inside.text);
+}
+
+#[test]
+fn look_counts_no_window_that_shows_an_agent() {
+  if !apart::on_a_desktop_of_its_own("hands_look::look_counts_no_window_that_shows_an_agent") {
+    return;
+  }
+  let mut stage = Stage::new();
+  let [window, sign] =
+    [100, 500].map(|x| made::made(move || made::window("a.txt", Point { x, y: 100 }, (300, 200), None)));
+  let handles = |stage: &mut Stage| -> HashSet<Handle> {
+    let windows = stage.windows(&own());
+    windows.iter().map(|window| window.handle).collect()
+  };
+  assert_eq!(handles(&mut stage), [window, sign].into());
+  marks_as_showing_an_agent(sign);
+  assert_eq!(handles(&mut stage), [window].into());
+}
+
+#[test]
+fn look_knows_where_something_was_without_a_word_to_the_app() {
+  if !apart::on_a_desktop_of_its_own("hands_look::look_knows_where_something_was_without_a_word_to_the_app") {
+    return;
+  }
+  let mut stage = Stage::new();
+  let made = made::ordinary(CORNER);
+  let window = stage.own(made.window);
+  let seen = stage.see(&window);
+  let save = Target::Control(number(&seen, "Save"));
+  let aim = stage.aim(&window, save).unwrap();
+  assert_eq!(stage.look.last_place(&window, save), Some((aim.handle, aim.point)));
+  let rows = number(&seen, "Rows");
+  let inside = stage.see_inside(&window, rows);
+  let hidden = numbered(&inside.text).find(|(_, line)| line.contains("\"Row 40\""));
+  let hidden = hidden.unwrap_or_else(|| panic!("{}", inside.text)).0;
+  assert_eq!(stage.look.last_place(&window, Target::Control(hidden)), None);
+  assert_eq!(stage.look.last_place(&window, Target::Focus), None);
+
+  let (seen, picture) = stage.picture(&window, LARGEST);
+  let point = Target::Point {
+    at: Point {
+      x: picture.width() as i32 / 2,
+      y: picture.height() as i32 / 2,
+    },
+    seen: seen.mark,
+  };
+  let aim = stage.aim(&window, point).unwrap();
+  assert_eq!(stage.look.last_place(&window, point).unwrap().1, aim.point);
 }
 
 #[test]

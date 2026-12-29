@@ -18,6 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use super::input::is_extended;
 use super::{NAMES_TOLD, ONLY_A_NUMBER, READ_ONLY, SEVERAL, Went, frame, lines, not_among, out_of_range};
 use crate::hands::patience::LONGEST_ANSWER;
+use crate::hands::stop::View;
 use crate::hands::{App, Button, Handle, Point, Stop, Trouble, Way, window};
 
 const ROOM: usize = 4_096;
@@ -101,7 +102,7 @@ const KINDS: [(&str, &[Takes]); 13] = [
 
 pub struct Taker {
   app: String,
-  stop: Stop,
+  view: View,
   window: HWND,
   kind: &'static str,
   is_of_forms: bool,
@@ -117,7 +118,7 @@ impl Taker {
     // Any program can call a class of its own `window`.
     (takes.contains(&what) && (is_of_forms || *kind != "window")).then(|| Self {
       app: app.name.clone(),
-      stop: stop.clone(),
+      view: stop.view(),
       window: window.into(),
       kind,
       is_of_forms,
@@ -187,7 +188,7 @@ impl Taker {
     let mut now = vec![0_u16; self.send(WM_GETTEXTLENGTH, 0, 0)? + 1];
     let length = self.send(WM_GETTEXT, now.len(), now.as_mut_ptr() as isize)?;
     let now = lines(&String::from_utf16_lossy(&now[..length.min(now.len())]));
-    Ok(Went::arrived_if(now == wanted))
+    Ok(Went::read_back_if(now == wanted))
   }
 
   /// By UI Automation the program would not hear of it.
@@ -272,7 +273,7 @@ impl Taker {
     };
     self.tells(turned, (to as usize & 0xffff) << 16 | TB_THUMBPOSITION as usize)?;
     self.tells(turned, TB_ENDTRACK as usize)?;
-    Ok(Went::arrived_if(self.send(TBM_GETPOS, 0, 0)? as i32 == to))
+    Ok(Went::read_back_if(self.send(TBM_GETPOS, 0, 0)? as i32 == to))
   }
 
   /// A control tells its program only of what a person does. So this says it in its name.
@@ -332,10 +333,15 @@ impl Taker {
   pub fn drag(&self, from: Point, over: &[Point]) -> Result<(), Trouble> {
     let place = |at: &Point| pack(in_it(self.window, *at));
     self.post(WM_LBUTTONDOWN, 0x1, place(&from))?;
-    for point in over {
-      self.post(WM_MOUSEMOVE, 0x1, place(point))?;
-    }
-    self.post(WM_LBUTTONUP, 0, place(over.last().unwrap_or(&from)))
+    let moved = over
+      .iter()
+      .try_for_each(|point| self.post(WM_MOUSEMOVE, 0x1, place(point)));
+    let end = if moved.is_ok() {
+      over.last().unwrap_or(&from)
+    } else {
+      &from
+    };
+    moved.and(self.post(WM_LBUTTONUP, 0, place(end)))
   }
 
   pub fn turn_wheel(&self, at: Point, down: i32, right: i32) -> Result<(), Trouble> {
@@ -386,7 +392,9 @@ impl Taker {
   }
 
   fn send(&self, message: u32, what: usize, about: isize) -> Result<usize, Trouble> {
-    self.stop.check()?;
+    if message != WM_KEYUP {
+      self.view.check()?;
+    }
     let mut answer = 0;
     let flags = SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT;
     // SAFETY: what a message points to lives until it returns, and so does `answer`.
@@ -419,6 +427,10 @@ impl Taker {
   }
 
   fn post(&self, message: u32, what: usize, about: isize) -> Result<(), Trouble> {
+    // A key or button already down must still come up.
+    if !matches!(message, WM_KEYUP | WM_LBUTTONUP | WM_MBUTTONUP | WM_RBUTTONUP) {
+      self.view.check()?;
+    }
     self.post_to(self.window, message, what, about)
   }
 

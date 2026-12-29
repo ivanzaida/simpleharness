@@ -7,6 +7,7 @@ use simpleharness_link::chat::ChatId;
 
 use super::ToolDefinition;
 use super::chats::Others;
+use super::computer::Access;
 use super::path::plain;
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
@@ -21,15 +22,17 @@ pub(crate) struct Writer {
   pub account: Option<String>,
   pub call: String,
   pub workspace: PathBuf,
+  pub programs: Option<Access>,
 }
 
 impl Writer {
-  fn of(call: &Call) -> Result<Self, String> {
+  fn of(call: &Call, programs: Option<Access>) -> Result<Self, String> {
     Ok(Self {
       agent: call.who.agent.clone(),
       account: call.account.map(ToOwned::to_owned),
       call: call.id.into(),
       workspace: PathBuf::from(plain(&call.workspace.find(".")?.full)),
+      programs,
     })
   }
 }
@@ -59,6 +62,7 @@ struct Arguments {
 pub struct SendMessage {
   pub helpers: Weak<Helpers>,
   pub others: Arc<dyn Others>,
+  pub programs: Option<Access>,
 }
 
 impl Tool for SendMessage {
@@ -86,7 +90,7 @@ impl Tool for SendMessage {
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
     let Arguments { helper, chat, message } = arguments(call.arguments)?;
-    let (message, writer) = (checked(message)?, Writer::of(call)?);
+    let (message, writer) = (checked(message)?, Writer::of(call, self.programs.clone())?);
     let act = match (helper, chat) {
       (Some(helper), None) => {
         let helpers = self.helpers.upgrade().ok_or("This conversation is closed.")?;

@@ -45,6 +45,9 @@ use crate::support::files::quiet;
 use crate::support::program::here;
 use crate::support::repository::{commit, git};
 
+#[cfg(windows)]
+mod programs;
+
 // It belongs to the tests of the runner, which keep it for themselves.
 #[path = "runner/screen.rs"]
 #[allow(dead_code, clippy::duplicate_mod)]
@@ -53,7 +56,7 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 57] = [
+const WORDS: [&str; 59] = [
   "tally",
   "read",
   "edit",
@@ -97,6 +100,8 @@ const WORDS: [&str; 57] = [
   "browser",
   "link",
   "pane",
+  "computer",
+  "programs",
   "search",
   "server",
   "broken",
@@ -1642,6 +1647,7 @@ async fn practice_shows_a_page_beside_the_chat_and_asks_for_something_there() {
       address: url,
       title: "Tickets".into(),
       let_in: false,
+      by_way_of: Vec::new(),
       problems: Vec::new(),
       happened: Vec::new(),
     };
@@ -1666,7 +1672,13 @@ async fn practice_shows_a_page_beside_the_chat_and_asks_for_something_there() {
     let (call, does) = in_page(&mut chatting.screen).await;
     assert!(matches!(does, Does::Ask(_)), "{does:?}");
     let for_person = true;
-    chatting.screen.done(Ask::PageWaits { call, for_person }).await;
+    let until = None;
+    let waits = Ask::PageWaits {
+      call,
+      for_person,
+      until,
+    };
+    chatting.screen.done(waits).await;
     let chat = chatting.chat;
     let asked = |screen: &Screen| {
       let mut entries = screen.open[&chat].entries.iter();

@@ -16,6 +16,7 @@ mod goal;
 mod helpers;
 mod later;
 mod looking_back;
+pub mod programs;
 mod together;
 mod web;
 
@@ -24,7 +25,7 @@ const FIRST_WEEK: u32 = 24;
 const LONG_SUGGESTION: &str = "think about the ferry at 19:05 that is missing on the page, and say in which of the files it gets \
                                lost before you change anything";
 
-pub const WORDS: [(&str, &str); 57] = [
+pub const WORDS: [(&str, &str); 59] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -125,6 +126,14 @@ pub const WORDS: [(&str, &str); 57] = [
     "pane",
     "looks at a page out of sight, shows it beside the chat, presses there, and asks you to do something in it",
   ),
+  (
+    "computer",
+    "uses a program of this PC: looks at it, asks for your mouse, and marks a parcel as paid",
+  ),
+  (
+    "programs",
+    "wants to use one program after the other: one that reaches far, one of an unknown maker, and one that nobody may use",
+  ),
   ("search", "searches the web and reads what it found"),
   ("server", "uses the tools of the MCP servers"),
   ("broken", "fails in the middle of the work"),
@@ -201,6 +210,8 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "browser" => web::browser(scene).await,
     "link" => web::link(scene).await,
     "pane" => web::pane(scene).await,
+    "computer" => programs::parcel(scene).await,
+    "programs" => programs::others(scene).await,
     "search" => web::search(scene).await,
     "server" => web::server(scene).await,
     "next" => {

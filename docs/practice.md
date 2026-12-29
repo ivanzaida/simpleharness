@@ -74,6 +74,8 @@ The first word of a message says what the agent does, in every chat and with eve
 | `reread` | reads the first three messages of the chat word for word, and repeats them |
 | `page` | asks for a page of the web, http://ferries.example/timetable |
 | `browser` | asks to open http://ferries.example/tickets, looks at it, books a ticket there and takes two pictures |
+| `computer` | asks to use the program Parcel List, looks at it, asks for your mouse and keyboard, and marks a parcel as paid, which takes three seconds. First switch it on under General |
+| `programs` | asks for Explorer, which reaches far, then for a printer of labels whose maker is unknown, and is refused the command prompt |
 | `link` | opens the same page in the browser, follows its link to http://island.example/map, looks there in a second call, and comes back in a third; asks for each way |
 | `search` | asks for a search, and then for a page that it found |
 | `server` | asks for two tools of the server GitHub, one with long arguments, and for one of Figma if you have signed in there |
@@ -136,6 +138,8 @@ They are in `target/practice/ferry-times/.simpleharness/commands`. Change one, a
   reply. Tab takes it, so Tab and Enter lead through all of them.
 - An agent that is chosen in the middle of a chat first repeats what was said before. So does one that has worked on what
   somebody has gone back behind, and the first one in a chat that begins from another.
+- The programs of `computer` and `programs` are made up: none of the person's is looked at or touched, and nothing is drawn on the screen. What
+  would be stands in `target/practice/data/practice/on-screen.txt`, a line for each order.
 - `page`, `browser`, `link`, and the page that `search` reads at the end, need Edge or Chrome on this computer. It is started without a window
   and with a profile of its own, and every address leads to pages of our own.
 

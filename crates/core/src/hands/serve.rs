@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
+use simpleharness_link::on_screen;
 use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::Win32::UI::HiDpi::{
   AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetThreadDpiAwarenessContext,
@@ -15,7 +16,7 @@ use windows::Win32::UI::HiDpi::{
 };
 
 use super::script::Scripts;
-use super::{Act, Call, Did, End, Look, News, Order, Run, Runner, Stop, Trouble, Why, Wish, World, act, look};
+use super::{Act, Call, Did, End, Look, News, Order, Refused, Run, Runner, Stop, Trouble, Why, Wish, World, act, look};
 use crate::process::leave_no_crash_report;
 
 const STACK: usize = 8 * 1024 * 1024;
@@ -71,6 +72,7 @@ pub fn serve_with(begin: impl FnOnce() -> Play + Send + 'static) -> ! {
     match serde_json::from_str(&line) {
       Ok(Order::Run(run)) => drop(runs.send(*run)),
       Ok(Order::Answer(answer)) => talk.answer(answer),
+      Ok(Order::Watched(is_watched)) => talk.watched(is_watched),
       Err(error) => end_with(&format!("It got an order that it does not know: {error}.")),
     }
   }
@@ -126,13 +128,32 @@ impl Runner for Line {
     };
     self.0.say(&News::Asks(wish.clone()));
     match answer.recv() {
-      Ok(answer) => answer.map_err(Trouble::Refused),
+      Ok(answer) => answer.map_err(|Refused { why, decision }| match decision {
+        Some(decision) => Trouble::Denied { why, decision },
+        None => Trouble::Refused(why),
+      }),
       Err(_) => Err(Trouble::Stopped(Why::Gone)),
     }
   }
 
   fn did(&self, did: &Did) {
     self.0.say(&News::Did(did.clone()));
+  }
+
+  fn parts_us(&self, parts: &std::collections::BTreeMap<String, u64>) {
+    self.0.say(&News::PartsUs(parts.clone()));
+  }
+
+  fn does(&self, act: &on_screen::Act) {
+    self.0.say(&News::Does(act.clone()));
+  }
+
+  fn is_watched(&self) -> bool {
+    self.0.state().is_watched == Some(true)
+  }
+
+  fn has_lost_sight(&self) -> bool {
+    self.0.state().is_watched == Some(false)
   }
 }
 
@@ -142,9 +163,11 @@ struct Talk(Mutex<State>);
 #[derive(Default)]
 struct State {
   hung_up: bool,
+  /// `None` until the runner has said anything about it.
+  is_watched: Option<bool>,
   stop: Option<Stop>,
   /// Only while somebody waits for an answer. So one that nobody has asked for is not taken for that to the next question.
-  waits: Option<Sender<Result<(), String>>>,
+  waits: Option<Sender<Result<(), Refused>>>,
 }
 
 impl Talk {
@@ -159,18 +182,27 @@ impl Talk {
 
   fn begin(&self, stop: &Stop) -> bool {
     let mut state = self.state();
+    stop.watched(state.is_watched != Some(false));
     state.stop = Some(stop.clone());
     !state.hung_up
   }
 
-  fn ask(&self) -> Option<Receiver<Result<(), String>>> {
+  fn watched(&self, watched: bool) {
+    let mut state = self.state();
+    if let Some(stop) = &state.stop {
+      stop.watched(watched);
+    }
+    state.is_watched = Some(watched);
+  }
+
+  fn ask(&self) -> Option<Receiver<Result<(), Refused>>> {
     let mut state = self.state();
     let (waits, answer) = mpsc::channel();
     state.waits = Some(waits);
     (!state.hung_up).then_some(answer)
   }
 
-  fn answer(&self, answer: Result<(), String>) {
+  fn answer(&self, answer: Result<(), Refused>) {
     if let Some(waits) = self.state().waits.take() {
       let _ = waits.send(answer);
     }
