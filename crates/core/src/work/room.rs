@@ -8,7 +8,7 @@ use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, join, join_all};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Returning;
-use simpleharness_link::chat::{Begun, ChatId, Message, Reply};
+use simpleharness_link::chat::{Begun, ChatId, MOST_PICTURES, Message, Reply};
 use simpleharness_link::commands::Command;
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::question::{PlanReply, Who};
@@ -23,7 +23,7 @@ use crate::agent::{self, Agent};
 use crate::browser::Browser;
 use crate::clock::Clock;
 use crate::commands::{Commands, OfProject, SoFar};
-use crate::conversation::{Answerer, Around, Chat, ChatError, Chats, Cover, Forgotten};
+use crate::conversation::{Answerer, Around, Chat, ChatError, Chats, Cover, Forgotten, size};
 use crate::event::{Failure, FailureKind};
 use crate::helpers::{Helpers, Past};
 use crate::mcp::Servers;
@@ -327,9 +327,11 @@ impl Room {
     if let Some(Command::Script { name, file }) = message.command.clone() {
       takes_no_pictures(&message)?;
       prepare_message(&mut message, given_up).await?;
-      return self.runs(name, file, message, with).await;
+      self.runs(name, file, message, with).await?;
+      place.iter().for_each(|place| self.chat.let_go(*place, None));
+      return Ok(());
     }
-    let _one_at_a_time = self.beginning.lock().await;
+    let one_at_a_time = self.beginning.lock().await;
     prepare_message(&mut message, given_up).await?;
     self.can_be_used(&message).await?;
     loop {
@@ -343,6 +345,14 @@ impl Room {
           .map_err(of_chat)?
       {
         self.kit.sent(begun);
+        return Ok(());
+      }
+      if place.is_some_and(|place| self.chat.is_among_others(place)) {
+        let waits = self.chat.wait_first(message, begun.clone(), place).await;
+        waits.map_err(of_chat)?;
+        self.kit.sent(begun);
+        // Why it cannot go stands at its row.
+        let _ = self.begin_next(&one_at_a_time, given_up).await;
         return Ok(());
       }
       let said = match &message.command {
@@ -360,6 +370,7 @@ impl Room {
         said => {
           said.map_err(of_chat)?;
           self.kit.sent(begun);
+          place.iter().for_each(|place| self.chat.let_go(*place, None));
           return Ok(());
         }
       }
@@ -756,18 +767,19 @@ impl Room {
 }
 
 pub(super) async fn prepare_message(message: &mut Message, given_up: &CancellationToken) -> Result<(), Refusal> {
+  if message.images.len() > MOST_PICTURES {
+    return Err(of_chat(ChatError::TooManyPictures));
+  }
+  prepare_to_wait(message, given_up).await
+}
+
+/// Also with too many pictures, for what a runner before this one has taken goes back as it was.
+pub(super) async fn prepare_to_wait(message: &mut Message, given_up: &CancellationToken) -> Result<(), Refusal> {
   message.images = pictures::fit(std::mem::take(&mut message.images), given_up).await?;
-  // Count JSON escapes and the fitted pictures as Base64. The two quotes belong to the envelope.
-  let mut room = BytesLeft(LONGEST_MESSAGE + 2);
-  let too_long = |_| refused(told!("chat.message_too_long"));
-  serde_json::to_writer(&mut room, &message.text).map_err(too_long)?;
-  if let Some(command) = &message.command {
-    serde_json::to_writer(&mut room, command).map_err(too_long)?;
+  match size(message) > LONGEST_MESSAGE {
+    true => Err(refused(told!("chat.message_too_long"))),
+    false => Ok(()),
   }
-  if !message.images.is_empty() {
-    serde_json::to_writer(&mut room, &message.images).map_err(too_long)?;
-  }
-  Ok(())
 }
 
 struct BytesLeft(usize);

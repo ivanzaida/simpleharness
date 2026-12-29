@@ -860,3 +860,23 @@ async fn chat_history_searches_twenty_thousand_entries_within_half_a_second() {
     "{all:?}"
   );
 }
+
+#[tokio::test]
+async fn chat_history_has_each_of_several_messages_of_a_turn_with_its_own_number() {
+  let office = Office::new(&[]).await;
+  let all = [
+    What::Said("Make it red.".into()),
+    What::Said("Make it blue.".into()),
+    begun("Codex"),
+    text("It is blue."),
+    What::Ended(Ended::Done),
+  ];
+  let room = room_with(&office, Mode::Read, all).await;
+  let answer = looks_up(&office, &room, json!({"search": "make it"})).await;
+  let found = headings(&answer);
+  let found: Vec<_> = found
+    .iter()
+    .map(|heading| heading.rsplit_once(", ").unwrap().0)
+    .collect();
+  assert_eq!(found, ["2, the user", "1, the user"]);
+}

@@ -750,3 +750,24 @@ export default () => show({ markdown: '![Boat](out/boat.png)' });";
     }
   });
 }
+
+#[test]
+fn runner_takes_no_message_with_more_pictures_than_a_turn_can_have() {
+  near(Arc::new(OfSettings), async |near| {
+    let (mut screen, model, account, project) = near.set_up([]).await;
+    let chat = screen.begin(&project, None).await;
+    screen.open(chat).await;
+    let mut many = say(chat, &account, "Look.");
+    if let Ask::Say { message, .. } = &mut many {
+      let image = Image {
+        media_type: "image/png".into(),
+        bytes: b"not looked at".as_slice().into(),
+      };
+      message.images = vec![image; 21];
+    }
+    let refused = screen.refused(many).await;
+    assert_eq!(refused.told.key, "chat.too_many_pictures");
+    assert!(refused.told.sentence.contains("20 pictures"), "{refused:?}");
+    assert!(screen.open[&chat].entries.is_empty() && model.asked().is_empty());
+  });
+}

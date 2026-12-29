@@ -107,6 +107,7 @@ impl ToldBefore<'_> {
         None => (None, None, 0),
       };
       let mut history = History::of(agent, account, last, lost, keeps);
+      history.knows_pictures(database::picture_sizes(look, chat)?);
       if let Wanted::Memory { cover, .. } = &wanted {
         history.tells_results();
         history.covers(cover.clone());

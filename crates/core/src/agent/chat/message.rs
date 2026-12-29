@@ -230,17 +230,20 @@ impl From<Part> for Message {
   }
 }
 
-pub fn written(instructions: &str, messages: &[Message], sees: bool) -> Vec<Value> {
+pub fn written(instructions: &str, messages: &[Message], sees: bool, takes_parts: bool) -> Vec<Value> {
   let mut written = Vec::new();
   if !instructions.is_empty() {
     written.push(json!({"role": "system", "content": instructions}));
   }
   // In OpenAI's format only the person's messages can have pictures, so one from a tool waits here until every call has
-  // its answer. Two messages of the person in a row become one, for the templates of some models do not take them.
+  // its answer. Two messages of the person in a row become one, for the templates of some models do not take them. In it each
+  // is a part of its own, unless the server has shown that it takes none.
   let mut parts = Vec::new();
+  let mut said = 0;
   for message in messages {
     match message {
       Message::Person { text, images } | Message::Told { text, images } => {
+        said += usize::from(matches!(message, Message::Person { .. }));
         if !text.is_empty() || images.is_empty() {
           parts.push(text_part(text));
         }
@@ -262,7 +265,8 @@ pub fn written(instructions: &str, messages: &[Message], sees: bool) -> Vec<Valu
       Message::Model {
         text, reasoning, calls, ..
       } => {
-        written.extend(person(std::mem::take(&mut parts)));
+        written.extend(person(std::mem::take(&mut parts), takes_parts && said > 1));
+        said = 0;
         let content = Some(text).filter(|text| !text.is_empty());
         let mut message = json!({"role": "assistant", "content": content});
         if !calls.is_empty() {
@@ -291,19 +295,19 @@ pub fn written(instructions: &str, messages: &[Message], sees: bool) -> Vec<Valu
       }
     }
   }
-  written.extend(person(parts));
+  written.extend(person(parts, takes_parts && said > 1));
   written
 }
 
 /// A plain text if there is no picture, since not every server takes parts.
-fn person(parts: Vec<Value>) -> Option<Value> {
+fn person(parts: Vec<Value>, stay_apart: bool) -> Option<Value> {
   if parts.is_empty() {
     return None;
   }
   let texts: Option<Vec<_>> = parts.iter().map(|part| part["text"].as_str()).collect();
   let content = match texts {
-    Some(texts) => texts.join("\n\n").into(),
-    None => Value::Array(parts),
+    Some(texts) if !stay_apart => texts.join("\n\n").into(),
+    _ => Value::Array(parts),
   };
   Some(json!({"role": "user", "content": content}))
 }

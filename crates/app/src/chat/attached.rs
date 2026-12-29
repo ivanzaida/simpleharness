@@ -1,10 +1,11 @@
 pub mod queue;
 
 use std::fs;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use futures_util::future::join_all;
+use futures_util::future::{join_all, ready};
 use lurq::app::events::ClipboardImage;
 use lurq::core::Signal;
 use simpleharness_link::chat::Picture;
@@ -14,7 +15,7 @@ use simpleharness_ui::picture::{self as drawn, Got};
 use simpleharness_ui::signals::{set, until};
 use tokio::task::spawn_blocking;
 
-use self::queue::{ComesFrom, Queue, change};
+use self::queue::{ComesFrom, Over, Queue, Room, change};
 use crate::chat::message_box::sent::{RefusedPicture, forget_refused, goes};
 use crate::chat::picture::bytes::{Bytes, look_up};
 use crate::desk::Desk;
@@ -42,12 +43,20 @@ impl Attaching {
       let chosen = choosing.await;
       let files: Vec<_> = chosen.iter().filter_map(|file| Some(file.path()?.to_owned())).collect();
       change(&queue, |queue| queue.has_chosen(number, pictures_among(&files)));
-      apart(move || read(&files)).await
+      Read {
+        files,
+        ..Read::default()
+      }
     });
   }
 
   pub fn files(&self, files: Vec<PathBuf>) {
-    self.reads(pictures_among(&files), apart(move || read(&files)));
+    let count = pictures_among(&files);
+    let read = Read {
+      files,
+      ..Read::default()
+    };
+    self.reads(count, ready(read));
   }
 
   pub fn pasted(&self, picture: ClipboardImage) {
@@ -83,21 +92,42 @@ impl Attaching {
     // Not as `desk.spawn` does it: a closing window would wait for a dialog that is open, or for a slow drive.
     self.desk.runtime().spawn(async move {
       let _kept_open = kept_open;
-      let read = tokio::select! {
+      let is_unwanted = || until(&queue, move |queue| queue.draft_of(number).is_none());
+      let mut read = tokio::select! {
         read = read => read,
-        () = until(&queue, move |queue| queue.draft_of(number).is_none()) => return,
+        () = is_unwanted() => return,
       };
       until(&queue, move |queue| queue.is_next(number)).await;
+      let mut left_out = Over::default();
+      if !read.files.is_empty() {
+        let Some(draft) = queue.with_untracked(|queue| queue.draft_of(number)) else {
+          return;
+        };
+        let (files, room) = (
+          mem::take(&mut read.files),
+          Room::beside(&draft.pictures.get_untracked()),
+        );
+        (read, left_out) = tokio::select! {
+          read = apart(move || read_files(&files, room)) => read,
+          () = is_unwanted() => return,
+        };
+      }
       let Read {
         pictures,
         others,
         no_longer_kept,
+        ..
       } = read;
-      let Some(goes_now) = change(&queue, |queue| queue.arrives(number, pictures)) else {
+      let Some((goes_now, mut over)) = change(&queue, |queue| queue.arrives(number, pictures)) else {
         return;
       };
       if !others.is_empty() {
         set(&own.chat.own(Key::Entry(0)), LeftOut(others.into()));
+      }
+      over.by_number += left_out.by_number;
+      over.by_size += left_out.by_size;
+      if over != Over::default() {
+        set(&own.chat.own(Key::Entry(0)), over);
       }
       if no_longer_kept > 0 {
         set(&own.chat.own(Key::Entry(0)), NoLongerKept(no_longer_kept));
@@ -172,6 +202,8 @@ pub struct Kept {
 
 #[derive(Clone, Default)]
 pub struct Read {
+  /// Only read once it is their turn, for as many as there is room for then.
+  pub files: Vec<PathBuf>,
   pub pictures: Vec<Attached>,
   pub others: Vec<String>,
   pub no_longer_kept: usize,
@@ -181,10 +213,10 @@ fn pictures_among(files: &[PathBuf]) -> usize {
   files.iter().filter(|file| media_type(file).is_some()).count()
 }
 
-async fn apart(read: impl FnOnce() -> Read + Send + 'static) -> Read {
+async fn apart<T: Default + Send + 'static>(read: impl FnOnce() -> T + Send + 'static) -> T {
   spawn_blocking(read).await.unwrap_or_else(|why| {
     tracing::error!("what was attached cannot be read: {why}");
-    Read::default()
+    T::default()
   })
 }
 
@@ -196,13 +228,17 @@ fn attached(media_type: &str, bytes: Vec<u8>, name: Option<String>) -> Attached 
   Attached { image, name }
 }
 
-fn read(files: &[PathBuf]) -> Read {
+fn read_files(files: &[PathBuf], mut room: Room) -> (Read, Over) {
   let (mut pictures, mut others) = (Vec::new(), Vec::new());
   for file in files {
     let name = file.file_name().unwrap_or(file.as_os_str());
     let name = name.to_string_lossy().into_owned();
     match media_type(file).filter(|_| file.is_file()) {
       Some(media_type) => {
+        let size = fs::metadata(file).map_or(0, |about| about.len());
+        if !room.takes(usize::try_from(size).unwrap_or(usize::MAX)) {
+          continue;
+        }
         // One that cannot be read is as good as broken, and is shown so.
         let bytes = fs::read(file).unwrap_or_default();
         pictures.push(attached(media_type, bytes, Some(name)));
@@ -210,11 +246,12 @@ fn read(files: &[PathBuf]) -> Read {
       None => others.push(name),
     }
   }
-  Read {
+  let read = Read {
     pictures,
     others,
     ..Read::default()
-  }
+  };
+  (read, room.over)
 }
 
 fn media_type(file: &Path) -> Option<&'static str> {
@@ -342,6 +379,31 @@ impl Pictures {
       id: format!("message-picture-{number}").into(),
       on_open,
       on_remove,
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn attached_files_are_read_only_as_far_as_there_is_room() {
+    let folder = tempfile::tempdir().unwrap();
+    let files: Vec<_> = (0..25)
+      .map(|nth| {
+        let path = folder.path().join(format!("{nth}.png"));
+        fs::write(&path, [nth]).unwrap();
+        path
+      })
+      .collect();
+    for there in [0, 18, 20] {
+      let before = vec![attached("image/png", vec![0], None); there];
+      let (read, over) = read_files(&files, Room::beside(&before));
+      let bytes: Vec<_> = read.pictures.iter().map(|picture| picture.image.bytes[0]).collect();
+      let expected: Vec<_> = (0..25).take(20 - there).collect();
+      assert_eq!(bytes, expected);
+      assert_eq!((over.by_number, over.by_size), (5 + there, 0));
     }
   }
 }

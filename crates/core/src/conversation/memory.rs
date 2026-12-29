@@ -273,6 +273,14 @@ fn covered(about: About, cover: &Cover) -> About {
     text: cover(about.text),
     app_said: cover(about.app_said),
     said_first: cover(about.said_first),
+    before: about
+      .before
+      .into_iter()
+      .map(|said| SaidBefore {
+        text: cover(said.text),
+        ..said
+      })
+      .collect(),
     ..about
   }
 }
@@ -295,7 +303,9 @@ fn spelled_out(mut about: About, parts: &Parts, cover: &Cover) -> About {
       .unwrap_or_else(|| about.text.clone())
   });
   // First, for a secret that was cut in two is not found.
-  let about = covered(about, cover);
+  let mut about = covered(about, cover);
+  let before = about.before.iter_mut();
+  before.for_each(|said| shortened_to(&mut said.text, MOST_SAID));
   let mut short = about.text.clone();
   shortened_to(&mut short, MOST_SAID);
   let text = match text.map(|text| cover(text)) {

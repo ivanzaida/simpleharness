@@ -50,7 +50,7 @@ use pages::Pages;
 use project::Lists;
 use refusal::refused;
 use room::kit;
-use room::{Agents, OfSettings, Parts, Room, Which, begun, can_be_used, prepare_message};
+use room::{Agents, OfSettings, Parts, Room, Which, begun, can_be_used, prepare_message, prepare_to_wait};
 use rooms::{AtDoor, Rooms};
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
@@ -499,11 +499,16 @@ impl Work {
         if let Some((message, by, times)) = chat.take_planned_out(waiting).await? {
           return Ok(Reply::TookOut(Some(taken_out(message, by, Some(times)))));
         }
-        let taken = chat.take_out(waiting, window.gone()).await?;
+        let holder = self.windows.number(window);
+        let taken = chat.take_into_box(waiting, holder, window.gone()).await?;
         if taken.is_none() && chat.has_entered(waiting) {
           return Ok(Reply::AgentHasIt);
         }
         return Ok(Reply::TookOut(taken.map(|(message, by)| taken_out(message, by, None))));
+      }
+      Ask::LetGo { chat, waiting } => {
+        let holder = self.windows.number(window);
+        chats.chat(chat).await?.let_go(waiting, Some(holder));
       }
       // Without a room: its project may be gone, and what the person has written must not go with it.
       Ask::PutBack {
@@ -514,7 +519,7 @@ impl Work {
       } => {
         says_something(&message)?;
         let chat = chats.chat(chat).await?;
-        prepare_message(&mut message, &CancellationToken::new()).await?;
+        prepare_to_wait(&mut message, &CancellationToken::new()).await?;
         let by = match chat.taken_out(waiting) {
           Some(by) => by,
           None => begun(&settings.now(), &with)?,
@@ -527,11 +532,20 @@ impl Work {
         mut message,
         with,
       } => {
-        says_something(&message)?;
         let chat = chats.chat(id).await?;
-        self.can_be_used(id, &message).await?;
-        prepare_message(&mut message, &CancellationToken::new()).await?;
-        chat.put_back(waiting, message, begun(&settings.now(), &with)?).await?;
+        let ready = async {
+          says_something(&message)?;
+          self.can_be_used(id, &message).await?;
+          prepare_message(&mut message, &CancellationToken::new()).await?;
+          begun(&settings.now(), &with)
+        };
+        match ready.await {
+          Ok(by) => chat.put_back(waiting, message, by).await?,
+          Err(refusal) => {
+            chat.put_back_as_it_was(waiting, self.windows.number(window)).await?;
+            return Err(refusal);
+          }
+        }
       }
       Ask::SendNow { chat, waiting } => {
         let door = self.rooms.door_to_begin(chat).await?;

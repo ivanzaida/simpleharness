@@ -281,9 +281,10 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
       change.execute(name, params![title(text, entry.command.as_ref()), chat])?;
     }
   }
-  if let Some(last) = batch.entries.last() {
+  // One that has waited has the time at which it was sent.
+  if let Some(newest) = batch.entries.iter().map(|entry| entry.at).max() {
     let mut touch = change.prepare_cached("UPDATE chats SET changed = ?, open = ? WHERE id = ?")?;
-    touch.execute(params![sql(last.at), batch.open.map(sql), chat])?;
+    touch.execute(params![sql(newest), batch.open.map(sql), chat])?;
   }
   if let Some(files) = &batch.files {
     save_files(change, batch.chat, files, &batch.texts)?;
@@ -542,6 +543,16 @@ pub(super) fn picture(look: &Connection, chat: ChatId, name: &str) -> rusqlite::
   found.optional()
 }
 
+/// In Base64.
+pub(super) fn picture_sizes(look: &Connection, chat: ChatId) -> rusqlite::Result<HashMap<String, usize>> {
+  let mut find = look.prepare_cached("SELECT name, length(bytes) FROM chat_pictures WHERE chat = ?")?;
+  let sizes = find.query_map([sql(chat)], |row| {
+    let bytes = row.get::<_, i64>(1)?.unsigned_abs() as usize;
+    Ok((row.get(0)?, bytes.div_ceil(3) * 4))
+  })?;
+  sizes.collect()
+}
+
 pub(super) fn texts(look: &Connection, chat: ChatId, hashes: Vec<String>) -> rusqlite::Result<Texts> {
   let mut find = look.prepare_cached("SELECT text FROM chat_texts WHERE chat = ? AND hash = ?")?;
   let mut texts = Texts::new();
@@ -727,7 +738,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     let given = given.into_iter().map(|letter| {
       let of_plan = (letter.planned_by(), letter.planned.is_some());
       let what = What::SaidMeanwhile(letter.text);
-      (heard, what, letter.pictures, of_plan)
+      (letter.sent_at.unwrap_or(heard), what, letter.pictures, of_plan)
     });
     let alone = |(at, what)| (at, what, Vec::new(), (None, false));
     let with_time = |what| (heard, what, Vec::new(), (None, false));

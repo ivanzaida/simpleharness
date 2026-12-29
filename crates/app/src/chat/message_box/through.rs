@@ -571,7 +571,7 @@ fn goes_to_its_place(chat: &OpenChat, editing: &Editing, changed: Changed) {
   change(&Queue::of(chat), |queue| queue.forgets(&editing.draft));
   match changed {
     Changed::No => chat.put_back(place, (**taken).clone()),
-    Changed::Yes(now) => chat.put_back_changed(place, *now),
+    Changed::Yes(now) => chat.put_back_changed(place, *now, (**taken).clone()),
     Changed::IsEmpty => is_taken_back(chat, editing),
   }
 }
@@ -580,6 +580,7 @@ pub fn is_taken_back(chat: &OpenChat, editing: &Editing) {
   let Edits::Waiting { row, taken, .. } = &editing.what else {
     return;
   };
+  chat.let_go(row.number);
   if row.was_planned || row.script.is_some() {
     return;
   }

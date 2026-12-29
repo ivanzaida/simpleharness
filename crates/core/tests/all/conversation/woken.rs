@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::back::{all, answers, go_back, number, said};
 use super::meanwhile::{Played, read};
-use super::waiting::{Shown, begins_next, begun_by, waits};
+use super::waiting::{Shown, begins_next, begun_by, until, waits};
 use super::*;
 use crate::support::model::{Model, Say};
 
@@ -800,4 +800,30 @@ async fn woken_is_nobody_in_a_chat_that_is_deleted() {
     .query_row("SELECT count(*) FROM chat_untold", [], |row| row.get(0))
     .unwrap();
   assert_eq!(left, 0);
+}
+
+#[tokio::test]
+async fn woken_still_hears_of_what_had_begun_while_the_message_that_is_gone_waited() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let go = CancellationToken::new();
+  let agent = Script::new([until(&go, vec![]), answers("Yes.")]);
+  chat.say(message("One."), by("Codex", &agent)).await.unwrap();
+  waits(&chat, "Two.", "Codex").await;
+  clock_moves_on();
+  let before = of_task(1);
+  clock_moves_on();
+  go.cancel();
+  begins_next(&chat, by("Codex", &agent)).await;
+  shown.until_ended(2).await;
+  let after = of_task(2);
+  clock_moves_on();
+  let two = number(&shown.entries, |what| *what == What::Said("Two.".into()));
+  go_back(&chat, two).await.unwrap();
+  tells(&chat, "Codex", &after);
+  tells(&chat, "Codex", &before);
+  shown.until(|shown| !shown.untold.is_empty()).await;
+  let told: Vec<_> = shown.untold.iter().filter_map(|untold| untold.of.task()).collect();
+  assert_eq!(told.iter().map(|of| of.task).collect::<Vec<_>>(), [1]);
 }

@@ -138,7 +138,7 @@ impl Actor {
       }
     }
     let told = Told::of(&turn.prompt);
-    let word = match told.message.or(told.memory.and_then(last_said)) {
+    let word = match told.messages.last().copied().or(told.memory.and_then(last_said)) {
       Some(message) => first_word(message),
       None => before.word.clone(),
     };
@@ -172,20 +172,27 @@ impl Actor {
       scene.say("I go on where this was cut off.").await;
     }
     let done = match told.by_app {
-      Some(by_app) if told.message.is_none() && !told.is_begun => words::go_on(&word, &mut scene, by_app).await,
+      Some(by_app) if told.messages.is_empty() && !told.is_begun => words::go_on(&word, &mut scene, by_app).await,
       by_app => {
         if let Some(by_app) = by_app {
           let short = in_short(by_app);
           scene.say(&format!("The app has told me this:\n\n{short}")).await;
         }
-        match told.message.and_then(|message| Some((message, picked(message)?))) {
-          Some((message, _)) if wants_plan(message) => words::plan_first(&word, &mut scene, told.is_begun).await,
-          Some((_, picked)) => {
-            let said = format!("This is what I was told with it:\n\n{}", repeated(picked));
+        match told.messages[..] {
+          [] => words::act(&word, &mut scene, told.is_begun).await,
+          [message] => does(message, &mut scene, told.is_begun).await,
+          ref all => {
+            let count = all.len();
+            let said = format!("I got {count} messages together, and do one after the other.");
             scene.say(&said).await;
-            Ok(())
+            let mut done = Ok(());
+            for message in all {
+              if done.is_ok() {
+                done = does(message, &mut scene, told.is_begun).await;
+              }
+            }
+            done
           }
-          None => words::act(&word, &mut scene, told.is_begun).await,
         }
       }
     };
@@ -197,6 +204,19 @@ impl Actor {
   fn remember(&self, session: &str, memory: &Memory) -> Result<(), AgentError> {
     let kept = self.place.remember(session, memory);
     kept.map_err(|error| failed(format!("The conversation of {} is not saved: {error}.", self.name())))
+  }
+}
+
+async fn does(message: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(), AgentError> {
+  let word = first_word(message);
+  match picked(message) {
+    Some(_) if wants_plan(message) => words::plan_first(&word, scene, goes_on).await,
+    Some(picked) => {
+      let said = format!("This is what I was told with it:\n\n{}", repeated(picked));
+      scene.say(&said).await;
+      Ok(())
+    }
+    None => words::act(&word, scene, goes_on).await,
   }
 }
 

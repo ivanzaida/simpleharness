@@ -19,7 +19,7 @@ use crate::support::{NoCommands, passes_with};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use simpleharness_core::agent::{
-  Agent, AgentError, Browser, ChatApi, ClaudeCode, Endpoint, Standing, ToolAccess, Turn, start,
+  Agent, AgentError, Browser, ChatApi, ClaudeCode, Endpoint, Part, Standing, ToolAccess, Turn, start,
 };
 use simpleharness_core::conversation::{Answerer, Chats};
 use simpleharness_core::event::{End, Event, Step, SumsUp, Usage};
@@ -2829,4 +2829,44 @@ async fn live_claude_code_gives_several_tasks_away_at_the_same_time() {
     .iter()
     .filter(|step| matches!(step, Step::ToolResult { answer, .. } if !answer.failed));
   assert_eq!(done.count(), 2, "{steps:?}");
+}
+
+#[tokio::test]
+async fn claude_code_gets_each_message_of_the_person_as_a_block_of_its_own() {
+  let in_cmd = "powershell -NoProfile -NonInteractive -Command \"[Console]::In.ReadLine()\">\"%~dp0input\"\n\
+                type \"%~dp0output\"";
+  let in_sh = "head -n 1 >\"$here/input\"\ncat \"$here/output\"\n";
+  let program = fake(here(in_cmd, in_sh));
+  std::fs::write(program.path().join("output"), TWO_TOOLS).unwrap();
+  let part = |text: &str, images: Vec<Image>, is_earlier: bool, is_from_app: bool| Part {
+    text: text.into(),
+    images,
+    is_earlier,
+    is_from_app,
+  };
+  let turn = Turn {
+    parts: vec![
+      part("Before.", Vec::new(), true, false),
+      part("Both are new.", Vec::new(), false, true),
+      part("Alpha.", vec![picture()], false, false),
+      part("Beta.", Vec::new(), false, false),
+    ],
+    ..turn_with_session(&program)
+  };
+  let agent = ClaudeCode::new(None, program.path())
+    .with_access(no_tools())
+    .with_path(program.path());
+  let (_, end) = run(agent, turn).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let input = std::fs::read_to_string(program.path().join("input")).unwrap();
+  let input: Value = serde_json::from_str(&input).unwrap();
+  let blocks = input["message"]["content"].as_array().unwrap();
+  let blocks: Vec<_> = blocks
+    .iter()
+    .map(|block| block["text"].as_str().unwrap_or("a picture"))
+    .collect();
+  assert_eq!(
+    blocks,
+    ["\nBefore.\n\nBoth are new.", "\nAlpha.", "a picture", "\nBeta."]
+  );
 }

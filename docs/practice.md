@@ -128,6 +128,8 @@ They are in `target/practice/ferry-times/.simpleharness/commands`. Change one, a
   you write again.
 - What is sent while an agent works, it gets after its next call and repeats it: with `plan` that takes a second, and with `command`
   until its question is answered. After `slow`, which calls nothing, it begins the next turn.
+- What waits for the same agent goes to it together: send `slow`, then `read` and `edit`, and it says "I got 2 messages together" and does one
+  after the other. Press the pencil of one that waits: those before it go, and those behind it only once it is back or gone.
 - To go through your messages, send `slow`, then two more while it works, and press Up in the empty box: the last one that waits comes first,
   then the other, then a copy of `slow`. Down leads back. "Don't send" takes one back that waits, and Up still finds it. Press Ctrl+Enter
   behind `plan` and then the pencil at once: when the agent was faster, a line above the box says so.

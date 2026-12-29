@@ -1241,6 +1241,10 @@ impl OpenChat {
     chats::remove(self, waiting, then);
   }
 
+  pub fn let_go(&self, waiting: u64) {
+    chats::let_go(self, waiting);
+  }
+
   pub fn hold_planned(&self, planned: u64, then: impl FnOnce(Result<Option<TakenOut>, Refusal>) + Send + 'static) {
     chats::hold_planned(self, planned, then);
   }
@@ -1253,8 +1257,8 @@ impl OpenChat {
     chats::put_back(self, row, taken);
   }
 
-  pub fn put_back_changed(&self, row: InQueue, changed: TakenOut) {
-    chats::put_back_changed(self, row, changed);
+  pub fn put_back_changed(&self, row: InQueue, changed: TakenOut, as_it_was: TakenOut) {
+    chats::put_back_changed(self, row, changed, as_it_was);
   }
 
   pub fn send_now(&self, waiting: u64) {

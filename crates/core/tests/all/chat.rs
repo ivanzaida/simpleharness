@@ -2009,9 +2009,10 @@ async fn chat_leaves_out_an_answer_without_anything_in_it() {
     turn("Are you there?", Desk::with([]), Some(&session(&steps))),
   )
   .await;
+  let parts = ["Hello.", "Are you there?"].map(|text| json!({"type": "text", "text": text}));
   assert_eq!(
     model.asked()[1].body["messages"],
-    json!([user("Hello.\n\nAre you there?")])
+    json!([{"role": "user", "content": parts}])
   );
 }
 
@@ -2485,4 +2486,36 @@ async fn chat_runs_several_tasks_of_one_step_at_the_same_time_and_nothing_else()
     "edit_file e is done",
   ];
   assert!(answers.values().eq(expected));
+}
+
+#[tokio::test]
+async fn chat_keeps_messages_of_the_person_apart_unless_the_server_takes_no_parts() {
+  let person = |text: &str| Part {
+    is_earlier: false,
+    ..told(text, Vec::new())
+  };
+  let no_parts = refusal(
+    400,
+    r#"{"error": {"message": "invalid type: sequence, expected a string"}}"#,
+  );
+  let parts = json!([{"type": "text", "text": "Alpha."}, {"type": "text", "text": "Beta."}]);
+  let one = json!("Alpha.\n\nBeta.");
+  for (answers, expected) in [
+    (vec![Say::text("Both.")], vec![parts.clone()]),
+    (vec![no_parts, Say::text("Both.")], vec![parts, one]),
+  ] {
+    let model = Model::start(answers).await;
+    let turn = Turn {
+      parts: vec![person("Alpha."), person("Beta.")],
+      ..turn("Alpha.\n\nBeta.", Desk::with([]), None)
+    };
+    let (_, end) = finish(Kept::new().api(&model.url), turn).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let sent = sent(&model);
+    let last: Vec<_> = sent
+      .iter()
+      .map(|sent| sent.last().unwrap()["content"].clone())
+      .collect();
+    assert_eq!(last, expected);
+  }
 }

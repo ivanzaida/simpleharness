@@ -7,7 +7,7 @@ use jiff::{Timestamp, ZonedDateTime};
 use rusqlite::Transaction;
 use simpleharness_link::approval::{FileChange, Mode};
 use simpleharness_link::changes::{Edited, Returning};
-use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Outcome, Reply, What};
+use simpleharness_link::chat::{Begun, ChatId, Listed, MOST_PICTURES, Message, Outcome, Reply, What};
 use simpleharness_link::later::{Planned, Times, When};
 use simpleharness_link::mail::SuggestedChat;
 use simpleharness_link::messages::{Refusal, Until};
@@ -91,7 +91,7 @@ pub use scripts::{NotAnswered, Sent, TurnReply};
 pub(crate) use suggestion::TABLES as SUGGESTIONS;
 pub use suggestion::{Spent, SuggestionDue};
 pub(crate) use turns::TABLES as TURNS;
-pub(crate) use waiting::TABLES as WAITING;
+pub(crate) use waiting::{TABLES as WAITING, size};
 pub use watch::Watch;
 pub(crate) use woken::TABLES as UNTOLD;
 pub(crate) use woken::asking::Answered;
@@ -126,6 +126,8 @@ pub enum ChatError {
   ReplyGoesOn,
   #[error("{}", self.told())]
   TooManyWait,
+  #[error("{}", self.told())]
+  TooManyPictures,
   #[error("{}", self.told())]
   TooManyPlanned,
   #[error("{}", self.told())]
@@ -168,6 +170,7 @@ impl ChatError {
       Self::ReplyGone => told!("chat.reply_gone"),
       Self::ReplyGoesOn => told!("chat.reply_goes_on"),
       Self::TooManyWait => told!("chat.too_many_wait", count = waiting::MOST),
+      Self::TooManyPictures => told!("chat.too_many_pictures", count = MOST_PICTURES),
       Self::TooManyPlanned => told!("later.too_many", count = later::MOST),
       Self::TooManyRuns => told!("chat.too_many_runs", count = scripts::MOST),
       Self::Runs => told!("chat.runs"),
@@ -396,6 +399,11 @@ impl Chats {
     working.cloned().collect()
   }
 
+  pub fn window_is_gone(&self, window: u64) {
+    let all: Vec<_> = self.chats().values().cloned().collect();
+    all.iter().for_each(|chat| chat.shared.let_go_all_of(window));
+  }
+
   fn enter(&self, id: ChatId, make: impl FnOnce() -> Shared) -> Arc<Chat> {
     let mut chats = self.chats();
     chats.entry(id).or_insert_with(|| Arc::new(Chat::new(make()))).clone()
@@ -612,7 +620,27 @@ impl Chat {
     waiting: u64,
     gone: impl Future<Output = ()>,
   ) -> Result<Option<(Message, Begun)>, ChatError> {
-    self.shared.take_out_of_queue(waiting, gone).await
+    self.shared.take_out_of_queue(waiting, None, gone).await
+  }
+
+  /// As [`Self::take_out`], but nothing behind it goes until it is back, is sent, or [`Self::let_go`] says that it is neither.
+  pub async fn take_into_box(
+    &self,
+    waiting: u64,
+    window: u64,
+    gone: impl Future<Output = ()>,
+  ) -> Result<Option<(Message, Begun)>, ChatError> {
+    self.shared.take_out_of_queue(waiting, Some(window), gone).await
+  }
+
+  /// `None` for whichever window has it.
+  pub fn let_go(&self, waiting: u64, window: Option<u64>) {
+    self.shared.let_go(waiting, window);
+  }
+
+  /// Then it has to wait at its place, also if nobody works.
+  pub fn is_among_others(&self, waiting: u64) -> bool {
+    self.shared.is_among_others(waiting)
   }
 
   pub fn has_entered(&self, waiting: u64) -> bool {
@@ -625,6 +653,11 @@ impl Chat {
 
   pub async fn put_back(&self, waiting: u64, message: Message, by: Begun) -> Result<(), ChatError> {
     self.shared.put_back(waiting, message, by).await
+  }
+
+  /// Only one that this window has got with [`Self::take_into_box`] and has not given back.
+  pub async fn put_back_as_it_was(&self, waiting: u64, window: u64) -> Result<(), ChatError> {
+    self.shared.put_back_as_it_was(waiting, window).await
   }
 
   /// `true` if nobody works in the chat, so that somebody has to begin its turn now, as after [`Self::follows`].
@@ -646,7 +679,7 @@ impl Chat {
     self.shared.follows().await
   }
 
-  /// As long as its turn neither begins nor cannot, the chat counts as working.
+  /// Only the first of those that go together. As long as their turn neither begins nor cannot, the chat counts as working.
   pub fn next_to_send(&self) -> Option<(u64, Begun, Message)> {
     self.shared.next_to_send()
   }
@@ -667,9 +700,15 @@ impl Chat {
     self.shared.change(State::stands_still);
   }
 
-  /// `false` if it is not the next one any more.
+  /// With all that go together with it. `false` if it is not the next one any more.
   pub async fn send(&self, waiting: u64, by: Answerer) -> Result<bool, ChatError> {
-    let reason = self.shared.state().queue.reason(waiting);
+    let (reason, has_too_many_pictures) = {
+      let queue = &self.shared.state().queue;
+      (queue.reason(waiting), queue.has_too_many_pictures(waiting))
+    };
+    if has_too_many_pictures {
+      return Err(ChatError::TooManyPictures);
+    }
     let enters = |state: &mut State| state.enter_as_next(waiting);
     self.begin_by_itself(reason, by, enters).await
   }

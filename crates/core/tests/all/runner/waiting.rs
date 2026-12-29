@@ -10,7 +10,7 @@ use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut};
 use simpleharness_link::serve::Service;
 use simpleharness_link::settings::{Change, Theme};
 use simpleharness_link::told::Told;
-use simpleharness_link::turn::{Ended, FailureKind, Step};
+use simpleharness_link::turn::{Ended, FailureKind, Image, Step};
 use simpleharness_link::wire::{LONGEST, LONGEST_MESSAGE};
 use tokio::sync::{Semaphore, watch};
 
@@ -599,8 +599,12 @@ fn runner_stops_a_message_whose_turn_is_about_to_begin() {
           one.done(Ask::Stop(chat)).await;
           until_rows(&mut one, chat, &[("Two", NOT_SENT)]).await;
           assert!(matches!(take_out(&one, chat, two).await, Some(TakenOut { .. })));
+          one.done(Ask::LetGo { chat, waiting: two }).await;
         }
-        "take out" => assert!(take_out(&one, chat, two).await.is_some()),
+        "take out" => {
+          assert!(take_out(&one, chat, two).await.is_some());
+          one.done(Ask::LetGo { chat, waiting: two }).await;
+        }
         "remove" => {
           one.change(Change::RemoveProject(project.clone())).await;
           until_rows(&mut one, chat, &[("Two", NOT_SENT)]).await;
@@ -824,4 +828,127 @@ fn runner_that_comes_next_has_what_waits_and_sends_nothing() {
     assert_eq!(said(&one, chat), ["One", "Three", "Two"]);
     until_rows(&mut one, chat, &[]).await;
   });
+}
+
+#[test]
+fn runner_holds_back_what_waits_behind_one_in_a_box_until_its_window_lets_go_or_is_gone() {
+  for how in ["lets go", "is gone", "puts it back", "sends it changed"] {
+    let desk = Desk::new();
+    near(Arc::new(Seats(desk.clone())), async |near| {
+      let Set {
+        mut one, chat, account, ..
+      } = set(near).await;
+      let other = Screen::following(near).await;
+      for words in ["One", "Two", "Three", "Four"] {
+        one.say(chat, &account, words).await;
+      }
+      until_rows(
+        &mut one,
+        chat,
+        &["Two", "Three", "Four"].map(|words| (words, after_it())),
+      )
+      .await;
+      let two = number(&one, chat, "Two");
+      let taken_out = take_out(&other, chat, two).await.unwrap();
+      one.done(Ask::LetGo { chat, waiting: two }).await;
+      desk.ends(1);
+      until_rows(&mut one, chat, &[("Three", NOT_SENT), ("Four", NOT_SENT)]).await;
+      until(|| !near.work.works()).await;
+      assert_eq!(desk.prompts().len(), 1, "it is in the box of the other window");
+
+      let expected: &[&str] = match how {
+        "lets go" => {
+          other.done(Ask::LetGo { chat, waiting: two }).await;
+          &["One", "Three", "Four"]
+        }
+        "is gone" => {
+          drop(other);
+          &["One", "Three", "Four"]
+        }
+        "puts it back" => {
+          let back = Ask::PutBack {
+            chat,
+            waiting: two,
+            message: taken_out.message,
+            with: taken_out.with,
+          };
+          other.done(back).await;
+          &["One", "Two", "Three", "Four"]
+        }
+        _ => {
+          let mut changed = say(chat, &account, "Two, but");
+          if let Ask::Say { place, .. } = &mut changed {
+            *place = Some(two);
+          }
+          other.done(changed).await;
+          &["One", "Two, but", "Three", "Four"]
+        }
+      };
+      desk.ends(1);
+      one.until_ended(chat, 2).await;
+      until_rows(&mut one, chat, &[]).await;
+      assert_eq!(said(&one, chat), expected, "{how}");
+      assert_eq!(desk.prompts().len(), 2, "{how}");
+    });
+  }
+}
+
+#[test]
+fn runner_puts_a_message_back_as_it_was_before_it_refuses_its_change() {
+  let image = |bytes: Vec<u8>| Image {
+    media_type: "image/png".into(),
+    bytes: bytes.into(),
+  };
+  let mut png = std::io::Cursor::new(Vec::new());
+  image::DynamicImage::new_rgb8(2, 1)
+    .write_to(&mut png, image::ImageFormat::Png)
+    .unwrap();
+  let picture = image(png.into_inner());
+  let changes = [
+    ("Two, and", vec![picture.clone(); 21], "chat.too_many_pictures"),
+    ("Two, and", vec![image(vec![0; 9])], "chat.picture_not_sent"),
+    (" ", Vec::new(), "chat.empty_message"),
+  ];
+  for (text, images, why) in changes {
+    let desk = Desk::new();
+    near(Arc::new(Seats(desk.clone())), async |near| {
+      let Set {
+        mut one, chat, account, ..
+      } = set(near).await;
+      one.say(chat, &account, "One").await;
+      let mut two = say(chat, &account, "Two");
+      if let Ask::Say { message, .. } = &mut two {
+        message.images = vec![picture.clone()];
+      }
+      one.done(two).await;
+      one.say(chat, &account, "Three").await;
+      let both = [("Two", after_it()), ("Three", after_it())];
+      until_rows(&mut one, chat, &both).await;
+      let two = number(&one, chat, "Two");
+      let taken_out = take_out(&one, chat, two).await.unwrap();
+      let changed = Ask::PutBackChanged {
+        chat,
+        waiting: two,
+        message: Message {
+          text: text.into(),
+          images,
+          command: None,
+        },
+        with: taken_out.with,
+      };
+      for _ in 0..2 {
+        assert_eq!(one.refused(changed.clone()).await.told.key, why);
+      }
+      until_rows(&mut one, chat, &both).await;
+      desk.ends(2);
+      one.until_ended(chat, 2).await;
+      until_rows(&mut one, chat, &[]).await;
+      assert_eq!(one.refused(changed).await.told.key, why);
+      until_rows(&mut one, chat, &[]).await;
+      assert_eq!(said(&one, chat), ["One", "Two", "Three"]);
+      let entries = &one.open[&chat].entries;
+      let pictures = entries.iter().map(|entry| entry.pictures.len()).sum::<usize>();
+      assert_eq!(pictures, 1, "it still has its own");
+    });
+  }
 }

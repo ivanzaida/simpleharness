@@ -42,6 +42,7 @@ mod memory;
 mod picked;
 mod shortened;
 mod suggesting;
+mod together;
 mod told;
 mod waiting;
 mod woken;
@@ -1786,7 +1787,7 @@ async fn conversation_says_after_a_stop_whether_the_agent_had_begun_with_its_ans
     in_time(window.chat.stop()).await;
     window.see().await;
   }
-  const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about the last message.";
+  const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about what you were last sent.";
   let is_named = |what: &What| matches!(what, What::Step(Step::Session(_)));
   let has_said = |what: &What| matches!(what, What::Step(Step::Text(_)));
   let runner = Runner::new().await;
@@ -1839,7 +1840,7 @@ async fn conversation_says_after_a_stop_whether_the_agent_had_begun_with_its_ans
   );
   let prompt = &claude.prompts()[1];
   assert!(prompt.starts_with(&told), "{prompt}");
-  assert!(prompt.ends_with("See what is still to be done for the user's last message, and finish it."));
+  assert!(prompt.ends_with("See what is still to be done for what the user has sent last, and finish it."));
 }
 
 const LAST_OF_IT: &str = "Your last answer was cut off before it was finished. Here is the last that you had said and done in \
@@ -2413,12 +2414,12 @@ async fn conversation_tells_of_many_pictures_and_gives_the_newest() {
   }
   window.ask("Which one is the best?", by("Claude Code", &claude)).await;
   let turn = &claude.turns()[0];
-  assert_eq!(turn.images, [pictures(9), pictures(18), pictures(27)].concat());
+  assert_eq!(turn.images, [pictures(18), pictures(27)].concat());
   for told in [
     "Album 0.\n(with 9 pictures that are not here)\n",
-    "Album 1.\n(with pictures 1 to 9)\n",
-    "Album 2.\n(with pictures 10 to 18)\n",
-    "Album 3.\n(with pictures 19 to 27)\n",
+    "Album 1.\n(with 9 pictures that are not here)\n",
+    "Album 2.\n(with pictures 1 to 9)\n",
+    "Album 3.\n(with pictures 10 to 18)\n",
   ] {
     assert!(turn.prompt.contains(told), "{}", turn.prompt);
   }

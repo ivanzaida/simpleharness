@@ -95,6 +95,7 @@ struct Talk<'a> {
   tools: Value,
   instructions_and_tools: Weight,
   sees: bool,
+  takes_parts: bool,
   session: Session,
   context: Context,
   used: &'a mut Option<Usage>,
@@ -119,7 +120,7 @@ impl Talk<'_> {
   fn written(&self, instructions: &str, messages: &[Message]) -> Value {
     let mut request = json!({
       "model": self.model,
-      "messages": message::written(instructions, messages, self.sees),
+      "messages": message::written(instructions, messages, self.sees, self.takes_parts),
       "stream": true,
       "stream_options": {"include_usage": true},
     });
@@ -204,6 +205,7 @@ impl ChatApi {
       instructions: turn.instructions,
       tools,
       sees: known.map_or(self.sees, |known| known.sees),
+      takes_parts: true,
       session,
       context,
       used,
@@ -244,6 +246,16 @@ impl ChatApi {
     let Some(mut refusal) = self.ask(talk).await? else {
       return Ok(());
     };
+    if refusal.cause == Cause::Messages {
+      let in_parts = talk.request();
+      talk.takes_parts = false;
+      if talk.request() != in_parts {
+        match self.ask(talk).await? {
+          Some(again) => refusal = again,
+          None => return Ok(()),
+        }
+      }
+    }
     // Mostly it is a picture that is too much for a limit in bytes, and that must not cost what was said before.
     if refusal.cause == Cause::TooManyBytes {
       let Some(cause) = self.ask_without(&LeaveOut::PICTURES, talk, refusal.cause).await? else {

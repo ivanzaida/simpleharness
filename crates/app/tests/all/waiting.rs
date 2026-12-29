@@ -2482,3 +2482,32 @@ fn waiting_arrow_names_ctrl_enter_only_at_the_first_row_and_while_the_box_is_emp
   assert!(screen.shows(&format!("Steer, {keys}")));
   screen.picture("steer-with-the-key");
 }
+
+#[test]
+fn waiting_message_that_was_taken_back_or_put_back_holds_up_nothing_any_more() {
+  for how in ["removed", "taken back", "given up"] {
+    let stage = working();
+    let mut screen = opened(&stage);
+    two_wait(&mut screen);
+    let is_let_go = || {
+      !stage
+        .asked(|ask| matches!(ask, Ask::LetGo { .. }).then_some(()))
+        .is_empty()
+    };
+    match how {
+      "removed" => presses(&mut screen, KEEP, "remove"),
+      _ => {
+        changes(&mut screen, KEEP);
+        assert!(!is_let_go(), "it is still in the box");
+        match how {
+          "taken back" => screen.click("message-does-not-send"),
+          _ => screen.key("Escape"),
+        }
+      }
+    }
+    screen.settle();
+    let comes_back = asked(&stage).contains(&"put back");
+    assert!(is_let_go() || comes_back, "{how}");
+    assert_eq!(comes_back, how == "given up");
+  }
+}

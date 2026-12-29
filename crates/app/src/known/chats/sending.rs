@@ -217,6 +217,10 @@ impl Sending {
       return Err(None);
     }
     let edits = self.editing.as_ref().map(|editing| &editing.what);
+    let left = match edits {
+      Some(Edits::Waiting { row, .. }) if self.when.is_some() => Some(row.number),
+      _ => None,
+    };
     let ask = match (edits, self.when.take()) {
       (Some(Edits::Earlier { entry: of }), _) => Ask::SayInstead {
         thinking_since: self.thinking_since,
@@ -275,7 +279,10 @@ impl Sending {
       }
     };
     match answer {
-      Ok(_) => Ok(()),
+      Ok(_) => {
+        left.iter().for_each(|waiting| self.chat.let_go(*waiting));
+        Ok(())
+      }
       Err(No::Refused(_)) if self.has_stopped => Err(None),
       Err(no) => Err(Some(no)),
     }

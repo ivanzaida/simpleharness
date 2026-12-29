@@ -163,11 +163,7 @@ async fn conversation_message_waits_until_the_turn_is_done() {
   assert!(!refused.unwrap(), "nobody works");
 
   let go = CancellationToken::new();
-  let agent = Script::new([
-    until(&go, vec![session("a"), text("I work.")]),
-    answers("It is red."),
-    answers("Done."),
-  ]);
+  let agent = Script::new([until(&go, vec![session("a"), text("I work.")]), answers("It is red.")]);
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
   let shows = Message {
     text: "What is this?".into(),
@@ -206,9 +202,8 @@ async fn conversation_message_waits_until_the_turn_is_done() {
   assert_eq!(first, waiting[0].number);
   let again = in_time(chat.send(first, by("Codex", &agent))).await;
   assert!(matches!(again, Ok(false) | Err(ChatError::Working)), "{again:?}");
-  begins_next(&chat, by("Codex", &agent)).await;
   for shown in [&mut early, &mut late] {
-    shown.until_ended(3).await;
+    shown.until_ended(2).await;
     shown.until_waiting(&[]).await;
     let expected = [
       What::Said("Go.".into()),
@@ -217,12 +212,9 @@ async fn conversation_message_waits_until_the_turn_is_done() {
       What::Step(text("I work.")),
       What::Ended(Ended::Done),
       What::Said("What is this?".into()),
-      begun("Codex"),
-      What::Step(text("It is red.")),
-      What::Ended(Ended::Done),
       What::Said(long.clone()),
       begun("Codex"),
-      What::Step(text("Done.")),
+      What::Step(text("It is red.")),
       What::Ended(Ended::Done),
     ];
     assert_eq!(story(&shown.entries), expected);
@@ -231,7 +223,7 @@ async fn conversation_message_waits_until_the_turn_is_done() {
   }
   let turns = agent.turns();
   assert_eq!(turns[1].images, [image(b"red")]);
-  assert_eq!((&*turns[1].prompt, &*turns[2].prompt), ("What is this?", &*long));
+  assert!(turns[1].prompt.contains("What is this?") && turns[1].prompt.contains(&long));
   assert!(!chat.is_answering());
 }
 
@@ -746,8 +738,8 @@ async fn conversation_shows_a_slow_window_no_message_twice() {
   let much = || does((0..3).map(|_| text(&"a".repeat(600_000))).collect());
   let agent = Script::new([until(&go, vec![]), much(), much(), much()]);
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
-  for words in ["1", "2", "3"] {
-    waits(&chat, words, "Codex").await;
+  for (words, agent) in [("1", "Codex"), ("2", "DeepSeek"), ("3", "Codex")] {
+    waits(&chat, words, agent).await;
   }
   let mut shown = Shown::of(&chat);
   shown.until(|shown| shown.words() == ["1", "2", "3"]).await;

@@ -483,6 +483,88 @@ fn message_box_takes_pictures_however_they_come() {
 }
 
 #[test]
+fn message_box_takes_no_more_than_twenty_pictures_however_they_come() {
+  const FULL: &str = "20 pictures at most. 1 was left out.";
+  let page = drawn("timetable-page-after.png");
+  for way in ["plus", "paste", "drop"] {
+    let stage = Stage::drawn();
+    let mut screen = opened(&stage, CSV);
+    screen.drop_files("message", vec![page.clone(); 20]);
+    screen.until("all 20 are there", |screen| pictures(screen).len() == 20);
+    assert!(!screen.shows("at most"));
+    match way {
+      "plus" => {
+        stage.picks_pictures([page.clone()]);
+        screen.click("message-attach");
+      }
+      "paste" => screen.paste(ClipboardContent::image(pixels())),
+      _ => _ = screen.drop_files("message", [page.clone()]),
+    }
+    screen.awaits(FULL);
+    screen.settle();
+    assert_eq!(pictures(&screen).len(), 20, "{way}");
+    screen.click("over-the-number-close");
+    screen.settle();
+    assert!(!screen.shows("at most"));
+    assert_eq!(screen.focus().as_deref(), Some(TEXT));
+  }
+
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  screen.drop_files("message", vec![page.clone(); 3]);
+  screen.until("three are there", |screen| pictures(screen).len() == 3);
+  screen.drop_files("message", vec![page; 25]);
+  screen.awaits("20 pictures at most. 8 were left out.");
+  screen.settle();
+  assert_eq!(pictures(&screen).len(), 20);
+  screen.picture("message-box-full-of-pictures");
+}
+
+#[test]
+fn message_box_takes_no_more_pictures_than_a_message_has_room_for() {
+  let stage = Stage::drawn();
+  let screen = opened(&stage, CSV);
+  let chat = shown(&screen);
+  let of = |name: &str, bytes: usize| attached(name, "image/png", vec![0; bytes]);
+  let read = Read {
+    pictures: vec![of("large", 30_000_000), of("too much", 15_000_001), of("small", 1000)],
+    ..Read::default()
+  };
+  let mut screen = screen;
+  drop(reads_slowly(&screen, 3, read));
+  screen.awaits("45 MB of pictures at most. 1 was left out.");
+  assert_eq!(names(&chat), [Some("large".to_owned()), Some("small".to_owned())]);
+}
+
+#[test]
+fn message_box_leaves_out_no_picture_that_fits_beside_one_that_is_too_large() {
+  for (small, says) in [(19, false), (21, true)] {
+    let stage = Stage::drawn();
+    let mut screen = opened(&stage, CSV);
+    let (folder, mut paths) = files(&[("large.png", b""), ("too-much.png", b"")]);
+    for (path, size) in paths.iter().zip([30_000_000, 16_000_000]) {
+      fs::File::create(path).unwrap().set_len(size).unwrap();
+    }
+    for nth in 0..small {
+      let path = folder.path().join(format!("{nth}.png"));
+      fs::write(&path, b"small").unwrap();
+      paths.push(path);
+    }
+    screen.drop_files("message", paths);
+    screen.awaits("45 MB of pictures at most. 1 was left out.");
+    screen.settle();
+    assert_eq!(pictures(&screen).len(), 20);
+    assert!(!names(&shown(&screen)).contains(&Some("too-much.png".to_owned())));
+    assert_eq!(screen.shows("20 pictures at most. 2 were left out."), says);
+    if says {
+      screen.click("over-the-size-close");
+      screen.settle();
+      assert!(!screen.shows("45 MB") && screen.shows("20 pictures at most."));
+    }
+  }
+}
+
+#[test]
 fn message_box_takes_pictures_that_are_dropped_anywhere_on_the_chat() {
   let stage = Stage::drawn();
   let [line, focus] = [Shade::Line, Shade::Focus].map(|shade| shade.value(Theme::Dark));

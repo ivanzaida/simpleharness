@@ -12,14 +12,19 @@ use super::sending::bring_back;
 use super::{list, stand};
 use crate::chat::message_box::in_turn::{all_boxes_close, in_turn};
 use crate::chat::message_box::{editing, sent};
-use crate::known::connection::{No, asking, until_answered};
+use crate::known::connection::{No, asking, number as connection, until_answered};
 use crate::known::{GivenBack, InQueue, Known, OpenChat, TookOut, remembered};
+use crate::story::Key;
 
 /// It takes longer only if an agent is just getting the message. Who has it can then be unsure until the turn ends.
 const PATIENCE: Duration = Duration::from_millis(300);
 
 /// After `Some` nobody else has it any more.
 type HeldPlanned = Result<Option<TakenOut>, Refusal>;
+
+/// By the numbers of the messages, the connections over which they were taken out.
+#[derive(Default)]
+struct TakenOver(BTreeMap<u64, Option<u64>>);
 
 fn of(chat: &OpenChat) -> Option<(Known, ChatId)> {
   chat.known.upgrade().map(Known).zip(chat.number.get_untracked())
@@ -54,7 +59,22 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Result<TookOut,
 
 /// It does not keep the chat open: one that is left with nothing is given up, but not while something can still come back.
 pub fn remove(chat: &OpenChat, waiting: u64, then: impl FnOnce(Result<TookOut, Refusal>) + Send + 'static) {
+  let own = chat.clone();
+  let then = move |taken: Result<TookOut, Refusal>| {
+    if let Ok(TookOut::Here(_)) = taken {
+      let_go(&own, waiting);
+    }
+    then(taken);
+  };
   takes_out(chat, waiting, then, |_, act| act());
+}
+
+pub fn let_go(chat: &OpenChat, waiting: u64) {
+  if let Some((known, id)) = of(chat) {
+    let let_go = asking(&known, Ask::LetGo { chat: id, waiting });
+    // The next runner sends nothing by itself.
+    known.spawn(async move { drop(let_go.await) });
+  }
 }
 
 fn takes_out(
@@ -66,6 +86,7 @@ fn takes_out(
   let Some((known, id)) = of(chat) else {
     return;
   };
+  let over = connection(&known);
   let mut asked = Box::pin(asking(&known, Ask::TakeOut { chat: id, waiting }));
   let (is_late, runtime) = (known.0.clock.after(PATIENCE), known.0.runtime.clone());
   let chat = chat.clone();
@@ -74,6 +95,10 @@ fn takes_out(
     move |taken: Result<TookOut, Refusal>| {
       let chat = own.clone();
       let act = move || {
+        if let Ok(TookOut::Here(_)) = taken {
+          let taken_over = chat.own::<TakenOver>(Key::Entry(0));
+          taken_over.update(|TakenOver(all)| _ = all.insert(waiting, over));
+        }
         let is_there = |all: &Arc<BTreeMap<u64, GivenBack>>| all.get(&waiting).is_some_and(|given| given.is_answered);
         if taken.is_ok() && chat.given_back.with_untracked(is_there) {
           chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&waiting));
@@ -154,22 +179,37 @@ pub fn let_go_planned(chat: &OpenChat, planned: u64) {
 }
 
 pub fn put_back(chat: &OpenChat, place: InQueue, taken: TakenOut) {
-  gives_back(chat, place, taken, |chat, waiting, message, with| Ask::PutBack {
+  let ask = |chat, waiting, message, with| Ask::PutBack {
     chat,
     waiting,
     message,
     with,
+  };
+  gives_back(chat, place, taken, ask, move |chat, number, _| {
+    chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&number));
+    chat.let_go(number);
   });
 }
 
-pub fn put_back_changed(chat: &OpenChat, place: InQueue, changed: TakenOut) {
-  let place = with_message(place, &changed.message);
-  gives_back(chat, place, changed, |chat, waiting, message, with| {
-    Ask::PutBackChanged {
-      chat,
-      waiting,
-      message,
-      with,
+/// Refused, the runner itself puts it back as it was. It cannot if it has never heard of the change, or has begun or lost this
+/// window since the message was taken out.
+pub fn put_back_changed(chat: &OpenChat, place: InQueue, changed: TakenOut, as_it_was: TakenOut) {
+  let ask = |chat, waiting, message, with| Ask::PutBackChanged {
+    chat,
+    waiting,
+    message,
+    with,
+  };
+  let changed_place = with_message(place.clone(), &changed.message);
+  gives_back(chat, changed_place, changed, ask, move |chat, number, refusal| {
+    let mut before = None;
+    let taken_over = chat.own::<TakenOver>(Key::Entry(0));
+    taken_over.update(|TakenOver(all)| before = all.remove(&number).flatten());
+    let now = chat.known.upgrade().and_then(|known| connection(&Known(known)));
+    if refusal.told.key == "runner.not_sent" || before.is_none() || before != now {
+      put_back(chat, place, as_it_was);
+    } else {
+      chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&number));
     }
   });
 }
@@ -191,7 +231,13 @@ fn with_message(place: InQueue, message: &Message) -> InQueue {
   }
 }
 
-fn gives_back(chat: &OpenChat, place: InQueue, taken: TakenOut, ask: impl FnOnce(ChatId, u64, Message, With) -> Ask) {
+fn gives_back(
+  chat: &OpenChat,
+  place: InQueue,
+  taken: TakenOut,
+  ask: impl FnOnce(ChatId, u64, Message, With) -> Ask,
+  when_refused: impl FnOnce(&OpenChat, u64, &Refusal) + Send + 'static,
+) {
   let Some((known, id)) = of(chat) else {
     return;
   };
@@ -222,8 +268,9 @@ fn gives_back(chat: &OpenChat, place: InQueue, taken: TakenOut, ask: impl FnOnce
       Err(no) => {
         chat.draft.begins_with_message(message);
         remembered::changed(known);
-        chat.refused.set(Some(no.refusal().into()));
-        chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&number));
+        let refusal = no.refusal();
+        when_refused(&chat, number, &refusal);
+        chat.refused.set(Some(refusal.into()));
       }
     }
   });
