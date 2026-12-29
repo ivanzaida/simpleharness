@@ -525,10 +525,10 @@ What the screens share:
     changed in a message that waits, that goes back as it was, and what you wrote is in the box.
   - Ctrl+Enter steers: the message stands in the chat at once, below what the agent does, and says "Claude Code hasn't read this yet".
     The agent gets it at once: if it waits for a command, for a task or for a helper, that goes on in the background, and the step says
-    so. Only a script in a page or on the computer, a command of the project and a tool of a server are waited for, as is your answer
-    while something is asked, and the line names it: "Claude Code reads this when the script in the page is over". It comes before the
-    queue, or begins the next turn if the agent is done first. Then that line goes, and
-    the agent goes on below under its name. The cornered arrow in a row, "Steer", does the same with one from the queue.
+    so. Stop in that turn ends such a command. Only a script in a page or on the computer, a command of the project, a tool of a server and
+    a search or a page of the web are waited for, as is your answer while something is asked, and the line names it: "Claude Code reads
+    this when the script in the page is over". It comes before the queue, or begins the next turn if the agent is done first. Then that
+    line goes, and the agent goes on below under its name. The cornered arrow in a row, "Steer", does the same with one from the queue.
     So does Ctrl+Enter while nothing but blanks is in the box: it presses the arrow of the first row that has one, and again for the next.
     Planned messages are passed over, also one that was missed. The tip of the arrow that the key would press names it: "Steer, Ctrl+Enter".
   - Where nothing can be steered, Ctrl+Enter does what Enter does, and a row has no such arrow: for another agent or model, for a

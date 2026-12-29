@@ -1769,6 +1769,12 @@ fn story_says_what_holds_a_message_back() {
       json!({"code": "await apps.list();"}),
       Some(HeldBy::Computer),
     ),
+    ("web_search", json!({"query": "ferries"}), Some(HeldBy::Search)),
+    (
+      "web_fetch",
+      json!({"url": "https://ferries.example"}),
+      Some(HeldBy::Site),
+    ),
     (
       "use_command",
       json!({"name": "/release"}),

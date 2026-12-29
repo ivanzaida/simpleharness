@@ -122,16 +122,19 @@ after it, in the next request to the model.
 | `delegate`, and `send_message` to a helper that it waits for | is let go: the [helper](helpers.md) works on, as one in the background |
 | a script of `browser` or `computer` | is not: a script that is cut off leaves a page or a program half done, and nobody could read its end |
 | `use_command`, a tool of a server | is not: what they bring has nowhere to go but this answer |
-| everything else | is not: it is over in a moment |
+| `web_search`, `web_fetch` | is not, for the same reason: a search can take a minute, and a page half of one |
+| everything else | is not: it works on this computer, and is over soon |
 
 - **Several at once:** all of them that can be let go are. If one cannot, the agent has your message when that one is over, and the line below
   the message says for what it waits: "Claude Code reads this when the script in the page is over".
-- **What begins while the message still waits** has a second before it is let go as well, for most commands are over by then.
+- **What begins while the message still waits** is let go at once. Only a command has half a second first, for most are over by then, and
+  once one has used that up the next ones have none.
 - **It is not let go** by Enter, which queues, by a planned message, by one from another chat or from a helper, or by what the app has to
   say. Nor while an approval or a question waits for you in the chat: once you have answered, it is.
 - **Helpers and scripts** that wait for a command themselves go on waiting: you have written to the agent and not to them. So does the
   check of a goal, and the goal is not checked while such a command runs.
-- **Stop** leaves such a command alone, like any other in the background. You stop it in the list of tasks.
+- **Stop** in the same turn ends such a command, with all it started, as it would have if the agent still waited for it. Once that turn is
+  over it is like any other in the background, and you stop it in the list of tasks.
 - **Codex** takes no message in the middle of its turn. It is ended as soon as it has the answers of its tools, and goes on in the same
   conversation with your message.
 
@@ -139,7 +142,7 @@ after it, in the next request to the model.
 
 A task belongs to its chat. It goes on when the turn is over, when you press Stop, when another agent takes over and
 when the window is closed. It ends by itself, when you or an agent stop it, or with the runner, also when that crashes,
-and everything it has started ends with it. Stop during a turn ends the command that the agent is waiting for, with all
+and everything it has started ends with it. Stop during a turn ends the command that the agent is waiting for, or was waiting for in that turn until you steered, with all
 it started, and leaves the background alone.
 
 ### An agent is told when a task ends

@@ -659,6 +659,16 @@ fn unread_message_says_what_it_waits_for_and_can_still_be_changed() {
     ),
     (
       false,
+      Some(Holds::Search),
+      "Claude Code reads this when its search of the web is over",
+    ),
+    (
+      false,
+      Some(Holds::Site),
+      "Claude Code reads this when the page from the web is there",
+    ),
+    (
+      false,
       Some(Holds::Command("/release".into())),
       "Claude Code reads this when /release is over",
     ),

@@ -213,6 +213,16 @@ fn draw(ctx: &mut Ctx) -> Element {
       )
       .within(
         COLUMN,
+        "Until a search of the web is over",
+        unread(8, false, Some(Holds::Search)),
+      )
+      .within(
+        COLUMN,
+        "Until a page of the web is there",
+        unread(9, false, Some(Holds::Site)),
+      )
+      .within(
+        COLUMN,
         "Until a command of the project is over",
         unread(5, false, Some(Holds::Command("/release".into()))),
       )

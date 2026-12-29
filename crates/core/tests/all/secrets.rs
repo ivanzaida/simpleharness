@@ -13,7 +13,7 @@ use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::commands::shell::Shells;
 use simpleharness_core::tools::commands::{RunCommand, TaskOutput};
 use simpleharness_core::tools::log::{Decided, Record, ToolLog};
-use simpleharness_core::tools::steered::Steered;
+use simpleharness_core::tools::steered::{Steered, Steering};
 use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::write_file::WriteFile;
 use simpleharness_core::tools::{Desk, Door, EditFile, ReadFile, Setup, ToolAnswer, Toolbox};
@@ -345,7 +345,7 @@ async fn secrets_are_blacked_out_in_the_background_and_in_what_a_command_leaves_
 async fn secrets_are_blacked_out_in_a_command_that_is_let_go_for_a_message() {
   let mut chat = Chat::new(Mode::Autopilot).await;
   chat.add("TOKEN", VALUE, false).await;
-  let steers = watch::Sender::new(true);
+  let steers = watch::Sender::new(Some(Steering::of(1)));
   chat.desk.hears_steering(Steered::hearing(steers.subscribe()));
   let go = chat.folder.path().join("go");
   let command = format!("{0}; {1}; {0}", says("TOKEN"), until_there(&go));

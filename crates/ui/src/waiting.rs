@@ -605,6 +605,8 @@ impl Row {
 pub enum Holds {
   Page,
   Computer,
+  Search,
+  Site,
   Command(String),
   Server(String),
   Question,
@@ -656,6 +658,8 @@ impl Component for Unread {
       None => words.t_args("waiting.unread", [by]),
       Some(Holds::Page) => words.t_args("waiting.held_by_page", [by]),
       Some(Holds::Computer) => words.t_args("waiting.held_by_computer", [by]),
+      Some(Holds::Search) => words.t_args("waiting.held_by_search", [by]),
+      Some(Holds::Site) => words.t_args("waiting.held_by_site", [by]),
       Some(Holds::Command(name)) => words.t_args("waiting.held_by_command", [by, ("command", written_out(&name))]),
       Some(Holds::Server(name)) => words.t_args("waiting.held_by_server", [by, ("server", written_out(&name))]),
       Some(Holds::Question) => words.t_args("waiting.held_by_question", [by]),

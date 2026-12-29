@@ -298,7 +298,10 @@ async fn chat_has_what_the_app_says_behind_the_answers_of_the_tools() {
 #[tokio::test]
 async fn chat_has_a_steered_message_within_a_second_while_its_command_takes_ten_minutes() {
   let kept = Kept::new();
-  let model = Model::start([Say::call("hold", json!({})), Say::text("Both.")]).await;
+  // It has them one after the other, and each of the last three would wait for ten minutes too.
+  let waits = || Say::call("task_output", json!({"task": 1, "wait_for": "end"}));
+  let calls = Say::AtOnce(vec![Say::call("hold", json!({})), waits(), waits(), waits()]);
+  let model = Model::start([calls, Say::text("Both.")]).await;
   let letters = Letterbox::default();
   let tools = TenMinutes::of(&letters);
   let turn = turn("Fix it.", tools.clone(), None);
@@ -316,9 +319,13 @@ async fn chat_has_a_steered_message_within_a_second_while_its_command_takes_ten_
   assert!(told.contains(&Told::Took(7)), "{told:?}");
   let asked = model.asked();
   let messages = asked[1].body["messages"].as_array().unwrap();
-  let [.., answer, message] = &messages[..] else {
+  let [.., answer, first, second, third, message] = &messages[..] else {
     panic!("{messages:?}")
   };
+  for waited in [first, second, third] {
+    let said = waited["content"].as_str().unwrap();
+    assert!(said.contains("You were let go before that"), "{said}");
+  }
   says_that_it_goes_on(answer["content"].as_str().unwrap());
   assert_eq!(
     (&message["role"], &message["content"]),

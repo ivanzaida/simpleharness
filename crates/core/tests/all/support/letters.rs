@@ -9,9 +9,9 @@ use simpleharness_core::agent::{Fullness, Letters, Mail, Meanwhile};
 use simpleharness_core::event::{End, Event, Step};
 use simpleharness_core::secrets::Secrets;
 use simpleharness_core::tasks::Tasks;
-use simpleharness_core::tools::commands::RunCommand;
 use simpleharness_core::tools::commands::shell::Shells;
-use simpleharness_core::tools::steered::Steered;
+use simpleharness_core::tools::commands::{RunCommand, TaskOutput};
+use simpleharness_core::tools::steered::{Steered, Steering};
 use simpleharness_core::tools::{Image, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::time::timeout;
@@ -24,7 +24,7 @@ const SOON: Duration = Duration::from_secs(60);
 #[derive(Clone, Default)]
 pub struct Letterbox {
   letters: Arc<Mutex<Vec<Meanwhile>>>,
-  steers: Arc<watch::Sender<bool>>,
+  steers: Arc<watch::Sender<Option<Steering>>>,
 }
 
 impl Letterbox {
@@ -49,7 +49,7 @@ impl Letterbox {
 
   pub fn steer(&self, number: u64, text: &str) {
     self.put(number, text, Vec::new());
-    self.steers.send_replace(true);
+    self.steers.send_replace(Some(Steering::of(1)));
   }
 
   pub fn mail(&self) -> Mail {
@@ -59,7 +59,7 @@ impl Letterbox {
 
 impl Letters for Letterbox {
   fn is_steered(&self) -> bool {
-    *self.steers.borrow()
+    self.steers.borrow().is_some()
   }
 
   fn is_empty(&self) -> bool {
@@ -68,7 +68,7 @@ impl Letters for Letterbox {
 
   fn give(&self) -> BoxFuture<'_, Vec<Meanwhile>> {
     let all = mem::take(&mut *self.letters.lock().unwrap());
-    self.steers.send_replace(false);
+    self.steers.send_replace(None);
     Box::pin(async { all })
   }
 }
@@ -214,7 +214,11 @@ impl TenMinutes {
   pub fn of(letters: &Letterbox) -> Arc<Self> {
     let tasks = Tasks::new();
     let run = RunCommand::new(tasks.clone(), Shells::find(), Secrets::default());
-    let project = Project::that_hears(vec![Arc::new(run)], Steered::hearing(letters.steers.subscribe()));
+    let read = TaskOutput(tasks.clone());
+    let project = Project::that_hears(
+      vec![Arc::new(run), Arc::new(read)],
+      Steered::hearing(letters.steers.subscribe()),
+    );
     Arc::new(Self { project, tasks })
   }
 
@@ -251,14 +255,18 @@ pub fn says_that_it_goes_on(answer: &str) {
 
 impl Toolbox for TenMinutes {
   fn definitions(&self) -> Vec<ToolDefinition> {
-    vec![ToolDefinition {
+    let hold = ToolDefinition {
       name: "hold".into(),
       description: "Runs.".into(),
       parameters: json!({"type": "object", "properties": {}}),
-    }]
+    };
+    [hold].into_iter().chain(self.project.tools.definitions()).collect()
   }
 
   fn call<'a>(&'a self, agent: &'a str, call: ToolCall) -> BoxFuture<'a, ToolAnswer> {
+    if call.tool != "hold" {
+      return self.project.tools.call(agent, call);
+    }
     let command = format!("echo begun; {SLEEPS}");
     let run = ToolCall {
       tool: "run_command".into(),

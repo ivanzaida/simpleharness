@@ -11,7 +11,7 @@ use simpleharness_core::secrets::Secrets;
 use simpleharness_core::tasks::{Task, TaskState, Tasks};
 use simpleharness_core::tools::commands::shell::Shells;
 use simpleharness_core::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOutput};
-use simpleharness_core::tools::steered::Steered;
+use simpleharness_core::tools::steered::{Steered, Steering};
 use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::{ToolAnswer, Toolbox};
 use tokio::sync::watch;
@@ -48,7 +48,7 @@ impl Chat {
     Self { project, tasks }
   }
 
-  fn that_hears(steers: &watch::Sender<bool>) -> Self {
+  fn that_hears(steers: &watch::Sender<Option<Steering>>) -> Self {
     let tasks = Tasks::new();
     let project = Project::that_hears(tools(&tasks), Steered::hearing(steers.subscribe()));
     Self { project, tasks }
@@ -648,7 +648,7 @@ async fn commands_that_take_long_go_on_in_the_background() {
 
 #[tokio::test]
 async fn commands_and_whoever_waits_for_one_are_let_go_together_when_the_person_steers() {
-  let steers = watch::Sender::new(false);
+  let steers = watch::Sender::new(None);
   let chat = Chat::that_hears(&steers);
   let server = chat.background("echo ready; sleep 300", "bash").await;
   chat.until(server, "ready").await;
@@ -659,7 +659,7 @@ async fn commands_and_whoever_waits_for_one_are_let_go_together_when_the_person_
     while !printed.contains("one") {
       printed += &chat.tasks.output(task.id, printed.len() as u64).await.unwrap().text;
     }
-    steers.send_replace(true);
+    steers.send_replace(Some(Steering::of(1)));
     Instant::now()
   };
   let (ran, output, end, since) = tokio::join!(

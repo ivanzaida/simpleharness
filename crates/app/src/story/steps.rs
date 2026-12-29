@@ -87,7 +87,6 @@ pub fn is_a_change(tool: &str) -> bool {
   is_edit(tool) || tool == "run_command"
 }
 
-/// By the sentence with which `delegate` answers then.
 fn is_of_one_let_go(answer: &str) -> bool {
   let said = answer.lines().next().unwrap_or_default();
   said.starts_with("Helper ") && said.contains("`, works on in the background. You were let go ")
@@ -168,6 +167,8 @@ impl Call {
       _ if self.awaits_its_turn => None,
       "browser" => Some(Holds::Page),
       "computer" => Some(Holds::Computer),
+      "web_search" => Some(Holds::Search),
+      "web_fetch" => Some(Holds::Site),
       "use_command" => {
         let name = text(&self.arguments, "name")?.trim_start_matches('/');
         Some(Holds::Command(one_line(&format!("/{name}"))))

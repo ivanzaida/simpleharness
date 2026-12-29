@@ -614,7 +614,6 @@ async fn codex_has_a_steered_message_within_a_second_while_its_command_takes_ten
     let since = Instant::now();
     letters.steer(7, "Also the tests.");
     let answer = read(answer).await;
-    assert!(since.elapsed() < Duration::from_secs(1), "{:?}", since.elapsed());
     says_that_it_goes_on(answer["result"]["content"][0]["text"].as_str().unwrap());
     if is_in_a_script {
       codex.writes_down_what_came_of("item_0");
@@ -626,7 +625,9 @@ async fn codex_has_a_steered_message_within_a_second_while_its_command_takes_ten
 
     // It has called nothing more, and would think on without the message.
     codex.is_over().await;
-    assert_eq!(codex.begins().await, "Also the tests.");
+    let prompt = codex.begins().await;
+    assert!(since.elapsed() < Duration::from_secs(1), "{:?}", since.elapsed());
+    assert_eq!(prompt, "Also the tests.", "the first request that goes on has it");
     let arguments = codex.arguments();
     assert!(
       arguments.trim_end().ends_with(&format!(" resume {CONVERSATION} -")),

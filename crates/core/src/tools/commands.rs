@@ -10,7 +10,6 @@ use super::ToolDefinition;
 use super::approval::Need;
 use super::path::{Place, plain, shortened};
 use super::search;
-use super::steered::Steered;
 use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Tool};
 use crate::hidden::Hidden;
@@ -74,13 +73,6 @@ const LET_GO_OF_TASK: &str = " You were let go before that because the user has 
 
 fn wait(asked: Option<u64>) -> Duration {
   Duration::from_millis(asked.unwrap_or(WAIT).min(LONGEST_WAIT))
-}
-
-async fn is_let_go_after(at_most: Duration, steered: Steered, is_let_go: &mut bool) {
-  tokio::select! {
-    () = sleep(at_most) => {}
-    () = steered.lets_go() => *is_let_go = true,
-  }
 }
 
 pub struct RunCommand {
@@ -240,8 +232,7 @@ impl Tool for RunCommand {
             .into(),
           );
         }
-        let mut is_let_go = false;
-        let task = front.wait_until(is_let_go_after(wait, steered, &mut is_let_go)).await;
+        let (task, is_let_go) = front.wait_until_steered(wait, steered).await;
         let printed = tasks.read(&task, &task.who, false).await;
         let woken = match (&task.state, &wake) {
           (TaskState::Running, _) | (TaskState::LeftRunning { .. }, Wake::With(_)) => woken(&tasks, &task, wake),
@@ -615,7 +606,8 @@ impl Tool for TaskOutput {
         tokio::select! {
           biased;
           () = come => {}
-          () = is_let_go_after(wait(read.timeout), steered, &mut is_let_go) => {}
+          _ = steered.lets_go() => is_let_go = true,
+          () = sleep(wait(read.timeout)) => {}
         }
         let task = meant(&tasks, id)?;
         let let_go = if is_let_go && !task.state.is_over() {
@@ -838,6 +830,7 @@ mod tests {
   use super::*;
   use crate::question::Who;
   use crate::tools::path::Workspace;
+  use crate::tools::steered::Steered;
   use crate::tools::tool::Actions;
 
   #[tokio::test]

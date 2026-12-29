@@ -697,14 +697,20 @@ impl Room {
   }
 
   /// The commands in JavaScript, first of all these: one of them could begin the next turn. Then the agent and every helper, with the
-  /// commands that those have started. What the agent has in the background goes on.
+  /// commands that those have started, and what the agent has let go in this turn. All else that it has in the background goes on.
   pub async fn stop(&self) {
+    // By the time that the scripts are over it can have ended.
+    let before = self.chat.turn();
     self.scripts.stop().await;
+    let now = self.chat.turn().filter(|now| Some(*now) != before);
     self.helpers.are_about_to_be_stopped();
     // The agent first, or it would hear that its helpers are stopped and could begin others.
     join(self.chat.stop(), self.helpers.stop_all()).await;
     // One that was given its task at that moment.
     self.helpers.stop_all().await;
+    for turn in before.into_iter().chain(now) {
+      self.tasks().stop_let_go(turn).await;
+    }
   }
 
   pub async fn stop_helper(&self, helper: u32) {

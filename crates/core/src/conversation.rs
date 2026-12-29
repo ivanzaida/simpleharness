@@ -471,6 +471,10 @@ impl Chat {
     self.shared.state().is_answering()
   }
 
+  pub(crate) fn turn(&self) -> Option<u64> {
+    self.shared.state().turn.as_ref().map(|turn| turn.begun)
+  }
+
   /// Does not keep the chat.
   pub fn steered(&self) -> Steered {
     self.shared.steered()
