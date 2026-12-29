@@ -564,7 +564,7 @@ async fn suggestion_knows_all_messages_whatever_the_secret_is() {
   }
 }
 
-struct Covers(Cover);
+pub struct Covers(pub Cover);
 
 impl Around for Covers {
   fn cover(&self) -> BoxFuture<'_, Result<Cover, String>> {

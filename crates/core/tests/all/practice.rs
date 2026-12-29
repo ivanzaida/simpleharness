@@ -2986,3 +2986,35 @@ async fn practice_a_suggested_chat_begins_with_its_brief() {
   let reads = |entry: &Entry| matches!(&entry.what, What::Step(Step::ToolCall(call)) if call.tool == "read_file");
   assert!(entries.iter().any(reads), "it does what the brief says");
 }
+
+#[tokio::test]
+async fn practice_suggests_nothing_after_a_sign_in_to_a_server_until_the_next_reply() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let mut other = practice.window().await;
+  let chat = chatting.chat;
+  let stage = move |screen: &Screen| screen.open[&chat].suggestion.clone().map(|suggestion| suggestion.stage);
+  chatting.say("hello").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  for signs in [Some("in"), None, Some("out"), None] {
+    chatting.say("next").await;
+    assert_eq!(chatting.end().await, Ended::Done);
+    let is_wanted = |screen: &Screen| stage(screen) == Some(SuggestionStage::Wanted);
+    chatting.screen.until(is_wanted).await;
+    match signs {
+      Some("in") => {
+        let (page, done) = sign_in(&mut other, Ask::SignInToServer("Figma".into())).await;
+        browse(page).await;
+        assert_eq!(done.await.unwrap(), Ok(Reply::Done));
+      }
+      Some(_) => other.done(Ask::SignOutOfServer("Figma".into())).await,
+      None => {}
+    }
+    let reply = chatting.open().suggestion.as_ref().unwrap().reply;
+    chatting.screen.done(Ask::Suggest { chat, reply }).await;
+    let is_over = |screen: &Screen| !matches!(stage(screen), Some(SuggestionStage::Wanted | SuggestionStage::OnItsWay));
+    chatting.screen.until(is_over).await;
+    let has_words = matches!(stage(&chatting.screen), Some(SuggestionStage::Words(_)));
+    assert_eq!(has_words, signs.is_none(), "{signs:?}");
+  }
+}

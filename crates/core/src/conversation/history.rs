@@ -14,7 +14,7 @@ use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, Too
 use simpleharness_link::woken::Became;
 
 use super::goal::words as goal;
-use super::memory::SpelledOut;
+use super::memory::{Cover, SpelledOut, cover_stream, cover_what_the_app_tells};
 use super::woken::words;
 use super::{later, memory};
 use crate::agent::{CHAT_BEGINS, Part};
@@ -80,6 +80,7 @@ pub(super) struct History {
   /// An index into `since`.
   while_written: usize,
   tells_results: bool,
+  cover: Option<Cover>,
   keeps_what_was_cut_off: bool,
   cut_off: CutOff,
   before: Vec<Item>,
@@ -289,6 +290,7 @@ impl History {
       is_summing_up: false,
       while_written: 0,
       tells_results: false,
+      cover: None,
       keeps_what_was_cut_off,
       cut_off: CutOff::default(),
       before: Vec::new(),
@@ -310,7 +312,10 @@ impl History {
     }
   }
 
-  pub fn add(&mut self, entry: Entry) {
+  pub fn add(&mut self, mut entry: Entry) {
+    if let Some(cover) = &self.cover {
+      cover_what_the_app_tells(&mut entry.what, cover);
+    }
     self.own &= !matches!(
       entry.what,
       What::Said(_) | What::SentBy { .. } | What::Woken(_) | What::Checked(_) | What::Begun(_)
@@ -331,9 +336,9 @@ impl History {
         What::Helped(helped) => _ = self.helpers.insert(helped.helper, None),
         What::Step(step) => match (keeps, shows_that_it_was_told(&step)) {
           (false, _) => {
-            self.cut_off.hear(&self.name, &step);
+            self.cut_off.hear(&self.name, &step, self.cover.as_ref());
             if self.tells_results {
-              self.cut_off.hear_result(&step);
+              self.cut_off.hear_result(&step, self.cover.as_ref());
             }
           }
           (true, true) => self.cut_off = CutOff::default(),
@@ -403,7 +408,7 @@ impl History {
         self.anew = entry.number >= self.lost;
         self.agent = begun.agent;
       }
-      What::Step(step) => say(&mut self.since, &agent, &step),
+      What::Step(step) => say(&mut self.since, &agent, &step, self.cover.as_ref()),
       What::Helped(Helped { helper, what }) => match what {
         HelperNews::Begun { by, .. } => {
           self
@@ -413,7 +418,7 @@ impl History {
         HelperNews::Step(step) => {
           let who = self.helpers.get(&helper).cloned();
           if let Some(who) = who.unwrap_or_else(|| Some("A helper".into())) {
-            use_tools(&mut self.since, &who, &step);
+            use_tools(&mut self.since, &who, &step, self.cover.as_ref());
           }
         }
         HelperNews::Woken(_)
@@ -482,6 +487,7 @@ impl History {
       questions: mem::take(&mut self.questions),
       agent: mem::take(&mut self.agent),
       is_own_turn: self.is_own_turn,
+      cover: self.cover.take(),
       anew: true,
       ..anew
     };
@@ -528,6 +534,38 @@ impl History {
   /// Claude Code has the results of a step only when that is over. Has to be called before anything is added.
   pub fn tells_results(&mut self) {
     self.tells_results = true;
+  }
+
+  /// Has to be called before anything is added, for half a secret is not found.
+  pub fn covers(&mut self, cover: Cover) {
+    self.cover = Some(cover);
+  }
+
+  fn cover_all(&mut self, cover: &Cover) {
+    let hide = |text: &mut String| *text = cover(mem::take(text));
+    let is_of_agent = |item: &Item| item.kind == Kind::Words && item.who != PERSON && item.who != APP;
+    let mut streams: HashMap<String, Vec<&mut String>> = HashMap::new();
+    let about = self.about.iter_mut().flat_map(|about| {
+      let About { app_said, message, .. } = about;
+      app_said.iter_mut().chain(message)
+    });
+    let all = self.cut_off.0.iter_mut().chain(&mut self.before);
+    let all = all.chain(&mut self.app_said).chain(&mut self.message);
+    let all = all.chain(&mut self.since).chain(&mut self.app_said_last);
+    for item in all.chain(about) {
+      if is_of_agent(item) {
+        streams.entry(item.who.clone()).or_default().push(&mut item.text);
+      } else {
+        hide(&mut item.text);
+      }
+      hide(&mut item.who);
+      item.retold.iter_mut().chain(&mut item.said_first).for_each(hide);
+    }
+    for stream in streams.into_values() {
+      let mut texts: Vec<_> = stream.iter().map(|text| text.to_string()).collect();
+      cover_stream(&mut texts, cover);
+      stream.into_iter().zip(texts).for_each(|(place, text)| *place = text);
+    }
   }
 
   pub fn turn_goes_on(&mut self) {
@@ -663,6 +701,10 @@ impl History {
   }
 
   pub fn told(mut self) -> Vec<Part<Picture>> {
+    let cover = self.cover.take();
+    if let Some(cover) = &cover {
+      self.cover_all(cover);
+    }
     let also = self.app_said_last.take();
     let about = self.about.take();
     let mut about = about.map(|about| self.tell_about(about)).unwrap_or_default();
@@ -713,10 +755,13 @@ impl History {
         format!(
           "{MEMORY}{}\n\n<memory>\n{}{pictures}\n</memory>",
           order[1],
-          memory::told(memory)
+          covered(memory::told(memory), cover.as_ref())
         )
       }
-      Some(Begins::FromOwnSummary(summary)) => format!("{SUMMED_UP}\n\n<summary>\n{summary}\n</summary>"),
+      Some(Begins::FromOwnSummary(summary)) => {
+        let summary = covered(summary.clone(), cover.as_ref());
+        format!("{SUMMED_UP}\n\n<summary>\n{summary}\n</summary>")
+      }
       None => last_of_it(&cut_off, cut[1], order[1]),
     };
     let also = also.map(|item| from_app(item.text));
@@ -845,15 +890,15 @@ fn new(text: String, images: Vec<Picture>) -> Part<Picture> {
 pub(crate) struct CutOff(Vec<Item>);
 
 impl CutOff {
-  pub fn hear(&mut self, who: &str, step: &Step) {
+  pub fn hear(&mut self, who: &str, step: &Step, cover: Option<&Cover>) {
     match step {
       // A message begins, so the one before is over and saved.
       Step::Context(_) => self.0.clear(),
-      step => say(&mut self.0, who, step),
+      step => say(&mut self.0, who, step, cover),
     }
   }
 
-  fn hear_result(&mut self, step: &Step) {
+  fn hear_result(&mut self, step: &Step, cover: Option<&Cover>) {
     if let Step::ToolResult { id, answer } = step
       && let Some(call) = self
         .0
@@ -861,7 +906,7 @@ impl CutOff {
         .rev()
         .find(|item| matches!(&item.kind, Kind::Call(call) if call == id))
     {
-      let mut text = answer.text.clone();
+      let mut text = covered(answer.text.clone(), cover);
       shortened_to(&mut text, LONGEST_RESULT);
       call.text.push_str(&format!("\n<result>\n{text}\n</result>"));
     }
@@ -894,14 +939,21 @@ fn last_of_it(items: &[Item], cut: bool, order: &str) -> String {
   )
 }
 
-fn say(items: &mut Vec<Item>, who: &str, step: &Step) {
+fn covered(text: String, cover: Option<&Cover>) -> String {
+  match cover {
+    Some(cover) => cover(text),
+    None => text,
+  }
+}
+
+fn say(items: &mut Vec<Item>, who: &str, step: &Step, cover: Option<&Cover>) {
   match step {
     Step::Text(text) => match items.last_mut() {
       Some(last) if last.kind == Kind::Words && last.who == who => last.text.push_str(text),
       _ => items.push(Item::new(who.into(), text.clone(), Kind::Words)),
     },
     Step::TakenBack(bytes) => unsay(items, who, *bytes),
-    step => use_tools(items, who, step),
+    step => use_tools(items, who, step, cover),
   }
 }
 
@@ -913,10 +965,10 @@ fn unsay(items: &mut Vec<Item>, who: &str, mut bytes: u64) {
   items.retain(|item| item.who != who || item.kind != Kind::Words || !item.text.is_empty());
 }
 
-fn use_tools(items: &mut Vec<Item>, who: &str, step: &Step) {
+fn use_tools(items: &mut Vec<Item>, who: &str, step: &Step, cover: Option<&Cover>) {
   match step {
     Step::ToolCall(call) => {
-      let line = format!("- {}", used_on(call));
+      let line = format!("- {}", used_on(call, cover));
       items.push(Item::new(who.into(), line, Kind::Call(call.id.clone())));
     }
     Step::ToolResult { id, answer } if answer.failed => {
@@ -1058,7 +1110,7 @@ pub(super) fn in_one<I>(parts: &[Part<I>]) -> String {
   texts.join("\n\n")
 }
 
-fn used_on(call: &ToolCall) -> String {
+fn used_on(call: &ToolCall, cover: Option<&Cover>) -> String {
   const TELLING: [&str; 10] = [
     "path", "command", "pattern", "query", "url", "uri", "agent", "server", "name", "task",
   ];
@@ -1079,6 +1131,7 @@ fn used_on(call: &ToolCall) -> String {
   if on.is_empty() && arguments.as_object().is_some_and(|arguments| !arguments.is_empty()) {
     on = Value::to_string(arguments);
   }
+  on = covered(on, cover);
   on = on.split_whitespace().collect::<Vec<_>>().join(" ");
   if on.len() > LONGEST_TARGET {
     on.truncate(on.floor_char_boundary(LONGEST_TARGET));
@@ -1109,17 +1162,20 @@ mod tests {
   use simpleharness_link::chat::{Begun, Changed};
   use simpleharness_link::question::Who;
   use simpleharness_link::told::Told;
-  use simpleharness_link::turn::Failure;
+  use simpleharness_link::turn::{Failure, ToolAnswer};
   use simpleharness_link::woken::{OfTask, TaskEnd};
 
   use super::*;
 
   fn used(tool: &str, arguments: Value) -> String {
-    used_on(&ToolCall {
-      id: "1".into(),
-      tool: tool.into(),
-      arguments,
-    })
+    used_on(
+      &ToolCall {
+        id: "1".into(),
+        tool: tool.into(),
+        arguments,
+      },
+      None,
+    )
   }
 
   #[test]
@@ -1137,6 +1193,44 @@ mod tests {
     assert_eq!(used("list_tasks", Value::Null), "list_tasks");
     let long = used("run_command", json!({"command": "ü".repeat(200)}));
     assert_eq!(long, format!("run_command: {}...", "ü".repeat(100)));
+  }
+
+  #[test]
+  fn conversation_history_covers_a_result_before_it_is_cut() {
+    let mut history = History::of("Codex", "a", Some(1), 0, false);
+    history.tells_results();
+    history.covers(std::sync::Arc::new(|text| text.replace("hunter2", "●●●")));
+    let call = ToolCall {
+      id: "1".into(),
+      tool: "read_file".into(),
+      arguments: json!({"path": "hunter2.rs"}),
+    };
+    // It is cut behind three quarters of its longest.
+    let text = format!(
+      "{}hunter2{}",
+      "a".repeat(LONGEST_RESULT * 3 / 4 - 3),
+      "b".repeat(LONGEST_RESULT)
+    );
+    let answer = ToolAnswer::ok(text);
+    let steps = [Step::ToolCall(call), Step::ToolResult { id: "1".into(), answer }];
+    for (number, step) in (2..).zip(steps) {
+      history.add(Entry {
+        thinking_since: None,
+        number,
+        at: 0,
+        what: What::Step(step),
+        pictures: Vec::new(),
+        planned_by: None,
+        command: None,
+      });
+    }
+    history.asks_for_summary("Sum it up.".into());
+    let told = in_one(&history.told());
+    assert!(
+      told.contains("read_file: ●●●.rs") && told.contains("because this is too long"),
+      "{told}"
+    );
+    assert!(!told.contains("hun"), "{told}");
   }
 
   fn begun(agent: &str) -> What {

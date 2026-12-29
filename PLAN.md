@@ -1013,7 +1013,8 @@ and its helpers is on the page `Worktrees and Helpers`.
   and why, what did not work, what was found out and is still needed, and where the work stands. If your messages alone are too long, the
   oldest are left to be looked up, and the memory says so. What a skill or another command has told the agent holds until its turn is over,
   so a turn that goes on from the memory is told it again as it was, also if the file of the skill has changed since, and without
-  secrets; after that the memory only names the skill.
+  secrets; after that the memory only names the skill. What an agent is told of the chat so that it can write the
+  memory has the secrets blacked out as well.
 - **Nothing is lost.** The whole chat stays, for you and for the agents: they can search it and read any place in it word for word, with what
   the commands have printed.
 - A model whose context is too small for the memory of the chat makes a shorter one for itself alone, and leaves that of the chat as it is.
@@ -1032,8 +1033,8 @@ and its helpers is on the page `Worktrees and Helpers`.
 - There is none while an agent works, asks or waits for a yes, while a goal is at work, at a limit, and in a chat that has only begun. Where
   such a request turns out not to come from the cache, the chat asks for no more.
 - An agent sends what it has of the chat as it is. So once a value that has to be hidden was added, replaced or removed since the last
-  reply, nothing is asked until the next one: a secret of the project or of all projects, the key of an account or a value of an MCP
-  server. The same after the runner was started again.
+  reply, nothing is asked until the next one: a secret of the project or of all projects, the key of an account, a value of an MCP
+  server or the token of a sign-in to one, also when that is only renewed. The same after the runner was started again.
 - Where only the end of the chat is sent, the secrets of the project and those for all are blacked out in it, as in the memory. If the
   value of one of them cannot be read, is gone or is damaged, nothing is asked at all.
 - "Suggest my next message" under General turns it off, and then nothing is asked.

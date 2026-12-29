@@ -1,10 +1,12 @@
 use simpleharness_core::keys::Keys;
+use simpleharness_core::mcp::SignIn;
 use simpleharness_link::chat::{Compacted, Message, SuggestionStage};
 use simpleharness_link::commands::Command;
 use simpleharness_link::turn::{SumsUp, Usage};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::*;
+use crate::sign_in::{World, signed_in};
 
 const WORDS: &str = "Commit this and push";
 
@@ -210,6 +212,45 @@ async fn suggestion_does_not_mind_what_is_hidden_elsewhere_and_when_a_secret_was
   office.cast.plays(CLAUDE, replies(WORDS));
   suggests(&room).await;
   until(|| stage(&room) == Some(SuggestionStage::Words(WORDS.into()))).await;
+}
+
+#[tokio::test]
+async fn suggestion_waits_for_the_next_reply_once_a_token_of_a_server_is_another() {
+  let office = Office::new(&[]).await;
+  let world = World::new().await;
+  let count = office.parts.settings.count_of_tokens();
+  let sign_in = SignIn::new("web", world.server().parse().unwrap(), None, office.keys.clone()).with_count(count);
+  let room = with_two_replies(&office).await;
+  let given_up = CancellationToken::new();
+  for change in ["signs in", "is renewed", "signs out"] {
+    match change {
+      "signs in" => signed_in(&sign_in).await,
+      "is renewed" => {
+        let old = sign_in.token().await.unwrap();
+        sign_in.refused(&old).await.unwrap();
+        assert_ne!(sign_in.token().await.unwrap().reveal(), old.reveal());
+      }
+      _ => sign_in.sign_out().await.unwrap(),
+    }
+    let sent = office.cast.given().len();
+    suggests(&room).await;
+    until(|| stage(&room).is_none()).await;
+    assert_eq!(office.cast.given().len(), sent, "{change}");
+
+    for is_asked in [true, false] {
+      office.cast.plays(CLAUDE, replies("Done."));
+      let with = with(CLAUDE);
+      in_time(room.say(message("Go on."), &with, None, &given_up))
+        .await
+        .unwrap();
+      until(|| stage(&room) == Some(SuggestionStage::Wanted)).await;
+      if is_asked {
+        office.cast.plays(CLAUDE, replies(WORDS));
+        suggests(&room).await;
+        until(|| stage(&room) == Some(SuggestionStage::Words(WORDS.into()))).await;
+      }
+    }
+  }
 }
 
 fn replies(words: &'static str) -> Scene {

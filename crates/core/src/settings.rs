@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rusqlite::{Transaction, params};
@@ -170,6 +171,11 @@ impl SettingsStore {
   /// How often a value that has to be hidden in this project was added, replaced or removed since the runner began.
   pub fn count_of_hidden(&self, project: &str) -> u64 {
     self.changes.count(project)
+  }
+
+  /// For whoever signs in to the servers: their tokens are hidden, and stand in no setting.
+  pub fn count_of_tokens(&self) -> Arc<AtomicU64> {
+    self.changes.tokens.clone()
   }
 
   /// It blocks.
@@ -445,7 +451,8 @@ impl Keeper {
       {
         continue;
       }
-      let sign_in = SignIn::new(name, url.clone(), client.cloned(), self.outside.keys.clone());
+      let sign_in = SignIn::new(name, url.clone(), client.cloned(), self.outside.keys.clone())
+        .with_count(self.changes.tokens.clone());
       // How long that may take is up to it: only it knows whether the tokens are gone already.
       if let Err(error) = sign_in.sign_out().await {
         return refused(told!("server.keeps_sign_in", name, why = error.told()));
@@ -516,24 +523,27 @@ fn forget(change: &Transaction, no_longer_loose: &[Loose]) -> rusqlite::Result<(
   Ok(())
 }
 
-/// By project, and under `None` for what counts in every one.
 #[derive(Default)]
-struct ChangesOfHidden(Mutex<HashMap<Option<String>, u64>>);
+struct ChangesOfHidden {
+  /// By project, and under `None` for what counts in every one.
+  settings: Mutex<HashMap<Option<String>, u64>>,
+  tokens: Arc<AtomicU64>,
+}
 
 impl ChangesOfHidden {
   fn hear(&self, old: &Settings, new: &Settings) {
     let (had, has) = (hidden_of(old), hidden_of(new));
     let changed: HashSet<_> = had.symmetric_difference(&has).map(|(project, _)| project).collect();
-    let mut counts = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut counts = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
     for project in changed {
       *counts.entry(project.clone()).or_default() += 1;
     }
   }
 
   fn count(&self, project: &str) -> u64 {
-    let counts = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let counts = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
     let of = |project: Option<String>| counts.get(&project).copied().unwrap_or_default();
-    of(None) + of(Some(project.to_owned()))
+    of(None) + of(Some(project.to_owned())) + self.tokens.load(Ordering::Relaxed)
   }
 }
 

@@ -235,6 +235,39 @@ pub(super) fn cover_what_the_app_tells(what: &mut What, cover: &Cover) {
   }
 }
 
+/// Others can have said something between two of these texts, so a secret can go over several of them. It then stands where it ends.
+pub(super) fn cover_stream(texts: &mut [String], cover: &Cover) {
+  let joined = texts.concat();
+  let covered = cover(joined.clone());
+  if covered == joined {
+    return;
+  }
+  let each: Vec<_> = texts.iter().map(|text| cover(text.clone())).collect();
+  if each.concat() == covered {
+    texts.clone_from_slice(&each);
+    return;
+  }
+  let is_between_secrets = |at: &usize| {
+    let (before, behind) = texts.split_at(*at);
+    cover(before.concat()) + &cover(behind.concat()) == covered
+  };
+  let mut places: Vec<_> = (1..texts.len()).collect();
+  places.sort_by_key(|at| at.abs_diff(texts.len() / 2));
+  match places.into_iter().find(is_between_secrets) {
+    Some(at) => {
+      let (before, behind) = texts.split_at_mut(at);
+      cover_stream(before, cover);
+      cover_stream(behind, cover);
+    }
+    None => {
+      texts.fill(String::new());
+      if let Some(last) = texts.last_mut() {
+        *last = covered;
+      }
+    }
+  }
+}
+
 fn covered(about: About, cover: &Cover) -> About {
   About {
     text: cover(about.text),

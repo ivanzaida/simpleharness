@@ -18,6 +18,7 @@ use super::back::{all, answers, go_back, number, said};
 use super::later::{looks, morning, now, when};
 use super::meanwhile::{read, steers};
 use super::picked::codex;
+use super::suggesting::Covers;
 use super::waiting::{Shown, begins_next, begun_by, until, waits};
 use super::woken::{of_task, tells, wakes};
 use super::*;
@@ -911,14 +912,50 @@ async fn memory_has_no_half_of_a_secret_in_what_the_app_has_shortened() {
 }
 
 #[tokio::test]
+async fn memory_is_asked_for_without_a_secret_of_what_an_agent_is_told_first() {
+  // Of what a tool is used on 200 bytes are told, and here they end in the middle of the object.
+  let arguments = json!({"a": "a".repeat(169), "b": {"token": "dummy4711"}, "z": "z".repeat(520)});
+  let demo = Step::ToolCall(ToolCall {
+    id: "1".into(),
+    tool: "test__demo".into(),
+    arguments,
+  });
+  let cover: Cover = Arc::new(|text| {
+    text
+      .replace(r#"{"token":"dummy4711"}"#, "●●●")
+      .replace("hunter2", "●●●")
+  });
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let works = does(vec![
+    session("s1"),
+    Step::Text("I take hun".into()),
+    demo,
+    Step::Text("ter2.".into()),
+  ]);
+  let codex = Script::new([works]);
+  window.ask("Take hunter2.", by("Codex", &codex)).await;
+  let deep_seek = Script::new([writes(WRITTEN), answers("Done.")]);
+  let other = || Answerer {
+    around: Arc::new(Covers(cover.clone())),
+    ..by("DeepSeek", &deep_seek)
+  };
+  window.chat.compact("Keep hunter2.".into(), other()).await.unwrap();
+  memories(&up_to(&mut window.watch, is_over).await).remove(0);
+  let prompt = &deep_seek.prompts()[0];
+  for told in ["[User]\nTake ●●●.", "\"b\":●●●", "Keep ●●●."] {
+    assert!(prompt.contains(told), "{told}\n\n{prompt}");
+  }
+  for secret in ["dummy", "hun", "ter2"] {
+    assert!(!prompt.contains(secret), "{secret}\n\n{prompt}");
+  }
+}
+
+#[tokio::test]
 async fn memory_has_no_secret_and_is_not_made_if_nobody_knows_them() {
   let runner = Runner::new().await;
   let mut window = Window::new(runner.chat().await, 0);
-  let agent = Script::new([
-    answers("I use hunter2."),
-    writes("## Found out\nThe word is hunter2."),
-    writes("## Found out\nThe word is hunter2."),
-  ]);
+  let agent = Script::new([answers("I use hunter2."), writes("## Found out\nThe word is hunter2.")]);
   window.ask("Take hunter2.", by("Codex", &agent)).await;
   let with = |known: Result<(), String>| Answerer {
     around: Arc::new(Secrets(known)),
@@ -934,6 +971,7 @@ async fn memory_has_no_secret_and_is_not_made_if_nobody_knows_them() {
     panic!("{entries:?}")
   };
   assert_eq!(why.told.sentence, "The secrets cannot be read.");
+  assert_eq!(agent.prompts().len(), 1, "nothing went out");
   chat.compact(String::new(), with(Ok(()))).await.unwrap();
   let memory = memories(&up_to(&mut window.watch, is_over).await).remove(0);
   assert_eq!(words_of(&memory), ["Take ●●●."]);

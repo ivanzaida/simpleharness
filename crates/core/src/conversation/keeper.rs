@@ -21,7 +21,7 @@ use super::compacting::{Compacts, NOTHING_RUNS, NoneRuns, Summary, failed};
 use super::database::{self, Session};
 use super::fill::{Fill, keep_window};
 use super::history::{self, History};
-use super::memory::SpelledOut;
+use super::memory::{Cover, SpelledOut};
 use super::shared::{Asker, Instead, New, Shared, State, Waiting, WithFiles};
 use super::{Answerer, ChatError, Reason, memory, plan_first};
 use crate::agent::{self, AgentError, EarlierPicturesInWords, Fullness, Letters, Mail, Meanwhile, Part};
@@ -74,7 +74,7 @@ enum How {
 
 enum Wanted {
   Turn { reason: Reason, goes_on: bool },
-  Memory { request: String },
+  Memory { request: String, cover: Cover },
 }
 
 struct ToldBefore<'a> {
@@ -107,13 +107,14 @@ impl ToldBefore<'_> {
         None => (None, None, 0),
       };
       let mut history = History::of(agent, account, last, lost, keeps);
-      if let Wanted::Memory { .. } = wanted {
+      if let Wanted::Memory { cover, .. } = &wanted {
         history.tells_results();
+        history.covers(cover.clone());
       }
       database::between(look, chat, last.unwrap_or(0), until, |entry| history.add(entry))?;
       let (mut fill, mut spelled_out) = (None, None);
       match wanted {
-        Wanted::Memory { request } => history.asks_for_summary(request),
+        Wanted::Memory { request, .. } => history.asks_for_summary(request),
         Wanted::Turn { reason, goes_on } => {
           match goes_on {
             true => history.turn_goes_on(),
@@ -541,12 +542,17 @@ impl Keeper {
   }
 
   async fn compact(&mut self, compacts: Compacts, held: Option<oneshot::Sender<()>>, anew: bool) {
+    let cover = match compacts.by.around.cover().await {
+      Ok(cover) => cover,
+      Err(why) => return self.end_compacting(compacts, held, Err(failed(Told::said(why)))).await,
+    };
     let told = ToldBefore {
       by: &compacts.by,
       until: compacts.begun,
       anew,
       wanted: Wanted::Memory {
         request: compacts.request(),
+        cover,
       },
     };
     let known = async {
