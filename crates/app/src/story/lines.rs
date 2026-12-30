@@ -23,7 +23,7 @@ use crate::story::lines::event::{Event, News};
 use crate::story::lines::lane::Lane;
 use crate::story::lines::thinking::Activity;
 use crate::story::steps::mail::Reader;
-use crate::story::{Asked, AtWork, CompactsEnd, Key, Line, OwnMessage, Says, Showed, Told, Word, woken};
+use crate::story::{Asked, AtWork, CompactsEnd, Does, Key, Line, OwnMessage, Says, Showed, Told, Word, woken};
 
 #[derive(Default)]
 pub struct SoFar {
@@ -158,7 +158,7 @@ impl SoFar {
     }
     let (chat, told) = (&mut self.chat, &mut self.told);
     chat.scripts.retain(|run, running| {
-      running.steps.settle();
+      running.steps.settle(|_| false);
       running.run.steps = running.steps.lines_with_running();
       match &running.place {
         ScriptPlace::InCall(called) => {
@@ -181,7 +181,9 @@ impl SoFar {
       }
       false
     });
-    chat.lane.settle();
+    let (thinking, asked) = (&chat.thinking, &chat.asked);
+    let is_asked = asked.values().any(|asked| asked.in_chat());
+    chat.lane.settle(|lane| at_work(thinking, lane, is_asked).is_some());
     let lines = chat.lane.lines();
     match self.untold_lines.is_empty() {
       true => told.lines = lines.clone(),
@@ -218,20 +220,29 @@ impl SoFar {
   }
 }
 
-pub fn work(does: &Activity, lane: &Lane, is_asked: bool, before: Option<&Arc<AtWork>>) -> Option<Arc<AtWork>> {
-  let running = lane.running();
-  let wrote = does.wrote();
+/// The turn, what it does and since when.
+pub fn at_work(does: &Activity, lane: &Lane, is_asked: bool) -> Option<(u64, Does, u64)> {
   // Other steps can go on while one waits for its answer.
-  let (turn, does, since) = match does.does().filter(|_| !is_asked) {
-    Some(does) => does,
-    None => does.runs().filter(|_| !running.is_empty())?,
+  let does_now = does.does().filter(|_| !is_asked);
+  does_now.or_else(|| does.runs().filter(|_| !lane.running().is_empty()))
+}
+
+pub fn work(does: &Activity, lane: &Lane, is_asked: bool, before: Option<&Arc<AtWork>>) -> Option<Arc<AtWork>> {
+  let wrote = does.wrote();
+  let (turn, does, since) = at_work(does, lane, is_asked)?;
+  let ((behind, made), agent) = match turn {
+    0 => Default::default(),
+    _ => (lane.made(), lane.by().map(|by| by.agent.as_str().into())),
   };
   let work = AtWork {
     turn,
+    behind,
+    agent,
     does,
     since,
     wrote,
-    running: running.into(),
+    made,
+    running: lane.running().into(),
   };
   Some(match before {
     Some(before) if **before == work => before.clone(),

@@ -1130,6 +1130,8 @@ async fn practice_works_along_a_plan() {
     .map(|(call, _)| call.arguments["plan"].as_array().unwrap().clone())
     .collect();
   assert_eq!(plans.len(), 11);
+  let headlines = calls.iter().filter(|(call, _)| call.arguments["headline"].is_string());
+  assert_eq!(headlines.count(), 11);
   for (done, plan) in plans.iter().enumerate() {
     let count = |status: &str| plan.iter().filter(|step| step["status"] == status).count();
     assert_eq!((plan.len(), count("completed")), (10, done));

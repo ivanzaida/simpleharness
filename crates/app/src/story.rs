@@ -28,6 +28,7 @@ use simpleharness_ui::plan::PlanStep;
 use simpleharness_ui::question::Answer;
 use simpleharness_ui::sent::Sent;
 use simpleharness_ui::step::State;
+use simpleharness_ui::under_message::Sum;
 use simpleharness_ui::waiting::Holds;
 use simpleharness_ui::words::ByClock;
 
@@ -119,8 +120,6 @@ pub enum Key {
   Unread(u64),
   Thought(u64, usize),
   AtWork,
-  /// A step in the opened list of those at work, which has a line among those that are done as well once it is over.
-  Listed(u64),
 }
 
 impl Line {
@@ -145,7 +144,6 @@ impl fmt::Display for Key {
       Self::Unread(number) => write!(out, "{number}-unread"),
       Self::Thought(number, part) => write!(out, "{number}-words-{part}"),
       Self::AtWork => write!(out, "at-work"),
-      Self::Listed(number) => write!(out, "{number}-listed"),
     }
   }
 }
@@ -169,12 +167,27 @@ pub struct Thinking {
 pub struct AtWork {
   /// 0 as long as it is only sent.
   pub turn: u64,
+  /// The entry since which its steps are counted.
+  pub behind: u64,
+  /// `None` as long as it is only sent.
+  pub agent: Option<Arc<str>>,
   pub does: Does,
   pub since: u64,
   /// When the last of a text came, to half a second.
   pub wrote: u64,
+  /// The steps since the last text that are over, which have no line of their own yet.
+  pub made: Made,
   /// These alone are told of while there are any. The one that runs longest comes first.
   pub running: Arc<[Arc<Line>]>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Made {
+  pub steps: usize,
+  /// When the first of them began. It says nothing without a step.
+  pub since: u64,
+  /// The steps, some put together, and thoughts between them.
+  pub lines: Arc<[Arc<Line>]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -214,6 +227,8 @@ pub enum Says {
     /// `None` while its turn goes on, and also once the runner is gone, for its end is told later. Of a turn that a message
     /// has parted only the last part has it.
     ended: Option<u64>,
+    /// Is there only with `ended`, and only if the turn has made a step.
+    sum: Option<Sum>,
   },
   Task(String),
   Text(String),
@@ -435,6 +450,7 @@ pub struct InBrowser {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
+  pub headline: Option<String>,
   pub steps: Arc<[PlanStep]>,
   pub works: bool,
 }

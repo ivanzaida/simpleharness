@@ -36,8 +36,12 @@ impl Now {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Told {
   pub now: Now,
+  /// Of its steps, and without one of what it does.
   pub since: u64,
   pub counts: bool,
+  pub steps: usize,
+  /// Those that still run and have for long enough. The one that runs longest comes first.
+  pub running: Arc<[Arc<Line>]>,
 }
 
 #[derive(Default)]
@@ -56,8 +60,15 @@ impl Pace {
     }
     self.turn = work.turn;
     let (is, next) = self.is_at(now, work);
+    let running = match &is.0 {
+      Now::Runs(running) => running.clone(),
+      _ => Arc::default(),
+    };
     let (is, until) = self.stays(now, is, next);
     let (says, since) = self.told.insert(is).clone();
+    let first = running.first().and_then(|line| self::since(line));
+    let began = (work.made.steps > 0).then_some(work.made.since);
+    let since = began.into_iter().chain(first).min().unwrap_or(since);
     let counts_at = since + COUNTS_AFTER;
     let counts = now >= counts_at;
     let next = [next, until, (!counts).then_some(counts_at)]
@@ -68,6 +79,8 @@ impl Pace {
       now: says,
       since,
       counts,
+      steps: work.made.steps + running.len(),
+      running,
     };
     (told, next)
   }
@@ -145,7 +158,7 @@ pub fn since(line: &Line) -> Option<u64> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::story::{Did, Key, Opens, Step};
+  use crate::story::{Did, Key, Made, Opens, Step};
 
   fn step(number: u64, since: u64) -> Arc<Line> {
     let did = Did {
@@ -171,9 +184,12 @@ mod tests {
   fn work(does: Does, since: u64, running: &[(u64, u64)]) -> AtWork {
     AtWork {
       turn: 1,
+      behind: 1,
+      agent: None,
       does,
       since,
       wrote: since,
+      made: Made::default(),
       running: running.iter().map(|(number, since)| step(*number, *since)).collect(),
     }
   }
@@ -297,5 +313,46 @@ mod tests {
     assert_eq!(says(&mut pace, 1400, &runs), ("5 6 7".into(), 0));
     let fewer = work(Does::Waits, 0, &[(7, 900)]);
     assert_eq!(says(&mut pace, 1500, &fewer), ("7".into(), 900));
+  }
+
+  fn made(steps: usize, since: u64) -> Made {
+    Made {
+      steps,
+      since,
+      lines: (1..=steps).map(|number| step(number as u64, since)).collect(),
+    }
+  }
+
+  #[test]
+  fn at_work_counts_each_step_since_the_last_text_and_its_time_from_the_first() {
+    let mut pace = Pace::default();
+    let runs = AtWork {
+      made: made(3, 1000),
+      ..work(Does::Waits, 9000, &[(8, 9000), (9, 9300)])
+    };
+    let (told, next) = pace.at(9200, &runs);
+    assert_eq!((told.steps, told.since, told.counts), (3, 1000, true));
+    assert_eq!(next, Some(9500), "a step that has only begun does not count yet");
+    assert_eq!(pace.at(9500, &runs).0.steps, 4);
+    assert_eq!(pace.at(9800, &runs).0.steps, 5);
+    let thinks = AtWork {
+      made: made(5, 1000),
+      ..work(Does::Thinks, 9900, &[])
+    };
+    let (told, _) = pace.at(9900, &thinks);
+    assert_eq!((told.steps, told.since), (5, 1000), "over, and still named for a moment");
+    assert!(told.running.is_empty());
+  }
+
+  #[test]
+  fn at_work_begins_its_time_anew_after_a_text() {
+    let mut pace = Pace::default();
+    let before = AtWork {
+      made: made(5, 1000),
+      ..work(Does::Thinks, 9000, &[])
+    };
+    assert!(pace.at(9900, &before).0.counts);
+    let (told, _) = pace.at(10_500, &work(Does::Writes, 10_400, &[]));
+    assert_eq!((told.steps, told.since, told.counts), (0, 10_400, false));
   }
 }

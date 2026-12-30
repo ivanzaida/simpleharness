@@ -560,24 +560,34 @@ fn arrow(name: &'static str) -> Element {
 }
 
 pub fn changed(lines: Lines) -> Element {
-  Element::component_keyed::<Changed>("changed", lines)
+  changed_in(Type::Label, lines)
+}
+
+pub(crate) fn changed_in(of: Type, lines: Lines) -> Element {
+  Element::component_keyed::<Changed>("changed", ChangedProps { of, lines })
+}
+
+#[derive(Clone, PartialEq)]
+struct ChangedProps {
+  of: Type,
+  lines: Lines,
 }
 
 struct Changed;
 
 impl Component for Changed {
-  type Props = Lines;
+  type Props = ChangedProps;
 
   fn create(_: &mut Ctx) -> Self {
     Self
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let (words, lines) = (Words::of(ctx), *ctx.props::<Lines>());
+    let (words, ChangedProps { of, lines }) = (Words::of(ctx), ctx.props::<ChangedProps>().clone());
     let many = |sign: &str, many: u64, shade: Shade| {
       let many = usize::try_from(many).unwrap_or(usize::MAX);
       let text = format!("{sign}{}", words.number(many));
-      (many > 0).then(|| Text::new(&text).variant(Type::Label).color(shade).nowrap())
+      (many > 0).then(|| Text::new(&text).variant(of).color(shade).nowrap())
     };
     components::Row::new()
       .spacing(Space::Sm)

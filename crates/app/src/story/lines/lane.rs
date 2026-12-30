@@ -13,6 +13,7 @@ use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, take_back};
 use simpleharness_ui::step::State;
+use simpleharness_ui::under_message::Sum;
 use simpleharness_ui::waiting::Holds;
 
 use crate::story::asked::{Asking, Permit};
@@ -21,8 +22,10 @@ use crate::story::lines::rows::{Kind, Rows};
 use crate::story::steps::goal::checked;
 use crate::story::steps::mail::Reader;
 use crate::story::steps::programs::Programs;
-use crate::story::steps::{Call, Handed, Shown, edited_alone, is_a_change};
-use crate::story::{Asked, Compacts, CompactsEnd, End, Key, Line, Run, Says, Showed, Step, Thinking, Word, plan};
+use crate::story::steps::{Call, Handed, Shown, edited_alone, is_a_change, sum};
+use crate::story::{
+  Asked, Compacts, CompactsEnd, End, Key, Line, Made, Run, Says, Showed, Step, Thinking, Word, plan,
+};
 
 #[derive(Default)]
 pub struct Lane {
@@ -41,6 +44,7 @@ pub struct Lane {
   asks_to_go_on: HashMap<u64, usize>,
   works_for: Option<Arc<str>>,
   has_broken_off: bool,
+  holds_steps: bool,
   last_end: Option<usize>,
   last_compacts: Option<usize>,
   was_checked: bool,
@@ -57,6 +61,7 @@ struct Turn {
   over: Option<Over>,
   bylines: Vec<usize>,
   plan: Option<Planned>,
+  goes_on_after_check: bool,
 }
 
 struct Over {
@@ -108,10 +113,6 @@ impl Item {
     matches!(self.what, What::Thinks | What::Says(_, Says::Thought(_)))
   }
 
-  pub fn is_end(&self) -> bool {
-    matches!(self.what, What::Says(_, Says::End(_)))
-  }
-
   fn runs(&self) -> Option<(u64, &Arc<Line>)> {
     let line = self.line.as_ref().filter(|_| self.kind == Kind::KeepsTextsApart)?;
     match &line.says {
@@ -132,11 +133,15 @@ impl Item {
   }
 
   pub fn step(&self) -> Option<(&Call, &Step)> {
-    let (What::Call(call), Some(line)) = (&self.what, &self.line) else {
-      return None;
-    };
-    match &line.says {
-      Says::Step(step) => Some((call, step)),
+    match &self.what {
+      What::Call(call) => Some((call, self.made()?)),
+      _ => None,
+    }
+  }
+
+  fn made(&self) -> Option<&Step> {
+    match (&self.what, &self.line.as_ref()?.says) {
+      (What::Call(_) | What::Changed(_) | What::Programs(_), Says::Step(step)) => Some(step),
       _ => None,
     }
   }
@@ -310,8 +315,12 @@ impl Lane {
 
   pub fn answers(&mut self, number: u64, key: Key, by: &Begun) {
     self.agent_needs_its_name_again = false;
-    let (by, ended) = (by.clone(), None);
-    let place = self.push(number, What::Says(key, Says::Agent { by, ended }));
+    let says = Says::Agent {
+      by: by.clone(),
+      ended: None,
+      sum: None,
+    };
+    let place = self.push(number, What::Says(key, says));
     if let Some(turn) = self.turns.last_mut() {
       turn.bylines.push(place);
     }
@@ -333,6 +342,7 @@ impl Lane {
       over: None,
       bylines: Vec::new(),
       plan: None,
+      goes_on_after_check: false,
     });
   }
 
@@ -420,6 +430,7 @@ impl Lane {
       return false;
     }
     turn.bylines = mem::take(&mut before.bylines);
+    turn.goes_on_after_check = true;
     for place in &turn.bylines {
       self.items[*place].turn = now;
       self.touched.insert(*place);
@@ -953,16 +964,35 @@ impl Lane {
     self.lines = before.lines.clone();
   }
 
-  pub fn settle(&mut self) {
-    if self.touched.is_empty() && self.before.is_empty() {
-      return;
+  pub fn made(&self) -> (u64, Made) {
+    self.rows.made(&self.items)
+  }
+
+  /// While `is_at_work`, the steps since the last text are in the line at work and have none of their own.
+  pub fn settle(&mut self, is_at_work: impl FnOnce(&Self) -> bool) {
+    let has_changed = !self.touched.is_empty() || !self.before.is_empty();
+    if has_changed {
+      self.look_at_what_changed();
     }
+    let goes_on = !self.has_broken_off && self.turns.last().is_some_and(|turn| turn.over.is_none());
+    // What says that no answer has come yet goes soon, and until then the steps would have a line above it.
+    let holds_steps = goes_on && (self.waiting.is_some() || is_at_work(self));
+    if mem::replace(&mut self.holds_steps, holds_steps) != holds_steps || has_changed {
+      self.build();
+    }
+  }
+
+  fn look_at_what_changed(&mut self) {
     let touched = mem::take(&mut self.touched);
     let bylines = self.bylines_over(&touched);
     touched.difference(&bylines).for_each(|place| self.looks_anew(*place));
     // Whether one of these is there depends on what is under it.
     bylines.iter().rev().for_each(|place| self.looks_anew(*place));
-    self.rows.build(&self.items, |old, line| keep(&self.before, old, line));
+  }
+
+  fn build(&mut self) {
+    let keeps = |old: Option<&Arc<Line>>, line| keep(&self.before, old, line);
+    self.rows.build(&self.items, self.holds_steps, keeps);
     let plan = self.plan_at_the_end();
     self.plan = plan.map(|line| keep(&self.before, self.plan.as_ref(), line));
     self.before.clear();
@@ -987,9 +1017,35 @@ impl Lane {
     let turns: BTreeSet<usize> = touched.iter().map(|place| self.items[*place].turn).collect();
     let turns = turns
       .into_iter()
-      .filter_map(|turn| self.turns.get(turn.checked_sub(1)?));
-    let parted = turns.filter(|turn| turn.bylines.len() > 1);
-    parted.flat_map(|turn| turn.bylines.iter().copied()).collect()
+      .filter_map(|turn| self.with_its_bylines(turn.checked_sub(1)?));
+    let of_all = turns.filter(|turn| turn.bylines.len() > 1 || turn.over.is_some());
+    of_all.flat_map(|turn| turn.bylines.iter().copied()).collect()
+  }
+
+  /// A turn that goes on after a check takes them over from the one before.
+  fn with_its_bylines(&self, at: usize) -> Option<&Turn> {
+    let next = self.turns.get(at + 1..)?.iter();
+    let goes_on = next.take_while(|turn| turn.goes_on_after_check).count();
+    self.turns.get(at + goes_on)
+  }
+
+  fn sum(&self, turn: usize) -> Option<Sum> {
+    let last = self.turns.get(turn)?;
+    let over = last.over.as_ref()?;
+    let before = self.turns[..=turn].iter().rev();
+    let first = turn - before.take_while(|turn| turn.goes_on_after_check).count();
+    let items = self.items[*last.bylines.first()?..].iter();
+    let items = items.take_while(|item| item.turn <= turn + 1);
+    let mut all = Sum {
+      steps: 0,
+      lines: None,
+      after: over.at.saturating_sub(self.turns[first].at),
+    };
+    for step in items.filter_map(Item::made) {
+      all.steps += 1;
+      all.lines = sum([all.lines, step.lines]);
+    }
+    (all.steps > 0).then_some(all)
   }
 
   fn says_nothing_before_the_next_message(&self, byline: usize) -> bool {
@@ -1026,9 +1082,10 @@ impl Lane {
       What::Says(key, says) => {
         let mut says = says.clone();
         match &mut says {
-          Says::Agent { ended, .. } => {
+          Says::Agent { ended, sum, .. } => {
             let turn = self.turn_of(place).filter(|turn| turn.bylines.last() == Some(&place));
             *ended = turn.and_then(|turn| Some(turn.over.as_ref()?.at));
+            *sum = ended.and_then(|_| self.sum(item.turn - 1));
           }
           Says::Compacts(compacts) if compacts.end.is_none() && self.has_broken_off => {
             compacts.end = Some(CompactsEnd::Interrupted);

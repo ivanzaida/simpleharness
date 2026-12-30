@@ -24,7 +24,7 @@ use simpleharness_ui::reply::Reply;
 use simpleharness_ui::step::{Opens, State, Step, Word, step};
 use simpleharness_ui::theme::{Space, Type};
 use simpleharness_ui::to_the_end::ToTheEnd;
-use simpleharness_ui::under_message::{Act, Runs, Shows, Under, UnderMessage};
+use simpleharness_ui::under_message::{Act, Runs, Shows, Sum, Under, UnderMessage};
 
 use crate::pages::Page;
 use crate::pages::pictures::{PAGE_AFTER, PRINTED, small, there};
@@ -364,6 +364,7 @@ fn under_message(ctx: &mut Ctx) -> Shown {
     under,
     at: now - past,
     acts,
+    sum: None,
     shows: Shows::Always,
   };
   let copies = |label: &str| Act::Copies {
@@ -419,6 +420,26 @@ fn under_message(ctx: &mut Ctx) -> Shown {
           forks("New chat from here, after the reply of Codex: Done."),
         ],
       ),
+    )
+    .within(
+      COLUMN,
+      "Under a reply after several steps, with the sum of its turn",
+      UnderMessage {
+        sum: Some(Sum {
+          steps: 15,
+          lines: Some(Lines { added: 41, removed: 8 }),
+          after: 99_000,
+        }),
+        ..under(
+          "under-sum",
+          Under::Reply,
+          0,
+          vec![
+            copies("Copy the reply of Codex: Done."),
+            forks("New chat from here, after the reply of Codex: Done."),
+          ],
+        )
+      },
     )
     .within(
       COLUMN,
@@ -603,9 +624,11 @@ fn steps(ctx: &mut Ctx) -> Shown {
 fn at_work(ctx: &mut Ctx) -> Shown {
   let (now, words) = (Clock::of(ctx).now(), Words::of(ctx));
   let line = |id: &str, does: Does, seconds: u64, opens: Opens| {
-    let line = AtWork {
+    AtWork {
       id: id.into(),
+      agent: Some("Claude Code".into()),
       does,
+      steps: 0,
       since: now - seconds * 1000,
       counts: seconds >= 3,
       opens,
@@ -613,16 +636,14 @@ fn at_work(ctx: &mut Ctx) -> Shown {
       on_press: Arc::new(|| {}),
       on_link: Arc::new(|_| {}),
       below: None,
-    };
-    at_work::at_work(&words, line)
+    }
   };
-  let runs = |did: &str, about: Word, more: usize| Does::Runs {
+  let runs = |did: &str, about: Word| Does::Runs {
     did: did.to_owned(),
     about: [about].into(),
     result: None,
-    more,
   };
-  let says = |more| Does::Runs {
+  let says = Does::Runs {
     did: String::new(),
     about: [said(
       "cargo clippy --workspace",
@@ -630,59 +651,112 @@ fn at_work(ctx: &mut Ctx) -> Shown {
     )]
     .into(),
     result: None,
-    more,
   };
-  let clippy = |more| runs("Running", code("cargo clippy --workspace"), more);
+  let clippy = runs("Running", code("cargo clippy --workspace"));
+  let after = |steps, line| AtWork { steps, ..line };
+  let of = |agent: &str, line| AtWork {
+    agent: Some(agent.into()),
+    ..line
+  };
+  let has_made = |id: &str| {
+    let made = |name: &str, did: &str, about: Word, after: u64| {
+      let state = State::Done { after: Some(after) };
+      let made = step(format!("{id}-{name}"), state, did).about([about]);
+      made.opens(Opens::Below { is_open: false }, Arc::new(|| {}))
+    };
+    let runs = step(format!("{id}-now"), State::Running { since: now - 50_000 }, "Running");
+    let runs = runs.about([code("cargo clippy --workspace")]);
+    let edited = Lines { added: 9, removed: 5 };
+    let steps = Column::new()
+      .width(ALL)
+      .padding_left(Space::Lg)
+      .overflow_visible()
+      .spacing(Space::Sm)
+      .child(made("read", "Explored", plain("9 files, 3 searches"), 43_000))
+      .child(made("edited", "Edited", plain("2 files"), 6000).lines(Some(edited)))
+      .child(runs.opens(Opens::Below { is_open: false }, Arc::new(|| {})));
+    Some(steps.into())
+  };
   let below = |is_open| Opens::Below { is_open };
-  component("at_work::at_work")
-    .within(COLUMN, "Thinking", line("work-thinks", Does::Thinks, 4, Opens::Nothing))
-    .within(
+  let states = [
+    (
+      COLUMN,
+      "Thinking",
+      line("work-thinks", Does::Thinks, 4, Opens::Nothing),
+    ),
+    (
       COLUMN,
       "Thinking, with its thoughts above it",
       line("work-tells", Does::Thinks, 13, below(true)),
-    )
-    .within(
+    ),
+    (
       COLUMN,
       "Less than three seconds",
       line("work-begins", Does::Thinks, 1, Opens::Nothing),
-    )
-    .within(COLUMN, "A step runs", line("work-runs", clippy(0), 4, below(false)))
-    .within(
+    ),
+    (
       COLUMN,
-      "A command in the words of its agent",
-      line("work-says", says(0), 7, below(false)),
-    )
-    .within(
+      "The first step runs",
+      after(1, line("work-runs", clippy.clone(), 4, below(false))),
+    ),
+    (
       COLUMN,
-      "Several at once, in the words of the agent",
-      line("work-says-several", says(2), 7, below(false)),
-    )
-    .within(
+      "After several steps, in the words that the agent has for its command",
+      after(15, line("work-says", says.clone(), 99, below(false))),
+    ),
+    (
       COLUMN,
-      "Several at once",
-      line("work-several", clippy(2), 6, below(false)),
-    )
-    .within(
+      "Opened",
+      AtWork {
+        below: has_made("work-open"),
+        ..after(15, line("work-open", says, 99, below(true)))
+      },
+    ),
+    (
       COLUMN,
-      "Several at once, open",
-      line("work-several-open", clippy(2), 6, below(true)),
-    )
-    .within(
+      "Thinking after several steps",
+      after(15, line("work-thinks-again", Does::Thinks, 99, below(false))),
+    ),
+    (
       COLUMN,
       "With a link",
-      line("work-reads", runs("Reading", link("camera.rs"), 0), 1, Opens::Nothing),
-    )
-    .within(COLUMN, "Writing", line("work-writes", Does::Writes, 1, Opens::Nothing))
-    .within(
+      after(3, line("work-reads", runs("Reading", link("camera.rs")), 9, below(false))),
+    ),
+    (
+      COLUMN,
+      "Writing",
+      line("work-writes", Does::Writes, 1, Opens::Nothing),
+    ),
+    (
       COLUMN,
       "Waiting for a step with a line of its own",
       line("work-waits", Does::Waits, 72, Opens::Nothing),
-    )
-    .within(
+    ),
+    (
+      COLUMN,
+      "Codex",
+      of("Codex", line("work-codex", Does::Thinks, 4, Opens::Nothing)),
+    ),
+    (
+      COLUMN,
+      "DeepSeek",
+      of("DeepSeek", line("work-deepseek", Does::Thinks, 4, Opens::Nothing)),
+    ),
+    (
+      COLUMN,
+      "Another agent",
+      of("Qwen", line("work-other", Does::Thinks, 4, Opens::Nothing)),
+    ),
+    (
       NARROW,
       "In a narrow window",
-      line("work-narrow", clippy(2), 72, below(false)),
-    )
+      after(15, line("work-narrow", clippy, 99, below(false))),
+    ),
+  ];
+  let shown = component("at_work::at_work");
+  states.into_iter().fold(shown, |shown, (within, says, line)| {
+    shown.within(within, says, at_work::at_work(&words, line))
+  })
 }
 
 fn more(shown: Shown) -> Shown {

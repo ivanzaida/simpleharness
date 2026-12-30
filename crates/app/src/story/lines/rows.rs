@@ -5,7 +5,7 @@ use simpleharness_ui::step::State;
 
 use crate::story::lines::lane::{Item, What};
 use crate::story::steps::explored::Summary;
-use crate::story::{Key, Line, Opens, Says, Step};
+use crate::story::{Key, Line, Made, Opens, Says, Step};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
@@ -42,9 +42,10 @@ struct Row {
   is_stale: bool,
   summary: Option<Box<Summary>>,
   counted: usize,
-  is_open: bool,
-  /// How many lines it has, with the one that a thought will have once it is over.
-  high: usize,
+  is_held: bool,
+  /// While its steps are held no thought that has a line loses it, or what is below would move up.
+  thoughts_beside: usize,
+  made: Option<Made>,
 }
 
 impl Row {
@@ -56,8 +57,9 @@ impl Row {
       is_stale: true,
       summary: None,
       counted: 0,
-      is_open: false,
-      high: 0,
+      is_held: false,
+      thoughts_beside: 0,
+      made: None,
     }
   }
 
@@ -68,6 +70,15 @@ impl Row {
   fn last(&self) -> usize {
     self.items.last().copied().unwrap_or_default()
   }
+
+  fn divides_the_steps(&self, items: &[Item]) -> bool {
+    let first = &items[self.first()];
+    match (self.kind, &first.what) {
+      (Kind::Text, _) | (Kind::Alone, What::Says(..)) => true,
+      (Kind::Alone, What::Call(_)) => first.step().is_none(),
+      _ => false,
+    }
+  }
 }
 
 #[derive(Default)]
@@ -76,6 +87,31 @@ pub struct Rows(Vec<Row>);
 impl Rows {
   pub fn lines(&self) -> impl Iterator<Item = &Arc<Line>> {
     self.0.iter().flat_map(|row| &row.lines)
+  }
+
+  /// Of all rows that are held, and the entry behind which they stand.
+  pub fn made(&self, items: &[Item]) -> (u64, Made) {
+    let behind = self.0[..self.begins_anew(items)].last();
+    let behind = behind.map_or(0, |row| items[row.first()].number);
+    let mut held = self.0.iter().filter_map(|row| row.made.as_ref()).peekable();
+    let Some(mut all) = held.next().cloned() else {
+      return (behind, Made::default());
+    };
+    if held.peek().is_some() {
+      let mut lines = all.lines.to_vec();
+      for made in held {
+        all.steps += made.steps;
+        all.since = all.since.min(made.since);
+        lines.extend(made.lines.iter().cloned());
+      }
+      all.lines = lines.into();
+    }
+    (behind, all)
+  }
+
+  fn begins_anew(&self, items: &[Item]) -> usize {
+    let last = self.0.iter().rposition(|row| row.divides_the_steps(items));
+    last.map_or(0, |last| last + 1)
   }
 
   pub fn turns(&mut self, at: usize, was: Kind, items: &[Item]) {
@@ -169,20 +205,18 @@ impl Rows {
     }
   }
 
-  pub fn build(&mut self, items: &[Item], keep: impl Fn(Option<&Arc<Line>>, Line) -> Arc<Line>) {
-    // The reason why a turn has ended comes in place of what was at work, and moves nothing above it.
-    let closed = self.0.iter().rposition(|row| !items[row.first()].is_end());
-    let closed = closed.unwrap_or_default();
+  pub fn build(&mut self, items: &[Item], holds: bool, keep: impl Fn(Option<&Arc<Line>>, Line) -> Arc<Line>) {
+    let held = if holds { self.begins_anew(items) } else { self.0.len() };
     for (at, row) in self.0.iter_mut().enumerate() {
-      let is_open = at >= closed;
-      if row.is_open != is_open {
-        row.is_open = is_open;
-        row.is_stale |= row.kind == Kind::Steps;
+      let is_held = at >= held && row.kind == Kind::Steps;
+      if row.is_held != is_held {
+        row.is_held = is_held;
+        row.is_stale = true;
       }
       if !row.is_stale {
         continue;
       }
-      row.is_stale = false;
+      (row.is_stale, row.made) = (false, None);
       let old = mem::take(&mut row.lines);
       let before = old.first();
       match row.kind {
@@ -220,33 +254,40 @@ impl Row {
     }
     let (Some(first), Some(last)) = (steps.first(), steps.last()) else {
       self.lines.extend(self.items.iter().filter_map(line));
-      self.high = self.items.len();
+      self.thoughts_beside = thoughts.len();
       return;
     };
-    // While more can come, the last thought keeps its line, so that there are never fewer of them.
-    let inside = match self.is_open {
-      true => thoughts.len().saturating_sub(self.high.saturating_sub(1).max(1)),
+    let inside = match self.is_held {
+      true => thoughts.len().saturating_sub(self.thoughts_beside.max(1)),
       false => thoughts.partition_point(|at| at < last),
     };
     let (inside, outside) = thoughts.split_at(inside);
+    let mut places = [&steps, inside].concat();
+    // A step that was over later comes below, or it would push down what one reads there.
+    places.sort_by_key(|at| match items[*at].step() {
+      Some((call, _)) => call.came_back.unwrap_or(u64::MAX),
+      None => items[*at].number,
+    });
+    if self.is_held {
+      let began = steps.iter().filter_map(|at| Some(items[*at].step()?.0.since()));
+      self.made = Some(Made {
+        steps: steps.len(),
+        since: began.min().unwrap_or(u64::MAX),
+        lines: each(group, &places, items),
+      });
+      self.thoughts_beside = outside.len();
+      self.lines.extend(outside.iter().filter_map(line));
+      return;
+    }
     let (above, below) = outside.split_at(outside.partition_point(|at| at < first));
     let together = match (&*steps, inside) {
       ([only], []) => line(only).expect("a step has a line"),
-      _ => {
-        let mut places = [&steps, inside].concat();
-        // A step that was over later comes below, or it would push down what one reads there.
-        places.sort_by_key(|at| match items[*at].step() {
-          Some((call, _)) => call.came_back.unwrap_or(u64::MAX),
-          None => items[*at].number,
-        });
-        keep(folded(group, &places, items))
-      }
+      _ => keep(folded(group, &places, items)),
     };
     self.lines.extend(above.iter().filter_map(line));
     self.lines.push(together);
     self.lines.extend(below.iter().filter_map(line));
     self.lines.extend(plans.iter().filter_map(line));
-    self.high = 1 + outside.len();
   }
 }
 
@@ -264,12 +305,7 @@ fn text(row: &Row, items: &[Item]) -> Line {
   }
 }
 
-fn folded(group: &Summary, places: &[usize], items: &[Item]) -> Line {
-  // The one that was over first, for one that began before it can join the line later.
-  let mut steps = places.iter().map(|at| &items[*at]);
-  let (first, only) = steps
-    .find_map(|item| Some((item.number, item.step()?)))
-    .expect("the row has a step");
+fn each(group: &Summary, places: &[usize], items: &[Item]) -> Arc<[Arc<Line>]> {
   let same = |a: &usize, b: &usize| {
     let (Some((a, one)), Some((b, two))) = (items[*a].step(), items[*b].step()) else {
       return false;
@@ -277,11 +313,19 @@ fn folded(group: &Summary, places: &[usize], items: &[Item]) -> Line {
     // A failed step needs its own line, even between two calls of the same tool.
     matches!(one.state, State::Done { .. }) && matches!(two.state, State::Done { .. }) && a.same_tool(b)
   };
-  let inside: Arc<[_]> = if group.only_reads() {
-    places.iter().filter_map(|at| items[*at].line.clone()).collect()
-  } else {
-    places.chunk_by(same).map(|run| repeated(run, items)).collect()
-  };
+  if group.only_reads() {
+    return places.iter().filter_map(|at| items[*at].line.clone()).collect();
+  }
+  places.chunk_by(same).map(|run| repeated(run, items)).collect()
+}
+
+fn folded(group: &Summary, places: &[usize], items: &[Item]) -> Line {
+  // The one that was over first, for one that began before it can join the line later.
+  let mut steps = places.iter().map(|at| &items[*at]);
+  let (first, only) = steps
+    .find_map(|item| Some((item.number, item.step()?)))
+    .expect("the row has a step");
+  let inside = each(group, places, items);
   let step = match group.len() {
     1 => Step {
       opens: Opens::Steps(inside),

@@ -92,6 +92,16 @@ pub fn toggle_live(chat: &OpenChat, thought: &Thinking, reading: Option<&Reading
   turns(chat, thought, was_open);
 }
 
+/// Once there are steps, a press on the line at work opens those.
+pub fn folds_live(chat: &OpenChat, first: u64, reading: &Reading) {
+  let live = chat.thinking.get_untracked().filter(|thought| thought.first == first);
+  if let Some(thought) = live.filter(|thought| is_open(chat, thought)) {
+    reading.folds_thought(first);
+    chat.own::<Hidden>(Key::Entry(thought.turn)).set(Hidden(true));
+    turns(chat, &thought, true);
+  }
+}
+
 fn turns(chat: &OpenChat, thought: &Thinking, was_open: bool) {
   chat
     .fold(Key::Entry(thought.first))

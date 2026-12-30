@@ -38,7 +38,7 @@ use crate::chat::own_message::{OwnMessageLine, OwnMessageLineProps};
 use crate::chat::picture::small;
 use crate::chat::plan::{PlanLine, PlanLineProps};
 use crate::chat::planned::{PlannedLine, PlannedLineProps};
-use crate::chat::step::thought::ThoughtPart;
+use crate::chat::step::thought::{self, ThoughtPart};
 use crate::chat::step::{StepLine, StepLineProps};
 use crate::chat::unanswered::{UnansweredLine, UnansweredLineProps};
 use crate::chat::woken::{WokenLines, WokenLinesProps};
@@ -56,7 +56,8 @@ const ITS_BUTTONS: f32 = 2.0 * under_message::HIGH + Space::Xxs.px();
 
 /// Only for what is not measured yet.
 pub const ROW: f32 = 20.0;
-pub const ROW_OF_A_STEP: f32 = Space::Sm.px() + ROW;
+pub const ROW_OF_A_STEP: f32 = BETWEEN_PARTS + ROW;
+pub const BETWEEN_PARTS: f32 = Space::Md.px();
 const ACROSS: usize = 90;
 const PICTURES: f32 = 120.0;
 const REPLY_PICTURE: f32 = 166.0 + Space::Sm.px();
@@ -349,12 +350,17 @@ impl Component for LineRow {
         let Some(words) = self.words.as_ref().and_then(Memo::get) else {
           return Column::new();
         };
-        let row = column(props.of.helper, above_part(*part)).child(ThoughtPart {
-          thought: *first,
-          part: *part,
-          words,
-          nested: false,
-        });
+        let (chat, reading, first) = (props.of.chat.clone(), props.reading.clone(), *first);
+        let words = Column::new()
+          .width(ALL)
+          .on_click(move |_| thought::folds_live(&chat, first, &reading))
+          .child(ThoughtPart {
+            thought: first,
+            part: *part,
+            words,
+            nested: false,
+          });
+        let row = column(props.of.helper, above_part(*part)).child(words);
         return dims(around(props.of.helper, self.watched(row)))
           .with_children(keeps_clear)
           .ref_element(self.element.clone());
@@ -420,7 +426,7 @@ impl Component for LineRow {
         .child(ctx.mount_keyed::<UnderRow>("under", under.clone()));
       said = Row::new()
         .width(ALL)
-        .height(ROW_OF_A_STEP)
+        .height(under_message::HIGH)
         .spacing(Space::Sm)
         .align_items(Alignment::Center)
         .child(why)
@@ -500,7 +506,6 @@ impl LineRow {
         "script",
         StepLineProps {
           nested: false,
-          begins_open: false,
           chat,
           helper: None,
           line: line.clone(),
@@ -564,7 +569,6 @@ impl LineRow {
             helper,
             line,
             nested: false,
-            begins_open: false,
           },
         )
       }

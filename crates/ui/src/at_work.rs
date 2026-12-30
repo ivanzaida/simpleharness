@@ -14,13 +14,16 @@ pub enum Does {
     did: String,
     about: Arc<[Word]>,
     result: Option<String>,
-    more: usize,
   },
 }
 
 pub struct AtWork {
   pub id: Arc<str>,
+  /// `None` as long as nobody knows which one it will be.
+  pub agent: Option<Arc<str>>,
   pub does: Does,
+  /// Is said from the second on.
+  pub steps: usize,
   pub since: u64,
   pub counts: bool,
   pub opens: Opens,
@@ -37,31 +40,18 @@ impl Does {
       Self::Thinks => alone(words.t("step.thinking")),
       Self::Writes => alone(words.t("step.writing")),
       Self::Waits => alone(words.t("step.waiting")),
-      Self::Runs {
-        did,
-        about,
-        result,
-        more,
-      } => {
-        let result = match more {
-          0 => result.clone(),
-          more => Some(
-            words
-              .t_args("step.more_at_once", [("more", words.number(*more))])
-              .to_string(),
-          ),
-        };
-        (did.clone(), about.clone(), result)
-      }
+      Self::Runs { did, about, result } => (did.clone(), about.clone(), result.clone()),
     }
   }
 }
 
 pub fn at_work(words: &Words, work: AtWork) -> Element {
   let (did, about, result) = work.does.parts(words);
+  let steps = (work.steps > 1).then(|| words.t_count("step.steps", work.steps));
   let mut line = step(work.id.clone(), State::Running { since: work.since }, &did)
     .about(about)
     .result(result)
+    .at_work(work.agent, steps)
     .counts(work.counts)
     .opens(work.opens, work.on_press)
     .link_in_pane(work.link_in_pane)

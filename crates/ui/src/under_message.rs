@@ -11,6 +11,7 @@ use lurq::core::Memo;
 use lurq::layout::Alignment;
 use lurq::node::{Element, Style};
 use lurq::ui::{Button, ButtonPart};
+use simpleharness_link::changes::Lines;
 
 use crate::clock::Clock;
 use crate::controls::{icon_button, tip};
@@ -18,6 +19,7 @@ use crate::copy::copy_under_message;
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::reply::block::BUTTON_EDGE_TO_SYMBOL;
+use crate::rows::changed_in;
 use crate::theme::{Radius, Shade, Space, Type, height};
 use crate::words::{MONTHS, local, whole};
 
@@ -65,7 +67,17 @@ pub struct UnderMessage {
   /// In milliseconds since 1970.
   pub at: u64,
   pub acts: Vec<Act>,
+  pub sum: Option<Sum>,
   pub shows: Shows,
+}
+
+/// Of the whole turn that a reply ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sum {
+  pub steps: usize,
+  pub lines: Option<Lines>,
+  /// In milliseconds.
+  pub after: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,6 +123,7 @@ impl From<UnderMessage> for Element {
       under,
       at,
       acts,
+      sum,
       shows,
     } = row;
     let when = WhenProps {
@@ -119,6 +132,10 @@ impl From<UnderMessage> for Element {
     };
     // Its memo sees no props, so another time is another component.
     let when = Element::component_keyed::<When>(format!("{id}-{at}"), when);
+    let sum = sum.map(|sum| {
+      let id = format!("{id}-sum").into();
+      Element::component_keyed::<Summed>("sum", SummedProps { id, sum })
+    });
     let has_acts = !acts.is_empty();
     let acts = acts.into_iter().map(|act| match act {
       Act::Copies { label_read_out, text } => copy_under_message(format!("{id}-copy").into(), text, label_read_out),
@@ -150,7 +167,7 @@ impl From<UnderMessage> for Element {
       Under::Reply => {
         let left = if has_acts { Space::Xs.px() } else { LEFT_OF_WORDS };
         let when = Row::new().padding_left(left).child(when);
-        row.with_children(acts).child(when)
+        row.with_children(acts).child(when).with_children(sum)
       }
     };
     row.into()
@@ -230,6 +247,36 @@ impl Component for When {
       .color(Shade::Soft)
       .nowrap();
     below(&words.in_full(self.at, &self.clock.zone())).mount(ctx, says)
+  }
+}
+
+#[derive(Clone, PartialEq)]
+struct SummedProps {
+  id: Arc<str>,
+  sum: Sum,
+}
+
+struct Summed;
+
+impl Component for Summed {
+  type Props = SummedProps;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (words, SummedProps { id, sum }) = (Words::of(ctx), ctx.props::<SummedProps>().clone());
+    let says = |says: Arc<str>| Text::new(&says).variant(Type::Caption).color(Shade::Soft).nowrap();
+    let lines = sum.lines.filter(|lines| lines.added + lines.removed > 0);
+    Row::new()
+      .id(id)
+      .padding_left(Space::Sm)
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .child(says(words.t_count("step.steps", sum.steps)))
+      .with_children(lines.map(|lines| changed_in(Type::Caption, lines)))
+      .child(says(words.took(sum.after)))
   }
 }
 

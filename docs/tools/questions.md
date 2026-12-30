@@ -57,6 +57,7 @@ your own words.
 
 | Argument | | |
 |---|---|---|
+| `headline` | optional | what the whole plan does, in one short sentence. Without it the card says "Plan" |
 | `plan` | list | all steps in their order, each with a `step`, what is done in it, and a `status`: `pending`, `in_progress` or `completed` |
 
 You see the plan in the chat. Every call gives the whole list and takes the place of the one before, so steps can be added,
@@ -65,6 +66,7 @@ changed and left out on the way.
 It refuses, and leaves the plan as it was,
 
 - a list without steps, or with more than 50;
+- a headline longer than 120 characters, counted as you read it;
 - a step that is empty, or longer than 300 characters, counted as you read it;
 - two steps in progress at the same time;
 - the same step twice.

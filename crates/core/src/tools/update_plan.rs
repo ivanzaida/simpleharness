@@ -11,10 +11,12 @@ use super::tool::{Act, Call, Plan, Tool};
 const MOST_STEPS: usize = 50;
 /// In characters.
 const LONGEST_STEP: usize = 300;
+const LONGEST_HEADLINE: usize = 120;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Arguments {
+  headline: Option<String>,
   plan: Vec<Step>,
 }
 
@@ -48,6 +50,13 @@ impl Tool for UpdatePlan {
       parameters: json!({
         "type": "object",
         "properties": {
+          "headline": {
+            "type": "string",
+            "description": format!(
+              "What the whole plan does, in one short sentence of at most {LONGEST_HEADLINE} characters. It stands above the \
+               steps. Give it with every call."
+            ),
+          },
           "plan": {
             "type": "array",
             "minItems": 1,
@@ -71,13 +80,24 @@ impl Tool for UpdatePlan {
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
-    let Arguments { plan } = arguments(call.arguments)?;
-    check(&plan).map_err(|why| format!("The plan was not changed: {why}"))?;
+    let Arguments { headline, plan } = arguments(call.arguments)?;
+    let checked = check_headline(headline.as_deref().unwrap_or_default()).and_then(|()| check(&plan));
+    checked.map_err(|why| format!("The plan was not changed: {why}"))?;
     Ok(Plan {
       needs: Vec::new(),
       act: Act::look(|_| Ok("The user sees the plan.".into())),
     })
   }
+}
+
+fn check_headline(headline: &str) -> Result<(), String> {
+  let length = written_out(headline).trim().chars().count();
+  if length > LONGEST_HEADLINE {
+    return Err(format!(
+      "its headline has {length} characters, and {LONGEST_HEADLINE} is the most. Say in one short sentence what it does."
+    ));
+  }
+  Ok(())
 }
 
 fn check(plan: &[Step]) -> Result<(), String> {

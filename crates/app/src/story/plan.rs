@@ -38,7 +38,11 @@ pub fn shown(arguments: &Value, over: Option<&Ended>) -> Plan {
   {
     next.state = PlanState::StoppedHere;
   }
+  let headline = arguments.get("headline").and_then(Value::as_str).map(str::trim);
   Plan {
+    headline: headline
+      .filter(|headline| !headline.is_empty())
+      .map(|headline| written_out(headline).into_owned()),
     steps: steps.into(),
     works: over.is_none(),
   }

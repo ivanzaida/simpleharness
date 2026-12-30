@@ -7,7 +7,7 @@ use simpleharness_link::turn::Ended;
 
 use crate::story::lines::lane::Lane;
 use crate::story::lines::thinking::Activity;
-use crate::story::lines::work;
+use crate::story::lines::{at_work, work};
 use crate::story::steps::{Handed, sum};
 use crate::story::{Helper, HelperIsAt, Key, Says};
 
@@ -133,7 +133,10 @@ impl Helping {
   }
 
   pub fn told(&mut self, is_asked: bool) -> Arc<Helper> {
-    self.lane.settle();
+    let (activity, works) = (&self.activity, self.now.stage == Stage::Works);
+    self
+      .lane
+      .settle(|lane| works && at_work(activity, lane, is_asked).is_some());
     let over = self.now.over.as_ref().map(|(at, how)| (*at, how));
     let is_at = match over.or(self.broke_off.map(|at| (at, &Ended::Interrupted))) {
       None => match self.now.stage {

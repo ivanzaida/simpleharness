@@ -1,61 +1,144 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crate::chat::at_work::nothing_runs;
+use simpleharness_ui::signals::set;
+
+use crate::chat::at_work::{is_unfolded, unfolds};
 use crate::known::{Fold, OpenChat};
 use crate::story::{AtWork, Key, Line, Opens, Says, Step, Told};
 
 pub(crate) fn keep_open(chat: &OpenChat, told: &Told) {
-  let before = chat.lines.get_untracked();
-  let live = chat.thinking.get_untracked().map(|thought| Key::Entry(thought.first));
-  let work = chat.work.get_untracked();
-  let live = live.into_iter().chain(running(&work));
-  regroup(chat, &before, &told.lines, live);
-  if running(&told.work).next().is_none() {
-    nothing_runs(chat, None);
-  }
+  let (lines, work) = (chat.lines.get_untracked(), chat.work.get_untracked());
+  let thought = chat.thinking.get_untracked().map(|thought| Key::Entry(thought.first));
+  let is_asked = |helper: Option<u32>| told.asked.iter().any(|asked| asked.who.helper == helper);
+  let of = Whose { chat, helper: None };
+  let now = Stands::of(&told.lines, &told.work);
+  of.regroup(&Stands::of(&lines, &work), &now, thought, is_asked(None));
   let helpers = chat.helpers.get_untracked();
-  if !Arc::ptr_eq(&helpers, &told.helpers) {
-    for next in told.helpers.iter() {
-      if let Some(old) = helpers.iter().find(|old| old.number == next.number) {
-        regroup(chat, &old.lines, &next.lines, running(&old.work));
-      }
-      if running(&next.work).next().is_none() {
-        nothing_runs(chat, Some(next.number));
-      }
+  if Arc::ptr_eq(&helpers, &told.helpers) {
+    return;
+  }
+  for next in told.helpers.iter() {
+    if let Some(old) = helpers.iter().find(|old| old.number == next.number) {
+      let helper = Some(next.number);
+      let (old, now) = (Stands::of(&old.lines, &old.work), Stands::of(&next.lines, &next.work));
+      Whose { chat, helper }.regroup(&old, &now, None, is_asked(helper));
     }
   }
 }
 
-fn running(work: &Option<Arc<AtWork>>) -> impl Iterator<Item = Key> {
-  let running = work.iter().flat_map(|work| work.running.iter());
-  running.map(|line| line.key)
+struct Whose<'c> {
+  chat: &'c OpenChat,
+  helper: Option<u32>,
 }
 
-/// `live` are a thought and steps that had no line yet: they can join a group at once.
-fn regroup(chat: &OpenChat, old: &Arc<[Arc<Line>]>, new: &Arc<[Arc<Line>]>, live: impl Iterator<Item = Key>) {
-  if Arc::ptr_eq(old, new) {
-    return;
-  }
-  let same = |(a, b): &(&Arc<Line>, &Arc<Line>)| Arc::ptr_eq(a, b);
-  let start = old.iter().zip(new.iter()).take_while(same).count();
-  let (old, new) = (&old[start..], &new[start..]);
-  let end = old.iter().rev().zip(new.iter().rev()).take_while(same).count();
-  let new = &new[..new.len() - end];
-  if !new
-    .iter()
-    .any(|line| matches!(line.says, Says::Step(_) | Says::Script(_)))
-  {
-    return;
-  }
-  let mut keep = HashSet::new();
-  keep.extend(live.filter(|key| chat.fold(*key).get_untracked() == Fold::Open));
-  collect(chat, &old[..old.len() - end], false, &mut keep);
-  if !keep.is_empty() {
-    for line in new {
-      restore(chat, line, &keep);
+struct Stands<'s> {
+  lines: &'s Arc<[Arc<Line>]>,
+  work: Option<&'s Arc<AtWork>>,
+}
+
+impl<'s> Stands<'s> {
+  fn of(lines: &'s Arc<[Arc<Line>]>, work: &'s Option<Arc<AtWork>>) -> Self {
+    Self {
+      lines,
+      work: work.as_ref(),
     }
   }
+
+  fn at_work(&self) -> &'s [Arc<Line>] {
+    self.work.map_or(&[], |work| &work.made.lines)
+  }
+}
+
+impl Whose<'_> {
+  /// `thought` had no line yet, as the steps that ran: they can join a group at once.
+  fn regroup(&self, old: &Stands, new: &Stands, thought: Option<Key>, is_asked: bool) {
+    let (chat, was_at_work, at_work) = (self.chat, old.at_work(), new.at_work());
+    let is_same = std::ptr::eq(was_at_work, at_work) || was_at_work.is_empty() && at_work.is_empty();
+    if Arc::ptr_eq(old.lines, new.lines) && is_same {
+      return;
+    }
+    let was_unfolded = old.work.is_some_and(|work| is_unfolded(chat, self.helper, work));
+    let same = |(a, b): &(&Arc<Line>, &Arc<Line>)| Arc::ptr_eq(a, b);
+    let start = old.lines.iter().zip(new.lines.iter()).take_while(same).count();
+    let (gone, come) = (&old.lines[start..], &new.lines[start..]);
+    let end = gone.iter().rev().zip(come.iter().rev()).take_while(same).count();
+    let (gone, come) = (&gone[..gone.len() - end], &come[..come.len() - end]);
+    if let Some(work) = new.work.filter(|_| was_at_work.is_empty() && !at_work.is_empty()) {
+      self.goes_into_the_line_at_work(gone, work);
+    }
+    let has_steps = |lines: &[Arc<Line>]| {
+      let mut lines = lines.iter();
+      lines.any(|line| matches!(line.says, Says::Step(_) | Says::Script(_)))
+    };
+    if !has_steps(come) && !has_steps(at_work) {
+      return;
+    }
+    let mut keep = HashSet::new();
+    let ran = old.work.filter(|_| was_unfolded).into_iter();
+    let ran = ran.flat_map(|work| work.running.iter()).map(|line| line.key);
+    let live = thought.into_iter().chain(ran);
+    keep.extend(live.filter(|key| chat.fold(*key).get_untracked() == Fold::Open));
+    collect(chat, gone, false, &mut keep);
+    if was_unfolded {
+      collect(chat, was_at_work, !at_work.is_empty(), &mut keep);
+    }
+    if !keep.is_empty() {
+      for line in come.iter().chain(at_work) {
+        restore(chat, line, &keep);
+      }
+    }
+    // Whoever is asked something while they read these steps still has them before them.
+    if was_unfolded && is_asked && at_work.is_empty() {
+      let read = was_at_work.first().map(|line| entry_in(line));
+      let group = come.iter().find(|line| read.is_some_and(|key| has(line, key)));
+      if let Some(group) = group.filter(|line| matches!(line.key, Key::Several(_))) {
+        open(chat, group.key);
+      }
+    }
+  }
+
+  /// They had a line of their own while a question was open.
+  fn goes_into_the_line_at_work(&self, gone: &[Arc<Line>], work: &AtWork) {
+    let is_there = |line: &&Arc<Line>| {
+      let key = entry_in(line);
+      matches!(line.says, Says::Step(_)) && work.made.lines.iter().any(|made| has(made, key))
+    };
+    let (mut had_a_line, mut was_open) = (false, false);
+    for line in gone.iter().filter(is_there) {
+      let fold = self.chat.fold(line.key);
+      had_a_line = true;
+      was_open |= fold.get_untracked() == Fold::Open;
+      // Or the line that they get after the next text would open by itself.
+      if matches!(line.key, Key::Several(_)) {
+        set(&fold, Fold::AsItBegins);
+      }
+    }
+    if had_a_line {
+      unfolds(self.chat, self.helper, work, was_open);
+    }
+  }
+}
+
+fn entry_in(line: &Line) -> Key {
+  match &line.says {
+    Says::Step(Step {
+      opens: Opens::Steps(inside),
+      ..
+    }) => inside.first().map_or(line.key, |line| entry_in(line)),
+    _ => line.key,
+  }
+}
+
+fn has(line: &Line, key: Key) -> bool {
+  let inside = match &line.says {
+    Says::Step(Step {
+      opens: Opens::Steps(inside),
+      ..
+    }) => &inside[..],
+    _ => &[],
+  };
+  line.key == key || inside.iter().any(|line| has(line, key))
 }
 
 fn collect(chat: &OpenChat, lines: &[Arc<Line>], in_group: bool, keep: &mut HashSet<Key>) {

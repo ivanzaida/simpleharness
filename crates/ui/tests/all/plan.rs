@@ -40,6 +40,7 @@ fn beside_answers(theme: Theme) -> Screen {
     });
     let shown = Plan {
       id: "plan".into(),
+      headline: None,
       done: 1,
       all: 5,
       steps,

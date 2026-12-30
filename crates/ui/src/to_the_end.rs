@@ -17,6 +17,7 @@ use simpleharness_link::visible::written_out;
 use crate::controls::icon_button;
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::marks::{Colours, theme};
 use crate::theme::{Radius, Shade, Space, height, icon};
 
 const SIDE: f32 = height::LINE;
@@ -108,7 +109,7 @@ impl Component for Drawn {
       .child(icon("arrow-down").color(Shade::Text))
       .opacity(if works.is_some() { 0.0 } else { 1.0 })
       .transition(Transition::opacity().duration(PASSES_OVER));
-    let dots = works.map(|agent| dots(agent, is_still));
+    let dots = works.map(|agent| dots_over_the_button(agent, is_still));
     let mark = shown.has_new_answer.then(|| {
       Row::new()
         .absolute(SIDE - MARK - MARK_FROM_THE_RIGHT, 0.0, MARK, MARK)
@@ -142,7 +143,50 @@ fn over_the_button(key: &'static str) -> Row {
     .pointer_events_none()
 }
 
-fn dots(agent: &str, is_still: bool) -> Row {
+const HIGH_AT_WORK: f32 = 20.0;
+const DOT_AT_WORK: f32 = 3.0;
+const BETWEEN_THOSE_AT_WORK: f32 = 2.5;
+const HOP: f32 = 3.0;
+
+pub(crate) fn dots(agent: Arc<str>) -> Element {
+  Element::component_keyed::<Dots>("dots", agent)
+}
+
+/// By itself, or each word of the line would have them begin anew.
+struct Dots;
+
+impl Component for Dots {
+  type Props = Arc<str>;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (colours, is_still) = (Colours::of(ctx.props::<Arc<str>>(), theme(ctx)), ctx.reduced_motion());
+    let dots = (0..3).map(|before| {
+      let dot = Row::new()
+        .size(DOT_AT_WORK, DOT_AT_WORK)
+        .rounded(Radius::Full)
+        .background(colours.agent);
+      match is_still {
+        true => dot,
+        false => dot.animation(goes_round(HOPS, 1200).delay(AFTER_THE_DOT_BEFORE * before)),
+      }
+    });
+    Row::new()
+      .height(HIGH_AT_WORK)
+      .flex_shrink(0.0)
+      .overflow_visible()
+      .align_items(Alignment::Center)
+      .spacing(BETWEEN_THOSE_AT_WORK)
+      // While they move they stand lower, for each only hops up.
+      .padding_top(if is_still { 0.0 } else { HOP })
+      .with_children(dots)
+  }
+}
+
+fn dots_over_the_button(agent: &str, is_still: bool) -> Row {
   let dots = (0..3).map(|before| {
     let dot = Row::new().size(DOT, DOT).rounded(Radius::Full).background(Shade::Text);
     match is_still {
@@ -166,6 +210,10 @@ fn moves(agent: &str) -> Animation {
     "Claude Code" => (GROWS, 1400),
     _ => (HOPS, 1200),
   };
+  goes_round(frames, round)
+}
+
+fn goes_round(frames: KeyframesId, round: u64) -> Animation {
   Animation::new(frames)
     .duration_ms(round)
     .easing(Easing::EASE_IN_OUT)
@@ -187,7 +235,7 @@ pub(crate) fn keyframes() -> [Keyframes; 3] {
   [
     round(BRIGHTENS, (pose(0.3, 1.0, 0.0), pose(1.0, 1.0, 0.0))),
     round(GROWS, (pose(0.35, 0.7, 0.0), pose(1.0, 1.25, 0.0))),
-    round(HOPS, (pose(0.45, 1.0, 0.0), pose(1.0, 1.0, 3.0))),
+    round(HOPS, (pose(0.45, 1.0, 0.0), pose(1.0, 1.0, HOP))),
   ]
 }
 
