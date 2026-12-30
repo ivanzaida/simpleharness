@@ -150,8 +150,11 @@ fn data_folder_goes_back_only_as_long_as_nobody_has_worked_in_the_new_one() {
   pc.home().write(&place).unwrap();
   assert_eq!(pc.home().find().unwrap(), old);
   let now = pc.home().read().unwrap().unwrap();
-  assert_eq!(now.not_moved.unwrap().key, "data_folder.new_one_missing");
-  assert_eq!(now.filled, place.filled, "what was copied there still has to go");
+  let said = now.not_moved.unwrap();
+  assert_eq!(said.key, "storage.went_back");
+  assert!(said.sentence.contains(&new.display().to_string()), "{}", said.sentence);
+  assert!(said.sentence.contains("The new folder was gone"), "{}", said.sentence);
+  assert_eq!(now.filled, None);
 
   place.is_begun = true;
   pc.home().write(&place).unwrap();

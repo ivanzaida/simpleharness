@@ -1,5 +1,6 @@
+use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -270,23 +271,56 @@ fn whole_goes_back_if_the_moved_database_is_not_there_or_another_one() {
     window.closes_for_the_move();
     computer.awaits_that_the_runner_opens_the_app();
     let moved = disk.join(DATABASE);
-    match hands {
-      Hands::Mouse => fs::remove_file(&moved).unwrap(),
-      Hands::Keys => {
-        let mut another = fs::read(&moved).unwrap();
-        *another.last_mut().unwrap() ^= 1;
-        fs::write(&moved, another).unwrap();
-      }
+    fs::remove_file(&moved).unwrap();
+    if let Hands::Keys = hands {
+      let another = Computer::with_the_project();
+      let mut window = Window::open(&another, hands);
+      window.says("next");
+      window.awaits(SAYS);
+      window.awaits_the_end();
+      window.closes_without_a_question();
+      another.comes_to_rest();
+      fs::copy(another.data().join(DATABASE), &moved).unwrap();
     }
+    let left = files_in(&disk);
+    assert!(left.len() > 1 && left.contains_key(&moved) == matches!(hands, Hands::Keys));
+    let home = Home::new(computer.data().with_file_name("home"), None);
     let mut window = Window::open(&computer, hands);
     window.awaits("App data wasn’t moved");
+    window.awaits(&format!("What was left in {} stays there", disk.display()));
     window.press("not-moved-close");
-    window.press("settings-back");
-    window.press("chat-1");
-    window.awaits("hello");
-    window.press("sidebar-settings");
-    is_as_before(&mut window, &computer, &disk);
+    for is_the_next_start in [false, true] {
+      if is_the_next_start {
+        window.closes_without_a_question();
+        computer.comes_to_rest();
+        window = Window::open(&computer, hands);
+        assert!(!window.shows("App data wasn’t moved"));
+      } else {
+        window.press("settings-back");
+      }
+      window.press("chat-1");
+      window.awaits("hello");
+      assert_eq!(computer.folder(), computer.data());
+      window.until("nothing is left to do", |_| {
+        home.read().unwrap().unwrap().filled.is_none()
+      });
+      window.wait(Duration::from_secs(2));
+      assert!(files_in(&disk) == left, "something in the new folder has changed");
+    }
+    window.says("hello again");
+    window.awaits("hello again");
+    window.awaits_the_end();
   });
+}
+
+fn files_in(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+  let all = fs::read_dir(folder).unwrap().map(|own| own.unwrap().path());
+  all
+    .flat_map(|path| match path.is_dir() {
+      true => files_in(&path),
+      false => BTreeMap::from([(path.clone(), fs::read(&path).unwrap())]),
+    })
+    .collect()
 }
 
 fn begins_to_move(computer: &Computer, disk: &Path) {

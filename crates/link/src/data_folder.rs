@@ -114,18 +114,36 @@ impl Place {
     }
   }
 
+  /// What still goes if another folder is worked in from now on. Where all was in its place, nobody can tell any more what of it is
+  /// ours, so only the folder with the random name goes.
+  fn left_to_clear(&mut self) -> Option<Filled> {
+    let filled = self.filled.take()?;
+    if !is_same(&filled.folder, &self.folder) {
+      return Some(filled);
+    }
+    let stage_only = Filled {
+      is_copied: false,
+      rights: None,
+      made: Vec::new(),
+      ..filled
+    };
+    let is_there = stage_only.folder.join(&stage_only.stage).exists();
+    is_there.then_some(stage_only)
+  }
+
   /// `false` if there is nothing to go back to.
   pub fn goes_back(&mut self, why: Told) -> bool {
     let before = self.before.clone().filter(|before| {
       !self.is_begun && before.mark.find(&before.folder) == Found::There && holds_data(&before.folder)
     });
     let Some(before) = before else { return false };
+    let left = self.folder.display().to_string();
     *self = Self {
+      filled: self.left_to_clear(),
       folder: before.folder,
       is_begun: true,
       before: None,
-      filled: self.filled.take(),
-      not_moved: Some(why),
+      not_moved: Some(told!("storage.went_back", why = why, folder = left)),
     };
     true
   }
@@ -235,7 +253,7 @@ impl Home {
 
   /// The folder has been looked into by a runner, see [`CHECKS`].
   pub fn choose(&self, found: &Path) -> Result<(), Told> {
-    let filled = self.read().ok().flatten().and_then(|place| place.filled);
+    let filled = self.read().ok().flatten().and_then(|mut place| place.left_to_clear());
     let place = Place {
       filled: filled.filter(|filled| !is_same(&filled.folder, found)),
       ..Place::at(found, true)

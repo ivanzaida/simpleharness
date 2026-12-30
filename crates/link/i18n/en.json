@@ -755,6 +755,7 @@
     "left_over": "What the last move left behind can’t be deleted yet. Try again later.",
     "broken_off": "simpleharness was ended before all of it was copied.",
     "not_opened": "simpleharness could not open on the new folder: {{why}}",
+    "went_back": "What was left in {{folder}} stays there: simpleharness deletes nothing in it. {{why}}",
     "fault": "A fault in simpleharness kept the app data from being moved."
   }
 }

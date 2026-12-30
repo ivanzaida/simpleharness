@@ -306,11 +306,39 @@ fn storage_goes_back_if_the_new_folder_is_gone_before_it_was_begun() {
   let pulled_out = pc.all.path().join("pulled out");
   fs::rename(&disk, &pulled_out).unwrap();
   assert_eq!(pc.home().find().unwrap(), pc.old);
-  let filled = pc.home().read().unwrap().unwrap().filled.unwrap();
   fs::rename(&pulled_out, &disk).unwrap();
-  assert!(clears(&filled));
+  let copied = seen(&pc.new);
   assert_eq!(pc.starts(), pc.old);
-  pc.only_the_old_one_is_there(&before);
+  assert_eq!((seen(&pc.old), seen(&pc.new)), (before, copied));
+  pc.project_is_whole();
+}
+
+#[test]
+fn storage_that_was_put_in_place_is_no_longer_ours_to_delete() {
+  for is_chosen in [false, true] {
+    let pc = Pc::new();
+    pc.moves(&|_| true).unwrap();
+    let stage = pc.new.join(pc.home().read().unwrap().unwrap().filled.unwrap().stage);
+    // As after a loss of power, when the disk did not keep that it was removed.
+    fs::create_dir(&stage).unwrap();
+    fs::write(stage.join("large"), "half").unwrap();
+    fs::remove_file(pc.new.join(DATABASE)).unwrap();
+    fs::write(pc.new.join("runner.log"), "of somebody else").unwrap();
+    if is_chosen {
+      pc.home().choose(&pc.old).unwrap();
+    }
+    assert_eq!(pc.starts(), pc.old);
+    assert!(!stage.exists());
+    let left = seen(&pc.new);
+    assert_eq!(pc.starts(), pc.old);
+    assert_eq!(seen(&pc.new), left);
+    assert_eq!(
+      fs::read_to_string(pc.new.join("runner.log")).unwrap(),
+      "of somebody else"
+    );
+    assert!(pc.new.join("accounts/main/sign-in.json").exists());
+    assert!(pc.new.join("large").exists());
+  }
 }
 
 #[test]
