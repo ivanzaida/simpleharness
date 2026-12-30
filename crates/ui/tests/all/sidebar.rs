@@ -883,7 +883,7 @@ fn at_work(number: usize, name: &str, agent: Option<&str>) -> ChatRow {
   }
 }
 
-/// What turns is told of where its corner is by now.
+/// `painted` gives a turned quad by its turned corner.
 fn middle(quad: &Quad) -> (f32, f32) {
   let (right, down, turned) = (quad.width / 2.0, quad.height / 2.0, quad.transform);
   let x = quad.x + turned.a * right + turned.c * down;
@@ -901,7 +901,6 @@ fn quads(screen: &mut Screen, id: &str) -> Vec<Quad> {
   quads
 }
 
-/// The part that turns, with its colour.
 fn quarter(screen: &mut Screen, id: &str) -> Option<(Quad, Color)> {
   quads(screen, id).into_iter().find_map(|quad| match &quad.content {
     QuadContent::Svg { data } if quad.width == 20.0 => {

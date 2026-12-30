@@ -23,7 +23,7 @@ const LINE: f32 = 1.5;
 const SYMBOL: f32 = 11.0;
 
 /// Its line is as wide as `LINE` once it is as large as `SIDE`.
-const QUARTER: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="none" stroke="white" stroke-width="1.5"><path d="M3.459 3.459A9.25 9.25 0 0 1 16.541 3.459"/></svg>"#;
+const QUARTER: &str = include_str!("../../marks/quarter.svg");
 
 pub(super) fn in_a_ring(
   agent: &str,

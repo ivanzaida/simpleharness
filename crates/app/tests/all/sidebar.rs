@@ -162,7 +162,7 @@ fn inside(screen: &mut Screen, id: &str) -> Vec<Quad> {
   let bounds = screen.bounds(id);
   let mut quads = screen.painted();
   quads.retain(|quad| {
-    // What turns is told of where its corner is by now.
+    // `painted` gives a turned quad by its turned corner.
     let (right, down, turned) = (quad.width / 2.0, quad.height / 2.0, quad.transform);
     let x = quad.x + turned.a * right + turned.c * down;
     let y = quad.y + turned.b * right + turned.d * down;
@@ -199,7 +199,6 @@ pub fn mark(screen: &mut Screen, id: &str) -> Option<Mark> {
   }
 }
 
-/// The colour of the one around the symbol of an agent.
 fn ring(screen: &mut Screen, id: &str) -> Option<Color> {
   let quads = inside(screen, id);
   quads.iter().find_map(|quad| match &quad.content {
