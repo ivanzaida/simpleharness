@@ -123,6 +123,16 @@ pub struct Parts {
 }
 
 impl Parts {
+  /// Has to be called whenever the servers in the settings have changed, or what is switched in a chat.
+  pub(super) async fn tell_servers(&self) -> Result<(), ChatError> {
+    // One after the other, and each with what is set by then. So the last one brings the newest.
+    let _turn = self.servers.telling().await;
+    let switched = self.chats.switched().await?;
+    let changed = self.servers.switch(self.settings.now().servers.clone(), switched);
+    changed.into_iter().for_each(|chat| self.chats.mark(chat));
+    Ok(())
+  }
+
   pub(super) async fn agent(&self, account: &str, browser: agent::Browser) -> Result<Arc<dyn Agent>, SettingsError> {
     let agent = self.agents.agent(&self.settings, account, browser).await?;
     Ok(self.limits.watched(account, self.usage.watched(account, agent)))
@@ -362,9 +372,9 @@ impl Room {
         return Ok(());
       }
       let said = match &message.command {
-        Some(Command::Compact) => self.compact(&message, with).await?,
+        Some(Command::Compact) => self.compact(&message, with, given_up).await?,
         command => {
-          let by = self.answerer(with).await?;
+          let by = self.answerer(with, given_up).await?;
           begun = by.begun();
           self.wants_plan_for(command).await.map_err(of_chat)?;
           self.chat.say_at(message.clone(), by, thinking_since).await
@@ -383,9 +393,14 @@ impl Room {
     }
   }
 
-  async fn compact(&self, message: &Message, with: &With) -> Result<Result<(), ChatError>, Refusal> {
+  async fn compact(
+    &self,
+    message: &Message,
+    with: &With,
+    given_up: &CancellationToken,
+  ) -> Result<Result<(), ChatError>, Refusal> {
     self.chat.can_compact().await.map_err(of_chat)?;
-    let by = self.answerer(with).await?;
+    let by = self.answerer(with, given_up).await?;
     // Nobody works on a plan now, and one that was closed without a yes holds nobody up any more.
     self.wants_plan_as_before().await.map_err(of_chat)?;
     let keep = Command::Compact.words(&message.text).unwrap_or_default();
@@ -450,7 +465,7 @@ impl Room {
       let ready = async {
         can_begin.map_err(of_chat)?;
         self.can_be_used(&message).await?;
-        self.ready(&with).await
+        self.ready(&with, given_up).await
       };
       let ready = tokio::select! {
         biased;
@@ -491,8 +506,8 @@ impl Room {
   }
 
   /// Once it is in the chat it can only be tried again there. So it stays where it waits if its account is of no use.
-  async fn ready(&self, with: &With) -> Result<Answerer, Refusal> {
-    let by = self.answerer(with).await?;
+  async fn ready(&self, with: &With, given_up: &CancellationToken) -> Result<Answerer, Refusal> {
+    let by = self.answerer(with, given_up).await?;
     match timeout(LONGEST_STANDING, by.agent.standing()).await {
       Ok(Err(error)) => {
         let Failure { kind, told } = Failure::from(&error);
@@ -505,9 +520,9 @@ impl Room {
     }
   }
 
-  pub async fn try_again(&self, with: &With) -> Result<(), Refusal> {
+  pub async fn try_again(&self, with: &With, given_up: &CancellationToken) -> Result<(), Refusal> {
     let _one_at_a_time = self.begin().await?;
-    let by = self.answerer(with).await?;
+    let by = self.answerer(with, given_up).await?;
     self.wants_plan_as_before().await.map_err(of_chat)?;
     self.chat.try_again(by).await.map_err(of_chat)
   }
@@ -524,7 +539,7 @@ impl Room {
     self.settles().await?;
     prepare_message(&mut message, given_up).await?;
     self.can_be_used(&message).await?;
-    let by = self.answerer(with).await?;
+    let by = self.answerer(with, given_up).await?;
     let begun = by.begun();
     self.wants_plan_for(&message.command).await.map_err(of_chat)?;
     let is_goal = message.command == Some(Command::Goal);
@@ -589,13 +604,17 @@ impl Room {
     }
   }
 
-  async fn answerer(&self, with: &With) -> Result<Answerer, Refusal> {
+  async fn answerer(&self, with: &With, given_up: &CancellationToken) -> Result<Answerer, Refusal> {
     self.kit.chat_history.renew().await;
-    Ok(self.answerer_as_offered(with).await?.0)
+    Ok(self.answerer_as_offered(with, given_up).await?.0)
   }
 
   /// With the tools that its instructions tell of, for what the room offers can change at any time.
-  async fn answerer_as_offered(&self, with: &With) -> Result<(Answerer, Vec<ToolDefinition>), Refusal> {
+  async fn answerer_as_offered(
+    &self,
+    with: &With,
+    given_up: &CancellationToken,
+  ) -> Result<(Answerer, Vec<ToolDefinition>), Refusal> {
     let settings = self.kit.settings();
     let Begun {
       agent: name,
@@ -606,6 +625,7 @@ impl Room {
     let agent = self.kit.agent(&account).await.map_err(of_settings)?;
 
     self.kit.renew().await?;
+    self.kit.has_its_servers(given_up).await;
     let access = self.kit.computer.access();
     let send_message = SendMessage {
       helpers: Arc::downgrade(&self.helpers),
@@ -736,6 +756,7 @@ impl Room {
     }
     if !self.chat.is_answering() {
       self.kit.renew().await?;
+      self.kit.has_its_servers(given_up).await;
     }
     let programs = self.kit.computer.access();
     let again = self

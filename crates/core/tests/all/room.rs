@@ -810,7 +810,10 @@ async fn room_takes_what_is_set_with_the_next_turn() {
   let waits = screen.waiting().await;
   assert_eq!(waits[0].by.model.as_deref(), Some("large"));
   room.chat().take_out(waits[0].number, pending()).await.unwrap().unwrap();
-  let too_early = room.try_again(&with(CLAUDE)).await.unwrap_err();
+  let too_early = room
+    .try_again(&with(CLAUDE), &CancellationToken::new())
+    .await
+    .unwrap_err();
   assert_eq!(too_early.kind, FailureKind::Other);
   assert_eq!(
     too_early.told.sentence,
@@ -1022,7 +1025,7 @@ async fn room_that_is_dropped_ends_all_that_runs_in_it() {
   assert!(helpers.upgrade().is_none());
   assert!(!room.chat().is_answering() && !room.works());
   busy.office.cast.plays(CLAUDE, says("s", "Here I am."));
-  let again = room.try_again(&with(CLAUDE)).await;
+  let again = room.try_again(&with(CLAUDE), &CancellationToken::new()).await;
   again.unwrap();
   busy.screen.done().await;
 }
@@ -1413,7 +1416,10 @@ async fn room_says_why_it_cannot_be_opened_or_begin() {
   let office = Office::new(&[]).await;
   let room = office.room(Mode::Write).await;
   let chat = room.chat().id();
-  let nothing = room.try_again(&with(CLAUDE)).await.unwrap_err();
+  let nothing = room
+    .try_again(&with(CLAUDE), &CancellationToken::new())
+    .await
+    .unwrap_err();
   assert_eq!(
     nothing.told.sentence,
     "Nobody has said anything in this chat yet, so there is nothing to try again."

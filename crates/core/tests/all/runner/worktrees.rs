@@ -65,6 +65,7 @@ impl Set {
       project: self.project.clone(),
       mode: Some(mode),
       from: from.map(str::to_owned),
+      servers: Default::default(),
     };
     let chat = match self.one.ask(ask).await {
       Ok(Reply::Begun(chat)) => chat,
@@ -507,12 +508,14 @@ fn runner_keeps_the_message_if_a_worktree_cannot_be_made() {
       project: set.project.clone(),
       mode: None,
       from: None,
+      servers: Default::default(),
     };
     is_a_sentence(&set.one.refused(none).await);
     let unknown = Ask::BeginInWorktree {
       project: r"C:\nobody has added this".into(),
       mode: None,
       from: None,
+      servers: Default::default(),
     };
     is_a_sentence(&set.one.refused(unknown).await);
   });

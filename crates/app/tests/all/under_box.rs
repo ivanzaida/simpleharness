@@ -120,12 +120,12 @@ fn refused(screen: &Screen<'_>) -> Option<String> {
 }
 
 fn is_switch(ask: &Ask) -> bool {
-  matches!(ask, Ask::Change(Change::SwitchServer { .. }))
+  matches!(ask, Ask::SwitchServer { .. })
 }
 
 fn switched(stage: &Stage) -> Vec<(String, bool)> {
   stage.asked(|ask| match ask {
-    Ask::Change(Change::SwitchServer { server, on }) => Some((server.clone(), *on)),
+    Ask::SwitchServer { server, on, .. } => Some((server.clone(), *on)),
     _ => None,
   })
 }
@@ -544,7 +544,7 @@ fn under_box_begins_a_new_chat_in_its_mode() {
   chat.send();
   screen.until("the chat has begun", |_| chat.number.get_untracked().is_some());
   let begun = stage.asked(|ask| match ask {
-    Ask::Begin { project, mode } => Some((project.clone(), *mode)),
+    Ask::Begin { project, mode, .. } => Some((project.clone(), *mode)),
     _ => None,
   });
   assert_eq!(begun, [(PHOTO_SORTER.to_owned(), Some(Mode::Autopilot))]);

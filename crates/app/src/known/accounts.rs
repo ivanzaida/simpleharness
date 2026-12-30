@@ -16,7 +16,7 @@ use simpleharness_ui::signals::{Truth, set, until};
 use tokio::sync::oneshot;
 
 use crate::known::connection::{No, another, asking, not_there, surely};
-use crate::known::{Known, Said, SignInTo, SigningIn, Trying, lock, remembered};
+use crate::known::{Known, Said, SignInTo, SigningIn, Trying, chats, lock, remembered};
 
 /// An answer can overtake the news that were told before it.
 const UNTIL_TOLD: Duration = Duration::from_secs(1);
@@ -421,6 +421,7 @@ enum Tried {
 struct Changed {
   accounts: Vec<String>,
   servers: Vec<String>,
+  switched: Vec<String>,
 }
 
 impl Told {
@@ -443,6 +444,9 @@ impl Told {
     };
     let servers = self.settings.servers.iter().filter(|server| !is_as_before(server));
     let servers = servers.map(|server| server.name.clone()).collect();
+    let is_switched = |server: &Server| settings.server(&server.name).is_none_or(|now| now.on != server.on);
+    let switched = self.settings.servers.iter().filter(|server| is_switched(server));
+    let switched = switched.map(|server| server.name.clone()).collect();
     let mut accounts = Vec::new();
     let mut unknown = Vec::new();
     for account in &settings.accounts {
@@ -463,7 +467,11 @@ impl Told {
       *how = Tried::Removed;
     }
     self.settings = Arc::new(settings);
-    Changed { accounts, servers }
+    Changed {
+      accounts,
+      servers,
+      switched,
+    }
   }
 
   fn has_added(&mut self) {
@@ -489,6 +497,7 @@ pub fn told(known: &Known, new: Settings) {
   if !changed.servers.is_empty() {
     forget_why_not(known, &changed.servers);
   }
+  chats::takes_back(known, &changed.switched);
   remembered::changed(known);
 }
 

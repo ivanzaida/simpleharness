@@ -120,6 +120,7 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
     still_open: Vec::new(),
     next_planned: None,
     agent_has_planned: false,
+    servers: Default::default(),
     missed: None,
     worktree: None,
   };

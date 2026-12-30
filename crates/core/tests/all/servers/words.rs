@@ -42,7 +42,7 @@ fn written(chat: &Chat, tools: &[String], called: &dyn Fn(&str) -> String) -> St
     mode: Mode::Autopilot,
     tools,
     called,
-    servers: &chat.servers.words(),
+    servers: &chat.servers.of_chat(1).words(),
     data: None,
     helper: false,
     only_reads: false,

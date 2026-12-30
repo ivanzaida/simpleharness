@@ -1,5 +1,6 @@
 mod connection;
 mod message;
+mod of_chat;
 mod program;
 mod schema;
 mod tool;
@@ -7,12 +8,14 @@ mod values;
 mod web;
 mod words;
 
-use std::sync::atomic::AtomicU64;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use rmcp::model::Tool as Told;
 use rmcp::service::ServiceError;
+use simpleharness_link::chat::ChatId;
 use simpleharness_link::told;
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
@@ -22,6 +25,9 @@ use tokio_util::sync::CancellationToken;
 use self::connection::{Broken, Connection, Means, Trouble, connect, met, never_begun, sentence, spoken};
 pub(super) use self::connection::{Listed, all_pages, short};
 pub(super) use self::message::Missing;
+pub(super) use self::of_chat::Reached;
+use self::of_chat::Wanted;
+pub use self::of_chat::{Hold, OfChat};
 pub(super) use self::tool::{LONGEST_ANSWER, Said, cut};
 pub(crate) use self::tool::{behind, meant_in_role};
 pub(crate) use self::values::{Hidden, opened, percent_decoded};
@@ -31,8 +37,6 @@ use crate::agent::Browser;
 use crate::keys::Keys;
 use crate::secret::Secret;
 use crate::tools::approval::SetUp;
-use crate::tools::path::shortened;
-use crate::tools::tool::{Shelf, Tool};
 
 /// A server that ran for so long did work. When it goes, it is tried again as often as the first time.
 const WORKED: Duration = Duration::from_secs(60);
@@ -66,9 +70,16 @@ struct Shared {
   keys: Arc<dyn Keys>,
   count: Arc<AtomicU64>,
   pace: Pace,
+  wanted: Mutex<Wanted>,
   links: Mutex<Vec<Arc<Link>>>,
-  /// Both are made anew with every change, while `links` is locked, so that a late one never covers a newer one.
-  shelf: Mutex<Vec<Arc<tool::ServerTool>>>,
+  /// By chat, each made when it is asked for. A change counts first and empties them then, so that none stays that was made
+  /// before it.
+  shelves: Mutex<HashMap<ChatId, Arc<Vec<Arc<tool::ServerTool>>>>>,
+  changes: AtomicU64,
+  /// Says that something was switched.
+  switches: watch::Sender<()>,
+  telling: tokio::sync::Mutex<()>,
+  /// Made anew with every change, while `links` is locked, so that a late one never covers a newer one.
   states: watch::Sender<Vec<ServerStatus>>,
 }
 
@@ -168,8 +179,12 @@ impl Servers {
       keys,
       count,
       pace,
+      wanted: Mutex::default(),
       links: Mutex::default(),
-      shelf: Mutex::default(),
+      shelves: Mutex::default(),
+      changes: AtomicU64::default(),
+      switches: watch::Sender::default(),
+      telling: tokio::sync::Mutex::default(),
       states: watch::Sender::default(),
     }))
   }
@@ -177,43 +192,18 @@ impl Servers {
   /// Has to be called inside tokio. Of two servers with the same name only the first is taken. A key that was replaced
   /// under its old name is nothing new in this list; [`Self::reconnect`] makes it count.
   pub fn set(&self, servers: Vec<Server>) {
-    let mut links = locked(&self.0.links);
-    let mut old = std::mem::take(&mut *links);
-    let mut fresh = Vec::new();
-    for server in servers {
-      if links.iter().any(|link: &Arc<Link>| link.server.name == server.name) {
-        tracing::warn!(server = server.name, "two MCP servers have the same name");
-        continue;
-      }
-      let known = old.iter().position(|link| link.server.name == server.name);
-      let known = known.map(|known| old.remove(known));
-      let link = match known {
-        Some(known) if *known.server == server => known,
-        before => {
-          let link = Arc::new(Link::new(server, &self.0, before.as_deref()));
-          fresh.push((link.clone(), before));
-          link
-        }
-      };
-      links.push(link);
+    {
+      let mut wanted = locked(&self.0.wanted);
+      wanted.servers = servers;
+      self.0.connect(wanted.connected());
     }
-    old.iter().for_each(|gone| gone.stop.cancel());
-    for (link, before) in fresh {
-      let before = before.and_then(|before| {
-        before.stop.cancel();
-        locked(&before.keeper).take()
-      });
-      // A server that is off now only remembers what is still ending, for when it is switched on again.
-      *locked(&link.keeper) = match link.server.on {
-        true => Some(tokio::spawn(keep(self.0.clone(), link.clone(), before))),
-        false => before,
-      };
-      if let Some(sign_in) = &link.sign_in {
-        // It ends with the link.
-        tokio::spawn(follow_sign_in(self.0.clone(), link.clone(), sign_in.changes()));
-      }
-    }
-    self.0.publish(&links);
+    self.0.forget_shelves();
+    self.0.switches.send_replace(());
+  }
+
+  /// Whoever looks up what is to be switched holds it from the look on.
+  pub(crate) async fn telling(&self) -> tokio::sync::MutexGuard<'_, ()> {
+    self.0.telling.lock().await
   }
 
   pub fn states(&self) -> watch::Receiver<Vec<ServerStatus>> {
@@ -261,61 +251,6 @@ impl Servers {
     self.reconnect(name);
     Ok(())
   }
-
-  pub fn words(&self) -> Vec<ServerWords> {
-    let links = locked(&self.0.links);
-    let shelf = locked(&self.0.shelf);
-    let words = links.iter().filter_map(|link| {
-      let words = link.connection().ok()?.words()?;
-      let tools = shelf.iter().filter(|tool| tool.is_of(link));
-      let (on_demand, told): (Vec<_>, Vec<_>) = tools.partition(|tool| tool.on_demand());
-      Some(ServerWords {
-        server: link.server.name.clone(),
-        words,
-        names_begin_with: tool::names_begin_with(&link.server.name),
-        told: told.iter().map(|tool| tool.name().to_owned()).collect(),
-        has_more_on_demand: !on_demand.is_empty(),
-      })
-    });
-    let mut words: Vec<_> = words.collect();
-    words.sort_by_cached_key(|words| words.server.to_lowercase());
-    words
-  }
-
-  pub(super) fn with_documents(&self) -> Vec<Arc<Link>> {
-    let mut links = locked(&self.0.links).clone();
-    links.retain(|link| link.connection().is_ok_and(|connection| connection.has_documents()));
-    links
-  }
-
-  pub(super) fn connected(&self, name: &str) -> Result<Arc<Link>, String> {
-    let Some(link) = self.0.link(name) else {
-      let name = shortened(name);
-      let links = locked(&self.0.links);
-      let names: Vec<_> = links
-        .iter()
-        .filter(|link| link.server.on)
-        .map(|link| &*link.server.name)
-        .collect();
-      return Err(match &*names {
-        [] => format!("There is no MCP server `{name}`. The user has none that is switched on."),
-        names => format!("There is no MCP server `{name}`. There are: `{}`.", names.join("`, `")),
-      });
-    };
-    if !link.connection()?.has_documents() {
-      return Err(format!(
-        "The server `{name}` has no documents. Use its tools, or go on without it."
-      ));
-    }
-    Ok(link)
-  }
-}
-
-impl Shelf for Servers {
-  fn tools(&self) -> Vec<Arc<dyn Tool>> {
-    let shelf = locked(&self.0.shelf);
-    shelf.iter().map(|tool| tool.clone() as Arc<dyn Tool>).collect()
-  }
 }
 
 impl Drop for Servers {
@@ -325,6 +260,54 @@ impl Drop for Servers {
 }
 
 impl Shared {
+  fn connect(self: &Arc<Self>, servers: Vec<Server>) {
+    let mut links = locked(&self.links);
+    if links.iter().map(|link| &*link.server).eq(&servers) {
+      return;
+    }
+    let mut old = std::mem::take(&mut *links);
+    let mut fresh = Vec::new();
+    for server in servers {
+      if links.iter().any(|link: &Arc<Link>| link.server.name == server.name) {
+        tracing::warn!(server = server.name, "two MCP servers have the same name");
+        continue;
+      }
+      let known = old.iter().position(|link| link.server.name == server.name);
+      let known = known.map(|known| old.remove(known));
+      let link = match known {
+        Some(known) if *known.server == server => known,
+        before => {
+          let link = Arc::new(Link::new(server, self, before.as_deref()));
+          fresh.push((link.clone(), before));
+          link
+        }
+      };
+      links.push(link);
+    }
+    old.iter().for_each(|gone| gone.stop.cancel());
+    for (link, before) in fresh {
+      let before = before.and_then(|before| {
+        before.stop.cancel();
+        locked(&before.keeper).take()
+      });
+      // A server that is off now only remembers what is still ending, for when it is switched on again.
+      *locked(&link.keeper) = match link.server.on {
+        true => Some(tokio::spawn(keep(self.clone(), link.clone(), before))),
+        false => before,
+      };
+      if let Some(sign_in) = &link.sign_in {
+        // It ends with the link.
+        tokio::spawn(follow_sign_in(self.clone(), link.clone(), sign_in.changes()));
+      }
+    }
+    self.publish(&links);
+  }
+
+  fn forget_shelves(&self) {
+    self.changes.fetch_add(1, Ordering::SeqCst);
+    locked(&self.shelves).clear();
+  }
+
   fn link(&self, name: &str) -> Option<Arc<Link>> {
     locked(&self.links)
       .iter()
@@ -368,8 +351,7 @@ impl Shared {
   }
 
   fn publish(&self, links: &[Arc<Link>]) {
-    let tools = links.iter().map(|link| (link.clone(), locked(&link.now).tools.clone()));
-    *locked(&self.shelf) = tool::shelf(tools.collect());
+    self.forget_shelves();
     let states: Vec<_> = links.iter().map(|link| link.status()).collect();
     self.states.send_if_modified(|known| {
       let modified = *known != states;

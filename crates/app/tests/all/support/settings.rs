@@ -74,10 +74,9 @@ impl World {
       Change::ChangeServer { server, form } => self.change_server(&server, form)?,
       Change::SwitchServer { server, on } => {
         let at = self.place_of(&server)?;
-        if self.settings.servers[at].on != on {
-          self.settings.servers[at].on = on;
-          self.server(&server, begins(on));
-        }
+        self.settings.servers[at].on = on;
+        self.takes_switches_back(&server);
+        self.connects_what_is_on();
       }
       Change::RemoveServer(server) => {
         let at = self.place_of(&server)?;
@@ -430,7 +429,7 @@ fn can_be_hidden(value: &Typed) -> Result<(), Refusal> {
   }
 }
 
-fn begins(on: bool) -> ServerState {
+pub fn begins(on: bool) -> ServerState {
   match on {
     true => ServerState::Connecting,
     false => ServerState::Off,

@@ -181,7 +181,7 @@ impl Room {
           return Ok(sent);
         }
       }
-      let by = self.answerer(with).await?;
+      let by = self.answerer(with, &CancellationToken::new()).await?;
       match message.command {
         Some(Command::Plan) => self.wants_plan(&message.command),
         // Only the person can do without a plan that they have asked for.

@@ -534,6 +534,7 @@ fn runner_keeps_the_list_of_chats_in_every_window() {
     let elsewhere = Ask::Begin {
       project: r"C:\somewhere\else".into(),
       mode: None,
+      servers: Default::default(),
     };
     is_a_sentence(&one.refused(elsewhere).await);
 

@@ -85,6 +85,15 @@ impl Shelf for Finding {
       None => Vec::new(),
     }
   }
+
+  /// An agent that was told of it still calls it once the only server with more tools is switched off.
+  fn why_not(&self, name: &str) -> Option<String> {
+    (name == FIND).then(|| {
+      "No tool is left to be found: all that can be used in this chat now are in your list. Those of a server that the user has \
+       switched off cannot be used."
+        .into()
+    })
+  }
 }
 
 fn on_demand(shelves: &[Arc<dyn Shelf>]) -> impl Iterator<Item = Arc<dyn Tool>> {
@@ -141,9 +150,34 @@ impl Tool for FindTools {
     let searched = self.searched.clone();
     Ok(Plan {
       needs: Vec::new(),
-      act: Act::look(move |_| Ok(find(&query, most, described(&searched)))),
+      act: Act::look(move |_| {
+        let Answer { text, .. } = find(&query, most, described(&searched));
+        let off = cannot_be_used(&query, &searched);
+        Ok(off.into_iter().chain([text]).collect::<Vec<_>>().join("\n\n").into())
+      }),
     })
   }
+}
+
+fn cannot_be_used(query: &str, shelves: &[Arc<dyn Shelf>]) -> Vec<String> {
+  let mut why = Vec::new();
+  for name in in_query(query) {
+    let known = shelves.iter().flat_map(|shelf| shelf.tools());
+    let is_there = known
+      .into_iter()
+      .any(|tool| tool.definition().name.eq_ignore_ascii_case(name));
+    let found = shelves
+      .iter()
+      .filter(|_| !is_there)
+      .find_map(|shelf| shelf.why_not(name));
+    why.extend(found.filter(|found| !why.contains(found)));
+  }
+  why
+}
+
+fn in_query(query: &str) -> impl Iterator<Item = &str> {
+  let names = query.split(|char: char| char.is_whitespace() || ",`\"'".contains(char));
+  names.filter(|name| !name.is_empty())
 }
 
 pub struct CallTool;
@@ -218,9 +252,8 @@ fn find(query: &str, most: usize, tools: Vec<ToolDefinition>) -> Answer {
 }
 
 fn named(query: &str, tools: &[ToolDefinition]) -> Option<Vec<ToolDefinition>> {
-  let names = query.split(|char: char| char.is_whitespace() || ",`\"'".contains(char));
   let mut found: Vec<ToolDefinition> = Vec::new();
-  for name in names.filter(|name| !name.is_empty()) {
+  for name in in_query(query) {
     let tool = tools.iter().find(|tool| tool.name.eq_ignore_ascii_case(name))?;
     if !found.iter().any(|found| found.name == tool.name) {
       found.push(tool.clone());

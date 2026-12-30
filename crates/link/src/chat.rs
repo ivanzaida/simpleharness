@@ -10,6 +10,7 @@ use crate::memory::Memory;
 use crate::messages::Refusal;
 use crate::question::{AskedInPage, Choice, Picked, PlanReply, ProposedPlan, Who};
 use crate::scripts::{Allows, Script, ScriptAnswer, ScriptAsks, ScriptNews, ToRun};
+use crate::server::Switches;
 use crate::tools::OfProgram;
 use crate::turn::{Ended, Failure, Helped, HelperNews, Image, Step};
 use crate::woken::{Became, Untold};
@@ -57,6 +58,8 @@ pub struct Listed {
   /// `None` if it works in the project's folder.
   #[serde(default)]
   pub worktree: Option<Box<Worktree>>,
+  #[serde(default, skip_serializing_if = "Switches::is_empty")]
+  pub servers: Switches,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

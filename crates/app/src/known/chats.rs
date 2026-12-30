@@ -176,6 +176,22 @@ pub fn new_chat(known: &Known) -> OpenChat {
   list(known).change(|list| list.new_chat())
 }
 
+/// Whoever switches a server for all chats means the one that has not begun as well.
+pub fn takes_back(known: &Known, servers: &[String]) {
+  let new = new_chat(known);
+  let mut chosen = new.chosen_servers.get_untracked();
+  chosen.retain(|server, _| !servers.contains(server));
+  set(&new.chosen_servers, chosen);
+}
+
+fn on_only_in_new(known: &Known) -> Vec<String> {
+  let chat = known.0.shown.get();
+  let (number, chosen, settings) = (chat.number.get(), chat.chosen_servers.get(), known.0.settings.get());
+  let is_off = |server: &str| settings.server(server).is_some_and(|server| !server.on);
+  let on = chosen.into_iter().filter(|(server, on)| *on && is_off(server));
+  on.filter(|_| number.is_none()).map(|(server, _)| server).collect()
+}
+
 pub fn move_new(known: &Known, project: &str) -> bool {
   let chat = list(known).change(|list| list.new_chat());
   let is_free = !chat.sending.get_untracked();
@@ -325,11 +341,34 @@ pub fn rules(known: &Known) -> Vec<Effect> {
       }
     })
   };
+  let connects = {
+    let known = Arc::downgrade(&known.0);
+    let told = Mutex::new((None, Vec::new()));
+    Effect::new(move || {
+      let Some(known) = known.upgrade().map(Known) else {
+        return;
+      };
+      let servers = on_only_in_new(&known);
+      known.connection().with(|_| ());
+      let Some(connection) = connection::number(&known) else {
+        return;
+      };
+      let mut told = lock(&told);
+      // Each runner begins without any.
+      let before = if told.0 == Some(connection) { &*told.1 } else { &[] };
+      if *before != *servers {
+        let asked = asking(&known, Ask::ServersOfNewChat(servers.clone()));
+        known.spawn(async move { drop(asked.await) });
+      }
+      *told = (Some(connection), servers);
+    })
+  };
   vec![
     sees,
     looks_around,
     breaks_off,
     moves,
+    connects,
     making::brings_back_what_waited(known),
   ]
 }

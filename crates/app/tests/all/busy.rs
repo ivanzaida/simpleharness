@@ -30,6 +30,7 @@ fn shown(now: Now, ended: Option<Outcome>, commands: u32) -> Shown {
       still_open: Vec::new(),
       next_planned: None,
       agent_has_planned: false,
+      servers: Default::default(),
       missed: None,
       worktree: None,
     },
