@@ -48,9 +48,9 @@ fn app_of(program: &Path) -> Option<PathBuf> {
   is_app.then(|| app.to_owned())
 }
 
-/// It is signed like any other. Cargo leaves this file in the folder that it builds into.
+/// It is signed like any other. By this file cargo locks the folder that it builds into.
 fn is_a_build(app: &Path) -> bool {
-  app.ancestors().any(|folder| folder.join("CACHEDIR.TAG").exists())
+  app.with_file_name(".cargo-lock").exists()
 }
 
 /// macOS runs an app that was only just downloaded from a read-only place of its own, so that one fails here too.
@@ -294,7 +294,7 @@ mod tests {
       assert!(may_be_replaced(&app).is_err(), "{}", closed.display());
       fs::set_permissions(closed, fs::Permissions::from_mode(0o700)).unwrap();
     }
-    fs::write(folder.path().join("CACHEDIR.TAG"), "").unwrap();
+    fs::write(folder.path().join(".cargo-lock"), "").unwrap();
     assert!(is_a_build(&app));
   }
 
