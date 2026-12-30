@@ -15,7 +15,6 @@ pub struct Settings {
   /// Their order counts: a new chat begins with the first if nothing else is set, a helper with the first of its agent.
   pub accounts: Vec<Account>,
   pub servers: Vec<Server>,
-  /// By the name of the server: see [`Settings::mark_of_server`].
   pub server_marks: BTreeMap<String, String>,
   pub projects: Vec<Project>,
   pub secrets: Vec<KeptSecret>,

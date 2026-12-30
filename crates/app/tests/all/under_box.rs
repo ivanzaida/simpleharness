@@ -1383,7 +1383,6 @@ fn under_box_has_the_switches_of_a_draft_again_after_a_restart() {
   screen.settle();
   stage.block_on(screen.desk.known.leave());
   drop((draft, screen));
-  // Another window leaves both as they were.
   for on in [false, true] {
     switches_for_all(&stage, "Postgres", on);
     switches_for_all(&stage, "Playwright", on);

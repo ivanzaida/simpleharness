@@ -77,6 +77,8 @@ impl Rows {
       }
       Project { folder, ..known(saved) }
     });
+    let marks = self.of(SERVER_MARK).into_iter();
+    let marks = marks.filter_map(|(name, mark)| Some((name, serde_json::from_str(&mark).ok()?)));
     Settings {
       general,
       // An id names a folder that is made and removed, so it has to be one of ours.
@@ -84,7 +86,7 @@ impl Rows {
         account.id == id && (is_id(id) || !account.agent.has_own_folder())
       }),
       servers: self.read(SERVER, |server: &Server, name| server.name == name),
-      server_marks: self.of(SERVER_MARK).into_iter().collect(),
+      server_marks: marks.collect(),
       projects: projects.collect(),
       secrets: self.read(SECRET, |secret: &KeptSecret, id| secret.id == id),
     }
@@ -103,7 +105,7 @@ impl Rows {
     rows.change(SERVER, &old.servers, &new.servers, |server| &server.name);
     rows.0.retain(|(kind, _), _| kind != SERVER_MARK);
     let marks = new.server_marks.iter().map(|(name, mark)| {
-      let value = mark.clone();
+      let value = json(mark).to_string();
       ((SERVER_MARK.to_owned(), name.clone()), Row { place: 0, value })
     });
     rows.0.extend(marks);
