@@ -48,9 +48,12 @@ pub fn follows_the_move(ctx: &mut Ctx, desk: &Desk) {
     Stands::Over => Turn::Closes,
     Stands::NotMoved { why } => Turn::NotMoved(why),
   });
-  let (desk, has_left) = (desk.clone(), AtomicBool::new(false));
+  let (desk, has_left, closes) = (desk.clone(), AtomicBool::new(false), AtomicBool::new(false));
   ctx.on_effect(move || match turn.get() {
+    // It can still reach the runner that moves them, which speaks to the window that comes after this one.
+    _ if closes.load(Ordering::Relaxed) => {}
     Turn::Begins => {
+      closes.store(true, Ordering::Relaxed);
       desk.dialogs.open_over(Dialog::MovingData);
       closes_to_come_back(&desk);
     }
@@ -63,7 +66,10 @@ pub fn follows_the_move(ctx: &mut Ctx, desk: &Desk) {
         ends_the_browser(&desk);
       }
     }
-    Turn::Closes => closes_to_come_back(&desk),
+    Turn::Closes => {
+      closes.store(true, Ordering::Relaxed);
+      closes_to_come_back(&desk);
+    }
     after @ (Turn::Nothing | Turn::NotMoved(_)) => {
       // Another runner is there: the one that moved them has fallen, and nobody opens the app again.
       if has_left.swap(false, Ordering::Relaxed) {

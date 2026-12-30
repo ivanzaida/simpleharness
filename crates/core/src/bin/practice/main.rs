@@ -3,7 +3,8 @@
 
 use std::env;
 use std::ffi::OsString;
-use std::io;
+use std::fs::OpenOptions;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
@@ -94,8 +95,8 @@ fn main() -> ExitCode {
     _ => None,
   };
   let storage = home.map(|home| storage::Means {
+    opens_the_app: opens_the_app(home.clone()),
     home,
-    opens_the_app: opens_the_app(),
   });
   let Some(folder) = given.pop() else {
     eprintln!("Give the folder where this runner keeps its data.");
@@ -166,8 +167,8 @@ fn made_up_programs(_: &Place) -> computer::Means {
   computer::Means::default()
 }
 
-/// With what the window was started with, before it is forgotten here. The windows of the tests are in their own programs.
-fn opens_the_app() -> Arc<dyn Fn() -> io::Result<()> + Send + Sync> {
+/// With what the window was started with, before it is forgotten here. The windows of the tests are in their own programs, and they count here.
+fn opens_the_app(home: PathBuf) -> Arc<dyn Fn() -> io::Result<()> + Send + Sync> {
   let given: Vec<_> = env::vars_os().collect();
   let is_driven = env::var_os("SIMPLEHARNESS_DRIVEN").is_some_and(|value| value == "1");
   Arc::new(move || {
@@ -180,8 +181,10 @@ fn opens_the_app() -> Arc<dyn Fn() -> io::Result<()> + Send + Sync> {
       #[cfg(windows)]
       simpleharness_core::process::let_children_outlive_this_program()?;
       window.spawn()?;
+      return Ok(());
     }
-    Ok(())
+    let mut opened = OpenOptions::new().create(true).append(true).open(home.join("opened"))?;
+    opened.write_all(b".")
   })
 }
 

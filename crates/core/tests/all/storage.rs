@@ -10,6 +10,8 @@ use simpleharness_core::storage::{Step, Stopped, clears, fits, look, moves, sett
 use simpleharness_link::data_folder::{DATABASE, FILE, Home, rights};
 use tempfile::TempDir;
 
+mod browsers;
+
 const LIST: &str = "moved.list";
 const DATA: &str = "SQLite format 3\0............................................\0\0\0\x01 chats";
 

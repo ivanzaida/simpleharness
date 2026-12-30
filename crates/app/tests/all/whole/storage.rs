@@ -1,4 +1,4 @@
-use std::fs;
+use std::fs::{self, File};
 use std::path::Path;
 
 use lurq::app::events::ClipboardContent;
@@ -11,9 +11,10 @@ use simpleharness_ui::presses::DOUBLE;
 use tokio::runtime::Runtime;
 
 use super::computer::{Computer, practice};
-use super::hands::with_both_hands;
+use super::hands::{Hands, with_both_hands};
 use super::waiting::{has_pictures, pixels};
 use super::window::Window;
+use crate::browser::real::{has_ended, one_at_a_time, processes_in};
 
 const SAYS: &str = "Five seconds after this the empty message box has a suggestion";
 
@@ -27,30 +28,32 @@ fn pictures(window: &Window) -> usize {
 }
 
 fn moves(window: &mut Window, to: &Path) {
+  moves_into(window, to, &to.join("simpleharness").join("data"));
+}
+
+fn moves_into(window: &mut Window, to: &Path, folder: &Path) {
   window.outside.picks(to);
   window.press("sidebar-settings");
   window.press("move-data");
   window.awaits("Move app data?");
-  window.awaits(&to.join("simpleharness").join("data").display().to_string());
+  window.awaits(&folder.display().to_string());
   window.press("move-begin");
 }
 
+fn stands(window: &Window) -> Stands {
+  let now = window.desk.known.storage().get_untracked();
+  now.map_or(Stands::AtRest, |now| now.stands.clone())
+}
+
 /// It closes before the move and once more after it. Whoever comes late finds it done.
-fn comes_back(window: Window, opens: impl Fn() -> Window) -> Window {
-  window.closes_for_the_move();
-  let window = opens();
-  let stands = window
-    .desk
-    .known
-    .storage()
-    .get_untracked()
-    .map(|now| now.stands.clone());
-  match stands {
-    Some(Stands::Moving { .. } | Stands::Over) => {
-      window.closes_for_the_move();
-      opens()
+fn comes_back(computer: &Computer, mut window: Window, opens: impl Fn() -> Window) -> Window {
+  loop {
+    window.closes_for_the_move();
+    computer.awaits_that_the_runner_opens_the_app();
+    window = opens();
+    if !matches!(stands(&window), Stands::Moving { .. } | Stands::Over) {
+      return window;
     }
-    _ => window,
   }
 }
 
@@ -95,7 +98,7 @@ fn whole_moves_its_data_and_finds_all_of_it_there() {
     let seen = window.text("lines");
     window.until("the picture is in the chat", |window| pictures(window) == 1);
     moves(&mut window, &disk);
-    let mut window = comes_back(window, || Window::open(&computer, hands));
+    let mut window = comes_back(&computer, window, || Window::open(&computer, hands));
     let folder = computer.folder();
     let (new, now) = (
       fs::canonicalize(&folder),
@@ -148,12 +151,115 @@ fn whole_waits_with_the_move_until_the_agents_are_stopped() {
     assert!(holds_data(computer.data()) && !disk.join("simpleharness").exists());
     window.press("move-data");
     window.press("move-stop");
-    let mut window = comes_back(window, || Window::open(&computer, hands));
+    let mut window = comes_back(&computer, window, || Window::open(&computer, hands));
     assert!(computer.folder().starts_with(fs::canonicalize(&disk).unwrap()) || computer.folder().starts_with(&disk));
     window.press("settings-back");
     window.press("chat-1");
     window.last_with_text("try-again-", "Try again");
     window.last_with_text("waiting-", QUEUED);
+  });
+}
+
+#[test]
+fn whole_moves_its_data_away_from_a_browser_that_has_shown_a_page() {
+  let _one = one_at_a_time();
+  for is_open in [true, false] {
+    let computer = Computer::with_the_project();
+    let all = computer.data().parent().unwrap();
+    let disk = all.join("disk");
+    fs::create_dir(&disk).unwrap();
+    let opens = || Window::browsing(&computer, &computer.folder().join("web"));
+    let mut window = opens();
+    window.says("pane");
+    window.awaits_id("browser-asks");
+    window.press("browser-done");
+    window.awaits_the_end();
+    if !is_open {
+      window.press("close-browser");
+      window.awaits_that_it_is_gone("browser-page");
+    }
+    assert!(processes_in(all) > 0);
+    moves_into(&mut window, &disk, &disk);
+    let before = window.closes_before_its_browser();
+    computer.awaits_that_the_runner_opens_the_app();
+    let mut window = opens();
+    window.awaits("Moving app data");
+    window.wait(DOUBLE);
+    assert!(processes_in(all) > 0);
+    assert!(matches!(stands(&window), Stands::Moving { done: 0, .. }));
+    assert!(fs::read_dir(&disk).unwrap().next().is_none());
+    before.ends();
+    window = comes_back(&computer, window, opens);
+    assert!(!window.shows("App data wasn’t moved"));
+    assert!(computer.folder().starts_with(&disk) || computer.folder().starts_with(fs::canonicalize(&disk).unwrap()));
+    assert!(computer.folder().join("web/EBWebView/Default").is_dir());
+    window.until("the old folder is gone", |_| !computer.data().exists());
+    window.press("settings-back");
+    window.says("pane");
+    window.awaits_id("browser-asks");
+    window.press("browser-done");
+    window.awaits_the_end();
+    window.ends_with_its_browser();
+    has_ended(all);
+  }
+}
+
+/// The move has begun, and does not go on before the file is let go of.
+fn holds_the_move_up(computer: &Computer, hands: Hands, disk: &Path) -> (Window, File) {
+  fs::create_dir(disk).unwrap();
+  let mut window = Window::open(computer, hands);
+  window.says("hello");
+  window.awaits_the_end();
+  let held = File::open(computer.data().join(DATABASE)).unwrap();
+  moves_into(&mut window, disk, disk);
+  window.closes_for_the_move();
+  computer.awaits_that_the_runner_opens_the_app();
+  let mut window = Window::open(computer, hands);
+  window.awaits("Moving app data");
+  let home = Home::new(computer.data().with_file_name("home"), None);
+  window.until("it is noted what is filled", |_| {
+    home.read().unwrap().unwrap().filled.is_some()
+  });
+  (window, held)
+}
+
+fn is_as_before(window: &mut Window, computer: &Computer, disk: &Path) {
+  assert_eq!(computer.folder(), computer.data());
+  window.until("nothing half copied is left", |_| {
+    fs::read_dir(disk).unwrap().next().is_none()
+  });
+  window.press("settings-back");
+  window.says("hello again");
+  window.awaits("hello again");
+  window.awaits_the_end();
+}
+
+#[test]
+fn whole_stays_where_it_was_if_the_move_is_cancelled() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let disk = computer.data().with_file_name("disk");
+    let (mut window, held) = holds_the_move_up(&computer, hands, &disk);
+    window.press("moving-cancel");
+    window.wait(DOUBLE);
+    drop(held);
+    let mut window = comes_back(&computer, window, || Window::open(&computer, hands));
+    assert!(!window.shows("App data wasn’t moved"));
+    is_as_before(&mut window, &computer, &disk);
+  });
+}
+
+#[test]
+fn whole_stays_where_it_was_if_the_runner_falls_during_the_move() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let disk = computer.data().with_file_name("disk");
+    let (mut window, held) = holds_the_move_up(&computer, hands, &disk);
+    drop(computer.kills_the_runner());
+    drop(held);
+    window.awaits("App data wasn’t moved");
+    window.press("not-moved-close");
+    is_as_before(&mut window, &computer, &disk);
   });
 }
 

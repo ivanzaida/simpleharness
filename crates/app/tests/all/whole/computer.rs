@@ -31,6 +31,8 @@ pub struct Computer {
   project: PathBuf,
   folder: Option<TempDir>,
   runtime: Option<Runtime>,
+  #[cfg(windows)]
+  openings: AtomicUsize,
 }
 
 impl Computer {
@@ -73,6 +75,8 @@ impl Computer {
       project,
       folder: Some(folder),
       runtime: Some(runtime),
+      #[cfg(windows)]
+      openings: AtomicUsize::new(0),
     }
   }
 
@@ -91,6 +95,16 @@ impl Computer {
   #[cfg(windows)]
   pub fn folder(&self) -> PathBuf {
     self.door.folder()
+  }
+
+  #[cfg(windows)]
+  pub fn awaits_that_the_runner_opens_the_app(&self) {
+    let openings = self.openings.fetch_add(1, Ordering::SeqCst) + 1;
+    let (opened, began) = (self.door.home.folder().join("opened"), Instant::now());
+    while fs::read(&opened).map_or(0, |opened| opened.len()) < openings {
+      assert!(began.elapsed() < TO_LET_GO, "the app is not opened again");
+      thread::sleep(BRIEF);
+    }
   }
 
   pub fn has_written(&self, text: &str) -> bool {

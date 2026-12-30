@@ -264,7 +264,7 @@ fn of_chat(screen: &Screen<'_>) -> Arc<OfChat> {
   screen.desk.pages.of(&chat)
 }
 
-fn processes_in(folder: &Path) -> usize {
+pub fn processes_in(folder: &Path) -> usize {
   system::processes_in(folder).len()
 }
 

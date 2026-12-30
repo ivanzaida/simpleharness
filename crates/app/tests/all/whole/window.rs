@@ -39,6 +39,7 @@ pub struct Window {
   pub(super) backstage: Arc<Backstage>,
   hands: Hands,
   counted: window::Window,
+  web: Arc<dyn Web>,
   browsed: usize,
   moved: Instant,
   spoke: Instant,
@@ -112,7 +113,7 @@ impl Window {
       computer.runner(),
       clock,
       outside.clone(),
-      web,
+      web.clone(),
       counted.handle(),
       runtime,
     );
@@ -124,6 +125,7 @@ impl Window {
       backstage,
       hands,
       counted,
+      web,
       browsed: 0,
       moved: Instant::now(),
       spoke: Instant::now(),
@@ -151,9 +153,21 @@ impl Window {
 
   #[track_caller]
   #[cfg(windows)]
-  pub fn closes_for_the_move(mut self) {
+  pub fn closes_for_the_move(self) {
+    self.closes_before_its_browser().ends();
+  }
+
+  /// As a program whose window is gone, while the browser that it has started still runs.
+  #[track_caller]
+  #[cfg(windows)]
+  pub fn closes_before_its_browser(mut self) -> StillRuns {
     self.until("the window is closed", |own| own.counted.asked() > 0);
+    let (web, backstage) = (self.web.clone(), self.backstage.clone());
     self.leaves();
+    StillRuns {
+      web,
+      _backstage: backstage,
+    }
   }
 
   #[track_caller]
@@ -432,6 +446,19 @@ impl Window {
       // Not with `println`, which is kept back until the test is over.
       let _ = writeln!(stdout().lock(), "A test of the whole still waits: {what}");
     }
+  }
+}
+
+#[cfg(windows)]
+pub struct StillRuns {
+  web: Arc<dyn Web>,
+  _backstage: Arc<Backstage>,
+}
+
+#[cfg(windows)]
+impl StillRuns {
+  pub fn ends(self) {
+    self.web.ends();
   }
 }
 

@@ -210,6 +210,12 @@ fn storage_closes_the_window_before_the_move_and_after_it() {
     window.asked();
     stores(&stage, stands);
     screen.until("it is closed", |_| window.asked() > 0);
+    // The runner that moves them takes the place of the one before while this window still leaves.
+    stores(&stage, Stands::Moving { done: 0, total: 1 });
+    screen.settle();
+    screen.wait(Duration::from_secs(1));
+    screen.settle();
+    assert_eq!(stage.web().begins_again(), 0);
     assert_eq!(
       asked(&stage, &Ask::LeavesData),
       0,

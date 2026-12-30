@@ -89,8 +89,9 @@ Remove **simpleharness** under Installed apps in the settings of Windows. That l
 ### Move your data
 
 **Move** in Settings under General, **Storage**, takes chats, settings, sign-ins and cache to another folder or drive. It waits for agents
-or stops them, copies everything, compares it, and opens the app on the new folder. Only then is the old one deleted. If anything goes
-wrong before that, or you cancel, the app goes on with the old folder. A network drive is refused, and so is a drive that
+or stops them. Then the window closes and comes back twice: once to end the app's own browser and show how far the copying is, and once to
+open on the new folder. Everything is compared, and only then is the old folder deleted. If anything goes wrong before that, or you cancel,
+the app goes on with the old folder. A network drive is refused, and so is a drive that
 can't keep other people on the computer out, such as a stick with exFAT. If the folder is not there later, for its drive is not connected,
 the app says so and lets you try again or choose the folder. On a Mac the data stay in Application Support.
 
