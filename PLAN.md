@@ -360,8 +360,24 @@ file that somebody has changed since it read it. Stop ends all helpers with thei
 
 Design draft: `designs/harness.pen`. It combines the Claude Code and Codex desktop apps. It has no logo of theirs as its own,
 but each agent is shown with the real logo of its maker, in its own colours. Menus grow and fade in when they open and fade out
-when they close, and the mark of a segmented control slides to what was chosen; with the animations of Windows off, these and all
-that fades happen at once. Dialogs always appear at once.
+when they close, and the mark of a segmented control slides to what was chosen.
+
+**Nothing jumps.** What appears, goes, grows, shrinks or takes another place does so in a short, quiet movement, and what needs no
+movement stays where it is.
+
+- 100 ms for what goes away, 120 for a line of text that is added, 160 for what opens or folds, 200 for what takes another place or
+  for a large part, 240 at the most. No bounce, no overshoot, nothing one after the other. A new target starts from where a thing is now,
+  and no press is lost to a movement.
+- Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.
+- An answer to a question or an approval keeps its place for up to 400 ms, so that the next one comes there and the chat does not go
+  down and up.
+- The pane with a proposed change opens by itself once and stays until the turn is over, you close it or open another one. A further
+  change only changes what is in it.
+- Chats in the sidebar stand in the order in which you last wrote in them, or began them. What an agent does shows in the mark alone,
+  and under the pointer no row changes its place.
+- The message box of a new chat is as wide as that of any other, and glides down as the first message goes.
+- At once are what one types, another chat or page, tooltips, search, another theme and the size of the window. A dialog is there at
+  once, only the dark behind it fades.
 
 | Page | Holds |
 |---|---|
