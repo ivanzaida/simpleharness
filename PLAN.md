@@ -231,6 +231,13 @@ get the same approval check and log. Each server can be switched on or off. The 
   turn it off.
 - Removing a server asks first. The question says what is deleted from this computer with it: your sign-in to it, its locked
   values, or both.
+- The servers of Claude Code, Codex and dsh can be imported. When the app opens and has never shown this, it looks what they have, and
+  if there is a server that simpleharness does not have, a window lists them, ticked. It comes once: that it was shown is kept in the
+  database, whatever the answer was. With nothing found it is not shown, and the next start looks again. Afterwards the last line of the
+  page MCP servers says how many are left there, with "Import", which opens the same window.
+  - The same server in several programs is one line. One whose name another server here already has says so in orange and is not ticked.
+  - Keys and tokens come along, locked. A sign-in through the browser does not, and is made again. Nothing is read aloud, connected to or
+    started before "Import", and nothing is changed in the other programs.
 
 ### Agents
 

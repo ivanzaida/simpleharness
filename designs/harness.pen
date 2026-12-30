@@ -101679,6 +101679,707 @@
               ]
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "qMa3R",
+          "x": 16160,
+          "y": 3920,
+          "name": "Import MCP Servers",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "J0yO3",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "qPwbh",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "YiW8U": {
+                      "content": "New chat"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "c45Mr",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "QOnYq",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "VsQKU": {
+                          "fill": "$raised"
+                        },
+                        "cP69y": {
+                          "enabled": false,
+                          "fill": "$frame"
+                        },
+                        "j0ssy": {
+                          "enabled": false
+                        },
+                        "c9wqf": {
+                          "enabled": false
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "P0zOM",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        0,
+                        0,
+                        "$space-sm",
+                        0
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "qG109",
+                          "name": "New Chat Center",
+                          "width": 680,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-section",
+                            0
+                          ],
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "nUiL1",
+                              "name": "New Chat Heading",
+                              "width": "fill_container",
+                              "justifyContent": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "dJuR2",
+                                  "name": "New Chat Question",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-heading",
+                                  "fontWeight": "$weight-medium",
+                                  "content": "What should we work on in ferry-times?"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "m5nhA",
+                              "name": "Input Area",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "NHeWL",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Describe a task"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "claude"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "Claude Code"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "Opus 5.6 High"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "V6zfNW",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "uYvcO": {
+                                      "enabled": true
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "U9cA28",
+              "x": 0,
+              "y": 0,
+              "name": "Dialog Layer",
+              "width": 1536,
+              "height": 900,
+              "fill": "$scrim",
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "t6AI4",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Dialog",
+                  "width": 560,
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Import MCP servers?"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "kKpSu",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-md",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "HuPsp",
+                          "name": "Import Text",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "Your other programs have servers that simpleharness doesn’t. They stay there as they are.",
+                          "textGrowth": "fixed-width"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "HXPJS",
+                          "name": "Import Card",
+                          "width": "fill_container",
+                          "fill": "$raised",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "padding": "$space-xs",
+                          "children": [
+                            {
+                              "id": "dd9Ch",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "GitHub Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "square-check",
+                                  "fill": "$text"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "GitHub"
+                                },
+                                "Qx5cF": {
+                                  "enabled": true,
+                                  "content": "· api.githubcopilot.com"
+                                },
+                                "bp4ui": {
+                                  "enabled": true,
+                                  "content": "Claude Code, Codex"
+                                }
+                              }
+                            },
+                            {
+                              "id": "m7SVV",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Figma Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "square-check",
+                                  "fill": "$text"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Figma"
+                                },
+                                "Qx5cF": {
+                                  "enabled": true,
+                                  "content": "· mcp.figma.com"
+                                },
+                                "bp4ui": {
+                                  "enabled": true,
+                                  "content": "Claude Code, sign in again"
+                                }
+                              }
+                            },
+                            {
+                              "id": "wX6db",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Postgres Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "square-check",
+                                  "fill": "$text"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Postgres"
+                                },
+                                "Qx5cF": {
+                                  "enabled": true,
+                                  "content": "· uvx postgres-mcp"
+                                },
+                                "bp4ui": {
+                                  "enabled": true,
+                                  "content": "Codex"
+                                }
+                              }
+                            },
+                            {
+                              "id": "luxZD",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Playwright Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "square-check",
+                                  "fill": "$text"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Playwright"
+                                },
+                                "Qx5cF": {
+                                  "enabled": true,
+                                  "content": "· npx @playwright/mcp"
+                                },
+                                "bp4ui": {
+                                  "enabled": true,
+                                  "content": "Codex, dsh"
+                                }
+                              }
+                            },
+                            {
+                              "id": "kT672",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Sentry Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "square",
+                                  "fill": "$soft"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Sentry"
+                                },
+                                "Qx5cF": {
+                                  "enabled": true,
+                                  "content": "· mcp.sentry.dev"
+                                },
+                                "bp4ui": {
+                                  "enabled": true,
+                                  "content": "another one has this name",
+                                  "fill": "$attention"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "n2nAES",
+                          "name": "Keys Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "Keys and tokens come along into Windows Credential Manager. Each server starts once you have imported it.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "sniXz/eCKuh": {
+                      "content": "Not now"
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Import 4"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "r3S6Y",
+          "x": 17776,
+          "y": 3920,
+          "name": "Settings MCP Servers To Import",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "isogL",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "xbm7u",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "icon": "settings"
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "Settings"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "rZXsF",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "vyLSY",
+                      "type": "ref",
+                      "ref": "K1uSh8",
+                      "name": "Settings Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "ZCVKQ": {
+                          "fill": "$frame"
+                        },
+                        "EhQfr": {
+                          "fill": "$raised"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "v90lBt",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        "$space-section",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "QJklc",
+                          "name": "Page Column",
+                          "width": 800,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "children": [
+                            {
+                              "id": "J6mp5w",
+                              "type": "ref",
+                              "ref": "Q2X8mD",
+                              "name": "Page Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K1fJWB": {
+                                  "content": "Every agent can use the servers you switch on. Except in Autopilot, their tools ask before they run."
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "scKbL",
+                              "name": "Servers Card",
+                              "width": "fill_container",
+                              "fill": "$raised",
+                              "cornerRadius": "$radius-xl",
+                              "layout": "vertical",
+                              "children": [
+                                {
+                                  "id": "M4USF",
+                                  "type": "ref",
+                                  "ref": "DNAuW",
+                                  "name": "GitHub Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "R9dVqD": {
+                                      "icon": "chevron-down"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "XeizK",
+                                  "type": "ref",
+                                  "ref": "dueh9",
+                                  "name": "GitHub Details",
+                                  "width": "fill_container",
+                                  "variant": {
+                                    "state": "connected"
+                                  }
+                                },
+                                {
+                                  "id": "HNO2w",
+                                  "type": "ref",
+                                  "ref": "DNAuW",
+                                  "name": "Postgres Row",
+                                  "width": "fill_container",
+                                  "stroke": "$line",
+                                  "strokeWidth": {
+                                    "top": 1
+                                  },
+                                  "strokeAlignment": "inner",
+                                  "descendants": {
+                                    "CDFua": {
+                                      "content": "Postgres"
+                                    },
+                                    "ZQjj1": {
+                                      "content": "uvx postgres-mcp --access-mode=restricted"
+                                    },
+                                    "i5YyQK": {
+                                      "content": "6 tools"
+                                    },
+                                    "wbHEN": {
+                                      "variant": {
+                                        "state": "on"
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "ublR4",
+                                  "type": "ref",
+                                  "ref": "DNAuW",
+                                  "name": "Playwright Row",
+                                  "width": "fill_container",
+                                  "stroke": "$line",
+                                  "strokeWidth": {
+                                    "top": 1
+                                  },
+                                  "strokeAlignment": "inner",
+                                  "descendants": {
+                                    "CDFua": {
+                                      "content": "Playwright"
+                                    },
+                                    "ZQjj1": {
+                                      "content": "npx -y @playwright/mcp@latest --browser msedge --isolated --caps vision,pdf --out…"
+                                    },
+                                    "i5YyQK": {
+                                      "enabled": false
+                                    },
+                                    "wbHEN": {
+                                      "variant": {
+                                        "state": "off"
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "Jksgb",
+                                  "type": "ref",
+                                  "ref": "DNAuW",
+                                  "name": "Figma Row",
+                                  "width": "fill_container",
+                                  "stroke": "$line",
+                                  "strokeWidth": {
+                                    "top": 1
+                                  },
+                                  "strokeAlignment": "inner",
+                                  "descendants": {
+                                    "CDFua": {
+                                      "content": "Figma"
+                                    },
+                                    "ZQjj1": {
+                                      "content": "https://mcp.figma.com/mcp"
+                                    },
+                                    "i5YyQK": {
+                                      "fill": "$attention",
+                                      "content": "Not signed in"
+                                    },
+                                    "Jbp6x": {
+                                      "enabled": true
+                                    },
+                                    "Jbp6x/Lfd5y": {
+                                      "content": "Sign in"
+                                    },
+                                    "wbHEN": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "J7MxCN",
+                                  "type": "ref",
+                                  "ref": "DJs6c",
+                                  "name": "Left to Import Row",
+                                  "width": "fill_container",
+                                  "height": 44,
+                                  "padding": [
+                                    "$space-xs",
+                                    "$space-lg"
+                                  ],
+                                  "stroke": "$line",
+                                  "strokeWidth": {
+                                    "top": 1
+                                  },
+                                  "strokeAlignment": "inner",
+                                  "descendants": {
+                                    "iMpUS": {
+                                      "enabled": false
+                                    },
+                                    "uc2vD": {
+                                      "type": "frame",
+                                      "id": "l5soGt",
+                                      "name": "Name Cell",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "a7IA5",
+                                          "name": "Row Name",
+                                          "fill": "$soft",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-label",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "3 more in Claude Code and Codex"
+                                        }
+                                      ]
+                                    },
+                                    "l44cJv": {
+                                      "content": ""
+                                    },
+                                    "n8v7n": {
+                                      "enabled": true
+                                    },
+                                    "n8v7n/Lfd5y": {
+                                      "content": "Import"
+                                    },
+                                    "kgkqb": {
+                                      "enabled": false
+                                    },
+                                    "R0ygx3": {
+                                      "enabled": false
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "AMpez",
+                              "type": "ref",
+                              "ref": "udMCX",
+                              "name": "Built-in Card",
+                              "width": "fill_container"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     },
