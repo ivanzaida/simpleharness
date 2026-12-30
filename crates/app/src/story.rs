@@ -174,7 +174,6 @@ pub struct AtWork {
   pub since: u64,
   /// When the last of a text came, to half a second.
   pub wrote: u64,
-  /// The steps since the last text that are over, which have no line of their own yet.
   pub made: Made,
   /// These alone are told of while there are any. The one that runs longest comes first.
   pub running: Arc<[Arc<Line>]>,
@@ -183,7 +182,6 @@ pub struct AtWork {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Made {
   pub steps: usize,
-  /// When the first of them began. It says nothing without a step.
   pub since: u64,
   pub lines: Arc<[Arc<Line>]>,
 }

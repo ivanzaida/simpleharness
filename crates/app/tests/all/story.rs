@@ -59,7 +59,6 @@ fn lines(chat: &Conversation) -> Vec<String> {
   read(&folded(chat))
 }
 
-/// The steps at work as the line that they are once a text follows.
 fn folded(chat: &Conversation) -> Vec<Arc<Line>> {
   const TEXT: &str = "And then.";
   let now = told(chat);

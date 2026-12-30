@@ -657,7 +657,8 @@ What the screens share:
     has taken, after three seconds: "Checking the whole workspace for warnings 15 steps 1 min 39 s". A click shows the steps below it,
     as folded steps are shown, and more come there as they begin. Without steps the time is that of what it says.
   - When a text comes, the steps before it fold into the grey line above that text, and the count begins anew. That line is open only
-    if you had opened one of these steps yourself.
+    if you had opened one of these steps yourself, and not because you had looked at the list. Above a line that says that the chat
+    was summed up, it stays open if the list was.
   - What always stands alone, such as a helper or a command in the background, has its line above this one. It is not counted, and
     the count goes on over it.
   - While a question or an approval waits and nothing else runs, the steps so far are in the grey line above it, and in
@@ -692,7 +693,8 @@ What the screens share:
     marks it with `"thinking_display":"updates"`.
   - Thoughts divide no steps that are put together in one line, and that line does not name them. Opened, it shows them in their place.
 - A model that does not answer: a line in place of the step at work, "No answer yet", with when it is asked again and which attempt
-  that is, as far as the agent tells. It goes with the next step.
+  that is, as far as the agent tells. It goes with the next step. Once there are steps since the last text, the line at work says it
+  itself, as it does while the agent sums up the older part of the chat: they stay in it, and what you have opened stays open.
 - Windows tells you when an agent is done, has a question or a plan, needs your yes or has stopped, unless you have that chat before
   you: which agent, which chat of which project, and the first words. A click opens the chat, and once you see it the notice is gone.
   Under General you can have only those that need you, or none.

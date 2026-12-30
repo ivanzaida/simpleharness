@@ -11,7 +11,7 @@ fn whole_goes_on_when_the_runner_was_killed() {
     let computer = Computer::with_the_project();
     let mut window = Window::open(&computer, hands);
     window.says("silent, please");
-    window.last_with_text("unanswered-", "No answer yet");
+    window.last_with_text("at-work", "No answer yet");
     // What is saved comes up to half a second after what is shown.
     window.until("all of it is saved", |_| computer.has_written(r#""retry""#));
     computer.kills_the_next_runner_at_its_start();

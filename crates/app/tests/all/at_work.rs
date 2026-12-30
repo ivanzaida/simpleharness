@@ -222,7 +222,8 @@ fn painted(screen: &mut Screen<'_>) -> Painted {
   let mut below: Vec<_> = in_view.map(middle).filter(|y| *y > work + LINE).collect();
   below.sort_by(f32::total_cmp);
   below.dedup_by_key(|y| y.round());
-  let is_a_frame = |rect: &&RectCmd| rect.stroke[0] > 0.0 && rect.width > 300.0 && is_in_view(rect.x, rect.y) && rect.y < work;
+  let is_a_frame =
+    |rect: &&RectCmd| rect.stroke[0] > 0.0 && rect.width > 300.0 && is_in_view(rect.x, rect.y) && rect.y < work;
   let mut frames = list.rects.iter().filter(is_a_frame).map(|rect| Frame {
     top: rect.y,
     height: rect.height,
@@ -278,7 +279,9 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
     let mut comes = None;
     while let Some(beat) = beats.next_if(|beat| beat.at <= now) {
       stage.chat(CSV, |chat| (beat.plays)(chat));
-      comes = Some(beat.moves).filter(|moves| matches!(moves, Moves::Plan | Moves::Text)).or(comes);
+      comes = Some(beat.moves)
+        .filter(|moves| matches!(moves, Moves::Plan | Moves::Text))
+        .or(comes);
       if thinks && beat.moves != Moves::Thoughts {
         folds_until = now + 3 * TICK;
       }
@@ -306,11 +309,17 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
         Some(Moves::Plan) => {
           let is_new = stands.plan.filter(|_| stood.plan.is_none());
           let room = is_new.map_or(0.0, |plan| plan.height + 2.0 * AROUND_THE_PLAN - BETWEEN_PARTS);
-          assert!((lower - room).abs() < 0.75, "after {now} ms: {stands:?}, before {stood:?}");
+          assert!(
+            (lower - room).abs() < 0.75,
+            "after {now} ms: {stands:?}, before {stood:?}"
+          );
         }
         Some(Moves::Text) => {
           // The line of the last thought was there before, and has the steps in it now.
-          assert!((lower - A_TEXT).abs() < 0.75, "after {now} ms: {stands:?}, before {stood:?}");
+          assert!(
+            (lower - A_TEXT).abs() < 0.75,
+            "after {now} ms: {stands:?}, before {stood:?}"
+          );
         }
         _ => {
           pushed |= !stands.stands_as(&stood);

@@ -17,7 +17,6 @@ use crate::story::{Key, Plan};
 
 const MOST: usize = 8;
 const NEXT: usize = 3;
-/// More than between the other parts of a reply.
 const AROUND_ITS_FRAME: f32 = Space::Xs.px();
 
 #[derive(Clone, PartialEq)]
