@@ -90,6 +90,17 @@ without the other.
   Memory that is refused is no panic: Windows ends the program at once. For the window the next start takes that from Windows' own
   record and adds a line with its code. Windows needs some seconds to write that record; after a quicker start it is told of at the
   one after. The runner leaves nothing in that case, for it asks Windows for no record, and on a Mac neither does.
+- **A report of a crash** is sent only if the person wants it. Not built yet; drawn as `Crashed Last Time`, `Crashed What Is Sent` and
+  `Settings General Crash Reports`.
+  - After a crash a card above the message box asks, in place of the line about `faults.txt`: "Send report" or "Don't send". "What is
+    sent" shows all of it: the program with its version and build, the version of Windows, the time, the place in the code, the way
+    there as numbers, and a random number, new for each report. Never what the panic says, nor a name of a folder or another program.
+  - "Always send" counts together with "Send report", and from then on nobody is asked. General has "Ask each time", which is how it
+    begins, "Always" and "Never".
+  - It goes to our GlitchTip, `errors.lurq.dev`, and only from a copy that the installer has put there. The version is the one on
+    Shipmap. A program has no symbols in it: the PDBs of each release go to GlitchTip before anybody gets it, and turn the numbers
+    into places in the code there.
+  - Where Windows ends the window at once, the report has only the code of that. From a Mac nothing is sent yet.
 - **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window lists the chats that wait for you, then
   those in which an agent works, then those with only a command, then those with planned messages, and asks: close and keep working, or
   stop everything and close. The cross leaves the window open. With no window, nothing left to do and no message planned for later, the
@@ -214,7 +225,11 @@ You plan one yourself, or an agent does with `schedule`. `docs/tools/later.md` s
 ### Your MCP servers
 
 The runner connects to the servers you add and passes their tools on to every agent through the same tool server, so they
-get the same approval check and log. Each server can be switched on or off. The built-in tools are always on.
+get the same approval check and log. The built-in tools are always on. A server is switched in two places:
+
+- **In a chat**, in the menu under the message box, for this chat alone, with its helpers. It stays so for the chat, also after a restart,
+  and a chat that begins from it takes it along. "74 tools on" counts what is on there.
+- **On the page MCP servers**, for all chats: those there are, also where it was switched otherwise before, and those that come.
 
 - On the web (streamable HTTP): an address and any number of headers. A server that needs a sign-in opens it in your
   browser. Its row waits for you there and can be cancelled; once you are signed in, the opened row has "Sign out". For a server
@@ -356,8 +371,24 @@ file that somebody has changed since it read it. Stop ends all helpers with thei
 
 Design draft: `designs/harness.pen`. It combines the Claude Code and Codex desktop apps. It has no logo of theirs as its own,
 but each agent is shown with the real logo of its maker, in its own colours. Menus grow and fade in when they open and fade out
-when they close, and the mark of a segmented control slides to what was chosen; with the animations of Windows off, these and all
-that fades happen at once. Dialogs always appear at once.
+when they close, and the mark of a segmented control slides to what was chosen.
+
+**Nothing jumps.** What appears, goes, grows, shrinks or takes another place does so in a short, quiet movement, and what needs no
+movement stays where it is.
+
+- 100 ms for what goes away, 120 for a line of text that is added, 160 for what opens or folds, 200 for what takes another place or
+  for a large part, 240 at the most. No bounce, no overshoot, nothing one after the other. A new target starts from where a thing is now,
+  and no press is lost to a movement.
+- Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.
+- An answer to a question or an approval keeps its place for up to 400 ms, so that the next one comes there and the chat does not go
+  down and up.
+- The pane with a proposed change opens by itself once and stays until the turn is over, you close it or open another one. A further
+  change only changes what is in it.
+- Chats in the sidebar stand in the order in which you last wrote in them, or began them. What an agent does shows in the mark alone,
+  and under the pointer no row changes its place.
+- The message box of a new chat is as wide as that of any other, and glides down as the first message goes.
+- At once are what one types, another chat or page, tooltips, search, another theme and the size of the window. A dialog is there at
+  once, only the dark behind it fades.
 
 | Page | Holds |
 |---|---|
@@ -468,10 +499,10 @@ What the screens share:
     is one, below the line at work or the row under a reply. Scrolled up, it stays where you read and goes on behind the message box,
     right up to its edge. Its scroll bar goes down past the box, and the wheel scrolls it over the box as well, unless the text in the
     box can scroll.
-  - Scrolled up, a round button above the message box leads back to the end. While an agent works three dots move in it, and else, and
-    always under the mouse, it has an arrow. A blue mark on it says that an answer has come since, until you are at the end.
-    How the dots move says who works: with Codex one after the other grows brighter, with Claude Code one after the other grows larger,
-    and with every other agent they hop one after the other. They stand still where Windows shows no animations.
+  - Scrolled up, a round button above the message box leads back to the end. While an agent works three dots move in it, in the
+    colour of that agent as in the chat, and else, and always under the mouse, it has an arrow. A blue mark on it says that an answer
+    has come since, until you are at the end.
+    The dots hop one after the other, as those in the chat do. They stand still where Windows shows no animations.
   - An agent can show a picture of the project or a trusted folder in a reply or a proposed plan with
     `![Desert](design/desert.png)`: as large as one of a message, in its place, its name below it. Several stand in a row, each
     at most 214 wide. It is the file as it is when the reply comes into view, and is read anew when you come back to the chat.
@@ -1028,11 +1059,11 @@ and its helpers is on the page `Worktrees and Helpers`.
   reason, until the chat releases it.
 - Between an agent and its helpers: none of it asks you, for a helper never may do more than its agent, and none of it counts as your
   word. Stop ends both. Helpers write only to their agent, not to each other.
-  - The agent writes to a helper, "Wrote to winter", and a press shows the message. The helper gets it after its step, and until then the
-    line says "not read yet". A helper that is done begins again with it. If it never read it, the line says why: "stopped before it
-    read this", in grey after your Stop and else in orange.
-  - A helper asks its agent and waits, in grey "waits for Claude Code", for you need do nothing. The question stands in the chat as
-    "From tests". If the agent waited for that helper, `delegate` answers it with the question, the step says "has a question", and
+  - The agent writes to a helper, "@winter" and its words. The helper gets it after its step, and until then "Not read yet" stands
+    below. A helper that is done begins again with it. If it never read it, the line says why: "Stopped before it read this", in grey
+    after your Stop and else in orange.
+  - A helper asks its agent and waits, in grey "waits for Claude Code", for you need do nothing. The question stands in the chat under
+    the name of the helper. If the agent waited for that helper, `delegate` answers it with the question, the step says "has a question", and
     after its answer the agent waits for the helper again. If it works on something else, the question waits in a row above the message
     box, "after this step", without a cross.
   - If the agent ends its turn without an answer, a turn begins by itself with the question. If none can begin, the helper is told so and
@@ -1052,8 +1083,12 @@ and its helpers is on the page `Worktrees and Helpers`.
   stopped; a message of yours lets that chat go on too. Stop ends the turn of its chat, and the question in both.
 - A chat that cannot start, because its account is at its limit or signed out, does not get the message. The sender is told why, and
   the app does not try again by itself. An archived chat is not on the list.
-- You see every message: in the chat that sends it as a line, in the other one apart from your own messages, each with a link to the
-  other chat.
+- You see every message, and the two agents as in a group chat. What the agent of this chat writes to another one stands among its own
+  words and begins with "@" and the name of that chat. What comes from there stands under the symbol and the name of its agent with the
+  name of its chat, and begins with "@" and the name of this one. A press on either name leads to the other chat. A long message is cut
+  after eight lines, with "Show more". Below it stands in small letters what became of it, if that is not simply that it was read:
+  "Not read yet", or in orange why it was not delivered. These messages are never folded into the steps around them. Your own stay
+  where they are, in their bubble at the right.
 - A file that a chat holds cannot be changed by another one: the runner refuses it and says who has it, since when and why. For a tool
   of an MCP server it can do so only where the call names the file, and a command is not looked into. A card "Held files" beside the
   chat shows those of all chats of the project, three and then "Show more", with the folder where two have the same name. First come

@@ -272,7 +272,7 @@ fn drawn_a_copy_button_stands_beside_the_heading() {
       let output = Output {
         id: id.into(),
         label: "Sent".into(),
-        has_heading: true,
+        heading: Some("Sent".into()),
         printed: Signal::new(Printed {
           pieces: vec!["{}".into()],
           is_there: true,
