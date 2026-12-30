@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use simpleharness_ui::step::State;
 
-use crate::story::{AtWork, Does, Line, Says};
+use crate::story::{AtWork, Does, Line, Says, Unanswered};
 
 /// What is over before is not told of, and what is told of stands at least as long.
 const MOMENT: u64 = 500;
@@ -11,13 +11,17 @@ const COUNTS_AFTER: u64 = 3000;
 /// An agent that has written its text can work for a minute on what it calls next, and says nothing of it.
 const WRITES_NO_MORE: u64 = 2000;
 
+type Steps = Arc<[Arc<Line>]>;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Now {
   Thinks,
   Writes,
   Waits,
+  Unanswered(Unanswered),
+  SumsUp,
   /// The one that runs longest comes first.
-  Runs(Arc<[Arc<Line>]>),
+  Runs(Steps),
 }
 
 impl Now {
@@ -27,6 +31,7 @@ impl Now {
 
   fn is_still(&self, other: &Self) -> bool {
     match (self, other) {
+      (Self::Unanswered(_), Self::Unanswered(_)) => true,
       (Self::Runs(one), Self::Runs(two)) => one.first().map(|line| line.key) == two.first().map(|line| line.key),
       _ => self == other,
     }
@@ -40,7 +45,7 @@ pub struct Told {
   pub counts: bool,
   pub steps: usize,
   /// Those that still run and have for long enough. The one that runs longest comes first.
-  pub running: Arc<[Arc<Line>]>,
+  pub running: Steps,
 }
 
 #[derive(Default)]
@@ -58,11 +63,7 @@ impl Pace {
       *self = Self::default();
     }
     self.turn = work.turn;
-    let (is, next) = self.is_at(now, work);
-    let running = match &is.0 {
-      Now::Runs(running) => running.clone(),
-      _ => Arc::default(),
-    };
+    let (is, running, next) = self.is_at(now, work);
     let (is, until) = self.stays(now, is, next);
     let (says, since) = self.told.insert(is).clone();
     let first = running.first().and_then(|line| self::since(line));
@@ -86,7 +87,7 @@ impl Pace {
     (told, next)
   }
 
-  fn is_at(&mut self, now: u64, work: &AtWork) -> ((Now, u64), Option<u64>) {
+  fn is_at(&mut self, now: u64, work: &AtWork) -> ((Now, u64), Steps, Option<u64>) {
     let steps = || work.running.iter().filter_map(|line| Some((since(line)?, line)));
     let is_long = |since: u64| since + MOMENT <= now;
     let long: Arc<[_]> = steps()
@@ -100,8 +101,12 @@ impl Pace {
     let next = next.filter(|since| !is_long(*since)).map(|since| since + MOMENT);
     let next = next.chain(writes_until).min();
     let first = long.first().and_then(|line| since(line));
-    let is = if let Some(since) = first {
-      (Now::Runs(long), since)
+    let is = if let Does::Unanswered(unanswered) = work.does {
+      (Now::Unanswered(unanswered), work.since)
+    } else if work.does == Does::SumsUp {
+      (Now::SumsUp, work.since)
+    } else if let Some(since) = first {
+      (Now::Runs(long.clone()), since)
     } else if writes_until.is_some() {
       (Now::Writes, work.since)
     } else if waits && is_long(work.since) {
@@ -118,7 +123,7 @@ impl Pace {
     if is.0 != Now::Thinks {
       self.thinks_since = None;
     }
-    (is, next)
+    (is, long, next)
   }
 
   fn stays(&mut self, now: u64, is: (Now, u64), next: Option<u64>) -> ((Now, u64), Option<u64>) {
@@ -282,6 +287,30 @@ mod tests {
       ..writes
     };
     assert_eq!(says(&mut pace, 41_000, &goes_on).0, "Writes");
+  }
+
+  #[test]
+  fn at_work_says_that_no_answer_has_come_and_keeps_its_steps() {
+    let mut pace = Pace::default();
+    let runs = AtWork {
+      made: made(2, 1000),
+      ..work(Does::Waits, 9000, &[(8, 9000)])
+    };
+    assert_eq!(pace.at(9800, &runs).0.now, Now::Runs(runs.running.clone()));
+    let asks = |attempt| Unanswered {
+      attempt,
+      of: Some(4),
+      at: 20_000,
+    };
+    for attempt in [2, 3] {
+      let silent = AtWork {
+        does: Does::Unanswered(asks(attempt)),
+        ..runs.clone()
+      };
+      let (told, _) = pace.at(10_500, &silent);
+      assert_eq!(told.now, Now::Unanswered(asks(attempt)));
+      assert_eq!((told.steps, told.since, told.running.len()), (3, 1000, 1));
+    }
   }
 
   #[test]

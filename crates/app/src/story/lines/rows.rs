@@ -89,7 +89,6 @@ impl Rows {
     self.0.iter().flat_map(|row| &row.lines)
   }
 
-  /// Of all rows that are held, and the entry behind which they stand.
   pub fn made(&self, items: &[Item]) -> (u64, Made) {
     let behind = self.0[..self.begins_anew(items)].last();
     let behind = behind.map_or(0, |row| items[row.first()].number);
@@ -107,6 +106,11 @@ impl Rows {
       all.lines = lines.into();
     }
     (behind, all)
+  }
+
+  pub fn has_steps_to_hold(&self, items: &[Item]) -> bool {
+    let mut held = self.0[self.begins_anew(items)..].iter();
+    held.any(|row| row.kind == Kind::Steps && row.items.iter().any(|at| items[*at].step().is_some()))
   }
 
   fn begins_anew(&self, items: &[Item]) -> usize {

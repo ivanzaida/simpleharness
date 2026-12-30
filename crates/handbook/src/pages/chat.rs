@@ -727,6 +727,27 @@ fn at_work(ctx: &mut Ctx) -> Shown {
     ),
     (
       COLUMN,
+      "No answer yet, after several steps",
+      after(
+        15,
+        line(
+          "work-unanswered",
+          Does::Unanswered {
+            again: now + 8000,
+            attempt: (3, Some(10)),
+          },
+          99,
+          below(false),
+        ),
+      ),
+    ),
+    (
+      COLUMN,
+      "Summing up after several steps",
+      after(15, line("work-sums-up", Does::SumsUp, 99, below(false))),
+    ),
+    (
+      COLUMN,
       "Codex",
       of("Codex", line("work-codex", Does::Thinks, 4, Opens::Nothing)),
     ),

@@ -2928,6 +2928,38 @@ fn story_says_who_has_summed_up_and_while_that_goes_on() {
 }
 
 #[test]
+fn story_the_line_at_work_says_that_no_answer_has_come_once_there_are_steps() {
+  let silent = |chat: &mut Conversation| {
+    chat.step(Step::Retry {
+      attempt: 2,
+      of: Some(4),
+      at: 9_000,
+    });
+  };
+  let mut chat = begun();
+  chat.text("One.");
+  silent(&mut chat);
+  assert_eq!(told(&chat).work, None);
+  assert!(matches!(last(&told(&chat)).says, Says::Unanswered(_)));
+
+  chat.calls("a", "read_file", json!({ "path": "a.rs" }));
+  chat.gives("a", "1");
+  let stood = lines(&chat);
+  silent(&mut chat);
+  let work = told(&chat).work.expect("it keeps its steps");
+  assert!(matches!(work.does, Does::Unanswered(unanswered) if unanswered.attempt == 2));
+  assert_eq!((work.made.steps, lines(&chat)), (1, stood.clone()));
+  chat.step(Step::SumsUp(SumsUp::Begun));
+  let work = told(&chat).work.expect("it keeps its steps");
+  assert_eq!((work.does, work.made.steps, lines(&chat)), (Does::SumsUp, 1, stood));
+
+  chat.ends(Ended::Stopped);
+  let now = told(&chat);
+  assert_eq!(now.work, None);
+  assert!(!now.lines.iter().any(|line| matches!(line.says, Says::SumsUp { .. })));
+}
+
+#[test]
 fn story_the_context_of_each_agent() {
   let usage = |fits: Option<u64>| {
     Step::Usage(Usage {

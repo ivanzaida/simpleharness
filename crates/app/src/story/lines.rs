@@ -158,7 +158,7 @@ impl SoFar {
     }
     let (chat, told) = (&mut self.chat, &mut self.told);
     chat.scripts.retain(|run, running| {
-      running.steps.settle(|_| false);
+      running.steps.settle(|_| None);
       running.run.steps = running.steps.lines_with_running();
       match &running.place {
         ScriptPlace::InCall(called) => {
@@ -183,7 +183,9 @@ impl SoFar {
     });
     let (thinking, asked) = (&chat.thinking, &chat.asked);
     let is_asked = asked.values().any(|asked| asked.in_chat());
-    chat.lane.settle(|lane| at_work(thinking, lane, is_asked).is_some());
+    chat
+      .lane
+      .settle(|lane| at_work(thinking, lane, is_asked).map(|(_, does, _)| does));
     let lines = chat.lane.lines();
     match self.untold_lines.is_empty() {
       true => told.lines = lines.clone(),
@@ -223,7 +225,12 @@ impl SoFar {
 pub fn at_work(does: &Activity, lane: &Lane, is_asked: bool) -> Option<(u64, Does, u64)> {
   // Other steps can go on while one waits for its answer.
   let does_now = does.does().filter(|_| !is_asked);
-  does_now.or_else(|| does.runs().filter(|_| !lane.running().is_empty()))
+  does_now.or_else(|| {
+    let (turn, waits, since) = does.runs()?;
+    let is_silent = lane.is_silent_after_steps().filter(|_| !is_asked);
+    let says = is_silent.or_else(|| (!lane.running().is_empty()).then_some(waits))?;
+    Some((turn, says, since))
+  })
 }
 
 pub fn work(does: &Activity, lane: &Lane, is_asked: bool, before: Option<&Arc<AtWork>>) -> Option<Arc<AtWork>> {

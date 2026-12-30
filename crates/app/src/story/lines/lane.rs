@@ -23,7 +23,9 @@ use crate::story::steps::goal::checked;
 use crate::story::steps::mail::Reader;
 use crate::story::steps::programs::Programs;
 use crate::story::steps::{Call, Handed, Shown, edited_alone, is_a_change, sum};
-use crate::story::{Asked, Compacts, CompactsEnd, End, Key, Line, Made, Run, Says, Showed, Step, Thinking, Word, plan};
+use crate::story::{
+  Asked, Compacts, CompactsEnd, Does, End, Key, Line, Made, Run, Says, Showed, Step, Thinking, Word, plan,
+};
 
 #[derive(Default)]
 pub struct Lane {
@@ -43,6 +45,7 @@ pub struct Lane {
   works_for: Option<Arc<str>>,
   has_broken_off: bool,
   holds_steps: bool,
+  is_silent_at_work: bool,
   last_end: Option<usize>,
   last_compacts: Option<usize>,
   was_checked: bool,
@@ -966,16 +969,29 @@ impl Lane {
     self.rows.made(&self.items)
   }
 
-  /// While `is_at_work`, the steps since the last text are in the line at work and have none of their own.
-  pub fn settle(&mut self, is_at_work: impl FnOnce(&Self) -> bool) {
+  /// That no answer has come yet is said by the line at work once it has steps, or they would lose it for that long.
+  pub fn is_silent_after_steps(&self) -> Option<Does> {
+    let says = match &self.items[self.waiting?].what {
+      What::Waits(Says::Unanswered(unanswered)) => Does::Unanswered(*unanswered),
+      What::Waits(Says::SumsUp { .. }) => Does::SumsUp,
+      _ => return None,
+    };
+    let has_steps = self.rows.has_steps_to_hold(&self.items) || !self.running().is_empty();
+    has_steps.then_some(says)
+  }
+
+  /// While something is `at_work`, the steps since the last text are in its line and have none of their own.
+  pub fn settle(&mut self, at_work: impl FnOnce(&Self) -> Option<Does>) {
     let has_changed = !self.touched.is_empty() || !self.before.is_empty();
     if has_changed {
       self.look_at_what_changed();
     }
     let goes_on = !self.has_broken_off && self.turns.last().is_some_and(|turn| turn.over.is_none());
-    // What says that no answer has come yet goes soon, and until then the steps would have a line above it.
-    let holds_steps = goes_on && (self.waiting.is_some() || is_at_work(self));
-    if mem::replace(&mut self.holds_steps, holds_steps) != holds_steps || has_changed {
+    let does = at_work(self).filter(|_| goes_on);
+    let is_silent = matches!(does, Some(Does::Unanswered(_) | Does::SumsUp));
+    let is_new = mem::replace(&mut self.holds_steps, does.is_some()) != does.is_some()
+      || mem::replace(&mut self.is_silent_at_work, is_silent) != is_silent;
+    if is_new || has_changed {
       self.build();
     }
   }
@@ -994,7 +1010,10 @@ impl Lane {
     let plan = self.plan_at_the_end();
     self.plan = plan.map(|line| keep(&self.before, self.plan.as_ref(), line));
     self.before.clear();
-    let lines: Vec<Arc<Line>> = self.rows.lines().chain(&self.plan).cloned().collect();
+    let silence = self.waiting.filter(|_| self.is_silent_at_work);
+    let silence = silence.map(|at| Key::Entry(self.items[at].number));
+    let lines = self.rows.lines().filter(|line| Some(line.key) != silence);
+    let lines: Vec<Arc<Line>> = lines.chain(&self.plan).cloned().collect();
     let is_same =
       lines.len() == self.lines.len() && lines.iter().zip(&*self.lines).all(|(new, old)| Arc::ptr_eq(new, old));
     if !is_same {

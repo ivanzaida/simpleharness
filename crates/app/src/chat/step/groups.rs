@@ -84,16 +84,20 @@ impl Whose<'_> {
       collect(chat, was_at_work, !at_work.is_empty(), &mut keep);
     }
     if !keep.is_empty() {
-      for line in come.iter().chain(at_work) {
-        restore(chat, line, &keep);
+      for line in come {
+        restore(chat, line, &keep, false);
+      }
+      for line in at_work {
+        restore(chat, line, &keep, true);
       }
     }
-    // Whoever is asked something while they read these steps still has them before them.
-    if was_unfolded && is_asked && at_work.is_empty() {
+    // Unlike a text, a question or a summary says nothing of these steps, and whoever reads them goes on.
+    let sums_up = |line: &Arc<Line>| matches!(line.says, Says::SummedUp { .. } | Says::Compacts(_));
+    if was_unfolded && at_work.is_empty() && (is_asked || come.iter().any(sums_up)) {
       let read = was_at_work.first().map(|line| entry_in(line));
       let group = come.iter().find(|line| read.is_some_and(|key| has(line, key)));
       if let Some(group) = group.filter(|line| matches!(line.key, Key::Several(_))) {
-        open(chat, group.key);
+        open(chat, group.key, false);
       }
     }
   }
@@ -108,7 +112,10 @@ impl Whose<'_> {
     for line in gone.iter().filter(is_there) {
       let fold = self.chat.fold(line.key);
       had_a_line = true;
-      was_open |= fold.get_untracked() == Fold::Open;
+      was_open |= match step_of(line).is_some_and(|step| step.opens.is_below()) {
+        true => fold.get_untracked() == Fold::Open,
+        false => is_unfolded(self.chat, self.helper, work),
+      };
       // Or the line that they get after the next text would open by itself.
       if matches!(line.key, Key::Several(_)) {
         set(&fold, Fold::AsItBegins);
@@ -148,24 +155,27 @@ fn collect(chat: &OpenChat, lines: &[Arc<Line>], in_group: bool, keep: &mut Hash
     } else if in_group && matches!(line.key, Key::Entry(_)) {
       // A visible file link has no fold of its own when a new subgroup forms around it.
       keep.insert(line.key);
-    } else if matches!(line.says, Says::Step(_) | Says::Thought(_)) && chat.fold(line.key).get_untracked() == Fold::Open
-    {
-      keep.insert(line.key);
+    } else if is_open(chat, line) {
+      // Else what the list at work has opened by itself would open the line above a text.
+      let counts = in_group || !has_opened_itself(chat, line.key);
+      if counts {
+        keep.insert(line.key);
+      }
       if let Says::Step(Step {
         opens: Opens::Steps(children),
         ..
       }) = &line.says
       {
-        collect(chat, children, true, keep);
+        collect(chat, children, counts, keep);
       }
     }
   }
 }
 
-fn restore(chat: &OpenChat, line: &Line, keep: &HashSet<Key>) {
+fn restore(chat: &OpenChat, line: &Line, keep: &HashSet<Key>, is_at_work: bool) {
   if let Says::Script(run) = &line.says {
     for step in run.steps.iter() {
-      restore(chat, step, keep);
+      restore(chat, step, keep, is_at_work);
     }
     return;
   }
@@ -191,20 +201,52 @@ fn restore(chat: &OpenChat, line: &Line, keep: &HashSet<Key>) {
     }) = &step.says
     {
       if calls.iter().any(&mut reveal) {
-        open(chat, step.key);
+        open(chat, step.key, is_at_work && !has_one_opened(chat, calls));
       }
     } else {
       reveal(step);
     }
   }
   if reveal_group {
-    open(chat, line.key);
+    open(chat, line.key, is_at_work && !has_one_opened(chat, steps));
   }
 }
 
-fn open(chat: &OpenChat, key: Key) {
+fn open(chat: &OpenChat, key: Key, by_itself: bool) {
   let fold = chat.fold(key);
   if fold.get_untracked() != Fold::Open {
     fold.set(Fold::Open);
+    set(&chat.own(key), ByItself(by_itself));
   }
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+struct ByItself(bool);
+
+fn has_opened_itself(chat: &OpenChat, key: Key) -> bool {
+  chat.own::<ByItself>(key).get_untracked() == ByItself(true)
+}
+
+pub(super) fn is_pressed(chat: &OpenChat, key: Key) {
+  set(&chat.own(key), ByItself(false));
+}
+
+fn step_of(line: &Line) -> Option<&Step> {
+  match &line.says {
+    Says::Step(step) => Some(step),
+    _ => None,
+  }
+}
+
+fn is_open(chat: &OpenChat, line: &Line) -> bool {
+  let can_open = match &line.says {
+    Says::Step(step) => step.opens.is_below(),
+    says => matches!(says, Says::Thought(_)),
+  };
+  can_open && chat.fold(line.key).get_untracked() == Fold::Open
+}
+
+fn has_one_opened(chat: &OpenChat, lines: &[Arc<Line>]) -> bool {
+  let is_opened = |line: &Arc<Line>| is_open(chat, line) && !has_opened_itself(chat, line.key);
+  lines.iter().any(is_opened)
 }

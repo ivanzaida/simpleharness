@@ -134,9 +134,10 @@ impl Helping {
 
   pub fn told(&mut self, is_asked: bool) -> Arc<Helper> {
     let (activity, works) = (&self.activity, self.now.stage == Stage::Works);
-    self
-      .lane
-      .settle(|lane| works && at_work(activity, lane, is_asked).is_some());
+    self.lane.settle(|lane| {
+      let (_, does, _) = at_work(activity, lane, is_asked).filter(|_| works)?;
+      Some(does)
+    });
     let over = self.now.over.as_ref().map(|(at, how)| (*at, how));
     let is_at = match over.or(self.broke_off.map(|at| (at, &Ended::Interrupted))) {
       None => match self.now.stage {

@@ -193,6 +193,8 @@ pub enum Does {
   Thinks,
   Writes,
   Waits,
+  Unanswered(Unanswered),
+  SumsUp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -417,6 +419,11 @@ pub enum Opens {
   Written(Arc<str>),
   Reason(Arc<str>),
   Message(Message),
+}
+impl Opens {
+  pub fn is_below(&self) -> bool {
+    !matches!(self, Self::Nothing | Self::Pane(_))
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

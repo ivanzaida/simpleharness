@@ -161,9 +161,8 @@ impl Step {
     self
   }
 
-  /// Dots in the colour of the agent then stand before it, and how many steps it has made behind it.
-  pub(crate) fn at_work(mut self, agent: Option<Arc<str>>, steps: Option<Arc<str>>) -> Self {
-    self.line.at_work = Some(AtWork { agent, steps });
+  pub(crate) fn at_work(mut self, agent: Option<Arc<str>>, steps: Option<Arc<str>>, again: Option<u64>) -> Self {
+    self.line.at_work = Some(AtWork { agent, steps, again });
     self
   }
 
@@ -255,6 +254,7 @@ impl From<Step> for Element {
 struct AtWork {
   agent: Option<Arc<str>>,
   steps: Option<Arc<str>>,
+  again: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -313,6 +313,9 @@ impl Line {
     let (Some(at_work), State::Running { since }) = (&self.at_work, self.state) else {
       return self.note(ctx).into_iter().collect();
     };
+    let again = at_work
+      .again
+      .map(|at| Element::component::<Counting>(Counts::Down { at }));
     let result = self.result.as_ref().map(|says| {
       let text = cut(note(says, Shade::Soft));
       whole_under_the_pointer(
@@ -332,7 +335,7 @@ impl Line {
       let counts = Counts::Up { since, behind: None };
       Element::component::<Counting>(counts)
     });
-    [result, steps, time].into_iter().flatten().collect()
+    [again, result, steps, time].into_iter().flatten().collect()
   }
 
   fn note(&self, ctx: &mut Ctx) -> Option<Element> {
@@ -632,10 +635,7 @@ pub fn unanswered(words: &Words, again: Option<u64>, attempt: Option<(u32, Optio
     Some(at) => Element::component::<Counting>(Counts::Down { at }),
     None => note(&words.t("step.trying_again"), Shade::Text).into(),
   };
-  let attempt = attempt.map(|(attempt, all)| match all {
-    Some(all) => words.t_args("step.attempt_of", [("attempt", attempt), ("all", all)]),
-    None => words.t_args("step.attempt", [("attempt", attempt)]),
-  });
+  let attempt = attempt.map(|attempt| attempt_of(words, attempt));
   Row::new()
     .height(HIGH)
     .max_width(ALL)
@@ -648,19 +648,32 @@ pub fn unanswered(words: &Words, again: Option<u64>, attempt: Option<(u32, Optio
     .into()
 }
 
-pub fn sums_up(words: &Words, since: u64) -> Element {
-  let says = words.t_parts("step.sums_up").into_iter().map(|part| match part {
-    Part::Text(text) => verb(text.trim()),
-    Part::Place(_) => cut(note(&words.t("step.sums_up_what"), Shade::Text)),
+pub(crate) fn attempt_of(words: &Words, (attempt, all): (u32, Option<u32>)) -> Arc<str> {
+  match all {
+    Some(all) => words.t_args("step.attempt_of", [("attempt", attempt), ("all", all)]),
+    None => words.t_args("step.attempt", [("attempt", attempt)]),
+  }
+}
+
+pub(crate) fn summing_up(words: &Words) -> (String, String) {
+  let parts = words.t_parts("step.sums_up");
+  let did = parts.iter().find_map(|part| match part {
+    Part::Text(text) => Some(text.trim().to_owned()),
+    Part::Place(_) => None,
   });
-  let says: Vec<Text> = says.collect();
+  (did.unwrap_or_default(), words.t("step.sums_up_what").to_string())
+}
+
+pub fn sums_up(words: &Words, since: u64) -> Element {
+  let (did, what) = summing_up(words);
   Row::new()
     .height(HIGH)
     .max_width(ALL)
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
     .child(works())
-    .with_children(says)
+    .child(verb(&did))
+    .child(cut(note(&what, Shade::Text)))
     .child(Element::component::<Counting>(Counts::Up { since, behind: None }))
     .into()
 }

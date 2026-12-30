@@ -209,7 +209,6 @@ fn is_the_plan_at_work(line: &Line) -> bool {
 struct Stands<'s> {
   live: Option<&'s Thinking>,
   held: &'s Held,
-  /// What the line at work holds, and shows only when it is opened.
   at_work: &'s [Arc<Line>],
   works: bool,
 }

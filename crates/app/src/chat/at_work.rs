@@ -28,7 +28,7 @@ use crate::chat::transcript::reading::Reading;
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat, lock};
 use crate::place::Pane;
-use crate::story::{AtWork, Key, Line, Opens, Says, Step};
+use crate::story::{AtWork, Key, Line, Opens, Says, Step, Unanswered};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -116,7 +116,9 @@ impl Component for AtWorkLine {
         if let Some(reading) = reading.as_ref().filter(|_| !was_open) {
           reading.opens(&element);
         }
-        if let [only] = &*steps {
+        if let [only] = &*steps
+          && step_of(only).is_none_or(|step| step.opens.is_below())
+        {
           if was_open {
             forget(&of.chat, only.key);
           }
@@ -290,6 +292,13 @@ impl AtWorkLine {
       Now::Thinks => return Does::Thinks,
       Now::Writes => return Does::Writes,
       Now::Waits => return Does::Waits,
+      Now::Unanswered(Unanswered { attempt, of, at }) => {
+        return Does::Unanswered {
+          again: *at,
+          attempt: (*attempt, *of),
+        };
+      }
+      Now::SumsUp => return Does::SumsUp,
       Now::Runs(steps) => steps,
     };
     let Some(step) = steps.first().and_then(|line| step_of(line)) else {
