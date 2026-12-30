@@ -9,7 +9,8 @@ On Windows they can also [use the programs on your PC](#let-agents-use-programs)
 With `/goal All tests pass` an agent works on by itself, turn after turn, until a command or a model says that this holds.
 It has no limit of time or cost, so look at it now and then; you can pause or end it at any moment.
 
-**There is no finished download yet.** You can build and install the app from this repository on Windows 11 x64.
+**[Download it](https://github.com/ivanzaida/simpleharness/releases/latest)** for Windows 11 x64, or build it from this repository.
+The installer is not signed by a publisher yet, so Windows may warn before it opens.
 On a Mac it runs as a preview: there is no browser pane, and agents cannot use your programs.
 
 ## What you need
@@ -63,8 +64,8 @@ The script leaves your chats, keys and settings in place.
 
 ## The installer
 
-On Windows 11 x64 `simpleharness-<version>-x64.msi` installs the app for you alone and never asks for an administrator. There is none to
-download yet. To build one, install the .NET SDK and WiX with `dotnet tool install --global wix --version 5.0.2`, then run
+On Windows 11 x64 `simpleharness-<version>-x64.msi` installs the app for you alone and never asks for an administrator. It is under
+[Releases](https://github.com/ivanzaida/simpleharness/releases). To build one, install the .NET SDK and WiX with `dotnet tool install --global wix --version 5.0.2`, then run
 
 ```powershell
 python scripts/dev.py release
