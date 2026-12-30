@@ -40,6 +40,8 @@ pub struct Plan {
   pub steps: Option<Vec<Element>>,
   /// Is made once, in `create`, as that of a step.
   pub on_press: Arc<dyn Fn() + Send + Sync>,
+  /// Not by itself for whoever reads further up.
+  pub moves: bool,
 }
 
 pub fn plan(words: &Words, plan: Plan) -> Element {
@@ -57,9 +59,9 @@ pub fn plan(words: &Words, plan: Plan) -> Element {
   let head = Row::new()
     .width(ALL)
     .overflow_visible()
-    .child(room_beside("before", around))
+    .child(room_beside("before", around).moves(plan.moves))
     .child(Column::new().flex(1.0).min_width(0.0).overflow_visible().child(head))
-    .child(room_beside("behind", around));
+    .child(room_beside("behind", around).moves(plan.moves));
   // As wide from the first frame on as in the end, or their words would wrap anew on the way.
   let steps = plan.steps.map(|steps| {
     let steps = Column::new()
@@ -75,10 +77,10 @@ pub fn plan(words: &Words, plan: Plan) -> Element {
     .overflow_visible()
     .rounded(Radius::Xl)
     .transition(motion::frame_comes())
-    .child(room_above("above", around))
+    .child(room_above("above", around).moves(plan.moves))
     .child(head)
-    .child(unfolds("steps", steps).above(Space::Sm.px()))
-    .child(room_above("below", around));
+    .child(unfolds("steps", steps).above(Space::Sm.px()).moves(plan.moves))
+    .child(room_above("below", around).moves(plan.moves));
   let column = match is_open {
     true => column.border_inside(1.0, Shade::Line),
     false => column,

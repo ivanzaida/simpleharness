@@ -13,6 +13,7 @@ use simpleharness_ui::motion::room_above;
 use simpleharness_ui::plan::{self, Fold as Row, PlanState, PlanStep};
 use simpleharness_ui::theme::Space;
 
+use crate::chat::transcript::reading::Reading;
 use crate::known::{Fold, OpenChat};
 use crate::story::{Key, Plan};
 
@@ -29,20 +30,24 @@ pub struct PlanLineProps {
 
 pub struct PlanLine {
   folding: Folding,
+  reading: Option<Reading>,
 }
 
 impl Component for PlanLine {
   type Props = PlanLineProps;
 
-  fn create(_: &mut Ctx) -> Self {
+  fn create(ctx: &mut Ctx) -> Self {
     Self {
       folding: Folding::new(),
+      reading: ctx.use_context(),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let PlanLineProps { chat, key, plan } = ctx.props::<PlanLineProps>().clone();
     let is_open = self.folding.is_open(&chat, key, plan.works);
+    let is_away = |reading: &Reading| reading.is_away().get_untracked();
+    let moves = self.folding.was_pressed(is_open) || !self.reading.as_ref().is_some_and(is_away);
     let done = plan.steps.iter().filter(|step| step.state == PlanState::Done).count();
     let words = Words::of(ctx);
     let shown = plan::Plan {
@@ -52,14 +57,15 @@ impl Component for PlanLine {
       all: plan.steps.len(),
       steps: is_open.then(|| steps(&words, &Keys::of(ctx), &chat, key, &plan)),
       on_press: self.folding.on_press(),
+      moves,
     };
     let around = if is_open { AROUND_ITS_FRAME } else { 0.0 };
     Column::new()
       .width(Dimension::Pct(100.0))
       .overflow_visible()
-      .child(room_above("above-it", around))
+      .child(room_above("above-it", around).moves(moves))
       .child(plan::plan(&words, shown))
-      .child(room_above("below-it", around))
+      .child(room_above("below-it", around).moves(moves))
   }
 }
 
@@ -114,17 +120,20 @@ fn around_the_one_at_work(steps: &[PlanStep]) -> Range<usize> {
 
 pub(super) struct Folding {
   line: Ref<Option<(Signal<Fold>, bool)>>,
+  pressed: Ref<Option<bool>>,
   on_press: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Folding {
   pub(super) fn new() -> Self {
     let line: Ref<Option<(Signal<Fold>, bool)>> = Ref::new(None);
+    let pressed = Ref::new(None);
     let on_press = {
-      let line = line.clone();
+      let (line, pressed) = (line.clone(), pressed.clone());
       Arc::new(move || {
         if let Some((fold, works)) = line.get() {
           let is_open = is_open(fold.get_untracked(), works);
+          pressed.set(Some(!is_open));
           fold.set(match !is_open {
             // Or what was folded and opened again would stay open after its turn.
             opens if opens == works => Fold::AsItBegins,
@@ -134,7 +143,16 @@ impl Folding {
         }
       })
     };
-    Self { line, on_press }
+    Self {
+      line,
+      pressed,
+      on_press,
+    }
+  }
+
+  /// Else it opened or folded by itself.
+  fn was_pressed(&self, is_open: bool) -> bool {
+    self.pressed.get() == Some(is_open)
   }
 
   pub(super) fn is_open(&self, chat: &OpenChat, key: Key, works: bool) -> bool {

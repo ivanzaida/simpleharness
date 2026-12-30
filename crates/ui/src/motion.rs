@@ -306,6 +306,7 @@ pub struct Unfolds {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Unfolded {
   above: f32,
+  is_still: bool,
   comes: Option<f32>,
 }
 
@@ -313,6 +314,12 @@ impl Unfolds {
   /// The distance to what stands above it, which has to grow and go with it.
   pub fn above(mut self, above: f32) -> Self {
     self.shown.above = above;
+    self
+  }
+
+  /// `false` has it open or folded at once, as for whoever reads further up.
+  pub fn moves(mut self, moves: bool) -> Self {
+    self.shown.is_still = !moves;
     self
   }
 
@@ -370,7 +377,8 @@ impl Component for Unfolding {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let (above, is_still) = (ctx.props::<Unfolded>().above, ctx.reduced_motion());
+    let Unfolded { above, is_still, .. } = *ctx.props::<Unfolded>();
+    let is_still = is_still || ctx.reduced_motion();
     let inside = ctx.children().to_vec();
     let is_open = !inside.is_empty();
     let was_open = self
@@ -543,22 +551,50 @@ impl Component for Growing {
 }
 
 /// Room of its own that becomes higher or lower, for a distance that changes together with what [`unfolds`].
-pub fn room_above(id: &str, high: f32) -> Element {
+pub fn room_above(id: &str, high: f32) -> Distance {
   room(id, Side::High, high)
 }
 
-pub fn room_beside(id: &str, wide: f32) -> Element {
+pub fn room_beside(id: &str, wide: f32) -> Distance {
   room(id, Side::Wide, wide)
 }
 
-fn room(id: &str, side: Side, long: f32) -> Element {
-  Element::component_keyed::<Room>(id, RoomProps { side, long })
+fn room(id: &str, side: Side, long: f32) -> Distance {
+  Distance {
+    id: id.into(),
+    room: RoomProps {
+      side,
+      long,
+      moves: true,
+    },
+  }
+}
+
+#[must_use = "it is an element once it is put into one"]
+pub struct Distance {
+  id: Arc<str>,
+  room: RoomProps,
+}
+
+impl Distance {
+  /// `false` has it there at once, as for whoever reads further up.
+  pub fn moves(mut self, moves: bool) -> Self {
+    self.room.moves = moves;
+    self
+  }
+}
+
+impl From<Distance> for Element {
+  fn from(distance: Distance) -> Self {
+    Element::component_keyed::<Room>(distance.id, distance.room)
+  }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct RoomProps {
   side: Side,
   long: f32,
+  moves: bool,
 }
 
 struct Room {
@@ -584,7 +620,8 @@ impl Component for Room {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let (RoomProps { side, long }, is_still) = (*ctx.props::<RoomProps>(), ctx.reduced_motion());
+    let RoomProps { side, long, moves } = *ctx.props::<RoomProps>();
+    let is_still = !moves || ctx.reduced_motion();
     let before = self.long.lock().unwrap_or_else(PoisonError::into_inner).replace(long);
     if let Some(before) = before.filter(|before| *before != long) {
       if is_still || !self.moved.is_in_view() {

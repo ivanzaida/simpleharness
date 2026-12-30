@@ -126,6 +126,7 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
     },
     at_end: None,
     keeps_its_height: false,
+    moves: true,
     on_room: None,
     below: None,
   }
@@ -136,6 +137,7 @@ pub struct Step {
   line: Line,
   at_end: Option<Element>,
   keeps_its_height: bool,
+  moves: bool,
   on_room: Option<Box<dyn Fn(MouseEvent) + Send + Sync>>,
   below: Option<Element>,
 }
@@ -208,6 +210,12 @@ impl Step {
     self
   }
 
+  /// `false` has it open or folded at once, as for whoever reads further up.
+  pub fn moves(mut self, moves: bool) -> Self {
+    self.moves = moves;
+    self
+  }
+
   pub fn below(mut self, below: impl Into<Element>) -> Self {
     self.below = Some(below.into());
     self
@@ -217,7 +225,11 @@ impl Step {
 impl From<Step> for Element {
   fn from(step: Step) -> Self {
     let can_open = matches!(step.line.opens, Opens::Below { .. }) || step.below.is_some();
-    let below = can_open.then(|| unfolds(&format!("{}-below", step.line.id), step.below).above(Space::Sm.px()));
+    let below = can_open.then(|| {
+      unfolds(&format!("{}-below", step.line.id), step.below)
+        .above(Space::Sm.px())
+        .moves(step.moves)
+    });
     let at_end = step.at_end.map(|at_end| {
       let at_end = Row::new().flex_shrink(0.0).child(at_end);
       match step.keeps_its_height {

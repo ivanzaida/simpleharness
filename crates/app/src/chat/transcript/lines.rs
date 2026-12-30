@@ -36,6 +36,8 @@ pub enum Item {
     above: f32,
     head: Option<Key>,
     beside: Option<Under>,
+    /// lurq asks for the height of every line of a chat in each frame in which one of them changes its own.
+    about: f32,
   },
   AtWork {
     above: f32,
@@ -113,9 +115,9 @@ impl Item {
 
   fn height(&self, reading: &Reading) -> f32 {
     match self {
-      Self::Line { line, above, .. } => {
+      Self::Line { line, above, about, .. } => {
         let known = reading.height(line.row());
-        known.unwrap_or_else(|| above + about(&line.says))
+        known.unwrap_or_else(|| above + about)
       }
       Self::AtWork { above, .. } => reading.height(Key::AtWork).unwrap_or(above + ROW),
       Self::Thought { first, part, about, .. } => {
@@ -198,6 +200,7 @@ fn items_of_helper(lines: &[Arc<Line>], works: bool) -> Vec<Item> {
     },
     head: None,
     beside: None,
+    about: about(&line.says),
   });
   let mut items: Vec<_> = rows.collect();
   items.extend(works.then_some(Item::AtWork {
@@ -262,6 +265,7 @@ fn items(
         above: BETWEEN_PARTS,
         head,
         beside: None,
+        about: about(&line.says),
       };
       let words = thought_in(line, first).map(|thought| words(thought, head, is_open(thought)));
       (first, [own].into_iter().chain(words.into_iter().flatten()).collect())
@@ -343,6 +347,7 @@ fn items(
         above,
         head,
         beside,
+        about: about(&line.says),
       });
     }
     if let Says::Thought(thought) = &line.says {

@@ -9,7 +9,8 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::motion::{
-  FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, TAKES_A_PLACE, folds_away, grows, room_above, room_beside, unfolds,
+  FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, TAKES_A_PLACE, folds_away, grows, room_above, room_beside,
+  unfolds,
 };
 use simpleharness_ui::step::{Opens, State, step};
 use simpleharness_ui::theme::{Radius, Shade, Space, Type};
@@ -44,10 +45,23 @@ fn draw(ctx: &mut Ctx) -> Element {
   let of = |shows| Shows(shows);
   let parts = [
     component("motion::unfolds")
-      .within(COLUMN, "It opens and folds, and what is below goes with it", ctx.mount_keyed::<Tried>("unfolds", of(Part::Unfolds)))
-      .within(COLUMN, "A step opens with it", ctx.mount_keyed::<Tried>("step", of(Part::Step))),
+      .within(
+        COLUMN,
+        "It opens and folds, and what is below goes with it",
+        ctx.mount_keyed::<Tried>("unfolds", of(Part::Unfolds)),
+      )
+      .within(
+        COLUMN,
+        "A step opens with it",
+        ctx.mount_keyed::<Tried>("step", of(Part::Step)),
+      ),
     part(ctx, "motion::grows", "It is as high as its text", Part::Grows),
-    part(ctx, "motion::room_above", "A distance that changes with what opens", Part::Above),
+    part(
+      ctx,
+      "motion::room_above",
+      "A distance that changes with what opens",
+      Part::Above,
+    ),
     part(ctx, "motion::room_beside", "The same to the side", Part::Beside),
     part(ctx, "motion::folds_away", "What is gone folds away once", Part::Away),
   ];
@@ -118,7 +132,11 @@ impl Component for Tried {
         }
       }
       Part::Grows => {
-        let says = if is_on { "One line, \nand another, \nand a third" } else { "One line" };
+        let says = if is_on {
+          "One line, \nand another, \nand a third"
+        } else {
+          "One line"
+        };
         grows("it", sheet(says, 0.0)).into()
       }
       Part::Above => Column::new()
@@ -142,7 +160,11 @@ impl Component for Tried {
       return column.child(shown).child(sheet("What stands below", 0.0));
     }
     column
-      .child(Row::new().padding_bottom(Space::Sm).child(quiet("Move").id(format!("motion-{part:?}")).on_click(move |_| turns())))
+      .child(
+        Row::new()
+          .padding_bottom(Space::Sm)
+          .child(quiet("Move").id(format!("motion-{part:?}")).on_click(move |_| turns())),
+      )
       .child(shown)
       .child(sheet("What stands below", 0.0))
   }

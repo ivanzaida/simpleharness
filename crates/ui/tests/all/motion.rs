@@ -10,8 +10,10 @@ use lurq::node::dimension::Dimension;
 use simpleharness_ui::at_work::{self as drawn, AtWork, Does};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::motion::{
-  FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, TAKES_A_PLACE, folds_away, grows, room_above, room_beside, unfolds,
+  FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, TAKES_A_PLACE, folds_away, grows, room_above, room_beside,
+  unfolds,
 };
+use simpleharness_ui::plan::{self, Plan, PlanState, PlanStep};
 use simpleharness_ui::step::{Opens, State, step};
 
 use crate::support::Screen;
@@ -26,7 +28,12 @@ const GAP: f32 = 8.0;
 const SCALES: [f32; 3] = [1.0, 1.25, 1.5];
 
 fn bar(id: &str, high: f32) -> Element {
-  Column::new().id(id).width(ALL).height(high).child(Text::new(id).id(format!("{id}-text"))).into()
+  Column::new()
+    .id(id)
+    .width(ALL)
+    .height(high)
+    .child(Text::new(id).id(format!("{id}-text")))
+    .into()
 }
 
 /// Between two others, and with a signal that says how it stands.
@@ -76,10 +83,7 @@ fn is_on_its_way(now: f32, from: f32, to: f32) -> bool {
 #[test]
 fn motion_takes_no_longer_than_the_rules_say() {
   let all = [GOES, LINE_GROWS, PASSES_OVER, FOLDS, OPENS, TAKES_A_PLACE, LONGEST];
-  assert_eq!(
-    all.map(|time| time.as_millis()),
-    [100, 120, 120, 140, 160, 200, 240],
-  );
+  assert_eq!(all.map(|time| time.as_millis()), [100, 120, 120, 140, 160, 200, 240],);
 }
 
 #[test]
@@ -206,7 +210,10 @@ fn motion_of_what_grows_turns_round_from_where_it_is() {
 #[test]
 fn motion_of_what_grows_takes_the_time_it_is_given_or_none() {
   let (mut screen, now) = between(SIZE, (LESS, true), |_, (high, moves)| {
-    grows("it", bar("inside", high)).within(TAKES_A_PLACE).moves(moves).into()
+    grows("it", bar("inside", high))
+      .within(TAKES_A_PLACE)
+      .moves(moves)
+      .into()
   });
   turns(&mut screen, &now, (HIGH, true));
   screen.after(TAKES_A_PLACE / 2);
@@ -241,7 +248,11 @@ fn motion_of_a_distance_goes_with_what_unfolds() {
       .width(ALL)
       .child(room_beside("before", around))
       .child(bar("moved", BAR));
-    Column::new().width(ALL).child(room_above("over", around)).child(beside).into()
+    Column::new()
+      .width(ALL)
+      .child(room_above("over", around))
+      .child(beside)
+      .into()
   });
   let at = |screen: &mut Screen| (screen.bounds("moved").x, screen.bounds("moved").y - BAR);
   for (is_open, lasts, to) in [(true, OPENS, 16.0), (false, FOLDS, 0.0)] {
@@ -271,7 +282,9 @@ fn leaves() -> (Screen, Signal<bool>, Arc<AtomicUsize>) {
       counts.fetch_add(1, Ordering::Relaxed);
     });
     match is_leaving {
-      true => folds_away("it", HIGH, bar("inside", HIGH), on_gone).shows_its_end(true).into(),
+      true => folds_away("it", HIGH, bar("inside", HIGH), on_gone)
+        .shows_its_end(true)
+        .into(),
       false => Column::new().into(),
     }
   });
@@ -400,6 +413,82 @@ fn motion_of_a_step_leaves_its_line_where_it_is() {
   }
 }
 
+fn a_plan(first: bool) -> (Screen, Signal<bool>) {
+  between(SIZE, first, |ctx, is_open| {
+    let words = Words::of(ctx);
+    let steps = ["Find it", "Mend it", "Try it"].map(|says| PlanStep {
+      words: says.to_owned(),
+      state: PlanState::ToCome,
+    });
+    let shown = Plan {
+      id: "plan".into(),
+      headline: None,
+      done: 0,
+      all: 3,
+      steps: is_open.then(|| steps.iter().map(|step| plan::step(&words, step)).collect()),
+      on_press: Arc::new(|| {}),
+      moves: true,
+    };
+    plan::plan(&words, shown)
+  })
+}
+
+#[test]
+fn motion_of_a_plan_takes_its_head_along_into_the_frame() {
+  let (mut screen, now) = a_plan(true);
+  let (head, open) = (screen.bounds("plan"), room(&mut screen));
+  turns(&mut screen, &now, false);
+  screen.rest();
+  let (folded_head, folded) = (screen.bounds("plan"), room(&mut screen));
+  assert!(folded_head.x < head.x && folded_head.y < head.y && folded < open);
+  for (is_open, lasts) in [(true, OPENS), (false, FOLDS)] {
+    let (from, to) = if is_open { (folded, open) } else { (open, folded) };
+    let (head_from, head_to) = if is_open {
+      (folded_head, head)
+    } else {
+      (head, folded_head)
+    };
+    turns(&mut screen, &now, is_open);
+    let begins = screen.bounds("plan");
+    assert_eq!(
+      (begins.x, begins.y, room(&mut screen)),
+      (head_from.x, head_from.y, from)
+    );
+    screen.after(lasts / 2);
+    let (half, high) = (screen.bounds("plan"), room(&mut screen));
+    assert!(is_on_its_way(high, from, to), "{high}");
+    assert!(is_on_its_way(half.x, head_from.x, head_to.x), "{half:?}");
+    assert!(is_on_its_way(half.y, head_from.y, head_to.y), "{half:?}");
+    screen.after(lasts / 2);
+    let ends = screen.bounds("plan");
+    assert_eq!((ends.x, ends.y, room(&mut screen)), (head_to.x, head_to.y, to));
+    screen.draws_in(SECOND);
+    assert_eq!(screen.draws_in(SECOND), 0);
+  }
+  turns(&mut screen, &now, true);
+  screen.after(OPENS / 4);
+  let before = (screen.bounds("plan").y, room(&mut screen));
+  turns(&mut screen, &now, false);
+  assert_eq!((screen.bounds("plan").y, room(&mut screen)), before);
+  screen.rest();
+  screen.reduce_motion();
+  now.set(true);
+  screen.turn();
+  assert_eq!((screen.bounds("plan").y, room(&mut screen)), (head.y, open));
+}
+
+#[test]
+fn motion_is_none_for_what_opens_by_itself_while_one_reads_further_up() {
+  let (mut screen, now) = between(SIZE, false, |_, is_open| {
+    unfolds("it", is_open.then(|| bar("inside", HIGH))).moves(false).into()
+  });
+  for (is_open, high) in [(true, HIGH), (false, 0.0)] {
+    now.set(is_open);
+    screen.turn();
+    assert_eq!(room(&mut screen), high);
+  }
+}
+
 fn at_work(says: &'static str, time: &'static str) -> (Screen, Signal<(&'static str, &'static str)>) {
   between(SIZE, (says, time), |ctx, (says, time)| {
     let line = AtWork {
@@ -418,6 +507,7 @@ fn at_work(says: &'static str, time: &'static str) -> (Screen, Signal<(&'static 
       on_press: Arc::new(|| {}),
       on_link: Arc::new(|_| {}),
       below: None,
+      moves: true,
     };
     drawn::at_work(&Words::of(ctx), line)
   })
@@ -430,7 +520,10 @@ fn motion_of_the_words_at_work_passes_over() {
   turns(&mut screen, &now, ("Writes", "1 s"));
   let brightest_left = |screen: &mut Screen| {
     let (at, list) = (screen.bounds("step"), screen.drawn());
-    let words = list.glyphs.iter().filter(|glyph| glyph.x < at.x + 60.0 && glyph.y > at.y);
+    let words = list
+      .glyphs
+      .iter()
+      .filter(|glyph| glyph.x < at.x + 60.0 && glyph.y > at.y);
     let words = words.filter(|glyph| glyph.y < at.y + at.height);
     words
       .map(|glyph| {
@@ -461,7 +554,9 @@ fn motion_is_none_in_a_line_whose_time_goes_on() {
     screen.rest();
     let at = screen.bounds("step");
     let glyphs = screen.drawn().glyphs;
-    let of_it = glyphs.iter().filter(|glyph| glyph.y > at.y && glyph.y < at.y + at.height);
+    let of_it = glyphs
+      .iter()
+      .filter(|glyph| glyph.y > at.y && glyph.y < at.y + at.height);
     of_it.map(|glyph| glyph.x).fold(0.0, f32::max)
   };
   let before = ends("11 s");

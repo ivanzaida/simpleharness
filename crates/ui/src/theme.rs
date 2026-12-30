@@ -320,8 +320,18 @@ impl Type {
 
 /// For a text that counts: with digits of other widths all behind it would move with each second.
 pub(crate) fn even_digits(text: Text) -> Text {
-  text.font_features([FontFeature::enable(*b"tnum")])
+  text.font_features(EVEN_DIGITS)
 }
+
+/// To measure what is drawn with [`even_digits`].
+pub(crate) fn with_even_digits(of: Type) -> TextStyle {
+  TextStyle {
+    font_features: FontFeatures::new(EVEN_DIGITS),
+    ..of.style()
+  }
+}
+
+const EVEN_DIGITS: [FontFeature; 1] = [FontFeature::enable(*b"tnum")];
 
 impl From<Type> for TypographyStyle {
   fn from(of: Type) -> Self {

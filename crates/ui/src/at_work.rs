@@ -37,6 +37,8 @@ pub struct AtWork {
   pub on_press: Arc<dyn Fn() + Send + Sync>,
   pub on_link: Arc<dyn Fn(usize) + Send + Sync>,
   pub below: Option<Element>,
+  /// Not by itself for whoever reads further up.
+  pub moves: bool,
 }
 
 impl Does {
@@ -74,6 +76,7 @@ pub fn at_work(words: &Words, work: AtWork) -> Element {
     .opens(work.opens, work.on_press)
     .link_in_pane(work.link_in_pane)
     .keeps_the_focus()
+    .moves(work.moves)
     .on_link(work.on_link);
   if let Some(below) = work.below {
     line = line.below(below);

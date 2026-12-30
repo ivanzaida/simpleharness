@@ -139,6 +139,7 @@ pub struct Entry {
   is_soft: bool,
   has_the_name_cut_last: bool,
   has_one_gap_before_its_note: bool,
+  note_stands_still: bool,
   is_heading: bool,
   is_in_sidebar: bool,
   is_tip_disabled: bool,
@@ -269,6 +270,12 @@ impl Entry {
     self
   }
 
+  /// It does not count, so its digits need no more room than they have by themselves.
+  pub(crate) fn note_stands_still(mut self) -> Self {
+    self.note_stands_still = true;
+    self
+  }
+
   pub(crate) fn with_one_gap_before_its_note(mut self) -> Self {
     self.has_one_gap_before_its_note = true;
     self
@@ -361,6 +368,7 @@ impl From<Entry> for Element {
     }
     values.extend(entry.note.map(|note| match note {
       Note::Says(says, shade) if entry.is_in_sidebar => noted(&says, Type::Caption, shade).into(),
+      Note::Says(says, shade) if entry.note_stands_still => said(&says, Type::Label, shade).into(),
       Note::Says(says, shade) => noted(&says, Type::Label, shade).into(),
       Note::Drawn(note) => note,
     }));
@@ -494,7 +502,11 @@ impl From<Entry> for Element {
 }
 
 pub(crate) fn noted(says: &str, of: Type, shade: Shade) -> Text {
-  even_digits(Text::new(says).variant(of).color(shade).nowrap().flex_shrink(0.0))
+  even_digits(said(says, of, shade))
+}
+
+fn said(says: &str, of: Type, shade: Shade) -> Text {
+  Text::new(says).variant(of).color(shade).nowrap().flex_shrink(0.0)
 }
 
 fn named(entry: &Entry, of: Type) -> components::Row {

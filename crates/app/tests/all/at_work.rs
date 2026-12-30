@@ -1419,7 +1419,7 @@ fn is_over(stage: &Stage) {
 }
 
 #[test]
-fn at_work_a_thought_that_is_over_folds_in_160_ms() {
+fn at_work_a_thought_that_is_over_folds_in_140_ms() {
   let stage = thinks_aloud();
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
@@ -1428,15 +1428,18 @@ fn at_work_a_thought_that_is_over_folds_in_160_ms() {
   screen.hold_still();
   is_over(&stage);
   screen.awaits_id("folds-away");
+  screen.after(Duration::ZERO);
+  let line = done_line(&mut screen, "Thought");
   let mut high = Vec::new();
   while screen.is_there("folds-away") {
-    let view = screen.bounds("folds-away").height;
-    high.push(view);
+    let (folds, line) = (screen.bounds("folds-away"), screen.bounds(&line));
+    high.push(folds.y + folds.height - line.y - line.height);
     assert!(high.len() < 40, "{high:?}");
     screen.after(Duration::from_millis(16));
-    screen.wait(Duration::from_millis(16));
   }
-  assert!(high.len() >= 10, "{high:?}");
+  assert!(high.len() >= 9, "{high:?}");
+  assert!(high.is_sorted_by(|one, next| one >= next), "{high:?}");
+  assert!(high[high.len() / 2] < high[0], "{high:?}");
   assert!(screen.shows("Thought 13 s"), "{}", screen.texts());
   assert!(!screen.shows("Clue 7"));
 }
