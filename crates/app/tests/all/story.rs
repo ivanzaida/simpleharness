@@ -8,12 +8,12 @@ use simpleharness::place::Pane;
 use simpleharness::start::TEXTS;
 use simpleharness::story::words::together;
 use simpleharness::story::{
-  self, Answers, Became, CompactsEnd, Context, Does, Happened, HelperIsAt, Key, Line, Opens, ProposedPlan as ShownPlan,
-  Says, Showed, Step as Shown, Story, Told, Woken, WokenBy, Word as Holds,
+  self, Answers, Became, CompactsEnd, Context, Does, Edit, Happened, HelperIsAt, Key, Line, Opens,
+  ProposedPlan as ShownPlan, Says, Showed, Step as Shown, Story, Told, Woken, WokenBy, Word as Holds,
 };
-use simpleharness_link::approval::{Approval, Decision, Need, Offer, Part};
+use simpleharness_link::approval::{Approval, Decision, FileChange, Need, Offer, Part};
 use simpleharness_link::changes::{Edited, How, Lines};
-use simpleharness_link::chat::{Begun, Compacted, Entry, Next, Picture, Question, Reply, What};
+use simpleharness_link::chat::{Begun, Changed, Compacted, Entry, Next, Picture, Question, Reply, What};
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::goal::{By, Checked};
 use simpleharness_link::helper::{Stage as At, Stopper};
@@ -5364,4 +5364,75 @@ fn story_a_plan_has_the_headline_of_its_agent() {
   assert_eq!(headline(json!("a\u{202e}b")), Some(r"a\u{202E}b".into()));
   assert_eq!(headline(json!("  ")), None);
   assert_eq!(headline(Value::Null), None);
+}
+
+#[test]
+fn story_says_what_became_of_the_last_change() {
+  let path = "src/a.rs";
+  let asks = |chat: &mut Conversation| {
+    let call = ToolCall {
+      id: "e1".to_owned(),
+      tool: "edit_file".to_owned(),
+      arguments: json!({ "path": path }),
+    };
+    chat.step(Step::ToolCall(call.clone()));
+    let text = |text: &str| Some(Part::Whole(text.to_owned()));
+    let approval = Approval {
+      call,
+      needs: Vec::new(),
+      changes: vec![FileChange {
+        path: path.to_owned(),
+        before: text("a"),
+        after: text("b"),
+      }],
+      offers: Vec::new(),
+    };
+    chat.asks(who("Codex"), Question::Approval(approval))
+  };
+  let changed = |call: &str| {
+    What::Changed(Changed {
+      call: call.to_owned(),
+      files: vec![Edited {
+        path: path.to_owned(),
+        from: None,
+        how: How::Changed,
+        lines: None,
+        who: who("Codex"),
+      }],
+    })
+  };
+  let became = |chat: &Conversation| told(chat).decided.map(|decided| (decided.asked.number, decided.edit));
+  let allow = || Reply::Decision(Decision::Allow { offer: None });
+
+  let mut chat = begun();
+  let question = asks(&mut chat);
+  assert_eq!(became(&chat), None);
+  let mut denied = chat.clone();
+  denied.answered(question, Reply::Decision(Decision::Deny { why: None }));
+  denied.add(changed("another"));
+  assert_eq!(became(&denied), Some((question, Edit::NotApplied)));
+  let mut withdrawn = chat.clone();
+  withdrawn.add(What::Withdrawn { question });
+  assert_eq!(became(&withdrawn), Some((question, Edit::NotApplied)));
+
+  chat.answered(question, allow());
+  assert_eq!(became(&chat), Some((question, Edit::Allowed)));
+  let mut failed = chat.clone();
+  failed.fails("e1", "The file has changed since.");
+  assert_eq!(became(&failed), Some((question, Edit::NotApplied)));
+  let mut stopped = chat.clone();
+  stopped.ends(Ended::Stopped);
+  assert_eq!(became(&stopped), Some((question, Edit::NotApplied)));
+  stopped.add(changed("e1"));
+  assert_eq!(
+    became(&stopped),
+    Some((question, Edit::Applied)),
+    "its news can come late"
+  );
+  for call in ["e1", "a call that nobody knows"] {
+    let mut applied = chat.clone();
+    applied.add(changed(call));
+    applied.ends(Ended::Done);
+    assert_eq!(became(&applied), Some((question, Edit::Applied)), "{call}");
+  }
 }

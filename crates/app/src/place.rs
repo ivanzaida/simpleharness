@@ -312,6 +312,17 @@ pub struct Proposal {
   pub cut: bool,
 }
 
+/// What a chat says of the changes that its agents want to make.
+pub struct Proposes {
+  pub chat: u64,
+  pub open: Vec<u64>,
+  /// The question above the message box, if it is about a change.
+  pub next: Option<u64>,
+  pub decided: Option<u64>,
+  pub turn: Option<usize>,
+  pub is_over: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Room {
   pub sidebar: bool,
@@ -354,11 +365,27 @@ struct SideInner {
 struct Stand {
   chat_in_this_window: u64,
   own: Vec<OpenPane>,
-  proposed: Option<u64>,
+  change: Change,
   is_large: bool,
   of_chats: HashMap<u64, Vec<OpenPane>>,
+  changes_of_chats: HashMap<u64, Change>,
   project: Option<String>,
   pinned_files: HashMap<String, OpenPane>,
+}
+
+#[derive(Default)]
+struct Change {
+  shown: Option<ShownChange>,
+  turn: Option<usize>,
+  /// The person has closed it in this turn, or opened another one in its place.
+  is_unwanted: bool,
+}
+
+#[derive(Clone, Copy)]
+struct ShownChange {
+  question: u64,
+  opened_by_itself: bool,
+  waits: bool,
 }
 
 #[derive(Default)]
@@ -503,7 +530,7 @@ impl Side {
 
   pub fn close(&self, pane: &Pane) {
     self.0.stand.change(|stand| match pane {
-      Pane::Proposed { .. } => stand.proposed = None,
+      Pane::Proposed { .. } => stand.change.is_put_away(),
       _ => stand.own.retain(|open| !open.pane.is_like(pane)),
     });
   }
@@ -542,10 +569,19 @@ impl Side {
     }
   }
 
-  pub(crate) fn asked(&self, is_open: impl Fn(u64) -> bool) {
-    self.0.stand.change(|stand| {
-      stand.proposed = stand.proposed.filter(|question| is_open(*question));
+  pub(crate) fn follows(&self, proposes: &Proposes) {
+    let (has_opened, is_decided) = self.0.stand.change(|stand| {
+      let has_opened = stand.follows(proposes);
+      (has_opened, stand.change.shown.is_some_and(|shown| !shown.waits))
     });
+    if has_opened {
+      self.0.asks.update(|asks| *asks += 1);
+    }
+    // The approval that has led into it is gone, and with it the way back.
+    let is_led = |led: &Option<Led>| led.as_ref().is_some_and(|led| !led.is_from_details());
+    if is_decided && self.0.led.with_untracked(is_led) {
+      self.0.led.set(None);
+    }
   }
 
   pub fn pinned(&self) -> Vec<OpenPane> {
@@ -555,7 +591,7 @@ impl Side {
   pub fn put(&self, panes: Vec<OpenPane>) {
     self.0.stand.change(|stand| {
       stand.own = panes;
-      stand.proposed = None;
+      stand.change.shown = None;
     });
   }
 }
@@ -600,7 +636,7 @@ impl Stand {
     // It may have been said while there was none.
     self.is_large &= !self.panes().is_empty();
     if let Pane::Proposed { question } = pane {
-      self.proposed = Some(question);
+      self.change.is_asked_for(question);
       return;
     }
     if let Some(same) = self.own.iter_mut().find(|open| open.pane.is_like(&pane)) {
@@ -615,17 +651,40 @@ impl Stand {
     }
     // If it needs the place of the proposed change, that one goes.
     if !self.panes().iter().any(|open| open.pane == pane) {
-      self.proposed = None;
+      self.change.is_put_away();
     }
+  }
+
+  /// Says whether it has opened a pane where there was none for a change.
+  fn follows(&mut self, proposes: &Proposes) -> bool {
+    if proposes.chat != self.chat_in_this_window {
+      return false;
+    }
+    let (had_panes, had_change) = (!self.panes().is_empty(), self.change.shown.is_some());
+    self.change.follows(proposes);
+    let has_opened = !had_change && self.change.shown.is_some();
+    if has_opened {
+      // It may have been said while there was none.
+      self.is_large &= had_panes;
+    }
+    has_opened
   }
 
   fn opens_by_itself(&mut self, chat: u64, pane: Pane, has_room: bool) {
     let is_shown = chat == self.chat_in_this_window;
-    let own = match is_shown {
-      true => &mut self.own,
-      false => self.of_chats.entry(chat).or_default(),
+    if is_shown && (!has_room || self.is_large) {
+      return;
+    }
+    let (own, change) = match is_shown {
+      true => (&mut self.own, &mut self.change),
+      false => (
+        self.of_chats.entry(chat).or_default(),
+        self.changes_of_chats.entry(chat).or_default(),
+      ),
     };
-    if own.iter().any(|open| open.pane.is_like(&pane)) || (is_shown && (!has_room || self.is_large)) {
+    // Nobody has to decide about that one any more.
+    change.shown = change.shown.filter(|shown| shown.waits);
+    if own.iter().any(|open| open.pane.is_like(&pane)) {
       return;
     }
     own.retain(|open| open.pinned);
@@ -634,7 +693,7 @@ impl Stand {
   }
 
   fn panes(&self) -> Vec<OpenPane> {
-    let Some(question) = self.proposed else {
+    let Some(ShownChange { question, .. }) = self.change.shown else {
       return self.own.clone();
     };
     let pinned = self.own.iter().filter(|open| open.pinned);
@@ -691,8 +750,57 @@ impl Stand {
       }
     }
     self.own = now;
-    self.proposed = None;
+    let left = mem::take(&mut self.change);
+    self.changes_of_chats.insert(from, left);
+    self.change = self.changes_of_chats.remove(&to).unwrap_or_default();
     self.is_large = false;
+  }
+}
+
+impl Change {
+  fn is_put_away(&mut self) {
+    self.is_unwanted |= self.shown.take().is_some();
+  }
+
+  fn is_asked_for(&mut self, question: u64) {
+    let before = self.shown.filter(|shown| shown.question == question);
+    self.shown = Some(before.unwrap_or(ShownChange {
+      question,
+      opened_by_itself: false,
+      waits: true,
+    }));
+    self.is_unwanted = false;
+  }
+
+  fn follows(&mut self, proposes: &Proposes) {
+    if self.turn != proposes.turn {
+      self.turn = proposes.turn;
+      self.is_unwanted = false;
+    }
+    self.shown = self.shown.and_then(|shown| shown.goes_on(proposes));
+    if let Some(question) = proposes.next.filter(|_| !self.is_unwanted) {
+      self.shown = Some(ShownChange {
+        question,
+        opened_by_itself: self.shown.is_none_or(|shown| shown.opened_by_itself),
+        waits: true,
+      });
+    }
+  }
+}
+
+impl ShownChange {
+  fn goes_on(self, proposes: &Proposes) -> Option<Self> {
+    if proposes.open.contains(&self.question) {
+      return Some(self);
+    }
+    // It can also have been a later one, answered in another window. Code of a command is never among them.
+    let question = proposes.decided.filter(|decided| *decided >= self.question)?;
+    let stays = !self.opened_by_itself || !proposes.is_over || proposes.next.is_some();
+    stays.then_some(Self {
+      question,
+      waits: false,
+      ..self
+    })
   }
 }
 

@@ -55,7 +55,7 @@ use crate::chat::message_box::through::PlaceAmongSent;
 use crate::known::usage::UsedUp;
 use crate::outside::Outside;
 use crate::place::{Place, Places, Side};
-use crate::story::{Asked, AtWork, Context, Helper, Key, Line, Queued};
+use crate::story::{Asked, AtWork, Context, Decided, Helper, Key, Line, Queued, Turn};
 use crate::web::agent::Wanted;
 
 #[derive(Clone)]
@@ -702,6 +702,8 @@ pub struct OpenParts {
   pub held: Signal<Option<Holds>>,
   pub thinking: Signal<Option<crate::story::Thinking>>,
   pub asked: Signal<Arc<[Arc<Asked>]>>,
+  pub decided: Signal<Option<Arc<Decided>>>,
+  pub turn: Signal<Option<Turn>>,
   pub helpers: Signal<Arc<[Arc<Helper>]>>,
   pub tasks: Signal<Arc<[Arc<Task>]>>,
   pub files: Signal<Arc<[Arc<Edited>]>>,
@@ -1009,6 +1011,8 @@ impl OpenChat {
       held: Signal::new(None),
       thinking: Signal::new(None),
       asked: Signal::new(Arc::default()),
+      decided: Signal::new(None),
+      turn: Signal::new(None),
       helpers: Signal::new(Arc::default()),
       tasks: Signal::new(Arc::default()),
       files: Signal::new(Arc::default()),

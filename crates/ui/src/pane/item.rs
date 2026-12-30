@@ -219,6 +219,22 @@ impl Item for OnDisk {
   }
 }
 
+/// It was proposed, and stays as it was.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotApplied(pub File);
+
+impl Item for NotApplied {
+  type Key = Arc<str>;
+
+  fn key(&self) -> Arc<str> {
+    self.0.key()
+  }
+
+  fn says(&self, _: Room, words: &Words) -> Says {
+    self.0.describe(words, Some(words.t("pane.file.stays_as_it_was")))
+  }
+}
+
 impl File {
   pub fn without_status(&self, words: &Words) -> Says {
     self.describe(words, None)

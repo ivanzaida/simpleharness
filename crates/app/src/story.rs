@@ -72,6 +72,8 @@ pub struct Told {
   pub held: Option<Holds>,
   pub lines: Arc<[Arc<Line>]>,
   pub asked: Arc<[Arc<Asked>]>,
+  pub decided: Option<Arc<Decided>>,
+  pub turn: Option<Turn>,
   pub helpers: Arc<[Arc<Helper>]>,
   /// The agent that worked last comes first.
   pub context: Arc<[Context]>,
@@ -614,6 +616,27 @@ pub struct Asked {
   pub number: u64,
   pub who: Who,
   pub question: Question,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Turn {
+  /// Counted from 1.
+  pub number: usize,
+  pub is_over: bool,
+}
+
+/// The change to files that was answered last.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Decided {
+  pub asked: Arc<Asked>,
+  pub edit: Edit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edit {
+  Allowed,
+  Applied,
+  NotApplied,
 }
 
 impl Asked {
