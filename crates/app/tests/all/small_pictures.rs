@@ -235,7 +235,10 @@ fn small_pictures_come_with_the_result_and_the_line_keeps_the_focus() {
   assert!(screen.ids("step-").iter().all(|id| !id.contains("-small-")));
   tabs_to(&mut screen, "at-work");
   let held = stage.holds(|ask| matches!(ask, Ask::Picture { .. }));
-  stage.chat(CSV, |chat| brings(chat, "p", vec![page(1)]));
+  stage.chat(CSV, |chat| {
+    brings(chat, "p", vec![page(1)]);
+    chat.text("I have looked.");
+  });
   let line = step(&mut screen, "Used the browser");
   let tile = format!("{line}-small-1");
   screen.awaits_id(&tile);
@@ -291,7 +294,10 @@ fn small_pictures_that_come_move_nobody() {
   }
   screen.click("lines-end");
   screen.settle();
-  stage.chat(CSV, |chat| reads(chat, 4..=6));
+  stage.chat(CSV, |chat| {
+    reads(chat, 4..=6);
+    chat.text("Three more.");
+  });
   let line = step(&mut screen, "Explored 3 files");
   are_there(&mut screen, &line, 3);
   assert!(screen.in_view(&line) && !screen.is_there("lines-end"));
@@ -417,6 +423,7 @@ fn small_pictures_of_a_helper_stand_in_its_pane() {
   let stage = with(chat);
   let mut screen = opened(&stage);
   screen.desk.side.open(Pane::Helpers { helper: Some(1) });
+  screen.click("at-work-1");
   let line = step(&mut screen, "Read shot.png");
   let tiles = are_there(&mut screen, &line, 2);
   let words = screen.bounds(&line);
@@ -569,13 +576,15 @@ fn small_pictures_right_below_each_other_do_not_overlap() {
 fn small_pictures_that_join_a_line_leave_it_as_high_as_it_was() {
   let mut chat = begun();
   chat.uses("t", "read_file", json!({"path": "a.rs"}), "text");
+  chat.calls("slow", "read_file", json!({"path": "slow.png"}));
+  chat.text("Meanwhile this.");
   chat.ends_at(scene::now());
   let stage = with(chat);
   let mut screen = opened(&stage);
   screen.settle();
   let line = step(&mut screen, "a.rs");
   let (stood, work) = (screen.bounds(&line), screen.bounds("at-work"));
-  stage.chat(CSV, |chat| reads(chat, [1]));
+  stage.chat(CSV, |chat| brings(chat, "slow", vec![page(1)]));
   let line = step(&mut screen, "Explored 2 files");
   let tiles = are_there(&mut screen, &line, 1);
   let joined = screen.bounds(&line);

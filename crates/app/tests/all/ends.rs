@@ -172,8 +172,8 @@ fn marks(screen: &Screen<'_>) -> String {
   let symbols = [
     ('\u{e06c}', DONE),
     ('\u{e10a}', AT_WORK),
-    ('\u{e076}', TO_COME),
-    ('\u{e4b0}', STOPPED),
+    ('\u{e4b0}', TO_COME),
+    ('\u{e07f}', STOPPED),
   ];
   let texts = screen.outline();
   let marks = symbols.map(|(symbol, mark)| (format!("Text {:?}", symbol.to_string()), mark));
