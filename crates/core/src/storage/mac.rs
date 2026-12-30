@@ -31,10 +31,6 @@ pub fn only_ours(options: &mut OpenOptions) -> &mut OpenOptions {
   options
 }
 
-pub fn is_in_use(_: &io::Error) -> bool {
-  false
-}
-
 pub fn links(_: &Path, target: &Path, link: &Path) -> io::Result<()> {
   symlink(target, link)
 }

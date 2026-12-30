@@ -29,6 +29,7 @@ mod slash;
 #[allow(dead_code, unused_imports)]
 mod stage;
 mod standstill;
+mod storage;
 mod updates;
 mod usage;
 mod waiting;

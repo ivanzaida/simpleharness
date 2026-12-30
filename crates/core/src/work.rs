@@ -171,12 +171,14 @@ impl Work {
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
     let turns = Turns::of(folder);
     let store = spawn_blocking(move || {
-      // No turn has begun, so whatever is there was left by a runner that was killed.
-      turns.sweep();
       let made = std::fs::create_dir_all(&needed);
       let folder = needed.display().to_string();
       made.map_err(|error| told!("settings.folder", folder, why = &error))?;
-      Store::open(&file).map_err(|error| error.told())
+      let store = Store::open(&file).map_err(|error| error.told())?;
+      // Only now, for in a folder that is not ours nothing may go. No turn has begun, so whatever is there was left by a runner
+      // that was killed.
+      turns.sweep();
+      Ok(store)
     });
     let store = store.await.map_err(|_| told!("database.fault_at_start"))?;
     let store = Arc::new(store.map_err(Told::whole)?);
@@ -201,6 +203,9 @@ impl Work {
     let chats = Chats::open_with(store.clone(), clock.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
+    let data = storing::own_data(storage.as_ref(), folder);
+    let storing = Storing::new(storage, data.clone());
+    storing.begins().await.map_err(Told::whole)?;
     removal::sweep(logs.clone(), all.iter().map(|chat| chat.id).collect()).await;
 
     let chats = Arc::new(chats);
@@ -223,7 +228,7 @@ impl Work {
       browser: Browser::with(browser),
       pages: Arc::new(Pages::default()),
       search: Arc::new(search),
-      data: folder.to_owned(),
+      data,
       logs,
       home,
       outputs: Outputs::default(),
@@ -241,7 +246,6 @@ impl Work {
     let rooms_of_them = Arc::downgrade(&rooms);
     let stops = move || tokio::spawn(stop_all_who_are_stopped_on_the_screen(stopped, rooms_of_them));
     parts.computer.at_the_first_call(stops);
-    let storing = Storing::new(storage, folder);
     let work = Self {
       windows: Windows::new(
         parts.clone(),
@@ -269,7 +273,7 @@ impl Work {
       _finishes: AbortOnDropHandle::new(finishes),
     };
     work.tell_servers();
-    work.storing.is_begun();
+    work.storing.clears_up();
     Ok(work)
   }
 
@@ -407,7 +411,7 @@ impl Work {
         self.parts.usage.ask(&account, again);
       }
       Ask::ClaudeLogins => {
-        let methods = self.parts.agents.claude_logins(&self.parts.data);
+        let methods = self.parts.agents.claude_logins(self.parts.data.folder());
         return while_there(window, async { Ok(Reply::LoginMethods(methods.await)) }).await;
       }
       ref request @ (Ask::SignIn(ref account) | Ask::SignInWith(ref account, _)) => {

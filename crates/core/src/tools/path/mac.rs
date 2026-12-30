@@ -234,7 +234,7 @@ mod tests {
     let (_place, top) = real_folder();
     let data = top.join("data");
     fs::create_dir(&data).unwrap();
-    let workspace = Workspace::open(&top, &[], Some(&data)).unwrap();
+    let workspace = Workspace::open(&top, &[], Some(&OwnData::new(&data, Vec::new()))).unwrap();
     for path in ["data/a".into(), format!("{DATA}{}/DATA/a", top.display())] {
       let place = workspace.find(&path).unwrap();
       assert!(workspace.is_data(&place.full) && place.outside, "{path}");

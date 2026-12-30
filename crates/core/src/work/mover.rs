@@ -24,7 +24,6 @@ const COME_BACK_WITHIN: Duration = Duration::from_secs(20);
 const WINDOWS_HAVE: Duration = Duration::from_secs(60);
 const SAYS_AGAIN: Duration = Duration::from_millis(100);
 
-/// The settings and the chats are what the windows go on to show.
 pub struct ToMove {
   pub ready: Ready,
   pub settings: Settings,
@@ -37,7 +36,6 @@ pub struct Mover {
   now: watch::Sender<Storage>,
   is_cancelled: Arc<AtomicBool>,
   begun: Instant,
-  /// Whether somebody will see the app open again.
   is_seen: bool,
   windows: Mutex<Vec<Window<Messages>>>,
   over: Mutex<Option<Over>>,

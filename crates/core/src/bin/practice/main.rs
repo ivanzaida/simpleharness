@@ -171,6 +171,7 @@ fn opens_the_app() -> Arc<dyn Fn() -> io::Result<()> + Send + Sync> {
       let mut window = Command::new(window);
       window.env_clear().envs(given.clone());
       window.stdin(nothing()).stdout(nothing()).stderr(nothing());
+      #[cfg(windows)]
       simpleharness_core::process::let_children_outlive_this_program()?;
       window.spawn()?;
     }

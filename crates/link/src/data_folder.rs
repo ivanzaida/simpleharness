@@ -3,11 +3,11 @@
 mod system;
 
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-pub use system::{is_on_the_network, make_private};
+pub use system::{is_in_use, keeps_rights, make_private, rights, set_rights};
 
 use crate::told;
 use crate::told::Told;
@@ -15,7 +15,6 @@ use crate::told::Told;
 pub const FILE: &str = "data-folder.json";
 const NEW: &str = "data-folder.new";
 pub const DATABASE: &str = "simpleharness.db";
-/// Before the folder with the small file and the folder of the data.
 pub const HOME: &str = "--home";
 const OF_THE_APP: &str = "simpleharness";
 pub const NAME: &str = "data";
@@ -27,15 +26,65 @@ pub struct Place {
   /// Until a runner has worked in it, `before` is as whole as this one.
   pub is_begun: bool,
   /// To be deleted once the other one is begun.
-  pub before: Option<PathBuf>,
+  pub before: Option<Before>,
   /// If it is not `folder`, it was broken off and goes.
   pub filled: Option<Filled>,
   pub not_moved: Option<Told>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Tells a folder from another one with the same path: a drive letter can go to another disk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+  pub disk: u32,
+  folder: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Found {
+  There,
+  /// Its disk is there without it.
+  Gone,
+  DiskAway,
+}
+
+impl Mark {
+  pub fn of(folder: &Path) -> io::Result<Self> {
+    let (disk, folder) = system::numbers(folder)?;
+    match folder {
+      0 => Err(io::ErrorKind::Unsupported.into()),
+      _ => Ok(Self { disk, folder }),
+    }
+  }
+
+  pub fn find(&self, folder: &Path) -> Found {
+    match Self::of(folder) {
+      Ok(mark) if mark == *self => Found::There,
+      Err(error) if error.kind() != io::ErrorKind::NotFound => Found::DiskAway,
+      _ if is_on_disk(folder, self.disk) => Found::Gone,
+      _ => Found::DiskAway,
+    }
+  }
+}
+
+pub fn is_on_disk(folder: &Path, disk: u32) -> bool {
+  let around = folder.ancestors().find(|around| around.exists());
+  around.is_some_and(|around| system::numbers(around).is_ok_and(|(own, _)| own == disk))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Before {
+  pub folder: PathBuf,
+  pub mark: Mark,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Filled {
   pub folder: PathBuf,
+  pub disk: u32,
+  /// `None` until the folder is ours: then nothing in it is.
+  pub mark: Option<Mark>,
+  /// Those that it had before, if it was there.
+  pub rights: Option<String>,
   /// Those that were not there before, the innermost first.
   pub made: Vec<PathBuf>,
 }
@@ -51,13 +100,12 @@ impl Place {
 
   /// `false` if there is nothing to go back to.
   pub fn goes_back(&mut self, why: Told) -> bool {
-    let before = self
-      .before
-      .clone()
-      .filter(|before| !self.is_begun && holds_data(before));
+    let before = self.before.clone().filter(|before| {
+      !self.is_begun && before.mark.find(&before.folder) == Found::There && holds_data(&before.folder)
+    });
     let Some(before) = before else { return false };
     *self = Self {
-      folder: before,
+      folder: before.folder,
       is_begun: true,
       before: None,
       filled: self.filled.take(),
@@ -70,6 +118,8 @@ impl Place {
 #[derive(Debug)]
 pub enum Missing {
   Folder(PathBuf),
+  /// The folder is there, but what lies in it is not of the app.
+  Data(PathBuf),
   /// It names a folder that nobody knows now, and a guess could begin an empty one.
   File(io::Error),
 }
@@ -78,6 +128,7 @@ impl Missing {
   pub fn told(&self) -> Told {
     match self {
       Self::Folder(folder) => told!("data_folder.missing", folder = folder.display().to_string()),
+      Self::Data(folder) => told!("data_folder.no_data", folder = folder.display().to_string()),
       Self::File(error) => told!("data_folder.unreadable", why = error),
     }
   }
@@ -119,7 +170,9 @@ impl Home {
   }
 
   fn still_there(&self, mut place: Place) -> Result<PathBuf, Missing> {
-    if holds_data(&place.folder) {
+    let filled = place.filled.as_ref().filter(|filled| filled.folder == place.folder);
+    let mark = filled.and_then(|filled| filled.mark).filter(|_| !place.is_begun);
+    if mark.is_none_or(|mark| mark.find(&place.folder) == Found::There) && holds_data(&place.folder) {
       return Ok(place.folder);
     }
     let missing = place.folder.clone();
@@ -127,10 +180,15 @@ impl Home {
       self.write(&place).map_err(Missing::File)?;
       return Ok(place.folder);
     }
-    if !place.is_begun && place.before.is_none() && make_private(&missing).is_ok() {
+    let is_there = missing.is_dir();
+    // What a first start has left that was cut off.
+    if !place.is_begun && place.before.is_none() && (is_there || make_private(&missing).is_ok()) {
       return Ok(missing);
     }
-    Err(Missing::Folder(missing))
+    Err(match is_there {
+      true => Missing::Data(missing),
+      false => Missing::Folder(missing),
+    })
   }
 
   fn begins(&self) -> PathBuf {
@@ -143,12 +201,18 @@ impl Home {
   }
 
   fn first_place(&self) -> Place {
-    if holds_data(&self.folder) {
+    // Also one that is damaged, or an empty one would hide it.
+    let has_a_database = |folder: &Path| fs::metadata(folder.join(DATABASE)).is_ok_and(|file| file.len() > 0);
+    if has_a_database(&self.folder) {
       return Place::at(&self.folder, true);
     }
+    let can_begin = |beside: &Path| {
+      let is_unused = !beside.exists() || is_empty(beside);
+      is_unused && !is_on_the_network(beside) && make_private(beside).is_ok()
+    };
     match &self.beside {
       Some(beside) if holds_data(beside) => Place::at(beside, true),
-      Some(beside) if !is_on_the_network(beside) && make_private(beside).is_ok() => Place::at(beside, false),
+      Some(beside) if can_begin(beside) => Place::at(beside, false),
       _ => Place::at(&self.folder, false),
     }
   }
@@ -195,8 +259,30 @@ impl Home {
   }
 }
 
+/// Changes nothing, and looks only at the head of the file: all of SQLite is with the runner.
 pub fn holds_data(folder: &Path) -> bool {
-  fs::metadata(folder.join(DATABASE)).is_ok_and(|file| file.is_file())
+  const BEGINS: &[u8] = b"SQLite format 3\0";
+  let file = folder.join(DATABASE);
+  let mut head = [0; 64];
+  match File::open(&file).and_then(|mut file| file.read_exact(&mut head)) {
+    Ok(()) => {
+      // The version of our tables. After a crash at the first start it can be only in the log of the database.
+      let has_tables = head[60..] != [0; 4];
+      let has_a_log = || fs::metadata(folder.join(format!("{DATABASE}-wal"))).is_ok_and(|log| log.len() > 0);
+      head.starts_with(BEGINS) && (has_tables || has_a_log())
+    }
+    Err(error) => system::is_in_use(&error),
+  }
+}
+
+pub fn is_empty(folder: &Path) -> bool {
+  fs::read_dir(folder).is_ok_and(|mut all| all.next().is_none())
+}
+
+/// Also if only a link on the way leads there.
+pub fn is_on_the_network(folder: &Path) -> bool {
+  let real = || folder.ancestors().find_map(|around| fs::canonicalize(around).ok());
+  system::is_on_the_network(folder) || real().is_some_and(|real| system::is_on_the_network(&real))
 }
 
 pub fn is_same(one: &Path, other: &Path) -> bool {

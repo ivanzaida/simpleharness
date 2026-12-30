@@ -1,9 +1,11 @@
+use std::io;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use simpleharness_link::data_folder::{Home, Place};
+use simpleharness_link::data_folder::{Home, Place, is_same};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::storage::{Stands, Storage, Target};
 use simpleharness_link::told;
@@ -17,6 +19,7 @@ use super::gate::Shut;
 use super::refusal::refused;
 use super::updating::Around;
 use crate::storage::{self, Means, fits, look, settles, size};
+use crate::tools::path::OwnData;
 
 const LOOKS_AGAIN: Duration = Duration::from_millis(200);
 /// A window has to save what it remembers and to end its browser.
@@ -40,6 +43,7 @@ struct Of {
   home: Arc<Home>,
   folder: PathBuf,
   means: Means,
+  data: OwnData,
   /// Whoever changes the small file reads it first.
   file: Arc<Mutex<()>>,
 }
@@ -51,45 +55,66 @@ pub struct Ready {
   pub size: u64,
   pub means: Means,
   pub is_cancelled: Arc<AtomicBool>,
-  /// Whether a window was there, which comes back.
   pub is_seen: bool,
   /// Nothing begins any more until all of it has ended.
   _shut: Shut,
 }
 
 impl Of {
-  fn changes(&self, change: impl FnOnce(&mut Place) -> bool) {
+  fn begins(&self) -> io::Result<()> {
     let _turn = self.file.lock().unwrap_or_else(PoisonError::into_inner);
-    let changed = self.home.read().and_then(|place| {
-      let mut place = place.unwrap_or_else(|| Place {
+    let Some(mut place) = self.home.read()? else {
+      let place = Place {
         folder: self.folder.clone(),
+        is_begun: true,
         ..Place::default()
-      });
-      match change(&mut place) {
-        true => self.home.write(&place),
-        false => Ok(()),
+      };
+      // Without the small file the next start finds the same folder by its rules.
+      if let Err(error) = self.home.write(&place) {
+        tracing::warn!(%error, "where the data lies is not noted");
       }
+      return Ok(());
+    };
+    match mem::replace(&mut place.is_begun, true) {
+      true => Ok(()),
+      false => self.home.write(&place),
+    }
+  }
+
+  fn forgets_why(&self) {
+    let _turn = self.file.lock().unwrap_or_else(PoisonError::into_inner);
+    let forgotten = self.home.read().and_then(|place| match place {
+      Some(place) if place.not_moved.is_some() => self.home.write(&Place {
+        not_moved: None,
+        ..place
+      }),
+      _ => Ok(()),
     });
-    if let Err(error) = changed {
-      tracing::warn!(%error, "where the data lies is not noted");
+    if let Err(error) = forgotten {
+      tracing::warn!(%error, "the next start says once more why the data were not moved");
     }
   }
 
   fn settles(&self) -> bool {
     let _turn = self.file.lock().unwrap_or_else(PoisonError::into_inner);
-    settles(&self.home, &self.folder).unwrap_or_else(|error| {
+    let is_settled = settles(&self.home, &self.folder).unwrap_or_else(|error| {
       tracing::warn!(%error, "what a move has left is still there");
       false
-    })
+    });
+    if is_settled {
+      self.data.nothing_is_left();
+    }
+    is_settled
   }
 }
 
 impl Storing {
-  pub fn new(means: Option<Means>, folder: &Path) -> Arc<Self> {
+  pub fn new(means: Option<Means>, data: OwnData) -> Arc<Self> {
     let of = means.map(|means| Of {
       home: Arc::new(Home::new(&means.home, None)),
-      folder: folder.to_owned(),
+      folder: data.folder().to_owned(),
       means,
+      data,
       file: Arc::default(),
     });
     let now = of.as_ref().map(|of| {
@@ -111,10 +136,17 @@ impl Storing {
     })
   }
 
-  /// Once the runner works in the folder, and not before: until then the old one is all that is sure.
-  pub fn is_begun(&self) {
+  /// Before anything is done in the folder: as long as this is not noted, a start without its drive goes back to the old one.
+  pub async fn begins(&self) -> Result<(), Told> {
+    let Some(of) = self.of.clone() else { return Ok(()) };
+    let folder = of.folder.display().to_string();
+    let begun = spawn_blocking(move || of.begins()).await;
+    let begun = begun.unwrap_or_else(|error| Err(error.into()));
+    begun.map_err(|error| told!("storage.not_begun", folder, why = &error))
+  }
+
+  pub fn clears_up(&self) {
     let Some(of) = self.of.clone() else { return };
-    of.changes(|place| !std::mem::replace(&mut place.is_begun, true));
     // On a thread of its own, for a large folder takes long to delete and nobody waits for it.
     std::thread::spawn(move || {
       for _ in 0..TRIES {
@@ -285,7 +317,7 @@ impl Storing {
       self.stands(Stands::AtRest);
     }
     if let Some(of) = self.of.clone() {
-      spawn_blocking(move || of.changes(|place| place.not_moved.take().is_some()));
+      spawn_blocking(move || of.forgets_why());
     }
   }
 
@@ -298,11 +330,29 @@ impl Storing {
   }
 }
 
+/// With what a move has left, which can be in a project or beside it.
+pub fn own_data(means: Option<&storage::Means>, folder: &Path) -> OwnData {
+  let place = means.and_then(|means| Home::new(&means.home, None).read().ok().flatten());
+  let left = place.map(|place| {
+    let filled = place
+      .filled
+      .map(|filled| filled.folder)
+      .filter(|filled| !is_same(filled, folder));
+    place
+      .before
+      .map(|before| before.folder)
+      .into_iter()
+      .chain(filled)
+      .collect()
+  });
+  OwnData::new(folder, left.unwrap_or_default())
+}
+
 /// `Err` if the data are somewhere else by now, which a window that hung meanwhile does not know.
 pub fn is_the_one(means: Option<&storage::Means>, folder: &Path) -> Result<(), Told> {
   let place = means.and_then(|means| Home::new(&means.home, None).read().ok().flatten());
   match place {
-    Some(place) if !simpleharness_link::data_folder::is_same(&place.folder, folder) => {
+    Some(place) if !is_same(&place.folder, folder) => {
       let folder = place.folder.display().to_string();
       Err(told!("storage.elsewhere", folder))
     }

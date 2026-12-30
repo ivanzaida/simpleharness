@@ -8,7 +8,7 @@ use std::path::Path;
 use std::ptr::null_mut;
 use std::sync::Arc;
 
-use windows_sys::Win32::Foundation::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION, HANDLE};
+use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::Storage::FileSystem::{
   FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, GetDiskFreeSpaceExW,
 };
@@ -58,11 +58,6 @@ pub fn free(folder: &Path) -> io::Result<u64> {
 
 pub fn only_ours(options: &mut OpenOptions) -> &mut OpenOptions {
   options.share_mode(0)
-}
-
-pub fn is_in_use(error: &io::Error) -> bool {
-  let is = |code: u32| error.raw_os_error() == Some(code as i32);
-  is(ERROR_SHARING_VIOLATION) || is(ERROR_LOCK_VIOLATION)
 }
 
 pub fn links(like: &Path, target: &Path, link: &Path) -> io::Result<()> {

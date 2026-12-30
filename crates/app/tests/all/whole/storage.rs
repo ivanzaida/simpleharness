@@ -1,5 +1,6 @@
 use std::fs;
 
+use lurq::app::events::{ClipboardContent, ClipboardImage};
 use simpleharness_link::data_folder::{Home, holds_data};
 use simpleharness_ui::presses::DOUBLE;
 
@@ -8,6 +9,15 @@ use super::hands::with_both_hands;
 use super::window::Window;
 
 const SAYS: &str = "The first word of your message says what I do.";
+
+const ACCOUNT: &str = "Second harbour";
+const PLANNED: &str = "read what is there";
+const QUEUED: &str = "read it once more";
+
+fn pictures(window: &Window) -> usize {
+  let all = window.ids("");
+  all.iter().filter(|id| id.ends_with("-picture-1")).count()
+}
 
 fn moves(window: &mut Window, to: &std::path::Path) {
   window.outside.picks(to);
@@ -26,10 +36,36 @@ fn whole_moves_its_data_and_finds_all_of_it_there() {
     fs::create_dir(&disk).unwrap();
     fs::write(disk.join("photo.png"), "of the person").unwrap();
     let mut window = Window::open(&computer, hands);
+    let kept = [
+      ("web/Default/Network/Cookies", "a sign-in to a page"),
+      ("updates/previous/simpleharness-0.1.0-x64.msi", "the version before"),
+    ];
+    for (file, text) in kept {
+      let file = computer.data().join(file);
+      fs::create_dir_all(file.parent().unwrap()).unwrap();
+      fs::write(file, text).unwrap();
+    }
+    window.press("sidebar-settings");
+    window.press("settings-agents");
+    window.press("agents-add");
+    window.picks("account-agent", "add-to-DeepSeek");
+    window.types("account-name", ACCOUNT);
+    window.types("account-key", "sk-this-is-right");
+    window.press("account-add");
+    window.awaits(ACCOUNT);
+    window.press("settings-back");
+    let pixels = ClipboardImage::from_rgba(2, 1, vec![255; 8]).unwrap();
+    window.paste(ClipboardContent::image(pixels));
     window.says("hello");
     window.awaits(SAYS);
     window.awaits_the_end();
+    window.types("message-text", PLANNED);
+    window.press("message-later");
+    window.awaits_id("message-later-menu");
+    window.picks_in_it("message-later-hour");
+    window.last_with_text("waiting-", PLANNED);
     let seen = window.text("lines");
+    assert_eq!(pictures(&window), 1);
     moves(&mut window, &disk);
     window.closes_for_the_move();
 
@@ -44,6 +80,11 @@ fn whole_moves_its_data_and_finds_all_of_it_there() {
     window.press("chat-1");
     window.awaits(SAYS);
     assert_eq!(window.text("lines"), seen);
+    window.until("the picture is there", |window| pictures(window) == 1);
+    window.last_with_text("waiting-", PLANNED);
+    for (file, text) in kept {
+      assert_eq!(fs::read_to_string(folder.join(file)).unwrap(), text);
+    }
     window.until("the old folder is gone", |_| !computer.data().exists());
     let home = Home::new(computer.data().with_file_name("home"), None);
     window.until("nothing is left to do", |_| {
@@ -56,6 +97,8 @@ fn whole_moves_its_data_and_finds_all_of_it_there() {
     window.awaits_the_end();
     window.press("sidebar-settings");
     window.awaits(&folder.display().to_string());
+    window.press("settings-agents");
+    window.awaits(ACCOUNT);
   });
 }
 
@@ -69,6 +112,8 @@ fn whole_waits_with_the_move_until_the_agents_are_stopped() {
     let mut window = Window::open(&computer, hands);
     window.says("question");
     window.awaits_id("question");
+    window.says_meanwhile(QUEUED);
+    window.last_with_text("waiting-", QUEUED);
     moves(&mut window, &disk);
     window.awaits("Move when these are done?");
     window.press("move-when-done");
@@ -83,5 +128,6 @@ fn whole_waits_with_the_move_until_the_agents_are_stopped() {
     window.press("settings-back");
     window.press("chat-1");
     window.last_with_text("try-again-", "Try again");
+    window.last_with_text("waiting-", QUEUED);
   });
 }

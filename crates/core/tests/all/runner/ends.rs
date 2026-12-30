@@ -15,6 +15,7 @@ use simpleharness_core::settings::SettingsStore;
 use simpleharness_core::store::Store;
 use simpleharness_core::tasks::Outputs;
 use simpleharness_core::tools::computer::Computer;
+use simpleharness_core::tools::path::OwnData;
 use simpleharness_core::tools::web_search::WebSearch;
 use simpleharness_core::work::Means;
 use simpleharness_core::work::limits::Limits;
@@ -353,7 +354,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     browser: Browser::with(browser),
     pages: Arc::default(),
     search: Arc::new(WebSearch::new(searchers.unwrap())),
-    data: folder.path().join("data"),
+    data: OwnData::new(folder.path().join("data"), Vec::new()),
     logs: folder.path().join("calls"),
     home,
     outputs: Outputs::with_room(150),

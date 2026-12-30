@@ -283,6 +283,15 @@ def remove(folder):
     shutil.rmtree(folder, **{"onexc" if sys.version_info >= (3, 12) else "onerror": again})
 
 
+def remove_copied(folder, names):
+    """Somebody can have moved the data of the app into it, and those are never ours to delete."""
+    for name in names:
+        with contextlib.suppress(OSError):
+            (folder / name).unlink()
+    with contextlib.suppress(OSError):
+        folder.rmdir()
+
+
 def own_folder(runs):
     """An earlier run can have had the same number, and something may still have a file of it open."""
     for more in itertools.count():
@@ -822,12 +831,13 @@ def open_copy(copies, *programs, symbol=None):
     """Starts a copy of the first of these programs, with the others beside it: one that stays open then keeps nobody from
     building. Gives the names of earlier copies that still run."""
     cargo("build", "build", "--workspace")
+    copied = {f"{program}{system.EXE}" for program in programs} | {f"{programs[0]}.png"}
     still_run = []
     for earlier in copies.glob("*"):
         running = system.running_in(earlier)
         still_run += running
         if not running:
-            remove(earlier)
+            remove_copied(earlier, copied)
     folder = copies / time.strftime("%Y-%m-%d-%H%M%S")
     folder.mkdir(parents=True)
     for program in programs:

@@ -7,10 +7,17 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use simpleharness_core::storage::{Step, Stopped, clears, fits, look, moves, settles, size};
-use simpleharness_link::data_folder::{DATABASE, FILE, Home};
+use simpleharness_link::data_folder::{DATABASE, FILE, Home, rights};
 use tempfile::TempDir;
 
 const LIST: &str = "moved.list";
+/// The head of a database with tables in it.
+const DATA: &str = "SQLite format 3\0............................................\0\0\0\x01 chats";
+
+fn real(folder: &Path) -> PathBuf {
+  let real = fs::canonicalize(folder).unwrap();
+  real.to_str().unwrap().trim_start_matches(r"\\?\").into()
+}
 
 struct Pc {
   all: TempDir,
@@ -23,11 +30,11 @@ type Seen = Vec<(String, String)>;
 
 impl Pc {
   fn new() -> Self {
-    let all = tempfile::tempdir().unwrap();
-    let (old, new) = (all.path().join("old"), all.path().join("disk/simpleharness/data"));
+    let all = tempfile::tempdir_in(real(&std::env::temp_dir())).unwrap();
+    let (old, new) = (all.path().join("old"), all.path().join(r"disk\simpleharness\data"));
     fs::create_dir_all(all.path().join("disk")).unwrap();
     for (file, text) in [
-      (DATABASE, "chats"),
+      (DATABASE, DATA),
       ("accounts/main/sign-in.json", "made up"),
       ("web/pages/cookies", "pages"),
       ("runner.log", "log"),
@@ -216,9 +223,9 @@ fn storage_links_lead_where_they_led_and_nothing_behind_them_is_touched() {
   pc.moves(&|_| true).unwrap();
   assert!(!pc.new.join("to the project/own.txt.copy").exists());
   let leads = |link: &str| fs::canonicalize(pc.new.join(link)).unwrap();
-  let real = |folder: PathBuf| fs::canonicalize(folder).unwrap();
-  assert_eq!(leads("to the project"), real(pc.all.path().join("project")));
-  assert_eq!(leads("to the accounts"), real(pc.new.join("accounts")));
+  let there = |folder: PathBuf| fs::canonicalize(folder).unwrap();
+  assert_eq!(leads("to the project"), there(pc.all.path().join("project")));
+  assert_eq!(leads("to the accounts"), there(pc.new.join("accounts")));
   pc.starts();
   pc.project_is_whole();
 }
@@ -309,25 +316,22 @@ fn storage_goes_back_if_the_new_folder_is_gone_before_it_was_begun() {
 fn storage_shows_the_whole_path_before_anything_is_made() {
   let pc = Pc::new();
   let disk = pc.all.path().join("disk");
-  let real = |folder: &Path| {
-    let real = fs::canonicalize(folder).unwrap();
-    real.to_str().unwrap().trim_start_matches(r"\\?\").to_owned()
-  };
+  let shown = disk.display();
   assert_eq!(
     look(&pc.old, &disk, 9).unwrap().folder,
-    real(&disk),
+    shown.to_string(),
     "an empty one is taken as it is"
   );
   fs::write(disk.join("photo.png"), "photo").unwrap();
   let target = look(&pc.old, &disk, 9).unwrap();
-  assert_eq!(target.folder, format!(r"{}\simpleharness\data", real(&disk)));
+  assert_eq!(target.folder, format!(r"{shown}\simpleharness\data"));
   assert!(target.free > 0 && target.size == 9);
   assert_eq!(fs::read_dir(&disk).unwrap().count(), 1);
 
   fs::create_dir_all(&pc.new).unwrap();
   fs::write(pc.new.join("else.txt"), "something else").unwrap();
   let target = look(&pc.old, &disk, 9).unwrap();
-  assert_eq!(target.folder, format!(r"{}\simpleharness\data 2", real(&disk)));
+  assert_eq!(target.folder, format!(r"{shown}\simpleharness\data 2"));
 }
 
 #[test]
@@ -348,7 +352,7 @@ fn storage_refuses_a_folder_that_will_not_do() {
   assert_eq!(why(&link, 0), "storage.inside");
   assert_eq!(why(&disk, u64::MAX / 2), "storage.no_room");
   fs::create_dir_all(&pc.new).unwrap();
-  fs::write(pc.new.join(DATABASE), "of another copy").unwrap();
+  fs::write(pc.new.join(DATABASE), DATA).unwrap();
   for chosen in [&disk, &disk.join("simpleharness"), &pc.new] {
     assert_eq!(why(chosen, 0), "storage.other_copy", "{chosen:?}");
   }
@@ -365,4 +369,167 @@ fn storage_refuses_a_folder_that_will_not_do() {
     .unwrap();
   assert!(denies.status.success(), "{denies:?}");
   assert_eq!(why(&locked, 0), "storage.not_writable");
+}
+
+#[test]
+fn storage_deletes_nothing_in_another_folder_with_the_path_of_the_old_one() {
+  let pc = Pc::new();
+  let (home, old) = (pc.all.path().join("home"), pc.all.path().join("from"));
+  fs::create_dir(&old).unwrap();
+  fs::write(old.join(DATABASE), DATA).unwrap();
+  let home = Home::new(home, None);
+  home.choose(&old).unwrap();
+  moves(&home, &old, &pc.new, &|_| true).unwrap();
+  let mut place = home.read().unwrap().unwrap();
+  place.is_begun = true;
+  let mut on_another_disk = place.clone();
+  on_another_disk.before.as_mut().unwrap().mark.disk ^= 1;
+  home.write(&on_another_disk).unwrap();
+  for _ in 0..2 {
+    assert!(!settles(&home, &pc.new).unwrap(), "its own disk can come back");
+    assert_eq!(fs::read_to_string(old.join(DATABASE)).unwrap(), DATA);
+  }
+
+  home.write(&place).unwrap();
+  fs::rename(&old, pc.all.path().join("away")).unwrap();
+  fs::create_dir(&old).unwrap();
+  fs::write(old.join(DATABASE), DATA).unwrap();
+  assert!(settles(&home, &pc.new).unwrap());
+  assert_eq!(fs::read_to_string(old.join(DATABASE)).unwrap(), DATA);
+}
+
+#[test]
+fn storage_deletes_nothing_in_another_folder_with_the_path_of_a_half_copy() {
+  let pc = Pc::new();
+  let falls = |step: Step| {
+    assert!(!matches!(step, Step::Copied { .. }), "the power is gone");
+    true
+  };
+  assert!(catch_unwind(AssertUnwindSafe(|| pc.moves(&falls))).is_err());
+  let filled = pc.home().read().unwrap().unwrap().filled.unwrap();
+  let mut on_another_disk = filled.clone();
+  on_another_disk.disk ^= 1;
+  on_another_disk.mark.as_mut().unwrap().disk ^= 1;
+  let half = seen(&pc.new);
+  assert!(!half.is_empty());
+  assert!(!clears(&on_another_disk));
+  assert_eq!(seen(&pc.new), half);
+
+  let away = pc.new.with_file_name("away");
+  fs::rename(&pc.new, &away).unwrap();
+  fs::create_dir(&pc.new).unwrap();
+  for file in [DATABASE, LIST] {
+    fs::copy(away.join(file), pc.new.join(file))
+      .unwrap_or_else(|_| fs::write(pc.new.join(file), DATA).map(|()| 0).unwrap());
+  }
+  assert!(clears(&filled));
+  assert_eq!(fs::read_dir(&pc.new).unwrap().count(), 2);
+}
+
+#[test]
+fn storage_that_waited_until_the_new_folder_was_filled_touches_nothing_there() {
+  let pc = Pc::new();
+  let before = seen(&pc.old);
+  look(&pc.old, &pc.all.path().join("disk"), 0).unwrap();
+  fs::create_dir_all(pc.new.join("accounts")).unwrap();
+  for file in ["large", "accounts/mine.txt"] {
+    fs::write(pc.new.join(file), "mine").unwrap();
+  }
+  let there = seen(&pc.new);
+  let Err(Stopped::Failed(why)) = pc.moves(&|_| true) else {
+    panic!("it moved")
+  };
+  assert_eq!(why.key, "storage.not_empty");
+  assert_eq!(seen(&pc.new), there);
+  assert_eq!(pc.starts(), pc.old);
+  assert_eq!((seen(&pc.new), seen(&pc.old)), (there, before));
+}
+
+#[test]
+fn storage_never_writes_into_or_deletes_a_file_that_somebody_puts_there_meanwhile() {
+  for at_the_listing in [true, false] {
+    let pc = Pc::new();
+    let before = seen(&pc.old);
+    let is_first = Cell::new(true);
+    let theirs = RefCell::new(Vec::new());
+    let puts = |step: Step| {
+      let is_now = match step {
+        Step::Listed { .. } => at_the_listing,
+        Step::Copied { .. } => !at_the_listing,
+        _ => false,
+      };
+      if is_now && is_first.replace(false) {
+        for (name, what) in &before {
+          let there = pc.new.join(name);
+          if !there.exists() && !what.starts_with('a') && there.parent().unwrap().is_dir() {
+            fs::write(&there, "mine").unwrap();
+            theirs.borrow_mut().push(there);
+          }
+        }
+      }
+      true
+    };
+    assert!(matches!(pc.moves(&puts), Err(Stopped::Failed(_))));
+    let left = seen(&pc.new);
+    let left = left.iter().filter(|(_, what)| what != "a folder").count();
+    assert!(left > 0);
+    assert_eq!(left, theirs.borrow().len(), "only theirs is left");
+    for theirs in theirs.borrow().iter() {
+      assert_eq!(fs::read_to_string(theirs).unwrap(), "mine");
+    }
+    assert_eq!(pc.starts(), pc.old);
+    assert_eq!(seen(&pc.old), before);
+  }
+}
+
+#[test]
+fn storage_is_open_only_to_the_person_and_a_folder_gets_its_rights_back() {
+  let pc = Pc::new();
+  let shared = pc.all.path().join("shared");
+  fs::create_dir(&shared).unwrap();
+  let everybody = Command::new("icacls")
+    .arg(&shared)
+    .args(["/grant", "*S-1-1-0:(OI)(CI)F"])
+    .output()
+    .unwrap();
+  assert!(everybody.status.success(), "{everybody:?}");
+  let is_open = |path: &Path| rights(path).unwrap().contains(";;;WD)");
+  let before = rights(&shared).unwrap();
+  assert!(is_open(&shared));
+  let goes = |goes_on: &dyn Fn(Step) -> bool| moves(&pc.home(), &pc.old, &shared, goes_on);
+
+  assert!(goes(&|step| !matches!(step, Step::Compared)).is_err());
+  assert_eq!(rights(&shared).unwrap(), before);
+  let falls = |step: Step| {
+    assert!(!matches!(step, Step::Copied { .. }), "the power is gone");
+    true
+  };
+  assert!(catch_unwind(AssertUnwindSafe(|| goes(&falls))).is_err());
+  assert!(!is_open(&shared));
+  assert_eq!(pc.starts(), pc.old);
+  assert_eq!(rights(&shared).unwrap(), before);
+
+  goes(&|_| true).unwrap();
+  for own in ["", DATABASE, "accounts/main/sign-in.json"] {
+    assert!(!is_open(&shared.join(own)), "{own}");
+  }
+}
+
+#[test]
+fn storage_goes_through_no_link_below_the_chosen_folder() {
+  let pc = Pc::new();
+  let (disk, elsewhere) = (pc.all.path().join("disk"), pc.all.path().join("elsewhere"));
+  fs::create_dir(&elsewhere).unwrap();
+  junction(&disk.join("simpleharness"), &elsewhere);
+  for (from, to) in [(&disk, None), (&disk.join("simpleharness"), Some(&elsewhere))] {
+    match to {
+      None => assert_eq!(look(&pc.old, from, 0).unwrap_err().key, "storage.leads_elsewhere"),
+      Some(to) => assert_eq!(look(&pc.old, from, 0).unwrap().folder, to.display().to_string()),
+    }
+  }
+  let Err(Stopped::Failed(why)) = pc.moves(&|_| true) else {
+    panic!("it moved")
+  };
+  assert_eq!(why.key, "storage.leads_elsewhere");
+  assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
 }

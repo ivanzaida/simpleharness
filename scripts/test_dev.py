@@ -290,6 +290,24 @@ class Open(unittest.TestCase):
             self.assertTrue(all(program.with_name(f"{other}{dev.system.EXE}").exists() for other in programs))
         self.assertEqual(symbol, (dev.ROOT / "designs/icon/256.png").read_bytes())
 
+    def test_open_leaves_data_that_were_moved_into_an_earlier_copy(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(dev, "TARGET", Path(folder)), mock.patch.object(dev, "cargo"):
+            programs = [f"{program}{dev.system.EXE}" for program in ("simpleharness", "simpleharness-runner", "simpleharness-pdf", "simpleharness-hands")]
+            copies = Path(folder) / "open"
+            kept = [copies / place / "simpleharness.db" for place in ("simpleharness/data", "with/data", "with/simpleharness/data")]
+            for file in [*kept, *(Path(folder) / "debug" / program for program in programs)]:
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("chats")
+            for copy in ("with", "without"):
+                (copies / copy).mkdir(exist_ok=True)
+                for program in [*programs, "simpleharness.png"]:
+                    (copies / copy / program).touch()
+            with mock.patch.object(dev.subprocess, "Popen"), contextlib.redirect_stdout(io.StringIO()):
+                dev.open_app()
+            self.assertEqual([file.read_text() for file in kept], ["chats"] * 3)
+            self.assertFalse((copies / "without").exists())
+            self.assertFalse(any((copies / "with" / program).exists() for program in programs))
+
 
 class Stacks(unittest.TestCase):
     def test_names_are_as_somebody_has_written_them(self):

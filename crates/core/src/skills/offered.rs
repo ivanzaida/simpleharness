@@ -13,7 +13,7 @@ use super::{
   too_long, wherever, with_folder, within,
 };
 use crate::instructions::project::folders;
-use crate::tools::path::{Place, plain};
+use crate::tools::path::{OwnData, Place, plain};
 
 const COMMANDS: &str = ".claude/commands";
 const MOST_FILES: usize = 2000;
@@ -33,7 +33,7 @@ pub struct Own {
 }
 
 /// It blocks.
-pub fn offered(project: &Path, trusted: &[PathBuf], data: Option<&Path>, home: Option<&Path>) -> Vec<Own> {
+pub fn offered(project: &Path, trusted: &[PathBuf], data: Option<&OwnData>, home: Option<&Path>) -> Vec<Own> {
   let mut all = Vec::new();
   for (above, folder) in folders(project, trusted, data).iter().enumerate() {
     let whose = match folder.find(".") {

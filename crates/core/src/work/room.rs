@@ -36,6 +36,7 @@ use crate::tools::chats::{HoldFile, ListChats, Others, StartChat};
 use crate::tools::computer::Computer;
 use crate::tools::delegate::Delegate;
 use crate::tools::helpers::ListHelpers;
+use crate::tools::path::OwnData;
 use crate::tools::present_plan::PresentPlan;
 use crate::tools::schedule::Schedule;
 use crate::tools::send_message::SendMessage;
@@ -108,7 +109,7 @@ pub struct Parts {
   pub pages: Arc<Pages>,
   /// One for all rooms, for its searches wait for each other.
   pub search: Arc<WebSearch>,
-  pub data: PathBuf,
+  pub data: OwnData,
   pub logs: PathBuf,
   pub worktrees: Arc<Worktrees>,
   pub home: Option<PathBuf>,

@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use simpleharness_link::data_folder::{DATABASE, FILE, Filled, Home, Missing, Place, holds_data, within};
+use simpleharness_link::data_folder::{Before, DATABASE, FILE, Filled, Home, Mark, Missing, Place, holds_data, within};
 use simpleharness_link::told::Told;
 use tempfile::TempDir;
 
@@ -34,7 +34,14 @@ impl Pc {
 
 fn has_data(folder: &Path) {
   fs::create_dir_all(folder).unwrap();
-  fs::write(folder.join(DATABASE), "chats").unwrap();
+  fs::write(folder.join(DATABASE), database()).unwrap();
+}
+
+fn database() -> Vec<u8> {
+  let mut head = b"SQLite format 3\0".to_vec();
+  head.resize(100, 0);
+  head[63] = 1;
+  head
 }
 
 #[test]
@@ -116,12 +123,20 @@ fn data_folder_goes_back_only_as_long_as_nobody_has_worked_in_the_new_one() {
   let pc = Pc::new();
   let (old, new) = (pc.program.join("old"), pc.program.join("new"));
   has_data(&old);
+  let mark = Mark::of(&old).unwrap();
+  let before = Before {
+    folder: old.clone(),
+    mark,
+  };
   let mut place = Place {
     folder: new.clone(),
     is_begun: false,
-    before: Some(old.clone()),
+    before: Some(before),
     filled: Some(Filled {
       folder: new.clone(),
+      disk: mark.disk,
+      mark: None,
+      rights: None,
       made: vec![new.clone()],
     }),
     not_moved: None,
@@ -137,4 +152,94 @@ fn data_folder_goes_back_only_as_long_as_nobody_has_worked_in_the_new_one() {
   assert!(pc.home().find().is_err());
   assert!(!place.goes_back(Told::said("no")));
   assert!(!holds_data(&new));
+}
+
+#[test]
+fn data_folder_with_another_folder_in_its_place_is_none_of_ours() {
+  let pc = Pc::new();
+  let (old, new) = (pc.program.join("old"), pc.program.join("new"));
+  has_data(&old);
+  has_data(&new);
+  let filled = Filled {
+    folder: new.clone(),
+    disk: Mark::of(&new).unwrap().disk,
+    mark: Some(Mark::of(&new).unwrap()),
+    rights: None,
+    made: Vec::new(),
+  };
+  let place = Place {
+    folder: new.clone(),
+    before: Some(Before {
+      folder: old.clone(),
+      mark: Mark::of(&old).unwrap(),
+    }),
+    filled: Some(filled),
+    ..Place::default()
+  };
+  pc.home().write(&place).unwrap();
+  assert_eq!(pc.home().find().unwrap(), new);
+  let another_in_its_place = |folder: &Path| {
+    fs::rename(folder, folder.with_extension("away")).unwrap();
+    has_data(folder);
+  };
+  another_in_its_place(&new);
+  assert_eq!(pc.home().find().unwrap(), old);
+
+  pc.home().write(&place).unwrap();
+  another_in_its_place(&old);
+  assert!(pc.home().find().is_err());
+}
+
+#[test]
+fn data_folder_with_a_database_that_is_not_ours_is_not_taken_and_stays_as_it_is() {
+  let pc = Pc::new();
+  let (ours, other) = (pc.program.join("ours"), pc.program.join("other"));
+  has_data(&ours);
+  has_data(&other);
+  pc.home().choose(&ours).unwrap();
+  let mut of_another_program = database();
+  of_another_program[63] = 0;
+  for file in [vec![], b"notes".to_vec(), vec![7; 200], of_another_program] {
+    fs::write(other.join(DATABASE), &file).unwrap();
+    assert_eq!(pc.home().choose(&other).unwrap_err().key, "data_folder.no_data");
+    assert_eq!(fs::read(other.join(DATABASE)).unwrap(), file);
+    assert_eq!(pc.home().find().unwrap(), ours);
+  }
+  fs::write(ours.join(DATABASE), "").unwrap();
+  let missing = pc.home().find().unwrap_err();
+  assert!(matches!(&missing, Missing::Data(folder) if *folder == ours));
+  assert_eq!(missing.told().key, "data_folder.no_data");
+}
+
+#[test]
+fn data_folder_beside_the_program_with_something_else_in_it_is_left_alone() {
+  let pc = Pc::new();
+  fs::create_dir(pc.beside()).unwrap();
+  fs::write(pc.beside().join("notes.txt"), "mine").unwrap();
+  assert_eq!(pc.home().find().unwrap(), pc.home);
+  assert_eq!(fs::read_dir(pc.beside()).unwrap().count(), 1);
+}
+
+#[test]
+fn data_folder_with_a_damaged_database_is_not_hidden_by_an_empty_one() {
+  let pc = Pc::new();
+  fs::create_dir_all(&pc.home).unwrap();
+  fs::write(pc.home.join(DATABASE), "damaged").unwrap();
+  assert_eq!(pc.home().find().unwrap(), pc.home);
+  assert!(!pc.beside().exists());
+}
+
+#[test]
+fn data_folder_that_is_there_and_empty_is_closed_to_others() {
+  use simpleharness_link::data_folder::{make_private, rights, set_rights};
+  let pc = Pc::new();
+  let (made, shared) = (pc.program.join("made"), pc.program.join("shared"));
+  make_private(&made).unwrap();
+  fs::create_dir(&shared).unwrap();
+  let before = rights(&shared).unwrap();
+  make_private(&shared).unwrap();
+  assert_eq!(rights(&shared).unwrap(), rights(&made).unwrap());
+  assert_ne!(rights(&shared).unwrap(), before);
+  set_rights(&shared, &before).unwrap();
+  assert_eq!(rights(&shared).unwrap(), before);
 }

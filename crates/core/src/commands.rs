@@ -10,6 +10,7 @@ use simpleharness_link::told::Told;
 
 use crate::scripts::find::{self, Folder, Loaded};
 use crate::skills;
+use crate::tools::path::OwnData;
 use crate::worktrees::committed::Committed;
 
 const MOST_NAMED: usize = 200;
@@ -65,7 +66,7 @@ pub struct InWorktree {
 pub struct OfProject {
   pub project: PathBuf,
   pub trusted: Vec<PathBuf>,
-  pub data: PathBuf,
+  pub data: OwnData,
   pub home: Option<PathBuf>,
   pub worktree: Option<InWorktree>,
 }
