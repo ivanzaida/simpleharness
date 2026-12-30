@@ -150,7 +150,6 @@ impl Folding {
     }
   }
 
-  /// Else it opened or folded by itself.
   fn was_pressed(&self, is_open: bool) -> bool {
     self.pressed.get() == Some(is_open)
   }

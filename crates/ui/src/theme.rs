@@ -323,7 +323,6 @@ pub(crate) fn even_digits(text: Text) -> Text {
   text.font_features(EVEN_DIGITS)
 }
 
-/// To measure what is drawn with [`even_digits`].
 pub(crate) fn with_even_digits(of: Type) -> TextStyle {
   TextStyle {
     font_features: FontFeatures::new(EVEN_DIGITS),

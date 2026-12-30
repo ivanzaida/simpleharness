@@ -87,15 +87,14 @@ pub(crate) fn passes_over(ctx: &Ctx, text: Text, words: &str) -> Text {
   )
 }
 
-/// Its `chevron` points to the right.
-pub(crate) fn turned(chevron: impl Into<Element>, is_open: bool) -> Row {
+pub(crate) fn turned(points_right: impl Into<Element>, is_open: bool) -> Row {
   let turned = if is_open { 90.0 } else { 0.0 };
   Row::new()
     .key("chevron")
     .flex_shrink(0.0)
     .transform(Transform2D::rotate_deg(turned))
     .transition(Transition::transform().duration(OPENS).easing(STANDARD))
-    .child(chevron)
+    .child(points_right)
 }
 
 /// A `WindowHandle` says for ever what was so when it was made.
@@ -160,7 +159,9 @@ impl Way {
     leg.passed += time;
     let part = (leg.passed.as_secs_f64() / leg.lasts.as_secs_f64()).min(1.0);
     self.shown = leg.from + (self.goal - leg.from) * STANDARD.evaluate(part) as f32;
-    if part >= 1.0 {
+    // lurq has a view whose end is a pixel away go there, and back in the next frame.
+    let is_as_good_as_gone = !leg.passed.is_zero() && self.goal == 0.0 && self.shown <= 1.0;
+    if part >= 1.0 || is_as_good_as_gone {
       self.shown = self.goal;
       self.leg = None;
     }
@@ -185,8 +186,12 @@ struct Moved {
 
 impl Moved {
   fn of(ctx: &mut Ctx, side: Side) -> Arc<Self> {
+    let room = ElementRefMut::new();
+    // Only a frame in which something is observed is laid out once more before it is seen. Else what scrolls along with this
+    // would come a frame later, and tremble.
+    room.observe_rect_before_paint(|_| {});
     Arc::new(Self {
-      room: ElementRefMut::new(),
+      room,
       side,
       pixels: ctx
         .use_context::<Pixels>()
@@ -286,8 +291,7 @@ fn frames(ctx: &mut Ctx, moved: &Arc<Moved>, goal: impl Fn() -> Option<f32> + Se
   frames
 }
 
-/// What is `inside` opens and folds, and is there at once where it comes together with what it stands in. It has to be drawn
-/// with nothing inside as well, and its `id` tells it from others beside it.
+/// It is there at once where it comes together with what it stands in, and has to be drawn with nothing `inside` as well.
 pub fn unfolds(id: &str, inside: Option<Element>) -> Unfolds {
   Unfolds {
     id: id.into(),
@@ -311,7 +315,6 @@ struct Unfolded {
 }
 
 impl Unfolds {
-  /// The distance to what stands above it, which has to grow and go with it.
   pub fn above(mut self, above: f32) -> Self {
     self.shown.above = above;
     self
@@ -429,7 +432,7 @@ impl Component for Unfolding {
       if !is_still {
         held = held.exit_animation(Animation::new(STAYS).duration(FOLDS));
       }
-      if self.comes == Some(0.0) {
+      if self.comes.is_some_and(|from| from <= 1.0) {
         held = held.animation(
           Animation::new(FADE_IN)
             .duration(PASSES_OVER)
@@ -444,7 +447,6 @@ impl Component for Unfolding {
   }
 }
 
-/// What is `inside` changes its height by itself, such as a text with one line more.
 pub fn grows(id: &str, inside: impl Into<Element>) -> Grows {
   Grows {
     id: id.into(),
@@ -550,7 +552,6 @@ impl Component for Growing {
   }
 }
 
-/// Room of its own that becomes higher or lower, for a distance that changes together with what [`unfolds`].
 pub fn room_above(id: &str, high: f32) -> Distance {
   room(id, Side::High, high)
 }
@@ -640,7 +641,6 @@ impl Component for Room {
   }
 }
 
-/// What is no longer there, `from` as high as it was, folds away over the place that it had.
 pub fn folds_away(id: &str, from: f32, inside: impl Into<Element>, on_gone: Arc<dyn Fn() + Send + Sync>) -> FoldsAway {
   FoldsAway {
     id: id.into(),
@@ -661,7 +661,6 @@ pub struct FoldsAway {
 }
 
 impl FoldsAway {
-  /// For what one has seen the end of.
   pub fn shows_its_end(mut self, shows_its_end: bool) -> Self {
     self.folds.shows_its_end = shows_its_end;
     self

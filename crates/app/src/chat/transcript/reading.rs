@@ -456,7 +456,11 @@ impl Reading {
       return false;
     };
     let words = kept.heights.iter().filter_map(|(key, height)| match key {
-      Key::Thought(of, _) if Some(*of) == thought => Some(*height),
+      Key::Thought(of, _) if Some(*of) == thought => {
+        // While it opens, what was measured is that of the layout before.
+        let row = kept.rows.get(&key.to_string()).filter(|row| row.element.is_attached());
+        Some(row.map_or(*height, |row| row.element.height()))
+      }
       _ => None,
     });
     let words = words.reduce(|all, height| all + height);

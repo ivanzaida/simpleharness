@@ -2,8 +2,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use simpleharness_link::turn::{Ended, Step};
+use simpleharness_ui::motion::{FOLDS, OPENS};
 
-use super::{A_ROW, at_most};
+use super::{A_ROW, DOUBLE, SECOND, at_most};
 use crate::support::conversation::Conversation;
 use crate::support::scene::{self, CSV, FERRY_TIMES};
 use crate::support::screen::Screen;
@@ -11,7 +12,7 @@ use crate::support::stage::Stage;
 
 const ENTRIES: usize = 20_000;
 const FRAME: Duration = Duration::from_millis(16);
-const FRAMES: usize = 11;
+const FRAMES: usize = 12;
 const TIMES: usize = 5;
 
 const CODE: &str = "It is this one:\n\n```rust\nfn rows(text: &str) -> impl Iterator<Item = Row> {\n  text\n    .lines()\n    \
@@ -66,6 +67,35 @@ fn lines(screen: &mut Screen) -> [String; 3] {
 }
 
 #[test]
+fn quick_a_thought_or_step_that_is_pressed_moves_nothing_to_and_fro() {
+  let stage = Stage::with(scene::world_with(with_code_and_pictures(100)));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.hold_still();
+  let [thought, step, _] = lines(&mut screen);
+  for (line, opens) in [(&thought, true), (&thought, false), (&step, true), (&step, false)] {
+    screen.click(line);
+    let mut stood = Vec::new();
+    for _ in 0..FRAMES {
+      let at = screen.bounds(line).y;
+      stood.push((at, at + room(&mut screen, line)));
+      screen.after(FRAME);
+    }
+    if line == &thought {
+      assert!(stood.iter().all(|(at, _)| *at == stood[0].0), "{stood:?}");
+    }
+    let is_steady = |goes: &[f32]| goes.is_sorted() || goes.iter().rev().is_sorted();
+    let (at, below): (Vec<_>, Vec<_>) = stood.into_iter().unzip();
+    assert!(
+      is_steady(&at) && is_steady(&below),
+      "{line}, opens {opens}: {at:?}, {below:?}"
+    );
+    screen.rest();
+    screen.wait(DOUBLE);
+  }
+}
+
+#[test]
 fn quick_what_opens_costs_no_more_on_its_way_in_a_long_chat() {
   let costs = [1_000, 5_000].map(|entries| {
     let stage = Stage::with(scene::world_with(with_code_and_pictures(entries)));
@@ -87,6 +117,90 @@ fn quick_what_opens_costs_no_more_on_its_way_in_a_long_chat() {
       many.nodes_laid_out.abs_diff(some.nodes_laid_out) < A_ROW as u32,
       "{some:?}, {many:?}"
     );
+  }
+}
+
+/// From the line to the reply below it.
+fn room(screen: &mut Screen, line: &str) -> f32 {
+  let line = screen.bounds(line);
+  let replies = screen
+    .ids("reply-")
+    .into_iter()
+    .filter(|id| id.matches('-').count() == 1);
+  let replies: Vec<_> = replies.filter_map(|reply| screen.laid_out(&reply)).collect();
+  let below = replies.iter().map(|reply| reply.y).filter(|y| *y > line.y);
+  below.fold(f32::MAX, f32::min) - line.y
+}
+
+#[test]
+fn quick_what_opens_by_a_press_goes_there_and_back_and_stands_still() {
+  let mut world = scene::world_with(with_code_and_pictures(100));
+  // In others an agent works, and its ring turns.
+  world.chats.truncate(1);
+  let stage = Stage::with(world);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.hold_still();
+  let press = |screen: &mut Screen, line: &str| {
+    screen.click(line);
+    screen.after(Duration::ZERO);
+  };
+  screen.draws_in(SECOND);
+  assert_eq!(screen.draws_in(SECOND), 0, "nothing was pressed");
+  for line in lines(&mut screen) {
+    let folded = room(&mut screen, &line);
+    press(&mut screen, &line);
+    let begins = room(&mut screen, &line);
+    assert!(
+      (begins - folded).abs() <= 1.0,
+      "{line} begins at {begins}, and was {folded}"
+    );
+    screen.after(OPENS / 2);
+    let half = room(&mut screen, &line);
+    screen.after(OPENS / 2);
+    let open = room(&mut screen, &line);
+    assert!(
+      folded + 1.0 < half && half < open - 1.0,
+      "{line}: {folded}, {half}, {open}"
+    );
+    screen.rest();
+    assert_eq!(room(&mut screen, &line), open, "{line}");
+    screen.draws_in(SECOND);
+    assert_eq!(screen.draws_in(SECOND), 0, "{line} is open");
+
+    press(&mut screen, &line);
+    let begins = room(&mut screen, &line);
+    assert!(
+      (begins - open).abs() < 1.0,
+      "{line} folds from {begins}, and was {open}"
+    );
+    screen.after(FOLDS / 2);
+    let folding = room(&mut screen, &line);
+    assert!(
+      folded + 1.0 < folding && folding < open - 1.0,
+      "{line}: {open}, {folding}, {folded}"
+    );
+    screen.wait(DOUBLE);
+    press(&mut screen, &line);
+    screen.rest();
+    assert_eq!(room(&mut screen, &line), open, "{line} was turned round");
+    press(&mut screen, &line);
+    screen.after(FOLDS);
+    screen.rest();
+    assert_eq!(room(&mut screen, &line), folded, "{line}");
+    screen.draws_in(SECOND);
+    assert_eq!(screen.draws_in(SECOND), 0, "{line} is folded");
+  }
+  screen.reduce_motion();
+  for line in lines(&mut screen) {
+    let folded = room(&mut screen, &line);
+    screen.click(&line);
+    let open = room(&mut screen, &line);
+    assert!(open > folded, "{line}");
+    screen.rest();
+    assert_eq!(room(&mut screen, &line), open, "{line}");
+    screen.click(&line);
+    assert_eq!(room(&mut screen, &line), folded, "{line}");
   }
 }
 

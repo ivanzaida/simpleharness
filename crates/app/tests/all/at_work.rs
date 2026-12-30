@@ -1437,7 +1437,7 @@ fn at_work_a_thought_that_is_over_folds_in_140_ms() {
     assert!(high.len() < 40, "{high:?}");
     screen.after(Duration::from_millis(16));
   }
-  assert!(high.len() >= 9, "{high:?}");
+  assert!(high.len() >= 8, "{high:?}");
   assert!(high.is_sorted_by(|one, next| one >= next), "{high:?}");
   assert!(high[high.len() / 2] < high[0], "{high:?}");
   assert!(screen.shows("Thought 13 s"), "{}", screen.texts());
