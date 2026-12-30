@@ -46,6 +46,10 @@ STANDARD = {
         "lyon", "lyon_algorithms", "lyon_geom", "lyon_path", "lyon_tessellation", "profiling", "spirv",
     )},
 }
+# Its `LICENSE` only points at these, and asks for both.
+IN_FOLDER = {
+    "saphyr-parser": (".licenses/ChenYuheng-MIT", ".licenses/Ethiraric-MIT"),
+}
 MIT_NOTICES = {
     "lurq": "Copyright (c) 2026 ivanzaida",
     "lurq_browser": "Copyright (c) 2026 ivanzaida",
@@ -184,6 +188,7 @@ def notices(package, folders):
     files = sorted(f for f in folder.iterdir() if pattern.match(f.name) and f.is_file())
     if selected != licence:
         files = [folder / "LICENSE-APACHE"]
+    files.extend(folder / file for file in IN_FOLDER.get(name, ()))
     texts = [read(f) for f in files]
     if not files and name in STANDARD:
         other, file = STANDARD[name]

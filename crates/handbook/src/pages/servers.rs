@@ -62,7 +62,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     rows(),
     component("servers::card")
       .within(COLUMN, "Four servers", Element::component::<Four>(()))
-      .within(COLUMN, "None yet", card::<ServerRow>(&words, [])),
+      .within(COLUMN, "None yet", card::<ServerRow>(&words, [], None)),
     component("servers::what_it_said").within(
       DIALOG,
       "Below the command of a server that ended",
@@ -321,6 +321,6 @@ impl Component for Four {
       let server = server.row();
       (server.id.clone(), server)
     });
-    card(&Words::of(ctx), servers)
+    card(&Words::of(ctx), servers, None)
   }
 }

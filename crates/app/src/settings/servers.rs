@@ -1,3 +1,4 @@
+pub mod import;
 mod line;
 mod remove;
 
@@ -6,13 +7,15 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{Effect, Memo};
+use lurq::core::{Effect, Memo, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_link::import::Importable;
 use simpleharness_link::server::Server;
 use simpleharness_link::tools::{self, BuiltIn};
 use simpleharness_ui::controls::main;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::imports::{IMPORT, left};
 use simpleharness_ui::page::heading;
 use simpleharness_ui::servers::{built_in_tools, card};
 use simpleharness_ui::theme::Space;
@@ -83,7 +86,9 @@ impl Component for BuiltInTools {
 }
 
 struct ServersCard {
+  desk: Desk,
   names: Memo<Vec<Arc<str>>>,
+  left: Signal<Arc<Importable>>,
   _leads_on: Effect,
 }
 
@@ -106,8 +111,11 @@ impl Component for ServersCard {
       let names = |server: &Server| server.name.as_str().into();
       settings.with(|settings| settings.servers.iter().map(names).collect())
     });
+    let left = import::looks_what_is_left(ctx, &desk, names.clone());
     Self {
+      desk,
       names,
+      left,
       _leads_on: leads_on,
     }
   }
@@ -117,6 +125,13 @@ impl Component for ServersCard {
       let line = Element::component_keyed::<ServerLine>(server.clone(), ServerLineProps { server: server.clone() });
       (server, line)
     });
-    card(&Words::of(ctx), servers)
+    let found = self.left.get();
+    let imports = {
+      let (dialogs, found) = (self.desk.dialogs.clone(), found.clone());
+      let opens = move || dialogs.open(Dialog::ImportServers { found: found.clone() });
+      self.desk.keys.presses().once(IMPORT, opens)
+    };
+    let words = Words::of(ctx);
+    card(&words, servers, left(&words, &found, imports))
   }
 }

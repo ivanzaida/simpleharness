@@ -2,8 +2,9 @@ use std::path::Path;
 
 use simpleharness_link::approval::Mode;
 use simpleharness_link::project::FolderKind;
+use simpleharness_link::server::mark;
 use simpleharness_link::told;
-use url::Url;
+use url::{ParseError, Url};
 
 use super::{Change, Project, ServerForm, Settings, SettingsError, Typed, refused};
 use crate::agent::ToolAccess;
@@ -176,15 +177,19 @@ impl Edit {
 
     let had = old.map(locked).unwrap_or_default();
     let stays = old.is_some_and(|old| is_same_receiver(&old.place, &server.place));
+    let mut locks = |name: &str| match typed.get(name).map(Typed::reveal) {
+      Some(value) => self.lock("server", value),
+      // Any other name could be the key of an account, which would then go to this server.
+      None if !had.iter().any(|had| had == name) => refused(told!("server.value_gone")),
+      None if !stays => refused(told!("server.values_of_another")),
+      None => Ok(name.to_owned()),
+    };
     for name in locked_mut(&mut server) {
-      match typed.get(name).map(Typed::reveal) {
-        Some(value) => *name = self.lock("server", value)?,
-        // Any other name could be the key of an account, which would then go to this server.
-        None if !had.contains(name) => return refused(told!("server.value_gone")),
-        None if !stays => return refused(told!("server.values_of_another")),
-        None => {}
-      }
+      *name = locks(name)?;
     }
+    server
+      .place
+      .exchange_marks(|name| locks(name).map(|name| mark(&name)))?;
     Ok(server)
   }
 }
@@ -244,8 +249,16 @@ fn check(server: &Server) -> Result<(), SettingsError> {
 }
 
 pub(super) fn locked(server: &Server) -> Vec<String> {
+  let mut names = server.place.marked();
   let mut server = server.clone();
-  locked_mut(&mut server).into_iter().map(|name| name.clone()).collect()
+  names.extend(locked_mut(&mut server).into_iter().map(|name| name.clone()));
+  names
+}
+
+impl From<ParseError> for SettingsError {
+  fn from(_: ParseError) -> Self {
+    Self::Refused(told!("server.value_gone"))
+  }
 }
 
 fn locked_mut(server: &mut Server) -> Vec<&mut String> {

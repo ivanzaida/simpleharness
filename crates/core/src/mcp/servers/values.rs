@@ -1,9 +1,13 @@
+use std::path::Path;
+
+use simpleharness_link::server::names_a_secret;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
+use url::{ParseError, form_urlencoded};
 
 pub use crate::hidden::{Hidden, MARK};
 use crate::keys::Keys;
-use crate::mcp::{Field, Value};
+use crate::mcp::{Field, ServerPlace, Value};
 use crate::secret::Secret;
 
 /// A line of one pipe must not get into the middle of one of the other: a hidden value that is torn in two would not
@@ -70,17 +74,39 @@ pub enum Kind {
 
 /// It blocks for a moment. The error names the field, never its value.
 pub fn fill(kind: Kind, fields: &[Field], keys: &dyn Keys, hidden: &Hidden) -> Result<Vec<(String, Secret)>, Told> {
-  let variable = |name: &str| std::env::var(name).ok();
+  fill_from(kind, fields, keys, hidden, |name| std::env::var(name).ok())
+}
+
+fn fill_from(
+  kind: Kind,
+  fields: &[Field],
+  keys: &dyn Keys,
+  hidden: &Hidden,
+  variable: impl Fn(&str) -> Option<String>,
+) -> Result<Vec<(String, Secret)>, Told> {
   let needs = |field: &Field, needed: String| match kind {
     Kind::Header => told!("server.header_needs", name = &field.name, needed),
     Kind::Variable => told!("server.variable_needs", name = &field.name, needed),
   };
   let value = |field: &Field| match &field.value {
-    Value::Open(text) => filled(text, variable)
-      .map(Secret::new)
-      .map_err(|needed| needs(field, needed)),
+    Value::Open(text) => filled(text, |name| {
+      variable(name).inspect(|value| {
+        // It says where something lies, and most errors name a path.
+        if !Path::new(value).is_absolute() {
+          hide(
+            hidden,
+            &Secret::new(value),
+            names_a_secret(name) || names_a_secret(&field.name),
+          );
+        }
+      })
+    })
+    .map(Secret::new)
+    .map_err(|needed| needs(field, needed)),
     Value::Locked(key) => match keys.read(key) {
-      Ok(Some(secret)) => locked(&secret, hidden, variable).map_err(|needed| needs(field, needed)),
+      Ok(Some(secret)) => {
+        locked(&secret, hidden, names_a_secret(&field.name), &variable).map_err(|needed| needs(field, needed))
+      }
       Ok(None) => Err(match kind {
         Kind::Header => told!("server.header_gone", name = &field.name),
         Kind::Variable => told!("server.variable_gone", name = &field.name),
@@ -97,12 +123,65 @@ pub fn fill(kind: Kind, fields: &[Field], keys: &dyn Keys, hidden: &Hidden) -> R
     .collect()
 }
 
+/// It blocks for a moment. What it returns holds the locked values, so it goes to nobody but the server.
+pub fn opened(place: &ServerPlace, keys: &dyn Keys, hidden: &Hidden) -> Result<ServerPlace, Told> {
+  let mut opened = place.clone();
+  opened
+    .exchange_marks(|name| match keys.read(name) {
+      Ok(Some(value)) => {
+        hidden.add_credential(&value);
+        // In an address it is written with escapes, and a server may repeat it without them.
+        hidden.add_credential(&Secret::new(percent_decoded(value.reveal())));
+        // Of a line for a shell it may repeat one word.
+        for word in value.reveal().split_whitespace().filter(|word| !word.starts_with('-')) {
+          hidden.in_failures().add(&Secret::new(word.trim_matches(['"', '\''])));
+        }
+        Ok(value.reveal().to_owned())
+      }
+      Ok(None) => Err(NotOpened(told!("server.value_gone"))),
+      Err(error) => Err(NotOpened(told!("server.value_not_read", why = &error))),
+    })
+    .map_err(|NotOpened(why)| why)?;
+  for secret in opened.secrets() {
+    hidden.add_credential(&Secret::new(secret));
+  }
+  Ok(opened)
+}
+
+struct NotOpened(Told);
+
+impl From<ParseError> for NotOpened {
+  fn from(_: ParseError) -> Self {
+    Self(told!("server.value_gone"))
+  }
+}
+
+pub(crate) fn percent_decoded(text: &str) -> String {
+  let pair = format!("a={}", text.replace('+', "%2B").replace('&', "%26"));
+  let decoded = form_urlencoded::parse(pair.as_bytes()).next();
+  decoded.map(|(_, text)| text.into_owned()).unwrap_or_default()
+}
+
 /// A server may repeat what a variable holds without the rest of the value, so that is hidden by itself as well.
-fn locked(secret: &Secret, hidden: &Hidden, variable: impl Fn(&str) -> Option<String>) -> Result<Secret, String> {
-  let read = |name: &str| variable(name).inspect(|value| hidden.add(&Secret::new(value)));
+fn locked(
+  secret: &Secret,
+  hidden: &Hidden,
+  is_credential: bool,
+  variable: impl Fn(&str) -> Option<String>,
+) -> Result<Secret, String> {
+  let read = |name: &str| {
+    variable(name).inspect(|value| hide(hidden, &Secret::new(value), is_credential || names_a_secret(name)))
+  };
   let secret = Secret::new(filled(secret.reveal(), read)?);
-  hidden.add(&secret);
+  hide(hidden, &secret, is_credential);
   Ok(secret)
+}
+
+fn hide(hidden: &Hidden, value: &Secret, is_credential: bool) {
+  match is_credential {
+    true => hidden.add_credential(value),
+    false => hidden.add(value),
+  }
 }
 
 /// The error is only the name of a variable that is not there.
@@ -134,7 +213,8 @@ fn is_name(name: &str) -> bool {
 mod tests {
   use serde_json::json;
 
-  use super::{Hidden, Tail, filled, locked};
+  use super::{Hidden, Kind, Tail, fill_from, filled, locked};
+  use crate::mcp::{Field, Value};
   use crate::secret::Secret;
 
   fn hidden(secret: &str) -> Hidden {
@@ -166,7 +246,7 @@ mod tests {
       _ => None,
     };
     let hidden = Hidden::default();
-    let filled = locked(&Secret::new("key ${TOKEN}@${WORD} for $5 ${"), &hidden, variable).unwrap();
+    let filled = locked(&Secret::new("key ${TOKEN}@${WORD} for $5 ${"), &hidden, false, variable).unwrap();
     assert_eq!(filled.reveal(), "key token-of-the-user@main for $5 ${");
     for (said, expected) in [
       ("It was key token-of-the-user@main for $5 ${.", "It was [hidden]."),
@@ -175,8 +255,59 @@ mod tests {
     ] {
       assert_eq!(hidden.text(said.into()), expected);
     }
-    let missing = locked(&Secret::new("a-secret ${OTHER}"), &hidden, variable);
+    let missing = locked(&Secret::new("a-secret ${OTHER}"), &hidden, false, variable);
     assert_eq!(missing.unwrap_err(), "OTHER");
+  }
+
+  #[test]
+  fn servers_hide_what_an_open_value_gets_from_a_variable() {
+    struct None;
+    impl crate::keys::Keys for None {
+      fn read(&self, _: &str) -> std::io::Result<Option<Secret>> {
+        unreachable!()
+      }
+      fn write(&self, _: &str, _: &Secret) -> std::io::Result<()> {
+        unreachable!()
+      }
+      fn remove(&self, _: &str) -> std::io::Result<()> {
+        unreachable!()
+      }
+    }
+    let folder = std::env::temp_dir().display().to_string();
+    let variable = |name: &str| match name {
+      "TOKEN" => Some("token-of-the-user".to_owned()),
+      _ => Some(folder.clone()),
+    };
+    let fields = ["Bearer ${TOKEN}", "${FOLDER}"].map(|text| Field {
+      name: "A".into(),
+      value: Value::Open(text.into()),
+    });
+    let hidden = Hidden::default();
+    let filled = fill_from(Kind::Variable, &fields, &None, &hidden, variable).unwrap();
+    assert_eq!(filled[0].1.reveal(), "Bearer token-of-the-user");
+    assert_eq!(hidden.text("token-of-the-user?".into()), "[hidden]?");
+    assert_eq!(hidden.text(folder.clone()), folder);
+  }
+
+  #[test]
+  fn servers_hide_a_credential_of_any_shape_where_they_fail() {
+    for (name, value, is_hidden) in [
+      ("TOKEN", "12345678", true),
+      ("TOKEN", "1234", true),
+      ("DB_PASSWORD", "postgres", true),
+      ("DATABASE", "12345678", true),
+      ("LEVEL", "debug", false),
+      ("PORT", "3000", false),
+    ] {
+      let hidden = Hidden::default();
+      let text = "a ${IT}";
+      let variable = |_: &str| Some(value.to_owned());
+      locked(&Secret::new(text), &hidden, super::names_a_secret(name), variable).unwrap();
+      let mut tail = Tail::new(hidden.in_failures());
+      tail.add(format!("bad: {value}\n").as_bytes());
+      assert_eq!(tail.text() == "bad: [hidden]", is_hidden, "{name} {}", tail.text());
+      assert_eq!(hidden.text(value.into()), value, "an answer has no holes");
+    }
   }
 
   #[test]
