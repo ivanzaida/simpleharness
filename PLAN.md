@@ -42,7 +42,8 @@ You pick the agent for each message, and any agent can hand a subtask to another
 | Computer use | One generic method for every model, not worse than that of Codex, Claude and DeepSeek's harness. No live video, as OpenAI's Skydive has it. A script of the agent works on one app's window. On Windows only | you |
 | Storage | One SQLite database for chats and settings, built so that ten chats at once never find it locked | you; one writer thread is proposed |
 | A crash of the window | The work goes on: a runner of its own does it, and the window only shows it | you |
-| Window and runner | They talk only through messages (IPC), and the runner is abstract, so that one on another computer, over SSH for example, can follow without rewriting the app | you |
+| Window and runner | They talk only through messages (IPC), and the runner is abstract, so that one on another computer can follow without rewriting the app | you |
+| Other devices | Phones and other computers meet over a relay, a small server of the person's own. Not over SSH, and not only in the same Wi-Fi | you |
 | Closing the window on purpose while something runs | It asks: keep working, or stop everything | you |
 | A whole drive or your own user folder as a project | It asks first and advises you to take another folder; used anyway, its new chats start with Workspace read | you |
 | First version | Free and open source. What still belongs to it are steps 3 to 5, the rest waits | you |
@@ -90,6 +91,19 @@ without the other.
   Memory that is refused is no panic: Windows ends the program at once. For the window the next start takes that from Windows' own
   record and adds a line with its code. Windows needs some seconds to write that record; after a quicker start it is told of at the
   one after. The runner leaves nothing in that case, for it asks Windows for no record, and on a Mac neither does.
+- **A report of a crash** is sent only if the person wants it. Drawn as `Crashed Last Time`, `Crashed What Is Sent` and
+  `Settings General Crash Reports`. Each program keeps the first crash of a run in `crash.json` in the folder of the data, and the
+  runner looks there whenever a window comes.
+  - After a crash a card above the message box asks, in place of the line about `faults.txt`: "Send report" or "Don't send". "What is
+    sent" shows all of it: the program with its version and build, the version of Windows, the time, the place in the code, the way
+    there as numbers, and a random number, new for each report. Never what the panic says, nor a name of a folder or another program.
+    GlitchTip adds the internet address without its end, `91.0.2.0` for `91.0.2.7`, and that cannot be switched off there. The card says so.
+  - "Always send" counts together with "Send report", and from then on nobody is asked. General has "Ask each time", which is how it
+    begins, "Always" and "Never".
+  - It goes to our GlitchTip, `errors.lurq.dev`, and only from a copy that the installer has put there. The version is the one on
+    Shipmap. A program has no symbols in it: the PDBs of each release go to GlitchTip before anybody gets it, and turn the numbers
+    into places in the code there.
+  - Where Windows ends the window at once, the report has only the code of that. From a Mac nothing is sent yet.
 - **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window lists the chats that wait for you, then
   those in which an agent works, then those with only a command, then those with planned messages, and asks: close and keep working, or
   stop everything and close. The cross leaves the window open. With no window, nothing left to do and no message planned for later, the
@@ -103,7 +117,7 @@ without the other.
   soon as that one is done.
 
 A runner is abstract for the window: a name and a way to exchange bytes. On this PC that is the pipe. A runner on another computer
-would be the same program there, started by `ssh`, whose input and output carry the same messages. For that to work later:
+would be the same program there, and the relay would carry the same messages. For that to work later:
 
 - The window treats a path as a text from the runner and never opens it. A picture you attach is sent as its bytes.
 - A key typed in the window goes to the runner once, and never back.
@@ -111,7 +125,7 @@ would be the same program there, started by `ssh`, whose input and output carry 
 - What only Windows can do stays in few places of the core: starting programs, replacing files, resolving paths, keeping keys,
   showing notices, waking at a time of day. A runner on Linux needs those written once more, and nothing in the window.
 
-Runners on other computers are not in the first version. How they are meant is in "On another computer".
+Runners on other computers are not in the first version. How they are meant is in "Relay" and "On another computer".
 
 ### Storage
 
@@ -214,7 +228,11 @@ You plan one yourself, or an agent does with `schedule`. `docs/tools/later.md` s
 ### Your MCP servers
 
 The runner connects to the servers you add and passes their tools on to every agent through the same tool server, so they
-get the same approval check and log. Each server can be switched on or off. The built-in tools are always on.
+get the same approval check and log. The built-in tools are always on. A server is switched in two places:
+
+- **In a chat**, in the menu under the message box, for this chat alone, with its helpers. It stays so for the chat, also after a restart,
+  and a chat that begins from it takes it along. "74 tools on" counts what is on there.
+- **On the page MCP servers**, for all chats: those there are, also where it was switched otherwise before, and those that come.
 
 - On the web (streamable HTTP): an address and any number of headers. A server that needs a sign-in opens it in your
   browser. Its row waits for you there and can be cancelled; once you are signed in, the opened row has "Sign out". For a server
@@ -367,8 +385,24 @@ file that somebody has changed since it read it. Stop ends all helpers with thei
 
 Design draft: `designs/harness.pen`. It combines the Claude Code and Codex desktop apps. It has no logo of theirs as its own,
 but each agent is shown with the real logo of its maker, in its own colours. Menus grow and fade in when they open and fade out
-when they close, and the mark of a segmented control slides to what was chosen; with the animations of Windows off, these and all
-that fades happen at once. Dialogs always appear at once.
+when they close, and the mark of a segmented control slides to what was chosen.
+
+**Nothing jumps.** What appears, goes, grows, shrinks or takes another place does so in a short, quiet movement, and what needs no
+movement stays where it is.
+
+- 100 ms for what goes away, 120 for a line of text that is added, 160 for what opens or folds, 200 for what takes another place or
+  for a large part, 240 at the most. No bounce, no overshoot, nothing one after the other. A new target starts from where a thing is now,
+  and no press is lost to a movement.
+- Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.
+- An answer to a question or an approval keeps its place for up to 400 ms, so that the next one comes there and the chat does not go
+  down and up.
+- The pane with a proposed change opens by itself once and stays until the turn is over, you close it or open another one. A further
+  change only changes what is in it.
+- Chats in the sidebar stand in the order in which you last wrote in them, or began them. What an agent does shows in the mark alone,
+  and under the pointer no row changes its place.
+- The message box of a new chat is as wide as that of any other, and glides down as the first message goes.
+- At once are what one types, another chat or page, tooltips, search, another theme and the size of the window. A dialog is there at
+  once, only the dark behind it fades.
 
 | Page | Holds |
 |---|---|
@@ -379,7 +413,8 @@ that fades happen at once. Dialogs always appear at once.
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 | `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
 | `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, its settings, two screens in the light theme, and the page `Phone` in the settings of the computer |
-| `Another Computer` | working on another computer, see "On another computer": the page `Computers` in the settings, letting other computers in, adding one with a code or by its address, the agents of two computers, projects of both in one list, choosing and cloning a folder there, a chat there and the same one seen at that computer, a computer that can't be reached or has an older version, removing one |
+| `Relay` | the relay, see "Relay": on the phone who works on what, a chat to look at, a notice, and what comes later; in the settings the page `Devices`, connecting to a relay and setting one up, adding and removing a device |
+| `Another Computer` | working on another computer, see "On another computer": projects of two computers in one list, choosing where a chat works, choosing and cloning a folder there, a chat there and the same one seen at that computer, a computer that is away or has an older version, a relay that doesn't answer, the agents of two computers |
 
 The screens are built from references to `Components`, and those take every colour, size and distance from the variables
 shown on `Foundations`. In the code the variables become one lurq theme, and each component one lurq component of the same
@@ -480,10 +515,10 @@ What the screens share:
     is one, below the line at work or the row under a reply. Scrolled up, it stays where you read and goes on behind the message box,
     right up to its edge. Its scroll bar goes down past the box, and the wheel scrolls it over the box as well, unless the text in the
     box can scroll.
-  - Scrolled up, a round button above the message box leads back to the end. While an agent works three dots move in it, and else, and
-    always under the mouse, it has an arrow. A blue mark on it says that an answer has come since, until you are at the end.
-    How the dots move says who works: with Codex one after the other grows brighter, with Claude Code one after the other grows larger,
-    and with every other agent they hop one after the other. They stand still where Windows shows no animations.
+  - Scrolled up, a round button above the message box leads back to the end. While an agent works three dots move in it, in the
+    colour of that agent as in the chat, and else, and always under the mouse, it has an arrow. A blue mark on it says that an answer
+    has come since, until you are at the end.
+    The dots hop one after the other, as those in the chat do. They stand still where Windows shows no animations.
   - An agent can show a picture of the project or a trusted folder in a reply or a proposed plan with
     `![Desert](design/desert.png)`: as large as one of a message, in its place, its name below it. Several stand in a row, each
     at most 214 wide. It is the file as it is when the reply comes into view, and is read anew when you come back to the chat.
@@ -1040,11 +1075,11 @@ and its helpers is on the page `Worktrees and Helpers`.
   reason, until the chat releases it.
 - Between an agent and its helpers: none of it asks you, for a helper never may do more than its agent, and none of it counts as your
   word. Stop ends both. Helpers write only to their agent, not to each other.
-  - The agent writes to a helper, "Wrote to winter", and a press shows the message. The helper gets it after its step, and until then the
-    line says "not read yet". A helper that is done begins again with it. If it never read it, the line says why: "stopped before it
-    read this", in grey after your Stop and else in orange.
-  - A helper asks its agent and waits, in grey "waits for Claude Code", for you need do nothing. The question stands in the chat as
-    "From tests". If the agent waited for that helper, `delegate` answers it with the question, the step says "has a question", and
+  - The agent writes to a helper, "@winter" and its words. The helper gets it after its step, and until then "Not read yet" stands
+    below. A helper that is done begins again with it. If it never read it, the line says why: "Stopped before it read this", in grey
+    after your Stop and else in orange.
+  - A helper asks its agent and waits, in grey "waits for Claude Code", for you need do nothing. The question stands in the chat under
+    the name of the helper. If the agent waited for that helper, `delegate` answers it with the question, the step says "has a question", and
     after its answer the agent waits for the helper again. If it works on something else, the question waits in a row above the message
     box, "after this step", without a cross.
   - If the agent ends its turn without an answer, a turn begins by itself with the question. If none can begin, the helper is told so and
@@ -1064,8 +1099,12 @@ and its helpers is on the page `Worktrees and Helpers`.
   stopped; a message of yours lets that chat go on too. Stop ends the turn of its chat, and the question in both.
 - A chat that cannot start, because its account is at its limit or signed out, does not get the message. The sender is told why, and
   the app does not try again by itself. An archived chat is not on the list.
-- You see every message: in the chat that sends it as a line, in the other one apart from your own messages, each with a link to the
-  other chat.
+- You see every message, and the two agents as in a group chat. What the agent of this chat writes to another one stands among its own
+  words and begins with "@" and the name of that chat. What comes from there stands under the symbol and the name of its agent with the
+  name of its chat, and begins with "@" and the name of this one. A press on either name leads to the other chat. A long message is cut
+  after eight lines, with "Show more". Below it stands in small letters what became of it, if that is not simply that it was read:
+  "Not read yet", or in orange why it was not delivered. These messages are never folded into the steps around them. Your own stay
+  where they are, in their bubble at the right.
 - A file that a chat holds cannot be changed by another one: the runner refuses it and says who has it, since when and why. For a tool
   of an MCP server it can do so only where the call names the file, and a command is not looked into. A card "Held files" beside the
   chat shows those of all chats of the project, three and then "Show more", with the folder where two have the same name. First come
@@ -1162,7 +1201,8 @@ A task list pane (the plan is shown in the chat), a terminal you type in.
 
 A search in what was said in your chats: it finds them by their name and project only.
 
-Runners on other computers. The window is built for them, see "Window and runner" and "On another computer".
+The relay, with it the phone and runners on other computers. The window is built for them, see "Window and runner", "Relay" and "On
+another computer".
 
 Six tools: `edit_notebook`, `code_info`, `generate_image`, `run_script`, `remember` and `goal`, see
 `docs/tools.md`.
@@ -1303,6 +1343,10 @@ permissions by the app's signature and its name `dev.lurq.simpleharness`, so nei
 Not in the first version, and drawn on the pages `iPhone - Components` and `iPhone - Screens`. The app is one more window onto the
 runner of your computer, built with lurq: agents, files and keys stay on the computer.
 
+The phone begins with the page that the relay gives it, see "Relay". That takes the place of what is said here of the Wi-Fi, of connecting
+and of notices. The screens for writing, allowing, answering and planning are what its second step is made from. Whether there is an
+app of its own after that is open.
+
 - **Only in your own Wi-Fi.** Nothing goes over a server of ours. What is sent is encrypted there as well. The page `Phone` in the
   settings of the computer turns it on; it is off at first, and then the runner does not listen on the network.
 - **Connecting:** the page shows a QR code that works once and for 5 minutes, and the phone scans it. An address and a short code can
@@ -1319,63 +1363,94 @@ runner of your computer, built with lurq: agents, files and keys stay on the com
 - **Before building:** a short trial of lurq on a real iPhone, with the keyboard, scrolling a long chat, dictation and the glass. It
   needs a Mac and an Apple developer account.
 
+## Relay
+
+Not in the first version, and drawn on the page `Relay`. A relay is a small server of the person's own, over which their devices meet from
+everywhere: to see on the phone who works on what while they are away from the PC, and to have the chats of several computers in one list.
+
+- **It only passes on.** Each device connects to it by itself, so no port is opened at home. What the devices say is encrypted from one to
+  the other: the relay sees which device is there, when, and how much it says, but no chat, no code and no name of a project.
+- **What that leaves open:** the phone gets its page from the relay, so whoever has taken over the server could give it another page. That is
+  accepted for a server of one's own, and only an app would close it.
+- **It keeps no chat.** What was said lies on the computer where the chat works, and is read from there each time: the last entries first,
+  older ones as one scrolls up, the output of a command and pictures only when they are opened. After a break only what is new comes. The
+  relay keeps the devices, their public keys and where their notices go, and whoever loses that only connects the devices anew.
+- **A computer that is off** can't be asked. The phone then shows what it had already loaded, with the time up to which it is true.
+- **Setting it up:** one program or container, started on a server with the name under which it is reached. Its log shows the line for the
+  first device, and a new one whenever that has expired, as long as no device is connected. A command on the server makes one at any
+  time, for whoever has lost all devices.
+- **The address** is typed nowhere twice. A line such as `relay.kim.dev/418206` holds the address and a code. It is pasted on the page
+  `Devices` of a computer, together with a name for that computer. A phone scans a QR code, which only opens the page, and types the
+  code there, for a page on the Home Screen of an iPhone knows nothing of what was open in the browser.
+- **A code** works once and for 10 minutes, and the relay lets nobody try many. The two devices make their keys from it in such a way that the
+  relay learns neither the code nor the keys, with a known method for short codes and none of our own.
+- **All computers are equal**, and each sees the same list. Any of them adds and removes a device. A removed one is told so, deletes what it
+  had of the others, for it may be a lost one, and gets in again only with a new code. "Disconnect" does the same with this computer.
+- **Nobody uses a computer before it was connected there.** The dialog says that the others can use it from then on, also while no window
+  is open. "Let my other devices use it" turns that off, and then this computer only sees the others.
+- **No window has to be open.** For a computer that others may use, a small program keeps the connection from the sign-in to Windows on, and
+  starts the runner when somebody needs it. Nobody could wake it from outside. Without a relay, or with the switch off, it is not there. After a
+  restart somebody has to sign in to Windows there once.
+- **What the phone shows:** the chats by what matters, not by computer: those that need you, those at work with what they are doing
+  now, those that are done today. Each has its project and its computer. A chat can be opened and read as it goes.
+- **It may only look at first.** What a phone may do is chosen on a computer and kept by each runner, so neither the phone nor the relay can
+  get around it. Allowing, answering, stopping and writing are the second step.
+  Until then a chat that waits shows what the agent wants, and says that it is answered at a computer.
+- **Notices** on the phone say that an agent needs you or is done. They go over the service of the maker of the phone, encrypted. On an
+  iPhone they need the page on the Home Screen, so it asks for that first, and for notices once it is connected.
+- **What it says to the phone is a format of its own**, small and able to grow, for a window and a runner have to be of the same version, and a
+  phone must not break with every update.
+- **When the relay doesn't answer**, each computer works on as before, and only the others are out of sight.
+- **In this order:** the relay, the codes and the encryption, with the phone that only looks; then the chats of several computers in one list; then
+  acting from the phone. Before that a trial: a phone sees a chat over a relay on a real server, also after the connection broke off.
+
 ## On another computer
 
 Not in the first version, and drawn on the page `Another Computer`. Agents work on a computer that stays on, such as a mini PC, and the
 window on your PC shows their chats together with those of your PC. Files, accounts, keys, projects and chats stay on the computer
-that they belong to.
+that they belong to. The two meet over the relay.
 
-- **All chats stand in one list**, in the order in which you last wrote in them, whichever computer they are on. The window is connected
-  to every computer at once. A project on another computer has the name of that one at the end of its line in the sidebar, and beside
-  its name in the title bar, under the message box and in the search. Of this PC nothing is said.
-- **A chat stays on the computer of its project.** Whoever chooses a project for a new chat has chosen the computer with it, and gets
-  the accounts, MCP servers and tools of that one.
+- **All chats stand in one list**, in the order in which you last wrote in them, whichever computer they are on. The window has a
+  connection for every computer at once. Of this PC nothing is said. A project that is only on another computer has the name of that one
+  at the end of its line in the sidebar. The title bar, the line under the message box and the search name the computer of a chat.
+- **The same project on two computers is one.** Each runner says with a project the address of its Git repository, `origin`, and where in
+  the repository the project lies. Different ways to write the same address count as one, and a name or a token in it is
+  left out. Whoever shows the projects puts those with the same address together: the relay can't, for it can't read them.
+  - Its chats then have a small screen in the sidebar if they are on another computer, and the tip over it names that one.
+  - Folders of different names go under the name of the repository.
+  - Two folders of one computer are never put together. Neither are forks, for they have another address.
+  - Without Git or without an `origin` they are two projects. Later the person can say that they are one, and take that back. The computers
+    keep it, not the relay.
+- **A new chat** in such a project has a choice of the computer under the message box, and remembers the last one. The choice shows the branch
+  of each and what is not committed. With the computer come its accounts, MCP servers and tools. A chat never moves to another one.
+- **Files are never kept in step** between the two: that is what Git is for.
 - **"Add project"** asks from which computer as soon as there are two.
 - **Settings:** Agents, Usage and MCP servers have a part for each computer, one below the other. General holds for all of them. What
   belongs to one PC alone, such as where the app data lies, is that of the PC at which you sit.
 - **Notices** of all computers come on the PC at which you sit.
 - **At the other computer itself** the person installs the app as on any PC. Opened there, its window shows the same chats: what you
   send from your PC appears there at once, and an approval can be given at either. Under the pointer a message that came from
-  another PC says from which. The chats of your PC are not seen there, unless it is added there too.
+  another PC says from which. The chats of your PC are seen there as well, as long as it lets the other devices use it.
   - Each PC keeps for itself what belongs to its window: its place and size, the open chat, what is folded, and what is written and not
     sent. Today the runner keeps one of these for all windows, and the last one to save would overwrite the others.
   - A notice comes only at the PC that was used last, and at none if somebody looks at the chat in any window.
-- **Nobody gets in before the person has said so at that computer.** "Remote access" on its page `Computers` is off at first. Turned
-  on, it asks Windows once for an administrator, turns on the SSH server of Windows and adds a task of Windows that starts
-  the runner when somebody connects. Turned off, nobody gets in; the connected computers stay in its list for the next time, and
-  "Remove" takes the key of one away for good, after a question. That one is then told that it is no longer let in, and gets in
-  again only with a new code.
-- **Connecting:** the page shows a code that works once and for 10 minutes. It holds the address, the key by which that computer is
-  known, and a key of its own that is replaced by one of your PC as soon as it is used. Pasted under "Add computer", it is all that is
-  needed. Who can't copy it over types the address and the Windows password, which is not kept, and compares the key of
-  that computer with the one on its page. The address and the name can be changed later, for a router may give it another address.
-- **It goes through `ssh`**, so nothing of ours listens on the network and no server of ours is in between.
-- **No window has to be open there, and nothing of ours waits there.** A small program, `simpleharness-remote.exe`, is what `ssh` starts:
-  it has the task of Windows start the runner if there is none, and passes on what the two say. The runner ends by itself as on any PC,
-  once nobody is connected and nothing works or is planned.
-- **The runner has to start in the session of the person**, for what `ssh` itself starts may reach neither Credential Manager nor the
-  desktop. All of this rests on that, so it is tried first of all, on a real second PC, together with an agent that goes on when the
-  connection breaks off.
-- **After a restart** somebody has to sign in to Windows there once. Until then the window reaches the computer but no runner, and says
-  so. Working before anybody has signed in would come later, as a switch of its own: Windows then has to keep the password, and there
-  is no computer use.
 - **Agents there** can be installed from the page Agents: the command of their maker runs on that computer once you say so.
 - **Choosing a folder** there is a dialog of our own, for the one of Windows sees only this PC: its drives and folders, a path that
   can be typed, a new folder, and a clone from Git. A click chooses a folder, a double click opens it, and the button names what it
   takes. The same dialog chooses a trusted folder.
 - **What this PC can't open:** Explorer and an editor don't reach a folder there, so its path is copied instead. A page on `localhost` in
-  the side pane is that of the other computer and comes through `ssh`, as does the answer of a sign-in.
+  the side pane is that of the other computer and comes over the relay, as does the answer of a sign-in.
 - **When the connection goes**, the agents there go on. The window connects again by itself, first at once and then every minute, and
-  what it shows is marked with the time up to which it is true. The projects of that computer are dimmed and say "offline", also after
-  a new start of the window, which keeps their names. Everything else works on. What you wrote stays in the box.
+  what it shows is marked with the time up to which it is true. The chats of that computer are dimmed and their small screen is
+  crossed out, and a project that is only there says "offline". That stays so after a new start of the window, which keeps their names.
+  Everything else works on. What you wrote stays in the box. A relay that doesn't answer is told apart from a computer that is away.
 - **Closing the window** asks nothing for what works on another computer, for it goes on.
 - **Another version there** is replaced as soon as nothing works, as on this PC. Until then only its chats can't be opened. An agent
   that waits for an answer would hold that up for ever, so "Stop and update" is there as well.
-- **Removing one** forgets its address and its key, and its projects leave the list. simpleharness, projects and chats stay there.
-- **In this order:** the trial; remote access, the code and one list of chats; choosing a folder. After that has been used for a while:
-  cloning, `localhost`, notices, and the same project on two computers as one. That is told by the address of its Git repository, or by
-  the person where there is none, and its chats then say themselves on which computer they are. Files are never kept in step
-  between the two: that is what Git is for.
+  If this window is the older one, it says so and offers to update this PC.
+- **Removing one** takes its chats out of the list. simpleharness, projects and chats stay there, and its agents go on.
+- **In this order:** one list of chats with the same project as one; choosing a folder. After that has been used for a while: cloning,
+  `localhost`, and saying oneself that two projects are one.
 
 ## Needed from you
 
