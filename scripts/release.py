@@ -64,7 +64,6 @@ def headers(program):
 
 
 def directory(program, number):
-    """Where a directory of the program begins, or 0, and what turns such an address into a place in the file."""
     head = headers(program)
     sections, size = struct.unpack_from("<H", program, head + 6)[0], struct.unpack_from("<H", program, head + 20)[0]
     laid = [struct.unpack_from("<4I", program, head + 24 + size + 40 * number + 8) for number in range(sections)]
@@ -98,13 +97,17 @@ def holds(program, text):
     return any(text.lower().encode(way) in program for way in ("utf-8", "utf-16-le"))
 
 
+def names(lower, home):
+    return any(holds(lower, each) for name in (home, short(home)) for each in (name, name.replace("\\", "/")))
+
+
 def faults(program, root):
     said = [] if subsystem(program) == WINDOWED else ["Windows opens a console for it"]
     said += of_the_c_runtime(program)
     lower = program.lower()  # only the letters of ASCII, so nothing moves
     said += [why for mark, why in FOR_DEVELOPMENT.items() if holds(lower, mark)]
     for home in homes(root):
-        if any(holds(lower, each) for name in (home, short(home)) for each in (name, name.replace("\\", "/"))):
+        if names(lower, home):
             said.append(f"it names {home}")
     return said
 

@@ -99,7 +99,10 @@ without the other.
     there as numbers, and a random number, new for each report. Never what the panic says, nor a name of a folder or another program.
     GlitchTip adds the internet address without its end, `91.0.2.0` for `91.0.2.7`, and that cannot be switched off there. The card says so.
   - "Always send" counts together with "Send report", and from then on nobody is asked. General has "Ask each time", which is how it
-    begins, "Always" and "Never".
+    begins, "Always" and "Never". Whatever is chosen there while a report is on its way holds. With "Always" a report that does not arrive
+    is tried again with the next windows, five times in all, and not again if the server refuses it. "Never" also ends such a try.
+  - `crash.json` is only taken for a report if each value in it is one that our programs write. `crash.fate.json` beside it says how often
+    the last one was tried and whether it is settled, so that it is not sent twice even if its file cannot be removed.
   - It goes to our GlitchTip, `errors.lurq.dev`, and only from a copy that the installer has put there. The version is the one on
     Shipmap. A program has no symbols in it: the PDBs of each release go to GlitchTip before anybody gets it, and turn the numbers
     into places in the code there.

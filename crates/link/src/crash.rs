@@ -4,46 +4,59 @@ mod system;
 
 use std::env::consts;
 use std::fmt::Write;
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Read};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use jiff::Timestamp;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::fault::Program;
 
 const FILE: &str = "crash.json";
 const BEING_WRITTEN: &str = "crash.new.json";
+const FATE: &str = "crash.fate.json";
+const FATE_BEING_WRITTEN: &str = "crash.fate.new.json";
+const LARGEST: u64 = 64 * 1024;
+const MOST_PLACES: usize = 128;
+pub const UNKNOWN_CODE: &str = "an unknown code";
 /// In milliseconds. A panic that ends the program leaves a record of Windows as well, which says less.
 const OF_THE_SAME: u64 = 60_000;
 
-/// All that a report says. The person is shown each of these, so nothing is sent that is not here.
+/// The person is shown each of these, so nothing is sent that is not here.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Crash {
-  /// Random, and new for each.
   pub number: String,
   pub program: String,
   pub version: String,
   pub arch: String,
-  /// By which the PDB of the program is found.
   pub build: Option<String>,
   pub system: String,
   /// In milliseconds since 1970.
   pub when: u64,
   pub broke: Broke,
-  /// The innermost first, counted from the beginning of our own program. What lies in another one is left out.
+  /// The innermost first, counted from the beginning of our own program.
   pub way: Vec<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Broke {
-  /// `core/src/work.rs:12`.
   At(String),
   Somewhere,
   EndedWith(String),
+}
+
+/// Kept beside the crash, for that file may be one that cannot be removed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Fate {
+  number: String,
+  when: u64,
+  tries: u32,
+  is_settled: bool,
 }
 
 struct Standing {
@@ -66,35 +79,149 @@ pub(crate) fn broke_here(folder: &Path, program: Program, place: Option<String>)
 
 pub fn was_ended(folder: &Path, program: Program, when: SystemTime, code: &str) -> io::Result<()> {
   let ended = Crash::of(program, when, Broke::EndedWith(code.to_owned()), None, Vec::new())?;
-  match find(folder)? {
-    Some(kept) if kept.when + OF_THE_SAME >= ended.when => Ok(()),
+  let kept = find(folder)?.map(|kept| kept.when);
+  let settled = fate(folder).filter(|fate| fate.is_settled).map(|fate| fate.when);
+  match kept.max(settled) {
+    Some(before) if before.saturating_add(OF_THE_SAME) >= ended.when => Ok(()),
     _ => keep(folder, &ended),
   }
 }
 
+/// `None` as well for a file that no program of ours can have written, and for a crash that is settled.
 pub fn find(folder: &Path) -> io::Result<Option<Crash>> {
-  match fs::read(folder.join(FILE)) {
-    Ok(bytes) => Ok(serde_json::from_slice(&bytes).ok()),
-    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-    Err(error) => Err(error),
-  }
+  let kept = read::<Crash>(&folder.join(FILE))?.filter(Crash::is_ours);
+  let is_settled = |crash: &Crash| fate(folder).is_some_and(|fate| fate.is_settled && fate.number == crash.number);
+  Ok(kept.filter(|crash| !is_settled(crash)))
 }
 
-/// Unless another one has come meanwhile.
-pub fn forget(folder: &Path, number: &str) -> io::Result<()> {
-  match find(folder)? {
-    Some(kept) if kept.number == number => fs::remove_file(folder.join(FILE)),
-    _ => Ok(()),
-  }
+/// Counts before the try, so that one which ends the program counts too.
+pub fn count_try(folder: &Path, crash: &Crash) -> io::Result<u32> {
+  let before = fate(folder).filter(|fate| fate.number == crash.number);
+  let tries = before.map_or(0, |fate| fate.tries).saturating_add(1);
+  let fate = Fate {
+    number: crash.number.clone(),
+    when: crash.when,
+    tries,
+    is_settled: false,
+  };
+  put(folder, FATE_BEING_WRITTEN, FATE, &fate)?;
+  Ok(tries)
+}
+
+/// It is not found again even if its file cannot be removed. Another one that has come meanwhile stays.
+pub fn settle(folder: &Path, crash: &Crash) -> io::Result<()> {
+  let fate = Fate {
+    number: crash.number.clone(),
+    when: crash.when,
+    tries: 0,
+    is_settled: true,
+  };
+  let noted = put(folder, FATE_BEING_WRITTEN, FATE, &fate);
+  let file = folder.join(FILE);
+  let removed = match read::<Crash>(&file) {
+    Ok(Some(kept)) if kept.number == crash.number => fs::remove_file(file),
+    Ok(_) => Ok(()),
+    Err(error) => Err(error),
+  };
+  noted.and(removed)
+}
+
+fn fate(folder: &Path) -> Option<Fate> {
+  read(&folder.join(FATE)).ok().flatten()
+}
+
+fn read<T: DeserializeOwned>(file: &Path) -> io::Result<Option<T>> {
+  let file = match File::open(file) {
+    Ok(file) => file,
+    Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+    Err(error) => return Err(error),
+  };
+  let mut bytes = Vec::new();
+  file.take(LARGEST + 1).read_to_end(&mut bytes)?;
+  let fits = bytes.len() as u64 <= LARGEST;
+  Ok(fits.then(|| serde_json::from_slice(&bytes).ok()).flatten())
 }
 
 fn keep(folder: &Path, crash: &Crash) -> io::Result<()> {
-  let written = folder.join(BEING_WRITTEN);
-  fs::write(&written, serde_json::to_vec(crash)?)?;
-  fs::rename(written, folder.join(FILE))
+  put(folder, BEING_WRITTEN, FILE, crash)
+}
+
+fn put(folder: &Path, being_written: &str, name: &str, what: &impl Serialize) -> io::Result<()> {
+  let written = folder.join(being_written);
+  fs::write(&written, serde_json::to_vec(what)?)?;
+  fs::rename(written, folder.join(name))
+}
+
+fn is_hex(text: &str, longest: usize) -> bool {
+  (1..=longest).contains(&text.len()) && text.bytes().all(|digit| digit.is_ascii_hexdigit())
+}
+
+fn is_number(text: &str, longest: usize) -> bool {
+  (1..=longest).contains(&text.len()) && text.bytes().all(|digit| digit.is_ascii_digit())
+}
+
+fn is_version(text: &str) -> bool {
+  let parts: Vec<_> = text.split('.').collect();
+  parts.len() == 3 && parts.iter().all(|part| is_number(part, 5))
+}
+
+fn is_build(text: &str) -> bool {
+  let parts: Vec<_> = text.split('-').collect();
+  let [id @ .., age] = &parts[..] else { return false };
+  let lengths = [8, 4, 4, 4, 12];
+  id.len() == lengths.len()
+    && id.iter().zip(lengths).all(|(part, length)| part.len() == length && is_hex(part, length))
+    && is_hex(age, 8)
+}
+
+fn is_system(text: &str) -> bool {
+  let version = text.strip_prefix("Windows ").and_then(|text| text.split_once(", "));
+  text == "macOS" || version.is_some_and(|(major, build)| is_number(major, 2) && is_number(build, 6))
+}
+
+fn is_place(text: &str) -> bool {
+  let Some((file, line)) = text.rsplit_once(':') else {
+    return false;
+  };
+  let parts: Vec<_> = file.split('/').collect();
+  let is_name = |part: &&str| {
+    let is_plain = |letter: u8| letter.is_ascii_alphanumeric() || b"_-.".contains(&letter);
+    (1..=64).contains(&part.len()) && !part.starts_with('.') && part.bytes().all(is_plain)
+  };
+  parts.len() <= 3 && parts.iter().all(is_name) && file.ends_with(".rs") && is_number(line, 7)
+}
+
+impl Broke {
+  fn is_ours(&self) -> bool {
+    match self {
+      Self::At(place) => is_place(place),
+      Self::Somewhere => true,
+      Self::EndedWith(code) => code == UNKNOWN_CODE || code.strip_prefix("0x").is_some_and(|code| is_hex(code, 16)),
+    }
+  }
 }
 
 impl Crash {
+  /// More exactly nobody is told: this is what is shown and what is sent.
+  pub fn second(&self) -> u64 {
+    self.when / 1000
+  }
+
+  fn is_ours(&self) -> bool {
+    let programs = [Program::Window, Program::Runner];
+    let when = i64::try_from(self.when).ok();
+    self.number.len() == 32
+      && is_hex(&self.number, 32)
+      && programs.iter().any(|program| program.name() == self.program)
+      && is_version(&self.version)
+      && self.arch == consts::ARCH
+      && self.build.as_deref().is_none_or(is_build)
+      && is_system(&self.system)
+      && when.is_some_and(|when| Timestamp::from_millisecond(when).is_ok())
+      && self.broke.is_ours()
+      && self.way.len() <= MOST_PLACES
+  }
+
   fn of(program: Program, when: SystemTime, broke: Broke, build: Option<String>, way: Vec<u32>) -> io::Result<Self> {
     let mut number = [0; 16];
     getrandom::fill(&mut number).map_err(io::Error::other)?;
@@ -149,16 +276,114 @@ mod tests {
     assert_eq!(ended.broke, Broke::EndedWith("0xc00000fd".into()));
   }
 
+  fn of_now(broke: Broke) -> Crash {
+    let build = Some("63899386-2a1c-1dcb-4c4c-44205044422e-1".into());
+    Crash::of(Program::Runner, SystemTime::now(), broke, build, vec![1]).unwrap()
+  }
+
   #[test]
-  fn crash_is_forgotten_only_by_its_own_number() {
+  fn crash_is_settled_only_by_its_own_number() {
     let folder = tempfile::tempdir().unwrap();
-    was_ended(folder.path(), Program::Runner, SystemTime::now(), "0x1").unwrap();
-    let kept = find(folder.path()).unwrap().unwrap();
-    forget(folder.path(), "another").unwrap();
-    assert!(find(folder.path()).unwrap().is_some());
-    forget(folder.path(), &kept.number).unwrap();
+    let (kept, another) = (of_now(Broke::Somewhere), of_now(Broke::Somewhere));
+    keep(folder.path(), &kept).unwrap();
+    settle(folder.path(), &another).unwrap();
+    assert_eq!(find(folder.path()).unwrap().as_ref(), Some(&kept));
+    settle(folder.path(), &kept).unwrap();
+    assert!(!folder.path().join(FILE).exists());
+    settle(folder.path(), &kept).unwrap();
+  }
+
+  #[test]
+  fn settled_crash_is_not_found_again_even_if_its_file_stays() {
+    let folder = tempfile::tempdir().unwrap();
+    let kept = of_now(Broke::Somewhere);
+    settle(folder.path(), &kept).unwrap();
+    keep(folder.path(), &kept).unwrap();
     assert_eq!(find(folder.path()).unwrap(), None);
-    forget(folder.path(), &kept.number).unwrap();
+  }
+
+  #[test]
+  fn record_of_windows_about_a_settled_panic_is_no_second_crash() {
+    let folder = tempfile::tempdir().unwrap();
+    let kept = of_now(Broke::Somewhere);
+    settle(folder.path(), &kept).unwrap();
+    let ended = |after| {
+      let when = UNIX_EPOCH + Duration::from_millis(kept.when) + Duration::from_secs(after);
+      was_ended(folder.path(), Program::Window, when, "0xc0000409").unwrap();
+      find(folder.path()).unwrap()
+    };
+    assert_eq!(ended(5), None);
+    assert!(ended(600).is_some());
+  }
+
+  #[test]
+  fn tries_are_counted_for_each_crash() {
+    let folder = tempfile::tempdir().unwrap();
+    let (one, other) = (of_now(Broke::Somewhere), of_now(Broke::Somewhere));
+    assert_eq!(count_try(folder.path(), &one).unwrap(), 1);
+    assert_eq!(count_try(folder.path(), &one).unwrap(), 2);
+    assert_eq!(count_try(folder.path(), &other).unwrap(), 1);
+  }
+
+  #[test]
+  fn crash_that_we_write_is_found() {
+    let folder = tempfile::tempdir().unwrap();
+    for broke in [
+      Broke::Somewhere,
+      Broke::At("core/src/work.rs:12".into()),
+      Broke::At("main.rs:1".into()),
+      Broke::EndedWith("0xc0000409".into()),
+      Broke::EndedWith(UNKNOWN_CODE.into()),
+    ] {
+      let crash = of_now(broke);
+      keep(folder.path(), &crash).unwrap();
+      assert_eq!(find(folder.path()).unwrap(), Some(crash));
+    }
+  }
+
+  #[test]
+  fn crash_with_a_value_that_we_do_not_write_is_none() {
+    type Spoils = fn(&mut Crash);
+    let folder = tempfile::tempdir().unwrap();
+    let spoils: [(&str, Spoils); 17] = [
+      ("number", |crash| crash.number = "kim".into()),
+      ("program", |crash| crash.program = "notepad".into()),
+      ("version", |crash| crash.version = "1.0.0 of Kim".into()),
+      ("arch", |crash| crash.arch = "Kim".into()),
+      ("build", |crash| crash.build = Some("Kim".into())),
+      ("build without an age", |crash| {
+        crash.build = Some("63899386-2a1c-1dcb-4c4c-44205044422e".into());
+      }),
+      ("system", |crash| crash.system = "Windows 11, 26300, PC of Kim".into()),
+      ("when", |crash| crash.when = u64::MAX),
+      ("place with a drive", |crash| crash.broke = Broke::At(r"C:\Users\kim\a.rs:1".into())),
+      ("place too deep", |crash| crash.broke = Broke::At("Users/kim/src/a.rs:1".into())),
+      ("place with a space", |crash| crash.broke = Broke::At("src/my plan.rs:1".into())),
+      ("place above", |crash| crash.broke = Broke::At("../a.rs:1".into())),
+      ("place that is no code", |crash| crash.broke = Broke::At("kim/plan.docx:1".into())),
+      ("place without a line", |crash| crash.broke = Broke::At("src/a.rs".into())),
+      ("code", |crash| crash.broke = Broke::EndedWith("Kim".into())),
+      ("empty code", |crash| crash.broke = Broke::EndedWith("0x".into())),
+      ("way", |crash| crash.way = vec![1; MOST_PLACES + 1]),
+    ];
+    for (what, spoils) in spoils {
+      let mut crash = of_now(Broke::Somewhere);
+      spoils(&mut crash);
+      keep(folder.path(), &crash).unwrap();
+      assert_eq!(find(folder.path()).unwrap(), None, "{what}");
+    }
+  }
+
+  #[test]
+  fn crash_file_that_is_too_large_is_none() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut written = serde_json::to_vec(&of_now(Broke::Somewhere)).unwrap();
+    written.resize(LARGEST as usize, b' ');
+    fs::write(folder.path().join(FILE), &written).unwrap();
+    assert!(find(folder.path()).unwrap().is_some());
+    written.push(b' ');
+    fs::write(folder.path().join(FILE), &written).unwrap();
+    assert_eq!(find(folder.path()).unwrap(), None);
   }
 
   #[test]

@@ -876,7 +876,7 @@ impl Work {
       Ask::DoNotUpdate => self.updating.take_back(),
       Ask::SawWhatChanged => self.updating.saw_what_changed().await,
 
-      Ask::SendCrash { number, always } => while_there(window, self.crashes.send(&number, always)).await?,
+      Ask::SendCrash { crash, always } => while_there(window, self.crashes.send(crash, always)).await?,
       Ask::ForgetCrash(number) => self.crashes.forget(&number).await,
     }
     Ok(Reply::Done)
@@ -970,7 +970,12 @@ impl Work {
       Some(false) => self.updating.sends_nothing_more().await,
       None => {}
     }
+    let choosing = match reports_otherwise {
+      true => Some(self.crashes.chooses().await),
+      false => None,
+    };
     let added = self.parts.settings.change(change).await;
+    drop(choosing);
     if looks_for_updates.is_some() {
       self.updating.is_switched().await;
     }
