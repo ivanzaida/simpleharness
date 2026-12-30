@@ -90,9 +90,10 @@ impl Shelf for Finding {
   /// An agent that was told of it still calls it once the only server with more tools is switched off.
   fn why_not(&self, name: &str) -> Option<String> {
     (name == FIND).then(|| {
-      "No tool is left to be found: all that can be used in this chat now are in your list. Those of a server that the user has \
-       switched off cannot be used."
-        .into()
+      format!(
+        "There is no tool `{FIND}` now, for nothing is left to be found: all that can be used in this chat are in your list. Those \
+         of a server that the user has switched off cannot be used."
+      )
     })
   }
 }
