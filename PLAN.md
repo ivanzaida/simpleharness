@@ -457,9 +457,10 @@ What the screens share:
   - While an agent works in the chat or waits for you, its arrows and pencils are dimmed: "Stop the agent first". The pencil of the
     message you are editing already is not, for it ends that. The fork works all the same. A second quick press on any of them means
     nothing more, and neither does a second Enter. The pane of a helper has no such rows.
-  - While you are at its end it follows what comes, and 40 pixels stay free between its last block and the message box, whatever that
-    block is and whether an agent works or not. Scrolled up, it stays where you read and goes on behind the message box, right up to its
-    edge. Its scroll bar goes down past the box, and the wheel scrolls it over the box as well, unless the text in the box can scroll.
+  - While you are at its end it follows what comes, and 40 pixels stay free above the message box, below the last block or, if there
+    is one, below the line at work or the row under a reply. Scrolled up, it stays where you read and goes on behind the message box,
+    right up to its edge. Its scroll bar goes down past the box, and the wheel scrolls it over the box as well, unless the text in the
+    box can scroll.
   - Scrolled up, a round button above the message box leads back to the end. While an agent works three dots move in it, and else, and
     always under the mouse, it has an arrow. A blue mark on it says that an answer has come since, until you are at the end.
     How the dots move says who works: with Codex one after the other grows brighter, with Claude Code one after the other grows larger,
@@ -1112,7 +1113,8 @@ and its helpers is on the page `Worktrees and Helpers`.
 `Settings General`.
 
 - After a reply the empty message box shows in grey what you may want to write next. Tab takes it as your text, and nothing is sent by
-  itself. It goes as soon as you write something else. It is the same for every agent.
+  itself. If you write it yourself, what is left of it stays behind your text and Tab adds that; it goes as soon as you write
+  something else, and is back once that is deleted. It is the same for every agent.
 - It is asked for with a request of its own that stands in no chat, to the model of the chat, once you have written nothing for five
   seconds after the reply, and only while you have that chat before you. Whoever comes back to a chat within ten minutes after its reply
   gets it then, after five seconds as well; later nothing is asked, for by then the model would read the whole chat anew.

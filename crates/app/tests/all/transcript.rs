@@ -29,9 +29,9 @@ use crate::support::stage::Stage;
 
 const TEN_LINES: f32 = 196.0;
 const TOLD_OF_AFTER: Duration = Duration::from_millis(500);
-const ROW_AND_REST_BELOW: f32 = 8.0 + 24.0 + 8.0;
+const ROW_AND_REST_BELOW: f32 = 12.0 + 24.0 + 36.0;
 /// The line at work stands where the row under a reply comes, and is as high as a step.
-const BELOW_THE_WORK: f32 = 8.0;
+const BELOW_THE_WORK: f32 = 40.0;
 const STEP: f32 = 20.0;
 const BETWEEN_PARTS: f32 = 12.0;
 const BETWEEN_LISTED: f32 = 8.0;

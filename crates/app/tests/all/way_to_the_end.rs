@@ -23,8 +23,11 @@ use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const AT_REST: f32 = 40.0;
+/// The row under a reply comes where the line at work was, is 4 pixels higher and leaves as much less below it.
+const BELOW_ITS_ROW: f32 = 36.0;
+const WITH_ITS_ROW: f32 = 12.0 + 24.0 + BELOW_ITS_ROW;
 const BETWEEN_STEPS: f32 = 12.0;
-const BELOW_THE_WORK: f32 = 8.0;
+const BELOW_THE_WORK: f32 = 40.0;
 const AROUND_A_PLAN: f32 = 16.0;
 const TEXT: &str = "message-text";
 const LINES: &str = "lines";
@@ -90,7 +93,7 @@ fn block(screen: &mut Screen<'_>, begin: &str, says: &str) -> String {
 fn is_the_last_block_at_rest(screen: &mut Screen<'_>, id: &str) {
   screen.settle();
   let (is, edge) = (bottom(screen.bounds(id)), edge(screen));
-  assert_eq!(edge - is, AT_REST, "`{id}` ends at {is} above {edge}");
+  assert_eq!(edge - is, WITH_ITS_ROW, "`{id}` ends at {is} above {edge}");
   assert!(!screen.is_there(END));
 }
 
@@ -176,6 +179,13 @@ fn way_to_the_end_as_much_is_free_below_the_last_block_whatever_it_is() {
   stage.chat(CSV, |chat| chat.ends(Ended::Done));
   screen.settle();
   assert_eq!(screen.bounds(&answer), stood, "nothing jumps as the turn ends");
+  let rows = screen
+    .ids("under-")
+    .into_iter()
+    .filter(|id| id["under-".len()..].parse::<u64>().is_ok());
+  let rows: Vec<_> = rows.map(|id| bottom(screen.bounds(&id))).collect();
+  let last = rows.into_iter().fold(0.0, f32::max);
+  assert_eq!(edge(&mut screen) - last, BELOW_ITS_ROW);
 }
 
 #[test]
@@ -197,7 +207,8 @@ fn way_to_the_end_as_much_is_free_below_a_message_that_is_not_read_yet() {
   screen.settle();
   screen.key("Ctrl+Enter");
   screen.awaits_id("unread-1-change");
-  is_the_last_block_at_rest(&mut screen, "unread-1-change");
+  screen.settle();
+  assert_eq!(edge(&mut screen) - bottom(screen.bounds("unread-1-change")), AT_REST);
 }
 
 #[test]
@@ -287,7 +298,7 @@ fn way_to_the_end_a_long_thought_rests_above_the_box_while_it_comes_and_goes_on_
     let parts = screen.ids("step-").into_iter().filter(|id| id.contains("-words-"));
     let last = parts.max_by_key(|id| id.rsplit('-').next().unwrap().parse::<usize>().unwrap());
     let last = bottom(screen.bounds(&last.expect("the thought has a part")));
-    assert_eq!(edge(screen) - last, AT_REST);
+    assert_eq!(edge(screen) - last, WITH_ITS_ROW);
     assert!(!screen.is_there(END));
   };
   rests_after(&mut screen, 399);
@@ -443,7 +454,13 @@ fn way_to_the_end_is_the_same_place_however_high_the_box_is() {
   screen.awaits_id("approval");
   screen.click(END);
   let last = block(&mut screen, "reply-", "I run them.");
-  is_the_last_block_at_rest(&mut screen, &last);
+  screen.settle();
+  let last = bottom(screen.bounds(&last));
+  assert_eq!(
+    edge(&mut screen) - last,
+    AT_REST,
+    "no line is below it while the agent waits"
+  );
   stage.chat(CSV, |chat| {
     chat.add(What::Withdrawn { question });
   });

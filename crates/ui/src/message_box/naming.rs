@@ -518,8 +518,8 @@ impl Naming {
   }
 
   /// `false` where an input method composes, for the field is its own then.
-  pub fn takes_suggestion(&self, words: &str) -> bool {
-    self.field.replace_selection(words).is_ok()
+  pub fn takes_suggestion(&self, end: usize, rest: &str) -> bool {
+    self.field.select(end, end).is_ok() && self.field.replace_selection(rest).is_ok()
   }
 
   fn takes_command(&self, command: &Command) {
