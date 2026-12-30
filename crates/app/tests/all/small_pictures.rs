@@ -650,7 +650,9 @@ fn stands_whole(chat: &Conversation, name: &str, next: &str, apart: f32) {
     let below = others.filter(|other| other.y > place.y && other.x + other.width > place.x);
     let next = below.map(|other| other.y).reduce(f32::min);
     let next = next.expect("something stands below");
-    assert_eq!(next - place.y - place.height, apart, "{name} at {scale}");
+    let stands = next - place.y - place.height;
+    // At 150 % lurq puts it on a whole pixel.
+    assert!((stands - apart).abs() < 0.5, "{name} at {scale}: {stands}");
     screen.picture(&format!("{name}-{scale}"));
     let tiles = tiles.iter().map(|tile| screen.bounds(tile)).collect::<Vec<_>>();
     screen.hold_still();

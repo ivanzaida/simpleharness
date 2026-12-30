@@ -42,7 +42,7 @@ struct Kept {
   is_at_end: bool,
   opened: Option<Opened>,
   words: HashMap<u64, WordsCome>,
-  words_lack: HashMap<u64, f32>,
+  beside_words: HashMap<Key, f32>,
   folded: Option<Folded>,
 }
 
@@ -66,6 +66,12 @@ pub struct WordsCome {
   pub from: Option<Shown>,
   pub now: ShownNow,
   pub are_above_the_work: bool,
+}
+
+impl Kept {
+  fn beside(&self, part: &Key) -> f32 {
+    self.beside_words.get(part).copied().unwrap_or_default()
+  }
 }
 
 struct Row {
@@ -120,7 +126,7 @@ impl Default for Reading {
         is_at_end: true,
         opened: None,
         words: HashMap::new(),
-        words_lack: HashMap::new(),
+        beside_words: HashMap::new(),
         folded: None,
       }),
     }))
@@ -273,7 +279,7 @@ impl Reading {
     let mut kept = self.lock();
     kept.heights.retain(|key, _| !is_of_it(key));
     kept.words.remove(&thought);
-    kept.words_lack.remove(&thought);
+    kept.beside_words.retain(|key, _| !is_of_it(key));
   }
 
   fn follows(&self, step: &ElementRef, thought: Option<u64>) {
@@ -339,9 +345,10 @@ impl Reading {
     true
   }
 
-  /// Of the room above them, which the row before them has.
-  pub fn words_lack(&self, thought: u64, room: f32) {
-    self.lock().words_lack.insert(thought, room);
+  /// What the row of a part of a thought has more than the words and the room above them. Less than nothing where a part of that
+  /// room is in the row before.
+  pub fn has_beside_its_words(&self, part: Key, room: f32) {
+    self.lock().beside_words.insert(part, room);
   }
 
   pub fn words_shown(&self, thought: u64) -> Shown {
@@ -353,10 +360,9 @@ impl Reading {
     }
     let heights = kept.heights.iter();
     let own = heights.filter(|(key, _)| matches!(key, Key::Thought(of, _) if *of == thought));
-    let high: f32 = own.map(|(_, height)| height).sum();
-    let lacks = kept.words_lack.get(&thought).filter(|_| high > 0.0);
+    let own = own.map(|(key, height)| height - kept.beside(key));
     Shown {
-      high: high + lacks.copied().unwrap_or_default(),
+      high: own.sum(),
       seen: now.map_or(1.0, |now| now.seen),
     }
   }
@@ -551,7 +557,8 @@ impl Reading {
       Key::Thought(of, _) if Some(*of) == thought => {
         // While it opens, what was measured is that of the layout before.
         let row = kept.rows.get(&key.to_string()).filter(|row| row.element.is_attached());
-        Some(row.map_or(*height, |row| row.element.height()))
+        let height = row.map_or(*height, |row| row.element.height());
+        Some(height - kept.beside(key))
       }
       _ => None,
     });

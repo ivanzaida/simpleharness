@@ -78,6 +78,7 @@ pub enum Item {
     first: u64,
     part: usize,
     above: f32,
+    below: f32,
     head: Option<Key>,
     about: About,
   },
@@ -85,6 +86,7 @@ pub enum Item {
     first: u64,
     head: Option<Key>,
     high: f32,
+    below: f32,
   },
   Under {
     above: f32,
@@ -173,13 +175,14 @@ impl Item {
         first,
         part,
         above,
+        below,
         about,
         ..
       } => {
         let known = reading.height(Key::Thought(*first, *part));
-        known.unwrap_or(above + about.content)
+        known.unwrap_or(above + about.content + below)
       }
-      Self::FoldsAboveTheWork { high, .. } => *high,
+      Self::FoldsAboveTheWork { high, below, .. } => high + below,
       Self::Under { above, .. } => above + HIGH,
       Self::Unread(..) => BETWEEN_BLOCKS + ROW_BELOW,
       Self::Bottom(height) | Self::RoomAbove(height) => *height,
@@ -193,9 +196,31 @@ impl Item {
     match self {
       Self::Line {
         above, below, about, ..
+      }
+      | Self::Thought {
+        above, below, about, ..
       } => about.measured.unwrap_or(above + about.content + below),
-      Self::Thought { above, about, .. } => about.measured.unwrap_or(above + about.content),
       _ => self.height(reading),
+    }
+  }
+
+  fn is_of_steps(&self) -> bool {
+    matches!(self, Self::Line { line, .. } if matches!(line.says, Says::Step(_)))
+  }
+
+  fn are_words(&self) -> bool {
+    matches!(self, Self::Thought { .. } | Self::FoldsAboveTheWork { .. })
+  }
+
+  fn room_below(&mut self) -> Option<&mut f32> {
+    match self {
+      Self::Line { below, .. } | Self::Thought { below, .. } | Self::FoldsAboveTheWork { below, .. } => Some(below),
+      Self::AtWork { .. }
+      | Self::Under { .. }
+      | Self::Unread(..)
+      | Self::Bottom(_)
+      | Self::RoomBehindTheBox { .. }
+      | Self::RoomAbove(_) => None,
     }
   }
 
@@ -218,17 +243,22 @@ impl Item {
   }
 }
 
-fn above_part(part: usize) -> f32 {
+pub fn above_part(part: usize) -> f32 {
   if part == 0 { BETWEEN_PARTS } else { 0.0 }
 }
 
 /// lurq cuts at the lower edge of a row what reaches below it, as small pictures do. All lines have the room, not only those
-/// with steps: else what follows would move within its own row when such a line comes above it.
+/// with steps: else what follows would move within its own row when such a line comes above it. Words that open or fold have it
+/// below them in place of their line.
 fn has_room_below_the_lines(items: &mut [Item]) {
   for at in 1..items.len() {
     let (before, next) = items.split_at_mut(at);
-    let above = next[0].room_above().filter(|above| **above >= PICTURES_REACH);
-    if let (Item::Line { below, .. }, Some(above)) = (&mut before[at - 1], above) {
+    let (item, next) = (&mut before[at - 1], &mut next[0]);
+    if next.are_words() && !item.is_of_steps() {
+      continue;
+    }
+    let above = next.room_above().filter(|above| **above >= PICTURES_REACH);
+    if let (Some(below), Some(above)) = (item.room_below(), above) {
       *below = PICTURES_REACH;
       *above -= PICTURES_REACH;
     }
@@ -269,7 +299,9 @@ impl PartialEq for Item {
           beside: other_beside,
           ..
         },
-      ) => (line.row(), above, below, head, beside) == (other.row(), other_above, other_below, other_head, other_beside),
+      ) => {
+        (line.row(), above, below, head, beside) == (other.row(), other_above, other_below, other_head, other_beside)
+      }
       (
         Self::AtWork { above, head },
         Self::AtWork {
@@ -278,21 +310,23 @@ impl PartialEq for Item {
         },
       ) => (above, head) == (other_above, other_head),
       (
-        Self::Thought { above, head, .. },
+        Self::Thought { above, below, head, .. },
         Self::Thought {
           above: other_above,
+          below: other_below,
           head: other_head,
           ..
         },
-      ) => (self.key(), above, head) == (other.key(), other_above, other_head),
+      ) => (self.key(), above, below, head) == (other.key(), other_above, other_below, other_head),
       (
-        Self::FoldsAboveTheWork { first, head, .. },
+        Self::FoldsAboveTheWork { first, head, below, .. },
         Self::FoldsAboveTheWork {
           first: other,
           head: other_head,
+          below: other_below,
           ..
         },
-      ) => (first, head) == (other, other_head),
+      ) => (first, head, below) == (other, other_head, other_below),
       _ => false,
     }
   }
@@ -363,6 +397,7 @@ fn items(
       first,
       part,
       above: above_part(part),
+      below: 0.0,
       head,
       about: about_text(words).into(),
     });
@@ -497,7 +532,12 @@ fn items(
   if let Some(live) = stands.live {
     items.extend(words(live, head, is_open(live)));
     let first = live.first;
-    items.extend(stands.folds.map(|high| Item::FoldsAboveTheWork { first, head, high }));
+    items.extend(stands.folds.map(|high| Item::FoldsAboveTheWork {
+      first,
+      head,
+      high,
+      below: 0.0,
+    }));
   }
   items.extend(plan);
   // The name of the agent comes above the line, which is not to move for that.
