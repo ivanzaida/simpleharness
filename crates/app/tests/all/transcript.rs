@@ -526,8 +526,8 @@ fn transcript_leaves_a_command_open_that_fails_after_it_was_opened() {
   let stands = screen.bounds(&output);
   assert_eq!(
     (stands.y, stands.height),
-    (stood.y, stood.height),
-    "its line stands where the one at work stood"
+    (stood.y + STEP + BETWEEN_LISTED, stood.height),
+    "only its line has come above it, with what came of it"
   );
   stage.chat(CSV, |chat| chat.ends(Ended::Done));
   screen.until("it has left the line at work", |screen| !screen.shows("the reason"));
@@ -2262,7 +2262,7 @@ fn transcript_shows_the_lines_of_a_helper_from_its_task_on() {
   let file = opens(&mut screen, "Writing csv_rows.rs", "file");
   screen.settle();
   let file = screen.bounds(&file);
-  assert_eq!(file.width, 519.0 - 24.0 - 24.0, "it stands in the list of the steps");
+  assert_eq!(file.width, 519.0 - 24.0, "it stands right below the line at work");
   assert_eq!(file.height, 256.0, "twelve lines of it");
   assert!(screen.shows("DeepSeek") && screen.shows("Explored 2 files"));
   let order = screen.texts();
