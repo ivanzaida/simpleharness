@@ -12,6 +12,8 @@ use crate::hands::{Button, Handle, Point, SYSTEM, Stop, Trouble, window};
 mod system;
 
 use system::desktop;
+#[cfg(target_os = "macos")]
+pub use system::{HELD, window_at};
 
 /// What the person and all programs share. A test has one of its own, for nothing that it does may reach the real one.
 pub trait Desk {

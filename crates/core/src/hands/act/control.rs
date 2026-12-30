@@ -94,6 +94,7 @@ pub enum GaveUp {
 pub struct Asked {
   pub view: View,
   pub element: Free<Element>,
+  #[cfg_attr(not(windows), expect(dead_code, reason = "a control of macOS is asked by itself"))]
   pub automation: Automation,
   pub app: String,
   pub leave: Leave,

@@ -5,7 +5,6 @@ use crate::hands::{SYSTEM, Trouble};
 mod system;
 
 pub use system::*;
-use system::{CAN_BE_HELD, HELD, KNOWN, NAMED, OF_THE_SYSTEM};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stroke {

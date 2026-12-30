@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use super::super::Trouble;
-use super::kinds::{UIA_CONTROLTYPE_ID, UIA_DocumentControlTypeId, UIA_EditControlTypeId};
 use super::tree::Raw;
 
 #[cfg_attr(windows, path = "controls/windows.rs")]
@@ -19,9 +18,6 @@ pub const USUAL_LIMITS: Limits = Limits {
   slow_for: Duration::from_secs(10),
 };
 
-/// An app that is only slow answers each question in time, the last one too. So this is longer than that takes.
-const LAST_ANSWER: Duration = Duration::from_secs(3);
-
 /// Longer ones are cut. They are kept for each mark, and an open file can have megabytes.
 const LONGEST_VALUE: usize = 64 * 1024;
 
@@ -29,6 +25,7 @@ const LONGEST_VALUE: usize = 64 * 1024;
 pub struct Limits {
   pub controls: usize,
   pub at_once: Duration,
+  #[cfg_attr(not(windows), expect(dead_code, reason = "only Windows can be asked step by step"))]
   pub one_by_one: Duration,
   /// With menus and all that was looked inside. What is not asked by then is missing in it.
   pub whole_reading: Duration,
@@ -60,10 +57,6 @@ pub enum Silence {
 }
 
 impl Found {
-  fn above(&self, at: usize) -> impl Iterator<Item = &Raw> {
-    std::iter::successors(self.raws.get(at), |raw| self.raws.get(raw.parent?))
-  }
-
   /// Those that stand inside a control come after it, but not all next to each other.
   fn are_inside(&self, at: usize) -> Vec<bool> {
     let mut are_inside = vec![false; self.raws.len()];
@@ -149,15 +142,6 @@ impl Found {
       }
     }
   }
-}
-
-fn has_value(raw: &Raw) -> bool {
-  raw.has_value || raw.range.is_some()
-}
-
-fn may_have_a_value(raw: &Raw) -> bool {
-  let kind = UIA_CONTROLTYPE_ID(raw.kind);
-  has_value(raw) || kind == UIA_DocumentControlTypeId || kind == UIA_EditControlTypeId
 }
 
 fn round(amount: f64) -> f64 {

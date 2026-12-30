@@ -8,12 +8,15 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
 use windows::core::{BSTR, Error, HRESULT, Interface, Result};
 
-use super::{Found, LAST_ANSWER, LONGEST_VALUE, Limits, Silence, Slow, has_value, may_have_a_value, round};
+use super::{Found, LONGEST_VALUE, Limits, Silence, Slow, round};
 use crate::hands::look::tree::Raw;
 use crate::hands::patience::{Free, within};
 use crate::hands::{Handle, Offer, Stop, has, window};
 
 pub type Element = IUIAutomationElement;
+
+/// An app that is only slow answers each question in time, the last one too. So this is longer than that takes.
+const LAST_ANSWER: Duration = Duration::from_secs(3);
 
 /// In units of UTF-16. Of a field of Win32, the old rich ones first, UI Automation gives no more as its value, and does not
 /// say that there is more.
@@ -67,6 +70,21 @@ pub struct Asker {
   has_value: IUIAutomationCondition,
   has_amount: IUIAutomationCondition,
   any: IUIAutomationCondition,
+}
+
+impl Found {
+  fn above(&self, at: usize) -> impl Iterator<Item = &Raw> {
+    std::iter::successors(self.raws.get(at), |raw| self.raws.get(raw.parent?))
+  }
+}
+
+fn has_value(raw: &Raw) -> bool {
+  raw.has_value || raw.range.is_some()
+}
+
+fn may_have_a_value(raw: &Raw) -> bool {
+  let kind = UIA_CONTROLTYPE_ID(raw.kind);
+  has_value(raw) || kind == UIA_DocumentControlTypeId || kind == UIA_EditControlTypeId
 }
 
 impl Asker {
@@ -452,6 +470,7 @@ impl Asker {
         is_chosen: is(UIA_SelectionItemIsSelectedPropertyId),
         range: if has_amount { limits() } else { None },
         scrolled,
+        is_of_the_menu_bar: false,
       }
     }
   }

@@ -39,7 +39,9 @@ struct Since {
   hits: Vec<Hit>,
   #[cfg(windows)]
   caps_lock: CapsLock,
+  #[cfg(windows)]
   agent_holds_alt: bool,
+  #[cfg(windows)]
   person_holds_alt: bool,
   front: Option<Handle>,
   fronts: Vec<Came>,
@@ -53,7 +55,9 @@ impl Since {
       hits: Vec::new(),
       #[cfg(windows)]
       caps_lock: CapsLock::default(),
+      #[cfg(windows)]
       agent_holds_alt: false,
+      #[cfg(windows)]
       person_holds_alt: false,
       front: None,
       fronts: Vec::new(),
@@ -67,6 +71,7 @@ impl Since {
     hit
   }
 
+  #[cfg(windows)]
   fn sees_alt(&mut self, mark: usize, is_pressed: bool) {
     match mark == OURS {
       true => self.agent_holds_alt = is_pressed,

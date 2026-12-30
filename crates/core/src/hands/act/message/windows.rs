@@ -16,11 +16,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::hands::act::input::is_extended;
-use crate::hands::act::{NAMES_TOLD, ONLY_A_NUMBER, READ_ONLY, SEVERAL, Went, frame, lines, not_among, out_of_range};
+use crate::hands::act::{NAMES_TOLD, ONLY_A_NUMBER, READ_ONLY, Went, frame, lines, not_among, out_of_range};
 use crate::hands::patience::LONGEST_ANSWER;
 use crate::hands::stop::View;
 use crate::hands::{App, Button, Handle, Point, Stop, Trouble, Way, window};
 
+const SEVERAL: &str =
+  "Several things in it have that name. Scroll to the one that you mean, look again, and use `press`.";
 const ROOM: usize = 4_096;
 const EM_GETPASSWORDCHAR: u32 = 0xD2;
 const TBM_GETPOS: u32 = WM_USER;

@@ -9,7 +9,6 @@ use crate::tools::path::plain;
 mod system;
 
 pub use system::*;
-use system::{can_be_seen, click_goes_through, on_the_screen};
 
 pub fn is_same(one: &Program, other: &Program) -> bool {
   match (one, other) {

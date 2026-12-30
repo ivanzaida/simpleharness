@@ -5,8 +5,8 @@ use super::super::{Area, Handle, Largest, Picture, Point, Stop, Trouble};
 use super::tree::{common, from};
 use crate::tools::Image;
 use crate::tools::picture::pack;
-use image::imageops::{self, FilterType};
-use image::{DynamicImage, ImageFormat, RgbImage, RgbaImage};
+use image::imageops::FilterType;
+use image::{DynamicImage, ImageFormat, RgbImage};
 
 #[cfg_attr(windows, path = "picture/windows.rs")]
 #[cfg_attr(target_os = "macos", path = "picture/mac.rs")]
@@ -123,59 +123,6 @@ pub(super) fn is_near(window: Area, popup: Area) -> bool {
     height: window.height + 2 * FARTHEST_MENU,
   };
   common(around, popup) == Some(popup)
-}
-
-impl Shot {
-  fn area(&self) -> Area {
-    Area {
-      x: 0,
-      y: 0,
-      width: self.width as i32,
-      height: self.height as i32,
-    }
-  }
-
-  fn rows(&self, area: Area) -> impl Iterator<Item = &[u32]> {
-    let area = common(area, self.area()).unwrap_or_default();
-    let columns = area.x as usize..(area.x + area.width) as usize;
-    let rows = area.y as usize..(area.y + area.height) as usize;
-    rows.map(move |row| &self.pixels[row * self.width..][columns.clone()])
-  }
-
-  fn part(&self, area: Area) -> Option<Self> {
-    if area == self.area() {
-      return Some(self.clone());
-    }
-    let area = common(area, self.area())?;
-    Some(Self {
-      pixels: self.rows(area).flatten().copied().collect(),
-      width: area.width as usize,
-      height: area.height as usize,
-    })
-  }
-
-  fn enlarged(self, width: i32, height: i32) -> Option<Self> {
-    let (width, height) = (width.max(1) as u32, height.max(1) as u32);
-    if (self.width, self.height) == (width as usize, height as usize) {
-      return Some(self);
-    }
-    let bytes = self.pixels.iter().flat_map(|pixel| pixel.to_le_bytes()).collect();
-    let image = RgbaImage::from_raw(self.width as u32, self.height as u32, bytes)?;
-    let image = imageops::resize(&image, width, height, FilterType::Triangle);
-    Some(Self {
-      pixels: image.pixels().map(|pixel| u32::from_le_bytes(pixel.0)).collect(),
-      width: width as usize,
-      height: height as usize,
-    })
-  }
-
-  fn is_empty(&self, inner: Area) -> bool {
-    let mut rows = self.rows(inner);
-    let Some(first) = rows.next().and_then(|row| row.first()) else {
-      return true;
-    };
-    self.rows(inner).all(|row| row.iter().all(|pixel| pixel == first))
-  }
 }
 
 fn put_together(window: Area, shots_from_below: &[(Area, Shot)]) -> Scene {

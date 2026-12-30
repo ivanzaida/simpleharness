@@ -338,6 +338,7 @@ mod tests {
     }
   }
 
+  #[cfg(windows)]
   fn packaged(name: &str, id: &str) -> Candidate {
     Candidate {
       name: name.into(),
@@ -419,17 +420,23 @@ mod tests {
 
   #[test]
   fn look_tells_two_apps_of_one_name_apart() {
+    let (elsewhere, typed) = match cfg!(windows) {
+      true => (r"D:\notes.exe", r"D:\Notes.exe"),
+      false => ("/other/Notes.app", "/other/Notes.app"),
+    };
     let one = app("Notes", "notes");
     let two = Candidate {
-      program: Program::File(r"D:\notes.exe".into()),
+      program: Program::File(elsewhere.into()),
       ..one.clone()
     };
     let several = fit("notes", &[one.clone(), two.clone()], |_| Vec::new());
     assert_eq!(
       unclear("notes", &several).to_string(),
-      r"Several apps fit `notes`: `C:\Notes\notes.exe` (Notes), `D:\notes.exe` (Notes). Open one of them by what stands in the quotes."
+      format!(
+        r"Several apps fit `notes`: `C:\Notes\notes.exe` (Notes), `{elsewhere}` (Notes). Open one of them by what stands in the quotes."
+      )
     );
-    assert_eq!(by_program(r"D:\Notes.exe", &several), Ok(two.clone()));
+    assert_eq!(by_program(typed, &several), Ok(two.clone()));
     let runs = Candidate { runs: true, ..two };
     assert_eq!(fit("notes", &[one, runs.clone()], |_| Vec::new()), [runs]);
   }

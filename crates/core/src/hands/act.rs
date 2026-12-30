@@ -39,6 +39,8 @@ use automation::Automation;
 use control::{Asked, Failed, GaveUp, Leave, NOT_BY_CONTROL};
 use desk::ThisDesk;
 use front::Front;
+#[cfg(target_os = "macos")]
+pub use keys::learn_the_keys;
 use keys::{Sign, Stroke};
 use message::{Taker, Takes};
 use shown::{Shown, Spot};
@@ -88,8 +90,6 @@ const IN_ITS_MIDDLE: &str = "Its middle belongs to something inside it, which wo
 const COMES_WITH_THE_MOUSE: &str = "Something else comes up in that place as soon as the mouse is over it, so the mouse was not \
                                     used there. Use `press` or `set`, a key, or another place of what you mean.";
 const SCROLL_TO_IT: &str = "It is scrolled out of sight. Scroll to it and look again.";
-const SEVERAL: &str =
-  "Several things in it have that name. Scroll to the one that you mean, look again, and use `press`.";
 const OFF_THE_SCREEN: &str = "That place of the window is not on the screen, so the mouse does not get there. Use `press` \
                               or `set`, or ask the user to move the window.";
 const COVERED: &str = "Something of another app lies over that place, so it was not clicked. Use `press`, or ask the user to \

@@ -25,6 +25,11 @@ use self::kinds::UIA_DocumentControlTypeId;
 use self::picture::{Camera, Compared, NoPicture, Tiles};
 use self::tree::{Controls, HOLDS_OTHERS, Known, Part, is_row};
 pub use self::tree::{Node, Tree};
+#[cfg(target_os = "macos")]
+pub use self::{
+  tree::is_in,
+  whose::{dialogs_before as dialogs_in_front_of, popups_front_first},
+};
 use super::window::{place_in_sight, root};
 use super::{
   Aim, Allowed, App, Area, Handle, Look, Mark, Offer, Picture, Point, SYSTEM, Seen, Since, Stands, Stop, Target, Tells,
@@ -1755,6 +1760,7 @@ mod tests {
     assert_eq!(looked_inside, [d, page, a, e]);
   }
 
+  #[cfg(windows)]
   pub(super) fn looks_different() -> Trouble {
     Trouble::LooksDifferent(Trouble::Changed.to_string())
   }

@@ -45,7 +45,7 @@ pub fn shown(tree: &Tree, inside: Option<usize>) -> Vec<bool> {
     return shown;
   }
   for at in (0..tree.nodes.len()).rev() {
-    shown[at] |= at == 0 || tree.nodes[at].seen.is_some();
+    shown[at] |= at == 0 || tree.nodes[at].seen.is_some() || tree.nodes[at].is_always_told;
     if let Some(parent) = tree.nodes[at].parent.filter(|_| shown[at]) {
       shown[parent] = true;
     }
