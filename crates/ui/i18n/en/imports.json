@@ -1,0 +1,27 @@
+{
+  "import": "Import",
+  "import_many": {
+    "one": "Import {{count}}",
+    "other": "Import {{count}}"
+  },
+  "in_project": "{{program}} ({{project}})",
+  "left": {
+    "one_program": {
+      "one": "{{count}} more in {{first}}",
+      "other": "{{count}} more in {{first}}"
+    },
+    "three_programs": {
+      "one": "{{count}} more in {{first}}, {{second}} and {{third}}",
+      "other": "{{count}} more in {{first}}, {{second}} and {{third}}"
+    },
+    "two_programs": {
+      "one": "{{count}} more in {{first}} and {{second}}",
+      "other": "{{count}} more in {{first}} and {{second}}"
+    }
+  },
+  "needs": "needs the variable {{name}}",
+  "not_supported": "this kind isn’t supported",
+  "same_name": "another one has this name",
+  "sign_in_again": "{{programs}}, sign in again",
+  "unreadable": "can’t be read"
+}

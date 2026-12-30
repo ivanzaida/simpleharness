@@ -132,6 +132,7 @@ pub struct Entry {
   reaches_into_padding: f32,
   opens: bool,
   is_selected: bool,
+  is_ticked: Option<bool>,
   is_tall: bool,
   is_in_pane: bool,
   is_disabled: bool,
@@ -199,6 +200,16 @@ impl Entry {
     self
   }
 
+  /// One that gives way once little is left of the name of the row.
+  pub(crate) fn note_to_cut(mut self, note: &str, shade: Shade) -> Self {
+    self.has_a_control_to_cut = true;
+    let note = components::Row::new()
+      .min_width(LEAST_CONTROL)
+      .flex_shrink(1.0)
+      .child(cut(note, Type::Label).color(shade));
+    self.note_drawn(note.into())
+  }
+
   pub(crate) fn note_drawn(mut self, note: Element) -> Self {
     self.note = Some(Note::Drawn(note));
     self
@@ -242,6 +253,16 @@ impl Entry {
   pub fn selected(mut self, is_selected: bool) -> Self {
     self.is_selected = is_selected;
     self
+  }
+
+  /// With a box in front of it, which a press on the row is to tick.
+  pub(crate) fn ticked(mut self, is_ticked: bool) -> Self {
+    self.is_ticked = Some(is_ticked);
+    let (name, shade) = match is_ticked {
+      true => ("square-check", Shade::Text),
+      false => ("square", Shade::Soft),
+    };
+    self.leading(symbol(name).color(shade))
   }
 
   pub fn tall(mut self) -> Self {
@@ -428,7 +449,7 @@ impl From<Entry> for Element {
     let mut row: Element = match entry.on_click {
       Some(on_click) => {
         let mut row = components::Button::empty()
-          .describe("a11y_role", "button")
+          .describe("a11y_role", if entry.is_ticked.is_some() { "checkbox" } else { "button" })
           .describe("a11y_name", read_as)
           .tab_index(0)
           .stops_inside(has_controls)
@@ -454,6 +475,9 @@ impl From<Entry> for Element {
         }
         if let Some(on_menu) = entry.on_menu {
           row = row.on_mouse_click(MouseButton::Right, on_menu);
+        }
+        if let Some(is_ticked) = entry.is_ticked {
+          row = row.describe("a11y_checked", if is_ticked { "true" } else { "false" });
         }
         if let Some(ground) = ground {
           row = row.background(ground).describe("a11y_selected", "true");

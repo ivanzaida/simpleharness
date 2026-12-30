@@ -10,6 +10,7 @@ use simpleharness_core::agent::search::{Found, Hit, Query, SearchError, Searcher
 use simpleharness_core::agent::{Agent, AgentError, Browser, ClaudeCode, Codex, Endpoint};
 use simpleharness_core::browser::Options;
 use simpleharness_core::clock::SystemClock;
+use simpleharness_core::imports::Others;
 use simpleharness_core::secret::Secret;
 use simpleharness_core::settings::{AgentKind, SettingsError, SettingsStore};
 use simpleharness_core::work::notices::Nobody;
@@ -139,6 +140,7 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
     git: None,
     computer: instead.computer.map(computer::means).transpose()?.unwrap_or_default(),
     updates: None,
+    others: Others::default(),
   })
 }
 

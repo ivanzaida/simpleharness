@@ -1,3 +1,5 @@
+mod covered;
+
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
@@ -5,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::told::Told;
+
+pub use covered::{may_be_secret, names_a_secret};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Server {

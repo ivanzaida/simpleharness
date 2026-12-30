@@ -558,6 +558,12 @@
     "money_not_known": "{{name}} didn’t say how much money is left",
     "money_not_for_this_key": "{{name}} doesn’t let this key see how much money is left"
   },
+  "import": {
+    "unread": "`{{file}}` of {{program}} cannot be read, so its servers are missing here.",
+    "no_answer": "The files of the other programs could not be read in time. Try again.",
+    "changed": "A server has changed in the other program meanwhile, so it was not imported. Look at the list again.",
+    "not_added": "`{{name}}` was not imported: {{why}}"
+  },
   "server": {
     "of_another_version": "Another version of simpleharness has set up a server `{{name}}`. Take another name.",
     "keeps_sign_in": "The sign-in to {{name}} cannot be removed, so the server stays as it is: {{why}} Try again.",

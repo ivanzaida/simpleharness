@@ -29,6 +29,7 @@ pub use self::words::ServerWords;
 use super::{Field, Lasts, Server, ServerPlace, ServerState, ServerStatus, ServerTool, SignIn, SignInError};
 use crate::agent::Browser;
 use crate::keys::Keys;
+use crate::secret::Secret;
 use crate::tools::approval::SetUp;
 use crate::tools::path::shortened;
 use crate::tools::tool::{Shelf, Tool};
@@ -398,6 +399,10 @@ impl Link {
       }
       ServerPlace::Web { .. } | ServerPlace::Program { .. } => None,
     };
+    let hidden = Hidden::default();
+    // An error can name the address or the arguments.
+    let secrets = server.place.secrets();
+    secrets.into_iter().for_each(|secret| hidden.add(&Secret::new(secret)));
     // Until the keys were asked. Whoever only switches a server off is not to see their sign-in go and come back.
     let signed_in = before.is_some_and(|before| match (&before.sign_in, &sign_in) {
       (Some(known), Some(sign_in)) => known.is(sign_in) && locked(&before.now).signed_in,
@@ -415,7 +420,7 @@ impl Link {
       looking: tokio::sync::Mutex::default(),
       server: Arc::new(server),
       sign_in,
-      hidden: Hidden::default(),
+      hidden,
       again: Notify::new(),
       stop: CancellationToken::new(),
       keeper: Mutex::default(),

@@ -1,0 +1,114 @@
+use std::collections::BTreeSet;
+
+use lurq::components::{Column, Row, Text};
+use lurq::layout::Alignment;
+use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use lurq::ui::{Button, ButtonSize};
+use simpleharness_link::import::{Found, Hurdle, Importable, Origin, Program};
+
+use crate::controls::quiet;
+use crate::dialog::refused;
+use crate::i18n::Words;
+use crate::rows::{self, Entry};
+use crate::theme::{NOT_NOW, Shade, Space, Type};
+use crate::words::in_one_line;
+
+/// One that can be imported still needs its `.on_click(..)`.
+pub fn row(words: &Words, found: &Found, is_ticked: bool) -> Entry {
+  let row = rows::row(&in_one_line(&found.name)).ticked(is_ticked && found.can_be_imported());
+  let row = match found.place.as_str() {
+    "" => row,
+    place => row.detail(in_one_line(place)),
+  };
+  let row = match &found.hurdle {
+    Some(hurdle) => row.note_to_cut(&why(words, hurdle), Shade::Attention),
+    None => row.note_to_cut(&whence(words, found), Shade::Soft),
+  };
+  match found.can_be_imported() {
+    true => row,
+    false => row
+      .leading(crate::controls::symbol("square").opacity(NOT_NOW))
+      .soft(),
+  }
+}
+
+fn why(words: &Words, hurdle: &Hurdle) -> String {
+  let why = match hurdle {
+    Hurdle::SameName => words.t("imports.same_name"),
+    Hurdle::Kind => words.t("imports.not_supported"),
+    Hurdle::Unreadable => words.t("imports.unreadable"),
+    Hurdle::Needs(name) => words.t_args("imports.needs", [("name", in_one_line(name))]),
+  };
+  why.to_string()
+}
+
+fn whence(words: &Words, found: &Found) -> String {
+  let origin = |origin: &Origin| match &origin.project {
+    None => origin.program.name().to_owned(),
+    Some(project) => {
+      let project = in_one_line(project);
+      let named = [("program", origin.program.name()), ("project", &*project)];
+      words.t_args("imports.in_project", named).to_string()
+    }
+  };
+  let programs = found.origins.iter().map(origin).collect::<Vec<_>>().join(", ");
+  match found.signs_in_again {
+    true => words
+      .t_args("imports.sign_in_again", [("programs", programs)])
+      .to_string(),
+    false => programs,
+  }
+}
+
+/// `None` if nothing is left that can be imported and all could be read.
+pub fn left(words: &Words, found: &Importable, imports: Button) -> Option<Column> {
+  let left: Vec<&Found> = found.servers.iter().filter(|one| one.can_be_imported()).collect();
+  let programs: BTreeSet<Program> = left
+    .iter()
+    .flat_map(|one| one.origins.iter().map(|origin| origin.program))
+    .collect();
+  let programs: Vec<&str> = programs.into_iter().map(Program::name).collect();
+  let many = left.len();
+  let says = match &*programs {
+    [] => None,
+    [first] => Some(words.t_count_args("imports.left.one_program", many, [("first", *first)])),
+    [first, second] => {
+      let named = [("first", *first), ("second", *second)];
+      Some(words.t_count_args("imports.left.two_programs", many, named))
+    }
+    [first, second, third, ..] => {
+      let named = [("first", *first), ("second", *second), ("third", *third)];
+      Some(words.t_count_args("imports.left.three_programs", many, named))
+    }
+  };
+  if says.is_none() && found.unread.is_empty() {
+    return None;
+  }
+  let line = says.map(|says| {
+    Row::new()
+      .width(Dimension::Pct(100.0))
+      .spacing(Space::Md)
+      .align_items(Alignment::Center)
+      .child(
+        Text::new(&says)
+          .variant(Type::Label.wrapped())
+          .color(Shade::Soft)
+          .flex(1.0),
+      )
+      .child(imports.size(ButtonSize::Sm))
+  });
+  let unread = found.unread.iter().map(|told| Element::from(refused(&words.told(told))));
+  Some(
+    Column::new()
+      .spacing(Space::Sm)
+      .padding_horizontal(Space::Lg)
+      .padding_vertical(Space::Sm)
+      .with_children(unread)
+      .with_children(line),
+  )
+}
+
+pub fn import(words: &Words) -> Button {
+  quiet(&words.t("imports.import"))
+}

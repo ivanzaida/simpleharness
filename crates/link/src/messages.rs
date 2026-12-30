@@ -11,6 +11,7 @@ use crate::chat::{Begun, ChatId, Listed, Message, Next, Reply as Answer};
 use crate::commands::Offered;
 use crate::goal::{OfGoal, Run};
 use crate::helper::WorktreeOfChat;
+use crate::import::Importable;
 use crate::later::{Times, When};
 use crate::mail::HeldFile;
 use crate::pages::{AllowedPage, Does, PageAnswer, PersonHas};
@@ -459,6 +460,15 @@ pub enum Ask {
   /// Without effect once the windows were told to close.
   DoNotUpdate,
   SawWhatChanged,
+
+  /// Reads the files of other programs anew. `at_start` nothing is found once [`Ask::SawImport`] was said, or if there is
+  /// nothing that can be imported, and what cannot be read is not told.
+  Importable {
+    at_start: bool,
+  },
+  SawImport,
+  /// By [`import::Found::id`](crate::import::Found::id).
+  Import(Vec<String>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -513,6 +523,9 @@ pub enum Reply {
   Done,
   /// The name of what was added, if the runner chose it.
   Changed(Option<String>),
+  Importable(Importable),
+  /// Of each that was not added, why.
+  Imported(Vec<Told>),
   Standing(Checked),
   LoginMethods(Vec<LoginMethod>),
   Models(Vec<Model>),
