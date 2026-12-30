@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::Value;
 use simpleharness_link::chat::{Begun, ChatId, Entry, Question, Reply, What};
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::{Goal, State as GoalState};
@@ -45,6 +46,9 @@ pub trait Around: Send + Sync + 'static {
   fn count_of_hidden(&self) -> Option<u64> {
     None
   }
+
+  /// In what a call was given, before the chat shows or keeps it.
+  fn hide(&self, _: &mut Value) {}
 
   fn forget_what_was_read(&self) {}
 }

@@ -51,11 +51,9 @@ fn whole_chat_whose_agent_was_woken_can_be_read_forked_and_gone_back_in() {
     window.press("go-back");
     window.awaits_that_it_is_gone("go-back-in-chat");
     window.until("its words are in the box", |own| own.value("message-text") == SECOND);
+    window.until("what came after is gone", |own| !own.text("lines").contains(GOES_ON));
     let chat = window.text("lines");
-    assert!(
-      chat.contains("The rest looks alike.") && !chat.contains(GOES_ON),
-      "{chat}"
-    );
+    assert!(chat.contains("The rest looks alike."), "{chat}");
     window.wait(DOUBLE);
     window.key("Enter");
     window.allows();

@@ -307,6 +307,61 @@ async fn room_keeps_no_secret_of_a_command_and_of_no_file_that_has_one() {
   is_kept_only_in(&office, value, &["a.txt"]);
 }
 
+#[tokio::test]
+async fn room_runs_a_call_with_a_secret_in_it_and_keeps_the_call_without() {
+  let value = "made-up/Value.4711";
+  let office = Office::new(&[]).await;
+  let secret = Change::AddSecret(NewSecret {
+    name: "TOKEN".into(),
+    value: Typed::new(value),
+    purpose: String::new(),
+    project: None,
+  });
+  office.parts.settings.change(secret).await.unwrap();
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let repeats = |file: &str| {
+    json!({
+      "command": format!("echo '{value}' > {file}"),
+      "description": format!("Writes {value} into a file"),
+    })
+  };
+  let (own, its, found) = (repeats("own.txt"), repeats("its.txt"), repeats("found.txt"));
+  let helps = async move |stage: Stage| {
+    succeeds(stage.uses("run_command", its).await);
+  };
+  office.cast.plays(CODEX, scene(helps));
+  let play = async move |stage: Stage| {
+    let uses = json!({"command": "echo a", "secrets": ["TOKEN"]});
+    succeeds(stage.uses("run_command", uses).await);
+    succeeds(stage.uses("run_command", own).await);
+    let through = json!({"name": "run_command", "arguments": found});
+    succeeds(stage.uses("call_tool", through).await);
+    let order = json!({"agent": "Codex", "name": "repeats", "task": "Repeat it."});
+    succeeds(stage.uses("delegate", order).await);
+  };
+  office.cast.plays(CLAUDE, scene(play));
+  let given_up = CancellationToken::new();
+  room
+    .say(message("Use it."), &with(CLAUDE), None, &given_up)
+    .await
+    .unwrap();
+  let (number, _) = screen.asked().await;
+  let yes = Decision::Allow { offer: Some(0) };
+  room.answer(number, Reply::Decision(yes)).await.unwrap();
+  let seen = format!("{:?}", screen.done().await);
+  assert!(!seen.contains(value), "{seen}");
+  assert_eq!(seen.matches("Writes [hidden] into a file").count(), 3, "{seen}");
+  let files = ["own.txt", "its.txt", "found.txt"];
+  for file in files {
+    let bytes = fs::read(office.path(&format!("app/{file}"))).unwrap();
+    let written: Vec<_> = bytes.into_iter().filter(|byte| *byte != 0).collect();
+    assert!(String::from_utf8_lossy(&written).contains(value), "{file}");
+  }
+  room.chat().all_saved().await;
+  is_kept_only_in(&office, value, &files);
+}
+
 fn is_kept_only_in(office: &Office, value: &str, files: &[&str]) {
   let mut looked_at = 0;
   let mut folders = vec![office.path("")];

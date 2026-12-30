@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, join, join_all};
+use serde_json::Value;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, MOST_PICTURES, Message, Reply};
@@ -213,6 +214,10 @@ impl Around for AroundChat {
 
   fn count_of_hidden(&self) -> Option<u64> {
     self.history.count_of_hidden()
+  }
+
+  fn hide(&self, given: &mut Value) {
+    self.history.hidden().json(given);
   }
 
   fn forget_what_was_read(&self) {
