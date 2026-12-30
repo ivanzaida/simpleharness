@@ -106,7 +106,7 @@ impl Component for MoveData {
     let words = Words::of(ctx);
     let now = self.desk.known.storage();
     let from = now.with(|now| now.as_ref().map(|now| now.folder.clone()).unwrap_or_default());
-    let place = |name: &str, folder: &str| row(&words.t(name)).symbol("folder").detail(written_out(folder));
+    let place = |name: &str, folder: &str| row(&words.t(name)).symbol("folder").value(written_out(folder));
     let free = words.t_args("storage.move.free", [("size", words.size(target.free))]);
     let from = place("storage.move.from", &from).note(&*words.size(target.size));
     let to = place("storage.move.to", &target.folder).note(&*free);

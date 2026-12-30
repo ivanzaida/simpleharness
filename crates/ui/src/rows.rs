@@ -119,6 +119,7 @@ pub struct Entry {
   name: String,
   is_code: bool,
   detail: Option<String>,
+  is_a_value: bool,
   whole: Option<Arc<str>>,
   is_whole_code: bool,
   said: Option<Arc<str>>,
@@ -177,6 +178,12 @@ impl Entry {
   pub fn detail(mut self, detail: impl Into<String>) -> Self {
     self.detail = Some(detail.into());
     self
+  }
+
+  /// A detail that the name reads on into, without a dot between them.
+  pub fn value(mut self, value: impl Into<String>) -> Self {
+    self.is_a_value = true;
+    self.detail(value)
   }
 
   pub fn lines(mut self, lines: Option<Lines>) -> Self {
@@ -515,7 +522,7 @@ fn named(entry: &Entry, of: Type) -> components::Row {
     false => ShrinkLimit::MinSize,
   };
   let detail = entry.detail.as_ref();
-  let detail = detail.map(|detail| behind(detail, tip).shrink_limit(least));
+  let detail = detail.map(|detail| behind(detail, !entry.is_a_value, tip).shrink_limit(least));
   components::Row::new()
     .spacing(if entry.is_quiet { Space::Sm } else { Space::Xs })
     .align_items(Alignment::Center)
@@ -525,7 +532,8 @@ fn named(entry: &Entry, of: Type) -> components::Row {
     .with_children(detail)
 }
 
-fn behind(detail: &str, tip: Tip) -> components::Row {
+fn behind(detail: &str, has_dot: bool, tip: Tip) -> components::Row {
+  let dot = has_dot.then(|| middle_dot().min_width(0.0).flex_shrink(1.0).shrink_order(3));
   components::Row::new()
     .spacing(Space::Xs)
     .align_items(Alignment::Center)
@@ -533,7 +541,7 @@ fn behind(detail: &str, tip: Tip) -> components::Row {
     .flex_shrink(1.0)
     .shrink_order(1)
     // Where there is no room for the detail, there is none for its dot.
-    .child(middle_dot().min_width(0.0).flex_shrink(1.0).shrink_order(3))
+    .with_children(dot)
     .child(cut(detail, Type::Label).detail().tip(tip))
 }
 
