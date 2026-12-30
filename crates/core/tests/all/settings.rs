@@ -24,6 +24,7 @@ use simpleharness_core::settings::{
 use simpleharness_core::store::Store;
 use simpleharness_core::tools::Image;
 use simpleharness_core::tools::approval::Mode;
+use simpleharness_link::settings::CrashReports;
 use tempfile::TempDir;
 use tokio::sync::{Notify, mpsc};
 use tokio::task::spawn_blocking;
@@ -199,6 +200,7 @@ fn referred(settings: &Settings) -> BTreeSet<String> {
     .filter_map(|account| account.key.clone())
     .collect();
   for server in &settings.servers {
+    names.extend(server.place.marked());
     names.extend(fields(server).iter().filter_map(|field| match &field.value {
       Value::Locked(name) => Some(name.clone()),
       Value::Open(_) => None,
@@ -403,6 +405,7 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
   desk.change(Change::Notify(Notices::OnlyNeeds)).await;
   desk.change(Change::Programs(true)).await;
   desk.change(Change::LooksForUpdates(false)).await;
+  desk.change(Change::CrashReports(CrashReports::Never)).await;
   let model = Change::AccountModel {
     account: work.clone(),
     model: Some("opus".into()),
@@ -458,6 +461,7 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
     search_with: Some(work.clone()),
     notify: Notices::OnlyNeeds,
     looks_for_updates: false,
+    crash_reports: CrashReports::Never,
     suggest_next: false,
     programs: true,
   };
@@ -941,6 +945,71 @@ async fn settings_let_no_locked_value_follow_a_server_elsewhere() {
     .await;
   assert_eq!(desk.keys.values(), values);
   desk.fits("with one more variable");
+}
+
+#[tokio::test]
+async fn settings_keep_what_is_locked_in_an_address_and_in_arguments() {
+  let desk = Desk::new().await;
+  let mut tickets = web("Tickets", &[], "");
+  let address = |server: &mut Server, address: &str| {
+    if let ServerPlace::Web { url, .. } = &mut server.place {
+      *url = address.parse().unwrap();
+    }
+  };
+  address(&mut tickets, "https://mcp.example.com/mcp?key=(locked:new)");
+  desk
+    .refused(Change::AddServer(form(tickets.clone(), &[])), "no longer there")
+    .await;
+  desk
+    .change(Change::AddServer(form(tickets, &[("server/new", "made-up")])))
+    .await;
+  desk.fits("a value in an address");
+  let saved = desk.settings.now().servers[0].clone();
+  let names = saved.place.marked();
+  assert_eq!(desk.keys.values()[&names[0]], "made-up");
+  let change = |server: &Server| Change::ChangeServer {
+    server: "Tickets".into(),
+    form: form(server.clone(), &[]),
+  };
+  let ServerPlace::Web { url, .. } = &saved.place else {
+    panic!()
+  };
+  let query = url.query().unwrap();
+
+  let mut other = saved.clone();
+  address(&mut other, &format!("https://mcp.exmaple.com/mcp?{query}"));
+  desk.refused(change(&other), "Type them in again").await;
+  address(&mut other, &format!("https://mcp.example.com/v2?{query}"));
+  desk.change(change(&other)).await;
+  desk.fits("at another path");
+  assert_eq!(desk.settings.now().servers[0].place.marked(), names);
+
+  let program = |arguments: &[&str]| Server {
+    place: ServerPlace::Program {
+      command: "npx".into(),
+      arguments: arguments.iter().map(|argument| (*argument).into()).collect(),
+      folder: None,
+      environment: Vec::new(),
+    },
+    ..saved.clone()
+  };
+  let mut first = change(&program(&["some-server", "--key", "(locked:new)"]));
+  if let Change::ChangeServer { form, .. } = &mut first {
+    form.typed.insert("server/new".into(), Typed::new("other"));
+  }
+  desk.change(first).await;
+  desk.fits("a value in an argument");
+  let name = desk.settings.now().servers[0].place.marked().remove(0);
+  assert_eq!(desk.keys.values()[&name], "other");
+  let mark = simpleharness_link::server::mark(&name);
+  desk
+    .refused(
+      change(&program(&["other-server", "--key", &mark])),
+      "Type them in again",
+    )
+    .await;
+  desk.change(change(&program(&["other-server"]))).await;
+  assert!(desk.keys.kept.names().is_empty());
 }
 
 #[tokio::test]

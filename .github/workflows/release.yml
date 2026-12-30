@@ -16,6 +16,8 @@ jobs:
   package:
     runs-on: windows-latest
     timeout-minutes: 120
+    # Only a tag gets the environment, and its secrets stand only in the step that uses them.
+    environment: ${{ github.event_name == 'push' && 'shipmap' || '' }}
     outputs:
       version: ${{ steps.version.outputs.version }}
     env:
@@ -56,6 +58,34 @@ jobs:
           name: installer
           path: target/installer/simpleharness-${{ steps.version.outputs.version }}-x64.msi
           if-no-files-found: error
+      - name: Put the PDBs together
+        run: python scripts/symbols.py
+      # Whoever is signed in to GitHub can load an artifact of this workflow, so the PDBs never become one. GlitchTip looks at a
+      # crash only once, when it comes: they are there before anybody has the version.
+      - name: Get sentry-cli 3.8.4
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/sentry-cli.exe" https://github.com/getsentry/sentry-cli/releases/download/3.8.4/sentry-cli-Windows-x86_64.exe
+          cd "$RUNNER_TEMP"
+          echo "62b1b0a551cdc2d44f02f51c29811e6e00e38978b862a6e050cf3a025fddee73  sentry-cli.exe" | sha256sum --check
+      - name: Hand the PDBs to GlitchTip
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          SENTRY_URL: https://errors.lurq.dev
+          SENTRY_ORG: simpleharness
+          SENTRY_PROJECT: desktop
+          SENTRY_AUTH_TOKEN: ${{ secrets.GLITCHTIP_TOKEN }}
+          RELEASE: simpleharness@${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          [ -n "$SENTRY_AUTH_TOKEN" ] || { echo "::error::The environment shipmap has no secret GLITCHTIP_TOKEN"; exit 1; }
+          mapfile -t ids < target/symbols/ids.txt
+          cli="$RUNNER_TEMP/sentry-cli.exe"
+          "$cli" debug-files upload --type pdb --wait --require-all "${ids[@]/#/--id=}" target/symbols
+          "$cli" releases new "$RELEASE"
+          "$cli" releases finalize "$RELEASE"
 
   github:
     needs: package

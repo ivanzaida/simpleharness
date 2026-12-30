@@ -224,7 +224,7 @@ enum Begun {
 async fn prepare(server: &Arc<Server>, means: &Means, changed: Arc<Notify>, heard: Heard) -> Result<Begun, Told> {
   let (server, keys, hidden) = (server.clone(), means.keys.clone(), means.hidden.clone());
   let tokens = means.sign_in.clone().map(|sign_in| sign_in as Arc<dyn Tokens>);
-  let prepare = move || match &server.place {
+  let prepare = move || match &values::opened(&server.place, &*keys, &hidden)? {
     ServerPlace::Web { url, headers, .. } => {
       let headers = values::fill(Kind::Header, headers, &*keys, &hidden)?;
       web::transport(&server.name, url, headers, tokens, hidden, changed, heard)
@@ -267,7 +267,7 @@ async fn greeted<T: Transport<RoleClient> + 'static>(
     .await
     .map_err(|error| match error {
       ClientInitializeError::JsonRpcError(error) => {
-        let why = sentence(&short(&error.message));
+        let why = sentence(&short(&heard.failure(&error.message)));
         Unwelcome::Greeting(told!("server.greeting_refused", why))
       }
       ClientInitializeError::NoCompatibleProtocolVersion { .. } => Unwelcome::Greeting(told!("server.other_version")),
@@ -283,7 +283,7 @@ async fn greeted<T: Transport<RoleClient> + 'static>(
     ServiceError::TransportClosed => Unwelcome::Gone,
     ServiceError::TransportSend(error) => met(&error).map_or(Unwelcome::Gone, Unwelcome::Trouble),
     ServiceError::McpError(error) => {
-      let why = sentence(&short(&error.message));
+      let why = sentence(&short(&heard.failure(&error.message)));
       Unwelcome::Trouble(Trouble::Lasting(told!("server.tools_not_told", why)))
     }
     _ => Unwelcome::Trouble(Trouble::Lasting(told!("server.tools_not_mcp"))),
@@ -502,7 +502,7 @@ impl Connection {
         self.may_have_restarted.store(true, Ordering::Relaxed);
         let timed_out = matches!(error, ServiceError::Timeout { .. });
         self.greeting_timed_out.store(timed_out, Ordering::Relaxed);
-        let why = short(&error.to_string());
+        let why = short(&self.heard.failure(&error.to_string()));
         tracing::debug!(why, "an MCP server was not heard anew");
       }
     }

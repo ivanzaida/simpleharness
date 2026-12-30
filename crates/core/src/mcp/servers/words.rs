@@ -62,6 +62,10 @@ impl Heard {
     }
   }
 
+  pub fn failure(&self, said: &str) -> String {
+    self.hidden.in_failures().text(said.to_owned())
+  }
+
   pub fn words(&self) -> Option<Words> {
     locked(&self.words).clone()
   }

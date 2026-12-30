@@ -8,6 +8,7 @@ use simpleharness_link::visible::written_out;
 use super::ToolDefinition;
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
+use crate::prompts;
 use crate::question::{Choice, ChoiceOption, Picked, Questions};
 
 const MOST_QUESTIONS: usize = 4;
@@ -50,17 +51,15 @@ impl AskUser {
 
 impl Tool for AskUser {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: "ask_user".into(),
-      description: format!(
-        "Asks the user one to {MOST_QUESTIONS} questions and waits for the answers, however long that takes. Use it when \
-         the answer changes what you do and you cannot find it out yourself: a choice that is theirs, or a request that \
-         can be meant in two ways. Do not use it to ask whether you may go on or run something: calls that need \
-         permission ask by themselves. Ask each question in one short sentence. Put any context the user needs in \
-         your preceding message or in an option's description. Give a question two to {MOST_OPTIONS} options, the one you recommend first, or none \
-         if only the user can say it. They can always write an answer of their own, so add no option for that."
+    prompts::told(
+      "ask_user",
+      &prompt!(
+        "tools/ask_user",
+        most_questions = MOST_QUESTIONS,
+        most_options = MOST_OPTIONS,
+        longest_question = LONGEST_QUESTION
       ),
-      parameters: json!({
+      json!({
         "type": "object",
         "properties": {
           "questions": {
@@ -72,25 +71,21 @@ impl Tool for AskUser {
               "properties": {
                 "question": {
                   "type": "string",
-                  "description": format!(
-                    "One short sentence, at most {LONGEST_QUESTION} characters."
-                  ),
                 },
                 "options": {
                   "type": "array",
                   "maxItems": MOST_OPTIONS,
-                  "description": "Answers to choose from. Leave it out if there are none to offer.",
                   "items": {
                     "type": "object",
                     "properties": {
-                      "label": {"type": "string", "description": "The answer, in one to five words."},
-                      "description": {"type": "string", "description": "What it means to take this one."},
+                      "label": {"type": "string"},
+                      "description": {"type": "string"},
                     },
                     "required": ["label"],
                     "additionalProperties": false,
                   },
                 },
-                "multi_select": {"type": "boolean", "description": "Whether more than one option can be taken."},
+                "multi_select": {"type": "boolean"},
               },
               "required": ["question"],
               "additionalProperties": false,
@@ -100,7 +95,7 @@ impl Tool for AskUser {
         "required": ["questions"],
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {

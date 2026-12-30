@@ -41,6 +41,7 @@ impl World {
       Change::Delegation(on) => self.settings.general.delegation = on,
       Change::SuggestNext(on) => self.settings.general.suggest_next = on,
       Change::Notify(notify) => self.settings.general.notify = notify,
+      Change::CrashReports(reports) => self.settings.general.crash_reports = reports,
       Change::Programs(on) => self.settings.general.programs = on,
       Change::LooksForUpdates(on) => {
         self.settings.general.looks_for_updates = on;

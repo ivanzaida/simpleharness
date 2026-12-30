@@ -42,7 +42,8 @@ You pick the agent for each message, and any agent can hand a subtask to another
 | Computer use | One generic method for every model, not worse than that of Codex, Claude and DeepSeek's harness. No live video, as OpenAI's Skydive has it. A script of the agent works on one app's window. On Windows only | you |
 | Storage | One SQLite database for chats and settings, built so that ten chats at once never find it locked | you; one writer thread is proposed |
 | A crash of the window | The work goes on: a runner of its own does it, and the window only shows it | you |
-| Window and runner | They talk only through messages (IPC), and the runner is abstract, so that one on another computer, over SSH for example, can follow without rewriting the app | you |
+| Window and runner | They talk only through messages (IPC), and the runner is abstract, so that one on another computer can follow without rewriting the app | you |
+| Other devices | Phones and other computers meet over a relay, a small server of the person's own. Not over SSH, and not only in the same Wi-Fi | you |
 | Closing the window on purpose while something runs | It asks: keep working, or stop everything | you |
 | A whole drive or your own user folder as a project | It asks first and advises you to take another folder; used anyway, its new chats start with Workspace read | you |
 | First version | Free and open source. What still belongs to it are steps 3 to 5, the rest waits | you |
@@ -90,16 +91,23 @@ without the other.
   Memory that is refused is no panic: Windows ends the program at once. For the window the next start takes that from Windows' own
   record and adds a line with its code. Windows needs some seconds to write that record; after a quicker start it is told of at the
   one after. The runner leaves nothing in that case, for it asks Windows for no record, and on a Mac neither does.
-- **A report of a crash** is sent only if the person wants it. Not built yet; drawn as `Crashed Last Time`, `Crashed What Is Sent` and
-  `Settings General Crash Reports`.
+- **A report of a crash** is sent only if the person wants it. Drawn as `Crashed Last Time`, `Crashed What Is Sent` and
+  `Settings General Crash Reports`. Each program keeps the first crash of a run in `crash.json` in the folder of the data, and the
+  runner looks there whenever a window comes.
   - After a crash a card above the message box asks, in place of the line about `faults.txt`: "Send report" or "Don't send". "What is
     sent" shows all of it: the program with its version and build, the version of Windows, the time, the place in the code, the way
     there as numbers, and a random number, new for each report. Never what the panic says, nor a name of a folder or another program.
+    GlitchTip adds the internet address without its end, `91.0.2.0` for `91.0.2.7`, and that cannot be switched off there. The card says so.
   - "Always send" counts together with "Send report", and from then on nobody is asked. General has "Ask each time", which is how it
-    begins, "Always" and "Never".
+    begins, "Always" and "Never". Whatever is chosen there while a report is on its way holds. With "Always" a report is
+    tried again with the next windows only if the server could not be reached, five times in all. One that may have arrived is not sent
+    again by itself, whatever becomes of a later try. "Never" also ends such a try.
+  - `crash.json` is only taken for a report if each value in it is one that our programs write. `crash.fate.json` beside it says how often
+    the last one did not arrive and whether it is settled, so that it is not sent twice even if its file cannot be removed. The place is
+    named only if it is in our own code. For any other, such as one in a dependency, the report has just the way there.
   - It goes to our GlitchTip, `errors.lurq.dev`, and only from a copy that the installer has put there. The version is the one on
     Shipmap. A program has no symbols in it: the PDBs of each release go to GlitchTip before anybody gets it, and turn the numbers
-    into places in the code there.
+    into places in the code there. The folders of the computer that has built them are taken out of the PDBs first.
   - Where Windows ends the window at once, the report has only the code of that. From a Mac nothing is sent yet.
 - **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window lists the chats that wait for you, then
   those in which an agent works, then those with only a command, then those with planned messages, and asks: close and keep working, or
@@ -114,7 +122,7 @@ without the other.
   soon as that one is done.
 
 A runner is abstract for the window: a name and a way to exchange bytes. On this PC that is the pipe. A runner on another computer
-would be the same program there, started by `ssh`, whose input and output carry the same messages. For that to work later:
+would be the same program there, and the relay would carry the same messages. For that to work later:
 
 - The window treats a path as a text from the runner and never opens it. A picture you attach is sent as its bytes.
 - A key typed in the window goes to the runner once, and never back.
@@ -122,7 +130,7 @@ would be the same program there, started by `ssh`, whose input and output carry 
 - What only Windows can do stays in few places of the core: starting programs, replacing files, resolving paths, keeping keys,
   showing notices, waking at a time of day. A runner on Linux needs those written once more, and nothing in the window.
 
-Runners on other computers are not in the first version.
+Runners on other computers are not in the first version. How they are meant is in "Relay" and "On another computer".
 
 ### Storage
 
@@ -248,9 +256,22 @@ get the same approval check and log. The built-in tools are always on. A server 
   values, or both.
 - The servers of Claude Code, Codex and dsh can be imported. When the app opens and has never shown this, it looks what they have, and
   if there is a server that simpleharness does not have, a window lists them, ticked. It comes once: that it was shown is kept in the
-  database, whatever the answer was. With nothing found it is not shown, and the next start looks again. Afterwards the last line of the
-  page MCP servers says how many are left there, with "Import", which opens the same window.
-  - The same server in several programs is one line. One whose name another server here already has says so in orange and is not ticked.
+  database, whatever the answer was. With nothing found it is not shown, and the next start looks again. It waits until no other dialog
+  is open and nobody has written for five seconds. Afterwards the last line of the page MCP servers says how many are left there, with
+  "Import", which opens the same window. The files are read again when the page opens. One that cannot be read holds nothing up at the
+  start, and the page says so.
+  - The same server in several programs is one line. One of a single project has the name of its folder behind the program, and works for
+    all projects once it is imported. One that is switched off there comes switched off. If its entries differ, one of them is taken
+    whole, with its own folder, keys and switch: one that is switched on first, then the one with the most values.
+  - What cannot simply be taken says why in orange and is not ticked. A server whose name is taken, here or by another in the list, can
+    still be ticked and gets a free name, "Sentry 2". A kind that simpleharness does not know, such as `sse`, an entry that cannot be
+    read and one that needs a variable that is not set cannot be ticked. If only such ones are left, no window comes at the start, but the
+    line on the page says how many they are, and "Show" opens the window with the reasons.
+  - Of an address or a command the window shows no value that looks like a key, but `***`. The page and the question before a server is
+    removed do the same. What looks like a key there is locked as it is imported: the address or the argument is saved, sent to the window
+    and shown for editing with `(locked:…)` in its place, and only the runner puts the value back, when it connects. A line for a shell,
+    such as what follows `cmd /c`, is locked as a whole, for a password can stand anywhere in it, and the list then shows the name of
+    the shell. In why a server failed each value that is known to be a key or a password is hidden, also a short one and a plain word.
   - Keys and tokens come along, locked. A sign-in through the browser does not, and is made again. Nothing is read aloud, connected to or
     started before "Import", and nothing is changed in the other programs.
 
@@ -406,6 +427,8 @@ movement stays where it is.
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 | `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
 | `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, its settings, two screens in the light theme, and the page `Phone` in the settings of the computer |
+| `Relay` | the relay, see "Relay": on the phone who works on what, a chat to look at, a notice, and what comes later; in the settings the page `Devices`, connecting to a relay and setting one up, adding and removing a device |
+| `Another Computer` | working on another computer, see "On another computer": projects of two computers in one list, choosing where a chat works, choosing and cloning a folder there, a chat there and the same one seen at that computer, a computer that is away or has an older version, a relay that doesn't answer, the agents of two computers |
 
 The screens are built from references to `Components`, and those take every colour, size and distance from the variables
 shown on `Foundations`. In the code the variables become one lurq theme, and each component one lurq component of the same
@@ -1066,11 +1089,11 @@ and its helpers is on the page `Worktrees and Helpers`.
   reason, until the chat releases it.
 - Between an agent and its helpers: none of it asks you, for a helper never may do more than its agent, and none of it counts as your
   word. Stop ends both. Helpers write only to their agent, not to each other.
-  - The agent writes to a helper, "Wrote to winter", and a press shows the message. The helper gets it after its step, and until then the
-    line says "not read yet". A helper that is done begins again with it. If it never read it, the line says why: "stopped before it
-    read this", in grey after your Stop and else in orange.
-  - A helper asks its agent and waits, in grey "waits for Claude Code", for you need do nothing. The question stands in the chat as
-    "From tests". If the agent waited for that helper, `delegate` answers it with the question, the step says "has a question", and
+  - The agent writes to a helper, "@winter" and its words. The helper gets it after its step, and until then "Not read yet" stands
+    below. A helper that is done begins again with it. If it never read it, the line says why: "Stopped before it read this", in grey
+    after your Stop and else in orange.
+  - A helper asks its agent and waits, in grey "waits for Claude Code", for you need do nothing. The question stands in the chat under
+    the name of the helper. If the agent waited for that helper, `delegate` answers it with the question, the step says "has a question", and
     after its answer the agent waits for the helper again. If it works on something else, the question waits in a row above the message
     box, "after this step", without a cross.
   - If the agent ends its turn without an answer, a turn begins by itself with the question. If none can begin, the helper is told so and
@@ -1090,8 +1113,12 @@ and its helpers is on the page `Worktrees and Helpers`.
   stopped; a message of yours lets that chat go on too. Stop ends the turn of its chat, and the question in both.
 - A chat that cannot start, because its account is at its limit or signed out, does not get the message. The sender is told why, and
   the app does not try again by itself. An archived chat is not on the list.
-- You see every message: in the chat that sends it as a line, in the other one apart from your own messages, each with a link to the
-  other chat.
+- You see every message, and the two agents as in a group chat. What the agent of this chat writes to another one stands among its own
+  words and begins with "@" and the name of that chat. What comes from there stands under the symbol and the name of its agent with the
+  name of its chat, and begins with "@" and the name of this one. A press on either name leads to the other chat. A long message is cut
+  after eight lines, with "Show more". Below it stands in small letters what became of it, if that is not simply that it was read:
+  "Not read yet", or in orange why it was not delivered. These messages are never folded into the steps around them. Your own stay
+  where they are, in their bubble at the right.
 - A file that a chat holds cannot be changed by another one: the runner refuses it and says who has it, since when and why. For a tool
   of an MCP server it can do so only where the call names the file, and a command is not looked into. A card "Held files" beside the
   chat shows those of all chats of the project, three and then "Show more", with the folder where two have the same name. First come
@@ -1170,11 +1197,13 @@ and its helpers is on the page `Worktrees and Helpers`.
   something else, and is back once that is deleted. It is the same for every agent.
 - It is asked for with a request of its own that stands in no chat, to the model of the chat, once you have written nothing for five
   seconds after the reply, and only while you have that chat before you. Whoever comes back to a chat within ten minutes after its reply
-  gets it then, after five seconds as well; later nothing is asked, for by then the model would read the whole chat anew.
+  gets it then, after five seconds as well. Later the model would read the whole chat anew, so it gets only the end of it.
 - It is kept with the chat, also when the app is closed, until you write or the next turn begins, or you compact the chat. When the app
   compacts by itself after the reply, it is asked for behind that, and gets only the end of the chat.
-- There is none while an agent works, asks or waits for a yes, while a goal is at work, at a limit, and in a chat that has only begun. Where
-  such a request turns out not to come from the cache, the chat asks for no more.
+- There is none while an agent or one of its helpers works, asks or waits for a yes, while a command in JavaScript works, while a goal is
+  at work, at a limit, and in a chat that has only begun. A command of the shell that still runs in the background does not matter.
+- Where a request with the whole chat turns out not to come from the cache, or three of them in a row do not tell what they used, the
+  chat sends only its end from then on.
 - An agent sends what it has of the chat as it is. So once a value that has to be hidden was added, replaced or removed since the last
   reply, nothing is asked until the next one: a secret of the project or of all projects, the key of an account, a value of an MCP
   server or the token of a sign-in to one, also when that is only renewed. The same after the runner was started again.
@@ -1188,7 +1217,8 @@ A task list pane (the plan is shown in the chat), a terminal you type in.
 
 A search in what was said in your chats: it finds them by their name and project only.
 
-Runners on other computers. The window is built for them, see "Window and runner".
+The relay, with it the phone and runners on other computers. The window is built for them, see "Window and runner", "Relay" and "On
+another computer".
 
 Six tools: `edit_notebook`, `code_info`, `generate_image`, `run_script`, `remember` and `goal`, see
 `docs/tools.md`.
@@ -1328,6 +1358,10 @@ permissions by the app's signature and its name `dev.lurq.simpleharness`, so nei
 
 Not in the first version, and drawn on the pages `iPhone - Components` and `iPhone - Screens`. The app is one more window onto the
 runner of your computer, built with lurq: agents, files and keys stay on the computer.
+
+The phone begins with the page that the relay gives it, see "Relay". That takes the place of what is said here of the Wi-Fi, of connecting
+and of notices. The screens for writing, allowing, answering and planning are what its second step is made from. Whether there is an
+app of its own after that is open.
 
 - **Only in your own Wi-Fi.** Nothing goes over a server of ours. What is sent is encrypted there as well. The page `Phone` in the
   settings of the computer turns it on; it is off at first, and then the runner does not listen on the network.

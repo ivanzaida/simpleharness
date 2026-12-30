@@ -14,6 +14,7 @@ use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Tool};
 use crate::clock::Clock;
 use crate::conversation::{ChatError, MOST_PLANNED, Plans, TakenBack};
+use crate::prompts;
 use crate::times::{At, LEAST_MINUTES, Last, Rule, Wrong, clock};
 
 pub(crate) const NAME: &str = "schedule";
@@ -61,50 +62,36 @@ impl Schedule {
 
 impl Tool for Schedule {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: NAME.into(),
-      description: "Sends a message to yourself in this chat at a later time, once or again and again, as a reminder, a timer or a \
-         regular look at something. When its time comes, it begins a turn if you are not at work, also if the user is not \
-         there. `plan` asks the user first, with the whole message. `list` says what is planned in this chat and what time \
-         it is now. `take_back` ends what an agent has planned; what the user has planned is theirs. It goes only while \
-         this computer is on and awake: what is more than ten minutes late is not sent. For a command that runs in the \
-         background use the tools for that, and do not plan to look at it every few minutes."
-        .into(),
-      parameters: json!({
+    prompts::told(
+      NAME,
+      &prompt!(
+        "tools/schedule",
+        least_minutes = LEAST_MINUTES,
+        days_without_an_end = DAYS_WITHOUT_AN_END
+      ),
+      json!({
         "type": "object",
         "properties": {
           "action": {"type": "string", "enum": ["plan", "list", "take_back"]},
           "message": {
             "type": "string",
-            "description": "For `plan`: all that you have to know and do then, for somebody who has forgotten this moment.",
           },
           "at": {
             "type": "string",
-            "description": "For `plan`: when it goes, or goes first. `2026-12-10T09:00`, `09:00` for the next time that the \
-                            clock says so, or `in 30 minutes`, a year ahead at the most. It is the clock of this computer, without \
-                            a time zone.",
           },
           "every": {
             "type": "string",
-            "description": format!(
-              "For `plan`, to repeat it: `day`, `weekday` for Monday to Friday, or `30 minutes`, {LEAST_MINUTES} at least. \
-               `day` and `weekday` need `at`."
-            ),
           },
           "until": {
             "type": "string",
-            "description": format!(
-              "The last day of what repeats, `2026-12-16`, or a day and a time. Without this and `times` it ends after \
-               {DAYS_WITHOUT_AN_END} days."
-            ),
           },
-          "times": {"type": "integer", "minimum": 1, "description": "How often it goes in all, in place of `until`."},
-          "number": {"type": "integer", "description": "For `take_back`: the number that `plan` or `list` has given."},
+          "times": {"type": "integer", "minimum": 1},
+          "number": {"type": "integer"},
         },
         "required": ["action"],
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn on_demand(&self) -> bool {

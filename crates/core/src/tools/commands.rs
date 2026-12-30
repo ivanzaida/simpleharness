@@ -14,6 +14,7 @@ use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, SAYS_WHAT_IT_DOES, Tool};
 use crate::hidden::Hidden;
 use crate::process::{Launch, find};
+use crate::prompts;
 use crate::question::Who;
 use crate::scripts::uses::{QUIET_GIT, known};
 use crate::secrets::{Named, Secrets};
@@ -32,40 +33,6 @@ const WAIT: u64 = 120_000;
 const LONGEST_WAIT: u64 = 600_000;
 const NAMED_AFTERWARDS: usize = 10;
 const NEVER: &str = "never";
-
-/// Between the two stands what is particular to the shells.
-const RUN_COMMAND: [&str; 2] = [
-  "\
-The answer has the exit code, the time and what was printed, \
-stdout and stderr together; of a long output you get the beginning and the end.
-- Each call has a new shell. A folder or variable set in an earlier call is not set any more; use `workdir`.",
-  "\
-- A command that takes longer than `timeout` is not ended. It goes on as a background task, and so does whatever a \
-command leaves running. So does one that you wait for when the user writes to you meanwhile: its answer comes early and \
-says so. Read what they want, and do not start that command again.
-- Start servers, watchers and other things that do not end with `run_in_background`. `task_output` reads what they \
-print.
-- When a background task ends you are told, with what it has printed, also when your turn is over by then. So if nothing \
-else is left to do, say what you wait for and end your turn: you go on when it has ended. With `wake` you are told of lines \
-that it prints as well, or of nothing.
-- Nobody can answer a question of the command, so give it all it needs, such as `git commit -m`. Only a command \
-started with `run_in_background` can be typed into, with `send_to_task`.
-- The input of such a background command stays open. One that reads it to its end, like `sort`, or `rg` without a path, \
-waits until `send_to_task` closes it.
-- Use file tools to read, search or change files. Rename, move or delete text files with `apply_patch`, never with \
-Remove-Item, del, rm or mv. Builds, git and formatters are fine.",
-];
-const TASK_OUTPUT: &str = "\
-Reads what a background task has printed since you last read it, and says whether it still runs. Of much output you \
-get the beginning and the end. It answers at once unless you say what to wait for. When the task ends you are told \
-anyway, so wait for that only if you need it within this turn, and never ask again and again. If you do not have what was read before, read `from_start`.";
-const SEND_TO_TASK: &str = "\
-Types into a background task that was started with `run_in_background`, as if at its keyboard. Read what it answers \
-with `task_output`. For a command that reads its input to the end, `close_input` is that end. Keys such as Ctrl+C \
-cannot be sent; `stop_task` ends a task.";
-const LIST_TASKS: &str = "\
-Lists the background tasks of this chat, those that run and the last ones that are over. The user and other agents in \
-this chat may have started or stopped some of them.";
 
 const LET_GO_OF_COMMAND: &str = " You were let go before its time because the user has written to you: read that first. The command was \
                                  not stopped, so do not start it again. You can end your turn while it runs.";
@@ -113,14 +80,21 @@ struct Run {
 
 impl Tool for RunCommand {
   fn definition(&self) -> ToolDefinition {
-    let [before, after] = RUN_COMMAND;
     let names = self.shells.names();
     let shells: Vec<_> = names.iter().map(|(name, what)| format!("`{name}`: {what}")).collect();
     let names: Vec<_> = names.iter().map(|(name, _)| name).collect();
-    let mut definition = ToolDefinition {
-      name: "run_command".into(),
-      description: format!("Runs a command in a shell on the user's {COMPUTER}. {before}\n{ABOUT}\n{after}"),
-      parameters: json!({
+    let mut definition = prompts::told(
+      "run_command",
+      &prompt!(
+        "tools/run_command",
+        computer = COMPUTER,
+        about = ABOUT,
+        shells = shells.join(", "),
+        default = Shell::default().name().to_lowercase(),
+        wait = WAIT,
+        never = NEVER
+      ),
+      json!({
         "type": "object",
         "properties": {
           "command": {"type": "string"},
@@ -130,33 +104,25 @@ impl Tool for RunCommand {
           },
           "workdir": {
             "type": "string",
-            "description": "The folder to run it in, relative to the workspace or absolute. The workspace if left out.",
           },
           "shell": {
             "type": "string",
             "enum": names,
-            "description": format!("{}. `{}` if left out.", shells.join(", "), Shell::default().name().to_lowercase()),
           },
           "timeout": {
             "type": "integer",
             "minimum": 0,
             "maximum": LONGEST_WAIT,
-            "description": format!("How long to wait for its end, in milliseconds. {WAIT} if left out."),
           },
-          "run_in_background": {"type": "boolean", "description": "Do not wait for it at all."},
+          "run_in_background": {"type": "boolean"},
           "wake": {
             "type": "string",
-            "description": format!(
-              "What you are told of it while it runs in the background, besides its end: a regular expression, as `search` \
-               takes it, for the lines that you want to hear of as soon as they are printed, such as `Listening on|error`. \
-               `{NEVER}`: nothing, not even its end."
-            ),
           },
         },
         "required": ["command"],
         "additionalProperties": false,
       }),
-    };
+    );
     if let Some(secrets) = told_of(&self.secrets) {
       definition.parameters["properties"]["secrets"] = secrets;
     }
@@ -381,13 +347,7 @@ fn told_of(secrets: &Secrets) -> Option<serde_json::Value> {
     json!({
       "type": "array",
       "items": {"type": "string", "enum": names},
-      "description": format!(
-        "Secrets of the user that this command needs. It finds each in the environment variable of the same name, `$env:NAME` in \
-         PowerShell and `$NAME` in Bash, and no other command has it. You never see a value: where one is printed you read \
-         `[hidden]`. Name only those that it needs, for the user is asked about each, and never write a value to a file or into \
-         the command. There are:\n{}",
-        lines.join("\n")
-      ),
+      "description": prompt!("tools/secrets", names = lines.join("\n")),
     })
   })
 }
@@ -553,35 +513,30 @@ enum WaitFor {
 
 impl Tool for TaskOutput {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: "task_output".into(),
-      description: TASK_OUTPUT.into(),
-      parameters: json!({
+    prompts::told(
+      "task_output",
+      &prompt!("tools/task_output", wait = WAIT),
+      json!({
         "type": "object",
         "properties": {
-          "task": {"type": "integer", "description": "The number of the task."},
+          "task": {"type": "integer"},
           "from_start": {
             "type": "boolean",
-            "description": "Read all it has printed since it began, also what was read before.",
           },
           "wait_for": {
             "type": "string",
             "enum": ["output", "end"],
-            "description": "`output` waits until there is something new, or the command has ended. `end` waits until the \
-                            command has ended. If you were told that it has, and that something is still running, `end` waits \
-                            for that.",
           },
           "timeout": {
             "type": "integer",
             "minimum": 0,
             "maximum": LONGEST_WAIT,
-            "description": format!("How long to wait, in milliseconds. {WAIT} if left out. The task goes on after it."),
           },
         },
         "required": ["task"],
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
@@ -636,24 +591,23 @@ struct Send {
 
 impl Tool for SendToTask {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: "send_to_task".into(),
-      description: SEND_TO_TASK.into(),
-      parameters: json!({
+    prompts::told(
+      "send_to_task",
+      prompt!("tools/send_to_task"),
+      json!({
         "type": "object",
         "properties": {
-          "task": {"type": "integer", "description": "The number of the task."},
-          "text": {"type": "string", "description": "What to type."},
-          "enter": {"type": "boolean", "description": "Press Enter after the text, which it does if this is left out."},
+          "task": {"type": "integer"},
+          "text": {"type": "string"},
+          "enter": {"type": "boolean"},
           "close_input": {
             "type": "boolean",
-            "description": "Close its input after that. Nothing more can be typed then. It can be closed without a text.",
           },
         },
         "required": ["task"],
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
@@ -723,11 +677,11 @@ struct Nothing {}
 
 impl Tool for ListTasks {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: "list_tasks".into(),
-      description: LIST_TASKS.into(),
-      parameters: json!({"type": "object", "properties": {}, "additionalProperties": false}),
-    }
+    prompts::told(
+      "list_tasks",
+      prompt!("tools/list_tasks"),
+      json!({"type": "object", "properties": {}, "additionalProperties": false}),
+    )
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
@@ -787,18 +741,18 @@ struct Stop {
 
 impl Tool for StopTask {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: "stop_task".into(),
-      description: "Ends a background task with everything it started. What it printed can still be read.".into(),
-      parameters: json!({
+    prompts::told(
+      "stop_task",
+      prompt!("tools/stop_task"),
+      json!({
         "type": "object",
         "properties": {
-          "task": {"type": "integer", "description": "The number of the task."},
+          "task": {"type": "integer"},
         },
         "required": ["task"],
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {

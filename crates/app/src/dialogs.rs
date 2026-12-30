@@ -17,6 +17,7 @@ use crate::settings::accounts::{
 use crate::settings::agents::{Install, RemoveAccount, RemoveAccountProps};
 use crate::settings::secrets::{RemoveSecret, RemoveSecretProps, SecretForm, SecretFormProps};
 use crate::settings::server_form::{ServerForm, ServerFormProps};
+use crate::settings::servers::import::{ImportServers, ImportServersProps};
 use crate::settings::servers::{RemoveServer, RemoveServerProps};
 use crate::updates::{OfUpdate, OfWaiting, UpdateWaits, WhatChanged, WhatIsNew};
 
@@ -69,6 +70,7 @@ impl dialogs::Dialog for Dialog {
       Dialog::EditApi { name } => ctx.mount_keyed::<EditApi>(key, EditApiProps { opened, name }),
       Dialog::RemoveServer { server } => ctx.mount_keyed::<RemoveServer>(key, RemoveServerProps { opened, server }),
       Dialog::Server { server } => ctx.mount_keyed::<ServerForm>(key, ServerFormProps { opened, server }),
+      Dialog::ImportServers { found } => ctx.mount_keyed::<ImportServers>(key, ImportServersProps { opened, found }),
       Dialog::Secret(secret) => ctx.mount_keyed::<SecretForm>(key, SecretFormProps { opened, secret }),
       Dialog::RemoveSecret { secret } => ctx.mount_keyed::<RemoveSecret>(key, RemoveSecretProps { opened, secret }),
       Dialog::Closing => ctx.mount_keyed::<Closing>(key, ClosingProps { opened }),

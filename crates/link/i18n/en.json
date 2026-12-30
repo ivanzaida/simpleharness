@@ -558,6 +558,12 @@
     "money_not_known": "{{name}} didn’t say how much money is left",
     "money_not_for_this_key": "{{name}} doesn’t let this key see how much money is left"
   },
+  "import": {
+    "unread": "`{{file}}` of {{program}} cannot be read, so its servers are missing here.",
+    "no_answer": "The files of the other programs could not be read in time. Try again.",
+    "changed": "A server has changed in the other program meanwhile, so it was not imported. Look at the list again.",
+    "not_added": "`{{name}}` was not imported: {{why}}"
+  },
   "server": {
     "of_another_version": "Another version of simpleharness has set up a server `{{name}}`. Take another name.",
     "keeps_sign_in": "The sign-in to {{name}} cannot be removed, so the server stays as it is: {{why}} Try again.",
@@ -565,6 +571,7 @@
     "has_our_name": "The agents know simpleharness's own tools as `{{name}}`, so no server can be called that. Take another name.",
     "is_there": "There is a server `{{name}}` already. Take another name.",
     "value_gone": "A locked value is no longer there. Type it in again.",
+    "value_not_read": "A locked value cannot be read: {{why}}.",
     "values_of_another": "The locked values were typed in for another address or command, and would now go to this one. Type them in again.",
     "no_time": "A call to a server needs some time. Give it a second at least.",
     "too_much_time": "A call to a server can take 24 hours at most.",
@@ -675,6 +682,9 @@
     "close_and_see_why": "simpleharness says why. You can close this window.",
     "nothing_happened": "Nothing happened",
     "close_unexpected": "This is not the answer that simpleharness is waiting for. You can close this window."
+  },
+  "crash": {
+    "not_sent": "The report could not be sent now. Try again later."
   },
   "update": {
     "not_installed": "This copy of simpleharness did not come from its installer, so it cannot be updated from here.",

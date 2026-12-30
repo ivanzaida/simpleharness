@@ -41,7 +41,7 @@ impl Going {
     let sign_in = sign_in_of(server);
     let mut others = settings.servers.iter().filter(|other| other.name != name);
     Some(Self {
-      place: match &server.place {
+      place: match &server.place.covered() {
         ServerPlace::Web { url, .. } => url[Position::BeforeHost..Position::AfterPort].to_owned(),
         ServerPlace::Program { command, arguments, .. } => command_line::written(command, arguments),
       },
@@ -85,7 +85,7 @@ fn locked(server: &Server) -> usize {
   };
   let is_locked = |value: &Value| matches!(value, Value::Locked(_));
   let fields = fields.iter().filter(|field| is_locked(&field.value)).count();
-  fields + usize::from(client.is_some_and(|client| client.secret.is_some()))
+  fields + server.place.marked().len() + usize::from(client.is_some_and(|client| client.secret.is_some()))
 }
 
 #[derive(Clone, PartialEq)]

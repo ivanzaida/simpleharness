@@ -13,6 +13,7 @@ use super::path::{self, Place, shortened};
 use super::picture;
 use super::text::{LARGEST_FILE, Text, arguments, utf_16};
 use super::tool::{Act, Answer, Call, Plan, Tool};
+use crate::prompts;
 
 mod notebook;
 mod parts;
@@ -38,34 +39,27 @@ pub struct ReadFile;
 
 impl Tool for ReadFile {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: NAME.into(),
-      description: format!(
-        "Reads a file of the workspace.\n\
-         - Text: each line comes as its number, a tab and the line itself. One call gives at most {MOST_LINES} lines or \
-         {} KB; if there is more, the answer ends by saying how to read on. A file has to be read before it can be \
-         edited.\n\
-         - An image (PNG, JPEG, GIF, WebP): you see it. A large one is made smaller.\n\
-         - A PDF: the text of its pages. Choose them with `pages`.\n\
-         - A Jupyter notebook (.ipynb): its cells with their outputs and images. Choose them with `pages`. With `offset` \
-         or `limit` it is read as the text it is, JSON, and only that allows you to edit it.",
-        MOST_BYTES / 1024
+    prompts::told(
+      NAME,
+      &prompt!(
+        "tools/read_file",
+        most_lines = MOST_LINES,
+        kilobytes = MOST_BYTES / 1024
       ),
-      parameters: json!({
+      json!({
         "type": "object",
         "properties": {
-          "path": {"type": "string", "description": "The file, relative to the workspace or absolute."},
-          "offset": {"type": "integer", "minimum": 1, "description": "The first line to read, counted from 1."},
-          "limit": {"type": "integer", "minimum": 1, "description": "How many lines to read."},
+          "path": {"type": "string"},
+          "offset": {"type": "integer", "minimum": 1},
+          "limit": {"type": "integer", "minimum": 1},
           "pages": {
             "type": "string",
-            "description": "For a PDF the pages to read, for a notebook the cells: `3`, `10-20`, or `10-` for all from there.",
           },
         },
         "required": ["path"],
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {

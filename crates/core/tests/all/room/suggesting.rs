@@ -7,6 +7,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::*;
 use crate::sign_in::{World, signed_in};
+use crate::support::program::until_there;
 
 const WORDS: &str = "Commit this and push";
 
@@ -454,6 +455,35 @@ async fn suggestion_offers_what_the_turn_of_the_reply_did_if_the_room_offers_mor
   assert!(!has_history(&of_suggestion));
   assert_eq!(of_suggestion, of_reply);
   assert!(has_history(&offers.say("Go on.", false).await));
+}
+
+#[tokio::test]
+async fn suggestion_comes_while_a_command_works_in_the_background() {
+  let office = Office::new(&[]).await;
+  let room = with_two_replies(&office).await;
+  let runs = until_there(&office.path("go"));
+  office.cast.plays(
+    CLAUDE,
+    scene(async move |stage: Stage| {
+      let start = json!({"command": runs, "run_in_background": true});
+      succeeds(stage.uses("run_command", start).await);
+      stage.step(Step::Text("It runs.".into())).await;
+    }),
+  );
+  let before = room.chat().suggestion().unwrap().reply;
+  Screen::of(&room).say(&room, "Start it.", CLAUDE).await;
+  // The screen has seen the ends of the turns before.
+  until(|| {
+    room
+      .chat()
+      .suggestion()
+      .is_some_and(|suggestion| suggestion.reply > before)
+  })
+  .await;
+  assert_eq!(stage(&room), Some(SuggestionStage::Wanted));
+  office.cast.plays(CLAUDE, replies(WORDS));
+  suggests(&room).await;
+  until(|| stage(&room) == Some(SuggestionStage::Words(WORDS.into()))).await;
 }
 
 #[tokio::test]

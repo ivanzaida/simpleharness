@@ -9,6 +9,7 @@ use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Shelf, Tool};
 use super::{ToolCall, ToolDefinition};
 use crate::event::Step;
+use crate::prompts;
 
 const FIND: &str = "find_tools";
 const CALL: &str = "call_tool";
@@ -108,32 +109,30 @@ struct Arguments {
 
 impl Tool for FindTools {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: FIND.into(),
-      description: format!(
-        "Finds tools that are not in your list, and answers with the description and the arguments of those that fit \
-         best. You call them with `{CALL}`. Look here before you say that something cannot be done. What there is: {}.",
-        names(&described(&self.searched))
+    prompts::told(
+      FIND,
+      &prompt!(
+        "tools/find_tools",
+        call = CALL,
+        names = names(&described(&self.searched)),
+        results = RESULTS
       ),
-      parameters: json!({
+      json!({
         "type": "object",
         "properties": {
           "query": {
             "type": "string",
-            "description": "What the tool should do, in a few words: \"create issue\". Or the exact names of tools, with \
-                            commas between them.",
           },
           "max_results": {
             "type": "integer",
             "minimum": 1,
             "maximum": MOST_RESULTS,
-            "description": format!("How many tools to describe, {RESULTS} if you leave it out."),
           },
         },
         "required": ["query"],
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
@@ -151,27 +150,23 @@ pub struct CallTool;
 
 impl Tool for CallTool {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: CALL.into(),
-      description: format!(
-        "Calls a tool that is not in your list, with the name and the arguments that `{FIND}` has given you. It answers \
-         as if you had called that tool itself."
-      ),
-      parameters: json!({
+    prompts::told(
+      CALL,
+      &prompt!("tools/call_tool", find = FIND),
+      json!({
         "type": "object",
         "properties": {
-          "name": {"type": "string", "description": "The name of the tool."},
+          "name": {"type": "string"},
           "arguments": {
             "type": "object",
             "properties": {},
             "additionalProperties": true,
-            "description": "The arguments of that tool, as an object.",
           },
         },
         "required": ["name", "arguments"],
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   /// Not reached: the door puts the tool that is [`meant`] in its place first.

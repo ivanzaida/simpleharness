@@ -1,3 +1,6 @@
+#[macro_use]
+mod prompts;
+
 pub mod accounts;
 pub mod agent;
 pub mod browser;
@@ -20,6 +23,7 @@ pub mod hands {
 pub mod helpers;
 mod here;
 pub mod hidden;
+pub mod imports;
 pub mod instructions;
 pub mod keys;
 pub mod mcp;

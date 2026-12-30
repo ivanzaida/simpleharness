@@ -96,6 +96,7 @@ pub struct General {
   pub suggest_next: bool,
   /// Whether agents may use the programs of the runner's computer.
   pub programs: bool,
+  pub crash_reports: CrashReports,
 }
 
 impl Default for General {
@@ -112,6 +113,7 @@ impl Default for General {
       looks_for_updates: true,
       suggest_next: true,
       programs: false,
+      crash_reports: CrashReports::default(),
     }
   }
 }
@@ -122,6 +124,15 @@ pub enum Notify {
   #[default]
   DoneOrNeeds,
   OnlyNeeds,
+  Never,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CrashReports {
+  #[default]
+  Ask,
+  Always,
   Never,
 }
 
@@ -273,6 +284,7 @@ pub enum Change {
   /// On counts from the next message on. Off counts at once: what an agent does in a program just then is ended.
   Programs(bool),
   LooksForUpdates(bool),
+  CrashReports(CrashReports),
 
   AddAccount(NewAccount),
   RenameAccount {
