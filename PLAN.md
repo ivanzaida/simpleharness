@@ -484,7 +484,8 @@ What the screens share:
     "Edited 2 files, ran 3 commands +41 −8 1 min 12 s". What changed files comes first, then commands, what was read, and the servers
     used; where there is no room, servers are cut first. When the last step failed, the line says so in orange and stays folded.
     Opened, it has each step as a line of its own, a failed one in orange and folded as well. One tool used several times in a row is
-    one line there, "3 times".
+    one line there, "3 times". The only step of the line at work, while it runs, is said by that line already: opened, it has its
+    command and output right below it, and no line of its own in between.
   - Never put together are a question, a plan, a helper, a workflow and a background task: each stands alone and divides the
     steps around it.
 - A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
