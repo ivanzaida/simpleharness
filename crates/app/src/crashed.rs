@@ -89,7 +89,10 @@ impl Component for AsksToReport {
       Arc::new(move |press| {
         let number = number.clone();
         let ask = match press {
-          Press::Send { always } => Ask::SendCrash { number, always },
+          Press::Send { crash, always } => Ask::SendCrash {
+            crash: Box::new((*crash).clone()),
+            always,
+          },
           Press::Forget => Ask::ForgetCrash(number),
         };
         let then = desk.clone();

@@ -84,7 +84,7 @@ fn crash() -> Box<Crash> {
     arch: "x86_64".to_owned(),
     build: Some("63899386-2a1c-1dcb-4c4c-44205044422e-1".to_owned()),
     system: "Windows 11, 26300".to_owned(),
-    when: 1_798_639_920_000,
+    when: 1_798_639_920_987,
     broke: Broke::At("app/src/story/lines.rs:240".to_owned()),
     way: vec![0x1a2f40, 0x1a2b11, 0x0f9e02, 0x0f9c7d, 0x0c4410],
   })
@@ -113,7 +113,7 @@ fn crash_report_takes_the_place_of_the_line_and_shows_all_that_is_sent() {
     "1.0.0",
     "63899386",
     "26300",
-    "2026-12-30",
+    "2026-12-30 14:12:00 UTC",
     "lines.rs:240",
     "0x1a2f40",
     "a446c9e8",
@@ -140,6 +140,11 @@ fn crash_report_is_sent_with_the_choice_for_the_next_ones() {
   screen.click("crash-send");
   screen.settle();
   assert_eq!(asks(&stage), [(true, true)]);
+  let sent = stage.asked(|ask| match ask {
+    Ask::SendCrash { crash, .. } => Some(crash.clone()),
+    _ => None,
+  });
+  assert_eq!(sent, [crash()]);
   assert!(!screen.is_there("crash-report"));
 }
 

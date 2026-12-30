@@ -34,13 +34,14 @@ pub fn report(folder: &Path, archive: &Path, program: &Path) -> io::Result<()> {
       && made > since
       && let Some(code) = code(&record.path(), program)
     {
-      write(
-        folder,
-        made,
-        Program::Window,
-        &format!("ended by Windows with {code}, see {name}"),
-      )?;
-      crash::was_ended(folder, Program::Window, made, &code)?;
+      let what = format!("ended by Windows with {code}, see {name}");
+      // The next start does not look at these again, so what fails for one may not keep the others back.
+      if let Err(error) = write(folder, made, Program::Window, &what) {
+        tracing::warn!("faults.txt lacks that Windows has ended the window: {error}");
+      }
+      if let Err(error) = crash::was_ended(folder, Program::Window, made, &code) {
+        tracing::warn!("there is no report of a window that Windows has ended: {error}");
+      }
     }
   }
   Ok(())
@@ -72,6 +73,7 @@ fn code(record: &Path, program: &Path) -> Option<String> {
   }
   // The names of these are in the language of the person.
   let place = if value("EventType")?.starts_with("BEX") { 7 } else { 6 };
-  let code = value(&format!("Sig[{place}].Value")).filter(|code| code.bytes().all(|digit| digit.is_ascii_hexdigit()));
-  Some(code.map_or_else(|| "an unknown code".into(), |code| format!("0x{code}")))
+  let is_a_code = |code: &&str| (1..=16).contains(&code.len()) && code.bytes().all(|digit| digit.is_ascii_hexdigit());
+  let code = value(&format!("Sig[{place}].Value")).filter(is_a_code);
+  Some(code.map_or_else(|| crash::UNKNOWN_CODE.into(), |code| format!("0x{code}")))
 }
