@@ -190,10 +190,10 @@ async fn servers_are_heard_as_long_as_they_are_connected() {
   chat.ready("web").await;
   hears("Second.");
 
-  for (status, again) in [(503, true), (400, false)] {
+  for status in [503, 400] {
     web.script().refuses = Some((status, None, String::new()));
     chat.servers.reconnect("web");
-    chat.failed("web", again).await;
+    chat.failed("web", false).await;
     assert_eq!(told(&chat), "");
   }
   web.script().refuses = Some((401, None, String::new()));

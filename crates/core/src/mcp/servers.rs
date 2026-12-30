@@ -645,18 +645,23 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
     limit: shared.pace.limit,
   };
   let mut tries = 0;
+  let mut was_asked = false;
   loop {
     shared.change(&link, Now::begin);
     let connected = tokio::select! {
       () = link.stop.cancelled() => return,
       () = link.again.notified() => {
-        tries = 0;
+        was_asked = true;
         continue;
       }
       connected = connect(&link.server, &means) => connected,
     };
     let broken = match connected {
       Ok((connection, tools)) => {
+        if was_asked {
+          tries = 0;
+          was_asked = false;
+        }
         let since = Instant::now();
         let connection = Arc::new(connection);
         shared.change(&link, |now| {
@@ -678,7 +683,7 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
         match ended {
           Ended::Stopped => return,
           Ended::Again => {
-            tries = 0;
+            was_asked = true;
             continue;
           }
           Ended::Broken(broken) => broken,
@@ -688,6 +693,8 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
     };
 
     let pause = match broken.trouble {
+      // The person is there and presses again once they have mended it.
+      _ if was_asked => None,
       Trouble::Passing(_) | Trouble::Busy(_) => shared.pace.pauses.get(tries).copied(),
       Trouble::Lasting(_) | Trouble::NeedsSignIn { .. } => None,
     };
@@ -695,7 +702,7 @@ async fn keep(shared: Arc<Shared>, link: Arc<Link>, before: Option<JoinHandle<()
     shared.change(&link, |now| now.broke(broken, pause.is_some()));
     tokio::select! {
       () = link.stop.cancelled() => return,
-      () = link.again.notified() => tries = 0,
+      () = link.again.notified() => was_asked = true,
       () = sleep(pause.unwrap_or_default()), if pause.is_some() => {}
     }
   }
