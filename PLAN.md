@@ -378,7 +378,12 @@ movement stays where it is.
 
 - 100 ms for what goes away, 120 for a line of text that is added, 160 for what opens or folds, 200 for what takes another place or
   for a large part, 240 at the most. No bounce, no overshoot, nothing one after the other. A new target starts from where a thing is now,
-  and no press is lost to a movement.
+  and no press is lost to a movement. The lengths and curves stand in `ui/src/motion.rs` and nowhere else.
+- What opens is `motion::unfolds`: it takes its room in whole pixels of the screen, its content fades in once there is some, and what is
+  higher than the window has the rest below the edge at once. What gets higher by itself is `motion::grows`, a distance that changes with
+  either is `room_above` or `room_beside`, and what is no longer there goes with `folds_away`. Steps, thoughts, plans and the lines about
+  what woke an agent open and fold with them, and their arrow turns.
+- Numbers that count have digits of even width, so that no line trembles. The words of the line at work pass over into the next ones.
 - Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.
 - An answer to a question or an approval keeps its place for up to 400 ms, so that the next one comes there and the chat does not go
   down and up.

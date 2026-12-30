@@ -16,6 +16,7 @@ mod mail;
 pub mod marks;
 pub mod menus;
 pub mod message_box;
+pub mod motion;
 pub mod name_value;
 pub mod pane;
 pub mod pictures;
@@ -47,7 +48,7 @@ use lurq::node::Element;
 pub static PAGES: [(&str, &[Page]); 8] = [
   (
     "Foundations",
-    &[colours::PAGE, typography::PAGE, spacing::PAGE, symbols::PAGE],
+    &[colours::PAGE, typography::PAGE, spacing::PAGE, symbols::PAGE, motion::PAGE],
   ),
   ("Controls", &[controls::PAGE]),
   ("Rows", &[rows::PAGE, menus::PAGE, time_list::PAGE, agent_menu::PAGE]),

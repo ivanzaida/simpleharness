@@ -284,7 +284,7 @@ impl StepLine {
       };
       in_place_of_output(&format!("{id}-why"), &why)
     });
-    let waits = message.waits.as_ref().map(|waits| {
+    let waits: Option<Element> = message.waits.as_ref().map(|waits| {
       let is_open = waits
         .opens
         .as_ref()

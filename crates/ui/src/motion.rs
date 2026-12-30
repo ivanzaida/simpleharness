@@ -5,10 +5,10 @@ use lurq::animation::{Animation, AnimationFillMode, Easing, Keyframes, Keyframes
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FrameCallback};
 use lurq::app::theme::{MotionDuration, MotionEasing, Theme, ThemeDefinition};
-use lurq::app::window::WindowHandle;
-use lurq::components::{Column, Row, Text};
+use lurq::app::window::WindowInfo;
+use lurq::components::{Column, Row, Stack, Text};
 use lurq::core::{ElementRect, ElementRef, ElementRefMut, Signal};
-use lurq::layout::layout_kind::Justify;
+use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::node::transform::Transform2D;
@@ -64,7 +64,7 @@ pub(crate) fn keyframes() -> Keyframes {
     })
 }
 
-pub fn fades() -> Transition {
+pub(crate) fn fades() -> Transition {
   Transition::opacity().duration(OPENS).easing(STANDARD)
 }
 
@@ -73,8 +73,13 @@ pub(crate) fn frame_comes() -> Transition {
 }
 
 /// Not where it comes together with what it stands in, such as a row that is scrolled into view.
-pub(crate) fn passes_over(text: Text, words: &str) -> Text {
-  text.key(format!("words:{words}")).animation(
+pub(crate) fn passes_over(ctx: &Ctx, text: Text, words: &str) -> Text {
+  let text = text.key(format!("words:{words}"));
+  // An animation is drawn once from its beginning also with less motion, and the words would be gone for a frame.
+  if ctx.reduced_motion() {
+    return text;
+  }
+  text.animation(
     Animation::new(FADE_IN)
       .duration(PASSES_OVER)
       .easing(STANDARD)
@@ -91,6 +96,39 @@ pub(crate) fn turned(chevron: impl Into<Element>, is_open: bool) -> Row {
     .transform(Transform2D::rotate_deg(turned))
     .transition(Transition::transform().duration(OPENS).easing(STANDARD))
     .child(chevron)
+}
+
+/// A `WindowHandle` says for ever what was so when it was made.
+#[derive(Clone)]
+pub(crate) struct Pixels(Arc<Mutex<Measures>>);
+
+#[derive(Clone, Copy)]
+struct Measures {
+  scale: f32,
+  high: f32,
+}
+
+impl Pixels {
+  pub(crate) fn of(window: &WindowInfo) -> Self {
+    Self(Arc::new(Mutex::new(Measures::of(window))))
+  }
+
+  pub(crate) fn are(&self, window: &WindowInfo) {
+    *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Measures::of(window);
+  }
+
+  fn get(&self) -> Measures {
+    *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+}
+
+impl Measures {
+  fn of(window: &WindowInfo) -> Self {
+    Self {
+      scale: window.scale_factor.max(f32::EPSILON),
+      high: window.logical_height(),
+    }
+  }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -138,7 +176,7 @@ enum Side {
 struct Moved {
   room: ElementRefMut,
   side: Side,
-  window: WindowHandle,
+  pixels: Pixels,
   theme: Theme,
   way: Mutex<Way>,
   /// What cuts off what is in it has to be drawn anew at the beginning and at the end, and not in between.
@@ -150,8 +188,8 @@ impl Moved {
     Arc::new(Self {
       room: ElementRefMut::new(),
       side,
-      window: ctx
-        .use_context::<WindowHandle>()
+      pixels: ctx
+        .use_context::<Pixels>()
         .expect("the outermost component provides what is around the page"),
       theme: ctx.app_ref().theme().clone(),
       way: Mutex::default(),
@@ -172,17 +210,17 @@ impl Moved {
   }
 
   fn most_that_is_seen(&self) -> f32 {
-    self.window.info().logical_height()
+    self.pixels.get().high
   }
 
   fn is_in_view(&self) -> bool {
-    let (at, window) = (self.room.bounds(), self.window.info());
-    self.room.is_attached() && at.y <= window.logical_height() && at.y + at.height >= 0.0
+    let at = self.room.bounds();
+    self.room.is_attached() && at.y <= self.most_that_is_seen() && at.y + at.height >= 0.0
   }
 
   /// A part of a pixel would have all that stands after it tremble.
   fn whole_pixels(&self, long: f32) -> f32 {
-    let scale = self.window.info().scale_factor.max(f32::EPSILON);
+    let scale = self.pixels.get().scale;
     (long * scale).round() / scale
   }
 
@@ -614,6 +652,8 @@ impl PartialEq for Folds {
 
 struct Leaving {
   moved: Arc<Moved>,
+  held: ElementRefMut,
+  inside: ElementRef,
 }
 
 impl Component for Leaving {
@@ -622,15 +662,18 @@ impl Component for Leaving {
   fn create(ctx: &mut Ctx) -> Self {
     let (moved, folds) = (Moved::of(ctx, Side::High), ctx.props::<Folds>().clone());
     moved.begins(folds.from.min(moved.most_that_is_seen()), 0.0, FOLDS);
-    let of = moved.clone();
+    let (held, inside) = (ElementRefMut::new(), ElementRef::new());
+    let (of, holds, measured) = (moved.clone(), held.clone(), inside.clone());
     ctx.on_frame(move |frame| {
+      // In a room that is less high it would be cut off to that, and end there.
+      holds.set_size(None, Some(Dimension::Px(measured.height())));
       let goes_on = of.passes(frame.delta, Some(0.0));
       if !goes_on {
         (folds.on_gone)();
       }
       goes_on
     });
-    Self { moved }
+    Self { moved, held, inside }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -639,19 +682,25 @@ impl Component for Leaving {
       .duration(GOES)
       .easing(STANDARD)
       .fill_mode(AnimationFillMode::Forwards);
-    Column::new()
+    Stack::new()
       .width(ALL)
       .height(0.0)
       .ref_element(self.moved.room.clone())
-      .justify(if folds.shows_its_end { Justify::End } else { Justify::Start })
+      .stack_align(match folds.shows_its_end {
+        true => StackAlignment::BottomStart,
+        false => StackAlignment::TopStart,
+      })
       .clip()
       .pointer_events_none()
       .child(
-        Column::new()
-          .width(ALL)
-          .flex_shrink(0.0)
-          .animation(fades)
-          .with_children(inside),
+        Column::new().width(ALL).ref_element(self.held.clone()).child(
+          Column::new()
+            .width(ALL)
+            .flex_shrink(0.0)
+            .ref_element(self.inside.clone())
+            .animation(fades)
+            .with_children(inside),
+        ),
       )
   }
 }

@@ -227,7 +227,11 @@ impl Reading {
 
   pub fn words_come(&self, thought: u64) -> Option<f32> {
     let kept = self.lock();
-    kept.opened.as_ref().filter(|opened| opened.thought == Some(thought))?.comes
+    kept
+      .opened
+      .as_ref()
+      .filter(|opened| opened.thought == Some(thought))?
+      .comes
   }
 
   pub fn folds_thought(&self, thought: u64) {

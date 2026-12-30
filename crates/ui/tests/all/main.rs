@@ -26,6 +26,7 @@ mod mail;
 mod marks;
 mod menus;
 mod message_box;
+mod motion;
 mod name_value;
 mod named;
 mod own_message;

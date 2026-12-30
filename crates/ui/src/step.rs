@@ -506,7 +506,14 @@ impl Component for StepLine {
     }
     if !line.did.is_empty() {
       let did = verb(&line.did);
-      inside.push(if line.at_work.is_some() { passes_over(did, &line.did) } else { did }.into());
+      inside.push(
+        if line.at_work.is_some() {
+          passes_over(ctx, did, &line.did)
+        } else {
+          did
+        }
+        .into(),
+      );
     }
     for (at, word) in line.about.iter().enumerate() {
       inside.push(told(ctx, &line, at, word));
@@ -539,7 +546,7 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
     text = text.text_overflow(TextOverflow::ElipsisMiddle);
   }
   if line.at_work.is_some() {
-    text = passes_over(text, &shown);
+    text = passes_over(ctx, text, &shown);
   }
   if let Word::Command(explained) | Word::Said(explained) = word {
     // The focus on the line would else have to show it, over what stands below, for each line that it comes by.

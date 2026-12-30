@@ -11,8 +11,8 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::step::{Opens, State, Thought, step};
 
 use super::ALL;
-use crate::chat::transcript::{BETWEEN_PARTS, ROW_OF_A_STEP};
 use crate::chat::transcript::reading::Reading;
+use crate::chat::transcript::{BETWEEN_PARTS, ROW_OF_A_STEP};
 use crate::known::{Fold, OpenChat};
 use crate::story::{Key, Line, Thinking, ThoughtEnd, thought_in};
 
