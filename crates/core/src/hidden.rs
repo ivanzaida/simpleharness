@@ -18,6 +18,8 @@ const SHORTEST_PIECE: usize = 4;
 const LONGEST_LINE_BEGIN: usize = 16;
 /// In bytes, between two characters of a value.
 const MOST_NOISE: usize = 256;
+/// In bytes, of values that overlap one another without an end.
+const LONGEST_CHAIN: usize = 8 * 1024;
 
 type Forms = Arc<RwLock<Vec<Form>>>;
 
@@ -571,10 +573,6 @@ impl Hidden {
     }
   }
 
-  pub fn longest(&self) -> usize {
-    self.forms().first().map_or(0, |form| form.text.len())
-  }
-
   /// `None` if nothing is hidden in it. Unless this is all, it stops before what could be the beginning of a value, and says where.
   /// `before` is what came last until now.
   fn cover(&self, before: &[u8], bytes: &[u8], is_all: bool) -> (Option<Vec<u8>>, usize) {
@@ -594,23 +592,15 @@ impl Hidden {
         at += 1;
         continue;
       }
-      let (mut end, mut goes_on) = reaches(&forms, bytes, at);
-      for form in forms.iter().filter(|_| is_behind_dots) {
-        let fits = form.ends(bytes, at);
-        end = end.max(fits.end);
-        goes_on |= fits.so_far.is_some();
-      }
-      if goes_on && !is_all {
-        break;
-      }
-      match end {
-        Some(end) => {
+      match reaches(&forms, bytes, at, is_behind_dots, is_all) {
+        Reach::GoesOnFrom(from) if from - at <= LONGEST_CHAIN => break,
+        Reach::To(end) | Reach::GoesOnFrom(end) => {
           let covered = covered.get_or_insert_default();
           covered.extend_from_slice(&bytes[copied..at]);
           covered.extend_from_slice(MARK.as_bytes());
           (at, copied) = (end, end);
         }
-        None => at += 1,
+        Reach::Nowhere => at += 1,
       }
     }
     if let Some(covered) = &mut covered {
@@ -647,18 +637,33 @@ fn add_to<'a>(forms: &Forms, values: impl Iterator<Item = &'a str>) {
   forms.sort_by_key(|form| std::cmp::Reverse(form.text.len()));
 }
 
-/// Two values can overlap, and then nothing is left of either. `true` if one could go on behind the end of the bytes.
-fn reaches(forms: &[Form], bytes: &[u8], from: usize) -> (Option<usize>, bool) {
-  let (mut end, mut goes_on, mut at) = (None, false, from);
+enum Reach {
+  Nowhere,
+  To(usize),
+  /// Here begins the first value that could go on behind the end of the bytes, or one that reaches into it.
+  GoesOnFrom(usize),
+}
+
+/// Two values can overlap, and then nothing is left of either. If the bytes are all there is, none goes on.
+fn reaches(forms: &[Form], bytes: &[u8], from: usize, is_behind_dots: bool, is_all: bool) -> Reach {
+  let (mut found, mut end, mut at) = (Vec::new(), None, from);
   loop {
-    for form in forms {
-      let fits = form.fits(bytes, at);
-      end = end.max(fits.end);
-      goes_on |= fits.so_far.is_some();
+    let whole = forms.iter().map(|form| form.fits(bytes, at));
+    let ends = forms.iter().filter(|_| is_behind_dots && at == from);
+    let fits = whole
+      .chain(ends.map(|form| form.ends(bytes, at)))
+      .fold(Fits::default(), Fits::or);
+    found.extend(fits.end.map(|end| (at, end)));
+    if fits.so_far.is_some() && !is_all {
+      let into_it = found.iter().find(|(_, end)| *end > at);
+      return Reach::GoesOnFrom(into_it.map_or(at, |(begin, _)| *begin));
     }
+    end = end.max(fits.end);
     at += 1;
-    if end.is_none_or(|end| at >= end) {
-      return (end, goes_on);
+    match end {
+      None => return Reach::Nowhere,
+      Some(end) if at >= end => return Reach::To(end),
+      Some(_) => {}
     }
   }
 }
@@ -745,6 +750,13 @@ impl Covered {
   pub fn end(&mut self) -> Vec<u8> {
     let mut rest = std::mem::take(&mut self.waiting);
     let cut = (0..rest.len()).find(|from| self.hidden.is_much_of_one(&rest[*from..]));
+    // The one that was cut can begin within another.
+    let cut = cut.map(|cut| {
+      let forms = self.hidden.forms();
+      let reaches_into_it =
+        |from: &usize| matches!(reaches(&forms, &rest, *from, false, true), Reach::To(end) if end > cut);
+      (0..cut).find(reaches_into_it).unwrap_or(cut)
+    });
     rest.truncate(cut.unwrap_or(rest.len()));
     self.hidden.bytes(&mut rest);
     rest.extend(cut.iter().flat_map(|_| MARK.bytes()));
@@ -1105,5 +1117,30 @@ mod tests {
     assert_eq!(lines.len(), 1001);
     let mut covered = Covered::new(Hidden::default());
     assert_eq!(covered.add(b"made-up"), b"made-up");
+  }
+
+  #[test]
+  fn secrets_that_overlap_for_ever_are_not_held_back_for_ever() {
+    let written = "abab12".repeat(10_000);
+    for before in ["", "..."] {
+      let mut covered = Covered::new(hidden(&["abab12abab"]));
+      let mut shown = covered.add(before.as_bytes());
+      for piece in written.as_bytes().chunks(1000) {
+        shown.extend(covered.add(piece));
+        assert!(covered.waiting.len() < 2 * LONGEST_CHAIN, "{}", covered.waiting.len());
+      }
+      shown.extend(covered.add(b"abab, and more"));
+      shown.extend(covered.end());
+      let shown = String::from_utf8(shown).unwrap();
+      assert_eq!(shown.replace(MARK, ""), format!("{before}, and more"));
+    }
+  }
+
+  #[test]
+  fn secrets_leave_nothing_where_another_begins_in_them_and_is_cut() {
+    let mut covered = Covered::new(hidden(&["first-12345678", "12345678-second"]));
+    let mut shown = covered.add(b"It is first-12345678");
+    shown.extend(covered.end());
+    assert_eq!(String::from_utf8(shown).unwrap(), "It is [hidden]");
   }
 }
