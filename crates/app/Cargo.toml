@@ -36,6 +36,9 @@ block2.workspace = true
 getrandom.workspace = true
 libc.workspace = true
 objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-foundation.workspace = true
+objc2-web-kit.workspace = true
 
 [build-dependencies]
 winresource.workspace = true
