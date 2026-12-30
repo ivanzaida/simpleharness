@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use std::{env, fs, io};
 
+use simpleharness_link::crash;
 use simpleharness_link::fault::{Program, write};
 
 const LOOKED: &str = "faults.looked";
@@ -39,6 +40,7 @@ pub fn report(folder: &Path, archive: &Path, program: &Path) -> io::Result<()> {
         Program::Window,
         &format!("ended by Windows with {code}, see {name}"),
       )?;
+      crash::was_ended(folder, Program::Window, made, &code)?;
     }
   }
   Ok(())

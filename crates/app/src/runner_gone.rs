@@ -14,7 +14,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::notice::{failed, working};
 use simpleharness_ui::theme::Space;
 
-use crate::crashed::Crashed;
+use crate::crashed::{AsksToReport, AsksToReportProps, Crashed};
 use crate::desk::Desk;
 use crate::known::{Connection, OpenChat};
 
@@ -67,6 +67,17 @@ pub struct RunnerLineProps {
   pub chat: OpenChat,
 }
 
+/// Whether the person is asked for a report is known only once the runner has said it.
+fn asks_or_crashed(ctx: &mut Ctx, desk: &Desk) -> Option<Element> {
+  match desk.known.crash().get() {
+    Some(crash) => {
+      let key = format!("crash-{}", crash.number);
+      Some(ctx.mount_keyed::<AsksToReport>(&key, AsksToReportProps { crash }))
+    }
+    None => crashed(ctx, desk),
+  }
+}
+
 fn crashed(ctx: &mut Ctx, desk: &Desk) -> Option<Element> {
   desk
     .faults
@@ -94,7 +105,7 @@ impl Component for RunnerLine {
     Column::new()
       .width(ALL)
       .spacing(Space::Sm)
-      .with_children(crashed(ctx, &self.desk))
+      .with_children(asks_or_crashed(ctx, &self.desk))
       .with_children(notice(ctx, self.stands.get(), "closing.runner_again"))
   }
 }

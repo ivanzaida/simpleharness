@@ -6,6 +6,7 @@ use std::time::Duration;
 use futures_util::FutureExt;
 use simpleharness_link::agent::AccountUsage;
 use simpleharness_link::chat::{ChatId, Listed, Next};
+use simpleharness_link::crash::Crash;
 use simpleharness_link::messages::{Messages, News, Refusal, Shown};
 use simpleharness_link::serve::{Untold, Window};
 use simpleharness_link::told;
@@ -29,6 +30,7 @@ pub struct Windows {
   commands: watch::Receiver<Commands>,
   notices: Arc<Notices>,
   updates: watch::Receiver<Update>,
+  crash: watch::Receiver<Option<Box<Crash>>>,
   all: Mutex<Vec<Arc<Seat>>>,
   last: AtomicU64,
 }
@@ -120,12 +122,14 @@ impl Windows {
     commands: watch::Receiver<Commands>,
     notices: Arc<Notices>,
     updates: watch::Receiver<Update>,
+    crash: watch::Receiver<Option<Box<Crash>>>,
   ) -> Arc<Self> {
     Arc::new(Self {
       parts,
       commands,
       notices,
       updates,
+      crash,
       all: Mutex::default(),
       last: AtomicU64::new(0),
     })
@@ -139,6 +143,7 @@ impl Windows {
       commands: self.commands.clone(),
       usage: self.parts.usage.follow(),
       updates: self.updates.clone(),
+      crash: self.crash.clone(),
       told: HashMap::new(),
     };
     self.parts.pages.comes(window);
@@ -227,6 +232,7 @@ struct Overview {
   commands: watch::Receiver<Commands>,
   usage: watch::Receiver<Vec<AccountUsage>>,
   updates: watch::Receiver<Update>,
+  crash: watch::Receiver<Option<Box<Crash>>>,
   told: HashMap<ChatId, u32>,
 }
 
@@ -248,6 +254,8 @@ impl Overview {
     self.say(News::Held(now)).await?;
     let now = self.updates.borrow_and_update().clone();
     self.say(News::Update(now)).await?;
+    let now = self.crash.borrow_and_update().clone();
+    self.say(News::Crash(now)).await?;
     self.told = self.commands.borrow_and_update().running();
     let chats = chats.into_iter().map(|chat| self.shown(chat)).collect();
     self.say(News::Chats(chats)).await?;
@@ -276,6 +284,10 @@ impl Overview {
         Ok(()) = self.updates.changed() => {
           let now = self.updates.borrow_and_update().clone();
           self.say(News::Update(now)).await?;
+        }
+        Ok(()) = self.crash.changed() => {
+          let now = self.crash.borrow_and_update().clone();
+          self.say(News::Crash(now)).await?;
         }
         Ok(()) = self.commands.changed() => self.tell_of_commands().await?,
         changed = list.next() => match changed {

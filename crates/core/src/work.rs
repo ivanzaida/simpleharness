@@ -42,6 +42,7 @@ use crate::tools::computer::{self, Computer};
 use crate::tools::web_search::WebSearch;
 use crate::update::{Ready, Updates};
 use crate::worktrees::Worktrees;
+use crashes::{Crashes, Reports};
 use daily::Daily;
 use limits::Limits;
 use notices::{Notices, Notifier};
@@ -70,6 +71,7 @@ pub mod program;
 mod project;
 mod reply_picture;
 pub use reply_picture::decode_picture;
+pub mod crashes;
 mod daily;
 mod gate;
 mod refusal;
@@ -105,6 +107,8 @@ pub struct Means {
   pub computer: computer::Means,
   /// `None` where no other version can be installed.
   pub updates: Option<Updates>,
+  /// `None` where nothing is known of the program that could break.
+  pub reports: Option<Reports>,
 }
 
 impl Means {
@@ -121,6 +125,7 @@ impl Means {
       git: None,
       computer: computer::Means::default(),
       updates: Updates::of_this_computer(),
+      reports: Reports::of_this_computer(),
     }
   }
 }
@@ -133,6 +138,7 @@ pub struct Work {
   still: Arc<Standstill>,
   timekeeper: Timekeeper,
   updating: Arc<Updating>,
+  crashes: Arc<Crashes>,
   windows: Arc<Windows>,
   notices: Arc<Notices>,
   sign_ins: SignIns,
@@ -156,6 +162,7 @@ impl Work {
       git,
       computer,
       updates,
+      reports,
     } = means;
     let logs = folder.join("calls");
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
@@ -188,6 +195,7 @@ impl Work {
     let still = Arc::new(still.map_err(|error| error.told().whole())?);
     let updating = Updating::open(updates, folder, store.clone(), settings.clone(), clock.clone()).await;
     let updating = updating.map_err(|error| error.told().whole())?;
+    let crashes = Crashes::new(reports, folder, settings.clone());
     let chats = Chats::open_with(store.clone(), clock.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
@@ -232,7 +240,13 @@ impl Work {
     let stops = move || tokio::spawn(stop_all_who_are_stopped_on_the_screen(stopped, rooms_of_them));
     parts.computer.at_the_first_call(stops);
     let work = Self {
-      windows: Windows::new(parts.clone(), rooms.commands(), notices.clone(), updating.follow()),
+      windows: Windows::new(
+        parts.clone(),
+        rooms.commands(),
+        notices.clone(),
+        updating.follow(),
+        crashes.follow(),
+      ),
       notices,
       timekeeper: Timekeeper::begin(
         parts.clone(),
@@ -241,6 +255,7 @@ impl Work {
         Daily::new(updating.clone()),
       ),
       updating,
+      crashes,
       still,
       rooms,
       parts,
@@ -330,7 +345,10 @@ impl Work {
     } = &*self.parts;
     let steer = matches!(ask, Ask::Steer { .. });
     match ask {
-      Ask::Follow => self.windows.follow(window).await?,
+      Ask::Follow => {
+        self.crashes.look().await;
+        self.windows.follow(window).await?;
+      }
 
       Ask::Change(change) => return self.change(change).await.map(Reply::Changed),
       Ask::Standing(account) => {
@@ -857,6 +875,9 @@ impl Work {
       }
       Ask::DoNotUpdate => self.updating.take_back(),
       Ask::SawWhatChanged => self.updating.saw_what_changed().await,
+
+      Ask::SendCrash { number, always } => while_there(window, self.crashes.send(&number, always)).await?,
+      Ask::ForgetCrash(number) => self.crashes.forget(&number).await,
     }
     Ok(Reply::Done)
   }
@@ -935,6 +956,7 @@ impl Work {
       _ => None,
     };
     let suggests_no_more = matches!(change, Change::SuggestNext(false));
+    let reports_otherwise = matches!(change, Change::CrashReports(_));
     let removed = match &change {
       Change::RemoveProject(project) => Some(project.clone()),
       _ => None,
@@ -964,6 +986,9 @@ impl Work {
       self.parts.limits.renew(&account);
     }
     self.tell_servers();
+    if reports_otherwise {
+      self.crashes.look().await;
+    }
     if suggests_no_more {
       self.parts.chats.forget_suggestions().await?;
     }

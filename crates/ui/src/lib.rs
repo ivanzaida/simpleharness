@@ -11,6 +11,7 @@ pub mod code;
 pub mod command_menu;
 pub mod controls;
 pub mod copy;
+pub mod crash_report;
 pub mod details;
 pub mod dialog;
 pub mod dialogs;

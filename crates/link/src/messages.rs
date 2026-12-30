@@ -9,6 +9,7 @@ use crate::approval::{FileChange, Mode};
 use crate::changes::{Edited, Returning};
 use crate::chat::{Begun, ChatId, Listed, Message, Next, Reply as Answer};
 use crate::commands::Offered;
+use crate::crash::Crash;
 use crate::goal::{OfGoal, Run};
 use crate::helper::WorktreeOfChat;
 use crate::later::{Times, When};
@@ -90,7 +91,7 @@ pub fn picture_path(address: &str) -> Option<String> {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ask {
-  /// Settings, servers, limits, usage, updates and chats come once as they are now, and [`News::Chats`] last: then nothing is
+  /// Settings, servers, limits, usage, updates, a crash and chats come once as they are now, and [`News::Chats`] last: then nothing is
   /// missing.
   Follow,
 
@@ -459,6 +460,14 @@ pub enum Ask {
   /// Without effect once the windows were told to close.
   DoNotUpdate,
   SawWhatChanged,
+
+  /// Answered once it has arrived. With `always` the next ones are sent without a question. Without effect if the crash with this
+  /// number is not there any more.
+  SendCrash {
+    number: String,
+    always: bool,
+  },
+  ForgetCrash(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -586,6 +595,8 @@ pub enum News {
   /// Of all projects, the one that was held first comes first. All of them whenever one has changed.
   Held(Vec<HeldFile>),
   Update(Update),
+  /// The one that the person is to be asked about.
+  Crash(Option<Box<Crash>>),
   /// Comes once, after [`Ask::Follow`].
   Chats(Vec<Shown>),
   Chat(Shown),

@@ -1,0 +1,26 @@
+{
+  "address": "Address",
+  "address_is": "your internet address without its end, which the server adds",
+  "always": "Always send",
+  "at": "Broke at",
+  "build": "Build",
+  "build_is": "{{build}}, the same for all who have this version",
+  "ended": "ended by Windows with {{code}}",
+  "forget": "Don’t send",
+  "number": "Number",
+  "number_is": "{{number}}, random and new for each report",
+  "places": {
+    "one": "{{count}} place in our own program, as a number:",
+    "other": "{{count}} places in our own program, as numbers:"
+  },
+  "program": "Program",
+  "says": "A report shows us where in our code it broke. It has nothing from your chats, projects or files.",
+  "send": "Send report",
+  "somewhere": "a place that is not known",
+  "system": "System",
+  "title": "simpleharness crashed last time",
+  "way": "Way there",
+  "what": "What is sent",
+  "when": "When",
+  "when_is": "{{day}} {{time}} UTC"
+}
