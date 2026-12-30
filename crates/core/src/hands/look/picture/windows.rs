@@ -632,17 +632,28 @@ mod tests {
     }
   }
 
+  /// On a busy computer it takes longer than the camera waits.
+  fn frame_in_time(window: HWND) -> Option<Shot> {
+    let began = Instant::now();
+    loop {
+      match Source::default().frame(window.into(), &Stop::never()) {
+        None if began.elapsed() < Duration::from_secs(60) => {}
+        shot => return shot,
+      }
+    }
+  }
+
   #[test]
   fn look_does_not_take_an_old_picture_of_a_covered_window() {
     // SAFETY: it lasts as long as the program.
     unsafe { CoIncrementMTAUsage() }.unwrap();
     let below = hidden_window();
     let over = hidden_window_of(0xffff_0000 | 0x0000_00ff);
-    let shot = Source::default().frame(below.into(), &Stop::never()).unwrap();
+    let shot = frame_in_time(below).unwrap();
     let middle = shot.pixels[shot.pixels.len() / 2];
     assert_eq!(middle, RED);
     repaint_hidden(below, 0xff00_ff00);
-    let shot = Source::default().frame(below.into(), &Stop::never()).unwrap();
+    let shot = frame_in_time(below).unwrap();
     let middle = shot.pixels[shot.pixels.len() / 2];
     // SAFETY: both belong to this thread.
     unsafe {
@@ -657,14 +668,7 @@ mod tests {
     // SAFETY: it lasts as long as the program.
     unsafe { CoIncrementMTAUsage() }.unwrap();
     let window = hidden_window();
-    let began = Instant::now();
-    let shot = loop {
-      match Source::default().frame(window.into(), &Stop::never()) {
-        // On a busy computer it takes longer than the camera waits.
-        None if began.elapsed() < Duration::from_secs(60) => {}
-        shot => break shot,
-      }
-    };
+    let shot = frame_in_time(window);
     // SAFETY: this thread has made it.
     unsafe { DestroyWindow(window) }.unwrap();
     let shot = shot.unwrap();
