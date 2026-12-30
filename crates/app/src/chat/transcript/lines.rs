@@ -204,8 +204,8 @@ impl Item {
     }
   }
 
-  fn is_of_steps(&self) -> bool {
-    matches!(self, Self::Line { line, .. } if matches!(line.says, Says::Step(_)))
+  fn has_pictures_that_reach_out(&self) -> bool {
+    matches!(self, Self::Line { line, .. } if matches!(&line.says, Says::Step(step) if step.is_joined))
   }
 
   fn are_words(&self) -> bool {
@@ -247,14 +247,13 @@ pub fn above_part(part: usize) -> f32 {
   if part == 0 { BETWEEN_PARTS } else { 0.0 }
 }
 
-/// lurq cuts at the lower edge of a row what reaches below it, as small pictures do. All lines have the room, not only those
-/// with steps: else what follows would move within its own row when such a line comes above it. Words that open or fold have it
-/// below them in place of their line.
+/// lurq cuts what reaches below its row. All lines have the room, or what follows would move when one with pictures comes
+/// above it. Words that open or fold have it in place of their line, for they begin and end without any height.
 fn has_room_below_the_lines(items: &mut [Item]) {
   for at in 1..items.len() {
     let (before, next) = items.split_at_mut(at);
     let (item, next) = (&mut before[at - 1], &mut next[0]);
-    if next.are_words() && !item.is_of_steps() {
+    if next.are_words() && !item.has_pictures_that_reach_out() {
       continue;
     }
     let above = next.room_above().filter(|above| **above >= PICTURES_REACH);

@@ -2810,8 +2810,8 @@ fn thought_held_below_a_group_folds_from_where_it_stood() {
   screen.click("lines-end");
   screen.until("they fold", |screen| !screen.is_there(&words));
   let apart = screen.bounds(&reply).y - screen.bounds(&group).y;
-  println!("before {}, folding from {apart}", below.y - line.y);
-  assert!((apart - (below.y - line.y)).abs() < 1.0);
+  let stood = below.y - line.y;
+  assert!((apart - stood).abs() < 1.0, "{stood}, then {apart}");
 }
 
 #[test]

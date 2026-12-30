@@ -345,8 +345,7 @@ impl Reading {
     true
   }
 
-  /// What the row of a part of a thought has more than the words and the room above them. Less than nothing where a part of that
-  /// room is in the row before.
+  /// Less than nothing where the row before has a part of the room above them.
   pub fn has_beside_its_words(&self, part: Key, room: f32) {
     self.lock().beside_words.insert(part, room);
   }

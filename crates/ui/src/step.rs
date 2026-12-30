@@ -33,7 +33,6 @@ use crate::to_the_end::dots;
 const ALL: Dimension = Dimension::Pct(100.0);
 const HIGH: f32 = 20.0;
 const AROUND: f32 = 2.0;
-/// How far small pictures reach above a line that [`Step::keeps_its_height`], and below it.
 pub const PICTURES_REACH: f32 = (SMALL_HIGH - HIGH) / 2.0;
 const SECOND: u64 = 1000;
 
