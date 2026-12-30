@@ -530,6 +530,12 @@ fn transcript_leaves_a_command_open_that_fails_after_it_was_opened() {
     "its line stands where the one at work stood"
   );
   stage.chat(CSV, |chat| chat.ends(Ended::Done));
+  screen.until("it has left the line at work", |screen| !screen.shows("the reason"));
+  let line = step(&mut screen, "Ran cargo clippy");
+  screen.settle();
+  screen.wait(Duration::from_secs(1));
+  screen.click(&line);
+  screen.awaits("the reason");
   screen.open(ROUTES);
   screen.settle();
   screen.open(CSV);
@@ -879,6 +885,10 @@ fn transcript_says_that_an_output_went_with_its_runner() {
   screen.awaits("Compiling ferry-times");
   stage.crash();
   let lost = step(&mut screen, "broke off");
+  screen.settle();
+  screen.wait(Duration::from_secs(1));
+  assert!(!screen.shows("Compiling ferry-times"));
+  screen.click(&lost);
   screen.awaits("The output is no longer there");
 
   // It lies where the other line was. A second click there too soon is ignored.
@@ -3050,8 +3060,8 @@ fn transcript_an_open_group_keeps_its_place_and_failures_begin_folded() {
   let line = step(&mut screen, "Ran 4 commands");
   screen.settle();
   assert!(!screen.text(&line).contains("failed"));
-  assert_eq!(screen.said(&line, "a11y_expanded").as_deref(), Some("true"));
-  assert!(screen.shows("details") && screen.is_there(&failed));
+  assert_eq!(screen.said(&line, "a11y_expanded").as_deref(), Some("false"));
+  assert!(!screen.shows("details") && !screen.is_there(&failed));
 }
 
 #[test]

@@ -7,6 +7,7 @@ use serde_json::json;
 use simpleharness::known::OpenChat;
 use simpleharness_link::approval::{Approval, Decision};
 use simpleharness_link::chat::{Begun, Question, Reply};
+use simpleharness_link::question::{Choice, ChoiceOption, ProposedPlan};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Step, SumsUp, ToolCall};
@@ -538,7 +539,7 @@ fn at_work_what_is_open_stays_open_while_more_steps_come_and_until_a_text_folds_
   assert!(screen.bounds(&folded).y < screen.bounds("at-work").y);
   assert!(!screen.text("at-work").contains("step"), "the count begins anew");
   assert_ne!(screen.said("at-work", "a11y_expanded").as_deref(), Some("true"));
-  assert!(screen.shows("a.rs:1: first"), "what one reads there stays open");
+  assert!(!screen.shows("a.rs:1: first"), "it has left the line at work");
   assert_eq!(screen.focus().as_deref(), Some("at-work"));
 }
 
@@ -691,32 +692,7 @@ fn at_work_no_answer_leaves_the_steps_where_they_are_and_open() {
   });
   screen.awaits("has summed up");
   screen.settle();
-  assert!(screen.shows("a.rs:1: first"), "what one reads stays open");
-}
-
-#[test]
-fn at_work_a_list_stays_open_above_a_summary() {
-  let stage = begun("Look.");
-  let mut screen = Screen::on(&stage);
-  screen.open(CSV);
-  screen.awaits_id("at-work");
-  goes_to(&stage, 0, |chat| {
-    for id in ["first", "second"] {
-      reads(chat, id);
-      chat.gives(id, "1");
-    }
-  });
-  screen.awaits("2 steps");
-  screen.click("at-work");
-  done_line(&mut screen, "second.rs");
-  goes_to(&stage, 1000, |chat| {
-    chat.step(Step::SumsUp(SumsUp::Begun));
-    chat.step(Step::SumsUp(SumsUp::Done));
-  });
-  screen.awaits("has summed up");
-  screen.settle();
-  let folded = done_line(&mut screen, "Explored");
-  assert_eq!(screen.said(&folded, "a11y_expanded").as_deref(), Some("true"));
+  assert!(!screen.shows("a.rs:1: first"), "it has left the line at work");
 }
 
 fn asks_to_run(chat: &mut Conversation, command: &str) -> u64 {
@@ -767,81 +743,160 @@ fn stays_at_the_end(stage: &Stage, screen: &mut Screen<'_>, after: &str) {
   }
 }
 
+fn asks_which_rows(chat: &mut Conversation) {
+  let labels = ["All", "None"].map(|label| ChoiceOption {
+    label: label.to_owned(),
+    description: String::new(),
+  });
+  let choice = Choice {
+    question: "Which rows?".to_owned(),
+    options: labels.into(),
+    several: false,
+  };
+  chat.asks(who("Codex"), Question::Choices(vec![choice]));
+}
+
+fn shows_a_plan(chat: &mut Conversation) {
+  let plan = ProposedPlan {
+    title: "Skip blank lines".to_owned(),
+    plan: "Both imports use one reader.".to_owned(),
+  };
+  chat.calls("present", "present_plan", json!(plan));
+  chat.asks(who("Codex"), Question::Plan(plan));
+}
+
+type Leaves = (&'static str, fn(&mut Conversation));
+
+fn all_reasons_to_leave_the_line() -> [Leaves; 7] {
+  [
+    ("a text", |chat| chat.text("There it is.")),
+    ("an approval", |chat| _ = asks_to_run(chat, "build")),
+    ("a question", asks_which_rows),
+    ("a plan to accept", shows_a_plan),
+    ("a summary", |chat| {
+      chat.step(Step::SumsUp(SumsUp::Begun));
+      chat.step(Step::SumsUp(SumsUp::Done));
+    }),
+    ("the end of the turn", |chat| chat.ends(Ended::Done)),
+    ("Stop", |chat| chat.ends(Ended::Stopped)),
+  ]
+}
+
 #[test]
-fn at_work_open_steps_leave_the_chat_at_its_end_wherever_they_go() {
-  for (width, height) in [(1536, 600), (1536, 900), (640, 600)] {
+fn at_work_open_steps_fold_whatever_they_leave_the_line_for_and_the_chat_stays_at_its_end() {
+  for height in [600, 900] {
+    for (reason, leaves) in all_reasons_to_leave_the_line() {
+      let stage = with_a_plan_and_steps();
+      let mut screen = Screen::on(&stage);
+      screen.resize(1536, height);
+      screen.open(CSV);
+      screen.awaits("12 steps");
+      screen.click("at-work");
+      let last = done_line(&mut screen, "first 11");
+      screen.settle();
+      screen.wait(Duration::from_secs(1));
+      screen.click(&last);
+      screen.awaits("row of first 11");
+      screen.settle();
+      screen.scroll("lines", 2000.0);
+      stays_at_the_end(&stage, &mut screen, "opening a step");
+
+      goes_to(&stage, 1000, leaves);
+      stays_at_the_end(&stage, &mut screen, reason);
+      let grey = done_line(&mut screen, "Explored");
+      assert_eq!(
+        screen.said(&grey, "a11y_expanded").as_deref(),
+        Some("false"),
+        "{reason} at {height}"
+      );
+      assert!(!screen.shows("row of first 11"), "{reason} at {height}");
+      let is_over = reason == "the end of the turn" || reason == "Stop";
+      assert_eq!(screen.shows("Mend it"), !is_over, "{reason} at {height}");
+      assert!(screen.shows("0 of 3 done"), "{reason} at {height}");
+
+      screen.wait(Duration::from_secs(1));
+      screen.click(&grey);
+      done_line(&mut screen, "first 11");
+      screen.settle();
+      assert!(
+        !screen.shows("row of first 11"),
+        "it is folded as well, after {reason} at {height}"
+      );
+    }
+  }
+}
+
+#[test]
+fn at_work_steps_come_back_as_the_person_has_left_the_grey_line() {
+  for opens in [false, true] {
     let stage = with_a_plan_and_steps();
     let mut screen = Screen::on(&stage);
-    screen.resize(width, height);
+    screen.resize(1536, 600);
     screen.open(CSV);
     screen.awaits("12 steps");
     screen.click("at-work");
     done_line(&mut screen, "first 11");
     screen.settle();
     screen.scroll("lines", 2000.0);
-    stays_at_the_end(&stage, &mut screen, "opening the list");
-
     let mut question = 0;
     goes_to(&stage, 1000, |chat| question = asks_to_run(chat, "build"));
-    screen.until("the line at work is gone", |screen| !screen.is_there("at-work"));
+    let grey = done_line(&mut screen, "Explored");
+    screen.settle();
+    screen.wait(Duration::from_secs(1));
+    if opens {
+      screen.click(&grey);
+      done_line(&mut screen, "first 11");
+      screen.settle();
+      screen.scroll("lines", 2000.0);
+    }
     stays_at_the_end(&stage, &mut screen, "an approval");
-    assert!(screen.shows("Mend it"), "the plan is in sight");
     goes_to(&stage, 5000, |chat| {
       chat.answered(question, Reply::Decision(Decision::Allow { offer: None }));
       chat.gives("build", "Exit code 0 after 1.0 s.");
     });
     screen.awaits_id("at-work");
     stays_at_the_end(&stage, &mut screen, "a yes");
-    assert_eq!(screen.said("at-work", "a11y_expanded").as_deref(), Some("true"));
-
-    let last = done_line(&mut screen, "first 11");
-    screen.click(&last);
-    screen.awaits("row of first 11");
-    screen.settle();
-    screen.scroll("lines", 2000.0);
-    stays_at_the_end(&stage, &mut screen, "opening a step");
-    goes_to(&stage, 9000, |chat| chat.text("There it is."));
-    screen.awaits("There it is.");
-    stays_at_the_end(&stage, &mut screen, "a text");
-    assert!(screen.shows("Mend it"), "the plan is in sight");
-
-    goes_to(&stage, 13_000, |chat| searches_through_all(chat, "second"));
-    screen.awaits("12 steps");
-    screen.click("at-work");
-    done_line(&mut screen, "second 11");
-    screen.settle();
-    screen.scroll("lines", 2000.0);
-    stays_at_the_end(&stage, &mut screen, "opening the next list");
-    goes_to(&stage, 17_000, |chat| {
-      chat.step(Step::SumsUp(SumsUp::Begun));
-      chat.step(Step::SumsUp(SumsUp::Done));
-    });
-    screen.awaits("has summed up");
-    stays_at_the_end(&stage, &mut screen, "a summary");
+    let is_open = if opens { "true" } else { "false" };
+    assert_eq!(screen.said("at-work", "a11y_expanded").as_deref(), Some(is_open));
+    assert_eq!(screen.shows("first 5"), opens, "{}", screen.texts());
   }
 }
 
 #[test]
-fn at_work_open_steps_stay_where_they_are_for_who_reads_further_up() {
-  let stage = with_a_plan_and_steps();
-  let mut screen = Screen::on(&stage);
-  screen.resize(1536, 600);
-  screen.open(CSV);
-  screen.awaits("12 steps");
-  screen.click("at-work");
-  done_line(&mut screen, "first 11");
-  screen.settle();
-  screen.scroll("lines", 2000.0);
-  screen.settle();
-  screen.scroll("lines", -100.0);
-  screen.awaits_id("lines-end");
-  screen.settle();
-  let read = done_line(&mut screen, "first 5");
-  let stood = screen.bounds(&read).y;
-  goes_to(&stage, 1000, |chat| _ = asks_to_run(chat, "build"));
-  screen.until("the line at work is gone", |screen| !screen.is_there("at-work"));
-  screen.settle();
-  assert_eq!(screen.bounds(&read).y, stood);
+fn at_work_steps_that_fold_move_nothing_for_who_reads_further_up() {
+  for height in [600, 900] {
+    for (reason, leaves) in all_reasons_to_leave_the_line() {
+      let stage = with_a_plan_and_steps();
+      let mut screen = Screen::on(&stage);
+      screen.resize(1536, height);
+      screen.open(CSV);
+      screen.awaits("12 steps");
+      screen.click("at-work");
+      done_line(&mut screen, "first 11");
+      screen.settle();
+      screen.scroll("lines", 2000.0);
+      screen.settle();
+      screen.scroll("lines", -900.0);
+      screen.awaits_id("lines-end");
+      screen.settle();
+      let view = screen.bounds("lines-in-sight");
+      let replies = screen.ids("reply-").into_iter();
+      let seen: Vec<_> = replies
+        .map(|id| (screen.bounds(&id), id))
+        .filter(|(at, _)| at.y >= view.y && at.y + at.height <= view.y + view.height)
+        .collect();
+      assert!(!seen.is_empty(), "{reason} at {height}");
+      goes_to(&stage, 1000, leaves);
+      for _ in 0..12 {
+        stage.backstage.settle();
+        screen.turn();
+        for (stood, id) in &seen {
+          assert_eq!(screen.bounds(id), *stood, "{id} after {reason} at {height}");
+        }
+        screen.wait(Duration::from_millis(TICK));
+      }
+    }
+  }
 }
 
 #[test]
@@ -1254,7 +1309,7 @@ fn is_done(chat: &mut Conversation, task: u32) {
 }
 
 #[test]
-fn at_work_what_opened_steps_have_printed_stays_until_a_text_and_is_then_in_the_grey_line() {
+fn at_work_what_opened_steps_have_printed_stays_until_a_text_and_is_then_folded_in_the_grey_line() {
   let stage = begun("Look.");
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
@@ -1295,9 +1350,14 @@ fn at_work_what_opened_steps_have_printed_stays_until_a_text_and_is_then_in_the_
   goes_to(&stage, 2500, |chat| chat.text("All is well."));
   let line = done_line(&mut screen, "Ran 3 commands");
   screen.settle();
-  assert_eq!(screen.said(&line, "a11y_expanded").as_deref(), Some("true"));
+  assert_eq!(screen.said(&line, "a11y_expanded").as_deref(), Some("false"));
+  assert!(!screen.shows("says this"));
+  screen.wait(Duration::from_secs(1));
+  screen.click(&line);
   for command in ["build", "check", "test"] {
-    assert_eq!(screen.texts().matches(&format!("{command} says this")).count(), 1);
+    let line = done_line(&mut screen, &format!("Ran {command}"));
+    screen.click(&line);
+    screen.awaits(&format!("{command} says this"));
   }
 }
 

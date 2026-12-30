@@ -656,14 +656,16 @@ What the screens share:
   - After its words it says how many steps the agent has made since its last text or your message, from the second on, and how long that
     has taken, after three seconds: "Checking the whole workspace for warnings 15 steps 1 min 39 s". A click shows the steps below it,
     as folded steps are shown, and more come there as they begin. Without steps the time is that of what it says.
-  - When a text comes, the steps before it fold into the grey line above that text, and the count begins anew. That line is open only
-    if you had opened one of these steps yourself, and not because you had looked at the list. Above a line that says that the chat
-    was summed up, it stays open if the list was.
+  - When a text comes, the steps before it fold into the grey line above that text, and the count begins anew.
+  - Whenever steps leave this line for the grey one, they are folded there, also those that you had opened, whatever the reason is:
+    a text, an approval, a question, a plan to accept, a summary of the chat or the end of the turn. This goes before "What you have
+    opened stays open", which holds for what you open in the grey line itself. A chat at its end stays there, and one that you have
+    scrolled up does not move. A thought was never in this line: one that you have opened stays open, and so does the grey line that
+    it goes into.
   - What always stands alone, such as a helper or a command in the background, has its line above this one. It is not counted, and
     the count goes on over it.
   - While a question or an approval waits and nothing else runs, the steps so far are in the grey line above it, and in
-    the line at work again afterwards. A chat at its end stays there, also when the steps are open. Whoever reads further up keeps
-    the step before them in its place.
+    the line at work again afterwards, open only if you have opened the grey line meanwhile.
   - A command says what it does in the words that its agent has written for it, "Checking the whole workspace for warnings", while it runs
     and in the line of its step afterwards. The command itself is seen once the step is opened, and in its place where the agent has
     written nothing. In an approval the command comes first, for what an agent says of it is no proof.

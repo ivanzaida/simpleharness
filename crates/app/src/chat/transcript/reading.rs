@@ -52,7 +52,6 @@ struct Placed {
   number: u64,
 }
 
-/// Is provided to all that the line at work holds.
 #[derive(Clone, Copy, PartialEq)]
 pub struct AtWork;
 

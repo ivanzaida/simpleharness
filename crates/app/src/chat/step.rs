@@ -130,7 +130,6 @@ impl Component for StepLine {
           reading.opens(&element);
         }
         fold.set(if was_open { Fold::Folded } else { Fold::Open });
-        groups::is_pressed(&chat, line.key);
       })
     };
     let on_link = {
