@@ -12,6 +12,7 @@ use lurq::node::dimension::Dimension;
 use simpleharness_ui::at_work::{self as drawn, Does};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::signals::set;
 use simpleharness_ui::step::Opens as Marks;
 use simpleharness_ui::theme::Space;
 use tokio::sync::watch;
@@ -20,92 +21,31 @@ use tokio_util::task::AbortOnDropHandle;
 use self::pace::{Now, Pace, Told};
 use crate::chat::step::in_page::{InPage, is_beside};
 use crate::chat::step::output::forget;
-use crate::chat::step::{StepLine, StepLineProps, below, name, thought};
+use crate::chat::step::{StepLine, StepLineProps, thought};
 use crate::chat::title::TitleNow;
 use crate::chat::transcript::TranscriptProps;
 use crate::chat::transcript::reading::Reading;
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat, lock};
 use crate::place::Pane;
-use crate::story::{AtWork, Key, Line, Opens, Says, Step};
+use crate::story::{AtWork, Key, Line, Opens, Says, Step, Unanswered};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
+/// The entry behind which its steps were opened. Behind the next text they are others, and folded again.
 #[derive(Clone, Copy, Default, PartialEq)]
-struct Unfolded(bool);
+struct Unfolded(Option<u64>);
 
-/// Those that were open. They stay there until the last of them is over, and are opened nowhere else until then.
-#[derive(Default)]
-struct Opened(Mutex<Vec<Key>>);
-
-fn whose(helper: Option<u32>) -> Key {
-  helper.map_or(Key::Entry(0), |helper| Key::Several(helper.into()))
+fn unfolded(chat: &OpenChat, helper: Option<u32>) -> Signal<Unfolded> {
+  chat.own(helper.map_or(Key::Entry(0), |helper| Key::Several(helper.into())))
 }
 
-pub fn nothing_runs(chat: &OpenChat, helper: Option<u32>) {
-  let unfolded = chat.own::<Unfolded>(whose(helper));
-  if unfolded.get_untracked().0 {
-    unfolded.set(Unfolded(false));
-  }
-  forget_opened(chat, helper);
+pub fn is_unfolded(chat: &OpenChat, helper: Option<u32>, work: &AtWork) -> bool {
+  unfolded(chat, helper).get_untracked() == Unfolded(Some(work.behind))
 }
 
-fn opened(chat: &OpenChat, helper: Option<u32>) -> Vec<Key> {
-  let opened = chat.own::<Opened>(whose(helper));
-  opened.with_untracked(|Opened(opened)| lock(opened).clone())
-}
-
-fn forget_opened(chat: &OpenChat, helper: Option<u32>) {
-  let opened = chat.own::<Opened>(whose(helper));
-  opened.with_untracked(|Opened(opened)| lock(opened).clear());
-}
-
-fn listed(key: Key) -> Key {
-  match key {
-    Key::Entry(number) => Key::Listed(number),
-    key => key,
-  }
-}
-
-pub fn holds(of: &TranscriptProps, key: Key) -> bool {
-  let whose = whose(of.helper);
-  let Unfolded(is_open) = of.chat.own(whose).get();
-  let works = is_open && of.work().is_some_and(|work| !work.running.is_empty());
-  works
-    && of
-      .chat
-      .own::<Opened>(whose)
-      .with_untracked(|Opened(opened)| lock(opened).contains(&key))
-}
-
-fn in_the_list(line: &Arc<Line>) -> Arc<Line> {
-  Arc::new(Line {
-    key: listed(line.key),
-    says: line.says.clone(),
-  })
-}
-
-fn step_in(line: &Arc<Line>, key: Key) -> Option<&Arc<Line>> {
-  if line.key == key {
-    return Some(line);
-  }
-  match &line.says {
-    Says::Step(Step {
-      opens: Opens::Steps(inside),
-      ..
-    }) => inside.iter().find_map(|line| step_in(line, key)),
-    _ => None,
-  }
-}
-
-fn is_open(chat: &OpenChat, helper: Option<u32>, steps: &[Arc<Line>]) -> bool {
-  let Unfolded(all) = chat.own(whose(helper)).get();
-  // Each is read, for a memo or a render hears only of those.
-  let own = steps
-    .iter()
-    .filter(|line| chat.fold(line.key).get() == Fold::Open)
-    .count();
-  all || own > 0
+pub fn unfolds(chat: &OpenChat, helper: Option<u32>, work: &AtWork, is_open: bool) {
+  set(&unfolded(chat, helper), Unfolded(is_open.then_some(work.behind)));
 }
 
 fn step_of(line: &Line) -> Option<&Step> {
@@ -115,12 +55,19 @@ fn step_of(line: &Line) -> Option<&Step> {
   }
 }
 
+#[derive(Default)]
+struct Shown {
+  work: Option<Arc<AtWork>>,
+  first: Option<Arc<Line>>,
+  steps: Vec<Arc<Line>>,
+  leads_to: Option<Arc<Line>>,
+}
+
 pub struct AtWorkLine {
   desk: Desk,
   work: Memo<Option<Arc<AtWork>>>,
   pace: Mutex<Pace>,
-  shown: Arc<Mutex<Now>>,
-  leads_to: Arc<Mutex<Option<Arc<Line>>>>,
+  shown: Arc<Mutex<Shown>>,
   asks_again_at: watch::Sender<Option<u64>>,
   asks_again: Signal<u64>,
   _asks: AbortOnDropHandle<()>,
@@ -137,13 +84,18 @@ impl Component for AtWorkLine {
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, of) = (Desk::of(ctx), ctx.props::<TranscriptProps>().clone());
     let (element, reading) = (ElementRef::new(), ctx.use_context::<Reading>());
-    let shown = Arc::new(Mutex::new(Now::Thinks));
-    let leads_to = Arc::<Mutex<Option<Arc<Line>>>>::default();
+    let shown = Arc::<Mutex<Shown>>::default();
+    let work = {
+      let of = of.clone();
+      ctx.memo(move || of.work())
+    };
     let on_press = {
       let (desk, of, shown, element) = (desk.clone(), of.clone(), shown.clone(), element.clone());
-      let leads_to = leads_to.clone();
       Arc::new(move || {
-        let leads_to = lock(&leads_to).clone();
+        let (work, steps, leads_to) = {
+          let shown = lock(&shown);
+          (shown.work.clone(), shown.steps.clone(), shown.leads_to.clone())
+        };
         if let Some(step) = leads_to.as_deref().and_then(step_of) {
           if let Opens::Pane(pane) = &step.opens {
             desk.side.open(of.chat.pane_of(&desk.known, of.helper, pane));
@@ -153,55 +105,40 @@ impl Component for AtWorkLine {
           }
           return;
         }
-        let steps = match &*lock(&shown) {
-          Now::Runs(steps) => steps.clone(),
-          _ => Arc::default(),
-        };
-        if steps.is_empty() && !is_open(&of.chat, of.helper, &steps) {
+        if steps.is_empty() {
           if let Some(thought) = of.chat.thinking.get_untracked().filter(|_| of.helper.is_none()) {
             thought::toggle_live(&of.chat, &thought, reading.as_ref(), &element);
           }
           return;
         }
-        let was_open = is_open(&of.chat, of.helper, &steps);
+        let Some(work) = work else { return };
+        let was_open = is_unfolded(&of.chat, of.helper, &work);
         if let Some(reading) = reading.as_ref().filter(|_| !was_open) {
           reading.opens(&element);
         }
-        for line in steps.iter() {
-          let fold = of.chat.fold(line.key);
+        if let [only] = &*steps
+          && step_of(only).is_none_or(|step| step.opens.is_below())
+        {
           if was_open {
-            forget(&of.chat, line.key);
+            forget(&of.chat, only.key);
           }
-          fold.set(match was_open {
-            false if steps.len() == 1 => Fold::Open,
-            _ => Fold::AsItBegins,
+          of.chat.fold(only.key).set(match was_open {
+            true => Fold::AsItBegins,
+            false => Fold::Open,
           });
         }
-        if was_open {
-          for key in opened(&of.chat, of.helper).into_iter().map(listed) {
-            forget(&of.chat, key);
-            of.chat.fold(key).set(Fold::AsItBegins);
-          }
-          forget_opened(&of.chat, of.helper);
-        }
-        of.chat.own(whose(of.helper)).set(Unfolded(!was_open));
+        unfolds(&of.chat, of.helper, &work, !was_open);
+        thought::goes_inside(&of.chat, &steps);
       })
     };
     let on_link = {
       let (desk, of, shown) = (desk.clone(), of.clone(), shown.clone());
       Arc::new(move |_| {
-        let first = match &*lock(&shown) {
-          Now::Runs(steps) => steps.first().cloned(),
-          _ => None,
-        };
+        let first = lock(&shown).first.clone();
         if let Some(step) = first.as_deref().and_then(step_of) {
           crate::chat::step::follows_link(&desk, &of.chat, of.helper, step);
         }
       })
-    };
-    let work = {
-      let of = of.clone();
-      ctx.memo(move || of.work())
     };
     let (asks_again_at, next) = watch::channel(None);
     let asks_again = ctx.signal(0);
@@ -213,7 +150,6 @@ impl Component for AtWorkLine {
       work,
       pace: Mutex::default(),
       shown,
-      leads_to,
       asks_again_at,
       asks_again,
       _asks: AbortOnDropHandle::new(asks),
@@ -235,84 +171,71 @@ impl Component for AtWorkLine {
     self.asks_again.get();
     let (words, now) = (Words::of(ctx), self.desk.clock.now());
     let (told, next) = lock(&self.pace).at(now, &work);
-    lock(&self.shown).clone_from(&told.now);
-    let steps = match &told.now {
-      Now::Runs(steps) => steps.clone(),
-      _ => Arc::default(),
+    let first = match &told.now {
+      Now::Runs(steps) => steps.first().cloned(),
+      _ => None,
     };
-    let first = steps.first().and_then(|line| step_of(line));
+    let first_step = first.as_deref().and_then(step_of);
     let in_page = |step| InPage::of(&self.desk, &of.chat, of.helper, step);
-    let first_in_page = first.and_then(in_page);
+    let first_in_page = first_step.and_then(in_page);
     let does = self.does(&told, first_in_page.as_ref(), &words);
     self
       .asks_again_at
       .send_if_modified(|at| std::mem::replace(at, next) != next);
-    let still_run: Vec<_> = steps
-      .iter()
-      .filter(|line| work.running.iter().any(|running| running.key == line.key))
-      .cloned()
-      .collect();
-    let listed = self.with_those_opened(&of, &work, still_run);
-    let opens = match &*listed {
-      [] => self.opens_the_thought(&of, &steps),
-      [only] => match step_of(only).map(|step| (&step.opens, in_page(step))) {
-        Some((_, Some(in_page))) => in_page.opens(),
-        None | Some((Opens::Nothing, _)) => Marks::Nothing,
-        Some((Opens::Pane(_), _)) => Marks::Pane { is_open: false },
-        Some(_) => Marks::Below {
-          is_open: is_open(&of.chat, of.helper, &listed),
-        },
-      },
-      _ => Marks::Below {
-        is_open: is_open(&of.chat, of.helper, &listed),
-      },
-    };
-    *lock(&self.leads_to) = match (opens, &*listed) {
-      (Marks::Pane { .. }, [only]) => Some(only.clone()),
+    let steps: Vec<_> = work.made.lines.iter().chain(told.running.iter()).cloned().collect();
+    let is_open = unfolded(&of.chat, of.helper).get() == Unfolded(Some(work.behind));
+    let only_running = match &*told.running {
+      [only] if steps.len() == 1 => step_of(only).map(|step| (&step.opens, in_page(step))),
       _ => None,
     };
-    let below = match (opens, &*listed) {
-      (Marks::Below { is_open: true }, [only]) => {
-        let only = match steps.contains(only) {
-          true => only.clone(),
-          false => in_the_list(only),
+    let opens = match only_running {
+      _ if steps.is_empty() => self.opens_the_thought(&of, first.is_some()),
+      Some((_, Some(in_page))) => in_page.opens(),
+      Some((Opens::Nothing, _)) => Marks::Nothing,
+      Some((Opens::Pane(_), _)) => Marks::Pane { is_open: false },
+      _ => Marks::Below { is_open },
+    };
+    let below = (is_open && opens == Marks::Below { is_open }).then(|| {
+      let lines = steps.iter().map(|line| {
+        let props = StepLineProps {
+          chat: of.chat.clone(),
+          helper: of.helper,
+          line: line.clone(),
+          nested: true,
         };
-        step_of(&only).and_then(|step| {
-          let (_, about) = step.did.says(&words, &self.desk.clock);
-          let id = format!("step-{}", only.key);
-          below(ctx, (&of.chat, of.helper), &only, step, (&id, &name(&about)))
-        })
-      }
-      (Marks::Below { is_open: true }, [_, ..]) => {
-        let lines: Vec<_> = listed
-          .iter()
-          .map(|line| {
-            let props = StepLineProps {
-              chat: of.chat.clone(),
-              helper: of.helper,
-              line: in_the_list(line),
-              nested: true,
-              begins_open: true,
-            };
-            ctx.mount_keyed::<StepLine>(&line.key.to_string(), props)
-          })
-          .collect();
-        let lines = Column::new()
-          .width(ALL)
-          .padding_left(Space::Lg)
-          .overflow_visible()
-          .spacing(Space::Sm)
-          .with_children(lines);
-        Some(lines.into())
-      }
-      _ => None,
+        ctx.mount_keyed::<StepLine>(&line.key.to_string(), props)
+      });
+      let lines: Vec<_> = lines.collect();
+      let lines = Column::new()
+        .width(ALL)
+        .padding_left(Space::Xl)
+        .overflow_visible()
+        .spacing(Space::Sm)
+        .with_children(lines);
+      lines.into()
+    });
+    *lock(&self.shown) = Shown {
+      work: Some(work.clone()),
+      leads_to: match opens {
+        Marks::Pane { .. } => steps.first().cloned(),
+        _ => None,
+      },
+      first,
+      steps,
     };
+    let agent = work.agent.clone().or_else(|| {
+      let with = of.chat.goes_with()?;
+      let settings = self.desk.known.settings().get();
+      Some(settings.account(&with.account)?.agent.name().into())
+    });
     let line = drawn::AtWork {
       id: match of.helper {
         None => "at-work".into(),
         Some(helper) => format!("at-work-{helper}").into(),
       },
+      agent,
       does,
+      steps: told.steps,
       since: told.since,
       counts: told.counts && first_in_page.as_ref().is_none_or(InPage::counts),
       opens,
@@ -370,19 +293,24 @@ impl AtWorkLine {
       Now::Thinks => return Does::Thinks,
       Now::Writes => return Does::Writes,
       Now::Waits => return Does::Waits,
+      Now::Unanswered(Unanswered { attempt, of, at }) => {
+        return Does::Unanswered {
+          again: *at,
+          attempt: (*attempt, *of),
+        };
+      }
+      Now::SumsUp => return Does::SumsUp,
       Now::Runs(steps) => steps,
     };
     let Some(step) = steps.first().and_then(|line| step_of(line)) else {
       return Does::Waits;
     };
-    let more = steps.len() - 1;
     if let Some(in_page) = in_page {
       let (did, about, result) = in_page.says(step, words, &self.desk.clock);
       return Does::Runs {
         did,
         about: about.into(),
         result,
-        more,
       };
     }
     let did = match step.did.chat() {
@@ -394,50 +322,20 @@ impl AtWorkLine {
       did,
       about: about.into(),
       result: step.result(words),
-      more,
     }
   }
 
-  fn opens_the_thought(&self, of: &TranscriptProps, told: &[Arc<Line>]) -> Marks {
+  fn opens_the_thought(&self, of: &TranscriptProps, names_a_step: bool) -> Marks {
     // A step that is over stands there for a moment still, and has nothing below it.
-    if of.helper.is_some() || !told.is_empty() {
+    if of.helper.is_some() || names_a_step {
       return Marks::Nothing;
     }
-    let Some(first) = of.chat.thinking.with(|thought| {
+    let Some(is_open) = of.chat.thinking.with(|thought| {
       let thought = thought.as_ref()?;
       Some(thought::is_open(&of.chat, thought))
     }) else {
       return Marks::Nothing;
     };
-    Marks::Below { is_open: first }
-  }
-
-  fn with_those_opened(&self, of: &TranscriptProps, work: &AtWork, still_run: Vec<Arc<Line>>) -> Vec<Arc<Line>> {
-    // Another can run already of which nothing is told yet.
-    if work.running.is_empty() || !is_open(&of.chat, of.helper, &still_run) {
-      return still_run;
-    }
-    let keys = of
-      .chat
-      .own::<Opened>(whose(of.helper))
-      .with_untracked(|Opened(opened)| {
-        let mut opened = lock(opened);
-        for line in &still_run {
-          if !opened.contains(&line.key) {
-            opened.push(line.key);
-          }
-        }
-        opened.clone()
-      });
-    if keys.len() == still_run.len() {
-      return still_run;
-    }
-    let lines = of.lines_untracked();
-    let found = keys.into_iter().filter_map(|key| {
-      let runs = still_run.iter().find(|line| line.key == key);
-      let runs = runs.or_else(|| lines.iter().rev().find_map(|line| step_in(line, key)));
-      runs.cloned()
-    });
-    found.collect()
+    Marks::Below { is_open }
   }
 }

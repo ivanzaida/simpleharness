@@ -23,8 +23,9 @@ use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const AT_REST: f32 = 40.0;
-const BETWEEN_STEPS: f32 = 8.0;
-const BELOW_THE_WORK: f32 = 12.0;
+const BETWEEN_STEPS: f32 = 12.0;
+const BELOW_THE_WORK: f32 = 8.0;
+const AROUND_A_PLAN: f32 = 16.0;
 const TEXT: &str = "message-text";
 const LINES: &str = "lines";
 const END: &str = "lines-end";
@@ -136,9 +137,10 @@ fn way_to_the_end_as_much_is_free_below_the_last_block_whatever_it_is() {
   is_the_last_block_at_rest(&mut screen, &asked);
   stage.chat(CSV, |chat| {
     chat.begins(&scene::claude());
+    chat.text("I read it.");
     chat.uses("r1", "read_file", json!({"path": "a.rs"}), "contents");
   });
-  let read = block(&mut screen, "step-", "Read");
+  let read = block(&mut screen, "reply-", "I read it.");
   is_the_last_block_at_rest(&mut screen, &read);
   screen.wait(SECOND);
   screen.awaits("Thinking");
@@ -157,7 +159,10 @@ fn way_to_the_end_as_much_is_free_below_the_last_block_whatever_it_is() {
   stage.chat(CSV, plan);
   screen.awaits("Skip blank lines");
   let framed = screen.ids("plan-").into_iter().find(|id| id.ends_with("-block"));
-  is_the_last_block_at_rest(&mut screen, &framed.expect("the plan stands in a frame"));
+  let framed = screen.bounds(&framed.expect("the plan stands in a frame"));
+  let work = screen.bounds("at-work");
+  assert_eq!(work.y, bottom(framed) + AROUND_A_PLAN);
+  assert_eq!(edge(&mut screen) - bottom(work), BELOW_THE_WORK);
 
   stage.chat(CSV, |chat| {
     chat.ends(Ended::Done);
@@ -474,7 +479,7 @@ fn way_to_the_end_a_page_is_what_is_seen_of_the_lines() {
     screen.settle();
     let next = answers(&mut screen)[&(last + 1)];
     assert!(
-      next.y >= top && bottom(next) <= edge,
+      bottom(next) > top && bottom(next) <= edge,
       "answer {} is left out: {next:?}",
       last + 1
     );

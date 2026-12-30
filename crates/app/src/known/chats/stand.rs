@@ -120,9 +120,11 @@ impl View {
   pub fn show(self, chat: &OpenChat) {
     let told = self.told;
     crate::chat::step::keep_open(chat, &told);
+    crate::chat::transcript::makes_room(chat, &told);
+    // Before the lines, which look there for a thought that has just gone into the line at work.
+    set(&chat.work, told.work);
     set(&chat.lines, told.lines);
     set(&chat.thinking, told.thinking);
-    set(&chat.work, told.work);
     set(&chat.held, told.held);
     set(&chat.asked, told.asked);
     set(&chat.who_helps, told.helpers.iter().map(WhoHelps::of).collect());

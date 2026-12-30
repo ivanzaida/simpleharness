@@ -534,7 +534,10 @@ async fn door_refuses_without_repeating_a_long_name() {
       json!({"questions": [{"question": "Which?", "options": [{"label": "a", "description": "b"}]}]}),
     ),
     ("present_plan", json!({"title": "Look", "plan": "At all."})),
-    ("update_plan", json!({"plan": [{"step": "Look.", "status": "pending"}]})),
+    (
+      "update_plan",
+      json!({"headline": "Look.", "plan": [{"step": "Look.", "status": "pending"}]}),
+    ),
     ("skill", json!({"skill": "none"})),
     ("list_mcp_resources", json!({"server": "notes", "cursor": "x"})),
     ("read_mcp_resource", json!({"server": "notes", "uri": "notes://a"})),

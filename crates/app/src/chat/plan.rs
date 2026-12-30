@@ -3,17 +3,21 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::components::Column;
 use lurq::core::{Ref, Signal};
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::plan::{self, Fold as Row, PlanState, PlanStep};
+use simpleharness_ui::theme::Space;
 
 use crate::known::{Fold, OpenChat};
 use crate::story::{Key, Plan};
 
 const MOST: usize = 8;
 const NEXT: usize = 3;
+const AROUND_ITS_FRAME: f32 = Space::Xs.px();
 
 #[derive(Clone, PartialEq)]
 pub struct PlanLineProps {
@@ -42,12 +46,18 @@ impl Component for PlanLine {
     let words = Words::of(ctx);
     let shown = plan::Plan {
       id: format!("plan-{key}").into(),
+      headline: plan.headline.clone().filter(|_| is_open || plan.works),
       done,
       all: plan.steps.len(),
       steps: is_open.then(|| steps(&words, &Keys::of(ctx), &chat, key, &plan)),
       on_press: self.folding.on_press(),
     };
-    plan::plan(&words, shown)
+    let around = if is_open { AROUND_ITS_FRAME } else { 0.0 };
+    Column::new()
+      .width(Dimension::Pct(100.0))
+      .overflow_visible()
+      .padding_vertical(around)
+      .child(plan::plan(&words, shown))
   }
 }
 

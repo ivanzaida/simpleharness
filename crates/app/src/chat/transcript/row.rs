@@ -38,7 +38,7 @@ use crate::chat::own_message::{OwnMessageLine, OwnMessageLineProps};
 use crate::chat::picture::small;
 use crate::chat::plan::{PlanLine, PlanLineProps};
 use crate::chat::planned::{PlannedLine, PlannedLineProps};
-use crate::chat::step::thought::ThoughtPart;
+use crate::chat::step::thought::{self, ThoughtPart};
 use crate::chat::step::{StepLine, StepLineProps};
 use crate::chat::unanswered::{UnansweredLine, UnansweredLineProps};
 use crate::chat::woken::{WokenLines, WokenLinesProps};
@@ -46,7 +46,7 @@ use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::place::Pane;
 use crate::side::helpers::{HelperTask, HelperTaskProps};
-use crate::story::{Key, Line, Opens, Says, Showed, WokenBy};
+use crate::story::{Key, Line, Opens, Says, Showed, WokenBy, line_of_thought};
 
 const WIDEST: f32 = 720.0;
 const BESIDE: f32 = 46.0;
@@ -56,7 +56,8 @@ const ITS_BUTTONS: f32 = 2.0 * under_message::HIGH + Space::Xxs.px();
 
 /// Only for what is not measured yet.
 pub const ROW: f32 = 20.0;
-pub const ROW_OF_A_STEP: f32 = Space::Sm.px() + ROW;
+pub const ROW_OF_A_STEP: f32 = BETWEEN_PARTS + ROW;
+pub const BETWEEN_PARTS: f32 = Space::Md.px();
 const ACROSS: usize = 90;
 const PICTURES: f32 = 120.0;
 const REPLY_PICTURE: f32 = 166.0 + Space::Sm.px();
@@ -217,7 +218,12 @@ impl Component for BehindTheBox {
     let covered = reading.covered_below().get();
     let row = Column::new().width(ALL);
     match has {
-      Behind::Room { more } => row.height(more + covered),
+      Behind::Room { more } => {
+        let room = Column::new().width(ALL).height(reading.room().get());
+        row
+          .padding_top(more + covered)
+          .child(room.ref_element(reading.laid_out_room().clone()))
+      }
       // What takes the focus is scrolled by lurq to where nothing that sticks to the edge covers it, and lurq knows of nothing
       // else that lies there.
       Behind::KeepsClear => row.height(0.0).sticky(Sticky::bottom(covered)),
@@ -240,8 +246,14 @@ fn has_what_keeps_clear(item: &Item, line: Option<&Line>) -> bool {
     Item::Line { at, .. } => at % EACH == 0 || line.is_some_and(is_high),
     // A part of a long thought can fill the view by itself.
     Item::AtWork { .. } | Item::Thought { .. } | Item::Unread(..) => true,
-    Item::Under { .. } | Item::Bottom(_) | Item::RoomBehindTheBox { .. } => false,
+    Item::Under { .. } | Item::Bottom(_) | Item::RoomBehindTheBox { .. } | Item::RoomAbove(_) => false,
   }
+}
+
+fn line_of_thought_beside(of: &TranscriptProps, lines: &[Arc<Line>], key: Key) -> Option<Arc<Line>> {
+  let Key::Entry(first) = key else { return None };
+  let in_lines = line_of_thought(lines, first).cloned();
+  in_lines.or_else(|| line_of_thought(&of.work()?.made.lines, first).cloned())
 }
 
 pub struct LineRow {
@@ -251,6 +263,7 @@ pub struct LineRow {
   key: Option<Key>,
   reading: Reading,
   element: ElementRef,
+  placed: Option<(String, u64)>,
   pointed: Pointed,
   part: Option<Part>,
   goes_with_the_edited: Option<Memo<bool>>,
@@ -268,6 +281,12 @@ impl Component for LineRow {
       ..
     } = ctx.props::<RowProps>().clone();
     let key = item.key();
+    let element = ElementRef::new();
+    let is_a_row = !matches!(
+      item,
+      Item::Bottom(_) | Item::RoomBehindTheBox { .. } | Item::RoomAbove(_)
+    );
+    let placed = is_a_row.then(|| (item.name(), reading.row_comes(item.name(), &element)));
     let desk = Desk::of(ctx);
     if let Some(Key::Entry(entry)) = key {
       let link = ctx.props::<RowProps>().on_press.clone();
@@ -308,7 +327,9 @@ impl Component for LineRow {
       if let Some(line) = lines.get(at).filter(is_it) {
         return Some(line.clone());
       }
-      let at = lines.iter().position(|line| is_it(&line))?;
+      let Some(at) = lines.iter().position(|line| is_it(&line)) else {
+        return line_of_thought_beside(&of, &lines, key?);
+      };
       was_at.store(at, Ordering::Relaxed);
       Some(lines[at].clone())
     });
@@ -318,7 +339,8 @@ impl Component for LineRow {
       words,
       key,
       reading,
-      element: ElementRef::new(),
+      element,
+      placed,
       pointed: Pointed::of(ctx),
       part: item.part(),
       goes_with_the_edited,
@@ -349,21 +371,25 @@ impl Component for LineRow {
         let Some(words) = self.words.as_ref().and_then(Memo::get) else {
           return Column::new();
         };
-        let row = column(props.of.helper, above_part(*part)).child(ThoughtPart {
-          thought: *first,
-          part: *part,
-          words,
-          nested: false,
-        });
+        let (chat, reading, first) = (props.of.chat.clone(), props.reading.clone(), *first);
+        let words = Column::new()
+          .width(ALL)
+          .on_click(move |_| thought::folds_live(&chat, first, &reading))
+          .child(ThoughtPart {
+            thought: first,
+            part: *part,
+            words,
+          });
+        let row = column(props.of.helper, above_part(*part)).child(words);
         return dims(around(props.of.helper, self.watched(row)))
           .with_children(keeps_clear)
           .ref_element(self.element.clone());
       }
-      Item::Under { under } => {
+      Item::Under { above, under } => {
         let row = Column::new()
           .width(ALL)
           .max_width(WIDEST + LEFT_OF_WORDS)
-          .padding_top(Space::Sm)
+          .padding_top(*above)
           .child(ctx.mount_keyed::<UnderRow>("under", under.clone()));
         let row = Column::new()
           .width(ALL)
@@ -371,7 +397,7 @@ impl Component for LineRow {
           .padding_left(BESIDE - LEFT_OF_WORDS)
           .padding_right(BESIDE)
           .child(self.watched(row));
-        return dims(row);
+        return dims(row).ref_element(self.element.clone());
       }
       Item::Unread(row, asking, held) => {
         let chat = props.of.chat.clone();
@@ -390,9 +416,11 @@ impl Component for LineRow {
           .child(message)
           .child(line)
           .padding_bottom(BELOW_UNREAD);
-        return around(None, block).with_children(keeps_clear);
+        return around(None, block)
+          .with_children(keeps_clear)
+          .ref_element(self.element.clone());
       }
-      Item::Bottom(height) => return Column::new().width(ALL).height(*height),
+      Item::Bottom(height) | Item::RoomAbove(height) => return Column::new().width(ALL).height(*height),
       Item::RoomBehindTheBox { more } => {
         return Column::new()
           .width(ALL)
@@ -420,7 +448,7 @@ impl Component for LineRow {
         .child(ctx.mount_keyed::<UnderRow>("under", under.clone()));
       said = Row::new()
         .width(ALL)
-        .height(ROW_OF_A_STEP)
+        .height(height::ROW)
         .spacing(Space::Sm)
         .align_items(Alignment::Center)
         .child(why)
@@ -458,6 +486,9 @@ impl Component for LineRow {
   }
 
   fn on_unmounted(&self) {
+    if let Some((name, number)) = &self.placed {
+      self.reading.row_leaves(name, *number);
+    }
     if let Some(part) = self.part {
       self.pointed.is_gone(part);
     }
@@ -500,7 +531,6 @@ impl LineRow {
         "script",
         StepLineProps {
           nested: false,
-          begins_open: false,
           chat,
           helper: None,
           line: line.clone(),
@@ -564,7 +594,6 @@ impl LineRow {
             helper,
             line,
             nested: false,
-            begins_open: false,
           },
         )
       }

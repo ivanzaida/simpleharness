@@ -260,9 +260,10 @@ fn quick_a_command_that_prints_renders_its_step() {
     ("Printing", 1),
     ("OutputView", 2),
     ("Lines", 1),
+    ("StepLine", 1),
     ("VirtualizedMountList", 3),
   ];
-  both(costs([FEW, MANY], &opens, &prints), renders, 4, 30);
+  both(costs([FEW, MANY], &opens, &prints), renders, 4, 34);
 }
 
 #[test]
@@ -274,7 +275,7 @@ fn quick_a_step_that_opens_renders_no_more_in_a_long_chat() {
   };
   let costs = costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens);
   let cost = the_same(costs.map(without_the_row_at_the_edge));
-  at_most(&cost, 8, 95);
+  at_most(&cost, 8, 97);
   assert!(!cost.renders.contains_key("Lines"), "{cost:?}");
 }
 
@@ -283,10 +284,10 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   let leaves = |_: &Stage, screen: &mut Screen| screen.open(ROUTES);
   let opens = |_: &Stage, screen: &mut Screen| screen.open(CSV);
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &leaves, &opens));
-  at_most(&cost, 3, 831);
+  at_most(&cost, 3, 852);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 349, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 353, "{cost:?}");
 }
 
 #[test]
@@ -494,13 +495,13 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
   };
   let opens = |_: &Stage, screen: &mut Screen| screen.desk.side.open(Pane::Helpers { helper: Some(1) });
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &knows, &opens));
-  at_most(&cost, 3, 570);
-  // One is that of the step in the chat, and four are in the pane: the task, the name of the helper, its line at work and the
-  // room below.
-  assert_eq!(cost.renders["LineRow"], 5, "{cost:?}");
+  at_most(&cost, 3, 584);
+  // One is that of the step in the chat, and five are in the pane: the task, the name of the helper, its line at work, the
+  // space below it and the room for lines that get shorter.
+  assert_eq!(cost.renders["LineRow"], 6, "{cost:?}");
   // `StepLine` is there twice, in the app and in `ui`, and draws the line at work as well.
   assert_eq!(cost.renders["StepLine"], 3, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 98, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 101, "{cost:?}");
 
   let opens = |_: &Stage, screen: &mut Screen| screen.click("title-bar-changes");
   for cost in costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens) {

@@ -154,6 +154,10 @@ impl Component for UnderRow {
       under,
       at: of.at,
       acts,
+      sum: match &of.head.says {
+        Says::Agent { sum, .. } => *sum,
+        _ => None,
+      },
       shows: match (self.is_pointed.get() || is_edited) && self.is_drawn.get() {
         true => Shows::Always,
         false => Shows::WithTheFocus,

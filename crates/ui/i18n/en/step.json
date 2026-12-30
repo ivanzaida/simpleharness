@@ -8,7 +8,10 @@
   "thinking": "Thinking",
   "writing": "Writing",
   "waiting": "Waiting",
-  "more_at_once": "{{more}} more",
+  "steps": {
+    "one": "{{count}} step",
+    "other": "{{count}} steps"
+  },
   "thought": "Thought",
   "stopped": "{{time}}, stopped",
   "interrupted": "{{time}}, broke off",

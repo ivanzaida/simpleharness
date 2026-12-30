@@ -459,6 +459,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("circle-check", '\u{e226}'),
   ("circle-dashed", '\u{e4b0}'),
   ("circle-dot", '\u{e345}'),
+  ("circle-pause", '\u{e07f}'),
   ("circle-user", '\u{e461}'),
   ("clock", '\u{e087}'),
   ("copy", '\u{e09e}'),

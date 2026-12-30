@@ -32,7 +32,7 @@ pub use self::row::{OnPress, ROW_OF_A_STEP, leads_there, stands};
 pub use self::under::BETWEEN_BLOCKS;
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
-use crate::story::{AtWork, Helper, Key, Line, last_turn_is_over};
+use crate::story::{AtWork, Helper, Key, Line, Told, last_turn_is_over};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -102,6 +102,24 @@ impl TranscriptProps {
 pub fn reading_of(of: &TranscriptProps) -> Reading {
   let whose = of.helper.map_or(Key::Entry(0), |helper| Key::Several(helper.into()));
   of.chat.own::<Reading>(whose).get_untracked()
+}
+
+pub fn makes_room(chat: &OpenChat, told: &Told) {
+  let lines = chat.lines.get_untracked();
+  let helpers = chat.helpers.get_untracked();
+  let changed = helpers
+    .iter()
+    .zip(told.helpers.iter())
+    .filter(|(old, new)| !Arc::ptr_eq(old, new));
+  let changed = changed.map(|(old, _)| Some(old.number));
+  let all = (!Arc::ptr_eq(&lines, &told.lines))
+    .then_some(None)
+    .into_iter()
+    .chain(changed);
+  for helper in all {
+    let chat = chat.clone();
+    reading_of(&TranscriptProps { chat, helper }).makes_room();
+  }
 }
 
 pub struct Transcript;

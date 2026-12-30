@@ -62,5 +62,6 @@ async fn goes_along(scene: &mut Scene<'_>, at: usize) -> bool {
     json!({"step": step, "status": status})
   });
   let steps: Vec<_> = steps.collect();
-  scene.try_to("update_plan", json!({"plan": steps})).await.is_some()
+  let plan = json!({"headline": "Look at the project before and after the commands", "plan": steps});
+  scene.try_to("update_plan", plan).await.is_some()
 }

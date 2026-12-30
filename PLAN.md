@@ -657,6 +657,17 @@ What the screens share:
     has taken, after three seconds: "Checking the whole workspace for warnings 15 steps 1 min 39 s". A click shows the steps below it,
     as folded steps are shown, and more come there as they begin. Without steps the time is that of what it says.
   - When a text comes, the steps before it fold into the grey line above that text, and the count begins anew.
+  - Whenever steps leave this line for the grey one, they are folded there, also those that you had opened, whatever the reason is:
+    a text, an approval, a question, a plan to accept, a summary of the chat or the end of the turn. This goes before "What you have
+    opened stays open", which holds for what you open in the grey line itself. The view never follows a step to
+    another line: at its end a chat stays at its end, and anywhere else the topmost row in view that is still there stays where it was,
+    if need be with room above the first line or below the last until more comes or you scroll.
+  - A thought that you have opened in a line of its own opens no other line. When it goes into a folded one, that one stays folded,
+    and the thought keeps its own line with its words next to it until you open the other.
+  - What always stands alone, such as a helper or a command in the background, has its line above this one. It is not counted, and
+    the count goes on over it.
+  - While a question or an approval waits and nothing else runs, the steps so far are in the grey line above it, and in
+    the line at work again afterwards, open only if you have opened the grey line meanwhile.
   - A command says what it does in the words that its agent has written for it, "Checking the whole workspace for warnings", while it runs
     and in the line of its step afterwards. The command itself is seen once the step is opened, and in its place where the agent has
     written nothing. In an approval the command comes first, for what an agent says of it is no proof.
@@ -669,7 +680,8 @@ What the screens share:
     there, its step stands in its own place with what it asks, and the line comes back when you are done.
   - At the end of the turn what stands under a reply takes its place, as high as it was, and gives the sum of the whole turn: "15 steps
     +41 −8 1 min 39 s". A question, an approval, "No answer yet" and the
-    reason why a turn has ended take its place as well.
+    reason why a turn has ended take its place as well. In a narrow window the sum gives way to a long reason, and a turn without a
+    step has none.
   - Two seconds after the last of a text it says "Thinking" again, for what an agent calls next can take a minute to write.
   - It stands close below a text, and nothing is kept free there for the steps that follow. In a chat that fills the window their line
     pushes the text up, and this one stays where it is; in a shorter one it goes down by one row.
@@ -677,7 +689,8 @@ What the screens share:
   - Steps that you have opened while they run stay in this list until the last of them is over, and are opened nowhere else until then.
   - Only what an agent writes, and what needs you, moves the text up. What you have opened stays open.
   - If the agent tells its thoughts, all of them stand above it in grey and grow downwards, without a scroll of their own. A press
-    folds them for the rest of the turn. In a chat that does not fill the window yet they push this line and the plan down as they grow,
+    on their words folds them for the rest of the turn, and so does one on this line as long as it has no steps to show.
+    In a chat that does not fill the window yet they push this line and the plan down as they grow,
     as text does.
   - Then a line in their place says "Thought" with the time, and they fold into it gently and by themselves, but for one that you opened. A press opens all of it,
     which looks as it did while it came. After Stop it says "stopped" too. Without words nothing stays behind.
@@ -685,7 +698,8 @@ What the screens share:
     marks it with `"thinking_display":"updates"`.
   - Thoughts divide no steps that are put together in one line, and that line does not name them. Opened, it shows them in their place.
 - A model that does not answer: a line in place of the step at work, "No answer yet", with when it is asked again and which attempt
-  that is, as far as the agent tells. It goes with the next step.
+  that is, as far as the agent tells. It goes with the next step. Once there are steps since the last text, the line at work says it
+  itself, as it does while the agent sums up the older part of the chat: they stay in it, and what you have opened stays open.
 - Windows tells you when an agent is done, has a question or a plan, needs your yes or has stopped, unless you have that chat before
   you: which agent, which chat of which project, and the first words. A click opens the chat, and once you see it the notice is gone.
   Under General you can have only those that need you, or none.

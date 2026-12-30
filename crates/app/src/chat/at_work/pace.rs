@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use simpleharness_ui::step::State;
 
-use crate::story::{AtWork, Does, Line, Says};
+use crate::story::{AtWork, Does, Line, Says, Unanswered};
 
 /// What is over before is not told of, and what is told of stands at least as long.
 const MOMENT: u64 = 500;
@@ -11,13 +11,17 @@ const COUNTS_AFTER: u64 = 3000;
 /// An agent that has written its text can work for a minute on what it calls next, and says nothing of it.
 const WRITES_NO_MORE: u64 = 2000;
 
+type Steps = Arc<[Arc<Line>]>;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Now {
   Thinks,
   Writes,
   Waits,
+  Unanswered(Unanswered),
+  SumsUp,
   /// The one that runs longest comes first.
-  Runs(Arc<[Arc<Line>]>),
+  Runs(Steps),
 }
 
 impl Now {
@@ -27,6 +31,7 @@ impl Now {
 
   fn is_still(&self, other: &Self) -> bool {
     match (self, other) {
+      (Self::Unanswered(_), Self::Unanswered(_)) => true,
       (Self::Runs(one), Self::Runs(two)) => one.first().map(|line| line.key) == two.first().map(|line| line.key),
       _ => self == other,
     }
@@ -38,6 +43,9 @@ pub struct Told {
   pub now: Now,
   pub since: u64,
   pub counts: bool,
+  pub steps: usize,
+  /// Those that still run and have for long enough. The one that runs longest comes first.
+  pub running: Steps,
 }
 
 #[derive(Default)]
@@ -55,9 +63,14 @@ impl Pace {
       *self = Self::default();
     }
     self.turn = work.turn;
-    let (is, next) = self.is_at(now, work);
+    let (is, running, next) = self.is_at(now, work);
     let (is, until) = self.stays(now, is, next);
     let (says, since) = self.told.insert(is).clone();
+    let first = running.first().and_then(|line| self::since(line));
+    let since = match work.made.steps {
+      0 => since,
+      _ => first.map_or(work.made.since, |first| first.min(work.made.since)),
+    };
     let counts_at = since + COUNTS_AFTER;
     let counts = now >= counts_at;
     let next = [next, until, (!counts).then_some(counts_at)]
@@ -68,11 +81,13 @@ impl Pace {
       now: says,
       since,
       counts,
+      steps: work.made.steps + running.len(),
+      running,
     };
     (told, next)
   }
 
-  fn is_at(&mut self, now: u64, work: &AtWork) -> ((Now, u64), Option<u64>) {
+  fn is_at(&mut self, now: u64, work: &AtWork) -> ((Now, u64), Steps, Option<u64>) {
     let steps = || work.running.iter().filter_map(|line| Some((since(line)?, line)));
     let is_long = |since: u64| since + MOMENT <= now;
     let long: Arc<[_]> = steps()
@@ -86,8 +101,12 @@ impl Pace {
     let next = next.filter(|since| !is_long(*since)).map(|since| since + MOMENT);
     let next = next.chain(writes_until).min();
     let first = long.first().and_then(|line| since(line));
-    let is = if let Some(since) = first {
-      (Now::Runs(long), since)
+    let is = if let Does::Unanswered(unanswered) = work.does {
+      (Now::Unanswered(unanswered), work.since)
+    } else if work.does == Does::SumsUp {
+      (Now::SumsUp, work.since)
+    } else if let Some(since) = first {
+      (Now::Runs(long.clone()), since)
     } else if writes_until.is_some() {
       (Now::Writes, work.since)
     } else if waits && is_long(work.since) {
@@ -104,7 +123,7 @@ impl Pace {
     if is.0 != Now::Thinks {
       self.thinks_since = None;
     }
-    (is, next)
+    (is, long, next)
   }
 
   fn stays(&mut self, now: u64, is: (Now, u64), next: Option<u64>) -> ((Now, u64), Option<u64>) {
@@ -145,7 +164,7 @@ pub fn since(line: &Line) -> Option<u64> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::story::{Did, Key, Opens, Step};
+  use crate::story::{Did, Key, Made, Opens, Step};
 
   fn step(number: u64, since: u64) -> Arc<Line> {
     let did = Did {
@@ -171,9 +190,12 @@ mod tests {
   fn work(does: Does, since: u64, running: &[(u64, u64)]) -> AtWork {
     AtWork {
       turn: 1,
+      behind: 1,
+      agent: None,
       does,
       since,
       wrote: since,
+      made: Made::default(),
       running: running.iter().map(|(number, since)| step(*number, *since)).collect(),
     }
   }
@@ -268,6 +290,30 @@ mod tests {
   }
 
   #[test]
+  fn at_work_says_that_no_answer_has_come_and_keeps_its_steps() {
+    let mut pace = Pace::default();
+    let runs = AtWork {
+      made: made(2, 1000),
+      ..work(Does::Waits, 9000, &[(8, 9000)])
+    };
+    assert_eq!(pace.at(9800, &runs).0.now, Now::Runs(runs.running.clone()));
+    let asks = |attempt| Unanswered {
+      attempt,
+      of: Some(4),
+      at: 20_000,
+    };
+    for attempt in [2, 3] {
+      let silent = AtWork {
+        does: Does::Unanswered(asks(attempt)),
+        ..runs.clone()
+      };
+      let (told, _) = pace.at(10_500, &silent);
+      assert_eq!(told.now, Now::Unanswered(asks(attempt)));
+      assert_eq!((told.steps, told.since, told.running.len()), (3, 1000, 1));
+    }
+  }
+
+  #[test]
   fn at_work_tells_of_everything_for_half_a_second_at_least() {
     let mut pace = Pace::default();
     says(&mut pace, 900, &work(Does::Waits, 0, &[(5, 0)]));
@@ -297,5 +343,50 @@ mod tests {
     assert_eq!(says(&mut pace, 1400, &runs), ("5 6 7".into(), 0));
     let fewer = work(Does::Waits, 0, &[(7, 900)]);
     assert_eq!(says(&mut pace, 1500, &fewer), ("7".into(), 900));
+  }
+
+  fn made(steps: usize, since: u64) -> Made {
+    Made {
+      steps,
+      since,
+      lines: (1..=steps).map(|number| step(number as u64, since)).collect(),
+    }
+  }
+
+  #[test]
+  fn at_work_counts_each_step_since_the_last_text_and_its_time_from_the_first() {
+    let mut pace = Pace::default();
+    let runs = AtWork {
+      made: made(3, 1000),
+      ..work(Does::Waits, 9000, &[(8, 9000), (9, 9300)])
+    };
+    let (told, next) = pace.at(9200, &runs);
+    assert_eq!((told.steps, told.since, told.counts), (3, 1000, true));
+    assert_eq!(next, Some(9500), "a step that has only begun does not count yet");
+    assert_eq!(pace.at(9500, &runs).0.steps, 4);
+    assert_eq!(pace.at(9800, &runs).0.steps, 5);
+    let thinks = AtWork {
+      made: made(5, 1000),
+      ..work(Does::Thinks, 9900, &[])
+    };
+    let (told, _) = pace.at(9900, &thinks);
+    assert_eq!(
+      (told.steps, told.since),
+      (5, 1000),
+      "over, and still named for a moment"
+    );
+    assert!(told.running.is_empty());
+  }
+
+  #[test]
+  fn at_work_begins_its_time_anew_after_a_text() {
+    let mut pace = Pace::default();
+    let before = AtWork {
+      made: made(5, 1000),
+      ..work(Does::Thinks, 9000, &[])
+    };
+    assert!(pace.at(9900, &before).0.counts);
+    let (told, _) = pace.at(10_500, &work(Does::Writes, 10_400, &[]));
+    assert_eq!((told.steps, told.since, told.counts), (0, 10_400, false));
   }
 }

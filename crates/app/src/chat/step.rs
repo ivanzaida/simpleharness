@@ -25,15 +25,13 @@ pub(crate) use self::groups::keep_open;
 use self::helper::{HelperIsAt, HelperIsAtProps};
 use self::in_page::{InPage, is_beside};
 use self::output::{AnsweredProps, Printing, PrintingProps, forget};
-use crate::chat::at_work::holds;
 use crate::chat::picture::{AtEnd, AtEndProps, small};
 use crate::chat::title::TitleNow;
-use crate::chat::transcript::TranscriptProps;
 use crate::chat::transcript::reading::Reading;
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat};
 use crate::place::{Pane, Place, Side};
-use crate::story::{Key, Line, Message, Opens, Says, Step, Unread};
+use crate::story::{Line, Message, Opens, Says, Step, Unread};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -43,16 +41,11 @@ pub struct StepLineProps {
   pub helper: Option<u32>,
   pub line: Arc<Line>,
   pub nested: bool,
-  pub begins_open: bool,
 }
 
 impl StepLineProps {
   fn is_open(&self) -> bool {
-    match self.chat.fold(self.line.key).get() {
-      Fold::Open => true,
-      Fold::Folded => false,
-      Fold::AsItBegins => self.begins_open,
-    }
+    self.chat.fold(self.line.key).get() == Fold::Open
   }
 }
 
@@ -85,9 +78,7 @@ pub struct StepLine {
   pane: Shown,
   link: Shown,
   title: TitleNow,
-  is_listed: Memo<bool>,
   element: ElementRef,
-  placed: Option<(Reading, Key, u64)>,
   on_press: Arc<dyn Fn() + Send + Sync>,
   on_link: Arc<dyn Fn(usize) + Send + Sync>,
 }
@@ -102,29 +93,19 @@ impl Component for StepLine {
       helper,
       line,
       nested,
-      begins_open,
     } = ctx.props::<StepLineProps>().clone();
-    let (key, is_open) = (line.key, ctx.props::<StepLineProps>().is_open());
     let line = Arc::new(Mutex::new(line));
     let (element, of_link) = (ElementRef::new(), chat.clone());
     let reading = ctx.use_context::<Reading>();
-    let placed = reading.clone().map(|reading| {
-      let number = reading.step(key, &element, nested, is_open);
-      (reading, key, number)
-    });
-    let is_listed = {
-      let of = TranscriptProps {
-        chat: chat.clone(),
-        helper,
-      };
-      ctx.memo(move || holds(&of, key))
-    };
     let on_press = {
       let (desk, line, element) = (desk.clone(), line.clone(), element.clone());
       Arc::new(move || {
         let line = now(&line);
         if let Says::Thought(thought) = &line.says {
           thought::toggle(&chat, thought, reading.as_ref(), &element, nested);
+          if nested {
+            thought::goes_inside(&chat, &[line]);
+          }
           return;
         }
         let Says::Step(step) = &line.says else { return };
@@ -138,16 +119,14 @@ impl Component for StepLine {
           return;
         }
         let fold = chat.fold(line.key);
-        let was_open = match fold.get_untracked() {
-          Fold::AsItBegins => begins_open,
-          fold => fold == Fold::Open,
-        };
+        let was_open = fold.get_untracked() == Fold::Open;
         if was_open {
           forget(&chat, line.key);
         } else if let Some(reading) = &reading {
           reading.opens(&element);
         }
         fold.set(if was_open { Fold::Folded } else { Fold::Open });
+        thought::goes_inside(&chat, &[line]);
       })
     };
     let on_link = {
@@ -164,9 +143,7 @@ impl Component for StepLine {
       pane: Shown::default(),
       link: Shown::default(),
       title: TitleNow::default(),
-      is_listed,
       element,
-      placed,
       on_press,
       on_link,
     }
@@ -178,7 +155,6 @@ impl Component for StepLine {
       helper,
       line,
       nested,
-      ..
     } = ctx.props::<StepLineProps>().clone();
     let before = {
       let mut own = self.line.lock().unwrap_or_else(PoisonError::into_inner);
@@ -199,8 +175,7 @@ impl Component for StepLine {
       return Column::new();
     };
     let id = format!("step-{}", line.key);
-    let is_listed = matches!(line.key, Key::Entry(_)) && self.is_listed.get();
-    let is_open = !is_listed && ctx.props::<StepLineProps>().is_open();
+    let is_open = ctx.props::<StepLineProps>().is_open();
     let shown_as = |pane: &Pane| chat.pane_of(&self.desk.known, helper, pane);
     let opens = match &said.opens {
       Opens::Nothing => drawn::Opens::Nothing,
@@ -209,7 +184,6 @@ impl Component for StepLine {
         (Pane::File { .. }, false) => drawn::Opens::Nothing,
         (_, is_open) => drawn::Opens::Pane { is_open },
       },
-      _ if is_listed => drawn::Opens::Nothing,
       _ => drawn::Opens::Below { is_open },
     };
     let link_in_pane = said
@@ -276,12 +250,6 @@ impl Component for StepLine {
       .ref_element(self.element.clone())
       .child(shown)
       .with_children(helped)
-  }
-
-  fn on_unmounted(&self) {
-    if let Some((reading, key, number)) = &self.placed {
-      reading.leaves(*key, *number);
-    }
   }
 }
 
@@ -429,7 +397,6 @@ pub fn below(
           helper,
           line: line.clone(),
           nested: true,
-          begins_open: false,
         };
         ctx.mount_keyed::<StepLine>(&line.key.to_string(), props)
       });

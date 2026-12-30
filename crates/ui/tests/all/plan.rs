@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use lurq::components::Column;
 use lurq::core::Signal;
-use lurq::layout::quad::Quad;
+use lurq::layout::quad::{Quad, QuadContent};
 use simpleharness_link::question::Picked;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::answers::Answers;
@@ -40,6 +40,7 @@ fn beside_answers(theme: Theme) -> Screen {
     });
     let shown = Plan {
       id: "plan".into(),
+      headline: None,
       done: 1,
       all: 5,
       steps,
@@ -87,10 +88,10 @@ fn plan_has_the_frame_of_the_answers_while_it_is_open() {
     assert_eq!(of(&framed), of(&answers));
 
     let (block, head) = (screen.bounds("plan-block"), screen.bounds("plan"));
-    assert_eq!((head.x - block.x, head.y - block.y), (16.0, 12.0));
+    assert_eq!((head.x - block.x, head.y - block.y), (16.0, 16.0));
     let more = screen.bounds("plan-more");
-    assert_eq!(more.y + more.height, block.y + block.height - 12.0);
-    let steps = more.y - (head.y + head.height + 4.0);
+    assert_eq!(more.y + more.height, block.y + block.height - 16.0);
+    let steps = more.y - (head.y + head.height + 8.0);
     assert!(steps > 3.0 * 24.0, "the long step wraps: {steps}");
     assert!(screen.shows(LONG));
     assert_eq!(screen.sticks_out_of("plan-block"), Vec::<String>::new());
@@ -117,4 +118,46 @@ fn plan_folds_into_a_line_without_a_frame_and_keeps_the_focus() {
   assert_eq!(screen.said("plan", "a11y_expanded").as_deref(), Some("true"));
   screen.key("Tab");
   assert_eq!(screen.focus().as_deref(), Some("plan-more"));
+}
+
+#[test]
+fn plan_says_what_it_does_and_each_state_has_a_symbol_of_its_own() {
+  let mut screen = Screen::of((420, 300), |ctx| {
+    let words = Words::of(ctx);
+    let states = [
+      PlanState::Done,
+      PlanState::AtWork,
+      PlanState::ToCome,
+      PlanState::StoppedHere,
+    ];
+    let steps = states.map(|state| {
+      let step = PlanStep {
+        words: format!("{state:?}"),
+        state,
+      };
+      plan::step(&words, &step)
+    });
+    let shown = Plan {
+      id: "plan".into(),
+      headline: Some("Skip blank lines and log them".into()),
+      done: 1,
+      all: 4,
+      steps: Some(steps.into()),
+      on_press: Arc::new(|| {}),
+    };
+    plan(&words, shown)
+  });
+  screen.settle();
+  assert_eq!(screen.label("plan"), "Skip blank lines and log them 1 of 4 done");
+  let marks = screen.painted().into_iter().filter_map(|quad| match quad.content {
+    QuadContent::Text { text, .. } if quad.x < 30.0 && text.chars().all(|letter| letter >= '\u{e000}') => {
+      Some(text.to_string())
+    }
+    _ => None,
+  });
+  assert_eq!(
+    marks.collect::<Vec<_>>(),
+    ["\u{e06c}", "\u{e10a}", "\u{e4b0}", "\u{e07f}"]
+  );
+  screen.picture("plan-headline");
 }

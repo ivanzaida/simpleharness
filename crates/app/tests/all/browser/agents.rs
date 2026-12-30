@@ -277,7 +277,7 @@ fn browser_agent_opens_a_page_beside_the_chat_that_is_drawn_as_the_drawing_says(
   let screen = &mut window.screen;
   assert!(screen.shows("Codex") && screen.shows("is using this page"));
   assert!(screen.shows("You and agents"));
-  assert!(screen.shows("localhost:8080/import, 3 s"), "{}", screen.texts());
+  assert!(screen.shows("localhost:8080/import 3 s"), "{}", screen.texts());
   assert_eq!(
     screen.focus().as_deref(),
     Some("message-text"),
@@ -304,6 +304,13 @@ fn browser_agent_step_for_a_computer_script_opens_the_script_even_if_it_mentions
   window.screen.awaits("Paint");
   window.screen.click("at-work");
   window.screen.settle();
+  let script = window.screen.ids("step-").into_iter();
+  let script = script.filter(|id| window.screen.text(id).contains("Paint")).last();
+  let script = script.expect("it is in the list");
+  // A second press so soon is not heard.
+  window.screen.wait(Duration::from_secs(1));
+  window.screen.click(&script);
+  window.screen.settle();
   assert!(window.screen.shows("browser.show("), "{}", window.screen.texts());
   assert!(!window.screen.is_there("browser-page"));
 }
@@ -312,7 +319,7 @@ fn browser_agent_step_for_a_computer_script_opens_the_script_even_if_it_mentions
 fn browser_agent_step_with_a_hidden_page_leads_to_no_page_beside_the_chat() {
   let stage = codex_works_with(IMPORT);
   let (mut window, _, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
-  let leads = "localhost:8080/import, 3 s";
+  let leads = "localhost:8080/import 3 s";
   assert!(window.screen.shows(leads));
   stage.chat(CSV, |chat| {
     chat.gives("b1", "It is open.");
@@ -1098,22 +1105,17 @@ fn browser_agent_page_is_reached_from_its_own_row_while_a_list_of_steps_is_open(
   });
   window.screen.settle();
   window.screen.wait(Duration::from_millis(500));
-  window.screen.awaits("1 more");
+  window.screen.awaits("2 steps");
   window.screen.click("at-work");
   window.screen.settle();
   stage.chat(CSV, |chat| chat.gives("s", "a.rs:1: harbour"));
   window.screen.settle();
   window.screen.wait(Duration::from_secs(1));
   window.screen.settle();
-  assert!(!window.screen.shows("1 more"));
+  assert!(window.screen.shows("2 steps"));
   let expanded = |window: &mut Beside| window.screen.said("at-work", "a11y_expanded");
   assert_eq!(expanded(&mut window).as_deref(), Some("true"));
-  let listed = window
-    .screen
-    .ids("step-")
-    .into_iter()
-    .filter(|id| id.ends_with("-listed"));
-  let listed: Vec<_> = listed.collect();
+  let listed = window.screen.ids("step-");
   let row = listed
     .iter()
     .find(|id| window.screen.text(id).contains("localhost:8080/import"));
@@ -1132,10 +1134,10 @@ fn browser_agent_page_is_reached_from_its_own_row_while_a_list_of_steps_is_open(
 
   window.screen.click("at-work");
   window.screen.settle();
-  assert!(
-    window.screen.is_there("browser-page"),
-    "it leads there once it is alone"
-  );
+  window.screen.wait(Duration::from_secs(1));
+  window.screen.click(&row);
+  window.screen.settle();
+  assert!(window.screen.is_there("browser-page"));
 }
 
 #[test]

@@ -26,6 +26,7 @@ use crate::pane::joined;
 use crate::picture::SMALL_HIGH;
 use crate::rows::changed;
 use crate::theme::{Radius, Shade, Space, Type, icon};
+use crate::to_the_end::dots;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const HIGH: f32 = 20.0;
@@ -51,6 +52,7 @@ pub enum State {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Word {
   Plain(String),
+  Name(String),
   Code(String),
   Command(Explained),
   Said(Explained),
@@ -60,7 +62,7 @@ pub enum Word {
 impl Word {
   fn says(&self) -> &str {
     match self {
-      Self::Plain(says) | Self::Code(says) | Self::Link(says) => says,
+      Self::Plain(says) | Self::Name(says) | Self::Code(says) | Self::Link(says) => says,
       Self::Command(explained) => &explained.command,
       Self::Said(explained) => &explained.says,
     }
@@ -81,7 +83,7 @@ impl Word {
         has_slash && !says.contains(char::is_whitespace)
       }
       Self::Link(_) => true,
-      Self::Said(_) => false,
+      Self::Name(_) | Self::Said(_) => false,
     }
   }
 }
@@ -113,6 +115,7 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
       about: Arc::default(),
       lines: None,
       result: None,
+      at_work: None,
       counts: true,
       keeps_the_focus: false,
       opens: Opens::Nothing,
@@ -155,6 +158,11 @@ impl Step {
   /// `false` while it runs since nobody knows when, and `since` is not heeded.
   pub fn counts(mut self, counts: bool) -> Self {
     self.line.counts = counts;
+    self
+  }
+
+  pub(crate) fn at_work(mut self, agent: Option<Arc<str>>, steps: Option<Arc<str>>, again: Option<u64>) -> Self {
+    self.line.at_work = Some(AtWork { agent, steps, again });
     self
   }
 
@@ -242,6 +250,13 @@ impl From<Step> for Element {
   }
 }
 
+#[derive(Clone, PartialEq)]
+struct AtWork {
+  agent: Option<Arc<str>>,
+  steps: Option<Arc<str>>,
+  again: Option<u64>,
+}
+
 #[derive(Clone)]
 struct Line {
   id: Arc<str>,
@@ -250,6 +265,7 @@ struct Line {
   about: Arc<[Word]>,
   lines: Option<Lines>,
   result: Option<String>,
+  at_work: Option<AtWork>,
   counts: bool,
   keeps_the_focus: bool,
   opens: Opens,
@@ -262,6 +278,7 @@ impl PartialEq for Line {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, self.state, &self.did, &self.about) == (&other.id, other.state, &other.did, &other.about)
       && (self.lines, &self.result, self.counts) == (other.lines, &other.result, other.counts)
+      && self.at_work == other.at_work
       && (self.opens, self.link_in_pane, self.keeps_the_focus)
         == (other.opens, other.link_in_pane, other.keeps_the_focus)
       && is_same(self.on_press.as_ref(), other.on_press.as_ref())
@@ -287,8 +304,38 @@ impl Line {
     let parts = [self.did.as_str()]
       .into_iter()
       .chain(words.iter().map(String::as_str))
-      .chain(self.result.as_deref());
+      .chain(self.result.as_deref())
+      .chain(self.at_work.as_ref().and_then(|at_work| at_work.steps.as_deref()));
     parts.filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
+  }
+
+  fn notes(&self, ctx: &mut Ctx) -> Vec<Element> {
+    let (Some(at_work), State::Running { since }) = (&self.at_work, self.state) else {
+      return self.note(ctx).into_iter().collect();
+    };
+    let again = at_work
+      .again
+      .map(|at| Element::component::<Counting>(Counts::Down { at }));
+    let result = self.result.as_ref().map(|says| {
+      let text = cut(note(says, Shade::Soft));
+      whole_under_the_pointer(
+        ctx,
+        &format!("{}-result", self.id),
+        says,
+        false,
+        text,
+        |text, scrolls| held(&format!("{}-result", self.id), says, text, scrolls),
+      )
+    });
+    let steps = at_work.steps.as_ref().map(|steps| {
+      let steps = note(steps, Shade::Soft).id(format!("{}-steps", self.id));
+      steps.flex_shrink(0.0).into()
+    });
+    let time = self.counts.then(|| {
+      let counts = Counts::Up { since, behind: None };
+      Element::component::<Counting>(counts)
+    });
+    [again, result, steps, time].into_iter().flatten().collect()
   }
 
   fn note(&self, ctx: &mut Ctx) -> Option<Element> {
@@ -450,8 +497,10 @@ impl Component for StepLine {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let line = ctx.props::<Line>().clone();
     let mut inside: Vec<Element> = Vec::new();
-    if matches!(line.state, State::Running { .. }) {
-      inside.push(works());
+    match (&line.at_work, line.state) {
+      (Some(at_work), _) => inside.push(dots(at_work.agent.clone().unwrap_or_default())),
+      (None, State::Running { .. }) => inside.push(works()),
+      _ => {}
     }
     if !line.did.is_empty() {
       inside.push(verb(&line.did).into());
@@ -460,7 +509,7 @@ impl Component for StepLine {
       inside.push(told(ctx, &line, at, word));
     }
     inside.extend(line.lines.filter(|lines| lines.added + lines.removed > 0).map(changed));
-    inside.extend(line.note(ctx));
+    inside.extend(line.notes(ctx));
     inside.extend(marks(line.opens, line.link_in_pane, line.is_bright()));
     let frame = Frame {
       name: line.name(),
@@ -478,7 +527,7 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
   let says = word.says();
   let of = match word {
     Word::Code(_) | Word::Command(_) => Type::Code,
-    Word::Said(_) => Type::Name,
+    Word::Name(_) | Word::Said(_) => Type::Name,
     Word::Plain(_) | Word::Link(_) => Type::Label,
   };
   let (shown, id) = (word.in_one_line(), format!("{}-{at}", line.id));
@@ -586,10 +635,7 @@ pub fn unanswered(words: &Words, again: Option<u64>, attempt: Option<(u32, Optio
     Some(at) => Element::component::<Counting>(Counts::Down { at }),
     None => note(&words.t("step.trying_again"), Shade::Text).into(),
   };
-  let attempt = attempt.map(|(attempt, all)| match all {
-    Some(all) => words.t_args("step.attempt_of", [("attempt", attempt), ("all", all)]),
-    None => words.t_args("step.attempt", [("attempt", attempt)]),
-  });
+  let attempt = attempt.map(|attempt| attempt_of(words, attempt));
   Row::new()
     .height(HIGH)
     .max_width(ALL)
@@ -602,19 +648,32 @@ pub fn unanswered(words: &Words, again: Option<u64>, attempt: Option<(u32, Optio
     .into()
 }
 
-pub fn sums_up(words: &Words, since: u64) -> Element {
-  let says = words.t_parts("step.sums_up").into_iter().map(|part| match part {
-    Part::Text(text) => verb(text.trim()),
-    Part::Place(_) => cut(note(&words.t("step.sums_up_what"), Shade::Text)),
+pub(crate) fn attempt_of(words: &Words, (attempt, all): (u32, Option<u32>)) -> Arc<str> {
+  match all {
+    Some(all) => words.t_args("step.attempt_of", [("attempt", attempt), ("all", all)]),
+    None => words.t_args("step.attempt", [("attempt", attempt)]),
+  }
+}
+
+pub(crate) fn summing_up(words: &Words) -> (String, String) {
+  let parts = words.t_parts("step.sums_up");
+  let did = parts.iter().find_map(|part| match part {
+    Part::Text(text) => Some(text.trim().to_owned()),
+    Part::Place(_) => None,
   });
-  let says: Vec<Text> = says.collect();
+  (did.unwrap_or_default(), words.t("step.sums_up_what").to_string())
+}
+
+pub fn sums_up(words: &Words, since: u64) -> Element {
+  let (did, what) = summing_up(words);
   Row::new()
     .height(HIGH)
     .max_width(ALL)
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
     .child(works())
-    .with_children(says)
+    .child(verb(&did))
+    .child(cut(note(&what, Shade::Text)))
     .child(Element::component::<Counting>(Counts::Up { since, behind: None }))
     .into()
 }

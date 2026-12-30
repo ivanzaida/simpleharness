@@ -78,7 +78,8 @@ pub async fn plan(scene: &mut Scene<'_>) {
       json!({"step": step, "status": status})
     });
     let steps: Vec<_> = steps.collect();
-    if scene.try_to("update_plan", json!({"plan": steps})).await.is_none() {
+    let plan = json!({"headline": "Look at one file after the other", "plan": steps});
+    if scene.try_to("update_plan", plan).await.is_none() {
       return;
     }
     if at < PLAN.len() {

@@ -40,7 +40,7 @@ impl Colours {
   }
 }
 
-fn theme(ctx: &Ctx) -> Theme {
+pub(crate) fn theme(ctx: &Ctx) -> Theme {
   match ctx.theme().appearance() {
     Appearance::Dark => Theme::Dark,
     Appearance::Light => Theme::Light,

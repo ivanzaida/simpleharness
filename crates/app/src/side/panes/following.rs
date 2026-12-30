@@ -11,7 +11,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 use crate::desk::Desk;
 use crate::known::OpenChat;
-use crate::story::{Line, Opens, Says};
+use crate::story::{AtWork, Line, Opens, Says};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Got<T> {
@@ -39,7 +39,9 @@ impl<T: PartialEq + Send + Sync + 'static> Following<T> {
       let chat = chat.clone();
       ctx.memo(move || {
         let (lines, helpers) = (chat.lines.get(), chat.helpers.get());
-        over(&lines) + helpers.iter().map(|helper| over(&helper.lines)).sum::<usize>()
+        let own = over(&lines, chat.work.get().as_deref());
+        let of_helpers = helpers.iter().map(|helper| over(&helper.lines, helper.work.as_deref()));
+        own + of_helpers.sum::<usize>()
       })
     };
     ctx.on_effect({
@@ -99,13 +101,14 @@ async fn hear<T: PartialEq + Send + Sync + 'static>(
   }
 }
 
-fn over(lines: &[Arc<Line>]) -> usize {
+fn over(lines: &[Arc<Line>], work: Option<&AtWork>) -> usize {
   let is_over = |line: &Arc<Line>| match &line.says {
     Says::Step(step) => match &step.opens {
-      Opens::Steps(steps) => over(steps),
+      Opens::Steps(steps) => over(steps, None),
       _ => usize::from(!matches!(step.state, State::Running { .. })),
     },
     _ => 0,
   };
-  lines.iter().map(is_over).sum()
+  let at_work = work.map_or(&[][..], |work| &work.made.lines);
+  lines.iter().chain(at_work).map(is_over).sum()
 }

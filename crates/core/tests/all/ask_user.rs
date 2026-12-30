@@ -272,6 +272,12 @@ fn plan(steps: &[(&str, &str)]) -> Value {
   json!({"plan": steps.collect::<Vec<_>>()})
 }
 
+fn with_headline(headline: &str, steps: &[(&str, &str)]) -> Value {
+  let mut plan = plan(steps);
+  plan["headline"] = headline.into();
+  plan
+}
+
 #[tokio::test]
 async fn update_plan_takes_the_whole_list() {
   let project = Project::with_tools(vec![Arc::new(UpdatePlan)]);
@@ -287,6 +293,9 @@ async fn update_plan_takes_the_whole_list() {
       ("Test it", "in_progress"),
     ]),
     plan(&[("Read the code", "completed"), ("Fix it", "completed")]),
+    with_headline("Skip blank lines and say so", &[("Read the code", "pending")]),
+    with_headline(" ", &[("Read the code", "pending")]),
+    with_headline(&"ä".repeat(120), &[("Read the code", "pending")]),
     plan(&[(&"ä".repeat(300), "pending")]),
     plan(&[(&format!("\u{202e}{}", "a".repeat(300 - r"\u{202E}".len())), "pending")]),
   ] {
@@ -305,6 +314,10 @@ async fn update_plan_refuses_a_list_that_makes_no_sense() {
   for (arguments, because) in [
     (plan(&steps), "it has 51 steps, and 50 is the most"),
     (plan(&[]), "The plan was not changed: it has no steps"),
+    (
+      with_headline(&"ä".repeat(121), &[("Fix it", "pending")]),
+      "The plan was not changed: its headline has 121 characters, and 120 is the most",
+    ),
     (plan(&[("Fix it", "pending"), (" ", "pending")]), "step 2 is empty"),
     (
       plan(&[(&"ä".repeat(301), "pending")]),

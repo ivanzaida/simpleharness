@@ -279,6 +279,7 @@ fn plans() -> Shown {
   let of = |id, begins_open, hidden, steps| {
     let drawn = DrawnPlan {
       id,
+      has_headline: id != "plan-at-work",
       begins_open,
       hidden,
       steps,
@@ -288,12 +289,12 @@ fn plans() -> Shown {
   component("plan::plan")
     .within(
       COLUMN,
-      "At work, with a step that needs several lines",
+      "Without a headline, with a step that needs several lines",
       of("plan-at-work", true, (0, 0), &AT_WORK),
     )
     .within(
       COLUMN,
-      "A long one, with what is near",
+      "With a headline, a long one, with what is near",
       of("plan-long", true, (10, 9), &LONG_PLAN),
     )
     .within(
@@ -309,6 +310,7 @@ fn plans() -> Shown {
     .within(COLUMN, "Broken off", of("plan-broken-off", true, (0, 0), &BROKEN_OFF))
 }
 
+const HEADLINE: &str = "Read the timetables of the harbour office from their PDFs";
 const AT_WORK: [(&str, PlanState); 4] = [
   ("Skip blank lines", PlanState::Done),
   (
@@ -344,6 +346,7 @@ const BROKEN_OFF: [(&str, PlanState); 4] = [
 #[derive(Clone, PartialEq)]
 struct DrawnPlan {
   id: &'static str,
+  has_headline: bool,
   begins_open: bool,
   hidden: (usize, usize),
   steps: &'static [(&'static str, PlanState)],
@@ -367,7 +370,13 @@ impl Component for PlanToTry {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let DrawnPlan { id, hidden, steps, .. } = ctx.props::<DrawnPlan>().clone();
+    let DrawnPlan {
+      id,
+      has_headline,
+      hidden,
+      steps,
+      ..
+    } = ctx.props::<DrawnPlan>().clone();
     let words = Words::of(ctx);
     let (before, after) = hidden;
     let done = steps.iter().filter(|(_, state)| *state == PlanState::Done).count();
@@ -388,6 +397,7 @@ impl Component for PlanToTry {
     });
     let shown = Plan {
       id: id.into(),
+      headline: (has_headline && self.is_open.get()).then(|| HEADLINE.to_owned()),
       done: before + done,
       all: before + steps.len() + after,
       steps: shown,

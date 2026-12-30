@@ -16,7 +16,7 @@ use super::ALL;
 use crate::chat::transcript::ROW_OF_A_STEP;
 use crate::chat::transcript::reading::Reading;
 use crate::known::{Fold, OpenChat};
-use crate::story::{Key, Thinking, ThoughtEnd, thought_in};
+use crate::story::{Key, Line, Thinking, ThoughtEnd, thought_in};
 
 const FOLDS_IN: Duration = Duration::from_millis(160);
 
@@ -30,6 +30,10 @@ struct Changes(u64);
 /// Those that were over while one read further up. They fold once one is back at the end.
 #[derive(Clone, Default, PartialEq)]
 pub struct Held(pub Arc<[Thinking]>);
+
+/// Those that one has opened in a line of their own. They keep it next to a folded line that they go into.
+#[derive(Clone, Default, PartialEq)]
+pub struct Beside(pub Arc<[u64]>);
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Folds(Option<f32>);
@@ -58,6 +62,25 @@ pub fn is_open(chat: &OpenChat, thought: &Thinking) -> bool {
 
 pub fn held(chat: &OpenChat) -> Signal<Held> {
   chat.own(Key::Entry(0))
+}
+
+pub fn beside(chat: &OpenChat) -> Signal<Beside> {
+  chat.own(Key::Entry(0))
+}
+
+pub fn goes_beside(chat: &OpenChat, thought: u64) {
+  let Beside(all) = beside(chat).get_untracked();
+  if !all.contains(&thought) {
+    beside(chat).set(Beside(all.iter().copied().chain([thought]).collect()));
+  }
+}
+
+/// Whoever presses the line that they went into has them in there from then on.
+pub fn goes_inside(chat: &OpenChat, lines: &[Arc<Line>]) {
+  let Beside(all) = beside(chat).get_untracked();
+  let is_in = |thought: &&u64| lines.iter().any(|line| thought_in(line, **thought).is_some());
+  let left: Arc<[u64]> = all.iter().filter(|thought| !is_in(thought)).copied().collect();
+  set(&beside(chat), Beside(left));
 }
 
 fn has_words(thought: &Thinking) -> bool {
@@ -90,6 +113,16 @@ pub fn toggle_live(chat: &OpenChat, thought: &Thinking, reading: Option<&Reading
   }
   chat.own::<Hidden>(Key::Entry(thought.turn)).set(Hidden(was_open));
   turns(chat, thought, was_open);
+}
+
+/// Once there are steps, a press on the line at work opens those.
+pub fn folds_live(chat: &OpenChat, first: u64, reading: &Reading) {
+  let live = chat.thinking.get_untracked().filter(|thought| thought.first == first);
+  if let Some(thought) = live.filter(|thought| is_open(chat, thought)) {
+    reading.folds_thought(first);
+    chat.own::<Hidden>(Key::Entry(thought.turn)).set(Hidden(true));
+    turns(chat, &thought, true);
+  }
 }
 
 fn turns(chat: &OpenChat, thought: &Thinking, was_open: bool) {
@@ -160,7 +193,6 @@ pub struct ThoughtPart {
   pub thought: u64,
   pub part: usize,
   pub words: Arc<str>,
-  pub nested: bool,
 }
 
 impl From<ThoughtPart> for Element {
@@ -169,22 +201,13 @@ impl From<ThoughtPart> for Element {
   }
 }
 
-struct ThoughtPartRow {
-  element: ElementRef,
-  placed: Option<(Reading, Key, u64)>,
-}
+struct ThoughtPartRow;
 
 impl Component for ThoughtPartRow {
   type Props = ThoughtPart;
 
-  fn create(ctx: &mut Ctx) -> Self {
-    let of = ctx.props::<ThoughtPart>().clone();
-    let (element, key) = (ElementRef::new(), Key::Thought(of.thought, of.part));
-    let placed = ctx.use_context::<Reading>().map(|reading| {
-      let number = reading.step(key, &element, of.nested, true);
-      (reading, key, number)
-    });
-    Self { element, placed }
+  fn create(_: &mut Ctx) -> Self {
+    Self
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -193,16 +216,7 @@ impl Component for ThoughtPartRow {
       id: format!("step-{}", Key::Thought(of.thought, of.part)).into(),
       words: of.words.clone(),
     };
-    Column::new()
-      .width(ALL)
-      .ref_element(self.element.clone())
-      .child(thought)
-  }
-
-  fn on_unmounted(&self) {
-    if let Some((reading, key, number)) = &self.placed {
-      reading.leaves(*key, *number);
-    }
+    Column::new().width(ALL).child(thought)
   }
 }
 
@@ -238,7 +252,6 @@ pub(super) fn draw(
         thought: thought.first,
         part,
         words: words.into(),
-        nested: true,
       })
     });
     line = line.below(Column::new().width(ALL).with_children(parts));

@@ -10,7 +10,7 @@ use simpleharness_link::visible::written_out;
 
 use crate::controls::{focus, framed};
 use crate::i18n::Words;
-use crate::step::{self, Opens, State};
+use crate::step::{self, Opens, State, Word};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -32,6 +32,7 @@ pub enum PlanState {
 
 pub struct Plan {
   pub id: Arc<str>,
+  pub headline: Option<String>,
   pub done: usize,
   pub all: usize,
   /// `None` while it is folded.
@@ -43,14 +44,19 @@ pub struct Plan {
 pub fn plan(words: &Words, plan: Plan) -> Element {
   let count = [("done", words.number(plan.done)), ("all", words.number(plan.all))];
   let (block, is_open) = (format!("{}-block", plan.id), plan.steps.is_some());
-  let head = step::step(plan.id, State::Done { after: None }, &words.t("plan.plan"))
+  let (did, about) = match plan.headline {
+    Some(headline) => (Arc::default(), vec![Word::Name(headline)]),
+    None => (words.t("plan.plan"), Vec::new()),
+  };
+  let head = step::step(plan.id, State::Done { after: None }, &did)
+    .about(about)
     .result(Some(words.t_args("plan.count", count).to_string()))
     .opens(Opens::Below { is_open }, plan.on_press);
   // The head keeps its place in the tree, and so the focus, whether there is a frame or not.
   let column = Column::new()
     .width(ALL)
     .overflow_visible()
-    .spacing(Space::Xs)
+    .spacing(Space::Sm)
     .child(head);
   let Some(steps) = plan.steps else {
     return column.id(block).into();
@@ -59,15 +65,15 @@ pub fn plan(words: &Words, plan: Plan) -> Element {
     .width(ALL)
     .describe("a11y_role", "list")
     .with_children(steps);
-  framed(column).child(steps).id(block).into()
+  framed(column).padding_vertical(Space::Lg).child(steps).id(block).into()
 }
 
 pub fn step(words: &Words, step: &PlanStep) -> Element {
   let (symbol, shade, of, says) = match step.state {
     PlanState::Done => ("check", Shade::Soft, Type::Label, "plan.done"),
     PlanState::AtWork => ("loader-circle", Shade::Text, Type::Name, "plan.at_work"),
-    PlanState::ToCome => ("circle", Shade::Soft, Type::Label, "plan.to_come"),
-    PlanState::StoppedHere => ("circle-dashed", Shade::Text, Type::Label, "plan.stopped_here"),
+    PlanState::ToCome => ("circle-dashed", Shade::Soft, Type::Label, "plan.to_come"),
+    PlanState::StoppedHere => ("circle-pause", Shade::Text, Type::Label, "plan.stopped_here"),
   };
   let mark = icon(symbol).size(IconSize::Sm).spin(step.state == PlanState::AtWork);
   let mark = Row::new()
