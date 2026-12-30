@@ -162,12 +162,9 @@ impl Window {
   #[cfg(windows)]
   pub fn closes_before_its_browser(mut self) -> StillRuns {
     self.until("the window is closed", |own| own.counted.asked() > 0);
-    let (web, backstage) = (self.web.clone(), self.backstage.clone());
+    let web = self.web.clone();
     self.leaves();
-    StillRuns {
-      web,
-      _backstage: backstage,
-    }
+    StillRuns(web)
   }
 
   #[track_caller]
@@ -450,15 +447,12 @@ impl Window {
 }
 
 #[cfg(windows)]
-pub struct StillRuns {
-  web: Arc<dyn Web>,
-  _backstage: Arc<Backstage>,
-}
+pub struct StillRuns(Arc<dyn Web>);
 
 #[cfg(windows)]
 impl StillRuns {
   pub fn ends(self) {
-    self.web.ends();
+    self.0.ends();
   }
 }
 
