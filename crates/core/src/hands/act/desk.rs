@@ -1,33 +1,17 @@
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{CloseHandle, E_UNEXPECTED, ERROR_NO_MORE_FILES, POINT};
-use windows::Win32::System::Diagnostics::ToolHelp::{
-  CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
-};
-use windows::Win32::System::RemoteDesktop::{
-  WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK, WTSFreeMemory, WTSINFOEXW,
-  WTSQuerySessionInformationW, WTSSessionInfoEx,
-};
-use windows::Win32::System::StationsAndDesktops::{
-  CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_SWITCHDESKTOP, OpenInputDesktop,
-};
-use windows::Win32::UI::Accessibility::IUIAutomationElement;
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-  GetAsyncKeyState, GetKeyboardLayout, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
-};
-use windows::Win32::UI::WindowsAndMessaging::{
-  GetCursorPos, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow,
-  SystemParametersInfoW, WindowFromPoint,
-};
-use windows::core::{BOOL, PWSTR};
-
 use super::automation::Automation;
 use super::input;
-use super::keys::{Installed, Layout};
+use super::keys::{Key, Layout};
 use super::person::Person;
-use crate::hands::{Button, Handle, Point, Stop, Trouble, window};
+use crate::hands::look::Element;
+use crate::hands::{Button, Handle, Point, SYSTEM, Stop, Trouble, window};
 
-const ASKS_ABOUT_RIGHTS: &str = "consent.exe";
+#[cfg_attr(windows, path = "desk/windows.rs")]
+#[cfg_attr(target_os = "macos", path = "desk/mac.rs")]
+mod system;
+
+use system::desktop;
 
 /// What the person and all programs share. A test has one of its own, for nothing that it does may reach the real one.
 pub trait Desk {
@@ -145,8 +129,8 @@ pub enum Event {
   Move(Point),
   Down(Button),
   Up(Button),
-  Press(VIRTUAL_KEY),
-  Lift(VIRTUAL_KEY),
+  Press(Key),
+  Lift(Key),
   Sign(char),
   Wheel { down: i32, right: i32 },
 }
@@ -155,7 +139,7 @@ pub struct ThisDesk {
   stop: Stop,
   person: Listener,
   automation: Automation,
-  focused: Option<IUIAutomationElement>,
+  focused: Option<Element>,
   focuses: u32,
   holds: Option<Button>,
 }
@@ -227,11 +211,7 @@ impl Desk for ThisDesk {
   }
 
   fn bring(&mut self, window: Handle) {
-    // Windows lets the program do it that has sent the last input. This one moves nothing and presses nothing, so it needs
-    // nobody's yes: without it an app that we have started would keep the front that is the person's.
-    input::nudge();
-    // SAFETY: a window that is gone is refused.
-    let _ = unsafe { SetForegroundWindow(window.into()) };
+    system::bring(window);
   }
 
   fn focus(&mut self) -> Option<Focus> {
@@ -250,15 +230,11 @@ impl Desk for ThisDesk {
   }
 
   fn window_at(&self, point: Point) -> Option<Handle> {
-    // SAFETY: it only asks which window is there.
-    window::known(unsafe { WindowFromPoint(POINT { x: point.x, y: point.y }) })
+    system::window_at(point)
   }
 
   fn pointer(&self) -> Option<Point> {
-    let mut at = POINT::default();
-    // SAFETY: `at` lives until it returns.
-    unsafe { GetCursorPos(&mut at) }.ok()?;
-    Some(Point { x: at.x, y: at.y })
+    system::pointer()
   }
 
   fn idle(&mut self) -> Result<Duration, Trouble> {
@@ -277,36 +253,19 @@ impl Desk for ThisDesk {
   }
 
   fn is_modifier_held(&self) -> bool {
-    // SAFETY: it only asks for the state of a key.
-    let is_down = |key: &VIRTUAL_KEY| unsafe { GetAsyncKeyState(key.0.into()) } < 0;
-    [VK_CONTROL, VK_SHIFT, VK_MENU].iter().any(is_down)
+    system::is_modifier_held()
   }
 
   fn has_no_animations(&self) -> bool {
-    let mut moves = BOOL(1);
-    // SAFETY: Windows writes one number.
-    let asked = unsafe {
-      SystemParametersInfoW(
-        SPI_GETCLIENTAREAANIMATION,
-        0,
-        Some((&raw mut moves).cast()),
-        SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
-      )
-    };
-    asked.is_ok() && !moves.as_bool()
+    system::has_no_animations()
   }
 
   fn layout(&mut self, window: Handle) -> Option<Box<dyn Layout>> {
-    let caps_lock = self.person().ok()?.caps_lock();
-    let layout = Installed::in_thread(window::thread_of(window), caps_lock)?;
-    Some(Box::new(layout))
+    system::layout(self.person().ok()?, window)
   }
 
   fn send(&mut self, events: &[Event]) -> Result<(), Trouble> {
-    let focus = window::keyboard_in(0).and_then(|keyboard| keyboard.focus);
-    // SAFETY: it only asks for the layout of a thread.
-    let layout = unsafe { GetKeyboardLayout(focus.map_or(0, window::thread_of)) };
-    input::send(events, layout)?;
+    input::send(events)?;
     for event in events {
       match event {
         Event::Down(button) => self.holds = Some(*button),
@@ -318,52 +277,11 @@ impl Desk for ThisDesk {
   }
 }
 
-fn is_locked() -> windows::core::Result<bool> {
-  let mut about = PWSTR::null();
-  let mut length = 0;
-  // SAFETY: Windows gives its own memory, which is as long as it says and is given back below.
-  unsafe {
-    WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut about, &mut length)?;
-    if about.is_null() {
-      return Err(E_UNEXPECTED.into());
-    }
-    let is_whole = length as usize >= size_of::<WTSINFOEXW>();
-    let about_it = about.0.cast::<WTSINFOEXW>();
-    let state = (is_whole && (*about_it).Level == 1).then(|| (*about_it).Data.WTSInfoExLevel1.SessionFlags as u32);
-    WTSFreeMemory(about.0.cast());
-    match state {
-      Some(WTS_SESSIONSTATE_LOCK) => Ok(true),
-      Some(WTS_SESSIONSTATE_UNLOCK) => Ok(false),
-      _ => Err(E_UNEXPECTED.into()),
-    }
-  }
-}
-
 enum Desktop {
   Free,
   Locked,
   Consent,
-  Unavailable(windows::core::HRESULT),
-}
-
-fn desktop() -> Desktop {
-  match is_locked() {
-    Ok(true) => return Desktop::Locked,
-    Ok(false) => {}
-    Err(error) => return Desktop::Unavailable(error.code()),
-  }
-  // SAFETY: the desktop is only opened, and closed again.
-  let input = match unsafe { OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_SWITCHDESKTOP) } {
-    Ok(input) => input,
-    Err(error) => return Desktop::Unavailable(error.code()),
-  };
-  // SAFETY: we have just opened it.
-  let _ = unsafe { CloseDesktop(input) };
-  match is_running(ASKS_ABOUT_RIGHTS) {
-    Ok(true) => Desktop::Consent,
-    Ok(false) => Desktop::Free,
-    Err(error) => Desktop::Unavailable(error.code()),
-  }
+  Unavailable(String),
 }
 
 fn wait_for_desktop(
@@ -376,15 +294,21 @@ fn wait_for_desktop(
     let state = check();
     match state {
       Desktop::Free => return Ok(()),
-      Desktop::Locked => return Err(Trouble::Refused(
-        "The screen is locked. Nothing was pressed in this step. Ask the user to unlock it, then look again.".into(),
-      )),
-      Desktop::Consent if left == 0 => return Err(Trouble::Refused(
-        "Windows asks the user about rights. Nothing was pressed in this step. Tell the user and let them decide, then look again.".into(),
-      )),
-      Desktop::Unavailable(code) if left == 0 => return Err(Trouble::Refused(format!(
-        "Windows did not let the input desktop be checked ({code:?}). Nothing was pressed in this step. Ask the user whether it is safe to continue, then look again."
-      ))),
+      Desktop::Locked => {
+        return Err(Trouble::Refused(
+          "The screen is locked. Nothing was pressed in this step. Ask the user to unlock it, then look again.".into(),
+        ));
+      }
+      Desktop::Consent if left == 0 => {
+        return Err(Trouble::Refused(format!(
+          "{SYSTEM} asks the user about rights. Nothing was pressed in this step. Tell the user and let them decide, then look again."
+        )));
+      }
+      Desktop::Unavailable(code) if left == 0 => {
+        return Err(Trouble::Refused(format!(
+          "{SYSTEM} did not let the input desktop be checked ({code}). Nothing was pressed in this step. Ask the user whether it is safe to continue, then look again."
+        )));
+      }
       Desktop::Consent | Desktop::Unavailable(_) => {}
     }
     left -= 1;
@@ -392,41 +316,9 @@ fn wait_for_desktop(
   }
 }
 
-fn is_running(program: &str) -> windows::core::Result<bool> {
-  let mut process = PROCESSENTRY32W {
-    dwSize: size_of::<PROCESSENTRY32W>() as u32,
-    ..Default::default()
-  };
-  // SAFETY: `process` says how large it is, and the list is closed at the end.
-  unsafe {
-    let all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?;
-    let mut next = Process32FirstW(all, &mut process);
-    let mut found = false;
-    while next.is_ok() && !found {
-      let name = process
-        .szExeFile
-        .iter()
-        .position(|unit| *unit == 0)
-        .unwrap_or(process.szExeFile.len());
-      found = String::from_utf16_lossy(&process.szExeFile[..name]).eq_ignore_ascii_case(program);
-      next = Process32NextW(all, &mut process);
-    }
-    let _ = CloseHandle(all);
-    if !found
-      && let Err(error) = next
-      && error.code() != ERROR_NO_MORE_FILES.to_hresult()
-    {
-      return Err(error);
-    }
-    Ok(found)
-  }
-}
-
 #[cfg(test)]
 mod tests {
   use std::cell::Cell;
-
-  use windows::Win32::Foundation::E_ACCESSDENIED;
 
   use super::{Desktop, Handle, Instant, Listener, Person, Stop, Trouble, wait_for_desktop};
   use crate::hands::Why;
@@ -451,7 +343,12 @@ mod tests {
 
   #[test]
   fn a_brief_desktop_switch_needs_a_fresh_clear_check() {
-    let mut states = [Desktop::Unavailable(E_ACCESSDENIED), Desktop::Consent, Desktop::Free].into_iter();
+    let mut states = [
+      Desktop::Unavailable("no access".into()),
+      Desktop::Consent,
+      Desktop::Free,
+    ]
+    .into_iter();
     let mut waits = 0;
     wait_for_desktop(
       || states.next().unwrap(),
@@ -474,7 +371,7 @@ mod tests {
           if consent {
             Desktop::Consent
           } else {
-            Desktop::Unavailable(E_ACCESSDENIED)
+            Desktop::Unavailable("no access".into())
           }
         },
         || {
@@ -499,7 +396,7 @@ mod tests {
 
   #[test]
   fn a_lock_or_stop_during_a_desktop_switch_ends_the_wait() {
-    let mut states = [Desktop::Unavailable(E_ACCESSDENIED), Desktop::Locked].into_iter();
+    let mut states = [Desktop::Unavailable("no access".into()), Desktop::Locked].into_iter();
     let error = wait_for_desktop(|| states.next().unwrap(), || Ok(())).unwrap_err();
     assert!(error.to_string().contains("locked"));
     let mut states = [Desktop::Consent, Desktop::Free].into_iter();

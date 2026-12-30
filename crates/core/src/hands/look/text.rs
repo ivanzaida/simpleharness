@@ -476,7 +476,7 @@ pub fn even_if_out_of_sight(line: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-  use windows::Win32::UI::Accessibility::*;
+  use crate::hands::look::kinds::*;
 
   use super::super::tree::Controls;
   use super::super::tree::tests::{raws, tree};

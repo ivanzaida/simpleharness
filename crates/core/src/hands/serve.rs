@@ -9,15 +9,16 @@ use std::thread;
 use std::time::Duration;
 
 use simpleharness_link::on_screen;
-use windows::Win32::System::Com::CoIncrementMTAUsage;
-use windows::Win32::UI::HiDpi::{
-  AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetThreadDpiAwarenessContext,
-  SetProcessDpiAwarenessContext,
-};
 
 use super::script::Scripts;
 use super::{Act, Call, Did, End, Look, News, Order, Refused, Run, Runner, Stop, Trouble, Why, Wish, World, act, look};
 use crate::process::leave_no_crash_report;
+
+#[cfg_attr(windows, path = "serve/windows.rs")]
+#[cfg_attr(target_os = "macos", path = "serve/mac.rs")]
+mod system;
+
+use system::prepare;
 
 const STACK: usize = 8 * 1024 * 1024;
 /// For the last key to be lifted. An action looks at [`Stop`] before each one.
@@ -85,25 +86,6 @@ pub fn serve_with(begin: impl FnOnce() -> Play + Send + 'static) -> ! {
 fn end_with(why: &str) -> ! {
   eprintln!("{why}");
   exit(1)
-}
-
-fn prepare() -> Result<(), String> {
-  // SAFETY: both only set how this process works, and nothing was asked of Windows before that would depend on it.
-  unsafe {
-    let set = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    if !AreDpiAwarenessContextsEqual(
-      GetThreadDpiAwarenessContext(),
-      DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-    )
-    .as_bool()
-    {
-      let why = set.err().map(|error| error.to_string()).unwrap_or_default();
-      return Err(format!("It cannot see each monitor in its own scale: {why}"));
-    }
-    // With this every thread that says nothing of COM is in the apartment for many threads, as UI Automation wants it.
-    CoIncrementMTAUsage().map_err(|error| format!("Windows does not let it use COM: {error}"))?;
-  }
-  Ok(())
 }
 
 fn play(mut play: Play, talk: &Arc<Talk>, runs: &Receiver<Run>) {

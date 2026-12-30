@@ -1,16 +1,32 @@
 use std::iter;
+use std::time::Duration;
 
 use simpleharness_link::on_screen::WINDOW_PROPERTY;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
-  GA_ROOT, GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetForegroundWindow,
-  GetGUIThreadInfo, GetPropW, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
-  IsWindow, IsWindowVisible, WINDOW_EX_STYLE,
+  GA_ROOT, GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetCaretBlinkTime, GetClassNameW,
+  GetForegroundWindow, GetGUIThreadInfo, GetPropW, GetWindow, GetWindowLongPtrW, GetWindowRect,
+  GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, WINDOW_EX_STYLE,
 };
 use windows::core::HSTRING;
 
 use super::{Area, Handle};
+
+/// The slowest that the settings of Windows offer. If nothing blinks at all, Windows says that it takes for ever.
+const LONGEST_BLINK: Duration = Duration::from_millis(1200);
+
+impl From<HWND> for Handle {
+  fn from(window: HWND) -> Self {
+    Self(window.0 as isize)
+  }
+}
+
+impl From<Handle> for HWND {
+  fn from(handle: Handle) -> Self {
+    Self(handle.0 as _)
+  }
+}
 
 pub const MOST_OWNERS: usize = 16;
 
@@ -155,4 +171,9 @@ pub fn keyboard_in(thread: u32) -> Option<Keyboard> {
     focus: known(about.hwndFocus),
     active: known(about.hwndActive),
   })
+}
+
+pub fn blinks_every() -> Duration {
+  // SAFETY: it only asks for a setting.
+  Duration::from_millis(unsafe { GetCaretBlinkTime() }.into()).min(LONGEST_BLINK)
 }

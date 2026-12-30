@@ -15,8 +15,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
   WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_USER, WM_VSCROLL,
 };
 
-use super::input::is_extended;
-use super::{NAMES_TOLD, ONLY_A_NUMBER, READ_ONLY, SEVERAL, Went, frame, lines, not_among, out_of_range};
+use crate::hands::act::input::is_extended;
+use crate::hands::act::{NAMES_TOLD, ONLY_A_NUMBER, READ_ONLY, SEVERAL, Went, frame, lines, not_among, out_of_range};
 use crate::hands::patience::LONGEST_ANSWER;
 use crate::hands::stop::View;
 use crate::hands::{App, Button, Handle, Point, Stop, Trouble, Way, window};

@@ -37,7 +37,11 @@ lurq_browser = "0.90.0"
 # As lurq has it.
 objc2 = "0.6.5"
 objc2-app-kit = "0.3.2"
+objc2-core-foundation = "0.3.2"
+objc2-core-graphics = "0.3.2"
 objc2-foundation = "0.3.2"
+objc2-screen-capture-kit = "0.3.2"
+objc2-security = "0.3.2"
 objc2-web-kit = "0.3.2"
 pdf-extract = "0.12.1"
 process-wrap = { version = "11.1", default-features = false, features = ["creation-flags", "job-object", "kill-on-drop", "tokio1"] }

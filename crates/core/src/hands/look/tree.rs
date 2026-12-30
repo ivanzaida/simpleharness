@@ -2,9 +2,8 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use windows::Win32::UI::Accessibility::*;
-
 use super::super::{Area, Control, Handle, Offer, Point, Tells};
+use super::kinds::*;
 
 const DEEPEST: usize = 200;
 const MOST_TOLD_APART: usize = 100_000;

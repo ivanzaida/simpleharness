@@ -70,6 +70,12 @@ windows-sys.workspace = true
 block2.workspace = true
 libc.workspace = true
 objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true
+objc2-foundation.workspace = true
+objc2-screen-capture-kit.workspace = true
+objc2-security.workspace = true
 security-framework.workspace = true
 
 [build-dependencies]
