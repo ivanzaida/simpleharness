@@ -40,6 +40,7 @@ fn whole_moves_its_data_and_finds_all_of_it_there() {
       fs::canonicalize(disk.join("simpleharness/data")),
     );
     assert_eq!(new.unwrap(), now.unwrap());
+    window.press("settings-back");
     window.press("chat-1");
     window.awaits(SAYS);
     assert_eq!(window.text("lines"), seen);
@@ -79,6 +80,7 @@ fn whole_waits_with_the_move_until_the_agents_are_stopped() {
     window.closes_for_the_move();
     let mut window = Window::open(&computer, hands);
     assert!(computer.folder().starts_with(fs::canonicalize(&disk).unwrap()) || computer.folder().starts_with(&disk));
+    window.press("settings-back");
     window.press("chat-1");
     window.last_with_text("try-again-", "Try again");
   });

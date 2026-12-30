@@ -1,4 +1,5 @@
 use std::mem::discriminant;
+use std::time::Duration;
 
 use simpleharness::place::{Dialog, Page, Place};
 use simpleharness_link::chat::{Now, Outcome};
@@ -97,6 +98,8 @@ fn storage_says_where_the_data_are_and_counts_them_only_when_somebody_looks() {
   stage.change(|world| world.storage.as_mut().unwrap().size = Some(640 * MEGABYTES));
   screen.awaits(&format!("Chats, settings, sign-ins and cache. 640 MB in {FROM}"));
   screen.settle();
+  screen.scroll("move-data", 2000.0);
+  screen.settle();
   screen.picture("storage-general");
 }
 
@@ -132,6 +135,8 @@ fn storage_says_why_a_folder_will_not_do() {
   let mut screen = general(&stage);
   screen.click("move-data");
   screen.awaits(r"Z:\ is on a network drive.");
+  screen.settle();
+  screen.scroll("move-data", 2000.0);
   screen.settle();
   screen.picture("storage-refused");
   assert!(screen.desk.dialogs.all().get_untracked().is_empty());
@@ -176,6 +181,9 @@ fn storage_moves_after_the_window_has_let_go_and_closes_it() {
   let mut screen = Screen::on(&stage);
   stores(&stage, Stands::Begins);
   screen.awaits("Moving app data");
+  screen.settle();
+  assert_eq!((stage.web().ends(), asked(&stage, &Ask::LeavesData)), (0, 0), "the pages may still be drawn");
+  screen.wait(Duration::from_secs(1));
   screen.until("the browser has ended", |_| asked(&stage, &Ask::LeavesData) == 1);
   assert_eq!(stage.web().ends(), 1);
   let (done, total) = (214 * MEGABYTES, 640 * MEGABYTES);
@@ -195,6 +203,9 @@ fn storage_that_was_not_moved_is_said_once() {
   let stage = idle();
   let mut screen = Screen::on(&stage);
   stores(&stage, Stands::Begins);
+  screen.awaits("Moving app data");
+  screen.settle();
+  screen.wait(Duration::from_secs(1));
   screen.until("the browser has ended", |_| asked(&stage, &Ask::LeavesData) == 1);
   let why = Told::said("The drive is full.");
   stores(&stage, Stands::NotMoved { why });

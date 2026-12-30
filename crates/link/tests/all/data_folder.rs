@@ -104,7 +104,7 @@ fn data_folder_can_be_chosen_by_the_folder_around_it() {
 fn data_folder_is_not_guessed_when_the_file_cannot_be_read() {
   let pc = Pc::new();
   has_data(&pc.home);
-  for broken in ["", "{", "[]"] {
+  for broken in ["", "{", "[]", "{}", r#"{"folder":"data"}"#] {
     fs::write(pc.home.join(FILE), broken).unwrap();
     assert!(matches!(pc.home().find(), Err(Missing::File(_))), "{broken}");
   }

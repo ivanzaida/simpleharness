@@ -79,9 +79,18 @@ programs runs, the installer changes nothing and says so. An older version is re
 
 Remove **simpleharness** under Installed apps in the settings of Windows. That leaves what is yours, and a new install finds it again:
 
-- **Chats and settings** lie in `%LOCALAPPDATA%\simpleharness`. To take them away too, delete this folder.
+- **Chats, settings and sign-ins** lie in one folder. Before you remove the app, look in Settings under General: **Storage** says which.
+  It is `data` beside `simpleharness.exe`, `%LOCALAPPDATA%\simpleharness` if you had an earlier version, or where you moved it. To take
+  them away too, delete this folder and `%LOCALAPPDATA%\simpleharness`, in which `data-folder.json` names it.
 - **Keys and tokens** are in Windows Credential Manager, under Windows Credentials. Their names begin with `simpleharness/`: open each
   and choose Remove.
+
+### Move your data
+
+**Move** in Settings under General, **Storage**, takes chats, settings, sign-ins and cache to another folder or drive. It waits for agents
+or stops them, copies everything, compares it, and opens the app on the new folder. Only then is the old one deleted. If anything goes
+wrong before that, or you cancel, the app goes on with the old folder. A network drive is refused. If the folder is not there later, for its
+drive is not connected, the app says so and lets you try again or choose the folder. On a Mac the data stay in Application Support.
 
 ### Updates
 
@@ -95,7 +104,8 @@ accounts. With the same look the app reads a public list on GitHub that says whi
 Nothing is sent for that but the request itself. To send nothing at all, switch off **Look for updates once a day** in Settings under General.
 
 If an update fails, the old version opens again and says why. If a new version is installed but does not start, go back to the one before.
-First find its package in `%LOCALAPPDATA%\simpleharness\updates\previous`: it has the older version in its name. Only if it is there, remove
+First find its package in `updates\previous` in the folder that **Storage** names, or `data-folder.json` in
+`%LOCALAPPDATA%\simpleharness` if the app does not open: it has the older version in its name. Only if it is there, remove
 **simpleharness** under Installed apps and open the package. Your chats, keys and settings stay. The app puts the package of each version
 there that it installs, and before the next update looks whether it still is, byte for byte, the one that was signed.
 

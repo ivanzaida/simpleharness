@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::told::Told;
 
-/// Where the data of the app lies, if it can be moved from here.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Storage {
   pub folder: String,

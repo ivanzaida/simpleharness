@@ -33,10 +33,8 @@ const ROUNDS: usize = 3;
 
 type Opens = dyn Fn() -> io::Result<()> + Send + Sync;
 
-/// What the runner needs to move the data.
 #[derive(Clone)]
 pub struct Means {
-  /// Where the small file lies.
   pub home: PathBuf,
   pub opens_the_app: Arc<Opens>,
 }
@@ -208,7 +206,10 @@ struct Copy<'a> {
 impl Copy<'_> {
   fn one(&mut self, listed: &Listed) -> Result<(), Stopped> {
     let (from, to) = (self.from.join(&listed.path), self.to.join(&listed.path));
+    // One that has gone meanwhile is found by the next look at all of them.
+    let is_gone = fs::symlink_metadata(&from).is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
     match listed.kind {
+      _ if is_gone => Ok(()),
       Kind::Folder => match fs::create_dir(&to) {
         Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(not_copied(&from, &error)),
         _ => Ok(()),

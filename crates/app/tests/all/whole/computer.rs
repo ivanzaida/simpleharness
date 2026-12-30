@@ -88,7 +88,6 @@ impl Computer {
     &self.door.data
   }
 
-  /// Where the data are now.
   #[cfg(windows)]
   pub fn folder(&self) -> PathBuf {
     self.door.folder()

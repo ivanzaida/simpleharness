@@ -132,7 +132,8 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   you build one. A component that stands on no page of it fails the tests.
 - `crates/app`: the desktop app, on `ui`. It fills the components with what a runner says and has no look of its own. It depends on
   `link` and never on `core`: it opens no file, starts no program and asks a runner for everything, for a runner may be on
-  another computer one day. Three exceptions. Its panics go into `faults.txt` in the folder of the data, and at its start it looks
+  another computer one day. Four exceptions. On Windows it finds the folder of the data, `src/data.rs`, for no runner can start
+  without it: it reads and writes the small file that names it, `data-folder.json`, and makes the first folder. Its panics go into `faults.txt` in the folder of the data, and at its start it looks
   there, and in what Windows has recorded of its own crashes, for one that nobody has seen. The browser in the side pane, `src/web/`
   with `lurq_browser`, keeps a folder of its own and starts the engine of the system, that of Edge or WebKit. `simpleharness.exe --on-screen`, `src/on_screen/`, is a program of
   its own that draws over the programs of a person: it may ask Windows where their windows are and be told when one changes, never

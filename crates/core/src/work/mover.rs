@@ -157,10 +157,16 @@ impl Service for Mover {
         Ask::Follow => self.follow(window)?,
         Ask::DoNotMove => self.is_cancelled.store(true, Ordering::Relaxed),
         Ask::LeavesData | Ask::LooksAt(_) | Ask::StopAll | Ask::KeepWorking => {}
+        // It has saved all of it before the move, and waits for this before it closes.
+        Ask::Remember(_) => {}
         Ask::Remembered => return Ok(Reply::Remembered(None)),
         _ => {
-          // The window shows all as it was meanwhile, and a refusal would show in the chat.
-          window.gone().await;
+          // The window shows all as it was meanwhile, and a refusal would show in the chat. Later it would keep it from closing.
+          let mut now = self.now.subscribe();
+          tokio::select! {
+            () = window.gone() => {}
+            _ = now.wait_for(|now| now.stands == Stands::Over) => {}
+          }
           return Err(refused(told!("storage.moves")));
         }
       }

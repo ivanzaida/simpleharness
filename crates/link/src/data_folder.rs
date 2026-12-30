@@ -1,5 +1,3 @@
-//! Where the data of the app lies on Windows: the window finds it here and hands it to the runner, and the runner moves it.
-
 #[cfg_attr(target_os = "macos", path = "data_folder/mac.rs")]
 #[cfg_attr(windows, path = "data_folder/windows.rs")]
 mod system;
@@ -172,7 +170,14 @@ impl Home {
 
   pub fn read(&self) -> io::Result<Option<Place>> {
     match fs::read(self.folder.join(FILE)) {
-      Ok(json) => Ok(Some(serde_json::from_slice(&json)?)),
+      Ok(json) => {
+        let place: Place = serde_json::from_slice(&json)?;
+        // Another version or a person can have written it.
+        match place.folder.is_absolute() {
+          true => Ok(Some(place)),
+          false => Err(io::Error::new(io::ErrorKind::InvalidData, "it names no folder")),
+        }
+      }
       Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
       Err(error) => Err(error),
     }

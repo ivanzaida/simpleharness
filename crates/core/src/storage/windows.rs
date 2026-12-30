@@ -77,7 +77,7 @@ pub fn links(like: &Path, target: &Path, link: &Path) -> io::Result<()> {
 
 /// Unlike the other kind of link anybody may make one, but the standard library cannot.
 fn junction(target: &Path, link: &Path) -> io::Result<()> {
-  let shown: Vec<u16> = super::shown(target).encode_utf16().collect();
+  let shown: Vec<u16> = super::shown(target).replace('/', r"\").encode_utf16().collect();
   let mut real: Vec<u16> = r"\??\".encode_utf16().collect();
   real.extend(&shown);
   let (shown_size, real_size) = (shown.len() * 2, real.len() * 2);

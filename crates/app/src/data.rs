@@ -1,5 +1,3 @@
-//! Finds the folder of the data for the window. The runner is started on it, and does all else in it.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
