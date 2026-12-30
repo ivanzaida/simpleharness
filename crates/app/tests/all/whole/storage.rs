@@ -191,7 +191,10 @@ fn whole_moves_nothing_into_a_project_not_even_one_that_is_added_while_it_waits(
     window.press("move-when-done");
     window.awaits("when all is done.");
     let added = Ask::Change(Change::AddProject(disk.display().to_string()));
-    window.desk.known.tells(added);
+    let runtime = Runtime::new().unwrap();
+    let (link, heard) = runtime.block_on(Link::<Messages>::open(&*computer.runner())).unwrap();
+    runtime.block_on(link.ask(added)).unwrap().unwrap();
+    drop((link, heard));
     let settings = window.desk.known.settings();
     window.until("it is a project", |_| settings.get_untracked().projects.len() == 2);
     window.press("move-data");
