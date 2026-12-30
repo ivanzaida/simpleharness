@@ -465,6 +465,47 @@ async fn conversation_message_that_is_sent_now_is_the_next_one() {
 }
 
 #[tokio::test]
+async fn conversation_messages_sent_before_a_turn_begins_go_in_that_order() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([hangs(vec![]), answers("A."), answers("B."), answers("C.")]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  for words in ["X", "B", "A"] {
+    waits(&chat, words, "Codex").await;
+  }
+  in_time(chat.stop()).await;
+  shown
+    .until_waiting(&[("X", NOT_SENT), ("B", NOT_SENT), ("A", NOT_SENT)])
+    .await;
+  let [a, b] = ["A", "B"].map(|words| shown.number(words));
+  assert!(chat.send_now(a).unwrap());
+  assert!(!chat.send_now(b).unwrap(), "the first of them begins the turn");
+  assert!(!chat.send_now(b).unwrap(), "pressed twice, it stays behind");
+  chat.wait_first(message("C"), begun_by("Codex"), None).await.unwrap();
+  shown
+    .until_waiting(&[
+      ("A", Goes::Now),
+      ("B", after("Codex")),
+      ("X", NOT_SENT),
+      ("C", after("Codex")),
+    ])
+    .await;
+  assert!(!chat.send_now(shown.number("X")).unwrap());
+  let line = [
+    ("A", Goes::Now),
+    ("B", after("Codex")),
+    ("C", after("Codex")),
+    ("X", after("Codex")),
+  ];
+  shown.until_waiting(&line).await;
+  for (turn, number) in [(2, a), (3, b)] {
+    assert_eq!(begins_next(&chat, by("Codex", &agent)).await, number);
+    shown.until_ended(turn).await;
+  }
+}
+
+#[tokio::test]
 async fn conversation_first_that_was_not_sent_goes_and_one_in_the_box_does_not() {
   let runner = Runner::new().await;
   let chat = runner.chat().await;
