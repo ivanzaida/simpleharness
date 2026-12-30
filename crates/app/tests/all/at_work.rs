@@ -191,14 +191,14 @@ fn painted(screen: &mut Screen<'_>) -> Painted {
   let view = screen.bounds("lines-in-sight");
   let chat = shown(screen);
   let list = screen.drawn();
-  let is_in_view = |x: f32, y: f32| {
-    (view.x..view.x + view.width).contains(&x) && (view.y..view.y + view.height).contains(&y)
-  };
+  let is_in_view =
+    |x: f32, y: f32| (view.x..view.x + view.width).contains(&x) && (view.y..view.y + view.height).contains(&y);
   let middle = |glyph: &GlyphCmd| glyph.y + glyph.height / 2.0;
   let last = dots(screen).pop().expect("the line at work is always there");
-  let first_letter = list.glyphs.iter().filter(|glyph| {
-    is_in_view(glyph.x, glyph.y) && glyph.x > last.x && (middle(glyph) - last.y).abs() < LINE
-  });
+  let first_letter = list
+    .glyphs
+    .iter()
+    .filter(|glyph| is_in_view(glyph.x, glyph.y) && glyph.x > last.x && (middle(glyph) - last.y).abs() < LINE);
   let first_letter = first_letter.min_by(|one, other| one.x.total_cmp(&other.x));
   let work = middle(first_letter.expect("it says something"));
   let in_view = list.glyphs.iter().filter(|glyph| is_in_view(glyph.x, glyph.y));

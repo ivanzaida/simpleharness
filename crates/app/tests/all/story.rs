@@ -4734,9 +4734,7 @@ fn story_repeated_tools_keep_their_answers_and_an_earlier_failure_is_quiet() {
   chat.uses("a", "another__tool", json!({}), "done");
   let shown = last_step(&chat);
   assert_eq!(step_says(&shown), "Used pencil, multica and 1 more (3 s)");
-  let Opens::Steps(inside) = &shown.opens else {
-    panic!()
-  };
+  let Opens::Steps(inside) = &shown.opens else { panic!() };
   assert_eq!(says(&inside[0]), "Used `pencil execute` (3 times, 3 s)");
   let Opens::Steps(all) = &step_of(&inside[0]).opens else {
     panic!()
@@ -4815,9 +4813,7 @@ fn story_a_server_tool_allowed_for_the_chat_keeps_its_name_on_later_calls() {
   assert_eq!(shown, told_of(&chat.entries, 1, &[]));
   let shown = last_step(&chat);
   assert_eq!(step_says(&shown), "Used My Notes");
-  let Opens::Steps(inside) = &shown.opens else {
-    panic!()
-  };
+  let Opens::Steps(inside) = &shown.opens else { panic!() };
   assert_eq!(read(inside), ["Used `My Notes add.note` (3 times)"]);
   let Opens::Steps(calls) = &step_of(&inside[0]).opens else {
     panic!()
@@ -5235,14 +5231,24 @@ fn story_a_turn_that_is_over_has_the_sum_of_all_its_steps() {
   chat.calls("e", "edit_file", json!({"path": "b"}));
   chat.edits("e", edited("b", 9, 5, who("Codex")));
   chat.gives("e", "Done");
-  chat.uses("p", "update_plan", plan(&[("Fix", "completed")]), "The user sees the plan.");
+  chat.uses(
+    "p",
+    "update_plan",
+    plan(&[("Fix", "completed")]),
+    "The user sees the plan.",
+  );
   chat.add(What::SaidMeanwhile("Also c.".into()));
   chat.calls("x", "run_command", json!({"command": "cargo test"}));
   chat.fails("x", "gone");
   chat.wait(3);
   chat.text("It does not work.");
   assert_eq!(sums(&chat), [None, None], "not before it is over");
-  let began = chat.entries.iter().find(|entry| matches!(entry.what, What::Begun(_))).unwrap().at;
+  let began = chat
+    .entries
+    .iter()
+    .find(|entry| matches!(entry.what, What::Begun(_)))
+    .unwrap()
+    .at;
   let took = chat.at - began;
   chat.ends(Ended::Done);
   let all = Sum {

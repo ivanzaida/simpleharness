@@ -172,7 +172,10 @@ impl From<UnderMessage> for Element {
         // Beside a long reason in a narrow window the sum goes, and the buttons stay.
         let row = row.min_width(0.0).flex_shrink(1.0);
         let acts = Row::new().flex_shrink(0.0).spacing(Space::Xxs).with_children(acts);
-        row.with_children(has_acts.then_some(acts)).child(when).with_children(sum)
+        row
+          .with_children(has_acts.then_some(acts))
+          .child(when)
+          .with_children(sum)
       }
     };
     row.into()
