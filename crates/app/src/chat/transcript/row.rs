@@ -46,7 +46,7 @@ use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::place::Pane;
 use crate::side::helpers::{HelperTask, HelperTaskProps};
-use crate::story::{Key, Line, Opens, Says, Showed, WokenBy};
+use crate::story::{Key, Line, Opens, Says, Showed, WokenBy, line_of_thought};
 
 const WIDEST: f32 = 720.0;
 const BESIDE: f32 = 46.0;
@@ -245,6 +245,12 @@ fn has_what_keeps_clear(item: &Item, line: Option<&Line>) -> bool {
   }
 }
 
+fn line_of_thought_beside(of: &TranscriptProps, lines: &[Arc<Line>], key: Key) -> Option<Arc<Line>> {
+  let Key::Entry(first) = key else { return None };
+  let in_lines = line_of_thought(lines, first).cloned();
+  in_lines.or_else(|| line_of_thought(&of.work()?.made.lines, first).cloned())
+}
+
 pub struct LineRow {
   line: Memo<Option<Arc<Line>>>,
   grows: Memo<bool>,
@@ -309,7 +315,9 @@ impl Component for LineRow {
       if let Some(line) = lines.get(at).filter(is_it) {
         return Some(line.clone());
       }
-      let at = lines.iter().position(|line| is_it(&line))?;
+      let Some(at) = lines.iter().position(|line| is_it(&line)) else {
+        return line_of_thought_beside(&of, &lines, key?);
+      };
       was_at.store(at, Ordering::Relaxed);
       Some(lines[at].clone())
     });

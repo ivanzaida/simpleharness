@@ -660,8 +660,9 @@ What the screens share:
   - Whenever steps leave this line for the grey one, they are folded there, also those that you had opened, whatever the reason is:
     a text, an approval, a question, a plan to accept, a summary of the chat or the end of the turn. This goes before "What you have
     opened stays open", which holds for what you open in the grey line itself. A chat at its end stays there, and one that you have
-    scrolled up does not move. A thought was never in this line: one that you have opened stays open, and so does the grey line that
-    it goes into.
+    scrolled up does not move.
+  - A thought that you have opened in a line of its own opens no other line. When it goes into a folded one, that one stays folded,
+    and the thought keeps its own line with its words next to it until you open the other.
   - What always stands alone, such as a helper or a command in the background, has its line above this one. It is not counted, and
     the count goes on over it.
   - While a question or an approval waits and nothing else runs, the steps so far are in the grey line above it, and in

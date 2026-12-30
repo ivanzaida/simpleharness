@@ -129,6 +129,7 @@ impl Component for AtWorkLine {
           });
         }
         unfolds(&of.chat, of.helper, &work, !was_open);
+        thought::goes_inside(&of.chat, &steps);
       })
     };
     let on_link = {

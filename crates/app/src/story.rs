@@ -105,6 +105,17 @@ pub fn thought_in(line: &Line, first: u64) -> Option<&Thinking> {
   }
 }
 
+pub fn line_of_thought(lines: &[Arc<Line>], first: u64) -> Option<&Arc<Line>> {
+  lines.iter().find_map(|line| match &line.says {
+    Says::Thought(thought) => (thought.first == first).then_some(line),
+    Says::Step(Step {
+      opens: Opens::Steps(inside),
+      ..
+    }) => line_of_thought(inside, first),
+    _ => None,
+  })
+}
+
 /// It is the same when the chat is read once more: what the person has opened is found again by it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Key {

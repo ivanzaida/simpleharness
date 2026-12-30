@@ -16,7 +16,7 @@ use super::ALL;
 use crate::chat::transcript::ROW_OF_A_STEP;
 use crate::chat::transcript::reading::Reading;
 use crate::known::{Fold, OpenChat};
-use crate::story::{Key, Thinking, ThoughtEnd, thought_in};
+use crate::story::{Key, Line, Thinking, ThoughtEnd, thought_in};
 
 const FOLDS_IN: Duration = Duration::from_millis(160);
 
@@ -30,6 +30,10 @@ struct Changes(u64);
 /// Those that were over while one read further up. They fold once one is back at the end.
 #[derive(Clone, Default, PartialEq)]
 pub struct Held(pub Arc<[Thinking]>);
+
+/// Those that one has opened in a line of their own. They keep it next to a folded line that they go into.
+#[derive(Clone, Default, PartialEq)]
+pub struct Beside(pub Arc<[u64]>);
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Folds(Option<f32>);
@@ -58,6 +62,25 @@ pub fn is_open(chat: &OpenChat, thought: &Thinking) -> bool {
 
 pub fn held(chat: &OpenChat) -> Signal<Held> {
   chat.own(Key::Entry(0))
+}
+
+pub fn beside(chat: &OpenChat) -> Signal<Beside> {
+  chat.own(Key::Entry(0))
+}
+
+pub fn goes_beside(chat: &OpenChat, thought: u64) {
+  let Beside(all) = beside(chat).get_untracked();
+  if !all.contains(&thought) {
+    beside(chat).set(Beside(all.iter().copied().chain([thought]).collect()));
+  }
+}
+
+/// Whoever presses the line that they went into has them in there from then on.
+pub fn goes_inside(chat: &OpenChat, lines: &[Arc<Line>]) {
+  let Beside(all) = beside(chat).get_untracked();
+  let is_in = |thought: &&u64| lines.iter().any(|line| thought_in(line, **thought).is_some());
+  let left: Arc<[u64]> = all.iter().filter(|thought| !is_in(thought)).copied().collect();
+  set(&beside(chat), Beside(left));
 }
 
 fn has_words(thought: &Thinking) -> bool {

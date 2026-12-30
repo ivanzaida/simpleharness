@@ -5,12 +5,13 @@ use simpleharness_ui::signals::set;
 
 use crate::chat::at_work::{is_unfolded, unfolds};
 use crate::chat::step::output::forget;
+use crate::chat::step::thought::{Beside, beside, goes_beside};
 use crate::known::{Fold, OpenChat};
-use crate::story::{AtWork, Key, Line, Opens, Says, Step, Told};
+use crate::story::{AtWork, Key, Line, Opens, Says, Step, Told, line_of_thought};
 
 pub(crate) fn keep_open(chat: &OpenChat, told: &Told) {
   let (lines, work) = (chat.lines.get_untracked(), chat.work.get_untracked());
-  let thought = chat.thinking.get_untracked().map(|thought| Key::Entry(thought.first));
+  let thought = chat.thinking.get_untracked().map(|thought| thought.first);
   let of = Whose { chat, helper: None };
   let now = Stands::of(&told.lines, &told.work);
   of.regroup(&Stands::of(&lines, &work), &now, thought);
@@ -51,8 +52,9 @@ impl<'s> Stands<'s> {
 }
 
 impl Whose<'_> {
-  /// `thought` had no line yet, as the steps that ran: they can join a group at once.
-  fn regroup(&self, old: &Stands, new: &Stands, thought: Option<Key>) {
+  /// `thought` had no line yet, as the steps that ran: they can join a group at once. A thought opens no group, for with it
+  /// all steps would be open that one has not opened.
+  fn regroup(&self, old: &Stands, new: &Stands, thought: Option<u64>) {
     let (chat, was_at_work, at_work) = (self.chat, old.at_work(), new.at_work());
     let is_same = std::ptr::eq(was_at_work, at_work) || was_at_work.is_empty() && at_work.is_empty();
     if Arc::ptr_eq(old.lines, new.lines) && is_same {
@@ -73,7 +75,8 @@ impl Whose<'_> {
       .filter(|old| new.work.is_none_or(|new| new.behind != old.behind));
     if let Some(work) = leaves {
       let steps = work.made.lines.iter().chain(work.running.iter());
-      steps.for_each(|line| fold(chat, line));
+      let Beside(stay) = beside(chat).get_untracked();
+      steps.for_each(|line| fold(chat, line, &stay));
       unfolds(chat, self.helper, work, false);
     }
     let was_unfolded = was_unfolded && leaves.is_none();
@@ -83,8 +86,18 @@ impl Whose<'_> {
     let mut keep = HashSet::new();
     let ran = old.work.filter(|_| was_unfolded).into_iter();
     let ran = ran.flat_map(|work| work.running.iter()).map(|line| line.key);
-    let live = thought.into_iter().chain(ran);
-    keep.extend(live.filter(|key| chat.fold(*key).get_untracked() == Fold::Open));
+    keep.extend(ran.filter(|key| chat.fold(*key).get_untracked() == Fold::Open));
+    let thoughts = gone.iter().filter_map(|line| match &line.says {
+      Says::Thought(thought) => Some(thought.first),
+      _ => None,
+    });
+    let thoughts = thoughts.chain(thought).filter(|_| self.helper.is_none());
+    for first in thoughts.filter(|first| chat.fold(Key::Entry(*first)).get_untracked() == Fold::Open) {
+      let in_group = line_of_thought(come, first).is_some() && come.iter().all(|line| line.key != Key::Entry(first));
+      if in_group || line_of_thought(at_work, first).is_some() {
+        goes_beside(chat, first);
+      }
+    }
     collect(chat, gone, false, &mut keep);
     if was_unfolded {
       collect(chat, was_at_work, true, &mut keep);
@@ -142,8 +155,9 @@ fn has(line: &Line, key: Key) -> bool {
   line.key == key || inside.iter().any(|line| has(line, key))
 }
 
-fn fold(chat: &OpenChat, line: &Line) {
-  if is_open(chat, line) {
+fn fold(chat: &OpenChat, line: &Line, stay: &[u64]) {
+  let stays = matches!(&line.says, Says::Thought(thought) if stay.contains(&thought.first));
+  if !stays && is_open(chat, line) {
     forget(chat, line.key);
     chat.fold(line.key).set(Fold::AsItBegins);
   }
@@ -152,7 +166,7 @@ fn fold(chat: &OpenChat, line: &Line) {
     ..
   }) = &line.says
   {
-    inside.iter().for_each(|line| fold(chat, line));
+    inside.iter().for_each(|line| fold(chat, line, stay));
   }
 }
 
@@ -163,7 +177,7 @@ fn collect(chat: &OpenChat, lines: &[Arc<Line>], in_group: bool, keep: &mut Hash
     } else if in_group && matches!(line.key, Key::Entry(_)) {
       // A visible file link has no fold of its own when a new subgroup forms around it.
       keep.insert(line.key);
-    } else if is_open(chat, line) {
+    } else if matches!(line.says, Says::Step(_)) && is_open(chat, line) {
       keep.insert(line.key);
       if let Says::Step(Step {
         opens: Opens::Steps(children),

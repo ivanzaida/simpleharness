@@ -19,9 +19,11 @@ use super::reading::Reading;
 use super::row::{BETWEEN_PARTS, LineRow, OnPress, ROW, ROW_OF_A_STEP, RowProps, about, about_text, leads_there};
 use super::under::{BETWEEN_BLOCKS, Part, Pointed, ROW_BELOW, Under};
 use super::{ALL, TranscriptProps, reading_of};
-use crate::chat::step::thought::{self, Held, held};
+use crate::chat::at_work::is_unfolded;
+use crate::chat::step::thought::{self, Beside, Held, beside, held};
 use crate::desk::Desk;
-use crate::story::{Does, Key, Line, Says, Showed, Thinking, thought_in};
+use crate::known::Fold;
+use crate::story::{Does, Key, Line, Says, Showed, Thinking, line_of_thought, thought_in};
 
 pub const BELOW_UNREAD: f32 = Space::Sm.px();
 
@@ -209,13 +211,20 @@ fn is_the_plan_at_work(line: &Line) -> bool {
 struct Stands<'s> {
   live: Option<&'s Thinking>,
   held: &'s Held,
+  beside: &'s [u64],
   at_work: &'s [Arc<Line>],
+  is_unfolded: bool,
   works: bool,
 }
 
 /// The row under a message or a reply stands in the space that is there anyway, and below the last line there is room for
 /// it while its turn goes on, so that nothing has to move when it comes.
-fn items(lines: &[Arc<Line>], stands: &Stands, is_open: impl Fn(&Thinking) -> bool) -> Vec<Item> {
+fn items(
+  lines: &[Arc<Line>],
+  stands: &Stands,
+  is_open: impl Fn(&Thinking) -> bool,
+  is_folded: impl Fn(&Line) -> bool,
+) -> Vec<Item> {
   let words = |thought: &Thinking, head, is_open: bool| {
     let first = thought.first;
     let parts = Thought::parts_of(&thought.words).take_while(move |_| is_open);
@@ -227,13 +236,34 @@ fn items(lines: &[Arc<Line>], stands: &Stands, is_open: impl Fn(&Thinking) -> bo
     });
     parts.collect::<Vec<_>>()
   };
+  // Of those that are folded into these lines, what one has opened or still reads stays where it is.
+  let Held(held) = stands.held;
+  let shown = |lines: &[Arc<Line>], is_folded: bool, head| {
+    let own = stands.beside.iter().filter(|_| is_folded);
+    let own = own.filter_map(|first| Some((*first, line_of_thought(lines, *first)?)));
+    let own = own.map(|(first, line)| {
+      let own = Item::Line {
+        line: line.clone(),
+        at: 0,
+        above: BETWEEN_PARTS,
+        head,
+        beside: None,
+      };
+      let words = thought_in(line, first).map(|thought| words(thought, head, is_open(thought)));
+      (first, [own].into_iter().chain(words.into_iter().flatten()).collect())
+    });
+    let read = held.iter().filter(|held| !stands.beside.contains(&held.first));
+    let read = read.filter(|held| line_of_thought(lines, held.first).is_some());
+    let mut all: Vec<(u64, Vec<Item>)> = own
+      .chain(read.map(|held| (held.first, words(held, head, true))))
+      .collect();
+    all.sort_by_key(|(first, _)| *first);
+    all
+  };
   let mut items = Vec::with_capacity(lines.len() + 2);
   let mut reply: Option<Reply> = None;
   let mut woken_before = false;
-  // One that one still reads stays where it is, also once it is folded into those steps.
-  let Held(held) = stands.held;
-  let is_at_work = |held: &&Thinking| stands.at_work.iter().any(|line| thought_in(line, held.first).is_some());
-  let mut at_work = held.iter().filter(is_at_work).peekable();
+  let mut behind = 0;
   for (at, line) in lines.iter().enumerate() {
     let begins = matches!(line.says, Says::You { .. } | Says::OwnMessage(_) | Says::Agent { .. });
     let is_woken = matches!(line.says, Says::Woken(_));
@@ -274,15 +304,12 @@ fn items(lines: &[Arc<Line>], stands: &Stands, is_open: impl Fn(&Thinking) -> bo
       None => begins.then_some(line.key),
     };
     if let Says::Thought(thought) = &line.says {
-      while let Some(before) = at_work.next_if(|held| held.first < thought.first) {
-        items.extend(words(before, head, true));
-      }
+      let mut before = shown(stands.at_work, !stands.is_unfolded, head);
+      before.retain(|(first, _)| (behind..thought.first).contains(first));
+      items.extend(before.into_iter().flat_map(|(_, items)| items));
+      behind = thought.first;
     }
-    let held: Vec<_> = held
-      .iter()
-      .filter(|held| thought_in(line, held.first).is_some())
-      .collect();
-    let line_comes_later = !held.is_empty() && matches!(line.says, Says::Thought(_));
+    let line_comes_later = matches!(&line.says, Says::Thought(of) if held.iter().any(|held| held.first == of.first));
     let mut beside = None;
     let above = match line.says {
       // Its button is higher than the line at work was, and reaches as far above and below.
@@ -307,7 +334,8 @@ fn items(lines: &[Arc<Line>], stands: &Stands, is_open: impl Fn(&Thinking) -> bo
     if let Says::Thought(thought) = &line.says {
       items.extend(words(thought, head, line_comes_later || is_open(thought)));
     } else {
-      items.extend(held.into_iter().flat_map(|held| words(held, head, true)));
+      let shown = shown(std::slice::from_ref(line), is_folded(line), head);
+      items.extend(shown.into_iter().flat_map(|(_, items)| items));
     }
     if let Says::OwnMessage(own) = &line.says {
       items.push(Item::Under {
@@ -325,9 +353,10 @@ fn items(lines: &[Arc<Line>], stands: &Stands, is_open: impl Fn(&Thinking) -> bo
   let is_named = reply.is_some();
   let reply = reply.filter(|reply| !reply.has_its_row);
   items.extend(reply.and_then(|reply| reply.row_below()));
-  let read = at_work.flat_map(|held| words(held, head, true)).collect::<Vec<_>>();
+  let mut read = shown(stands.at_work, !stands.is_unfolded, head);
+  read.retain(|(first, _)| *first >= behind);
   let plan = items.pop_if(|item| stands.works && matches!(item, Item::Line { line, .. } if is_the_plan_at_work(line)));
-  items.extend(read);
+  items.extend(read.into_iter().flat_map(|(_, items)| items));
   if let Some(live) = stands.live {
     items.extend(words(live, head, is_open(live)));
   }
@@ -361,9 +390,12 @@ fn is_in_place_of_the_work(line: &Line) -> bool {
 pub fn thought_of(of: &TranscriptProps, first: u64) -> Option<Thinking> {
   let (lines, live, Held(held)) = (of.lines(), of.chat.thinking.get(), held(&of.chat).get());
   let held = held.iter().chain(&live).find(|thought| thought.first == first);
-  held
-    .cloned()
-    .or_else(|| lines.iter().rev().find_map(|line| thought_in(line, first).cloned()))
+  let in_lines = || lines.iter().rev().find_map(|line| thought_in(line, first).cloned());
+  let at_work = || {
+    let work = of.work()?;
+    work.made.lines.iter().find_map(|line| thought_in(line, first).cloned())
+  };
+  held.cloned().or_else(in_lines).or_else(at_work)
 }
 
 struct Reply<'l> {
@@ -432,16 +464,25 @@ impl Component for Lines {
         Arc::new(match of.helper {
           None => {
             thought::hears_changes(&of.chat);
-            let (live, held) = (of.chat.thinking.get(), held(&of.chat).get());
+            let (live, held, Beside(beside)) = (of.chat.thinking.get(), held(&of.chat).get(), beside(&of.chat).get());
             // Else each step would lay out all lines anew.
-            let work = (!held.0.is_empty()).then(|| of.work()).flatten();
+            let has_any = !held.0.is_empty() || !beside.is_empty();
+            let work = has_any.then(|| of.work()).flatten();
             let stands = Stands {
               live: live.as_ref(),
               held: &held,
+              beside: &beside,
               at_work: work.as_ref().map_or(&[], |work| &work.made.lines),
+              is_unfolded: work.as_ref().is_some_and(|work| is_unfolded(&of.chat, None, work)),
               works,
             };
-            let mut items = items(&lines, &stands, |thought| thought::is_open(&of.chat, thought));
+            let is_folded = |line: &Line| of.chat.fold(line.key).get_untracked() != Fold::Open;
+            let mut items = items(
+              &lines,
+              &stands,
+              |thought| thought::is_open(&of.chat, thought),
+              is_folded,
+            );
             let (waiting, asked) = (of.chat.waiting.get(), of.chat.asked_back.get());
             let unread = waiting.iter().filter(|row| row.goes == Goes::Unread);
             let held = of.chat.held.get();

@@ -110,6 +110,9 @@ impl Component for StepLine {
         let line = now(&line);
         if let Says::Thought(thought) = &line.says {
           thought::toggle(&chat, thought, reading.as_ref(), &element, nested);
+          if nested {
+            thought::goes_inside(&chat, &[line]);
+          }
           return;
         }
         let Says::Step(step) = &line.says else { return };
@@ -130,6 +133,7 @@ impl Component for StepLine {
           reading.opens(&element);
         }
         fold.set(if was_open { Fold::Folded } else { Fold::Open });
+        thought::goes_inside(&chat, &[line]);
       })
     };
     let on_link = {

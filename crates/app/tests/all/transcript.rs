@@ -2498,6 +2498,10 @@ fn parts_built(screen: &Screen<'_>, thought: &str) -> Vec<usize> {
   parts
 }
 
+fn is_expanded(screen: &mut Screen<'_>, id: &str) -> bool {
+  screen.said(id, "a11y_expanded").as_deref() == Some("true")
+}
+
 fn part_in_view(screen: &mut Screen<'_>, thought: &str) -> String {
   let parts = parts_built(screen, thought);
   let view = screen.bounds("lines");
@@ -2760,7 +2764,126 @@ fn thought_being_read_stays_in_view_when_it_joins_a_group() {
     assert!(screen.is_there(&seen), "live: {is_live}, {}", screen.texts());
     let after = read(&mut screen);
     assert!((after - before).abs() < 0.02, "live: {is_live}, {before} {after}");
+    if is_live {
+      continue;
+    }
+
+    screen.scroll("lines", -1_000_000.0);
+    screen.settle();
+    let group = step(&mut screen, "Explored 3 files");
+    let own = step(&mut screen, "Thought");
+    assert!(!is_expanded(&mut screen, &group));
+    assert!(is_expanded(&mut screen, &own));
+    assert!(!screen.shows("0.rs") && !screen.shows("1.rs"), "{}", screen.texts());
   }
+}
+
+#[test]
+fn thought_that_is_open_opens_no_group_and_stands_next_to_it_until_that_is_opened() {
+  let mut chat = begun("Check.");
+  chat.step(Step::Thought(clues(0, 5)));
+  for path in ["0.rs", "1.rs"] {
+    chat.uses(path, "read_file", json!({ "path": path }), "1");
+  }
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let own = step(&mut screen, "Thought");
+  screen.click(&own);
+  screen.awaits("Clue 0 ");
+  stage.chat(CSV, |chat| chat.text("Found it."));
+  screen.awaits("Found it.");
+  screen.settle();
+
+  let group = step(&mut screen, "Explored 2 files");
+  let stands_next_to_it = |screen: &mut Screen<'_>, is_open: bool| {
+    assert!(!is_expanded(screen, &group));
+    assert_eq!(is_expanded(screen, &own), is_open);
+    assert_eq!(screen.shows("Clue 0 "), is_open);
+    assert!(!screen.shows("0.rs") && !screen.shows("1.rs"), "{}", screen.texts());
+    assert!(screen.bounds(&own).y > screen.bounds(&group).y);
+  };
+  stands_next_to_it(&mut screen, true);
+  for is_open in [false, true] {
+    screen.wait(Duration::from_secs(1));
+    screen.click(&own);
+    screen.settle();
+    stands_next_to_it(&mut screen, is_open);
+  }
+
+  screen.wait(Duration::from_secs(1));
+  screen.click(&group);
+  screen.awaits("0.rs");
+  assert!(screen.shows("1.rs"));
+  assert_eq!(screen.texts().matches("Clue 0 ").count(), 1, "{}", screen.texts());
+  screen.wait(Duration::from_secs(1));
+  screen.click(&group);
+  screen.until("all is folded", |screen| {
+    !screen.shows("0.rs") && !screen.shows("Clue 0 ") && !screen.is_there(&own)
+  });
+}
+
+#[test]
+fn thought_that_goes_into_the_open_line_at_work_stands_next_to_the_grey_one_unless_it_is_folded_in_there() {
+  for is_folded in [false, true] {
+    let mut chat = begun("Check.");
+    chat.step(Step::Thought(clues(0, 5)));
+    for path in ["0.rs", "1.rs"] {
+      chat.uses(path, "read_file", json!({ "path": path }), "1");
+    }
+    let stage = with(chat);
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    let own = step(&mut screen, "Thought");
+    screen.click(&own);
+    screen.awaits("Clue 0 ");
+    screen.click("at-work");
+    screen.awaits("0.rs");
+    stage.chat(CSV, |chat| {
+      chat.step(Step::Thought(clues(5, 9)));
+      chat.uses("2.rs", "read_file", json!({ "path": "2.rs" }), "1");
+    });
+    screen.awaits("2.rs");
+    screen.wait(Duration::from_secs(1));
+    if is_folded {
+      screen.click(&own);
+      screen.until("folded", |screen| !screen.shows("Clue 0 "));
+    }
+    stage.chat(CSV, |chat| chat.text("Found it."));
+    screen.awaits("Found it.");
+    screen.settle();
+    let group = step(&mut screen, "Explored 3 files");
+    assert!(!is_expanded(&mut screen, &group));
+    assert!(!screen.shows("0.rs") && !screen.shows("2.rs"));
+    assert_eq!(screen.is_there(&own), !is_folded, "{}", screen.texts());
+    assert_eq!(screen.shows("Clue 0 "), !is_folded);
+  }
+}
+
+#[test]
+fn thought_that_is_open_stays_when_it_goes_into_the_line_at_work() {
+  let mut chat = begun("Check.");
+  chat.step(Step::Thought(clues(0, 5)));
+  chat.uses("0.rs", "read_file", json!({ "path": "0.rs" }), "1");
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let own = step(&mut screen, "Thought");
+  screen.click(&own);
+  screen.awaits("Clue 0 ");
+  stage.chat(CSV, |chat| {
+    chat.step(Step::Thought(clues(5, 9)));
+    chat.uses("1.rs", "read_file", json!({ "path": "1.rs" }), "1");
+  });
+  screen.settle();
+  assert!(screen.shows("Clue 0 "), "{}", screen.texts());
+  assert!(!is_expanded(&mut screen, "at-work"));
+  assert!(screen.bounds(&own).y < screen.bounds("at-work").y);
+  stage.chat(CSV, |chat| chat.text("Found it."));
+  screen.awaits("Found it.");
+  screen.settle();
+  assert!(screen.shows("Clue 0 "), "{}", screen.texts());
+  assert!(!screen.shows("0.rs") && !screen.shows("1.rs"));
 }
 
 #[test]
