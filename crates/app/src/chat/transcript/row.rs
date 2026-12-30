@@ -12,6 +12,7 @@ use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, SOON_REMOVED, byline, summed_up};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::{Shown, unfolds};
 use simpleharness_ui::output;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
@@ -246,7 +247,11 @@ fn has_what_keeps_clear(item: &Item, line: Option<&Line>) -> bool {
     Item::Line { at, .. } => at % EACH == 0 || line.is_some_and(is_high),
     // A part of a long thought can fill the view by itself.
     Item::AtWork { .. } | Item::Thought { .. } | Item::Unread(..) => true,
-    Item::Under { .. } | Item::Bottom(_) | Item::RoomBehindTheBox { .. } | Item::RoomAbove(_) => false,
+    Item::FoldsAboveTheWork { .. }
+    | Item::Under { .. }
+    | Item::Bottom(_)
+    | Item::RoomBehindTheBox { .. }
+    | Item::RoomAbove(_) => false,
   }
 }
 
@@ -372,18 +377,36 @@ impl Component for LineRow {
           return Column::new();
         };
         let (chat, reading, first) = (props.of.chat.clone(), props.reading.clone(), *first);
+        let look = ctx.app_ref().theme().clone();
         let words = Column::new()
           .width(ALL)
-          .on_click(move |_| thought::folds_live(&chat, first, &reading))
+          .on_click(move |_| thought::folds_live(&chat, first, &reading, !look.reduced_motion()))
           .child(ThoughtPart {
             thought: first,
             part: *part,
             words,
           });
-        let row = column(props.of.helper, above_part(*part)).child(words);
+        // lurq takes a row without a height for one that it has not measured yet, and moves the view by what it expects of it.
+        const LEAST: f32 = 1.0;
+        let comes = props.reading.words_come(first);
+        let from = comes.as_ref().and_then(|words| words.from);
+        let words = unfolds("words", Some(words.into()))
+          .above(above_part(*part))
+          .comes(from.map(|from| Shown {
+            high: if *part == 0 { from.high.max(LEAST) } else { LEAST },
+            ..from
+          }))
+          .shows_its_end(comes.as_ref().is_some_and(|words| words.are_above_the_work))
+          .tells(comes.map(|words| words.now));
+        let row = column(props.of.helper, 0.0).child(words);
         return dims(around(props.of.helper, self.watched(row)))
           .with_children(keeps_clear)
           .ref_element(self.element.clone());
+      }
+      Item::FoldsAboveTheWork { first, .. } => {
+        let folds = thought_of(&props.of, *first).and_then(|thought| thought::above_the_work(&props.of.chat, &thought));
+        let row = column(props.of.helper, 0.0).with_children(folds);
+        return dims(around(props.of.helper, self.watched(row))).ref_element(self.element.clone());
       }
       Item::Under { above, under } => {
         let row = Column::new()

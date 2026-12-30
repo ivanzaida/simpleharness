@@ -1181,6 +1181,34 @@ async fn servers_that_are_gone_are_connected_again() {
 }
 
 #[tokio::test]
+async fn server_is_tried_once_when_the_person_reconnects_it_and_by_itself_after_it_was_there() {
+  let port = Port::new();
+  let web = || {
+    let script = Script {
+      tools: vec![tool("a")],
+      ..Script::default()
+    };
+    Web::on(port.listen(), script)
+  };
+  let first = web();
+  let server = first.server("web");
+  drop(first);
+  let chat = Chat::with_pauses(&[NEVER]);
+  chat.servers.set(vec![server]);
+  chat.failed("web", true).await;
+  for _ in 0..2 {
+    chat.servers.reconnect("web");
+    chat.failed("web", false).await;
+  }
+  let second = web();
+  chat.servers.reconnect("web");
+  chat.ready("web").await;
+  drop(second);
+  chat.call("web__a", json!({})).await;
+  chat.failed("web", true).await;
+}
+
+#[tokio::test]
 async fn servers_that_cannot_answer_now_are_tried_again_and_others_not() {
   let web = Web::start(&["a"]).await;
   let chat = Chat::with_pauses(&[NEVER]);

@@ -13,6 +13,7 @@ use simpleharness_link::turn::{Failure, FailureKind, ToolAnswer};
 use simpleharness_link::woken::Held;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::unfolds;
 use simpleharness_ui::output::in_place_of_output;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::step::Opens;
@@ -294,10 +295,9 @@ impl Component for One {
     Column::new()
       .width(ALL)
       .overflow_visible()
-      .spacing(Space::Sm)
       .ref_element(self.element.clone())
       .child(Element::from(line))
-      .with_children(below)
+      .child(unfolds("below", below).above(Space::Sm.px()))
   }
 
   fn on_unmounted(&self) {
