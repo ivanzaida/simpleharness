@@ -1,4 +1,4 @@
-use std::env;
+use std::env::{self, consts::EXE_SUFFIX};
 use std::ffi::OsString;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
@@ -29,6 +29,7 @@ mod described;
 mod mouse;
 mod permit;
 mod refused;
+#[cfg(windows)]
 pub(crate) mod version;
 
 pub use chat::Chat;
@@ -50,7 +51,7 @@ impl Start {
   fn beside_this_one(name: &str) -> Self {
     let own = env::current_exe().unwrap_or_default();
     Self {
-      program: own.with_file_name(name),
+      program: own.with_file_name(format!("{name}{EXE_SUFFIX}")),
       arguments: Vec::new(),
     }
   }
@@ -75,10 +76,10 @@ impl Default for Means {
   fn default() -> Self {
     Self {
       simulated_apps: false,
-      hands: Start::beside_this_one("simpleharness-hands.exe"),
+      hands: Start::beside_this_one("simpleharness-hands"),
       screen: Start {
         arguments: vec![ARGUMENT.into()],
-        ..Start::beside_this_one("simpleharness.exe")
+        ..Start::beside_this_one("simpleharness")
       },
       pace: Pace::default(),
       patience: Duration::from_secs(30),

@@ -36,8 +36,11 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       "codex update",
     ],
   ),
-  ("app/src/on_screen/order.rs", &["ComboLBox"]),
-  ("app/src/on_screen/pane.rs", &["NonRudeHWND"]),
+  ("app/src/on_screen/desktop/mac.rs", &["C"]),
+  ("app/src/on_screen/order/windows.rs", &["ComboLBox"]),
+  ("app/src/on_screen/pane/mac.rs", &["C-unwind"]),
+  ("app/src/on_screen/pane/windows.rs", &["NonRudeHWND"]),
+  ("app/src/on_screen/reader/mac.rs", &["C-unwind"]),
   (
     "app/src/registered.rs",
     &[

@@ -1,8 +1,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::mem;
-use std::ptr::null_mut;
-use std::sync::{Arc, Once};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use lurq::app::App;
@@ -11,23 +10,18 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::on_screen::{ALIVE_EVERY, Act, Order, Point, Said, Who};
 use simpleharness_ui::marks::{ChatName, Press, Says};
 use simpleharness_ui::theme;
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-  CreateWindowExW, DefWindowProcW, GetCursorPos, HWND_MESSAGE, KillTimer, RegisterClassW, SetTimer, WM_TIMER, WNDCLASSW,
-};
 
 use super::crew::Crew;
-use super::desktop::{Desktop, has_no_animations, last_input, wide};
+use super::desktop::{Desktop, has_no_animations, last_input, pointer};
 use super::ears::{self, Ears};
 use super::hand::Moment;
-use super::inbox::{HAS_WORDS, Inbox, Word};
+use super::inbox::{Inbox, Word};
 use super::order::{front_of_what_belongs_to, is_topmost, put_before_all, put_right_above};
 use super::pane::Pane;
 use super::place::View;
+use super::reader::{Comes, Reader};
 use super::scene::{Draws, Key, Mark, SignOf, SizesWithoutScale, Stands, Touched, scene};
 use super::stop::StopsThatWere;
-
-const CLASS: &str = "simpleharness.on-screen";
 
 const STEP: usize = 1;
 const LOOK: usize = 2;
@@ -53,7 +47,7 @@ pub struct Outside {
 pub struct Stage {
   app: App,
   main: WindowHandle,
-  reader: HWND,
+  reader: Reader,
   inbox: Inbox,
   outside: Outside,
   desktop: Desktop,
@@ -74,8 +68,8 @@ pub struct Stage {
 }
 
 pub fn begin(app: App, main: WindowHandle, desktop: Desktop, outside: Outside) -> Inbox {
-  let reader = reader();
-  let inbox = Inbox::of(reader);
+  let reader = Reader::begin(reads);
+  let inbox = Inbox::of(reader.bell());
   let mut stage = Stage {
     app,
     main,
@@ -129,36 +123,13 @@ fn on_stage(does: impl FnOnce(&mut Stage)) {
   });
 }
 
-fn reader() -> HWND {
-  static REGISTERED: Once = Once::new();
-  let class = wide(CLASS);
-  // SAFETY: the name ends with a zero, and the function stays for as long as the program.
-  unsafe {
-    REGISTERED.call_once(|| {
-      let about = WNDCLASSW {
-        lpfnWndProc: Some(reads),
-        lpszClassName: class.as_ptr(),
-        ..Default::default()
-      };
-      RegisterClassW(&about);
-    });
-    let (class, nothing) = (class.as_ptr(), null_mut());
-    let reader = CreateWindowExW(0, class, class, 0, 0, 0, 0, 0, HWND_MESSAGE, nothing, nothing, nothing);
-    assert!(!reader.is_null(), "Windows makes a window that only takes messages");
-    reader
+fn reads(what: Comes) {
+  match what {
+    Comes::Words => on_stage(Stage::hears),
+    Comes::Time(STEP) => on_stage(|stage| stage.arranges(false)),
+    Comes::Time(LOOK) => on_stage(Stage::looks),
+    Comes::Time(_) => on_stage(|stage| (stage.outside.says)(Said::Alive)),
   }
-}
-
-unsafe extern "system" fn reads(window: HWND, message: u32, with: WPARAM, and: LPARAM) -> LRESULT {
-  match (message, with) {
-    (HAS_WORDS, _) => on_stage(Stage::hears),
-    (WM_TIMER, STEP) => on_stage(|stage| stage.arranges(false)),
-    (WM_TIMER, LOOK) => on_stage(Stage::looks),
-    (WM_TIMER, ALIVE) => on_stage(|stage| (stage.outside.says)(Said::Alive)),
-    // SAFETY: it is what Windows has given to us.
-    _ => return unsafe { DefWindowProcW(window, message, with, and) },
-  }
-  0
 }
 
 impl SizesWithoutScale for App {
@@ -314,17 +285,7 @@ impl Stage {
   }
 
   fn every(&self, timer: usize, time: Option<Duration>) {
-    // SAFETY: the window is one of this thread.
-    unsafe {
-      match time {
-        Some(time) => {
-          SetTimer(self.reader, timer, time.as_millis() as u32, None);
-        }
-        None => {
-          KillTimer(self.reader, timer);
-        }
-      }
-    }
+    self.reader.every(timer, time);
   }
 
   fn open(&mut self, takes_presses: bool) -> Pane {
@@ -419,7 +380,7 @@ impl Stage {
     let mut before_all = Vec::new();
     let (mut frames, mut cursors) = (Vec::new(), Vec::new());
     for (mark, pane) in &mut self.shown {
-      let Some(ours) = pane.window().map(|window| window as i64) else {
+      let Some(ours) = pane.window() else {
         continue;
       };
       match mark.stands {
@@ -480,10 +441,4 @@ fn window_of(act: &Act) -> Option<i64> {
     | Act::Drags { window, .. } => Some(*window),
     Act::Starts { .. } | Act::Rests | Act::HasTheMouse(_) | Act::WaitsForThePerson(_) => None,
   }
-}
-
-fn pointer() -> Option<Point> {
-  let mut at = POINT::default();
-  // SAFETY: `at` outlives the call.
-  (unsafe { GetCursorPos(&mut at) } != 0).then_some(Point { x: at.x, y: at.y })
 }

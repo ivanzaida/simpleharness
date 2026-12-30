@@ -17,7 +17,7 @@ mod call;
 mod did;
 pub mod look;
 #[cfg(target_os = "macos")]
-mod mac;
+pub(crate) mod mac;
 mod messages;
 pub(crate) mod patience;
 pub mod script;

@@ -135,8 +135,9 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   another computer one day. Three exceptions. Its panics go into `faults.txt` in the folder of the data, and at its start it looks
   there, and in what Windows has recorded of its own crashes, for one that nobody has seen. The browser in the side pane, `src/web/`
   with `lurq_browser`, keeps a folder of its own and starts the engine of the system, that of Edge or WebKit. `simpleharness.exe --on-screen`, `src/on_screen/`, is a program of
-  its own that draws over the programs of a person: it may ask Windows where their windows are and be told when one changes, never
-  for a title or for what is in one, and it has Explorer open a chat. In its tests, but for those named `live_...`, it stands on
+  its own that draws over the programs of a person: it may ask the system where their windows are and be told when one changes, never
+  for a title or for what is in one, and it has Explorer open a chat. On a Mac, where it is `simpleharness --on-screen`, it asks for the
+  titles of its own windows alone, by which the hands know them, and all is in points there, with a scale of 1. In its tests, but for those named `live_...`, it stands on
   made-up monitors past the real ones, which `SIMPLEHARNESS_MONITORS` names. Skill: `lurq-app-code`.
 - What a person reads or hears comes from `crates/ui/i18n/en/` or `crates/app/i18n/en/`, a file for each file of components or
   screen, and what many say from `common.json`: look there first. `Words::of(ctx)` gives it, in a render or a handler, never in a

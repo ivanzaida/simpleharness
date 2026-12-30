@@ -75,7 +75,6 @@ impl Place {
     self.data.join(DATABASE)
   }
 
-  #[cfg(windows)]
   pub fn screen(&self) -> PathBuf {
     self.own("on-screen.txt")
   }

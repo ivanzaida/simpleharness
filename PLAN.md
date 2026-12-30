@@ -780,13 +780,13 @@ for a while. The `browser` tool uses the same one, and its pages stay open betwe
 
 ### Computer use
 
-`computer` lets an agent work in the apps on your PC, on Windows only: on a Mac nothing offers it. It is off until you switch it on. What it does and when it asks is in `docs/tools/computer.md`.
+`computer` lets an agent work in the apps on your computer, on Windows and on a Mac. It is off until you switch it on. What it does and when it asks is in `docs/tools/computer.md`.
 
 - The agent writes a short script that works on one app's window, and gets back what has changed. So one call does many steps. DeepSeek's
   harness has the same built in, Codex works much like it as far as reports of its users show, and OpenAI recommends it for its own API.
 - It sees the controls of the window as text and a picture of it. A model without sight works with the text, and an app that tells Windows
   nothing of its controls with the picture.
-- The script and all that touches other windows run in a program of its own, `simpleharness-hands.exe`, beside the runner. An app that hangs
+- The script and all that touches other windows run in a program of its own, `simpleharness-hands.exe`, beside the runner, and on a Mac `simpleharness-hands` in the app. An app that hangs
   then does not hold up the runner, and Stop ends it at once. The runner decides what is allowed.
 - What shows you where an agent works is drawn by the app, which the runner starts for that once more, as `simpleharness.exe --on-screen`. So it
   is there without a window too, and while it is not, the hands do nothing.
@@ -920,7 +920,7 @@ Each step is one module or more.
 
 Decided on 2026-12-25, but for the messages between agents. All are drawn before they are built.
 
-**Computer use, for Windows only:** an agent works in programs on your screen that you have allowed. It is there since 2026-12-29 and is drawn on the page `Computer Use`.
+**Computer use:** an agent works in programs on your screen that you have allowed. It is there on Windows since 2026-12-29, on a Mac since 2026-12-30, and is drawn on the page `Computer Use`.
 
 - It asks before it first uses a program, and your yes holds for the whole chat. A switch in the settings turns all of it on; at first it
   is off, for in Autopilot no program asks.
@@ -1271,7 +1271,7 @@ comparing files; clipboard, files dragged into the window, input of other script
 | Title bar | the system's three buttons at the left |
 | Reading web pages, and the `browser` tool | a Mac has no Chromium of its own, so Chrome or Edge has to be installed |
 | The browser in the side pane | `lurq_browser` has WebKit there in place of Edge, which does not tell as much. With 0.90 a page never asks for the place or for notices, nor whether you want to leave it with something written in it, and of an address with a `#` nobody hears why it did not come. The tests `browser::real` run on both and leave out on a Mac what waits for lurq. Agents work in its pages as they do on Windows, with the same care for what you type for nobody else. As WebKit has no DevTools, the app asks the view of the page itself, by scripts in a world of their own that the page does not see. In `simpleharness.app` a page gets no camera and no microphone, for the app does not say to macOS that it wants them |
-| Computer use | other ways to see, press and draw over programs, and two permissions that you give in the system's settings |
+| Computer use | built: the accessibility of macOS reads and presses, ScreenCaptureKit takes the pictures, and transparent windows of ours lie right above those of an app. It needs two permissions that you give in the system's settings. An app takes no input by messages there, so what cannot be pressed by itself takes the mouse. Not yet tried on many apps |
 | Installing and updating | the app bundle is there and is signed. For other people Apple has to check it, and the licences of what only a Mac takes have to be listed |
 
 **To be decided then:** whether the app stays when its last window closes; which chips and

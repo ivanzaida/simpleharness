@@ -11,7 +11,7 @@ It has no limit of time or cost, so look at it now and then; you can pause or en
 
 **[Download it](https://github.com/ivanzaida/simpleharness/releases/latest)** for Windows 11 x64, or build it from this repository.
 The installer is not signed by a publisher yet, so Windows may warn before it opens.
-On a Mac it runs as a preview: agents cannot use your programs there.
+On a Mac it runs as a preview, which you build yourself.
 
 ## What you need
 

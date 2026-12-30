@@ -1,7 +1,6 @@
 #![allow(dead_code)]
 
 pub mod clock;
-#[cfg(windows)]
 pub mod computer;
 pub mod files;
 pub mod keys;
@@ -19,7 +18,6 @@ pub mod searchers;
 #[cfg(windows)]
 pub mod share;
 pub mod shipmap;
-#[cfg(windows)]
 pub mod windows;
 pub mod work;
 

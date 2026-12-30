@@ -27,7 +27,7 @@ APP = f"{NAME}.app"
 IDENTIFIER = "dev.lurq.simpleharness"
 OLDEST = "14.4"
 # The first is the one that opens.
-PROGRAMS = (NAME, f"{NAME}-runner", f"{NAME}-pdf")
+PROGRAMS = (NAME, f"{NAME}-runner", f"{NAME}-pdf", f"{NAME}-hands")
 ICON = ROOT / "designs/icon/mac/1024.png"
 SIDES = (16, 32, 128, 256, 512)
 

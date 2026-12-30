@@ -9,7 +9,7 @@ use std::thread::sleep;
 use std::time::Duration;
 
 use simpleharness::on_screen::desktop::Desktop;
-use simpleharness::on_screen::opens::by_explorer;
+use simpleharness::on_screen::opens::opens;
 use simpleharness::on_screen::order::is_topmost;
 use simpleharness::on_screen::place::{Area, Monitor};
 use simpleharness_link::on_screen::{Act, Asks, Order, Point, Said};
@@ -492,7 +492,7 @@ const ASKS: &str = "SIMPLEHARNESS_ASKS_EXPLORER_FOR";
 #[ignore = "only `live_on_screen_a_chat_is_opened_outside_of_the_job` starts it"]
 fn on_screen_asks_explorer_and_waits_for_its_end() {
   if let Ok(file) = env::var(ASKS) {
-    by_explorer(file);
+    opens(file);
     sleep(Duration::from_secs(60));
   }
 }

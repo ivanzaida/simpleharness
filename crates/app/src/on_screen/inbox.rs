@@ -1,12 +1,9 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use super::reader::Bell;
 use simpleharness_link::on_screen::{Order, Point};
 use simpleharness_ui::marks::Press;
-use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
-
-pub const HAS_WORDS: u32 = WM_APP;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Word {
@@ -33,20 +30,20 @@ pub enum Word {
 #[derive(Clone)]
 pub struct Inbox {
   words: Arc<Mutex<VecDeque<Word>>>,
-  reader: isize,
+  bell: Bell,
 }
 
 impl Inbox {
-  pub fn of(reader: HWND) -> Self {
+  pub fn of(bell: Bell) -> Self {
     Self {
       words: Arc::default(),
-      reader: reader as isize,
+      bell,
     }
   }
 
   pub fn put(&self, word: Word) {
     self.words().push_back(word);
-    self.calls();
+    self.bell.rings();
   }
 
   pub fn take(&self) -> Option<Word> {
@@ -55,14 +52,7 @@ impl Inbox {
 
   pub fn calls_again_for_the_rest(&self) {
     if !self.words().is_empty() {
-      self.calls();
-    }
-  }
-
-  fn calls(&self) {
-    // SAFETY: no pointer is handed over, and once the window has gone it is an error like any other.
-    unsafe {
-      PostMessageW(self.reader as HWND, HAS_WORDS, 0, 0);
+      self.bell.rings();
     }
   }
 

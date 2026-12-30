@@ -14,6 +14,7 @@ use simpleharness_link::settings::Theme;
 use simpleharness_link::told;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n;
+use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::marks::{ChatName, Colours, Corners, Cursor, Does, Frame, Line, Press, Says, Sign};
 use simpleharness_ui::theme::{self, Shade};
 
@@ -381,7 +382,7 @@ fn marks_frame_fills_its_place_and_leaves_the_middle_free() {
     assert_eq!(line.width_with_contrast(), width);
     for (corners, round) in [
       (Corners::Square, [0.0; 4]),
-      (Corners::Window, [12.0; 4]),
+      (Corners::Window, [if IS_A_MAC { 20.0 } else { 12.0 }; 4]),
       (Corners::Pane, [0.0, 0.0, 12.0, 12.0]),
     ] {
       for (wide, high) in [(20.0, 20.0), (300.0, 200.0)] {
@@ -517,13 +518,17 @@ fn text_without_symbols(screen: &Screen) -> String {
 
 #[test]
 fn marks_sign_says_what_is_going_on() {
+  let waits = match IS_A_MAC {
+    true => "Claude Code waits while you use the Mac Stop Esc",
+    false => "Claude Code waits while you use the PC Stop Esc",
+  };
   let says = [
     ("Claude Code is starting Paint Stop", "Stop"),
     ("Claude Code is using Parcel List Stop", "Stop"),
     ("Claude Code is using 1 monitor Stop", "Stop"),
     ("Claude Code is using 2 monitors Stop", "Stop"),
     ("Claude Code has your mouse and keyboard Stop Esc", "Stop Esc"),
-    ("Claude Code waits while you use the PC Stop Esc", "Stop Esc"),
+    (waits, "Stop Esc"),
     ("Claude Code waits for the mouse, Codex has it Stop", "Stop"),
     ("Claude Code needs your yes Open chat", "Open chat"),
     ("Claude Code has a question Open chat", "Open chat"),

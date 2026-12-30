@@ -7,7 +7,6 @@ mod copy;
 mod empty_pc;
 mod ends;
 mod goal;
-#[cfg(windows)]
 mod hands;
 mod helpers;
 mod later;
@@ -15,7 +14,6 @@ mod limits;
 mod naming;
 mod near;
 mod notices;
-#[cfg(windows)]
 mod on_screen;
 mod pictures;
 mod plans;
@@ -78,7 +76,6 @@ fn means_with(agents: Arc<dyn Agents>, keys: Arc<dyn Keys>) -> Means {
 }
 
 /// These tests must not look for the programs of whoever sits there.
-#[cfg(windows)]
 fn used_by_nobody() -> computer::Means {
   let nobody = computer::Start {
     program: "nobody starts it".into(),
@@ -89,11 +86,6 @@ fn used_by_nobody() -> computer::Means {
     screen: nobody,
     ..computer::Means::default()
   }
-}
-
-#[cfg(not(windows))]
-fn used_by_nobody() -> computer::Means {
-  computer::Means::default()
 }
 
 fn project(folder: &Path) -> PathBuf {
