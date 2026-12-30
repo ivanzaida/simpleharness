@@ -12,6 +12,7 @@ use simpleharness_link::update::Update;
 use simpleharness_ui::controls::{quiet, switch};
 use simpleharness_ui::dialog::refused;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::page::{section, setting, settings};
 use simpleharness_ui::theme::Space;
 
@@ -81,6 +82,7 @@ impl Updates {
       .looked
       .map(|looked| words.for_time(looked, clock.by_the_minute(), &clock.zone()));
     match (looked, &now.offer) {
+      _ if !now.is_installed && IS_A_MAC => words.t("updates.general.not_from_installer_on_a_mac"),
       _ if !now.is_installed => words.t("updates.general.not_from_installer"),
       _ if !is_on => words.t("updates.general.is_off"),
       (None, _) => words.t("updates.general.not_looked"),

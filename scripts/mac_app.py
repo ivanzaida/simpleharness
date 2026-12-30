@@ -3,12 +3,18 @@
   python3 scripts/mac_app.py                    builds and signs target/release/simpleharness.app
   python3 scripts/mac_app.py install            does the same and puts it into /Applications
   python3 scripts/mac_app.py install ~/apps     or into another folder
+  python3 scripts/mac_app.py package            packs it for others as target/installer/simpleharness-<version>-<arch>.zip
 
 Run `install` again to update. Chats, keys and settings lie elsewhere and stay as they are.
 It is signed with the first "Developer ID Application" of the keychain, or without a name if there is none.
+
+`package` needs that name. It has Apple look at the app, so that it opens on the Mac of somebody else, if the environment has a key of
+App Store Connect: NOTARY_KEY is the text of its .p8 file, NOTARY_KEY_ID its number and NOTARY_ISSUER that of the team.
 """
 
+import json
 import os
+import platform
 import plistlib
 import re
 import shutil
@@ -21,6 +27,7 @@ import on_mac
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE = ROOT / "target/release"
+PACKAGES = ROOT / "target/installer"
 NAME = "simpleharness"
 APP = f"{NAME}.app"
 # macOS remembers permissions and keys by it, so it never changes.
@@ -30,6 +37,7 @@ OLDEST = "14.4"
 PROGRAMS = (NAME, f"{NAME}-runner", f"{NAME}-pdf", f"{NAME}-hands")
 ICON = ROOT / "designs/icon/mac/1024.png"
 SIDES = (16, 32, 128, 256, 512)
+OF_THE_NOTARY = ("NOTARY_KEY", "NOTARY_KEY_ID", "NOTARY_ISSUER")
 
 
 def tool(*command, **options):
@@ -115,6 +123,7 @@ def sign(app):
     tool("codesign", "--force", "--options", "runtime", stamp, "--sign", identity, app)
     tool("codesign", "--verify", "--strict", "--deep", app)
     print(f"Signed by {name}." if name else "Signed without a name: it opens on this Mac alone, and macOS asks for permissions again after each update.")
+    return name
 
 
 def build():
@@ -124,8 +133,7 @@ def build():
         refuse_while_running(app)
         shutil.rmtree(app)
     put_together(app, RELEASE)
-    sign(app)
-    return app
+    return app, sign(app)
 
 
 def refuse_while_running(app):
@@ -164,17 +172,68 @@ def install(app, folder):
     print(f"Installed: {place}")
 
 
-def main(command=None, folder="/Applications", *more):
-    if command not in (None, "install") or more:
+def pack(app, to):
+    to.unlink(missing_ok=True)
+    tool("ditto", "-c", "-k", "--keepParent", app, to)
+
+
+def notary(environment):
+    """What has to be told to it, or `None` if nothing is there."""
+    missing = [name for name in OF_THE_NOTARY if not environment.get(name)]
+    if len(missing) == len(OF_THE_NOTARY):
+        return None
+    if missing:
+        sys.exit(f"Apple cannot look at the app: {', '.join(missing)} is missing in the environment.")
+    return [environment[name] for name in OF_THE_NOTARY]
+
+
+def notarize(app, key, number, issuer):
+    print("Apple looks at the app. That takes some minutes.")
+    with tempfile.TemporaryDirectory() as folder:
+        package, file = Path(folder) / "app.zip", Path(folder) / "key.p8"
+        file.touch(mode=0o600)
+        file.write_text(key)
+        pack(app, package)
+        who = ("--key", file, "--key-id", number, "--issuer", issuer)
+        # It ends well also when Apple refuses the app.
+        said = json.loads(tool("xcrun", "notarytool", "submit", package, "--wait", "--timeout", "45m", "--output-format", "json", *who))
+        if said.get("status") != "Accepted":
+            why = tool("xcrun", "notarytool", "log", said["id"], *who)
+            sys.exit(f"Apple says {said.get('status')}, and nothing was packed:\n{why}")
+    # What Apple has said then lies in the app, for a Mac without a network.
+    tool("xcrun", "stapler", "staple", app)
+    tool("spctl", "--assess", "--type", "execute", app)
+
+
+def package(app, name, environment):
+    if not name:
+        sys.exit("Nothing was packed: only an app that is signed by a \"Developer ID Application\" of the keychain opens for others and can update itself.")
+    if told := notary(environment):
+        notarize(app, *told)
+    PACKAGES.mkdir(parents=True, exist_ok=True)
+    to = PACKAGES / f"{NAME}-{version()}-{platform.machine()}.zip"
+    pack(app, to)
+    with tempfile.TemporaryDirectory() as folder:
+        tool("ditto", "-x", "-k", to, folder)
+        tool("codesign", "--verify", "--strict", "--deep", Path(folder) / APP)
+    print(f"Packed: {to}")
+    if not told:
+        print(f"NOT NOTARIZED: macOS refuses to open it on another Mac after a download. For that {', '.join(OF_THE_NOTARY)} have to be in the environment.")
+
+
+def main(command=None, *more):
+    if command not in (None, "install", "package") or len(more) > (command == "install"):
         sys.exit(__doc__)
     if sys.platform != "darwin":
         sys.exit("This is for a Mac. On Windows it is scripts\\install.ps1.")
     if not shutil.which("cargo"):
         sys.exit("Rust is missing. Install it from https://rustup.rs and try again.")
-    app = build()
+    app, name = build()
     print(f"Built: {app}")
-    if command:
-        install(app, Path(folder).expanduser().resolve())
+    if command == "install":
+        install(app, Path(*more or ("/Applications",)).expanduser().resolve())
+    if command == "package":
+        package(app, name, os.environ)
 
 
 if __name__ == "__main__":
