@@ -2,7 +2,9 @@ use simpleharness::sidebar::Sidebar;
 use simpleharness_link::chat::{Now, Outcome};
 
 use super::new_chat;
-use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PARSER, stands};
+use crate::support::scene::{
+  self, CSV, DUPLICATES, FERRY_TIMES, Far, LINKS, PARSER, ROUTES, claude, deepseek_flash, now, stands,
+};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 
@@ -34,6 +36,29 @@ fn sidebar_looks_as_drawn_beside_chats_and_without_them() {
   screen.open(CSV);
   screen.settle();
   screen.picture("sidebar-agent-working");
+  drop(screen);
+
+  let mut world = scene::world();
+  for chat in &mut world.chats {
+    match chat.listed.id {
+      CSV => {
+        chat.said("Go on.");
+        chat.begins(&claude());
+      }
+      ROUTES => {
+        chat.said("Go on.");
+        chat.begins(&deepseek_flash());
+      }
+      DUPLICATES => stands(chat, Now::Waiting, None),
+      PARSER | LINKS => chat.listed.next_planned = Some(now() + 60 * 60 * 1000),
+      _ => {}
+    }
+  }
+  let stage = Stage::with(world);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.settle();
+  screen.picture("sidebar-agents-at-work");
   drop(screen);
 
   let stage = Stage::new();
