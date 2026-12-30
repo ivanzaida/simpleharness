@@ -13,7 +13,7 @@ use simpleharness_ui::signals::set;
 
 use crate::chat::attached::queue::Over;
 use crate::chat::attached::{LeftOut, NoLongerKept};
-use crate::chat::comes::comes;
+use crate::chat::comes::{comes, moves_for_the_reader};
 use crate::chat::going_back::StayAfterAll;
 use crate::desk::Desk;
 use crate::known::{Edits, NotDone, OpenChat};
@@ -199,9 +199,10 @@ impl Component for Refused {
       ("stay", stay),
       ("read-already", read_already),
     ];
+    let moves = moves_for_the_reader(&ctx.props::<RefusedProps>().chat);
     let notices = notices.map(|(id, notice)| {
       let notice = notice.map(|notice| ctx.mount_keyed::<Notice>(notice.id, notice));
-      comes(id, notice, true)
+      comes(id, notice, moves)
     });
     Column::new().width(Dimension::Pct(100.0)).with_children(notices)
   }

@@ -44,8 +44,8 @@ impl Component for Asking {
     ctx.on_effect({
       let (places, has_focus) = (places.clone(), has_focus.clone());
       move || {
-        // What one types goes on in the box at once, and not only when the card is gone.
-        if only_stays(&chat) && has_focus.load(Ordering::Relaxed) {
+        // At the press: what one types goes on in the box, however late the runner tells that it has the answer.
+        if is_answered_as_the_last(&chat) && has_focus.swap(false, Ordering::Relaxed) {
           places.to_message_box();
         }
       }
@@ -65,13 +65,15 @@ impl Component for Asking {
     let leads_on = {
       let (chat, places) = (chat.clone(), self.places.clone());
       move || {
-        comes_in.store(true, Ordering::Relaxed);
-        if only_stays(&chat) {
+        let leads_on = is_answered_as_the_last(&chat);
+        comes_in.store(!leads_on, Ordering::Relaxed);
+        if leads_on {
           places.to_message_box();
         }
       }
     };
     let (oldest, answered) = (oldest(&chat), answered(&chat).get());
+    let only_stays = oldest.is_none();
     let shown = oldest.or_else(|| answered.map(|answered| answered.asked.clone()));
     let asks = shown.and_then(|asked| match asked.question {
       // The next one takes the place of this one, so the focus stays where it is.
@@ -108,8 +110,12 @@ impl Component for Asking {
       }
       Question::InPage(_) | Question::GoesOn(_) | Question::NewChat(_) => None,
     });
-    Column::new()
-      .width(Dimension::Pct(100.0))
+    let all = Column::new().width(Dimension::Pct(100.0));
+    let all = match only_stays {
+      true => all.pointer_events_none(),
+      false => all,
+    };
+    all
       .on_focus(leads_on)
       .on_blur(move || goes_out.store(false, Ordering::Relaxed))
       .child(comes("card", asks, moves))
@@ -124,9 +130,12 @@ fn answered(chat: &OpenChat) -> Signal<Option<Arc<Answered>>> {
   chat.own(Key::Entry(0))
 }
 
-fn only_stays(chat: &OpenChat) -> bool {
-  let (oldest, answered) = (oldest(chat), answered(chat).get());
-  oldest.is_none() && answered.is_some()
+fn is_answered_as_the_last(chat: &OpenChat) -> bool {
+  let answered = answered(chat).get();
+  chat.asked.with(|asked| {
+    let is_of_it = |answered: Arc<Answered>| shown(asked).all(|asked| asked.number == answered.asked.number);
+    answered.is_some_and(is_of_it)
+  })
 }
 
 pub fn is_asked(chat: &OpenChat, question: u64) -> bool {

@@ -411,10 +411,10 @@ movement stays where it is.
 - Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.
 - An answer to a question, a plan or an approval counts at once, but its card keeps its place for up to 400 ms after the press, dimmed.
   So the next one comes there and the chat does not go down and up, and the line at work comes back only then. The focus goes on to the
-  message box as soon as the runner has the answer and nothing else is asked.
+  message box with the press if nothing else is asked, and a card that only stays takes no press.
 - What stands above the message box, a card, the messages that wait, the goal, a refusal or the runner that is gone, opens and folds
   together with its distance to what is below. A card that gets longer goes to its new height. What a chat has already as it is opened is
-  there at once.
+  there at once, and so is all of it for whoever has scrolled up.
 - The pane with a proposed change opens by itself once and stays until the turn is over, you close it or open another one. A further
   change only changes what is in it.
 - Chats in the sidebar stand in the order in which you last wrote in them, or began them. What an agent does shows in the mark alone,

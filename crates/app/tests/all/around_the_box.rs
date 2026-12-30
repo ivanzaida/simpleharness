@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::Value;
+use lurq::app::events::MouseButton;
+use serde_json::{Value, json};
 use simpleharness::known::OpenChat;
 use simpleharness_link::approval::{Approval, Need, Offer};
 use simpleharness_link::chat::{Question, What};
@@ -11,6 +12,7 @@ use simpleharness_link::question::ProposedPlan;
 use simpleharness_link::told;
 use simpleharness_link::turn::{FailureKind, ToolCall};
 use simpleharness_ui::motion::{FOLDS, GOES, LONGEST, OPENS};
+use simpleharness_ui::screen::STEERS;
 
 use crate::support::conversation::who;
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, HEIC};
@@ -95,6 +97,12 @@ fn is_between(now: f32, one: f32, other: f32) {
   assert!(now > least + 1.0 && now < most - 1.0, "{now}, from {one} to {other}");
 }
 
+#[track_caller]
+fn is_in_the_middle(screen: &mut Screen<'_>) {
+  let (own, page) = (screen.bounds("message"), screen.bounds("lines-in-sight"));
+  assert_eq!(own.x - page.x, page.x + page.width - own.x - own.width);
+}
+
 fn cards() -> [(&'static str, Question, &'static str); 3] {
   [
     ("approval", command("cargo test"), "approval-deny"),
@@ -163,17 +171,25 @@ fn around_the_box_a_card_that_is_answered_waits_for_the_next_in_its_place() {
 }
 
 #[test]
-fn around_the_box_the_focus_goes_on_from_a_card_as_soon_as_its_question_is_gone() {
+fn around_the_box_the_focus_goes_on_from_a_card_as_soon_as_it_is_answered() {
   for (card, question, no) in cards() {
     let stage = at_work();
     let mut screen = opened(&stage);
     asks(&mut screen, question);
     screen.wait(SECOND);
+    let news = stage.holds_news();
     screen.click(no);
+    screen.settle();
+    assert!(!shown(&screen).asked.get_untracked().is_empty(), "{card}");
+    assert_eq!(screen.focus().as_deref(), Some(TEXT), "{card}");
+    screen.write("Also the night bus");
+    drop(news);
+    screen.until("the runner has told it", |screen| {
+      shown(screen).asked.get_untracked().is_empty()
+    });
     screen.settle();
     assert!(screen.is_there(card), "{card}");
     assert_eq!(screen.focus().as_deref(), Some(TEXT), "{card}");
-    screen.write("Also the night bus");
     screen.click("message-attach");
     let before = screen.desk.places.message_box().get_untracked();
     screen.wait(SECOND);
@@ -181,6 +197,132 @@ fn around_the_box_the_focus_goes_on_from_a_card_as_soon_as_its_question_is_gone(
     assert_eq!(screen.value(TEXT), "Also the night bus", "{card}");
     assert_eq!(screen.desk.places.message_box().get_untracked(), before, "{card}");
   }
+}
+
+#[test]
+fn around_the_box_the_key_that_answers_writes_nothing_and_sends_nothing() {
+  for key in ["Enter", "Space"] {
+    let stage = at_work();
+    let mut screen = opened(&stage);
+    shown(&screen).draft.text.set("Also the night bus".to_owned());
+    asks(&mut screen, command("cargo test"));
+    screen.wait(SECOND);
+    screen.click(TEXT);
+    while screen.focus().as_deref() != Some("approval-deny") {
+      screen.key("Shift+Tab");
+    }
+    screen.hold(key, 3);
+    screen.settle();
+    assert_eq!(answers(&stage), 1, "{key}");
+    assert_eq!(screen.value(TEXT), "Also the night bus", "{key}");
+  }
+}
+
+#[test]
+fn around_the_box_a_card_that_only_stays_takes_no_press() {
+  let stage = at_work();
+  let mut screen = opened(&stage);
+  let long = ["Is the feed done?"; 30].join("\n");
+  let mail = Question::Approval(Approval {
+    call: ToolCall {
+      id: "s1".to_owned(),
+      tool: "send_message".to_owned(),
+      arguments: Value::Null,
+    },
+    needs: vec![Need::Message {
+      to: HEIC,
+      title: "Photos".to_owned(),
+      text: long,
+      may_do_more: None,
+    }],
+    changes: Vec::new(),
+    offers: Vec::new(),
+  });
+  asks(&mut screen, mail);
+  screen.wait(SECOND);
+  screen.click("approval-deny");
+  screen.settle();
+  let (high, place) = (above_the_box(&mut screen), screen.desk.places.now().get_untracked());
+  let parts = screen.ids("approval-");
+  assert!(parts.iter().any(|id| id.contains("link")), "{parts:?}");
+  for part in &parts {
+    let at = screen.bounds(part);
+    screen.click_at(at.x + at.width / 2.0, at.y + at.height / 2.0, MouseButton::Left, 1);
+    screen.settle();
+    assert!(screen.is_there("approval"), "{part}");
+    assert_eq!(screen.desk.places.now().get_untracked(), place, "{part}");
+    assert!(!screen.is_there("close-proposed"), "{part}");
+    assert_eq!(above_the_box(&mut screen), high, "{part}");
+  }
+}
+
+#[test]
+fn around_the_box_the_line_at_work_waits_also_when_a_message_is_queued() {
+  let stage = at_work();
+  let mut screen = opened(&stage);
+  stage.chat(CSV, |chat| {
+    chat.calls("r1", "run_command", json!({ "command": "cargo fmt" }));
+    chat.gives("r1", "Done.");
+    chat.calls("a1", "run_command", json!({ "command": "cargo test" }));
+  });
+  asks(&mut screen, command("cargo test"));
+  screen.wait(SECOND);
+  assert!(screen.text("lines").contains("cargo fmt"));
+  screen.click("approval-deny");
+  screen.settle();
+  screen.write("Also the night bus");
+  screen.awaits(STEERS);
+  screen.key("Ctrl+Enter");
+  screen.until("it waits", |screen| !shown(screen).waiting.get_untracked().is_empty());
+  screen.settle();
+  assert!(screen.is_there("approval") && !screen.is_there("at-work"));
+  stage.chat(CSV, |chat| chat.takes_what_is_for_it());
+  screen.until("the agent has it", |screen| {
+    shown(screen).waiting.get_untracked().is_empty()
+  });
+  screen.settle();
+  assert!(screen.is_there("approval") && !screen.is_there("at-work"));
+  assert!(screen.shows("Also the night bus"), "it is among the lines at once");
+  assert!(
+    screen.text("lines").contains("cargo fmt"),
+    "its steps are not in the line at work yet"
+  );
+  screen.wait(STAYS);
+  screen.after(Duration::ZERO);
+  assert!(screen.is_there("at-work") && screen.shows("Also the night bus"));
+}
+
+#[test]
+fn around_the_box_nothing_moves_for_who_has_scrolled_up() {
+  let mut chat = scene::csv(Far::Passed);
+  for turn in 0..20 {
+    chat.said(&format!("Question {turn}"));
+    chat.begins(&scene::codex());
+    chat.text("It is said in one line.");
+    chat.ends_at(scene::now());
+  }
+  let mut world = scene::world_with(chat);
+  world.chats.truncate(1);
+  let stage = Stage::with(world);
+  let mut screen = opened(&stage);
+  screen.scroll("lines", -400.0);
+  screen.awaits_id("lines-end");
+  screen.settle();
+  let question = asks(&mut screen, command("cargo test"));
+  let high = above_the_box(&mut screen);
+  assert_eq!(high, screen.bounds("approval").height + 8.0);
+  screen.after(OPENS);
+  assert_eq!(above_the_box(&mut screen), high);
+  withdraws(&mut screen, question);
+  assert_eq!(above_the_box(&mut screen), 0.0);
+  let chat = shown(&screen);
+  chat.refused.set(Some(refusal().into()));
+  screen.turn();
+  screen.after(Duration::ZERO);
+  let high = above_the_box(&mut screen);
+  assert!(high > 8.0);
+  screen.after(OPENS);
+  assert_eq!(above_the_box(&mut screen), high);
 }
 
 #[test]
@@ -370,6 +512,7 @@ fn around_the_box_the_first_message_lets_it_glide_down() {
   assert!(!screen.is_there("message-send"));
   let box_after = screen.bounds("message");
   assert_eq!(box_after.width, box_before.width);
+  is_in_the_middle(&mut screen);
   let way = box_after.y - box_before.y;
   assert!(way > 100.0, "{way}");
   let begins = lowest(&mut screen);
@@ -389,11 +532,32 @@ fn around_the_box_the_first_message_lets_it_glide_down() {
   screen.rest();
   assert!((lowest(&mut screen) - to).abs() < 1.0);
 
+  let own = shown(&screen).number.get_untracked().unwrap();
   screen.open(HEIC);
+  screen.open(own);
   screen.settle();
-  let there = lowest(&mut screen);
-  screen.after(LONGEST);
-  assert_eq!(lowest(&mut screen), there, "another chat is there at once");
+  let again = screen.bounds("message");
+  assert_eq!((again.x, again.width), (box_after.x, box_after.width));
+}
+
+#[test]
+fn around_the_box_another_chat_is_there_at_once_while_it_glides() {
+  let stage = Stage::drawn();
+  let mut screen = writes_a_new_chat(&stage, "Read the timetable");
+  let from = lowest(&mut screen);
+  begins(&mut screen);
+  let own = shown(&screen).number.get_untracked().unwrap();
+  screen.after(LONGEST / 2);
+  assert!(lowest(&mut screen) > from + 1.0, "it is on its way");
+  for chat in [HEIC, own] {
+    screen.open(chat);
+    screen.settle();
+    let there = lowest(&mut screen);
+    screen.after(LONGEST / 4);
+    assert!((lowest(&mut screen) - there).abs() < 1.0, "{chat}");
+    screen.after(LONGEST);
+    assert!((lowest(&mut screen) - there).abs() < 1.0, "{chat}");
+  }
 }
 
 #[test]
@@ -422,8 +586,11 @@ fn around_the_box_the_first_message_comes_as_its_box_makes_way() {
 fn around_the_box_nothing_glides_with_less_motion() {
   let stage = Stage::drawn();
   let mut screen = writes_a_new_chat(&stage, "Read the timetable");
+  let before = screen.bounds("message");
   screen.reduce_motion();
   begins(&mut screen);
+  assert_eq!(screen.bounds("message").width, before.width);
+  is_in_the_middle(&mut screen);
   let there = lowest(&mut screen);
   assert!(!screen.shows("What should we work on in ferry-times?"));
   assert!(screen.seen("at-work") > 0.9);

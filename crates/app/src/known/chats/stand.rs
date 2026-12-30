@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
@@ -15,7 +15,7 @@ use simpleharness_ui::signals::set;
 use crate::chat::asking::holds_the_lines;
 use crate::known::connection::No;
 use crate::known::{OpenChat, Opening, WhoHelps};
-use crate::story::{Story, Told};
+use crate::story::{Line, Story, Told};
 
 pub enum OfLook {
   Next(Next),
@@ -126,7 +126,11 @@ impl View {
     let is_as_open = chat.opening.with_untracked(|opening| *opening == self.opening);
     let told = self.told;
     let stays = holds_the_lines(chat, &told.asked);
-    if !(stays && comes_back && is_as_open && !is_moved_to_the_lines) {
+    if stays && comes_back && is_as_open {
+      if is_moved_to_the_lines {
+        set(&chat.lines, with_new(&chat.lines.get_untracked(), &told.lines));
+      }
+    } else {
       crate::chat::step::keep_open(chat, &told);
       crate::chat::transcript::makes_room(chat, &told);
       // Before the lines, which look there for a thought that has just gone into the line at work.
@@ -152,6 +156,15 @@ impl View {
     set(&chat.surroundings, self.around);
     set(&chat.opening, self.opening);
   }
+}
+
+/// The steps that go into the line at work stay among the lines until that is shown.
+fn with_new(shown: &[Arc<Line>], told: &[Arc<Line>]) -> Arc<[Arc<Line>]> {
+  let now: HashMap<_, _> = told.iter().map(|line| (line.key, line)).collect();
+  let before: HashSet<_> = shown.iter().map(|line| line.key).collect();
+  let stay = shown.iter().map(|line| *now.get(&line.key).unwrap_or(&line));
+  let come = told.iter().filter(|line| !before.contains(&line.key));
+  stay.chain(come).cloned().collect()
 }
 
 pub struct BrokeOff {

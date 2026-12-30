@@ -1836,6 +1836,17 @@ fn message_box_gets_lower_by_and_by_once_a_message_is_sent() {
   assert_eq!(high(&mut screen), from, "until it is taken it stays");
   is_taken(&draft, &mut screen);
   assert_eq!(high(&mut screen), from);
+  screen.after(OPENS / 2);
+  let half = high(&mut screen);
+  assert!(half > low + 1.0 && half < from - 1.0, "{half}");
+  screen.after(OPENS / 4);
+  assert!(high(&mut screen) > low);
+  screen.after(OPENS / 4);
+  assert_eq!(high(&mut screen), low);
+
+  let (draft, mut screen) = held_still(SIX_LINES);
+  screen.key("Enter");
+  is_taken(&draft, &mut screen);
   screen.after(OPENS / 8);
   let part = high(&mut screen);
   assert!(part > low + 30.0 && part < from - 1.0, "{part}");
@@ -1868,6 +1879,15 @@ fn message_box_gets_lower_at_once_while_one_types_and_with_less_motion() {
   screen.key("Enter");
   is_taken(&draft, &mut screen);
   assert_eq!(high(&mut screen), low, "it is only a line");
+
+  draft.attach(1);
+  screen.turn();
+  screen.after(Duration::from_secs(1));
+  assert!(high(&mut screen) > low + LINE);
+  draft.pictures.set(Vec::new());
+  screen.turn();
+  screen.after(Duration::ZERO);
+  assert_eq!(high(&mut screen), low, "it was not sent with that message");
 
   let (draft, mut screen) = held_still(SIX_LINES);
   screen.reduce_motion();

@@ -825,7 +825,6 @@ fn motion_of_what_grows_waits_for_no_window_that_gets_lower() {
   assert_eq!(room_between(&mut screen), LESS);
 }
 
-/// Both pages have the bar in them, one far below the other.
 fn pages() -> (Screen, Signal<bool>) {
   const MIDDLE: f32 = 100.0;
   const BELOW: f32 = 500.0;

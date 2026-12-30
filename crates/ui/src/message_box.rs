@@ -213,7 +213,6 @@ fn says_something(text: &str) -> bool {
   !text.trim().is_empty()
 }
 
-/// Provided around both, the box of a new chat and the one that its first message makes of it get lower as one.
 #[derive(Clone, Default)]
 pub struct SameBox(Stood);
 
@@ -235,7 +234,9 @@ struct Whole {
   has_drops_around: bool,
   caret_goes_to: Mutex<Option<usize>>,
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
+  text: Arc<Mutex<Signal<String>>>,
   is_sent: Arc<AtomicBool>,
+  came_with_a_key: Arc<AtomicBool>,
   lowers: Lowers,
 }
 
@@ -246,22 +247,30 @@ impl Component for Whole {
     let around = ctx.use_context::<Drops>();
     let naming = Naming::new(ctx);
     let SameBox(stood) = ctx.use_context::<SameBox>().unwrap_or_default();
-    let is_sent = stood.may_follow.clone();
+    let is_sent = stood.is_sent.clone();
     let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
       let (on_press, is_sent) = (ctx.props::<MessageBox>().on_press.clone(), is_sent.clone());
       Arc::new(move |press| {
-        if matches!(press, Press::Send | Press::Steer | Press::SendLater(_)) {
-          is_sent.store(true, Ordering::Relaxed);
-        }
+        let sends = matches!(press, Press::Send | Press::Steer | Press::SendLater(_));
+        is_sent.store(sends, Ordering::Relaxed);
         on_press(press);
       })
     };
     let line = ctx.theme().typography_style(Type::Body.wrapped());
-    let lowers = Lowers::of(ctx, stood, line.font_size * line.line_height);
+    let text = Arc::new(Mutex::new(ctx.props::<MessageBox>().text.clone()));
+    let lowers = Lowers::of(ctx, stood, line.font_size * line.line_height, {
+      let text = text.clone();
+      move || {
+        let text = text.lock().unwrap_or_else(PoisonError::into_inner);
+        text.with_untracked(String::is_empty)
+      }
+    });
     let sends_later = on_press.clone();
     Self {
       on_press,
+      text,
       is_sent,
+      came_with_a_key: Arc::default(),
       lowers,
       on_later: Arc::new(move |when| sends_later(Press::SendLater(when))),
       has_drops_around: around.is_some(),
@@ -295,6 +304,7 @@ impl Component for Whole {
       self.goes_on_writing(ctx);
     }
     let draft = message.text.id();
+    *self.text.lock().unwrap_or_else(PoisonError::into_inner) = message.text.clone();
     let is_another = self.draft.swap(draft, Ordering::Relaxed) != draft;
     if is_another {
       let mut goes_to = self.caret_goes_to.lock().unwrap_or_else(PoisonError::into_inner);
@@ -340,6 +350,14 @@ impl Component for Whole {
       .on_key_down({
         let naming = self.naming.clone();
         move |event: KeyboardEvent| naming.hears_key(&event)
+      })
+      .on_key_down({
+        let (keys, came_with_it) = (self.keys.clone(), self.came_with_a_key.clone());
+        move |_: KeyboardEvent| {
+          if !keys.is_held() {
+            came_with_it.store(false, Ordering::Relaxed);
+          }
+        }
       })
       .on_key_down(self.stops_editing(&message))
       .with_children(self.lowers.holds(content))
@@ -507,6 +525,8 @@ impl Whole {
     };
     let (edited, moved, left) = (self.naming.clone(), self.naming.clone(), self.naming.clone());
     let is_sent = self.is_sent.clone();
+    let (keys, comes_with_a_key) = (self.keys.clone(), self.came_with_a_key.clone());
+    let came_with_a_key = self.came_with_a_key.clone();
     let (presses, focus, own) = (self.keys.presses().clone(), self.focus.clone(), self.field.clone());
     let can_name_files = message.can_name_files();
     let field = TextInput::new(message.text.clone())
@@ -525,7 +545,9 @@ impl Whole {
       .describe("a11y_multiline", "true")
       .describe("a11y_readonly", if is_locked { "true" } else { "false" })
       .on_input(move |event: TextInputEvent| {
-        if is_locked || is_other_enter(&event.keyboard) {
+        // One that is still held has pressed a button elsewhere, and that has led here.
+        let is_of_a_button = came_with_a_key.load(Ordering::Relaxed) && keys.is_held();
+        if is_locked || is_of_a_button || is_other_enter(&event.keyboard) {
           event.prevent_default();
           return;
         }
@@ -534,6 +556,7 @@ impl Whole {
           edited.hears_edit(&event);
         }
       })
+      .on_focus(move || comes_with_a_key.store(true, Ordering::Relaxed))
       .on_caret(move |caret: &CaretInfo| moved.hears_caret(caret))
       .on_blur(move || {
         left.ends();
