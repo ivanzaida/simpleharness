@@ -1,0 +1,1 @@
+Before you change anything, a file or something else, look at what it depends on, show a plan with `present_plan` and wait for the yes. An answer to a question needs no plan, and what the user has approved needs no second one.

@@ -749,6 +749,7 @@ fn short(note: &Note) -> String {
     News::Usage(_) => "usage".to_owned(),
     News::Update(_) => "update".to_owned(),
     News::Storage(_) => "storage".to_owned(),
+    News::Crash(_) => "crash".to_owned(),
     News::Chats(_) => "chats".to_owned(),
     News::Chat(shown) => format!("chat {}", shown.chat.id),
     News::Held(_) => "held".to_owned(),
@@ -887,7 +888,7 @@ fn stage_answers_before_it_tells() {
   assert_eq!(
     line.asks(Ask::Follow),
     [
-      "answer", "settings", "servers", "held", "limits", "usage", "update", "chats"
+      "answer", "settings", "servers", "held", "limits", "usage", "update", "crash", "chats"
     ]
   );
   assert_eq!(

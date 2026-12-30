@@ -16,6 +16,7 @@ use simpleharness_ui::words::mode_symbol;
 
 use crate::desk::Desk;
 use crate::settings::choice::{Choice, closes_without_a_runner, with_menu};
+use crate::settings::crash_reports::CrashReports;
 use crate::settings::search_with::SearchWith;
 use crate::settings::secrets::{Secrets, SecretsProps};
 use crate::settings::start_with::StartWith;
@@ -57,6 +58,7 @@ impl Component for GeneralPage {
       .child(ctx.mount_keyed::<super::scripts::Scripts>("personal-commands", None))
       .child(ctx.mount::<Storage>(()))
       .child(ctx.mount::<Updates>(()))
+      .with_children((!IS_A_MAC).then(|| ctx.mount::<CrashReports>(())))
   }
 }
 

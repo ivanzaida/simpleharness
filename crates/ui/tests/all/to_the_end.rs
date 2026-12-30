@@ -5,7 +5,9 @@ use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use lurq::layout::quad::QuadContent;
 use lurq::layout::render_list::RectCmd;
+use lurq::node::color::Color;
 use simpleharness_link::settings::Theme;
+use simpleharness_ui::marks::Colours;
 use simpleharness_ui::presses::TO_SEE_IT;
 use simpleharness_ui::screen;
 use simpleharness_ui::theme::Shade;
@@ -110,35 +112,21 @@ impl Shown {
   }
 }
 
-struct Moves {
-  agent: &'static str,
-  round: u64,
-  rest: Dot,
-  most: Dot,
-}
-
-fn each_kind() -> [Moves; 3] {
-  let dot = |opacity, scale, up| Dot { opacity, scale, up };
-  [
-    Moves {
-      agent: "Codex",
-      round: 1200,
-      rest: dot(0.3, 1.0, 0.0),
-      most: dot(1.0, 1.0, 0.0),
-    },
-    Moves {
-      agent: "Claude Code",
-      round: 1400,
-      rest: dot(0.35, 0.7, 0.0),
-      most: dot(1.0, 1.25, 0.0),
-    },
-    Moves {
-      agent: "DeepSeek",
-      round: 1200,
-      rest: dot(0.45, 1.0, 0.0),
-      most: dot(1.0, 1.0, 3.0),
-    },
-  ]
+#[test]
+fn to_the_end_the_dots_have_the_colour_of_the_agent() {
+  for agent in ["Claude Code", "Codex", "DeepSeek", "Ollama in the studio"] {
+    let mut shown = Shown::of(works(agent));
+    shown.screen.hold_still();
+    let is_dot = |rect: &&RectCmd| (rect.width - DOT).abs() < 0.01 && (rect.height - DOT).abs() < 0.01;
+    let list = shown.screen.drawn();
+    let shade = |color: Color| (color.r(), color.g(), color.b());
+    let shades: Vec<_> = list.rects.iter().filter(is_dot).map(|rect| shade(rect.color)).collect();
+    assert_eq!(
+      shades,
+      [shade(Colours::of(agent, Theme::default()).agent); 3],
+      "{agent}"
+    );
+  }
 }
 
 #[track_caller]
@@ -151,14 +139,15 @@ fn is_like(is: Dot, expected: Dot, when: &str) {
 }
 
 #[test]
-fn to_the_end_the_dots_of_each_agent_move_in_their_own_way_one_after_the_other() {
-  for Moves {
-    agent,
-    round,
-    rest,
-    most,
-  } in each_kind()
-  {
+fn to_the_end_the_dots_hop_one_after_the_other_whoever_works() {
+  let round = 1200;
+  let dot = |opacity, up| Dot {
+    opacity,
+    scale: 1.0,
+    up,
+  };
+  let (rest, most) = (dot(0.45, 0.0), dot(1.0, 3.0));
+  for agent in ["Codex", "Claude Code", "DeepSeek"] {
     let mut shown = Shown::of(Says::default());
     shown.screen.hold_still();
     shown.tell(works(agent));

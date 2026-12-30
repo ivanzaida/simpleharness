@@ -71,11 +71,9 @@ enum ToolTexts {
 }
 
 const BYTES_OF_ITS_ROLE_AND_MARKS: u64 = 20;
-const SUMMED_UP: &str = "The older part of this conversation is no longer here, for there was no more room for it. You have \
-                         summed it up for yourself, and this is your summary:";
-const SAID_LAST: &str = "This is the user's last message in that part, word for word:";
-const GO_ON: &str = "What follows here was said and done after that, and you have it as it was. Go on from there without a \
-                     word about the summary. Read a file again before you rely on what it says there.";
+const SUMMED_UP: &str = prompt!("shortening/summed-up");
+const SAID_LAST: &str = prompt!("shortening/said-last");
+const GO_ON: &str = prompt!("shortening/go-on");
 const LEFT_OUT: &str = "[The call was made, but the model's API refused what it gave, so that is left out here. It can \
                         be too long. Ask for less at once, such as a part of a file, or go on without it.]";
 const CUT: &str = ", because all of it was too long for you. Ask for less at once, such as a part of a file";

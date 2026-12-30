@@ -65,7 +65,7 @@ impl Component for Install {
       .child(Output {
         id: "agent-command".into(),
         label: title,
-        has_heading: false,
+        heading: None,
         printed: self.printed.clone(),
         stands: Stands::InChat,
       })

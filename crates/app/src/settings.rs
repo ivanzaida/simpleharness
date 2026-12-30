@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod agents;
 pub mod choice;
+mod crash_reports;
 pub mod general;
 mod lines;
 pub mod project;

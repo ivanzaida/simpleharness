@@ -140,6 +140,7 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
     computer: instead.computer.map(computer::means).transpose()?.unwrap_or_default(),
     updates: None,
     storage: None,
+    reports: None,
   })
 }
 

@@ -4,6 +4,8 @@ mod between;
 mod breaks;
 mod changes;
 mod copy;
+#[cfg(windows)]
+mod crashes;
 mod empty_pc;
 mod ends;
 mod goal;
@@ -76,6 +78,7 @@ fn means_with(agents: Arc<dyn Agents>, keys: Arc<dyn Keys>) -> Means {
     computer: used_by_nobody(),
     updates: None,
     storage: None,
+    reports: None,
   }
 }
 

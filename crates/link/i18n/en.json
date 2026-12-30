@@ -676,6 +676,9 @@
     "nothing_happened": "Nothing happened",
     "close_unexpected": "This is not the answer that simpleharness is waiting for. You can close this window."
   },
+  "crash": {
+    "not_sent": "The report could not be sent now. Try again later."
+  },
   "update": {
     "not_installed": "This copy of simpleharness did not come from its installer, so it cannot be updated from here.",
     "is_off": "Looking for updates is switched off, so nothing is asked or downloaded.",

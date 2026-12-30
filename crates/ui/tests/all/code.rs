@@ -118,7 +118,7 @@ fn output(printed: &Signal<Printed>, stands: Stands) -> impl Fn(&mut Ctx) -> Ele
   let output = Output {
     id: "output".into(),
     label: "Output".into(),
-    has_heading: false,
+    heading: None,
     printed: printed.clone(),
     stands,
   };
@@ -812,7 +812,7 @@ fn code_output_begins_and_ends_with_a_whole_line() {
     let shown = Output {
       id: "output".into(),
       label: "Sent".into(),
-      has_heading,
+      heading: has_heading.then(|| "Sent".into()),
       printed: Signal::new(printed(&numbered(400))),
       stands: Stands::InChat,
     };
@@ -934,7 +934,7 @@ fn code_output_is_copied_as_it_is_shown() {
       let sent = Output {
         id: "sent".into(),
         label: "Sent".into(),
-        has_heading: true,
+        heading: Some("Sent".into()),
         printed: shown.clone(),
         stands: Stands::InChat,
       };

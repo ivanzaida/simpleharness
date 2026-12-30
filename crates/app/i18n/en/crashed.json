@@ -1,3 +1,11 @@
 {
-  "last_time": "simpleharness crashed last time. What happened is in faults.txt, in its data folder."
+  "last_time": "simpleharness crashed last time. What happened is in faults.txt, in its data folder.",
+  "reports": {
+    "always": "Always",
+    "ask": "Ask each time",
+    "name": "Send a report after a crash",
+    "never": "Never",
+    "says": "Where in our code it broke, the version and the kind of Windows. Nothing from your chats, projects or files.",
+    "title": "Crash reports"
+  }
 }

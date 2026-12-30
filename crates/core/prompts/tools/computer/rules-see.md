@@ -1,0 +1,1 @@
+- A control is better than a point.

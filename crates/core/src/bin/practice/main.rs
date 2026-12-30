@@ -138,6 +138,7 @@ fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>, storage: Option<sto
     computer: made_up_programs(place),
     updates: None,
     storage,
+    reports: None,
   }
 }
 

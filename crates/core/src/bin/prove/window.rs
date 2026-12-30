@@ -252,6 +252,7 @@ impl Window {
       | News::Usage(_)
       | News::Update(_)
       | News::Storage(_)
+      | News::Crash(_)
       | News::Changes { .. } => {}
       News::InPage { call, .. } => {
         let answer = Err(WhyNot::NoPages);

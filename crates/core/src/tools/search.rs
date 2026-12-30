@@ -19,6 +19,7 @@ use super::list_files::walk::{Files, Start, check_length, failed};
 use super::path::{self, Place, holds_keys, shortened};
 use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Tool};
+use crate::prompts;
 use crate::scripts::uses::Uses;
 
 const NAME: &str = "search";
@@ -57,62 +58,43 @@ pub struct Search;
 
 impl Tool for Search {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: NAME.into(),
-      description: "Searches the contents of files for a regular expression, in a folder and all below it. It answers \
-                    with the lines and their numbers, below the path of each file, or with the files or counts alone. \
-                    Hidden files are searched. What `.gitignore` names is left out unless you ask for it; `.git`, \
-                    binary files and files that hold keys are always left out, and links are not followed. A file \
-                    still has to be read before it can be edited. Take this rather than a command such as `rg`, \
-                    `grep` or `findstr`."
-        .into(),
-      parameters: json!({
+    prompts::told(
+      NAME,
+      prompt!("tools/search"),
+      json!({
         "type": "object",
         "properties": {
           "pattern": {
             "type": "string",
-            "description": "The regular expression, in the syntax of ripgrep: `\\{` is a literal brace, and there is no \
-                            look-around. `^` and `$` are the beginning and the end of a line.",
           },
           "path": {
             "type": "string",
-            "description": "The folder or the file to search, relative to the workspace or absolute. Without it, the \
-                            project's folder.",
           },
           "glob": {
             "type": "string",
-            "description": "Search only these files: `*.rs` at any depth, `src/**/*.{ts,tsx}` counted from the folder \
-                            that is searched. `!*.min.js` searches all others. Brackets and braces also stand for \
-                            themselves: `app/[slug]/*` means what is in a folder called `[slug]`.",
           },
           "output_mode": {
             "type": "string",
             "enum": ["content", "files_with_matches", "count"],
-            "description": "`content` gives the lines and is what you get without it, `files_with_matches` only the \
-                            paths, `count` the number of matching lines in each file.",
           },
           "context": {
             "type": "integer",
             "minimum": 0,
-            "description": "How many lines to show before and after each match, at most 100.",
           },
-          "before": {"type": "integer", "minimum": 0, "description": "How many lines to show before each match."},
-          "after": {"type": "integer", "minimum": 0, "description": "How many lines to show after each match."},
-          "ignore_case": {"type": "boolean", "description": "Take upper and lower case for the same."},
+          "before": {"type": "integer", "minimum": 0},
+          "after": {"type": "integer", "minimum": 0},
+          "ignore_case": {"type": "boolean"},
           "multiline": {
             "type": "boolean",
-            "description": "Let a match go over several lines: `.` then also matches the end of a line, and `\\n` is \
-                            the end of a line in every file.",
           },
           "include_ignored": {
             "type": "boolean",
-            "description": "Also search what `.gitignore` names, such as build results and installed packages.",
           },
         },
         "required": ["pattern"],
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {

@@ -9,6 +9,7 @@ use super::path::plain;
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
 use crate::helpers::{GivenBy, Helpers, Order};
+use crate::prompts;
 
 pub(crate) const NAME: &str = "delegate";
 /// All roles together: more would cost each request more than it is worth.
@@ -61,7 +62,7 @@ impl Tool for Delegate {
       .map(|helpers| helpers.description())
       .unwrap_or_default();
     let roles = helpers.map(|helpers| helpers.roles()).unwrap_or_default();
-    let mut agent = json!({"type": "string", "description": "Who gets the task. Use the listed name or alias."});
+    let mut agent = json!({"type": "string"});
     // Some APIs refuse the whole request over an empty list.
     if !agents.is_empty() {
       agent["enum"] = json!(agents);
@@ -70,30 +71,24 @@ impl Tool for Delegate {
       "type": "object",
       "properties": {
         "agent": agent,
-        "account": {"type": "string", "description": "Use the name listed in this chat. Omit for the first on a new task or keep the previous one."},
+        "account": {"type": "string"},
         "model": {"type": "string", "description": models},
-        "effort": {"type": "string", "description": "An effort id for this model. Omit both to keep the previous choice or the account defaults."},
+        "effort": {"type": "string"},
         "name": {
           "type": "string",
-          "description": "What the user sees the helper as: one to three words for its task, such as `tests` or `review \
-                          of the parser`. One that goes on keeps its name.",
         },
-        "task": {"type": "string", "description": "All that the helper has to know, and what it should do and answer."},
+        "task": {"type": "string"},
         "helper": {
           "type": "integer",
           "minimum": 1,
-          "description": "The number of an earlier helper of this agent, to go on with it. Leave it out for a new one.",
         },
         "background": {
           "type": "boolean",
-          "description": "Do not wait for it. You are told when it is done, also after the end of your turn.",
         },
         "worktree": {
           "type": "boolean",
-          "description": "It works in a copy of its own, on a new branch from your last commit, which the answer names and you \
-                          merge. What you have not committed is not in it.",
         },
-        "read_only": {"type": "boolean", "description": "It can change nothing and run nothing, as for a review."},
+        "read_only": {"type": "boolean"},
       },
       "required": ["agent", "task"],
       "additionalProperties": false,
@@ -102,19 +97,7 @@ impl Tool for Delegate {
       let names: Vec<_> = roles.iter().map(|(name, _)| name).collect();
       parameters["properties"]["role"] = json!({"type": "string", "enum": names, "description": of_roles(&roles)});
     }
-    ToolDefinition {
-      name: NAME.into(),
-      description: "Give a helper a task. Never start another agent as a command when delegate can do it. Returns its answer and \
-                    its number.\n\n\
-                    It works in your folder, with your tools except this one, and asks the user where you would have to. It \
-                    knows nothing of this conversation. So `task` has to hold everything: the goal, the files and what you \
-                    know about them, what to leave alone, whether to change files or only to look, and what to answer.\n\n\
-                    Several calls at once work side by side, six at most. Those that change files at the same time need a \
-                    `worktree` each. With the number of an earlier helper as `helper` that one goes on: it remembers its own \
-                    work, but still nothing of yours. What a helper has changed you have to read again before you edit it."
-        .into(),
-      parameters,
-    }
+    prompts::told(NAME, prompt!("tools/delegate"), parameters)
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {

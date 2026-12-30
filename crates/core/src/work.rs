@@ -43,6 +43,7 @@ use crate::tools::computer::{self, Computer};
 use crate::tools::web_search::WebSearch;
 use crate::update::{Ready, Updates};
 use crate::worktrees::Worktrees;
+use crashes::{Crashes, Reports};
 use daily::Daily;
 use limits::Limits;
 use mover::ToMove;
@@ -73,6 +74,7 @@ pub mod program;
 mod project;
 mod reply_picture;
 pub use reply_picture::decode_picture;
+pub mod crashes;
 mod daily;
 mod gate;
 mod mover;
@@ -112,6 +114,8 @@ pub struct Means {
   pub updates: Option<Updates>,
   /// `None` where the data cannot be moved.
   pub storage: Option<storage::Means>,
+  /// `None` where nothing is known of the program that could break.
+  pub reports: Option<Reports>,
 }
 
 impl Means {
@@ -129,6 +133,7 @@ impl Means {
       computer: computer::Means::default(),
       updates: Updates::of_this_computer(),
       storage: None,
+      reports: Reports::of_this_computer(),
     }
   }
 }
@@ -142,6 +147,7 @@ pub struct Work {
   timekeeper: Timekeeper,
   updating: Arc<Updating>,
   storing: Arc<Storing>,
+  crashes: Arc<Crashes>,
   windows: Arc<Windows>,
   notices: Arc<Notices>,
   sign_ins: SignIns,
@@ -166,6 +172,7 @@ impl Work {
       computer,
       updates,
       storage,
+      reports,
     } = means;
     let logs = folder.join("calls");
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
@@ -199,6 +206,7 @@ impl Work {
     let still = Arc::new(still.map_err(|error| error.told().whole())?);
     let updating = Updating::open(updates, folder, store.clone(), settings.clone(), clock.clone()).await;
     let updating = updating.map_err(|error| error.told().whole())?;
+    let crashes = Crashes::new(reports, folder, settings.clone());
     let chats = Chats::open_with(store.clone(), clock.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
@@ -252,6 +260,7 @@ impl Work {
         notices.clone(),
         updating.follow(),
         storing.follow(),
+        crashes.follow(),
       ),
       notices,
       timekeeper: Timekeeper::begin(
@@ -262,6 +271,7 @@ impl Work {
       ),
       updating,
       storing,
+      crashes,
       still,
       rooms,
       parts,
@@ -367,7 +377,10 @@ impl Work {
     } = &*self.parts;
     let steer = matches!(ask, Ask::Steer { .. });
     match ask {
-      Ask::Follow => self.windows.follow(window).await?,
+      Ask::Follow => {
+        self.crashes.look().await;
+        self.windows.follow(window).await?;
+      }
 
       Ask::Change(change) => return self.change(change).await.map(Reply::Changed),
       Ask::Standing(account) => {
@@ -907,6 +920,9 @@ impl Work {
       Ask::DoNotMove => self.storing.take_back(),
       Ask::LeavesData => self.windows.leaves(window),
       Ask::SawNotMoved => self.storing.saw_not_moved(),
+
+      Ask::SendCrash { number, always } => while_there(window, self.crashes.send(&number, always)).await?,
+      Ask::ForgetCrash(number) => self.crashes.forget(&number).await,
     }
     Ok(Reply::Done)
   }
@@ -994,6 +1010,7 @@ impl Work {
       _ => None,
     };
     let suggests_no_more = matches!(change, Change::SuggestNext(false));
+    let reports_otherwise = matches!(change, Change::CrashReports(_));
     let removed = match &change {
       Change::RemoveProject(project) => Some(project.clone()),
       _ => None,
@@ -1023,6 +1040,9 @@ impl Work {
       self.parts.limits.renew(&account);
     }
     self.tell_servers();
+    if reports_otherwise {
+      self.crashes.look().await;
+    }
     if suggests_no_more {
       self.parts.chats.forget_suggestions().await?;
     }

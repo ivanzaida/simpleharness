@@ -9,6 +9,7 @@ use simpleharness::known::SignInTo;
 use simpleharness_link::agent::{AccountUsage, Limit};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{ChatId, Entry, Next, Suggestion, Waiting};
+use simpleharness_link::crash::Crash;
 use simpleharness_link::goal::Goal;
 use simpleharness_link::later::Planned;
 use simpleharness_link::mail::HeldFile;
@@ -217,6 +218,7 @@ struct Before {
   usage: Vec<AccountUsage>,
   update: Update,
   storage: Option<Storage>,
+  crash: Option<Box<Crash>>,
   chats: BTreeMap<ChatId, Known>,
 }
 
@@ -255,6 +257,7 @@ impl Before {
       usage: world.usage.clone(),
       update: world.update.clone(),
       storage: world.storage.clone(),
+      crash: world.crash.clone(),
       chats: world.chats.iter().map(|chat| (chat.listed.id, known(chat))).collect(),
     }
   }
@@ -319,6 +322,9 @@ impl Inside {
       && world.storage != before.storage
     {
       queue.put_for_all(follow, &News::Storage(storage.clone()));
+    }
+    if world.crash != before.crash {
+      queue.put_for_all(follow, &News::Crash(world.crash.clone()));
     }
     for chat in &world.chats {
       let known = before.chats.get(&chat.listed.id);
@@ -386,6 +392,7 @@ impl Inside {
       News::Limits(world.limits.clone()),
       News::Usage(world.usage.clone()),
       News::Update(world.update.clone()),
+      News::Crash(world.crash.clone()),
       News::Chats(world.chats.iter().map(Conversation::shown).collect()),
     ] {
       self.queue.put(To::Window(window.clone()), news);

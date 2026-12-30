@@ -1,0 +1,1 @@
+What it does, in five to ten words, for a user who does not read commands, in the language that the user writes in. Begin with what it does: "Checks the whole workspace for warnings". Nothing like "Runs a command", which says nothing.

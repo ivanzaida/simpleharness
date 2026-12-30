@@ -32,40 +32,27 @@ const LONGEST_SHORTENED: usize = 2_000;
 const LONGEST_RESULT: usize = 10_000;
 const LONGEST_TARGET: usize = 200;
 
-const NEW_HERE: &str = "This chat went on before you came to it. Here is what was said so far, the oldest first, and which \
-                        tools were used on what.";
-const BACK_AGAIN: &str = "Since you were last asked, others have worked in this chat. Here is what you missed, the \
-                          oldest first, and which tools were used on what.";
-const SUMMED_UP: &str = "You have worked in this chat before. Your conversation has begun anew, because the user wanted the chat \
-                         summed up for you. This is the summary that you wrote of all that was before:";
-const MEMORY: &str = "This chat has gone on for so long that its memory takes the place of all that was said and done before. All agents \
-                      of the chat go on from the same one. The app has written it from what it has itself, and an agent of this \
-                      chat the last parts, from \"Decided\" on. What is not in it, `chat_history` can look up word for word:";
-const PICTURES_OF_LAST: &str = "This belongs to the last message that the memory has of the user.";
-const PICTURES_OF_TURN: &str = "This belongs to the message that your turn is about.";
-const ABOUT: &str = "This is what your turn is about, and what it tells you still counts:";
-const TURN_GOES_ON: &str = "This comes from the app that you are in: your context was nearly full, so the memory of the chat was \
-                            written in the middle of your turn. The user sees one turn that goes on, so go on with the work where \
-                            it stands, without a greeting and without a word about this. What the memory says is done is done: do \
-                            none of it a second time.";
-const SINCE_THEN: &str =
-  "Here is what was said in this chat since then, the oldest first, and which tools were used on what.";
-const UNREAD: &str = "Here is what the user had written before, and what no agent has begun with yet.";
-const AGAIN: &str = "Your last turn ended before you had said or done anything, and nobody has worked in this chat since. \
-                     Here is what the user had written, in case it did not arrive.";
-const CUT_OFF: &str = "Your last answer was cut off before it was finished.";
-const LAST_OF_IT: &str = "Here is the last that you had said and done in it, in case it is missing in your own \
-                          conversation.";
-const LAST_OF_BOTH: &str = "Here is the last of it, with what the user has written to you meanwhile, in case it is \
-                            missing in your own conversation.";
-const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about what you were last sent.";
+const NEW_HERE: &str = prompt!("history/new-here");
+const BACK_AGAIN: &str = prompt!("history/back-again");
+const SUMMED_UP: &str = prompt!("history/own-summary");
+const MEMORY: &str = prompt!("history/memory");
+const PICTURES_OF_LAST: &str = prompt!("history/pictures-of-last");
+const PICTURES_OF_TURN: &str = prompt!("history/pictures-of-turn");
+const ABOUT: &str = prompt!("history/about");
+const TURN_GOES_ON: &str = prompt!("history/turn-goes-on");
+const SINCE_THEN: &str = prompt!("history/since-then");
+const UNREAD: &str = prompt!("history/unread");
+const AGAIN: &str = prompt!("history/again");
+const CUT_OFF: &str = prompt!("history/cut-off");
+const LAST_OF_IT: &str = prompt!("history/last-of-it");
+const LAST_OF_BOTH: &str = prompt!("history/last-of-both");
+const NOTHING_YET: &str = prompt!("history/nothing-yet");
 const LEFT_OUT: &str = "(What came before this is left out, because it is too long.)\n\n";
-const NEW_MESSAGE: &str = "This is the user's new message to you:";
-const NEW_PLANNED: &str = "This is the new message to you:";
-const LATER_COUNTS: &str = "Your turn is about several messages of the user, in the order in which they were sent. Where two of them \
-                            contradict each other, the later one counts.";
-const NUMBERED: &str = " The pictures are numbered in the order in which you get them with this.";
-const LOOK_AGAIN: &str = "Files may have changed by it, so read them before you rely on them.";
+const NEW_MESSAGE: &str = prompt!("history/new-message");
+const NEW_PLANNED: &str = prompt!("history/new-planned");
+const LATER_COUNTS: &str = prompt!("history/later-counts");
+const NUMBERED: &str = prompt!("history/pictures-numbered");
+const LOOK_AGAIN: &str = prompt!("history/look-again");
 
 #[derive(Clone)]
 pub(super) struct History {
@@ -294,10 +281,7 @@ fn sent_by(script: &Script) -> String {
     Whose::Person => "of their own",
     Whose::Project | Whose::Above(_) => "of this project",
   };
-  format!(
-    "[This message comes from `/{}`, a command {whose} that the user has started. They have not written it themselves.]\n\n",
-    script.name
-  )
+  format!("{}\n\n", prompt!("history/by-script", name = script.name, whose))
 }
 
 impl History {
@@ -745,7 +729,7 @@ impl History {
     for (message, nth) in messages.iter_mut().zip(1..) {
       let whose = match count {
         1 => PICTURES_OF_TURN.into(),
-        _ => format!("This belongs to message {nth} of the {count} that your turn is about."),
+        _ => prompt!("history/pictures-of-message", nth, count),
       };
       let pictures = Item {
         pictures: mem::take(&mut message.pictures),
@@ -820,7 +804,8 @@ impl History {
         number(item, &mut count);
       }
     }
-    let mut order = if are_numbered { NUMBERED } else { "" };
+    let numbered = format!(" {NUMBERED}");
+    let mut order = if are_numbered { &*numbered } else { "" };
     let order_with = |items: &[Item]| match items {
       [] => "",
       _ => mem::take(&mut order),
@@ -855,12 +840,14 @@ impl History {
         }
       };
       let prompt = match (begun.is_empty(), self.silent) {
-        (true, false) => format!("{ended}Go on where you stopped."),
-        (true, true) => format!("{ended}Answer it. If that was begun in an earlier turn, go on from there."),
-        (false, _) => format!(
-          "{ended}Others then went on with it:{numbered}\n\n<begun>\n{begun}</begun>\n\n{LOOK_AGAIN} See what is still \
-           to be done for what the user has sent last, and finish it.",
+        (true, false) => prompt!("history/go-on", ended),
+        (true, true) => prompt!("history/answer-it", ended),
+        (false, _) => prompt!(
+          "history/others-went-on",
+          ended,
           numbered = order[3],
+          begun,
+          look_again = LOOK_AGAIN
         ),
       };
       let again = new(prompt, [pictures_before, pictures_since].concat());
@@ -922,10 +909,12 @@ impl History {
         1 => "done for this message",
         _ => "done for these messages",
       };
-      let text = format!(
-        "<begun>\n{begun}</begun>\n\nWhat stands in <begun> was already {was_done}, and then cut off. {LOOK_AGAIN}\
-         {numbered} Finish it.",
-        numbered = order[3],
+      let text = prompt!(
+        "history/finish",
+        begun,
+        was_done,
+        look_again = LOOK_AGAIN,
+        numbered = order[3]
       );
       Part {
         images: pictures_since,
@@ -994,10 +983,7 @@ fn between(mark: &str, text: &str) -> String {
 
 fn new_messages(mark: &str, numbered: &str) -> String {
   let ends = if numbered.is_empty() { ":" } else { "." };
-  format!(
-    "These are the user's new messages to you, in the order in which they were sent. Each stands in <{mark}>, word for word. \
-     Read all of them before you begin. Where two of them contradict each other, the later one counts{ends}{numbered}"
-  )
+  prompt!("history/new-messages", mark, ends, numbered)
 }
 
 fn pictures(items: &[Item]) -> Vec<Picture> {

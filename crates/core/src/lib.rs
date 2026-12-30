@@ -1,3 +1,6 @@
+#[macro_use]
+mod prompts;
+
 pub mod accounts;
 pub mod agent;
 pub mod browser;

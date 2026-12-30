@@ -1,0 +1,1 @@
+This chat has gone on for so long that its memory takes the place of all that was said and done before. All agents of the chat go on from the same one. The app has written it from what it has itself, and an agent of this chat the last parts, from "Decided" on. What is not in it, `chat_history` can look up word for word:

@@ -1,0 +1,2 @@
+- PowerShell 5.1 has no `&&` and no `||`: use `;` or `if ($?) { ... }`. If it says that running scripts is disabled, call the `.cmd` of the same name, such as `npm.cmd`.
+- PowerShell can lose a table, such as that of `pwd` or `select`, and all text after it if the command then ends with `exit`, `throw` or `-ErrorAction Stop`. Leave out the `exit`, or pipe the table into `Out-Host`.

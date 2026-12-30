@@ -17,12 +17,13 @@ mod request;
 pub(crate) const TABLES: &str = "
   CREATE TABLE chat_suggestions (
     chat INTEGER PRIMARY KEY REFERENCES chats ON DELETE CASCADE,
-    -- JSON: the last reply with what was suggested behind it, whether the chat asks for no more, and the tokens of all requests.
+    -- JSON: the last reply with what was suggested behind it, whether only the end of the chat is sent, and the tokens of all requests.
     suggestion TEXT NOT NULL
   ) STRICT;
 ";
 
-const LONGEST_WAIT: u64 = 10 * 60 * 1000;
+/// After it the model would read the whole chat anew.
+const LONGEST_IN_CACHE: u64 = 10 * 60 * 1000;
 const FEWEST_REPLIES: u32 = 2;
 const MOST_WITHOUT_A_NUMBER: u32 = 3;
 
@@ -30,7 +31,9 @@ const MOST_WITHOUT_A_NUMBER: u32 = 3;
 #[serde(default)]
 pub(super) struct Kept {
   reply: Option<LastReply>,
-  asks_no_more: bool,
+  /// Chats from before asked for nothing any more then.
+  #[serde(alias = "asks_no_more")]
+  only_the_end: bool,
   /// Of the last requests that had the whole chat: whether that came from the cache, nobody knows.
   without_a_number: u32,
   spent: Spent,
@@ -176,7 +179,7 @@ impl Own {
     let stage = match &reply.words {
       Some(words) => SuggestionStage::Words(words.clone()),
       None if self.on_its_way.is_some() => SuggestionStage::OnItsWay,
-      None if reply.is_asked || reply.hidden.is_none() || self.kept.asks_no_more => return None,
+      None if reply.is_asked || reply.hidden.is_none() => return None,
       None => SuggestionStage::Wanted,
     };
     Some(Suggestion {
@@ -272,7 +275,7 @@ impl State {
   }
 
   fn begins_suggestion(&mut self, chat: Weak<Shared>, reply: u64, replies: u32) -> Option<SuggestionDue> {
-    if !self.is_quiet_for_suggestion() || self.suggestion.kept.asks_no_more {
+    if !self.is_quiet_for_suggestion() {
       return None;
     }
     let own = &mut self.suggestion;
@@ -285,11 +288,11 @@ impl State {
     }
     last.is_asked = true;
     own.version += 1;
-    let is_due = now.saturating_sub(last.at) <= LONGEST_WAIT && replies >= FEWEST_REPLIES;
-    let due = is_due.then(|| SuggestionDue {
+    let is_in_cache = last.from_cache && now.saturating_sub(last.at) <= LONGEST_IN_CACHE;
+    let due = (replies >= FEWEST_REPLIES).then(|| SuggestionDue {
       chat,
       reply,
-      from_cache: last.from_cache,
+      from_cache: is_in_cache && !own.kept.only_the_end,
       offered_history: last.offered_history,
       hidden,
       by: last.by.clone(),
@@ -323,7 +326,7 @@ impl State {
         .used
         .as_ref()
         .is_some_and(|used| used.cached_input * 2 < used.input);
-      kept.asks_no_more |= is_dear || kept.without_a_number >= MOST_WITHOUT_A_NUMBER;
+      kept.only_the_end |= is_dear || kept.without_a_number >= MOST_WITHOUT_A_NUMBER;
     }
     let is_wanted = !due.stop.is_cancelled();
     if let Some(last) = own

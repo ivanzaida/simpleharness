@@ -87,6 +87,10 @@ impl Asking {
     ))
   }
 
+  fn had_the_whole_chat(&self) -> bool {
+    self.agent.turns().pop().unwrap().session.is_some()
+  }
+
   async fn gets_with_secrets(&self) -> Option<Stage> {
     let asked = self.asks_with(Ok(())).await.expect("nothing is against it");
     in_time(asked).await.unwrap();
@@ -212,8 +216,8 @@ async fn suggestion_comes_from_the_second_reply_on_and_once_for_each() {
 }
 
 #[tokio::test]
-async fn suggestion_is_asked_for_within_ten_minutes_after_the_reply() {
-  for (minutes, comes) in [(10, true), (11, false)] {
+async fn suggestion_later_than_ten_minutes_after_the_reply_gets_only_the_end_of_the_chat() {
+  for (minutes, has_all) in [(10, true), (11, false), (600, false)] {
     let folder = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(&folder.path().join("a.db")).unwrap());
     let clock = Played::anywhere();
@@ -224,8 +228,8 @@ async fn suggestion_is_asked_for_within_ten_minutes_after_the_reply() {
     asking.say("And now?").await;
     let reply = asking.reply();
     clock.passes(minutes);
-    assert_eq!(asking.asks().await.is_some(), comes, "{minutes}");
-    clock.passes(-minutes);
+    assert_eq!(asking.gets().await, words(WORDS), "{minutes}");
+    assert_eq!(asking.had_the_whole_chat(), has_all, "{minutes}");
     assert!(!asking.begins(reply).await, "it was asked for once");
   }
 }
@@ -321,9 +325,15 @@ async fn suggestion_that_calls_a_tool_is_paid_for_and_held_to_the_cache() {
     let calls = vec![text("I look."), call("1", "read_file", "a.rs"), used(1000, cached)];
     does(calls)
   };
-  for (cached, goes_on) in [(900, true), (0, false)] {
+  for (cached, has_all) in [(900, true), (0, false)] {
     let runner = Runner::new().await;
-    let parts = [replies(900), replies(900), calls(cached), replies(900)];
+    let parts = [
+      replies(900),
+      replies(900),
+      calls(cached),
+      replies(900),
+      answers(WORDS, 900),
+    ];
     let mut asking = Asking::new(&runner, parts).await;
     asking.say("Fix it.").await;
     asking.say("And now?").await;
@@ -331,7 +341,8 @@ async fn suggestion_that_calls_a_tool_is_paid_for_and_held_to_the_cache() {
     let spent = asking.chat.spent_on_suggestions();
     assert_eq!((spent.requests, spent.input, spent.cached_input), (1, 1000, cached));
     asking.say("Go on.").await;
-    assert_eq!(asking.stage().is_some(), goes_on, "{cached}");
+    assert_eq!(asking.gets().await, words(WORDS));
+    assert_eq!(asking.had_the_whole_chat(), has_all, "{cached}");
   }
 }
 
@@ -348,14 +359,14 @@ async fn suggestion_can_come_after_a_call_that_was_refused_unless_it_had_only_th
 }
 
 #[tokio::test]
-async fn suggestions_end_after_three_of_which_nobody_knows_the_price() {
+async fn suggestions_get_only_the_end_after_three_of_which_nobody_knows_the_price() {
   let broken = || fails(vec![text(WORDS)], AgentError::Failed(Told::said("no")));
   let runner = Runner::new().await;
   let mut parts = vec![replies(900)];
   for request in [broken(), broken(), answers(WORDS, 900), broken(), broken(), broken()] {
     parts.extend([replies(900), request]);
   }
-  parts.push(replies(900));
+  parts.extend([replies(900), answers(WORDS, 0)]);
   let mut asking = Asking::new(&runner, parts).await;
   asking.say("Fix it.").await;
   for comes in [None, None, words(WORDS), None, None, None] {
@@ -363,8 +374,10 @@ async fn suggestions_end_after_three_of_which_nobody_knows_the_price() {
     assert_eq!(asking.gets().await, comes);
   }
   assert_eq!(asking.chat.spent_on_suggestions().requests, 6);
+  assert!(asking.had_the_whole_chat());
   asking.say("Go on.").await;
-  assert_eq!(asking.stage(), None);
+  assert_eq!(asking.gets().await, words(WORDS));
+  assert!(!asking.had_the_whole_chat());
 }
 
 #[tokio::test]
@@ -399,28 +412,64 @@ async fn suggestion_that_takes_too_long_is_none() {
 }
 
 #[tokio::test]
-async fn suggestions_end_if_less_than_half_comes_from_the_cache() {
-  for (cached, goes_on) in [(500, true), (499, false)] {
+async fn suggestions_get_only_the_end_if_less_than_half_comes_from_the_cache() {
+  for (cached, has_all) in [(500, true), (499, false)] {
     let runner = Runner::new().await;
-    let parts = [replies(900), replies(900), answers(WORDS, cached), replies(900)];
+    let parts = [
+      replies(900),
+      replies(900),
+      answers(WORDS, cached),
+      replies(900),
+      answers(WORDS, 900),
+    ];
     let mut asking = Asking::new(&runner, parts).await;
     asking.say("Fix it.").await;
     asking.say("And now?").await;
     assert_eq!(asking.gets().await, words(WORDS), "this one was paid for");
     asking.say("Go on.").await;
-    assert_eq!(asking.stage(), goes_on.then_some(Stage::Wanted), "{cached}");
+    assert_eq!(asking.gets().await, words(WORDS), "{cached}");
+    assert_eq!(asking.had_the_whole_chat(), has_all, "{cached}");
     let id = asking.chat.id();
     drop(asking);
     let runner = runner.restart().await;
     let chat = runner.chats.chat(id).await.unwrap();
     let mut asking = Asking {
       watch: chat.watch(chat.newest()),
-      agent: Script::new([replies(900)]),
+      agent: Script::new([replies(900), answers(WORDS, 900)]),
       chat,
     };
     asking.say("Go on.").await;
-    assert_eq!(asking.stage().is_some(), goes_on, "{cached}");
+    assert_eq!(asking.gets().await, words(WORDS), "{cached}");
+    assert_eq!(asking.had_the_whole_chat(), has_all, "{cached}");
   }
+}
+
+#[tokio::test]
+async fn suggestions_of_a_chat_that_had_stopped_by_the_old_rule_begin_again_with_the_end() {
+  let runner = Runner::new().await;
+  let mut asking = Asking::new(&runner, [replies(900), replies(900)]).await;
+  asking.say("Fix it.").await;
+  asking.say("And now?").await;
+  asking.chat.all_saved().await;
+  let id = asking.chat.id();
+  drop(asking);
+  let runner = runner.restart().await;
+  let stopped = "UPDATE chat_suggestions
+    SET suggestion = json_set(json_remove(suggestion, '$.only_the_end'), '$.asks_no_more', json('true'))
+    WHERE chat = ?";
+  assert_eq!(runner.look().execute(stopped, [id as i64]).unwrap(), 1);
+
+  let chat = runner.chats.chat(id).await.unwrap();
+  let mut asking = Asking {
+    watch: chat.watch(chat.newest()),
+    agent: Script::new([replies(900), answers(WORDS, 900)]),
+    chat,
+  };
+  asking.say("Go on.").await;
+  assert_eq!(asking.gets().await, words(WORDS));
+  assert!(!asking.had_the_whole_chat());
+  let prompt = asking.agent.turns().pop().unwrap().prompt;
+  assert!(prompt.contains("[User]\nGo on.\n\n[Codex]\nDone."), "{prompt}");
 }
 
 #[tokio::test]
