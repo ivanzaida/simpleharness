@@ -1621,6 +1621,8 @@ fn at_work_what_opened_steps_have_printed_stays_until_a_text_and_is_then_folded_
   screen.awaits("3 steps");
   screen.click("at-work");
   for command in ["build", "check", "test"] {
+    // The lines come to stand where the one before was pressed, and two presses there are a double click.
+    screen.wait(Duration::from_secs(1));
     let line = done_line(&mut screen, command);
     screen.click(&line);
     screen.awaits(&format!("{command} says this"));

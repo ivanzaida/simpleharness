@@ -11,8 +11,8 @@ use simpleharness_ui::signals::set;
 use crate::known::lock;
 use crate::story::Key;
 
-/// Within so much above the end of the view lies the button that leads to the end.
-const BUTTON: f32 = 52.0;
+/// As much as is free below the last block at the end. The button that leads there is lower.
+const BELOW_WHAT_OPENS: f32 = 72.0;
 
 #[derive(Clone)]
 pub struct Reading(Arc<Inner>);
@@ -478,7 +478,7 @@ impl Reading {
       covered_below,
     } = self.scrolled();
     let (step, view) = (step.bounds(), region.bounds());
-    let below = step.y + height + BUTTON + covered_below.get_untracked() - view.y - view.height;
+    let below = step.y + height + BELOW_WHAT_OPENS + covered_below.get_untracked() - view.y - view.height;
     let by = below.min(step.y - view.y);
     if by > 0.0 {
       scroll.set_scroll(0.0, scroll.scroll_y() + by);

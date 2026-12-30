@@ -503,9 +503,10 @@ impl Component for Lines {
             let unread = waiting.iter().filter(|row| row.goes == Goes::Unread);
             let held = of.chat.held.get();
             items.extend(unread.map(|row| Item::Unread(row.clone(), asked.contains(&row.number), held.clone())));
+            // What stands in the room between two blocks has taken it, and the box is to be as far from that.
             let more = match items.last() {
-              Some(Item::Unread(..)) => BETWEEN_BLOCKS - BELOW_UNREAD,
-              _ => 0.0,
+              Some(Item::Bottom(below)) if *below >= BETWEEN_BLOCKS => 0.0,
+              _ => BETWEEN_BLOCKS - BELOW_UNREAD,
             };
             items.push(Item::RoomBehindTheBox { more });
             items
