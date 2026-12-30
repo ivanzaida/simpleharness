@@ -662,7 +662,8 @@ What the screens share:
   - What always stands alone, such as a helper or a command in the background, has its line above this one. It is not counted, and
     the count goes on over it.
   - While a question or an approval waits and nothing else runs, the steps so far are in the grey line above it, and in
-    the line at work again afterwards.
+    the line at work again afterwards. A chat at its end stays there, also when the steps are open. Whoever reads further up keeps
+    the step before them in its place.
   - A command says what it does in the words that its agent has written for it, "Checking the whole workspace for warnings", while it runs
     and in the line of its step afterwards. The command itself is seen once the step is opened, and in its place where the agent has
     written nothing. In an approval the command comes first, for what an agent says of it is no proof.

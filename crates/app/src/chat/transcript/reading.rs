@@ -48,8 +48,13 @@ enum Turned {
 struct Placed {
   step: ElementRef,
   nested: bool,
+  at_work: bool,
   number: u64,
 }
+
+/// Is provided to all that the line at work holds.
+#[derive(Clone, Copy, PartialEq)]
+pub struct AtWork;
 
 #[derive(Clone)]
 struct Opened {
@@ -240,7 +245,7 @@ impl Reading {
   }
 
   /// The number is for [`Self::leaves`].
-  pub fn step(&self, key: Key, step: &ElementRef, nested: bool, open: bool) -> u64 {
+  pub fn step(&self, key: Key, step: &ElementRef, nested: bool, at_work: bool, open: bool) -> u64 {
     let is_words = matches!(key, Key::Thought(..));
     if !is_words && !matches!(key, Key::Entry(_)) {
       return 0;
@@ -251,11 +256,13 @@ impl Reading {
     let placed = Placed {
       step: step.clone(),
       nested,
+      at_work,
       number,
     };
     let Some(Placed {
       step: old,
       nested: was_nested,
+      at_work: was_at_work,
       ..
     }) = kept.steps.insert(key, placed)
     else {
@@ -263,7 +270,9 @@ impl Reading {
     };
     // Prefer the output being read, then a step already inside the group over the call that just joined it.
     let priority = (open, was_nested);
-    if !nested || is_words && kept.is_at_end || kept.moved.as_ref().is_some_and(|moved| moved.priority >= priority) {
+    // The plan stands between the line at work and the lines above it, and would be pushed out of view.
+    let stays_at_end = kept.is_at_end && (is_words || at_work != was_at_work);
+    if !nested || stays_at_end || kept.moved.as_ref().is_some_and(|moved| moved.priority >= priority) {
       return number;
     }
     let (view, was) = (self.scrolled().region.bounds(), old.bounds());

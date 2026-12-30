@@ -24,7 +24,7 @@ use crate::chat::step::output::forget;
 use crate::chat::step::{StepLine, StepLineProps, thought};
 use crate::chat::title::TitleNow;
 use crate::chat::transcript::TranscriptProps;
-use crate::chat::transcript::reading::Reading;
+use crate::chat::transcript::reading::{self, Reading};
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat, lock};
 use crate::place::Pane;
@@ -84,6 +84,7 @@ impl Component for AtWorkLine {
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, of) = (Desk::of(ctx), ctx.props::<TranscriptProps>().clone());
     let (element, reading) = (ElementRef::new(), ctx.use_context::<Reading>());
+    ctx.provide(reading::AtWork);
     let shown = Arc::<Mutex<Shown>>::default();
     let work = {
       let of = of.clone();

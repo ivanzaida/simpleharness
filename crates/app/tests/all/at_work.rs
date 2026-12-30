@@ -719,6 +719,131 @@ fn at_work_a_list_stays_open_above_a_summary() {
   assert_eq!(screen.said(&folded, "a11y_expanded").as_deref(), Some("true"));
 }
 
+fn asks_to_run(chat: &mut Conversation, command: &str) -> u64 {
+  let call = ToolCall {
+    id: command.to_owned(),
+    tool: "run_command".to_owned(),
+    arguments: json!({ "command": command }),
+  };
+  chat.step(Step::ToolCall(call.clone()));
+  let approval = Approval {
+    call,
+    needs: Vec::new(),
+    changes: Vec::new(),
+    offers: Vec::new(),
+  };
+  chat.asks(who("Codex"), Question::Approval(approval))
+}
+
+fn searches_through_all(chat: &mut Conversation, round: &str) {
+  for step in 0..12 {
+    let id = format!("{round} {step}");
+    searches(chat, &id);
+    chat.gives(&id, &format!("a.rs:1: row of {id}"));
+  }
+}
+
+fn with_a_plan_and_steps() -> Stage {
+  let stage = begun("Look.");
+  goes_to(&stage, 0, |chat| {
+    chat.text("I look.");
+    let steps = json!([
+      { "step": "Find it", "status": "in_progress" },
+      { "step": "Mend it", "status": "pending" },
+      { "step": "Test it", "status": "pending" },
+    ]);
+    chat.uses("plan", "update_plan", json!({ "plan": steps }), "Done.");
+    searches_through_all(chat, "first");
+  });
+  stage
+}
+
+fn stays_at_the_end(stage: &Stage, screen: &mut Screen<'_>, after: &str) {
+  for _ in 0..12 {
+    stage.backstage.settle();
+    screen.turn();
+    screen.wait(Duration::from_millis(TICK));
+    assert!(!screen.is_there("lines-end"), "after {after}: {}", screen.texts());
+  }
+}
+
+#[test]
+fn at_work_open_steps_leave_the_chat_at_its_end_wherever_they_go() {
+  for (width, height) in [(1536, 600), (1536, 900), (640, 600)] {
+    let stage = with_a_plan_and_steps();
+    let mut screen = Screen::on(&stage);
+    screen.resize(width, height);
+    screen.open(CSV);
+    screen.awaits("12 steps");
+    screen.click("at-work");
+    done_line(&mut screen, "first 11");
+    screen.settle();
+    screen.scroll("lines", 2000.0);
+    stays_at_the_end(&stage, &mut screen, "opening the list");
+
+    let mut question = 0;
+    goes_to(&stage, 1000, |chat| question = asks_to_run(chat, "build"));
+    screen.until("the line at work is gone", |screen| !screen.is_there("at-work"));
+    stays_at_the_end(&stage, &mut screen, "an approval");
+    assert!(screen.shows("Mend it"), "the plan is in sight");
+    goes_to(&stage, 5000, |chat| {
+      chat.answered(question, Reply::Decision(Decision::Allow { offer: None }));
+      chat.gives("build", "Exit code 0 after 1.0 s.");
+    });
+    screen.awaits_id("at-work");
+    stays_at_the_end(&stage, &mut screen, "a yes");
+    assert_eq!(screen.said("at-work", "a11y_expanded").as_deref(), Some("true"));
+
+    let last = done_line(&mut screen, "first 11");
+    screen.click(&last);
+    screen.awaits("row of first 11");
+    screen.settle();
+    screen.scroll("lines", 2000.0);
+    stays_at_the_end(&stage, &mut screen, "opening a step");
+    goes_to(&stage, 9000, |chat| chat.text("There it is."));
+    screen.awaits("There it is.");
+    stays_at_the_end(&stage, &mut screen, "a text");
+    assert!(screen.shows("Mend it"), "the plan is in sight");
+
+    goes_to(&stage, 13_000, |chat| searches_through_all(chat, "second"));
+    screen.awaits("12 steps");
+    screen.click("at-work");
+    done_line(&mut screen, "second 11");
+    screen.settle();
+    screen.scroll("lines", 2000.0);
+    stays_at_the_end(&stage, &mut screen, "opening the next list");
+    goes_to(&stage, 17_000, |chat| {
+      chat.step(Step::SumsUp(SumsUp::Begun));
+      chat.step(Step::SumsUp(SumsUp::Done));
+    });
+    screen.awaits("has summed up");
+    stays_at_the_end(&stage, &mut screen, "a summary");
+  }
+}
+
+#[test]
+fn at_work_open_steps_stay_where_they_are_for_who_reads_further_up() {
+  let stage = with_a_plan_and_steps();
+  let mut screen = Screen::on(&stage);
+  screen.resize(1536, 600);
+  screen.open(CSV);
+  screen.awaits("12 steps");
+  screen.click("at-work");
+  done_line(&mut screen, "first 11");
+  screen.settle();
+  screen.scroll("lines", 2000.0);
+  screen.settle();
+  screen.scroll("lines", -100.0);
+  screen.awaits_id("lines-end");
+  screen.settle();
+  let read = done_line(&mut screen, "first 5");
+  let stood = screen.bounds(&read).y;
+  goes_to(&stage, 1000, |chat| _ = asks_to_run(chat, "build"));
+  screen.until("the line at work is gone", |screen| !screen.is_there("at-work"));
+  screen.settle();
+  assert_eq!(screen.bounds(&read).y, stood);
+}
+
 #[test]
 fn at_work_the_line_keeps_the_focus_whatever_it_says_and_hands_it_to_the_message_box() {
   let stage = begun("Look.");

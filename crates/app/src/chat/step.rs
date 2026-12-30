@@ -27,7 +27,7 @@ use self::in_page::{InPage, is_beside};
 use self::output::{AnsweredProps, Printing, PrintingProps, forget};
 use crate::chat::picture::{AtEnd, AtEndProps, small};
 use crate::chat::title::TitleNow;
-use crate::chat::transcript::reading::Reading;
+use crate::chat::transcript::reading::{AtWork, Reading};
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat};
 use crate::place::{Pane, Place, Side};
@@ -99,8 +99,9 @@ impl Component for StepLine {
     let line = Arc::new(Mutex::new(line));
     let (element, of_link) = (ElementRef::new(), chat.clone());
     let reading = ctx.use_context::<Reading>();
+    let at_work = ctx.use_context::<AtWork>().is_some();
     let placed = reading.clone().map(|reading| {
-      let number = reading.step(key, &element, nested, is_open);
+      let number = reading.step(key, &element, nested, at_work, is_open);
       (reading, key, number)
     });
     let on_press = {

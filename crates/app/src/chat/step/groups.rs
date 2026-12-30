@@ -64,9 +64,6 @@ impl Whose<'_> {
     let (gone, come) = (&old.lines[start..], &new.lines[start..]);
     let end = gone.iter().rev().zip(come.iter().rev()).take_while(same).count();
     let (gone, come) = (&gone[..gone.len() - end], &come[..come.len() - end]);
-    if let Some(work) = new.work.filter(|_| was_at_work.is_empty() && !at_work.is_empty()) {
-      self.goes_into_the_line_at_work(gone, work);
-    }
     let has_steps = |lines: &[Arc<Line>]| {
       let mut lines = lines.iter();
       lines.any(|line| matches!(line.says, Says::Step(_) | Says::Script(_)))
@@ -82,6 +79,9 @@ impl Whose<'_> {
     collect(chat, gone, false, &mut keep);
     if was_unfolded {
       collect(chat, was_at_work, !at_work.is_empty(), &mut keep);
+    }
+    if let Some(work) = new.work.filter(|_| was_at_work.is_empty() && !at_work.is_empty()) {
+      self.goes_into_the_line_at_work(gone, work);
     }
     if !keep.is_empty() {
       for line in come {

@@ -191,7 +191,7 @@ impl Component for ThoughtPartRow {
     let of = ctx.props::<ThoughtPart>().clone();
     let (element, key) = (ElementRef::new(), Key::Thought(of.thought, of.part));
     let placed = ctx.use_context::<Reading>().map(|reading| {
-      let number = reading.step(key, &element, of.nested, true);
+      let number = reading.step(key, &element, of.nested, false, true);
       (reading, key, number)
     });
     Self { element, placed }
