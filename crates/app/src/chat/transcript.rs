@@ -28,7 +28,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 use self::lines::Lines;
 use self::reading::Reading;
-pub use self::row::{OnPress, ROW_OF_A_STEP, leads_there, stands};
+pub use self::row::{BETWEEN_PARTS, OnPress, ROW_OF_A_STEP, leads_there, stands};
 pub use self::under::BETWEEN_BLOCKS;
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
