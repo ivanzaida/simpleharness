@@ -16,7 +16,8 @@ use tokio::sync::watch;
 use tokio::time::{sleep, timeout};
 use url::Url;
 
-use super::Client;
+use super::servers::{Hidden, opened};
+use super::{Client, ServerPlace};
 use crate::agent::Browser;
 use crate::here::is_here;
 use crate::keys::Keys;
@@ -44,6 +45,8 @@ pub struct SignIn {
   server: Url,
   client: Option<Client>,
   place: Place,
+  keys: Arc<dyn Keys>,
+  hidden: Hidden,
   longest_wait: Duration,
   longest_farewell: Duration,
 }
@@ -78,7 +81,9 @@ impl SignIn {
   /// A client that the person registered themselves has to allow `http://127.0.0.1/callback` with any port.
   pub fn new(name: &str, server: Url, client: Option<Client>, keys: Arc<dyn Keys>) -> Self {
     Self {
-      place: Place::new(name, &server, client.as_ref(), keys),
+      place: Place::new(name, &server, client.as_ref(), keys.clone()),
+      keys,
+      hidden: Hidden::default(),
       server,
       client,
       longest_wait: LONGEST_WAIT,
@@ -145,7 +150,7 @@ impl SignIn {
     // Before the person has done anything.
     let own = self.place.client_secret().await?;
     let before = self.place.read().await?;
-    let address = self.server.clone();
+    let address = self.address().await?;
     let manager = match is_here(&address) {
       true => AuthorizationManager::new_with_oauth_http_client(address, Arc::new(Requests)).await,
       // At a private address there may be a company's own servers. What they are asked for goes over HTTPS all the
@@ -349,9 +354,24 @@ impl SignIn {
     self.place.write(kept).await
   }
 
+  async fn address(&self) -> Result<Url, SignInError> {
+    let place = ServerPlace::Web {
+      url: self.server.clone(),
+      headers: Vec::new(),
+      client: None,
+    };
+    let (keys, hidden) = (self.keys.clone(), self.hidden.clone());
+    let opened = tokio::task::spawn_blocking(move || opened(&place, &*keys, &hidden)).await;
+    match opened.unwrap_or_else(|_| Err(told!("server.not_prepared"))) {
+      Ok(ServerPlace::Web { url, .. }) => Ok(url),
+      Ok(ServerPlace::Program { .. }) => Ok(self.server.clone()),
+      Err(why) => Err(failed(why)),
+    }
+  }
+
   fn told(&self, error: AuthError) -> SignInError {
     let server = host(&self.server);
-    failed(match error {
+    let told = match error {
       AuthError::DiscoveryRequestFailed { url, source } => {
         let (asked, why) = (host(&url), reach::why(self.place.who(), &*source));
         told!("sign_in.not_asked", asked, server, why)
@@ -375,7 +395,8 @@ impl SignIn {
         }
       }
       other => told!("sign_in.not_possible", server, why = other.to_string()),
-    })
+    };
+    failed(told.each(&|text| self.hidden.in_failures().text(text.to_owned())))
   }
 }
 

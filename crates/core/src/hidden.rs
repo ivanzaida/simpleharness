@@ -19,8 +19,13 @@ const LONGEST_LINE_BEGIN: usize = 16;
 /// In bytes, between two characters of a value.
 const MOST_NOISE: usize = 256;
 
+type Forms = Arc<RwLock<Vec<Form>>>;
+
 #[derive(Clone, Default)]
-pub struct Hidden(Arc<RwLock<Vec<Form>>>);
+pub struct Hidden {
+  forms: Forms,
+  in_failures: Forms,
+}
 
 impl fmt::Debug for Hidden {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -464,6 +469,25 @@ impl Hidden {
   pub fn add(&self, secret: &Secret) {
     let parts = parts(secret.reveal(), LONGEST_LINE_BEGIN);
     self.add_all(parts.into_iter().filter(|value| hides_something(value)));
+    let is_no_word = |value: &&str| value.len() >= SHORTEST && !value.chars().all(char::is_alphabetic);
+    let parts = self::parts(secret.reveal(), SHORTEST);
+    add_to(&self.in_failures, parts.into_iter().filter(is_no_word));
+  }
+
+  /// One that is known to be a key or a password. If it is a plain word, or short, it is hidden [`Self::in_failures`] alone.
+  pub fn add_credential(&self, secret: &Secret) {
+    self.add(secret);
+    let parts = parts(secret.reveal(), SHORTEST_PIECE);
+    let is_enough = |value: &&str| value.len() >= SHORTEST_PIECE;
+    add_to(&self.in_failures, parts.into_iter().filter(is_enough));
+  }
+
+  /// For why a server has failed: a hole more in it does no harm, other than in an answer.
+  pub fn in_failures(&self) -> Self {
+    Self {
+      forms: self.in_failures.clone(),
+      in_failures: self.in_failures.clone(),
+    }
   }
 
   /// Whatever the value is, a plain word as well.
@@ -473,21 +497,9 @@ impl Hidden {
   }
 
   fn add_all<'a>(&self, values: impl Iterator<Item = &'a str>) {
-    let mut forms = self.0.write().unwrap_or_else(PoisonError::into_inner);
-    for value in values {
-      let is_key = value.len() >= KEY;
-      for (text, is_value) in written(value) {
-        match forms.iter_mut().find(|form| form.text == text) {
-          Some(known) => {
-            known.is_key |= is_key;
-            known.is_value |= is_value;
-          }
-          None => forms.push(Form::new(text, is_key, is_value)),
-        }
-      }
-    }
-    // Where one is a part of another, the longer one goes first and leaves no rest.
-    forms.sort_by_key(|form| std::cmp::Reverse(form.text.len()));
+    let values: Vec<_> = values.collect();
+    add_to(&self.forms, values.iter().copied());
+    add_to(&self.in_failures, values.into_iter());
   }
 
   pub fn text(&self, text: String) -> String {
@@ -613,8 +625,26 @@ impl Hidden {
   }
 
   fn forms(&self) -> RwLockReadGuard<'_, Vec<Form>> {
-    self.0.read().unwrap_or_else(PoisonError::into_inner)
+    self.forms.read().unwrap_or_else(PoisonError::into_inner)
   }
+}
+
+fn add_to<'a>(forms: &Forms, values: impl Iterator<Item = &'a str>) {
+  let mut forms = forms.write().unwrap_or_else(PoisonError::into_inner);
+  for value in values {
+    let is_key = value.len() >= KEY;
+    for (text, is_value) in written(value) {
+      match forms.iter_mut().find(|form| form.text == text) {
+        Some(known) => {
+          known.is_key |= is_key;
+          known.is_value |= is_value;
+        }
+        None => forms.push(Form::new(text, is_key, is_value)),
+      }
+    }
+  }
+  // Where one is a part of another, the longer one goes first and leaves no rest.
+  forms.sort_by_key(|form| std::cmp::Reverse(form.text.len()));
 }
 
 /// Two values can overlap, and then nothing is left of either. `true` if one could go on behind the end of the bytes.

@@ -24,11 +24,12 @@ pub(super) use self::connection::{Listed, all_pages, short};
 pub(super) use self::message::Missing;
 pub(super) use self::tool::{LONGEST_ANSWER, Said, cut};
 pub(crate) use self::tool::{behind, meant_in_role};
-pub(crate) use self::values::Hidden;
+pub(crate) use self::values::{Hidden, opened, percent_decoded};
 pub use self::words::ServerWords;
 use super::{Field, Lasts, Server, ServerPlace, ServerState, ServerStatus, ServerTool, SignIn, SignInError};
 use crate::agent::Browser;
 use crate::keys::Keys;
+use crate::secret::Secret;
 use crate::tools::approval::SetUp;
 use crate::tools::path::shortened;
 use crate::tools::tool::{Shelf, Tool};
@@ -398,6 +399,12 @@ impl Link {
       }
       ServerPlace::Web { .. } | ServerPlace::Program { .. } => None,
     };
+    let hidden = Hidden::default();
+    // An error can name the address or the arguments.
+    for secret in server.place.secrets() {
+      hidden.add_credential(&Secret::new(percent_decoded(&secret)));
+      hidden.add_credential(&Secret::new(secret));
+    }
     // Until the keys were asked. Whoever only switches a server off is not to see their sign-in go and come back.
     let signed_in = before.is_some_and(|before| match (&before.sign_in, &sign_in) {
       (Some(known), Some(sign_in)) => known.is(sign_in) && locked(&before.now).signed_in,
@@ -415,7 +422,7 @@ impl Link {
       looking: tokio::sync::Mutex::default(),
       server: Arc::new(server),
       sign_in,
-      hidden: Hidden::default(),
+      hidden,
       again: Notify::new(),
       stop: CancellationToken::new(),
       keeper: Mutex::default(),
@@ -744,7 +751,7 @@ async fn follow(shared: &Shared, link: &Arc<Link>, connection: &Connection) -> E
         None => {}
       },
       Ok(Err(error)) => {
-        let why = short(&error.to_string());
+        let why = short(&link.hidden.in_failures().text(error.to_string()));
         tracing::warn!(
           server = link.server.name,
           why,

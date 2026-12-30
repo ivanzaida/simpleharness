@@ -13,6 +13,7 @@ pub mod diff;
 pub mod fault;
 pub mod goal;
 pub mod helper;
+pub mod import;
 pub mod later;
 mod load;
 pub mod local;

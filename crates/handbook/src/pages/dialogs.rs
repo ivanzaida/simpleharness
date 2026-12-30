@@ -16,7 +16,7 @@ use simpleharness_ui::rows::{Mark, card, folding, row};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
 
-use crate::pages::Page;
+use crate::pages::{Page, imports};
 use crate::show::{Shown, all, component, keeps};
 
 pub const PAGE: Page = Page::of("dialogs", "Dialogs", draw);
@@ -71,6 +71,18 @@ fn draw(ctx: &mut Ctx) -> Element {
       .state(
         "Asks while something works",
         opens(ctx, "close-window", "Close the window", CLOSING),
+      )
+      .state(
+        "Asks which of a list",
+        opens(ctx, "import-some", "Import", imports::SOME),
+      )
+      .state(
+        "Of a long list",
+        opens(ctx, "import-many", "Import many", imports::MANY),
+      )
+      .state(
+        "Says why one was not imported",
+        opens(ctx, "import-failed", "One fails", imports::FAILED),
       ),
     component("dialog::buttons").within(
       WIDTH,

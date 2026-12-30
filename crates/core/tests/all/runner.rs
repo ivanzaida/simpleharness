@@ -12,6 +12,7 @@ mod goal;
 #[cfg(windows)]
 mod hands;
 mod helpers;
+mod imports;
 mod later;
 mod limits;
 mod naming;
@@ -45,6 +46,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use simpleharness_core::browser;
+use simpleharness_core::imports::Others;
 use simpleharness_core::keys::Keys;
 use simpleharness_core::tools::computer;
 use simpleharness_core::work::notices::Nobody;
@@ -78,6 +80,7 @@ fn means_with(agents: Arc<dyn Agents>, keys: Arc<dyn Keys>) -> Means {
     computer: used_by_nobody(),
     updates: None,
     storage: None,
+    others: Others::default(),
     reports: None,
   }
 }

@@ -31,6 +31,7 @@ mod helpers;
 mod i18n;
 #[cfg(windows)]
 mod icon;
+mod imports;
 mod keys;
 mod known;
 mod later;

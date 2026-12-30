@@ -67,6 +67,7 @@ pub struct Heard {
   pub method: String,
   pub message: Value,
   pub headers: HeaderMap,
+  pub query: String,
 }
 
 pub fn tool(name: &str) -> Value {
@@ -222,13 +223,20 @@ async fn page(State(shared): State<Arc<Shared>>, uri: Uri) -> Response {
   response.body(page.to_string().into()).unwrap()
 }
 
-async fn answer(State(shared): State<Arc<Shared>>, method: Method, headers: HeaderMap, body: Bytes) -> Response {
+async fn answer(
+  State(shared): State<Arc<Shared>>,
+  method: Method,
+  uri: Uri,
+  headers: HeaderMap,
+  body: Bytes,
+) -> Response {
   let message: Value = serde_json::from_slice(&body).unwrap_or_default();
   let asks = message["method"].as_str().unwrap_or(method.as_str()).to_owned();
   shared.heard.lock().unwrap().push(Heard {
     method: asks.clone(),
     message: message.clone(),
     headers: headers.clone(),
+    query: uri.query().unwrap_or_default().to_owned(),
   });
   shared.hears.notify_waiters();
 
@@ -412,6 +420,11 @@ fn servers_program_that_stands_in() {
       loop {
         std::thread::sleep(SOON);
       }
+    }
+    "refuses its last argument" => {
+      let last = std::env::args().next_back().unwrap();
+      eprintln!("cannot start: {} letters are too many in {last}", last.len());
+      std::process::exit(3);
     }
     "dies at once" => {
       eprintln!("cannot start: the key {secret} is wrong");

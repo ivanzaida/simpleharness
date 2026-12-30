@@ -17,6 +17,7 @@ use simpleharness_ui::sidebar;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{NOT_NOW, Radius, Shade, Space};
 use simpleharness_ui::window::{Around, chrome, title_bar, with_buttons};
+use tokio_util::task::AbortOnDropHandle;
 
 use crate::chat::{Chat, ChatProps};
 use crate::desk::Desk;
@@ -30,6 +31,7 @@ use crate::frame::title_bar::{ButtonsOfWindow, TitleBar};
 use crate::known::OpenChat;
 use crate::place::{Dialog, Place};
 use crate::runner_gone::{RunnerLine, RunnerLineProps, RunnerPage};
+use crate::settings::servers::import;
 use crate::settings::{Settings, SettingsProps, SettingsSidebar};
 use crate::side::details::{Details, DetailsProps};
 use crate::side::panes::{Panes, PanesProps};
@@ -44,6 +46,7 @@ pub struct Frame {
   desk: Desk,
   around: Around<Dialog>,
   shortcuts: Shortcuts,
+  _offers: AbortOnDropHandle<()>,
 }
 
 impl Component for Frame {
@@ -58,7 +61,9 @@ impl Component for Frame {
     ctx.provide(layout);
     updates::closes_and_shows_what_changed(ctx, &desk);
     storage::follows_the_move(ctx, &desk);
+    let offers = import::offers_at_start(&desk);
     Self {
+      _offers: offers,
       around,
       shortcuts: Shortcuts::of(&desk),
       desk,

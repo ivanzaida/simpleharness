@@ -45,7 +45,10 @@ impl Shown {
         let server = server.get();
         (server.id.clone(), server)
       });
-      Column::new().id("all").child(card(&Words::of(ctx), servers)).into()
+      Column::new()
+        .id("all")
+        .child(card(&Words::of(ctx), servers, None))
+        .into()
     });
     screen.settle();
     Self {
