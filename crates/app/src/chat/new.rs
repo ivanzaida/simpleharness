@@ -21,14 +21,12 @@ use crate::frame::room::Layout;
 use crate::known::OpenChat;
 use crate::runner_gone::{RunnerLine, RunnerLineProps};
 
-/// Where all stood on the screen before the first message made it a chat.
 #[derive(Clone, Default)]
 pub struct Begins(Arc<Mutex<Option<Stood>>>);
 
 #[derive(Clone)]
 pub struct Stood {
   pub message_box: (f32, f32),
-  /// On the page, with the name of the project.
   pub heading: Option<(String, ElementRect)>,
 }
 

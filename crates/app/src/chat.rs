@@ -136,7 +136,7 @@ impl Component for Chat {
       .opacity(if self.is_covered_whole.get() { 0.0 } else { 1.0 })
       .ref_element(self.desk.side.lines().clone())
       .child(ctx.mount_keyed::<Transcript>("lines", lines));
-    let lines = match &began {
+    let lines_in_view = match &began {
       Some(_) => comes_behind(ctx, lines),
       None => lines,
     };
@@ -189,22 +189,22 @@ impl Component for Chat {
       .padding_horizontal(BESIDE)
       .hit_test(HitTestBehavior::ContentOnly)
       .child(below);
-    let below = match &began {
-      // It is seen above its place while it glides there.
-      Some(_) => below.overflow_visible(),
-      None => below,
+    let over = Column::new().size(ALL, ALL).hit_test(HitTestBehavior::ContentOnly);
+    // The box is seen around its place while it glides there, also where the details now stand beside the page.
+    let (page, below, over) = match &began {
+      Some(_) => (
+        page.overflow_visible(),
+        below.overflow_visible(),
+        over.overflow_visible(),
+      ),
+      None => (page, below, over),
     };
-    let over = Column::new()
-      .size(ALL, ALL)
-      .hit_test(HitTestBehavior::ContentOnly)
-      .child(in_sight)
-      .child(below);
-    let lines = Stack::new()
-      .width(ALL)
-      .flex(1.0)
-      .min_height(0.0)
-      .child(lines)
-      .child(over);
+    let lines = Stack::new().width(ALL).flex(1.0).min_height(0.0);
+    let lines = match &began {
+      Some(_) => lines.overflow_visible(),
+      None => lines,
+    };
+    let lines = lines.child(lines_in_view).child(over.child(in_sight).child(below));
     let makes_worktree = self.makes_worktree.get();
     let makes_worktree = makes_worktree.then(|| {
       let chat = ctx.props::<ChatProps>().chat.clone();

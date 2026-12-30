@@ -22,7 +22,6 @@ use crate::known::{Known, OpenChat};
 use crate::place::{Pane, Places, Side};
 use crate::story::{Asked, Key};
 
-/// So long the next question may take to come in the place of the one before.
 const STAYS: Duration = Duration::from_millis(400);
 
 #[derive(Clone, PartialEq)]

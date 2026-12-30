@@ -925,7 +925,7 @@ impl Component for Leaving {
   }
 }
 
-/// For what stood at `from` on the screen a moment ago, on another page. `mark` is what stands in it at the same place as then.
+/// `mark` is what stood at `from` on the screen, on another page: `inside` may begin above it.
 pub fn glides(id: &str, from: (f32, f32), mark: &ElementRef, inside: impl Into<Element>) -> Element {
   let glides = Glides {
     from,
@@ -980,7 +980,11 @@ impl Component for Gliding {
         let mut glided = glided.lock().unwrap_or_else(PoisonError::into_inner);
         glided.passed += frame.delta;
         let goes_on = glided.passed < LONGEST && !theme.reduced_motion();
-        let left = if goes_on { 1.0 - faded(glided.passed, LONGEST) } else { 0.0 };
+        let left = if goes_on {
+          1.0 - faded(glided.passed, LONGEST)
+        } else {
+          0.0
+        };
         set(&away, (glided.from.0 * left, glided.from.1 * left));
         goes_on
       }
@@ -1001,7 +1005,6 @@ impl Component for Gliding {
   }
 }
 
-/// For what is seen only once something else has made way for it.
 pub fn comes_behind(ctx: &Ctx, column: Column) -> Column {
   if ctx.reduced_motion() {
     return column;
@@ -1015,7 +1018,6 @@ pub fn comes_behind(ctx: &Ctx, column: Column) -> Column {
   )
 }
 
-/// It takes no room and no press, and is gone after that.
 pub fn fades_away(id: &str, at: ElementRect, inside: impl Into<Element>) -> Element {
   Element::component_with::<FadingAway>(FadesAway(at), vec![inside.into()]).key(id)
 }
@@ -1061,14 +1063,12 @@ impl Component for FadingAway {
   }
 }
 
-/// What the next one that comes in its place on another page goes on from.
 #[derive(Clone, Default)]
 pub(crate) struct Stood {
   pub may_follow: Arc<AtomicBool>,
   measured: Arc<Mutex<Option<(ElementRect, f32)>>>,
 }
 
-/// Room below what has just become less high, so that what stands around both follows by and by.
 pub(crate) struct Lowers {
   moved: Arc<Moved>,
   content: ElementRef,
