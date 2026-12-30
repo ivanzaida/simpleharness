@@ -232549,7 +232549,7 @@
         {
           "type": "frame",
           "id": "IvP61",
-          "x": 0,
+          "x": 1616,
           "y": 1960,
           "name": "Chat on Another Computer",
           "width": 1536,
@@ -232950,7 +232950,7 @@
         {
           "type": "frame",
           "id": "Y7n02",
-          "x": 3232,
+          "x": 4848,
           "y": 1960,
           "name": "Computer Not Reached",
           "width": 1536,
@@ -233015,21 +233015,21 @@
                       "name": "Sidebar",
                       "height": "fill_container",
                       "descendants": {
-                        "cP69y": {
-                          "opacity": 0.45
+                        "cP69y/VT4N6": {
+                          "fill": "$soft"
                         },
                         "cP69y/FJLwX": {
                           "enabled": true,
                           "icon": "monitor-off"
                         },
                         "j0ssy": {
-                          "opacity": 0.45,
                           "variant": {
                             "status": "idle"
                           }
                         },
                         "j0ssy/VT4N6": {
-                          "content": "Winter timetable parser"
+                          "content": "Winter timetable parser",
+                          "fill": "$soft"
                         },
                         "j0ssy/FJLwX": {
                           "enabled": true,
@@ -233313,8 +233313,8 @@
         {
           "type": "frame",
           "id": "UcmEg",
-          "x": 4848,
-          "y": 1960,
+          "x": 0,
+          "y": 2940,
           "name": "Computer Still Not Reached",
           "width": 1536,
           "height": 900,
@@ -233378,21 +233378,21 @@
                       "name": "Sidebar",
                       "height": "fill_container",
                       "descendants": {
-                        "cP69y": {
-                          "opacity": 0.45
+                        "cP69y/VT4N6": {
+                          "fill": "$soft"
                         },
                         "cP69y/FJLwX": {
                           "enabled": true,
                           "icon": "monitor-off"
                         },
                         "j0ssy": {
-                          "opacity": 0.45,
                           "variant": {
                             "status": "idle"
                           }
                         },
                         "j0ssy/VT4N6": {
-                          "content": "Winter timetable parser"
+                          "content": "Winter timetable parser",
+                          "fill": "$soft"
                         },
                         "j0ssy/FJLwX": {
                           "enabled": true,
@@ -233570,7 +233570,7 @@
                                   },
                                   "descendants": {
                                     "qLQDa": {
-                                      "content": "Mini PC has been away since 14:20. Is it on, awake and online? After a restart, somebody has to sign in to Windows there once. It connects by itself."
+                                      "content": "Mini PC has been offline since 14:20. Is it on, awake and on the internet? After a restart, somebody has to sign in to Windows there once. It connects by itself."
                                     },
                                     "go5oI": {
                                       "enabled": false
@@ -233683,7 +233683,7 @@
         {
           "type": "frame",
           "id": "qPlaQ",
-          "x": 3232,
+          "x": 4848,
           "y": 2940,
           "name": "Computer Has an Older Version",
           "width": 1536,
@@ -233745,20 +233745,20 @@
                       "name": "Sidebar",
                       "height": "fill_container",
                       "descendants": {
-                        "cP69y": {
-                          "opacity": 0.45
+                        "cP69y/VT4N6": {
+                          "fill": "$soft"
                         },
                         "cP69y/FJLwX": {
                           "enabled": true
                         },
                         "j0ssy": {
-                          "opacity": 0.45,
                           "variant": {
                             "status": "idle"
                           }
                         },
                         "j0ssy/VT4N6": {
-                          "content": "Winter timetable parser"
+                          "content": "Winter timetable parser",
+                          "fill": "$soft"
                         },
                         "j0ssy/FJLwX": {
                           "enabled": true
@@ -233839,7 +233839,7 @@
         {
           "type": "frame",
           "id": "N5s8pT",
-          "x": 1616,
+          "x": 4848,
           "y": 3920,
           "name": "Item Another Computer",
           "width": 784,
@@ -233867,7 +233867,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "A project that is on two computers is one, told by the address of its Git repository. A chat on another computer has a small screen, and the tip over it says which one: “Mini PC”. A chat of this PC; one on Mini PC; one there at work; Mini PC is away.",
+                  "content": "A project that is on two computers is one, told by the address of its Git repository. A chat on another computer has a small screen, and the tip over it says which one: “Mini PC”. A chat of this PC; one on Mini PC; one there at work; Mini PC is offline.",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -233943,13 +233943,14 @@
                   "ref": "fueCj",
                   "name": "Chat Away",
                   "width": 252,
-                  "opacity": 0.45,
+                  "opacity": 1,
                   "variant": {
                     "status": "idle"
                   },
                   "descendants": {
                     "VT4N6": {
-                      "content": "Last CSV row missing"
+                      "content": "Last CSV row missing",
+                      "fill": "$soft"
                     },
                     "FJLwX": {
                       "enabled": true,
@@ -233980,7 +233981,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "A project that is only on another computer: its name stands at the end; folded, with a chat at work; that computer is away. Of this PC nothing is said.",
+                  "content": "A project that is only on another computer: its name stands at the end; folded, with a chat at work; that computer is offline. Of this PC nothing is said.",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -234034,10 +234035,11 @@
                   "width": 252,
                   "descendants": {
                     "BkLAo": {
-                      "opacity": 0.45
+                      "opacity": 1
                     },
                     "JipDD": {
-                      "opacity": 0.45
+                      "opacity": 1,
+                      "fill": "$soft"
                     },
                     "vAhcY": {
                       "enabled": true,
@@ -234721,7 +234723,7 @@
         {
           "type": "frame",
           "id": "I3SSJ",
-          "x": 3232,
+          "x": 4848,
           "y": 0,
           "name": "Add Project Choosing a Computer",
           "width": 1536,
@@ -234962,7 +234964,7 @@
                               "icon": "monitor"
                             },
                             "Z0TLrJ": {
-                              "content": "From this PC"
+                              "content": "Folder on this PC"
                             }
                           }
                         },
@@ -234978,7 +234980,7 @@
                               "icon": "monitor"
                             },
                             "Z0TLrJ": {
-                              "content": "From Mini PC"
+                              "content": "Folder on Mini PC"
                             }
                           }
                         },
@@ -235015,8 +235017,8 @@
         {
           "type": "frame",
           "id": "q9SXV",
-          "x": 4848,
-          "y": 0,
+          "x": 0,
+          "y": 980,
           "name": "Choose a Folder",
           "width": 1536,
           "height": 900,
@@ -235639,7 +235641,7 @@
         {
           "type": "frame",
           "id": "bX3me",
-          "x": 0,
+          "x": 1616,
           "y": 980,
           "name": "Choose a Folder New Folder",
           "width": 1536,
@@ -236308,7 +236310,7 @@
         {
           "type": "frame",
           "id": "GAG2O",
-          "x": 1616,
+          "x": 3232,
           "y": 980,
           "name": "Choose a Folder Not Opened",
           "width": 1536,
@@ -236825,7 +236827,7 @@
         {
           "type": "frame",
           "id": "dK19I",
-          "x": 3232,
+          "x": 4848,
           "y": 980,
           "name": "Clone from Git",
           "width": 1536,
@@ -237127,8 +237129,8 @@
         {
           "type": "frame",
           "id": "A3WOmx",
-          "x": 4848,
-          "y": 2940,
+          "x": 1616,
+          "y": 3920,
           "name": "Settings Agents of Two Computers",
           "width": 1536,
           "height": 900,
@@ -237685,7 +237687,7 @@
         {
           "type": "frame",
           "id": "j7cqQx",
-          "x": 0,
+          "x": 3232,
           "y": 3920,
           "name": "Install an Agent on Another Computer",
           "width": 1536,
@@ -238287,8 +238289,8 @@
         {
           "type": "frame",
           "id": "Pww2b",
-          "x": 4848,
-          "y": 980,
+          "x": 0,
+          "y": 1960,
           "name": "Clone from Git Refused",
           "width": 1536,
           "height": 900,
@@ -238597,7 +238599,7 @@
         {
           "type": "frame",
           "id": "kB4mm",
-          "x": 1616,
+          "x": 3232,
           "y": 1960,
           "name": "The Same Chat at the Mini PC",
           "width": 1536,
@@ -239023,379 +239025,6 @@
         },
         {
           "type": "frame",
-          "id": "pi2zP",
-          "x": 1616,
-          "y": 2940,
-          "name": "This PC Was Removed",
-          "width": 1536,
-          "height": 900,
-          "fill": "$frame",
-          "cornerRadius": "$radius-xl",
-          "layout": "none",
-          "clip": true,
-          "children": [
-            {
-              "type": "frame",
-              "id": "ywm1X",
-              "x": 0,
-              "y": 0,
-              "name": "Window Content",
-              "width": 1536,
-              "height": 900,
-              "layout": "vertical",
-              "children": [
-                {
-                  "id": "BVwGR",
-                  "type": "ref",
-                  "ref": "z1OUR1",
-                  "name": "Title Bar",
-                  "width": "fill_container",
-                  "descendants": {
-                    "wsquu": {
-                      "opacity": 1
-                    },
-                    "ympEM": {
-                      "opacity": 1
-                    },
-                    "z7aOlm": {
-                      "content": "ferry-times · Mini PC"
-                    },
-                    "Zyx6x": {
-                      "opacity": 0.45
-                    },
-                    "W7jJC": {
-                      "opacity": 0.45
-                    }
-                  }
-                },
-                {
-                  "type": "frame",
-                  "id": "ThNEC",
-                  "name": "Body",
-                  "width": "fill_container",
-                  "height": "fill_container",
-                  "gap": "$space-sm",
-                  "padding": [
-                    0,
-                    "$space-sm",
-                    "$space-sm",
-                    0
-                  ],
-                  "children": [
-                    {
-                      "id": "t6AUy9",
-                      "type": "ref",
-                      "ref": "yvHSe",
-                      "name": "Sidebar",
-                      "height": "fill_container",
-                      "descendants": {
-                        "cP69y": {
-                          "opacity": 0.45
-                        },
-                        "cP69y/FJLwX": {
-                          "enabled": true,
-                          "icon": "monitor-off"
-                        },
-                        "j0ssy": {
-                          "opacity": 0.45,
-                          "variant": {
-                            "status": "idle"
-                          }
-                        },
-                        "j0ssy/VT4N6": {
-                          "content": "Winter timetable parser"
-                        },
-                        "j0ssy/FJLwX": {
-                          "enabled": true,
-                          "icon": "monitor-off"
-                        },
-                        "j0ssy/e1j9Z": {
-                          "content": "4m"
-                        }
-                      }
-                    },
-                    {
-                      "type": "frame",
-                      "id": "CAoqQ",
-                      "name": "Main Panel",
-                      "width": "fill_container",
-                      "height": "fill_container",
-                      "fill": "$panel",
-                      "cornerRadius": "$radius-xl",
-                      "clip": true,
-                      "children": [
-                        {
-                          "type": "frame",
-                          "id": "KwJFt",
-                          "name": "Chat Column",
-                          "width": "fill_container",
-                          "height": "fill_container",
-                          "layout": "vertical",
-                          "padding": [
-                            0,
-                            0,
-                            "$space-sm",
-                            0
-                          ],
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "frame",
-                              "id": "LMSUz",
-                              "name": "Chat Area",
-                              "width": "fill_container",
-                              "height": "fill_container",
-                              "layout": "vertical",
-                              "padding": [
-                                "$space-xl",
-                                0,
-                                0,
-                                0
-                              ],
-                              "alignItems": "center",
-                              "clip": true,
-                              "children": [
-                                {
-                                  "type": "frame",
-                                  "id": "jV77m",
-                                  "name": "Chat",
-                                  "width": 720,
-                                  "layout": "vertical",
-                                  "gap": 40,
-                                  "children": [
-                                    {
-                                      "id": "yfHfH",
-                                      "type": "ref",
-                                      "ref": "JsivQ",
-                                      "name": "Your Message",
-                                      "width": "fill_container",
-                                      "variant": {
-                                        "length": "short"
-                                      },
-                                      "descendants": {
-                                        "Z600g": {
-                                          "content": "Run the tests and review the change."
-                                        }
-                                      }
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "K2LOf7",
-                                      "name": "Codex Reply",
-                                      "width": "fill_container",
-                                      "layout": "vertical",
-                                      "gap": "$space-md",
-                                      "children": [
-                                        {
-                                          "id": "c3Aom",
-                                          "type": "ref",
-                                          "ref": "vpPBn",
-                                          "name": "Codex Byline",
-                                          "descendants": {
-                                            "x7UYnq": {
-                                              "variant": {
-                                                "agent": "codex"
-                                              }
-                                            },
-                                            "fzJ0n": {
-                                              "content": "Codex"
-                                            },
-                                            "uTsgT": {
-                                              "content": "GPT-6.3-Astra"
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "z5e3M",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Explored Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Explored"
-                                            },
-                                            "nhFzp": {
-                                              "content": "3 files",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "hwRjb": {
-                                              "enabled": false
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "E8iuy9",
-                                          "type": "ref",
-                                          "ref": "Tphgc",
-                                          "name": "Reply Text",
-                                          "width": "fill_container",
-                                          "content": "The fix looks right. I’ll run the new tests to be sure."
-                                        },
-                                        {
-                                          "id": "wvXBq",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Ran Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Running"
-                                            },
-                                            "nhFzp": {
-                                              "content": "cargo test --test csv_rows"
-                                            },
-                                            "hwRjb": {
-                                              "content": "as of 14:20"
-                                            }
-                                          }
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "HsOP3",
-                              "name": "Input Area",
-                              "width": 760,
-                              "layout": "vertical",
-                              "gap": "$space-sm",
-                              "children": [
-                                {
-                                  "id": "AVL8P",
-                                  "type": "ref",
-                                  "ref": "a42pzj",
-                                  "name": "Runner Notice",
-                                  "width": "fill_container",
-                                  "variant": {
-                                    "kind": "failed"
-                                  },
-                                  "descendants": {
-                                    "qLQDa": {
-                                      "content": "This PC was removed from your devices, so it no longer sees the others. To connect it again, take a new code from one of them."
-                                    },
-                                    "go5oI": {
-                                      "enabled": false
-                                    },
-                                    "go5oI/Lfd5y": {
-                                      "content": "Edit address"
-                                    },
-                                    "Q7fwOd/Lfd5y": {
-                                      "content": "Connect again"
-                                    }
-                                  }
-                                },
-                                {
-                                  "id": "WCe0N",
-                                  "type": "ref",
-                                  "ref": "NB1A9",
-                                  "name": "Message Box",
-                                  "width": "fill_container",
-                                  "descendants": {
-                                    "gQPt0": {
-                                      "fill": "$text",
-                                      "content": "Do the tests also cover an empty file?"
-                                    },
-                                    "VdD01": {
-                                      "opacity": 0.45
-                                    },
-                                    "V8cMf": {
-                                      "opacity": 0.45
-                                    },
-                                    "dThdk": {
-                                      "variant": {
-                                        "agent": "codex"
-                                      }
-                                    },
-                                    "HBAyy": {
-                                      "content": "Codex"
-                                    },
-                                    "S6LuQ": {
-                                      "content": "GPT-6.3-Astra Medium"
-                                    },
-                                    "t6wjxn": {
-                                      "opacity": 0.45
-                                    },
-                                    "wfEqy": {
-                                      "enabled": true
-                                    },
-                                    "VhQN1": {
-                                      "enabled": false
-                                    }
-                                  }
-                                },
-                                {
-                                  "id": "z7j1Gd",
-                                  "type": "ref",
-                                  "ref": "N6bGX",
-                                  "name": "Settings Row",
-                                  "width": "fill_container",
-                                  "opacity": 0.45,
-                                  "descendants": {
-                                    "Lfaj3": {
-                                      "content": "ferry-times"
-                                    },
-                                    "XjqoF": {
-                                      "enabled": true
-                                    },
-                                    "HPqxL": {
-                                      "content": "Main"
-                                    }
-                                  }
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "type": "frame",
-                          "id": "LVJsO",
-                          "name": "Details Area",
-                          "width": 300,
-                          "height": "fill_container",
-                          "children": [
-                            {
-                              "id": "HaIVp",
-                              "type": "ref",
-                              "ref": "h8y5b",
-                              "name": "Details",
-                              "width": "fill_container",
-                              "height": "fill_container",
-                              "opacity": 0.45,
-                              "descendants": {
-                                "nEp6j": {
-                                  "enabled": true,
-                                  "width": "fill_container"
-                                },
-                                "lgOnw/Qx5cF": {
-                                  "content": "· D:\\code"
-                                },
-                                "jnrAW": {
-                                  "enabled": false
-                                }
-                              }
-                            }
-                          ]
-                        }
-                      ]
-                    }
-                  ]
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "frame",
           "id": "xytwc",
           "x": 1616,
           "y": 0,
@@ -239673,7 +239302,7 @@
                             },
                             "bp4ui": {
                               "enabled": true,
-                              "content": "3 not committed"
+                              "content": "3 files not committed"
                             }
                           }
                         },
@@ -239710,7 +239339,7 @@
         {
           "type": "frame",
           "id": "CrKzz",
-          "x": 0,
+          "x": 1616,
           "y": 2940,
           "name": "Relay Not Reached in a Chat",
           "width": 1536,
@@ -239775,21 +239404,21 @@
                       "name": "Sidebar",
                       "height": "fill_container",
                       "descendants": {
-                        "cP69y": {
-                          "opacity": 0.45
+                        "cP69y/VT4N6": {
+                          "fill": "$soft"
                         },
                         "cP69y/FJLwX": {
                           "enabled": true,
                           "icon": "monitor-off"
                         },
                         "j0ssy": {
-                          "opacity": 0.45,
                           "variant": {
                             "status": "idle"
                           }
                         },
                         "j0ssy/VT4N6": {
-                          "content": "Winter timetable parser"
+                          "content": "Winter timetable parser",
+                          "fill": "$soft"
                         },
                         "j0ssy/FJLwX": {
                           "enabled": true,
@@ -240076,6 +239705,562 @@
               ]
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "oZf01",
+          "x": 3232,
+          "y": 2940,
+          "name": "This PC Was Removed",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "d9yRDJ",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "Dxbto",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "enabled": false
+                    },
+                    "z7aOlm": {
+                      "content": "ferry-times · Mini PC",
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "simpleharness"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "ya9pT",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "Zn9K6",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "cP69y": {
+                          "enabled": false
+                        },
+                        "j0ssy": {
+                          "enabled": false
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "xJtBR",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        0,
+                        0,
+                        "$space-sm",
+                        0
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "z4JiI",
+                          "name": "New Chat Center",
+                          "width": 680,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-section",
+                            0
+                          ],
+                          "children": [
+                            {
+                              "id": "l6Elvy",
+                              "type": "ref",
+                              "ref": "a42pzj",
+                              "name": "Runner Notice",
+                              "width": "fill_container",
+                              "variant": {
+                                "kind": "failed"
+                              },
+                              "descendants": {
+                                "qLQDa": {
+                                  "fill": "$attention",
+                                  "content": "This PC was removed from your devices. The chats of the others are gone from here, and those of this PC stay. To connect it again, take a new code from “Add device” on one of them."
+                                },
+                                "go5oI": {
+                                  "enabled": false
+                                },
+                                "Q7fwOd": {
+                                  "enabled": true
+                                },
+                                "Q7fwOd/Lfd5y": {
+                                  "content": "Connect again"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "D0Ecmy",
+          "x": 0,
+          "y": 3920,
+          "name": "This Window Is Older",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "X4IduK",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "LE9NF",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "z7aOlm": {
+                      "content": "ferry-times · Mini PC"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "DB38f",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "PpCZu",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "cP69y/VT4N6": {
+                          "fill": "$soft"
+                        },
+                        "cP69y/FJLwX": {
+                          "enabled": true
+                        },
+                        "j0ssy": {
+                          "variant": {
+                            "status": "idle"
+                          }
+                        },
+                        "j0ssy/VT4N6": {
+                          "fill": "$soft",
+                          "content": "Winter timetable parser"
+                        },
+                        "j0ssy/FJLwX": {
+                          "enabled": true
+                        },
+                        "j0ssy/e1j9Z": {
+                          "content": "4m"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "rYmll",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        0,
+                        0,
+                        "$space-sm",
+                        0
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "ylABB",
+                          "name": "New Chat Center",
+                          "width": 680,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-section",
+                            0
+                          ],
+                          "children": [
+                            {
+                              "id": "mMg7N",
+                              "type": "ref",
+                              "ref": "a42pzj",
+                              "name": "Runner Notice",
+                              "width": "fill_container",
+                              "variant": {
+                                "kind": "failed"
+                              },
+                              "descendants": {
+                                "qLQDa": {
+                                  "fill": "$text",
+                                  "content": "Mini PC already has simpleharness 1.2.0, and this window is 1.1.0. Update this PC, and its chats open again."
+                                },
+                                "go5oI": {
+                                  "enabled": false
+                                },
+                                "Q7fwOd": {
+                                  "enabled": true
+                                },
+                                "Q7fwOd/Lfd5y": {
+                                  "content": "Update this PC"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "rEqa4",
+          "x": 3232,
+          "y": 0,
+          "name": "New Chat on a Computer That Is Offline",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "zPpGG",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "iztKI",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "z7aOlm": {
+                      "content": "ferry-times · Mini PC"
+                    },
+                    "YiW8U": {
+                      "content": "New chat"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "R0OhD",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "OnGOg",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "VsQKU": {
+                          "fill": "$raised"
+                        },
+                        "cP69y": {
+                          "fill": "$frame"
+                        },
+                        "cP69y/VT4N6": {
+                          "fill": "$soft"
+                        },
+                        "cP69y/FJLwX": {
+                          "enabled": true,
+                          "icon": "monitor-off"
+                        },
+                        "j0ssy": {
+                          "variant": {
+                            "status": "idle"
+                          }
+                        },
+                        "j0ssy/VT4N6": {
+                          "content": "Winter timetable parser",
+                          "fill": "$soft"
+                        },
+                        "j0ssy/FJLwX": {
+                          "enabled": true,
+                          "icon": "monitor-off"
+                        },
+                        "j0ssy/e1j9Z": {
+                          "content": "4m"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "I2tyzS",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        0,
+                        0,
+                        "$space-sm",
+                        0
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "N0DNkp",
+                          "name": "New Chat Center",
+                          "width": 760,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-section",
+                            0
+                          ],
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "lGvvq",
+                              "name": "New Chat Heading",
+                              "width": "fill_container",
+                              "justifyContent": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "J6SfO",
+                                  "name": "New Chat Question",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-heading",
+                                  "fontWeight": "$weight-medium",
+                                  "content": "What should we work on in ferry-times?"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "wp7ox",
+                              "name": "Input Area",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "k5IFM",
+                                  "type": "ref",
+                                  "ref": "a42pzj",
+                                  "name": "Offline Notice",
+                                  "width": "fill_container",
+                                  "variant": {
+                                    "kind": "failed"
+                                  },
+                                  "descendants": {
+                                    "qLQDa": {
+                                      "content": "Mini PC is offline, so no chat can begin there."
+                                    },
+                                    "go5oI": {
+                                      "enabled": false
+                                    },
+                                    "Q7fwOd/Lfd5y": {
+                                      "content": "Use this PC"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "XYGOh",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Describe a task, / for commands, @ for files"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "claude"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "Claude Code"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "Opus 5.6 High"
+                                    },
+                                    "t6wjxn": {
+                                      "opacity": 0.45
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "lprKe",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "Lfaj3": {
+                                      "fill": "$text",
+                                      "content": "ferry-times"
+                                    },
+                                    "uYvcO": {
+                                      "enabled": true
+                                    },
+                                    "XjqoF": {
+                                      "enabled": true
+                                    },
+                                    "uBjrs": {
+                                      "enabled": true
+                                    },
+                                    "j5sUc": {
+                                      "enabled": true
+                                    },
+                                    "In1Ev": {
+                                      "content": "In the project"
+                                    },
+                                    "wM5Bt": {
+                                      "enabled": true
+                                    },
+                                    "HPqxL": {
+                                      "content": "Main"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -240104,7 +240289,7 @@
               "type": "frame",
               "id": "XlZFz",
               "x": 32,
-              "y": 230,
+              "y": 200,
               "name": "Words",
               "width": 338,
               "layout": "vertical",
@@ -240153,42 +240338,8 @@
                   "fontWeight": "$weight-regular",
                   "lineHeight": 1.3,
                   "textAlign": "center",
-                  "content": "Tap Share below, then “Add to Home Screen”, and open simpleharness from there. Only then can it tell you when an agent needs you.",
+                  "content": "Only from there can it tell you when an agent needs you.",
                   "textGrowth": "fixed-width"
-                }
-              ]
-            },
-            {
-              "type": "frame",
-              "id": "dqQe7",
-              "x": 32,
-              "y": 726,
-              "name": "Share Hint",
-              "width": 338,
-              "height": 50,
-              "gap": "$space-sm",
-              "justifyContent": "center",
-              "alignItems": "center",
-              "children": [
-                {
-                  "type": "icon",
-                  "id": "lvxjc",
-                  "name": "Share Symbol",
-                  "width": 22,
-                  "height": 22,
-                  "library": "lucide",
-                  "icon": "share",
-                  "fill": "$text"
-                },
-                {
-                  "type": "text",
-                  "id": "QFoHS",
-                  "name": "Share Label",
-                  "fill": "$text",
-                  "fontFamily": "$font-ui",
-                  "fontSize": "$phone-body",
-                  "fontWeight": "$weight-medium",
-                  "content": "Share"
                 }
               ]
             },
@@ -240198,7 +240349,12 @@
               "ref": "djfFD",
               "name": "Status Bar",
               "x": 0,
-              "y": 0
+              "y": 0,
+              "descendants": {
+                "RdyhB": {
+                  "content": "14:23"
+                }
+              }
             },
             {
               "id": "l2ChSf",
@@ -240207,6 +240363,126 @@
               "name": "Home Indicator",
               "x": 0,
               "y": 840
+            },
+            {
+              "type": "frame",
+              "id": "HfRRM",
+              "x": 32,
+              "y": 470,
+              "name": "Steps",
+              "width": 338,
+              "fill": "$panel",
+              "cornerRadius": "$phone-radius-group",
+              "layout": "vertical",
+              "gap": "$space-lg",
+              "padding": "$phone-margin",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "F7ZZh",
+                  "name": "Step 1",
+                  "width": "fill_container",
+                  "gap": "$space-md",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "K0zHU",
+                      "name": "Step Number",
+                      "width": 12,
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-body",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "1",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "text",
+                      "id": "ORSPH",
+                      "name": "Step Words",
+                      "width": "fill_container",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-body",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "In Safari tap … at the bottom, then Share",
+                      "textGrowth": "fixed-width"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "h6p7v",
+                  "name": "Step 2",
+                  "width": "fill_container",
+                  "gap": "$space-md",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "C2icn",
+                      "name": "Step Number",
+                      "width": 12,
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-body",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "2",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "text",
+                      "id": "U4Im2",
+                      "name": "Step Words",
+                      "width": "fill_container",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-body",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "Choose “Add to Home Screen”",
+                      "textGrowth": "fixed-width"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "yvSLO",
+                  "name": "Step 3",
+                  "width": "fill_container",
+                  "gap": "$space-md",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "qyVMi",
+                      "name": "Step Number",
+                      "width": 12,
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-body",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "3",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "text",
+                      "id": "zCNkF",
+                      "name": "Step Words",
+                      "width": "fill_container",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-body",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "Open simpleharness from the Home Screen",
+                      "textGrowth": "fixed-width"
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },
@@ -240461,7 +240737,12 @@
               "ref": "djfFD",
               "name": "Status Bar",
               "x": 0,
-              "y": 0
+              "y": 0,
+              "descendants": {
+                "RdyhB": {
+                  "content": "14:24"
+                }
+              }
             },
             {
               "id": "J3v6JV",
@@ -240476,7 +240757,7 @@
         {
           "type": "frame",
           "id": "bDEzV",
-          "x": 964,
+          "x": 1928,
           "y": 0,
           "name": "Who Works on What",
           "theme": {
@@ -240750,7 +241031,7 @@
                       "descendants": {
                         "jORBq": {
                           "variant": {
-                            "agent": "deepseek"
+                            "agent": "codex"
                           }
                         },
                         "Jm5Hp": {
@@ -240938,7 +241219,7 @@
         {
           "type": "frame",
           "id": "iR3rG",
-          "x": 1446,
+          "x": 2410,
           "y": 0,
           "name": "Watching a Chat",
           "theme": {
@@ -241231,6 +241512,9 @@
                 },
                 "fPIKt": {
                   "content": "ferry-times · Mini PC"
+                },
+                "snNhu": {
+                  "opacity": 0
                 }
               }
             },
@@ -241294,7 +241578,7 @@
         {
           "type": "frame",
           "id": "d4dlX",
-          "x": 1928,
+          "x": 3374,
           "y": 0,
           "name": "Mini PC Offline",
           "theme": {
@@ -241309,7 +241593,7 @@
           "children": [
             {
               "type": "frame",
-              "id": "seg3m",
+              "id": "EVWsz",
               "x": 0,
               "y": 62,
               "name": "Lists",
@@ -241323,14 +241607,14 @@
               "children": [
                 {
                   "type": "frame",
-                  "id": "GEPiF",
+                  "id": "u1Hwnb",
                   "name": "Top Gap",
                   "width": 1,
                   "height": 50
                 },
                 {
                   "type": "frame",
-                  "id": "q5Yo3",
+                  "id": "u9wMC",
                   "name": "Large Title",
                   "width": "fill_container",
                   "height": 50,
@@ -241338,7 +241622,7 @@
                   "children": [
                     {
                       "type": "text",
-                      "id": "gM9FF",
+                      "id": "RC4OI",
                       "name": "Title",
                       "fill": "$text",
                       "fontFamily": "$font-ui",
@@ -241350,7 +241634,7 @@
                 },
                 {
                   "type": "frame",
-                  "id": "He82c",
+                  "id": "iP95G",
                   "name": "At Work Head",
                   "width": "fill_container",
                   "padding": [
@@ -241362,7 +241646,7 @@
                   "children": [
                     {
                       "type": "text",
-                      "id": "XeTGB",
+                      "id": "iZL5O",
                       "name": "Group Name",
                       "fill": "$text",
                       "fontFamily": "$font-ui",
@@ -241374,7 +241658,7 @@
                 },
                 {
                   "type": "frame",
-                  "id": "Iijpm",
+                  "id": "n80TW",
                   "name": "At Work Group",
                   "width": "fill_container",
                   "fill": "$panel",
@@ -241383,7 +241667,7 @@
                   "clip": true,
                   "children": [
                     {
-                      "id": "lbk2K",
+                      "id": "NAvqW",
                       "type": "ref",
                       "ref": "eiTGC",
                       "name": "HEIC photo dates Row",
@@ -241401,91 +241685,22 @@
                           "content": "14 min"
                         },
                         "f2eOx": {
-                          "icon": "loader-circle",
-                          "fill": "$soft"
+                          "fill": "$soft",
+                          "icon": "loader-circle"
                         },
                         "u9EoD": {
-                          "content": "Reads 212 photos",
-                          "fill": "$soft"
+                          "fill": "$soft",
+                          "content": "Reads 212 photos"
                         },
                         "LoFpy": {
                           "enabled": true,
                           "content": "photo-sorter · KIM-DESKTOP"
                         }
                       }
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "WzsnQ",
-                  "name": "Mini PC, Offline since 14:20 Head",
-                  "opacity": 0.6,
-                  "width": "fill_container",
-                  "padding": [
-                    12,
-                    "$phone-margin",
-                    2,
-                    "$phone-margin"
-                  ],
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "Fdyyx",
-                      "name": "Group Name",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-title-3",
-                      "fontWeight": "$weight-semibold",
-                      "content": "Mini PC, Offline since 14:20"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "w2pD9e",
-                  "name": "Mini PC, Offline since 14:20 Group",
-                  "opacity": 0.6,
-                  "width": "fill_container",
-                  "fill": "$panel",
-                  "cornerRadius": "$phone-radius-group",
-                  "layout": "vertical",
-                  "clip": true,
-                  "children": [
-                    {
-                      "id": "NxD47",
-                      "type": "ref",
-                      "ref": "eiTGC",
-                      "name": "Winter timetable Row",
-                      "width": "fill_container",
-                      "descendants": {
-                        "jORBq": {
-                          "variant": {
-                            "agent": "codex"
-                          }
-                        },
-                        "Jm5Hp": {
-                          "content": "Winter timetable"
-                        },
-                        "KvDWk": {
-                          "content": "14:19"
-                        },
-                        "f2eOx": {
-                          "enabled": false
-                        },
-                        "u9EoD": {
-                          "content": "Waited for you",
-                          "fill": "$soft"
-                        },
-                        "LoFpy": {
-                          "enabled": true,
-                          "content": "ferry-times · Mini PC"
-                        }
-                      }
                     },
                     {
                       "type": "frame",
-                      "id": "h77bdC",
+                      "id": "jN2et",
                       "name": "Divider Row",
                       "width": "fill_container",
                       "padding": [
@@ -241497,7 +241712,7 @@
                       "children": [
                         {
                           "type": "rectangle",
-                          "id": "TzcCZ",
+                          "id": "ic1oA",
                           "name": "Divider",
                           "width": "fill_container",
                           "height": 1,
@@ -241506,7 +241721,129 @@
                       ]
                     },
                     {
-                      "id": "QcFSf",
+                      "id": "abyep",
+                      "type": "ref",
+                      "ref": "eiTGC",
+                      "name": "Broken links Row",
+                      "width": "fill_container",
+                      "descendants": {
+                        "jORBq": {
+                          "variant": {
+                            "agent": "codex"
+                          }
+                        },
+                        "Jm5Hp": {
+                          "content": "Broken links"
+                        },
+                        "KvDWk": {
+                          "content": "3 min"
+                        },
+                        "f2eOx": {
+                          "fill": "$soft",
+                          "icon": "loader-circle"
+                        },
+                        "u9EoD": {
+                          "fill": "$soft",
+                          "content": "Searches the pages"
+                        },
+                        "LoFpy": {
+                          "enabled": true,
+                          "content": "notes-site · KIM-DESKTOP"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "mY7zz",
+                  "name": "Offline Head",
+                  "width": "fill_container",
+                  "padding": [
+                    12,
+                    "$phone-margin",
+                    2,
+                    "$phone-margin"
+                  ],
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "xrmhs",
+                      "name": "Group Name",
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-3",
+                      "fontWeight": "$weight-semibold",
+                      "content": "Mini PC, Offline since 14:25"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "WM41L",
+                  "name": "Offline Group",
+                  "width": "fill_container",
+                  "fill": "$panel",
+                  "cornerRadius": "$phone-radius-group",
+                  "layout": "vertical",
+                  "clip": true,
+                  "children": [
+                    {
+                      "id": "F1YmT",
+                      "type": "ref",
+                      "ref": "eiTGC",
+                      "name": "Winter timetable Row",
+                      "width": "fill_container",
+                      "descendants": {
+                        "jORBq": {
+                          "variant": {
+                            "agent": "codex"
+                          },
+                          "opacity": 0.6
+                        },
+                        "Jm5Hp": {
+                          "content": "Winter timetable",
+                          "fill": "$soft"
+                        },
+                        "KvDWk": {
+                          "content": "14:25"
+                        },
+                        "f2eOx": {
+                          "enabled": false
+                        },
+                        "u9EoD": {
+                          "content": "Was waiting for you"
+                        },
+                        "LoFpy": {
+                          "enabled": true,
+                          "content": "ferry-times · Mini PC"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "JbvhZ",
+                      "name": "Divider Row",
+                      "width": "fill_container",
+                      "padding": [
+                        0,
+                        16,
+                        0,
+                        54
+                      ],
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "DGGVh",
+                          "name": "Divider",
+                          "width": "fill_container",
+                          "height": 1,
+                          "fill": "$line"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lu0aS",
                       "type": "ref",
                       "ref": "eiTGC",
                       "name": "CSV row missing Row",
@@ -241515,24 +241852,92 @@
                         "jORBq": {
                           "variant": {
                             "agent": "claude"
-                          }
+                          },
+                          "opacity": 0.6
                         },
                         "Jm5Hp": {
-                          "content": "CSV row missing"
+                          "content": "CSV row missing",
+                          "fill": "$soft"
                         },
                         "KvDWk": {
-                          "content": "14:20"
+                          "content": "14:25"
                         },
                         "f2eOx": {
                           "enabled": false
                         },
                         "u9EoD": {
-                          "content": "Ran the tests",
-                          "fill": "$soft"
+                          "content": "Was running the tests"
                         },
                         "LoFpy": {
                           "enabled": true,
                           "content": "ferry-times · Mini PC"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "ZsUz3",
+                  "name": "Done Today Head",
+                  "width": "fill_container",
+                  "padding": [
+                    12,
+                    "$phone-margin",
+                    2,
+                    "$phone-margin"
+                  ],
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "a1i48",
+                      "name": "Group Name",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-3",
+                      "fontWeight": "$weight-semibold",
+                      "content": "Done Today"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "t8x9m",
+                  "name": "Done Today Group",
+                  "width": "fill_container",
+                  "fill": "$panel",
+                  "cornerRadius": "$phone-radius-group",
+                  "layout": "vertical",
+                  "clip": true,
+                  "children": [
+                    {
+                      "id": "n29BD",
+                      "type": "ref",
+                      "ref": "eiTGC",
+                      "name": "Speed up search Row",
+                      "width": "fill_container",
+                      "descendants": {
+                        "jORBq": {
+                          "variant": {
+                            "agent": "claude"
+                          }
+                        },
+                        "Jm5Hp": {
+                          "content": "Speed up search"
+                        },
+                        "KvDWk": {
+                          "content": "14:05"
+                        },
+                        "f2eOx": {
+                          "enabled": false
+                        },
+                        "u9EoD": {
+                          "fill": "$soft",
+                          "content": "Search is now 4 times as fast"
+                        },
+                        "LoFpy": {
+                          "enabled": true,
+                          "content": "ferry-times · KIM-DESKTOP"
                         }
                       }
                     }
@@ -241634,7 +242039,7 @@
         {
           "type": "frame",
           "id": "dZQhk",
-          "x": 2410,
+          "x": 3856,
           "y": 0,
           "name": "Nobody at Work",
           "theme": {
@@ -241996,7 +242401,7 @@
         {
           "type": "frame",
           "id": "OkM13",
-          "x": 2892,
+          "x": 5784,
           "y": 0,
           "name": "Notice on the Lock Screen",
           "theme": {
@@ -242038,7 +242443,7 @@
                   "fontFamily": "$font-ui",
                   "fontSize": 88,
                   "fontWeight": "$weight-medium",
-                  "content": "14:24"
+                  "content": "14:22"
                 }
               ]
             },
@@ -242201,7 +242606,7 @@
                           "fontFamily": "$font-ui",
                           "fontSize": "$phone-footnote",
                           "fontWeight": "$weight-regular",
-                          "content": "19m"
+                          "content": "17m"
                         }
                       ]
                     },
@@ -242250,7 +242655,7 @@
         {
           "type": "frame",
           "id": "RefFZ",
-          "x": 3374,
+          "x": 6266,
           "y": 0,
           "name": "Later, Allow from the Phone",
           "theme": {
@@ -242494,7 +242899,7 @@
                           "fontSize": "$phone-subhead",
                           "fontWeight": "$weight-regular",
                           "lineHeight": 1.3,
-                          "content": "Codex says: Reads the winter timetable into the database.",
+                          "content": "On Mini PC, in ferry-times. Codex says: Reads the winter timetable into the database.",
                           "textGrowth": "fixed-width"
                         }
                       ]
@@ -242969,7 +243374,7 @@
                               }
                             },
                             "jRYny/VuSxw": {
-                              "content": "relay.kim.dev/418206"
+                              "content": "relay.kim.dev/730915"
                             },
                             "L9BIa": {
                               "enabled": true,
@@ -243243,7 +243648,7 @@
             },
             {
               "type": "frame",
-              "id": "r2rHU",
+              "id": "G0eeF",
               "x": 0,
               "y": 0,
               "name": "Dialog Layer",
@@ -243254,7 +243659,7 @@
               "alignItems": "center",
               "children": [
                 {
-                  "id": "v7i0O",
+                  "id": "AyA3z",
                   "type": "ref",
                   "ref": "v6iq2",
                   "name": "Dialog",
@@ -243265,7 +243670,7 @@
                     },
                     "l82tcp": {
                       "type": "frame",
-                      "id": "c3w2iB",
+                      "id": "PjFT4",
                       "name": "Dialog Fields",
                       "width": "fill_container",
                       "layout": "vertical",
@@ -243277,7 +243682,7 @@
                       "children": [
                         {
                           "type": "text",
-                          "id": "PW8gT",
+                          "id": "j1JKd",
                           "name": "Relay Text",
                           "width": "fill_container",
                           "fill": "$soft",
@@ -243285,11 +243690,44 @@
                           "fontSize": "$size-label",
                           "fontWeight": "$weight-regular",
                           "lineHeight": "$leading",
-                          "content": "It runs on any server that your phone and your computers can reach, such as a small rented one. Point a name at it, then start it there with that name:",
+                          "content": "It runs on a server that is always on, such as a small rented one, under a domain name that leads to that server.",
                           "textGrowth": "fixed-width"
                         },
                         {
-                          "id": "NdTxy",
+                          "id": "aJTef",
+                          "type": "ref",
+                          "ref": "JmwnO",
+                          "name": "Address of your relay Field",
+                          "width": "fill_container",
+                          "descendants": {
+                            "QwFot": {
+                              "content": "Address of your relay"
+                            },
+                            "jRYny": {
+                              "variant": {
+                                "state": "typing"
+                              }
+                            },
+                            "jRYny/VuSxw": {
+                              "content": "relay.kim.dev"
+                            }
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "id": "AC2Pn",
+                          "name": "Run Says",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "Run this on the server. It starts the relay, also after every restart:",
+                          "textGrowth": "fixed-width"
+                        },
+                        {
+                          "id": "uGSyy",
                           "type": "ref",
                           "ref": "UvGjq",
                           "name": "Relay Command",
@@ -243299,13 +243737,13 @@
                               "content": "On the server"
                             },
                             "bLZnb": {
-                              "content": "docker run -d --name relay -p 443:443 -v relay:/data simpleharness/relay relay.kim.dev"
+                              "content": "docker run -d --name relay --restart unless-stopped -p 443:443 -v relay:/data simpleharness/relay relay.kim.dev"
                             }
                           }
                         },
                         {
                           "type": "text",
-                          "id": "T4wHXh",
+                          "id": "KX0Ur",
                           "name": "Relay Code Text",
                           "width": "fill_container",
                           "fill": "$soft",
@@ -243313,11 +243751,11 @@
                           "fontSize": "$size-label",
                           "fontWeight": "$weight-regular",
                           "lineHeight": "$leading",
-                          "content": "Its log shows the line for your first device, such as relay.kim.dev/418206:",
+                          "content": "Its log shows the line for your first device, such as relay.kim.dev/730915:",
                           "textGrowth": "fixed-width"
                         },
                         {
-                          "id": "jfekj",
+                          "id": "sUDpH",
                           "type": "ref",
                           "ref": "UvGjq",
                           "name": "Log Command",
@@ -244521,7 +244959,7 @@
                               }
                             },
                             "jRYny/bDxUI": {
-                              "content": "relay.kim.dev/418206"
+                              "content": "relay.kim.dev/730915"
                             },
                             "L9BIa": {
                               "enabled": true,
@@ -244844,12 +245282,12 @@
                               }
                             },
                             "jRYny/bDxUI": {
-                              "content": "relay.kim.dev/418206"
+                              "content": "relay.kim.dev/730915"
                             },
                             "L9BIa": {
                               "enabled": true,
                               "width": "fill_container",
-                              "content": "This code was used already or is older than 10 minutes. Take a new one.",
+                              "content": "This code was used already or is older than 10 minutes. Take a new one from “Add device” on a connected device, or from the log of the relay.",
                               "fill": "$attention"
                             }
                           }
@@ -244942,8 +245380,8 @@
         {
           "type": "frame",
           "id": "ewTvB",
-          "x": 4848,
-          "y": 1980,
+          "x": 0,
+          "y": 2960,
           "name": "Remove a Device",
           "width": 1536,
           "height": 900,
@@ -245418,7 +245856,7 @@
         {
           "type": "frame",
           "id": "P0KBik",
-          "x": 0,
+          "x": 3232,
           "y": 2960,
           "name": "Item Relay",
           "width": 784,
@@ -245533,7 +245971,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "A computer that is away; one that waits for its update; one that lets no other device use it, and only sees the others.",
+                  "content": "A computer that is offline; one that waits for its update; one that lets no other device use it, and only sees the others.",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -245558,7 +245996,7 @@
                         "pzVEJ": {
                           "enabled": true,
                           "width": "fill_container",
-                          "content": "Away since 14:20"
+                          "content": "Offline since 14:20"
                         },
                         "MTGop": {
                           "enabled": false
@@ -245746,6 +246184,2530 @@
                       "fill": "$soft",
                       "fontFamily": "$font-ui",
                       "fontSize": "$size-label"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "FYDyb",
+                  "name": "New Code Line",
+                  "width": "fill_container",
+                  "justifyContent": "end",
+                  "children": [
+                    {
+                      "id": "dTDpq",
+                      "type": "ref",
+                      "ref": "CBoVA",
+                      "name": "New Code Button",
+                      "variant": {
+                        "kind": "quiet",
+                        "size": "sm"
+                      },
+                      "descendants": {
+                        "Lfd5y": {
+                          "content": "New code"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "yWCBL",
+          "x": 964,
+          "y": 0,
+          "name": "Phone Code Refused",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$frame",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "sT1V2",
+              "x": 32,
+              "y": 230,
+              "name": "Words",
+              "width": 338,
+              "layout": "vertical",
+              "gap": "$space-md",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "UXBNl",
+                  "name": "Symbol",
+                  "width": 56,
+                  "height": 56,
+                  "library": "lucide",
+                  "icon": "monitor-smartphone",
+                  "fill": "$soft"
+                },
+                {
+                  "type": "frame",
+                  "id": "VEltU",
+                  "name": "Air",
+                  "width": 1,
+                  "height": 8
+                },
+                {
+                  "type": "text",
+                  "id": "OQvD6",
+                  "name": "Title",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-title-2",
+                  "fontWeight": "$weight-semibold",
+                  "lineHeight": 1.3,
+                  "textAlign": "center",
+                  "content": "Connect This iPhone",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "GHc9f",
+                  "name": "Relay Address",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-body",
+                  "fontWeight": "$weight-medium",
+                  "content": "relay.kim.dev"
+                },
+                {
+                  "type": "text",
+                  "id": "RAt7N",
+                  "name": "Text",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-body",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": 1.3,
+                  "textAlign": "center",
+                  "content": "On a computer open Settings, Devices, choose “Add device”, and type the code that it shows.",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "OChQV",
+              "x": 32,
+              "y": 500,
+              "name": "Code Boxes",
+              "width": 338,
+              "height": 60,
+              "gap": "$space-sm",
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "i1mKff",
+                  "name": "Digit 1",
+                  "width": 46,
+                  "height": 58,
+                  "stroke": "$attention",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "fill": "$panel",
+                  "cornerRadius": "$radius-xl",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "oPQbx",
+                      "name": "Digit",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-medium",
+                      "content": "4"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "sORRa",
+                  "name": "Digit 2",
+                  "width": 46,
+                  "height": 58,
+                  "stroke": "$attention",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "fill": "$panel",
+                  "cornerRadius": "$radius-xl",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "e1Iz4u",
+                      "name": "Digit",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-medium",
+                      "content": "1"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "rRSiS",
+                  "name": "Digit 3",
+                  "width": 46,
+                  "height": 58,
+                  "stroke": "$attention",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "fill": "$panel",
+                  "cornerRadius": "$radius-xl",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "PxtZm",
+                      "name": "Digit",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-medium",
+                      "content": "8"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "NXcLs",
+                  "name": "Digit 4",
+                  "width": 46,
+                  "height": 58,
+                  "stroke": "$attention",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "fill": "$panel",
+                  "cornerRadius": "$radius-xl",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "axe0g",
+                      "name": "Digit",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-medium",
+                      "content": "2"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "Nchpz",
+                  "name": "Digit 5",
+                  "width": 46,
+                  "height": 58,
+                  "stroke": "$attention",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "fill": "$panel",
+                  "cornerRadius": "$radius-xl",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "hIgwB",
+                      "name": "Digit",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-medium",
+                      "content": "0"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "d9IdHi",
+                  "name": "Digit 6",
+                  "width": 46,
+                  "height": 58,
+                  "stroke": "$attention",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "fill": "$panel",
+                  "cornerRadius": "$radius-xl",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "y9SVw",
+                      "name": "Digit",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-medium",
+                      "content": "6"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "Hh792",
+              "type": "ref",
+              "ref": "bg2Tq",
+              "name": "Connect",
+              "width": 338,
+              "x": 32,
+              "y": 726,
+              "opacity": 0.45,
+              "descendants": {
+                "KCJoH": {
+                  "content": "Connect"
+                }
+              }
+            },
+            {
+              "id": "E7nqT6",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "x": 0,
+              "y": 0,
+              "descendants": {
+                "RdyhB": {
+                  "content": "14:35"
+                }
+              }
+            },
+            {
+              "id": "N6uodW",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            },
+            {
+              "type": "text",
+              "id": "pa719",
+              "x": 32,
+              "y": 576,
+              "name": "Refused Says",
+              "width": 338,
+              "fill": "$attention",
+              "fontFamily": "$font-ui",
+              "fontSize": "$phone-subhead",
+              "fontWeight": "$weight-regular",
+              "lineHeight": 1.3,
+              "textAlign": "center",
+              "content": "This code is wrong or has expired. Choose “Add device” on the computer again.",
+              "textGrowth": "fixed-width"
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "Uhp7A",
+          "x": 1446,
+          "y": 0,
+          "name": "Allow Notices",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$frame",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "ESGuO",
+              "x": 32,
+              "y": 230,
+              "name": "Words",
+              "width": 338,
+              "layout": "vertical",
+              "gap": "$space-md",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "NhnWm",
+                  "name": "Symbol",
+                  "width": 56,
+                  "height": 56,
+                  "library": "lucide",
+                  "icon": "bell",
+                  "fill": "$soft"
+                },
+                {
+                  "type": "frame",
+                  "id": "PsF3o",
+                  "name": "Air",
+                  "width": 1,
+                  "height": 8
+                },
+                {
+                  "type": "text",
+                  "id": "UGXhs",
+                  "name": "Title",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-title-2",
+                  "fontWeight": "$weight-semibold",
+                  "lineHeight": 1.3,
+                  "textAlign": "center",
+                  "content": "Be Told When It Matters",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "DOgYS",
+                  "name": "Text",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-body",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": 1.3,
+                  "textAlign": "center",
+                  "content": "When an agent needs you or is done. The notice names the chat and the computer, never the code.",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "id": "w3Ofhb",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "x": 0,
+              "y": 0,
+              "descendants": {
+                "RdyhB": {
+                  "content": "14:24"
+                }
+              }
+            },
+            {
+              "id": "U6dCXt",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            },
+            {
+              "id": "prfPf",
+              "type": "ref",
+              "ref": "bg2Tq",
+              "name": "Allow",
+              "x": 32,
+              "y": 726,
+              "width": 338,
+              "descendants": {
+                "KCJoH": {
+                  "content": "Allow Notices"
+                }
+              }
+            },
+            {
+              "id": "dYVQU",
+              "type": "ref",
+              "ref": "e9dFDP",
+              "name": "Not Now",
+              "x": 32,
+              "y": 784,
+              "width": 338,
+              "descendants": {
+                "KPnXY": {
+                  "content": "Not Now"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "ibdWK",
+          "x": 2892,
+          "y": 0,
+          "name": "A Chat That Waits for You",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$panel",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "zpu0Q",
+              "x": 16,
+              "y": 132,
+              "name": "Talk",
+              "width": 370,
+              "layout": "vertical",
+              "gap": 8,
+              "children": [
+                {
+                  "id": "n4Bj0k",
+                  "type": "ref",
+                  "ref": "g7AyyD",
+                  "name": "Your Message",
+                  "descendants": {
+                    "cdtaj": {
+                      "content": "Bring in the winter timetable. It starts on Monday."
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "FQivL",
+                  "name": "Air",
+                  "width": 1,
+                  "height": 8
+                },
+                {
+                  "id": "jnURu",
+                  "type": "ref",
+                  "ref": "TtqD8",
+                  "name": "Byline",
+                  "descendants": {
+                    "T8969G": {
+                      "variant": {
+                        "agent": "codex"
+                      }
+                    },
+                    "VcS1t": {
+                      "content": "Codex"
+                    },
+                    "m5mdq": {
+                      "content": "GPT-6"
+                    }
+                  }
+                },
+                {
+                  "id": "EedGZ",
+                  "type": "ref",
+                  "ref": "D1cPL",
+                  "name": "Reply",
+                  "descendants": {
+                    "I7QG9": {
+                      "content": "The new file has 48 sailings, six more than in the summer."
+                    }
+                  }
+                },
+                {
+                  "id": "xULHz",
+                  "type": "ref",
+                  "ref": "pU5rI",
+                  "name": "Steps",
+                  "descendants": {
+                    "uFK42": {
+                      "content": "Explored 6 files, 3 searches"
+                    },
+                    "EisSh": {
+                      "content": "14 s"
+                    }
+                  }
+                },
+                {
+                  "id": "B0hq8",
+                  "type": "ref",
+                  "ref": "D1cPL",
+                  "name": "Reply",
+                  "descendants": {
+                    "I7QG9": {
+                      "content": "Every line can be read. Next I bring them into the database."
+                    }
+                  }
+                },
+                {
+                  "id": "nYeI6",
+                  "type": "ref",
+                  "ref": "pU5rI",
+                  "name": "Steps",
+                  "descendants": {
+                    "uFK42": {
+                      "content": "Edited 2 files, ran 1 command"
+                    },
+                    "EisSh": {
+                      "content": "19 s"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "g2Jglq",
+              "type": "ref",
+              "ref": "T3JX7",
+              "name": "Navigation Bar",
+              "x": 0,
+              "y": 62,
+              "descendants": {
+                "Xt5wa/Cv1LV": {
+                  "icon": "chevron-left"
+                },
+                "LMlV2": {
+                  "content": "Winter timetable"
+                },
+                "fPIKt": {
+                  "content": "ferry-times · Mini PC"
+                },
+                "snNhu": {
+                  "opacity": 0
+                }
+              }
+            },
+            {
+              "id": "h1g8ts",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "x": 0,
+              "y": 0,
+              "descendants": {
+                "RdyhB": {
+                  "content": "14:24"
+                }
+              }
+            },
+            {
+              "id": "P5Rco",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            },
+            {
+              "type": "frame",
+              "id": "Ygt4d",
+              "x": 16,
+              "y": 500,
+              "name": "Waits Card",
+              "width": 370,
+              "fill": "$raised",
+              "cornerRadius": "$phone-radius-group",
+              "layout": "vertical",
+              "gap": "$space-md",
+              "padding": "$phone-margin",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "y5yCUD",
+                  "name": "Waits Title",
+                  "fill": "$attention",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-body",
+                  "fontWeight": "$weight-semibold",
+                  "content": "Codex wants to run a command"
+                },
+                {
+                  "type": "frame",
+                  "id": "U90Zg",
+                  "name": "Command",
+                  "width": "fill_container",
+                  "fill": "$frame",
+                  "cornerRadius": "$phone-radius-bubble",
+                  "padding": 14,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "ftuAE",
+                      "name": "Command Text",
+                      "width": "fill_container",
+                      "fill": "$text",
+                      "fontFamily": "$font-code",
+                      "fontSize": "$phone-callout",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "cargo run -- import data/winter.csv --write",
+                      "textGrowth": "fixed-width"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "cHGmS",
+                  "name": "Said Text",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-subhead",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": 1.3,
+                  "content": "Codex says: Reads the winter timetable into the database.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "ATQ0X",
+                  "name": "Answer Says",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-subhead",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": 1.3,
+                  "content": "Answer this at one of your computers. The agent waits until then.",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "Ls6wv",
+              "x": 16,
+              "y": 782,
+              "name": "Only Looking",
+              "width": 370,
+              "height": 48,
+              "gap": "$space-sm",
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "ay5Ez",
+                  "name": "Look Symbol",
+                  "width": 16,
+                  "height": 16,
+                  "library": "lucide",
+                  "icon": "eye",
+                  "fill": "$soft"
+                },
+                {
+                  "type": "text",
+                  "id": "wz65E",
+                  "name": "Look Label",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-subhead",
+                  "fontWeight": "$weight-regular",
+                  "content": "This iPhone may only look"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "bqOhn",
+          "x": 4338,
+          "y": 0,
+          "name": "Phone without a Connection",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$frame",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "PO9Mi",
+              "x": 0,
+              "y": 62,
+              "name": "Lists",
+              "width": 402,
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "padding": [
+                0,
+                "$phone-margin"
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "talpn",
+                  "name": "Top Gap",
+                  "width": 1,
+                  "height": 50
+                },
+                {
+                  "type": "frame",
+                  "id": "TD9TO",
+                  "name": "Large Title",
+                  "width": "fill_container",
+                  "height": 50,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "n3rHEs",
+                      "name": "Title",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-large-title",
+                      "fontWeight": "$weight-semibold",
+                      "content": "Now"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "FXzZa",
+                  "name": "No Connection Card",
+                  "width": "fill_container",
+                  "fill": "$panel",
+                  "cornerRadius": "$phone-radius-group",
+                  "layout": "vertical",
+                  "gap": 4,
+                  "padding": "$phone-margin",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "a3vMG",
+                      "name": "No Connection Title",
+                      "width": "fill_container",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-body",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "relay.kim.dev can’t be reached",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "text",
+                      "id": "Uc9BN",
+                      "name": "No Connection Text",
+                      "width": "fill_container",
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-subhead",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "This is how it was at 14:24. The agents go on.",
+                      "textGrowth": "fixed-width"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "TGFQz",
+                  "name": "Needs You Head",
+                  "width": "fill_container",
+                  "padding": [
+                    12,
+                    "$phone-margin",
+                    2,
+                    "$phone-margin"
+                  ],
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "uYV1A",
+                      "name": "Group Name",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-3",
+                      "fontWeight": "$weight-semibold",
+                      "content": "Needs You"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "JkixK",
+                  "name": "Needs You Group",
+                  "width": "fill_container",
+                  "fill": "$panel",
+                  "cornerRadius": "$phone-radius-group",
+                  "layout": "vertical",
+                  "clip": true,
+                  "children": [
+                    {
+                      "id": "CPFOT",
+                      "type": "ref",
+                      "ref": "eiTGC",
+                      "name": "Winter timetable Row",
+                      "width": "fill_container",
+                      "descendants": {
+                        "jORBq": {
+                          "variant": {
+                            "agent": "codex"
+                          }
+                        },
+                        "Jm5Hp": {
+                          "content": "Winter timetable",
+                          "fontWeight": "$weight-semibold"
+                        },
+                        "KvDWk": {
+                          "content": "2m"
+                        },
+                        "f2eOx": {
+                          "fill": "$attention",
+                          "icon": "shield-question"
+                        },
+                        "u9EoD": {
+                          "fill": "$attention",
+                          "content": "Wants to run a command"
+                        },
+                        "LoFpy": {
+                          "enabled": true,
+                          "content": "ferry-times · Mini PC"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "QjINV",
+                  "name": "At Work Head",
+                  "width": "fill_container",
+                  "padding": [
+                    12,
+                    "$phone-margin",
+                    2,
+                    "$phone-margin"
+                  ],
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "N0znA",
+                      "name": "Group Name",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-3",
+                      "fontWeight": "$weight-semibold",
+                      "content": "At Work"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "tjJRz",
+                  "name": "At Work Group",
+                  "width": "fill_container",
+                  "fill": "$panel",
+                  "cornerRadius": "$phone-radius-group",
+                  "layout": "vertical",
+                  "clip": true,
+                  "children": [
+                    {
+                      "id": "R0b9k",
+                      "type": "ref",
+                      "ref": "eiTGC",
+                      "name": "CSV row missing Row",
+                      "width": "fill_container",
+                      "descendants": {
+                        "jORBq": {
+                          "variant": {
+                            "agent": "claude"
+                          }
+                        },
+                        "Jm5Hp": {
+                          "content": "CSV row missing"
+                        },
+                        "KvDWk": {
+                          "content": "4 min"
+                        },
+                        "f2eOx": {
+                          "fill": "$soft",
+                          "icon": "loader-circle"
+                        },
+                        "u9EoD": {
+                          "fill": "$soft",
+                          "content": "Runs the tests"
+                        },
+                        "LoFpy": {
+                          "enabled": true,
+                          "content": "ferry-times · Mini PC"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "e3NpF",
+                      "name": "Divider Row",
+                      "width": "fill_container",
+                      "padding": [
+                        0,
+                        16,
+                        0,
+                        54
+                      ],
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "G9YPTz",
+                          "name": "Divider",
+                          "width": "fill_container",
+                          "height": 1,
+                          "fill": "$line"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "dCGZv",
+                      "type": "ref",
+                      "ref": "eiTGC",
+                      "name": "HEIC photo dates Row",
+                      "width": "fill_container",
+                      "descendants": {
+                        "jORBq": {
+                          "variant": {
+                            "agent": "claude"
+                          }
+                        },
+                        "Jm5Hp": {
+                          "content": "HEIC photo dates"
+                        },
+                        "KvDWk": {
+                          "content": "12 min"
+                        },
+                        "f2eOx": {
+                          "fill": "$soft",
+                          "icon": "loader-circle"
+                        },
+                        "u9EoD": {
+                          "fill": "$soft",
+                          "content": "Reads 212 photos"
+                        },
+                        "LoFpy": {
+                          "enabled": true,
+                          "content": "photo-sorter · KIM-DESKTOP"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "gDzHM",
+                      "name": "Divider Row",
+                      "width": "fill_container",
+                      "padding": [
+                        0,
+                        16,
+                        0,
+                        54
+                      ],
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "Iwr1o",
+                          "name": "Divider",
+                          "width": "fill_container",
+                          "height": 1,
+                          "fill": "$line"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "fcTdf",
+                      "type": "ref",
+                      "ref": "eiTGC",
+                      "name": "Broken links Row",
+                      "width": "fill_container",
+                      "descendants": {
+                        "jORBq": {
+                          "variant": {
+                            "agent": "codex"
+                          }
+                        },
+                        "Jm5Hp": {
+                          "content": "Broken links"
+                        },
+                        "KvDWk": {
+                          "content": "38 s"
+                        },
+                        "f2eOx": {
+                          "fill": "$soft",
+                          "icon": "loader-circle"
+                        },
+                        "u9EoD": {
+                          "fill": "$soft",
+                          "content": "Searches the pages"
+                        },
+                        "LoFpy": {
+                          "enabled": true,
+                          "content": "notes-site · KIM-DESKTOP"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "CFsnK",
+              "x": 0,
+              "y": 62,
+              "name": "Top Buttons",
+              "width": 402,
+              "height": 54,
+              "padding": [
+                0,
+                "$phone-margin"
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "f21YBl",
+                  "name": "Computers",
+                  "height": 44,
+                  "effect": {
+                    "type": "glass",
+                    "refraction": 40,
+                    "depth": 12,
+                    "blur": 6
+                  },
+                  "fill": "$glass",
+                  "cornerRadius": "$radius-full",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    14
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "ellipse",
+                      "id": "bBHoF",
+                      "name": "Computers Mark",
+                      "width": 8,
+                      "height": 8,
+                      "fill": "$attention"
+                    },
+                    {
+                      "type": "text",
+                      "id": "jqW6d",
+                      "name": "Computers Label",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-subhead",
+                      "fontWeight": "$weight-medium",
+                      "content": "As of 14:24"
+                    }
+                  ]
+                },
+                {
+                  "id": "rCM28",
+                  "type": "ref",
+                  "ref": "wQThG",
+                  "name": "Settings",
+                  "descendants": {
+                    "Cv1LV": {
+                      "icon": "settings"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "mU45I",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "x": 0,
+              "y": 0,
+              "descendants": {
+                "RdyhB": {
+                  "content": "14:31"
+                }
+              }
+            },
+            {
+              "id": "g6wKD",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "l3bGW4",
+          "x": 4820,
+          "y": 0,
+          "name": "This iPhone Was Removed",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$frame",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "wu1AJ",
+              "x": 32,
+              "y": 230,
+              "name": "Words",
+              "width": 338,
+              "layout": "vertical",
+              "gap": "$space-md",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "gHL03",
+                  "name": "Symbol",
+                  "width": 56,
+                  "height": 56,
+                  "library": "lucide",
+                  "icon": "unlink",
+                  "fill": "$soft"
+                },
+                {
+                  "type": "frame",
+                  "id": "y0mIB",
+                  "name": "Air",
+                  "width": 1,
+                  "height": 8
+                },
+                {
+                  "type": "text",
+                  "id": "t5YxMJ",
+                  "name": "Title",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-title-2",
+                  "fontWeight": "$weight-semibold",
+                  "lineHeight": 1.3,
+                  "textAlign": "center",
+                  "content": "This iPhone Was Removed",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "RoPdN",
+                  "name": "Text",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-body",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": 1.3,
+                  "textAlign": "center",
+                  "content": "It no longer sees your computers, and what it had shown is deleted here. To connect it again, choose “Add device” on a computer.",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "id": "DtalE",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "x": 0,
+              "y": 0,
+              "descendants": {
+                "RdyhB": {
+                  "content": "14:24"
+                }
+              }
+            },
+            {
+              "id": "fECnw",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            },
+            {
+              "id": "oKh2L",
+              "type": "ref",
+              "ref": "bg2Tq",
+              "name": "Enter a Code",
+              "x": 32,
+              "y": 726,
+              "width": 338,
+              "descendants": {
+                "KCJoH": {
+                  "content": "Enter a Code"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "REt7Y",
+          "x": 5302,
+          "y": 0,
+          "name": "Settings on the Phone",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$frame",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "id": "RYr4F",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "x": 0,
+              "y": 0,
+              "descendants": {
+                "RdyhB": {
+                  "content": "14:24"
+                }
+              }
+            },
+            {
+              "id": "EKxFz",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            },
+            {
+              "type": "frame",
+              "id": "xFD2K",
+              "x": 16,
+              "y": 132,
+              "name": "Setting Groups",
+              "width": 370,
+              "layout": "vertical",
+              "gap": "$space-xl",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "ulPbl",
+                  "name": "Computers Group",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "BqLjh",
+                      "name": "Computers Group Rows",
+                      "width": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$phone-radius-group",
+                      "layout": "vertical",
+                      "clip": true,
+                      "children": [
+                        {
+                          "id": "QWhFO",
+                          "type": "ref",
+                          "ref": "MHxdv",
+                          "name": "KIM-DESKTOP Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "WYpCc": {
+                              "icon": "monitor"
+                            },
+                            "cTvGu": {
+                              "content": "KIM-DESKTOP"
+                            },
+                            "vDTwt": {
+                              "content": "Connected"
+                            },
+                            "Nv9WC": {
+                              "enabled": false
+                            }
+                          }
+                        },
+                        {
+                          "id": "BkeTz",
+                          "type": "ref",
+                          "ref": "MHxdv",
+                          "name": "Mini PC Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "WYpCc": {
+                              "icon": "monitor"
+                            },
+                            "cTvGu": {
+                              "content": "Mini PC"
+                            },
+                            "vDTwt": {
+                              "content": "Connected"
+                            },
+                            "Nv9WC": {
+                              "enabled": false
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "K4kNna",
+                  "name": "Notices Group",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "GptyW",
+                      "name": "Notices Group Rows",
+                      "width": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$phone-radius-group",
+                      "layout": "vertical",
+                      "clip": true,
+                      "children": [
+                        {
+                          "id": "q709jA",
+                          "type": "ref",
+                          "ref": "RypuQ",
+                          "name": "Notices Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "VGGKt": {
+                              "icon": "bell"
+                            },
+                            "TSQM4": {
+                              "content": "Notices"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "bgZej",
+                      "name": "Notices Group Note",
+                      "width": "fill_container",
+                      "padding": [
+                        0,
+                        "$phone-margin"
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "Pjqvi",
+                          "name": "Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-footnote",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": 1.3,
+                          "content": "When an agent needs you or is done.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "o1Jy2h",
+                  "name": "Relay Group",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "fB5qn",
+                      "name": "Relay Group Rows",
+                      "width": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$phone-radius-group",
+                      "layout": "vertical",
+                      "clip": true,
+                      "children": [
+                        {
+                          "id": "DEsJQ",
+                          "type": "ref",
+                          "ref": "MHxdv",
+                          "name": "Relay Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "WYpCc": {
+                              "icon": "server"
+                            },
+                            "cTvGu": {
+                              "content": "Relay"
+                            },
+                            "vDTwt": {
+                              "content": "relay.kim.dev"
+                            },
+                            "Nv9WC": {
+                              "enabled": false
+                            }
+                          }
+                        },
+                        {
+                          "id": "ezsMq",
+                          "type": "ref",
+                          "ref": "MHxdv",
+                          "name": "This iPhone Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "WYpCc": {
+                              "icon": "eye"
+                            },
+                            "cTvGu": {
+                              "content": "This iPhone"
+                            },
+                            "vDTwt": {
+                              "content": "May only look"
+                            },
+                            "Nv9WC": {
+                              "enabled": false
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "lDnwq",
+                      "name": "Relay Group Note",
+                      "width": "fill_container",
+                      "padding": [
+                        0,
+                        "$phone-margin"
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "UZNrn",
+                          "name": "Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-footnote",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": 1.3,
+                          "content": "What this iPhone may do is chosen on a computer, in Settings, Devices.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "Za3Lo",
+                  "type": "ref",
+                  "ref": "e9dFDP",
+                  "name": "Disconnect",
+                  "width": "fill_container",
+                  "descendants": {
+                    "KPnXY": {
+                      "content": "Disconnect This iPhone",
+                      "fill": "$removed"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "SDXLU",
+              "type": "ref",
+              "ref": "T3JX7",
+              "name": "Navigation Bar",
+              "x": 0,
+              "y": 62,
+              "descendants": {
+                "Xt5wa/Cv1LV": {
+                  "icon": "chevron-left"
+                },
+                "LMlV2": {
+                  "content": "Settings"
+                },
+                "fPIKt": {
+                  "enabled": false
+                },
+                "snNhu": {
+                  "opacity": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "y1P4Bj",
+          "x": 1616,
+          "y": 2960,
+          "name": "Disconnect from the Relay",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "TkHWI",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "E0PeZt",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "icon": "settings"
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "Settings"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "tiTXS",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "yNlHi",
+                      "type": "ref",
+                      "ref": "K1uSh8",
+                      "name": "Settings Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "dn1rR": {
+                          "enabled": true,
+                          "width": "fill_container",
+                          "fill": "$raised"
+                        },
+                        "dn1rR/gosdx": {
+                          "icon": "monitor-smartphone"
+                        },
+                        "dn1rR/ZSZAk": {
+                          "content": "Devices"
+                        },
+                        "V1zs7E": {
+                          "enabled": true,
+                          "width": "fill_container"
+                        },
+                        "V1zs7E/wZfcb": {
+                          "enabled": false,
+                          "content": "Mini PC"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "f3B3u",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        "$space-section",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "ZFnvJ",
+                          "name": "Page Column",
+                          "width": 800,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "children": [
+                            {
+                              "id": "m6N8Hm",
+                              "type": "ref",
+                              "ref": "Q2X8mD",
+                              "name": "Page Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "RLhgv": {
+                                  "content": "Devices"
+                                },
+                                "K1fJWB": {
+                                  "content": "See on your phone who works on what, and have the chats of all your computers in one list."
+                                },
+                                "GogO6": {
+                                  "enabled": false
+                                },
+                                "GogO6/jSGPN": {
+                                  "content": "Add computer"
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "V72PJ",
+                              "name": "Relay Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "orjjA",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Relay Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Relay"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "tJxB5",
+                                  "name": "Relay Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "JlISZ",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "relay.kim.dev Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "relay.kim.dev"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "width": "fill_container",
+                                          "content": "Connected"
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        },
+                                        "aLNkQ/eCKuh": {
+                                          "content": "Disconnect"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "k15yd0",
+                              "name": "Devices Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "pq56I",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Your devices Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Your devices"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": true
+                                    },
+                                    "G8ZfLZ/Lfd5y": {
+                                      "content": "Add device"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "uoKom",
+                                  "name": "Devices Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "h4foeq",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "KIM-DESKTOP Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "KIM-DESKTOP"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "width": "fill_container",
+                                          "content": "This computer · 2 at work"
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "h91Es8",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Mini PC Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Mini PC"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "width": "fill_container",
+                                          "content": "Windows 11 · 1 at work, 1 needs you"
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        },
+                                        "aLNkQ/eCKuh": {
+                                          "content": "Remove"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "p7j8oy",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Kim’s iPhone Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Kim’s iPhone"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "width": "fill_container",
+                                          "content": "Here 2 minutes ago"
+                                        },
+                                        "MTGop": {
+                                          "enabled": true
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "May only look"
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        },
+                                        "aLNkQ/eCKuh": {
+                                          "content": "Remove"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "C7gyLb",
+                              "name": "This Computer Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "rVQnQ",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "This computer Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "This computer"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "aV9SK",
+                                  "name": "This Computer Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "Bk37l",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Let my other devices use it Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Let my other devices use it"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "width": "fill_container",
+                                          "content": "Also while no window is open here. Off, this computer only sees the others."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "Z9pS8": {
+                                          "enabled": true
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "AXQMf",
+              "x": 0,
+              "y": 0,
+              "name": "Dialog Layer",
+              "width": 1536,
+              "height": 900,
+              "fill": "$scrim",
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "pQosM",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Dialog",
+                  "width": 480,
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Disconnect this computer?"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "vYuts",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "i2TB8",
+                          "name": "Device Card",
+                          "width": "fill_container",
+                          "fill": "$raised",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "padding": "$space-xs",
+                          "children": [
+                            {
+                              "id": "F1Espi",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "KIM-DESKTOP Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "monitor"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "KIM-DESKTOP"
+                                },
+                                "Qx5cF": {
+                                  "enabled": true,
+                                  "content": "· relay.kim.dev"
+                                },
+                                "bp4ui": {
+                                  "enabled": true,
+                                  "content": "2 at work"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "kLL3l",
+                          "name": "Disconnect Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "It no longer sees your other devices, and they no longer see it. The chats of this computer and its agents go on. To come back it needs a new code.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "sniXz/eCKuh": {
+                      "content": "Disconnect"
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Cancel"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "QcdDK",
+          "x": 4848,
+          "y": 1980,
+          "name": "Device Added",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "QgKEK",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "S8r3H",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "icon": "settings"
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "Settings"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "sd5bW",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "iHFPy",
+                      "type": "ref",
+                      "ref": "K1uSh8",
+                      "name": "Settings Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "dn1rR": {
+                          "enabled": true,
+                          "width": "fill_container",
+                          "fill": "$raised"
+                        },
+                        "dn1rR/gosdx": {
+                          "icon": "monitor-smartphone"
+                        },
+                        "dn1rR/ZSZAk": {
+                          "content": "Devices"
+                        },
+                        "V1zs7E": {
+                          "enabled": true,
+                          "width": "fill_container"
+                        },
+                        "V1zs7E/wZfcb": {
+                          "enabled": false,
+                          "content": "Mini PC"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "OvILw",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        "$space-section",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "KOBRR",
+                          "name": "Page Column",
+                          "width": 800,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "children": [
+                            {
+                              "id": "haHKX",
+                              "type": "ref",
+                              "ref": "Q2X8mD",
+                              "name": "Page Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "RLhgv": {
+                                  "content": "Devices"
+                                },
+                                "K1fJWB": {
+                                  "content": "See on your phone who works on what, and have the chats of all your computers in one list."
+                                },
+                                "GogO6": {
+                                  "enabled": false
+                                },
+                                "GogO6/jSGPN": {
+                                  "content": "Add computer"
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "hoEHa",
+                              "name": "Relay Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "dCMJL",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Relay Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Relay"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "Kp6Gv",
+                                  "name": "Relay Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "iBbOo",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "relay.kim.dev Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "relay.kim.dev"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "width": "fill_container",
+                                          "content": "Connected"
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        },
+                                        "aLNkQ/eCKuh": {
+                                          "content": "Disconnect"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "LNAIe",
+                              "name": "Devices Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "UBVrI",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Your devices Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Your devices"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": true
+                                    },
+                                    "G8ZfLZ/Lfd5y": {
+                                      "content": "Add device"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "LeNnl",
+                                  "name": "Devices Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "DnSkl",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "KIM-DESKTOP Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "KIM-DESKTOP"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "width": "fill_container",
+                                          "content": "This computer · 2 at work"
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "jnlsG",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Mini PC Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Mini PC"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "width": "fill_container",
+                                          "content": "Windows 11 · 1 at work, 1 needs you"
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        },
+                                        "aLNkQ/eCKuh": {
+                                          "content": "Remove"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "B5vcfl",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Kim’s iPhone Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Kim’s iPhone"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "width": "fill_container",
+                                          "content": "Here 2 minutes ago"
+                                        },
+                                        "MTGop": {
+                                          "enabled": true
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "May only look"
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        },
+                                        "aLNkQ/eCKuh": {
+                                          "content": "Remove"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Ed4uR",
+                              "name": "This Computer Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "LXeMi",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "This computer Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "This computer"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "oQ8GV",
+                                  "name": "This Computer Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "VZXn2",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Let my other devices use it Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Let my other devices use it"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "width": "fill_container",
+                                          "content": "Also while no window is open here. Off, this computer only sees the others."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "Z9pS8": {
+                                          "enabled": true
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "wCODM",
+              "x": 0,
+              "y": 0,
+              "name": "Dialog Layer",
+              "width": 1536,
+              "height": 900,
+              "fill": "$scrim",
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "U1kQg",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Dialog",
+                  "width": 480,
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Kim’s iPhone is connected"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "SJQs5",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "UKSz7",
+                          "name": "Device Card",
+                          "width": "fill_container",
+                          "fill": "$raised",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "padding": "$space-xs",
+                          "children": [
+                            {
+                              "id": "zZc4G",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Kim’s iPhone Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "smartphone"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Kim’s iPhone"
+                                },
+                                "Qx5cF": {
+                                  "enabled": true,
+                                  "content": "· Safari"
+                                },
+                                "bp4ui": {
+                                  "enabled": true,
+                                  "content": "May only look"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "g6Diyy",
+                          "name": "Added Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "It sees who works on what on KIM-DESKTOP and Mini PC. What it may do you choose here in the list.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "sniXz": {
+                      "enabled": false
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Done"
                     }
                   }
                 }
