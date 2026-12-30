@@ -415,7 +415,10 @@ movement stays where it is.
 - An answer to a question or an approval keeps its place for up to 400 ms, so that the next one comes there and the chat does not go
   down and up.
 - The pane with a proposed change opens by itself once and stays until the turn is over, you close it or open another one. A further
-  change only changes what is in it.
+  change only changes what is in it, and between two it shows what became of the last one: "by Codex" once it is applied, "not
+  applied" if it was denied or failed. Closed or replaced by you it does not come back in this turn, but the approval opens it.
+  Opened by you it also stays after the turn. For a helper that works on after the turn it stays until the helper is done. What
+  stood there before comes back after it, and a page that an agent opens takes its place once nobody has to decide any more.
 - Chats in the sidebar stand in the order in which you last wrote in them, or began them. What an agent does shows in the mark alone,
   and under the pointer no row changes its place.
 - The message box of a new chat is as wide as that of any other, and glides down as the first message goes.
@@ -679,11 +682,11 @@ What the screens share:
 - Approval: one row above the message box with what is asked, Deny and Allow. Ctrl+Enter allows once, and for a message to
   another chat the message and its answer; Enter always belongs to the message box.
   - You always see all of it before you allow it: the row grows for what is sent to a server's tool, and an edit opens
-    in the changes pane, its file marked "not applied yet". A long command stands folded to its first two lines and its
-    last line, with a quiet "Show 9 more lines" control between them, so what it does at the end is seen without
-    scrolling. The control opens the lines between; the row takes at most half the window, then its text scrolls while
-    Deny and Allow stay in view. Only of texts of more than 16 MB together the row says how much is left out, and they
-    can be allowed all the same.
+    in the changes pane, its file marked "not applied yet" until the change is made. A long command stands folded to its
+    first two lines and its last line, with a quiet "Show 9 more lines" control between them, so what it does at the end
+    is seen without scrolling. The control opens the lines between; the row takes at most half the window, then its text
+    scrolls while Deny and Allow stay in view. Only of texts of more than 16 MB together the row says how much is left
+    out, and they can be allowed all the same.
   - When a helper asks, the row names it as its list does: "routes · DeepSeek". Questions of several come one at a time, with how many
     wait behind: "2 more wait".
   - The arrow beside Allow names what else you can allow in this chat: exactly this command, this file, this tool, or all

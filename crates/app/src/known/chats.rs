@@ -128,7 +128,7 @@ pub fn show(known: &Known, place: Place, first_project: Option<String>) {
   known
     .0
     .side
-    .turn(before.identity, chat.identity, chat.project.get_untracked());
+    .turn(before.here(), chat.here(), chat.project.get_untracked());
   if chat != before {
     let left = before.number.get_untracked();
     list(known).change(|list| list.turn(left, number));
