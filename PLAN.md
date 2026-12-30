@@ -1172,11 +1172,13 @@ and its helpers is on the page `Worktrees and Helpers`.
   something else, and is back once that is deleted. It is the same for every agent.
 - It is asked for with a request of its own that stands in no chat, to the model of the chat, once you have written nothing for five
   seconds after the reply, and only while you have that chat before you. Whoever comes back to a chat within ten minutes after its reply
-  gets it then, after five seconds as well; later nothing is asked, for by then the model would read the whole chat anew.
+  gets it then, after five seconds as well. Later the model would read the whole chat anew, so it gets only the end of it.
 - It is kept with the chat, also when the app is closed, until you write or the next turn begins, or you compact the chat. When the app
   compacts by itself after the reply, it is asked for behind that, and gets only the end of the chat.
-- There is none while an agent works, asks or waits for a yes, while a goal is at work, at a limit, and in a chat that has only begun. Where
-  such a request turns out not to come from the cache, the chat asks for no more.
+- There is none while an agent or one of its helpers works, asks or waits for a yes, while a command in JavaScript works, while a goal is
+  at work, at a limit, and in a chat that has only begun. A command of the shell that still runs in the background does not matter.
+- Where a request with the whole chat turns out not to come from the cache, or three of them in a row do not tell what they used, the
+  chat sends only its end from then on.
 - An agent sends what it has of the chat as it is. So once a value that has to be hidden was added, replaced or removed since the last
   reply, nothing is asked until the next one: a secret of the project or of all projects, the key of an account, a value of an MCP
   server or the token of a sign-in to one, also when that is only renewed. The same after the runner was started again.
