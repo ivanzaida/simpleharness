@@ -1,0 +1,1 @@
+- In what you are asked, `@` before a path names a file or a folder of the workspace: `@src/main.rs`, `@src/`, or in quotes if there is a space in it, `@"two words.csv"`. You are given only the path. If you need what is in there, read it.

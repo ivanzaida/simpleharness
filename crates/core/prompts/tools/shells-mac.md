@@ -1,0 +1,2 @@
+- In zsh a variable without quotes stays one word: for several take an array, or `${=flags}`. The settings of the user are not read.
+- The tools are those of macOS and not of GNU: `sed -i ''`, `stat -f`, `date -v`, and there is no `timeout`.

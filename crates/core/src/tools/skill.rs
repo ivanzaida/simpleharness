@@ -11,9 +11,7 @@ use super::tool::{Act, Call, Plan, Tool};
 use crate::skills::{Entry, Found, LeftOut};
 
 const NAME: &str = "skill";
-const PURPOSE: &str = "Loads a skill: instructions for one kind of task, made by the user or for this project. If a \
-                       skill in the list fits your task, or the user names one, load it before you begin and follow \
-                       it. The answer has its text, and the folder with the files it speaks of.";
+const PURPOSE: &str = prompt!("tools/skill");
 /// In bytes. Claude Code 2.1.312 cuts a description after 4,096 characters without a word, and Codex 0.164.0 drops
 /// what the arguments say if that is long. So the list is in the description, and this short.
 const MOST_DESCRIBED: usize = 4000;

@@ -1,0 +1,1 @@
+- Also part of the workspace: {folders}.

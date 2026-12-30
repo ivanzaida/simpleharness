@@ -1,0 +1,1 @@
+You can only read here, and nothing else is asked for: whatever would change a file or run a command is refused. Reading a file that is likely to hold keys, such as `.env`, anything outside the workspace, and the web can ask the user, which happens by itself. If something should be changed, say so in your last message.

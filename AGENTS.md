@@ -119,6 +119,12 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
 - A comment is only for behaviour that is unclear from the code, for an edge case, or for the safety of `unsafe`, and takes a
   line or two. None says what something is, does or is for: a better name does that. This holds for `///`, `//!`, tests and
   scripts as well.
+- Every prompt is a Markdown file in `crates/core/prompts/` and comes into the code by `prompt!("commands/plan")` or, with values for
+  its `{places}`, `prompt!("woken/file-free", file = of.file)`. No prompt is written in a `.rs` file. A prompt is all that tells a model
+  who it is, what to do or how to use a tool: instructions, requests, what wakes an agent, what a tool and its parameters are for. Each
+  tool has one file, with `## name` above what is said of a parameter. What a call answers, with the names and numbers of that call,
+  is no prompt and stays in the code. In these files a paragraph is one line, for a line break reaches the model, and where a prompt
+  takes values, `{{` stands for a brace.
 - It builds on Windows and on a Mac. What one of them does in its own way is in `<module>/windows.rs` and `<module>/mac.rs`, with the
   same functions, and a test for only one of them says so with `#[cfg(windows)]`. A `check` lints only the system it runs on.
 - `crates/link`: what the window and a runner say to each other, and how it travels. Plain data: a path in it is a text of the

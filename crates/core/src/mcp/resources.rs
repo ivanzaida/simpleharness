@@ -9,6 +9,7 @@ use serde_json::json;
 use tokio::time::Instant;
 
 use super::servers::{LONGEST_ANSWER, Link, Listed, Missing, Said, Servers, all_pages, cut, short};
+use crate::prompts;
 use crate::tools::ToolDefinition;
 use crate::tools::approval::Need;
 use crate::tools::text::arguments;
@@ -52,25 +53,20 @@ struct Reading {
 
 impl Tool for ListMcpResources {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: LIST.into(),
-      description: format!(
-        "Lists the documents, called resources, that the user's MCP servers offer: files, database schemas, tickets and \
-         the like. Of each document it gives the URI, by which `{READ}` reads it, and what the server says about it. A \
-         long list comes in pages; the answer then says how to get the next one."
-      ),
-      parameters: json!({
+    prompts::told(
+      LIST,
+      &prompt!("tools/list_mcp_resources", read = READ),
+      json!({
         "type": "object",
         "properties": {
-          "server": {"type": "string", "description": "Only the documents of this server. Without it, those of all."},
+          "server": {"type": "string"},
           "cursor": {
             "type": "string",
-            "description": "The next page of one server, as the answer before gave it. Needs `server`.",
           },
         },
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
@@ -278,24 +274,24 @@ fn line(uri: &str, title: &str, kind: Option<&str>, about: Option<&str>) -> Stri
 
 impl Tool for ReadMcpResource {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: READ.into(),
-      description: format!(
-        "Reads one document, called a resource, of one of the user's MCP servers. `{LIST}` tells which there are. An image \
-         comes as an image. A text of over {} KB comes in parts; the answer then says how many there are.",
-        LONGEST_ANSWER / 1024
+    prompts::told(
+      READ,
+      &prompt!(
+        "tools/read_mcp_resource",
+        list = LIST,
+        kilobytes = LONGEST_ANSWER / 1024
       ),
-      parameters: json!({
+      json!({
         "type": "object",
         "properties": {
-          "server": {"type": "string", "description": "The name of the server."},
-          "uri": {"type": "string", "description": "The URI of the document, as the server gives it."},
-          "part": {"type": "integer", "minimum": 1, "description": "Which part of a long text, counted from 1."},
+          "server": {"type": "string"},
+          "uri": {"type": "string"},
+          "part": {"type": "integer", "minimum": 1},
         },
         "required": ["server", "uri"],
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {

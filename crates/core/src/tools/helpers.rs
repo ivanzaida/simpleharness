@@ -7,6 +7,7 @@ use super::ToolDefinition;
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
 use crate::helpers::Helpers;
+use crate::prompts;
 
 pub(crate) const NAME: &str = "helpers";
 
@@ -23,27 +24,23 @@ pub struct ListHelpers(pub Weak<Helpers>);
 
 impl Tool for ListHelpers {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: NAME.into(),
-      description:
-        "Lists the helpers of this chat: which of them work, wait or are done. Or stops one of them. When one is done \
-                    you are told anyway, so do not ask again and again."
-          .into(),
-      parameters: json!({
+    prompts::told(
+      NAME,
+      prompt!("tools/helpers"),
+      json!({
         "type": "object",
         "properties": {
-          "models": {"type":"string", "description":"List this agent's account names and model ids with efforts."},
-          "account": {"type":"string", "description":"With models, the account name listed in this chat. Defaults to the first."},
-          "offset": {"type":"integer", "minimum":0, "description":"Skip this many models."},
+          "models": {"type":"string"},
+          "account": {"type":"string"},
+          "offset": {"type":"integer", "minimum":0},
           "stop": {
             "type": "integer",
             "minimum": 1,
-            "description": "The number of the helper to stop, with the commands that it has started. What it has done so far stays.",
           },
         },
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {

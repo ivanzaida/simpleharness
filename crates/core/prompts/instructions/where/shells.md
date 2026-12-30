@@ -1,0 +1,1 @@
+- Shell for commands: {default}, unless you choose {others}.

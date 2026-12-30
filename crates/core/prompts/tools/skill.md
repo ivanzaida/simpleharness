@@ -1,0 +1,1 @@
+Loads a skill: instructions for one kind of task, made by the user or for this project. If a skill in the list fits your task, or the user names one, load it before you begin and follow it. The answer has its text, and the folder with the files it speaks of.
