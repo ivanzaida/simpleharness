@@ -11,7 +11,7 @@ mod start;
 
 use std::ffi::OsString;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,6 +20,7 @@ use tokio::task::{JoinError, JoinSet};
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
 use tokio_util::sync::CancellationToken;
 
+use crate::data_folder::CHECKS;
 use crate::runner::{Runner, RunnerError, Talk, Way};
 use crate::serve::{self, Host, Parting, Service, confirm_end};
 use crate::told;
@@ -42,6 +43,9 @@ pub enum PipeError {
   #[error("no window can reach the runner for {}: {source}", folder.display())]
   Failed { folder: PathBuf, source: io::Error },
 }
+
+/// What a runner that was asked with [`CHECKS`] ends with if the data are not of the app.
+pub const NOT_OURS: u32 = 3;
 
 pub struct Local {
   program: PathBuf,
@@ -122,6 +126,23 @@ impl Local {
       let program = self.program.display().to_string();
       told!("runner.program", program, why = &error)
     })
+  }
+}
+
+impl Local {
+  /// Asks a program of its own, which ends at once and changes nothing in the folder.
+  pub async fn holds_data(program: &Path, folder: &Path) -> Result<bool, Told> {
+    let asked = Self::new(program, folder).arg(CHECKS).start().await?;
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+      match asked.exit() {
+        Some(0) => return Ok(true),
+        Some(NOT_OURS) => return Ok(false),
+        Some(code) => return Err(told!("runner.ended_with", code = code.to_string())),
+        None if Instant::now() >= deadline => return Err(told!("runner.not_ready", count = PATIENCE.as_secs())),
+        None => sleep(PAUSE).await,
+      }
+    }
   }
 }
 

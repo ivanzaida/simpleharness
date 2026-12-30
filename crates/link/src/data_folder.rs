@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-pub use system::{is_in_use, keeps_rights, make_private, rights, set_rights};
+pub use system::{is_in_use, is_on_the_network as is_a_share, keeps_rights, make_private, rights, set_rights};
 
 use crate::told;
 use crate::told::Told;
@@ -18,6 +18,8 @@ pub const DATABASE: &str = "simpleharness.db";
 pub const HOME: &str = "--home";
 const OF_THE_APP: &str = "simpleharness";
 pub const NAME: &str = "data";
+/// Has the runner only say whether it could work in the folder.
+pub const CHECKS: &str = "--holds-data";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -83,6 +85,10 @@ pub struct Filled {
   pub disk: u32,
   /// `None` until the folder is ours: then nothing in it is.
   pub mark: Option<Mark>,
+  /// The name of the folder in it into which all of it is copied first. Nobody else could have thought of it.
+  pub stage: String,
+  /// From then on what is no longer in `stage` has been moved out of it to its place.
+  pub is_copied: bool,
   /// Those that it had before, if it was there.
   pub rights: Option<String>,
   /// Those that were not there before, the innermost first.
@@ -217,19 +223,15 @@ impl Home {
     }
   }
 
-  /// Also takes the folder around it.
-  pub fn choose(&self, chosen: &Path) -> Result<PathBuf, Told> {
-    let below = [chosen.to_owned(), chosen.join(NAME), chosen.join(OF_THE_APP).join(NAME)];
-    let found = below.into_iter().find(|folder| holds_data(folder));
-    let found = found.ok_or_else(|| told!("data_folder.no_data", folder = chosen.display().to_string()))?;
+  /// The folder has been looked into by a runner, see [`CHECKS`].
+  pub fn choose(&self, found: &Path) -> Result<(), Told> {
     let filled = self.read().ok().flatten().and_then(|place| place.filled);
     let place = Place {
-      filled: filled.filter(|filled| !is_same(&filled.folder, &found)),
-      ..Place::at(&found, true)
+      filled: filled.filter(|filled| !is_same(&filled.folder, found)),
+      ..Place::at(found, true)
     };
     let written = self.write(&place);
-    written.map_err(|error| told!("data_folder.not_written", why = &error))?;
-    Ok(found)
+    written.map_err(|error| told!("data_folder.not_written", why = &error))
   }
 
   pub fn read(&self) -> io::Result<Option<Place>> {
@@ -259,7 +261,13 @@ impl Home {
   }
 }
 
-/// Changes nothing, and looks only at the head of the file: all of SQLite is with the runner.
+/// The chosen one, and those that a move makes in it.
+pub fn could_hold_data(chosen: &Path) -> impl Iterator<Item = PathBuf> {
+  let below = [chosen.to_owned(), chosen.join(NAME), chosen.join(OF_THE_APP).join(NAME)];
+  below.into_iter().filter(|folder| holds_data(folder))
+}
+
+/// Looks only at the head of the file, which another program can have made: only a runner can tell, see [`CHECKS`].
 pub fn holds_data(folder: &Path) -> bool {
   const BEGINS: &[u8] = b"SQLite format 3\0";
   let file = folder.join(DATABASE);

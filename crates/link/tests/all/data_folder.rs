@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use simpleharness_link::data_folder::{Before, DATABASE, FILE, Filled, Home, Mark, Missing, Place, holds_data, within};
+use simpleharness_link::data_folder::{
+  Before, DATABASE, FILE, Filled, Home, Mark, Missing, Place, could_hold_data, holds_data, within,
+};
 use simpleharness_link::told::Told;
 use tempfile::TempDir;
 
@@ -92,9 +94,10 @@ fn data_folder_that_is_gone_is_said_and_none_is_begun() {
 
   let nothing = pc.program.join("nothing");
   fs::create_dir(&nothing).unwrap();
-  assert_eq!(pc.home().choose(&nothing).unwrap_err().key, "data_folder.no_data");
+  assert_eq!(could_hold_data(&nothing).count(), 0);
   assert!(pc.home().find().is_err());
-  assert_eq!(pc.home().choose(&away).unwrap(), away);
+  assert!(could_hold_data(&away).eq([away.clone()]));
+  pc.home().choose(&away).unwrap();
   assert_eq!(pc.home().find().unwrap(), away);
 }
 
@@ -103,8 +106,8 @@ fn data_folder_can_be_chosen_by_the_folder_around_it() {
   let pc = Pc::new();
   let drive = pc.program.join("drive");
   has_data(&within(&drive));
-  assert_eq!(pc.home().choose(&drive).unwrap(), within(&drive));
-  assert_eq!(pc.home().choose(&drive.join("simpleharness")).unwrap(), within(&drive));
+  assert!(could_hold_data(&drive).eq([within(&drive)]));
+  assert!(could_hold_data(&drive.join("simpleharness")).eq([within(&drive)]));
 }
 
 #[test]
@@ -136,6 +139,8 @@ fn data_folder_goes_back_only_as_long_as_nobody_has_worked_in_the_new_one() {
       folder: new.clone(),
       disk: mark.disk,
       mark: None,
+      stage: "moving-1".into(),
+      is_copied: true,
       rights: None,
       made: vec![new.clone()],
     }),
@@ -164,6 +169,8 @@ fn data_folder_with_another_folder_in_its_place_is_none_of_ours() {
     folder: new.clone(),
     disk: Mark::of(&new).unwrap().disk,
     mark: Some(Mark::of(&new).unwrap()),
+    stage: "moving-1".into(),
+    is_copied: true,
     rights: None,
     made: Vec::new(),
   };
@@ -201,7 +208,7 @@ fn data_folder_with_a_database_that_is_not_ours_is_not_taken_and_stays_as_it_is(
   of_another_program[63] = 0;
   for file in [vec![], b"notes".to_vec(), vec![7; 200], of_another_program] {
     fs::write(other.join(DATABASE), &file).unwrap();
-    assert_eq!(pc.home().choose(&other).unwrap_err().key, "data_folder.no_data");
+    assert_eq!(could_hold_data(&other).count(), 0);
     assert_eq!(fs::read(other.join(DATABASE)).unwrap(), file);
     assert_eq!(pc.home().find().unwrap(), ours);
   }

@@ -65,6 +65,9 @@ fn main() -> ExitCode {
   if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--decode-picture")) {
     return simpleharness_core::work::decode_picture();
   }
+  if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(simpleharness_link::data_folder::CHECKS)) {
+    return simpleharness_core::store::checks(std::env::args_os().nth(2));
+  }
   #[cfg(feature = "testing")]
   if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(simpleharness_core::update::ERRANDS)) {
     return simpleharness_core::update::runs_errands(std::env::args_os().skip(2));

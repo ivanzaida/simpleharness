@@ -23,8 +23,8 @@ pub(super) use system::Identity;
 #[cfg(target_os = "macos")]
 pub(super) use system::open_real;
 pub use system::plain;
-use system::{as_the_disk_has_it, home, is_on_the_network, is_volume, is_volume_in_a_folder, refused, spelled};
-pub(crate) use system::{disk_of, is_device, is_junction};
+use system::{as_the_disk_has_it, home, is_on_the_network, is_volume, refused, spelled};
+pub(crate) use system::{disk_of, is_device, is_junction, is_volume_in_a_folder};
 
 /// As a text it is for a model, and the end of a sentence that begins with the path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]

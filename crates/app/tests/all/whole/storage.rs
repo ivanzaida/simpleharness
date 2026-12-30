@@ -1,10 +1,15 @@
 use std::fs;
+use std::path::Path;
 
 use lurq::app::events::ClipboardContent;
-use simpleharness_link::data_folder::{Home, holds_data};
+use simpleharness::data::{Data, OnThisComputer};
+use simpleharness_link::data_folder::{DATABASE, Home, holds_data};
+use simpleharness_link::runner::Runner;
 use simpleharness_ui::presses::DOUBLE;
 
-use super::computer::Computer;
+use tokio::runtime::Runtime;
+
+use super::computer::{Computer, practice};
 use super::hands::with_both_hands;
 use super::waiting::{has_pictures, pixels};
 use super::window::Window;
@@ -20,7 +25,7 @@ fn pictures(window: &Window) -> usize {
   all.iter().filter(|id| id.ends_with("-picture-1")).count()
 }
 
-fn moves(window: &mut Window, to: &std::path::Path) {
+fn moves(window: &mut Window, to: &Path) {
   window.outside.picks(to);
   window.press("sidebar-settings");
   window.press("move-data");
@@ -131,4 +136,33 @@ fn whole_waits_with_the_move_until_the_agents_are_stopped() {
     window.last_with_text("try-again-", "Try again");
     window.last_with_text("waiting-", QUEUED);
   });
+}
+
+#[test]
+fn whole_takes_only_a_folder_that_the_runner_can_work_in() {
+  let computer = Computer::with_the_project();
+  let all = tempfile::tempdir().unwrap();
+  let (home, other) = (all.path().join("home"), all.path().join("other"));
+  let mut looks_like_ours = b"SQLite format 3\0".to_vec();
+  looks_like_ours.resize(4096, 0);
+  looks_like_ours[63] = 15;
+  fs::create_dir(&other).unwrap();
+  fs::write(other.join(DATABASE), &looks_like_ours).unwrap();
+  let gone = all.path().join("gone");
+  Home::new(&home, None).choose(&gone).unwrap();
+
+  let runner = OnThisComputer::new(practice(), Data::new(Home::new(&home, None)));
+  let runtime = Runtime::new().unwrap();
+  let chosen = |folder: &Path| {
+    let why = runtime.block_on(runner.works_in(folder.into())).err();
+    (
+      why.map(|why| why.key),
+      Home::new(&home, None).read().unwrap().unwrap().folder,
+    )
+  };
+  let refused = Some("data_folder.no_data".into());
+  assert_eq!(chosen(&other), (refused.clone(), gone.clone()));
+  assert_eq!(chosen(all.path()), (refused, gone));
+  assert_eq!(fs::read(other.join(DATABASE)).unwrap(), looks_like_ours);
+  assert_eq!(chosen(computer.data()), (None, computer.data().to_owned()));
 }

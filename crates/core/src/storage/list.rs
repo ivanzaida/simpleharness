@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use std::{io, str};
@@ -13,7 +13,6 @@ use super::shown;
 
 /// Only what stands in it is ever deleted, in the new folder or in the old one: anything else there is somebody else's.
 pub const LIST: &str = "moved.list";
-pub const NEW_LIST: &str = "moved.list.new";
 const LOGS: [&str; 2] = ["runner.log", "runner.old.log"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,16 +79,7 @@ pub fn walk(folder: &Path) -> Result<Vec<Listed>, Told> {
   Ok(all)
 }
 
-fn failed(folder: &Path, error: &io::Error) -> Told {
-  told!("storage.not_writable", folder = shown(folder), why = error)
-}
-
-/// Fails if somebody else has one there.
-pub fn begin_list(folder: &Path) -> Result<File, Told> {
-  File::create_new(folder.join(LIST)).map_err(|error| failed(folder, &error))
-}
-
-pub fn add_to_list(file: &mut File, folder: &Path, all: &[Listed]) -> Result<(), Told> {
+pub fn write_list(folder: &Path, all: &[Listed]) -> Result<(), Told> {
   let mut lines = Vec::new();
   for listed in all {
     let Ok(line) = serde_json::to_vec(listed) else {
@@ -98,31 +88,21 @@ pub fn add_to_list(file: &mut File, folder: &Path, all: &[Listed]) -> Result<(),
     lines.extend(line);
     lines.push(b'\n');
   }
-  let written = file.write_all(&lines).and_then(|()| file.sync_all());
-  written.map_err(|error| failed(folder, &error))
+  let written = File::create_new(folder.join(LIST)).and_then(|mut file| {
+    file.write_all(&lines)?;
+    file.sync_all()
+  });
+  written.map_err(|error| told!("storage.not_writable", folder = shown(folder), why = &error))
 }
 
-pub fn write_list(folder: &Path, all: &[Listed]) -> Result<(), Told> {
-  let new = folder.join(NEW_LIST);
-  let mut file = File::create(&new).map_err(|error| failed(folder, &error))?;
-  add_to_list(&mut file, folder, all)?;
-  drop(file);
-  fs::rename(new, folder.join(LIST)).map_err(|error| failed(folder, &error))
-}
-
-/// `None` if there is none, and then nothing was copied. A last line that is cut off names nothing that was made yet.
+/// `None` if there is none.
 pub fn read_list(folder: &Path) -> io::Result<Option<Vec<Listed>>> {
-  let file = match File::open(folder.join(LIST)) {
-    Ok(file) => file,
-    Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-    Err(error) => return Err(error),
-  };
-  let mut all = Vec::new();
-  let mut file = BufReader::new(file);
-  let mut line = Vec::new();
-  while file.read_until(b'\n', &mut line)? > 0 && line.ends_with(b"\n") {
-    all.push(serde_json::from_slice(&line)?);
-    line.clear();
+  match fs::read(folder.join(LIST)) {
+    Ok(lines) => {
+      let lines = lines.split(|byte| *byte == b'\n').filter(|line| !line.is_empty());
+      Ok(Some(lines.map(serde_json::from_slice).collect::<Result<_, _>>()?))
+    }
+    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+    Err(error) => Err(error),
   }
-  Ok(Some(all))
 }

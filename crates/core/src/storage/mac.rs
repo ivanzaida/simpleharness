@@ -27,6 +27,13 @@ pub fn free(folder: &Path) -> io::Result<u64> {
   }
 }
 
+pub fn puts(from: &Path, to: &Path) -> io::Result<()> {
+  if fs::symlink_metadata(to).is_ok() {
+    return Err(io::ErrorKind::AlreadyExists.into());
+  }
+  fs::rename(from, to)
+}
+
 pub fn only_ours(options: &mut OpenOptions) -> &mut OpenOptions {
   options
 }

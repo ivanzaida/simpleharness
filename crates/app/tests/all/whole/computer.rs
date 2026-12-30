@@ -225,7 +225,7 @@ impl Door {
   }
 }
 
-fn practice() -> PathBuf {
+pub fn practice() -> PathBuf {
   let tests = env::current_exe().unwrap();
   let built = tests
     .ancestors()

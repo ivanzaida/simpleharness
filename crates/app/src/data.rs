@@ -2,12 +2,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
-use simpleharness_link::data_folder::{HOME, Home, Missing};
+use simpleharness_link::data_folder::{HOME, Home, Missing, could_hold_data};
 use simpleharness_link::local::Local;
 use simpleharness_link::runner::{Runner, RunnerError, Way};
+use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_ui::keys::IS_A_MAC;
-use tokio::task::spawn_blocking;
+use tokio::task::{JoinError, spawn_blocking};
 
 #[derive(Clone)]
 pub struct Data(Arc<Home>);
@@ -79,11 +80,15 @@ impl Runner for OnThisComputer {
   fn works_in(&self, folder: PathBuf) -> BoxFuture<'_, Result<(), Told>> {
     let home = self.data.0.clone();
     Box::pin(async move {
-      let chosen = spawn_blocking(move || home.choose(&folder)).await;
-      match chosen {
-        Ok(chosen) => chosen.map(drop),
-        Err(error) => Err(Told::said(error.to_string())),
+      let fault = |error: JoinError| Told::said(error.to_string());
+      let chosen = folder.clone();
+      let could = spawn_blocking(move || could_hold_data(&chosen).collect::<Vec<_>>()).await;
+      for found in could.map_err(fault)? {
+        if Local::holds_data(&self.program, &found).await? {
+          return spawn_blocking(move || home.choose(&found)).await.map_err(fault)?;
+        }
       }
+      Err(told!("data_folder.no_data", folder = folder.display().to_string()))
     })
   }
 }

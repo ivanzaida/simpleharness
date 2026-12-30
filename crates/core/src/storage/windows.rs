@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::Storage::FileSystem::{
-  FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, GetDiskFreeSpaceExW,
+  FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, GetDiskFreeSpaceExW, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
 use windows_sys::core::BOOL;
 
@@ -53,6 +53,19 @@ pub fn free(folder: &Path) -> io::Result<u64> {
   match done {
     0 => Err(io::Error::last_os_error()),
     _ => Ok(free),
+  }
+}
+
+/// Unlike `fs::rename` it takes the place of nothing.
+pub fn puts(from: &Path, to: &Path) -> io::Result<()> {
+  let long = |path: &Path| -> Vec<u16> {
+    let path = format!(r"\\?\{}", super::shown(path).replace('/', r"\"));
+    path.encode_utf16().chain([0]).collect()
+  };
+  // SAFETY: both texts end with a zero.
+  match unsafe { MoveFileExW(long(from).as_ptr(), long(to).as_ptr(), MOVEFILE_WRITE_THROUGH) } {
+    0 => Err(io::Error::last_os_error()),
+    _ => Ok(()),
   }
 }
 

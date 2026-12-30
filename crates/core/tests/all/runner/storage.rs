@@ -1,12 +1,14 @@
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::process::{Command, ExitStatus};
 use std::sync::Arc;
 
+use rusqlite::Connection;
 use simpleharness_core::storage;
 use simpleharness_core::work::Work;
 use simpleharness_core::work::room::OfSettings;
-use simpleharness_link::data_folder::{Before, FILE, Home, Mark, Place};
+use simpleharness_link::data_folder::{Before, CHECKS, DATABASE, FILE, Home, Mark, Place};
 
 use super::{Means, means};
 
@@ -81,4 +83,51 @@ async fn storage_with_a_damaged_database_loses_nothing() {
   assert!(Work::open(folder.path(), means(Arc::new(OfSettings))).await.is_err());
   assert_eq!(fs::read(&database).unwrap(), before);
   assert!(turn.exists());
+}
+
+fn checks(folder: &Path) -> ExitStatus {
+  let mut runner = Command::new(env!("CARGO_BIN_EXE_simpleharness-runner"));
+  runner.arg(CHECKS).arg(folder).status().unwrap()
+}
+
+#[tokio::test]
+async fn storage_with_the_database_of_another_program_is_neither_taken_nor_touched() {
+  let all = tempfile::tempdir().unwrap();
+  let ours = all.path().join("ours");
+  let work = Work::open(&ours, means(Arc::new(OfSettings))).await.unwrap();
+  assert!(checks(&ours).success(), "also while its tables are only in the log");
+  work.close().await;
+  drop(work);
+  assert!(checks(&ours).success());
+
+  let version: u32 = Connection::open(ours.join(DATABASE))
+    .and_then(|ours| ours.query_row("PRAGMA user_version", [], |row| row.get(0)))
+    .unwrap();
+  for (name, version, tables) in [
+    ("as new as ours", version, "CREATE TABLE notes (text TEXT);"),
+    ("newer than ours", version + 1, "CREATE TABLE notes (text TEXT);"),
+    (
+      "with a table of the same name",
+      version,
+      "CREATE TABLE chats (id INTEGER);",
+    ),
+    ("without a version", 0, "CREATE TABLE notes (text TEXT);"),
+  ] {
+    let folder = all.path().join(name);
+    let turn = folder.join("turns/1/picture.png");
+    fs::create_dir_all(turn.parent().unwrap()).unwrap();
+    fs::write(&turn, "picture").unwrap();
+    let database = Connection::open(folder.join(DATABASE)).unwrap();
+    database.execute_batch(tables).unwrap();
+    database.pragma_update(None, "user_version", version).unwrap();
+    drop(database);
+    let before = fs::read(folder.join(DATABASE)).unwrap();
+    assert_eq!(checks(&folder).code(), Some(3), "{name}");
+    let why = Work::open(&folder, means(Arc::new(OfSettings))).await.err().unwrap();
+    assert_eq!(why.key, "data_folder.no_data", "{name}");
+    assert_eq!(fs::read(folder.join(DATABASE)).unwrap(), before, "{name}");
+    assert!(turn.exists(), "{name}");
+    let names = fs::read_dir(&folder).unwrap().map(|entry| entry.unwrap().file_name());
+    assert!(names.into_iter().all(|name| !name.to_string_lossy().contains(".db-")));
+  }
 }

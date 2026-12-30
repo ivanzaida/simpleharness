@@ -5,8 +5,8 @@ use std::path::{Component, Path};
 
 use simpleharness_link::data_folder::{Before, Filled, Found, Home, is_on_disk, is_same, set_rights};
 
-use super::list::{Kind, LIST, Listed, NEW_LIST, read_list};
-use super::{Copied, system};
+use super::list::{Kind, LIST, Listed, read_list, walk};
+use super::{STAGE, system};
 
 const OF_THE_APP: &str = "simpleharness";
 
@@ -57,38 +57,54 @@ pub fn settles(home: &Home, folder: &Path) -> io::Result<bool> {
 
 /// `false` if something of it is still there, or if its disk is not.
 pub fn clears(filled: &Filled) -> bool {
-  if !is_ours(filled) {
-    return leaves(filled);
-  }
-  match read_list(&filled.folder) {
-    Ok(all) => empties(filled, &all.unwrap_or_default()) && leaves(filled),
-    Err(error) => {
-      tracing::warn!(%error, "nobody knows what was copied into the new folder");
-      false
+  let is_a_stage = |name: &Path| name.components().count() == 1 && filled.stage.starts_with(STAGE);
+  if is_ours(filled) && is_a_stage(filled.stage.as_ref()) {
+    let stage = filled.folder.join(&filled.stage);
+    // In this order, for what is still in the one tells what was not put into the other.
+    let is_done = (!filled.is_copied || takes_back(&filled.folder, &stage)) && empties(&stage);
+    if !is_done {
+      return false;
     }
   }
+  leaves(filled)
 }
 
-/// As [`clears`], by those who have just made it: the list also names what they had not come to.
-pub fn undoes(filled: &Filled, copied: &Copied) -> bool {
-  let is_done = copied.list.is_none() || is_ours(filled) && empties(filled, &copied.all);
-  is_done && leaves(filled)
+/// Whatever is still in `stage` was never put in its place: what has that name there is somebody else's.
+fn takes_back(folder: &Path, stage: &Path) -> bool {
+  let is_away = |path: &Path| fs::symlink_metadata(path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+  if !is_away(&stage.join(LIST)) {
+    return true;
+  }
+  let mut all = match read_list(folder) {
+    Ok(Some(all)) => all,
+    Ok(None) => return true,
+    Err(error) => {
+      tracing::warn!(%error, "nobody knows what was copied into the new folder");
+      return false;
+    }
+  };
+  let waits: HashSet<_> = all
+    .iter()
+    .filter(|listed| listed.path.components().count() == 1 && !is_away(&stage.join(&listed.path)))
+    .map(|listed| listed.path.clone())
+    .collect();
+  all.retain(|listed| !listed.path.ancestors().any(|around| waits.contains(around)));
+  removes(folder, &all) && fs::remove_file(folder.join(LIST)).is_ok()
+}
+
+fn empties(stage: &Path) -> bool {
+  if !stage.exists() {
+    return true;
+  }
+  let is_empty = walk(stage).is_ok_and(|all| removes(stage, &all));
+  let _ = fs::remove_file(stage.join(LIST));
+  is_empty && fs::remove_dir(stage).is_ok()
 }
 
 fn is_ours(filled: &Filled) -> bool {
   filled
     .mark
     .is_some_and(|mark| mark.find(&filled.folder) == Found::There)
-}
-
-fn empties(filled: &Filled, all: &[Listed]) -> bool {
-  let is_done = removes(&filled.folder, all);
-  if is_done {
-    for own in [LIST, NEW_LIST] {
-      let _ = fs::remove_file(filled.folder.join(own));
-    }
-  }
-  is_done
 }
 
 fn leaves(filled: &Filled) -> bool {

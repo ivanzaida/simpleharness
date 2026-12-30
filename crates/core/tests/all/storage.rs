@@ -417,12 +417,14 @@ fn storage_deletes_nothing_in_another_folder_with_the_path_of_a_half_copy() {
   let away = pc.new.with_file_name("away");
   fs::rename(&pc.new, &away).unwrap();
   fs::create_dir(&pc.new).unwrap();
+  let stage = pc.new.join(&filled.stage);
+  fs::create_dir(&stage).unwrap();
   for file in [DATABASE, LIST] {
     fs::copy(away.join(file), pc.new.join(file))
       .unwrap_or_else(|_| fs::write(pc.new.join(file), DATA).map(|()| 0).unwrap());
   }
   assert!(clears(&filled));
-  assert_eq!(fs::read_dir(&pc.new).unwrap().count(), 2);
+  assert_eq!(fs::read_dir(&pc.new).unwrap().count(), 3);
   fs::remove_dir_all(&pc.new).unwrap();
   fs::create_dir(&pc.new).unwrap();
   assert!(clears(&filled) && pc.new.exists());
@@ -534,4 +536,48 @@ fn storage_goes_through_no_link_below_the_chosen_folder() {
   };
   assert_eq!(why.key, "storage.leads_elsewhere");
   assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+}
+
+#[test]
+fn storage_that_is_cut_off_deletes_nothing_that_was_restored_before_the_next_start() {
+  let steps = steps();
+  let copying = steps
+    .iter()
+    .position(|step| matches!(step, Step::Copied { .. }))
+    .unwrap();
+  let placing = steps
+    .iter()
+    .position(|step| matches!(step, Step::Placed { .. }))
+    .unwrap();
+  assert!(steps.contains(&Step::Placed { count: 5 }));
+  for last in [copying, placing - 1, placing, placing + 2, placing + 4] {
+    let (pc, count) = (Pc::new(), Cell::new(0));
+    let before = seen(&pc.old);
+    let falls = |_: Step| {
+      assert!(count.replace(count.get() + 1) < last, "the power is gone");
+      true
+    };
+    assert!(catch_unwind(AssertUnwindSafe(|| pc.moves(&falls))).is_err());
+    let filled = pc.home().read().unwrap().unwrap().filled.unwrap();
+    assert!(pc.new.join(&filled.stage).exists(), "{last}");
+    let mut restored = Vec::new();
+    for (name, what) in &before {
+      let there = pc.new.join(name);
+      let is_file = !what.starts_with('a');
+      if is_file && !name.contains('\\') && !there.exists() {
+        fs::write(&there, "restored").unwrap();
+        restored.push(name.clone());
+      }
+    }
+    assert!(!restored.is_empty());
+    assert_eq!(pc.starts(), pc.old);
+    assert_eq!(seen(&pc.old), before);
+    let mut left: Vec<_> = seen(&pc.new).into_iter().map(|(name, _)| name).collect();
+    restored.sort();
+    left.sort();
+    assert_eq!(left, restored, "{last}");
+    for name in restored {
+      assert_eq!(fs::read_to_string(pc.new.join(name)).unwrap(), "restored");
+    }
+  }
 }

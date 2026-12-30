@@ -2,12 +2,15 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use simpleharness_link::data_folder::{holds_data, is_empty, is_on_the_network, is_same, keeps_rights, within};
+use simpleharness_link::data_folder::{
+  holds_data, is_a_share, is_empty, is_on_the_network, is_same, keeps_rights, within,
+};
 use simpleharness_link::storage::Target;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
 use super::{below, shown, system};
+use crate::tools::path::is_volume_in_a_folder;
 
 /// So that the app can also work there.
 const TO_SPARE: u64 = 200 * 1000 * 1000;
@@ -44,12 +47,7 @@ fn free_below(from: &Path, chosen: &Path) -> Result<PathBuf, Told> {
   // First, for a new name would hide what is wrong with it.
   is_outside(from, chosen)?;
   let first = within(chosen);
-  // Not looked behind: a share would be asked with the sign-in of the person.
-  let is_link = |path: &Path| fs::symlink_metadata(path).is_ok_and(|found| found.is_symlink());
-  let below = first.ancestors().take_while(|folder| *folder != chosen);
-  if let Some(link) = below.into_iter().find(|folder| is_link(folder)) {
-    return Err(told!("storage.leads_elsewhere", folder = shown(link)));
-  }
+  leads_there(&first, &is_link)?;
   if is_same(from, &first) {
     return Err(told!("storage.same", folder = shown(from)));
   }
@@ -58,7 +56,7 @@ fn free_below(from: &Path, chosen: &Path) -> Result<PathBuf, Told> {
   }
   let numbered = (2..NAMES).map(|number| first.with_file_name(format!("data {number}")));
   let mut names = [first.clone()].into_iter().chain(numbered);
-  let free = names.find(|name| !is_link(name) && (!name.exists() || is_empty(name)));
+  let free = names.find(|name| is_link(name).is_ok_and(|is_link| !is_link) && (!name.exists() || is_empty(name)));
   free.ok_or_else(|| told!("storage.not_empty", folder = shown(&first)))
 }
 
@@ -67,7 +65,7 @@ pub fn fits(from: &Path, to: &Path, size: u64) -> Result<u64, Told> {
   if !to.is_absolute() {
     return Err(told!("storage.not_a_folder", folder = shown(to)));
   }
-  if is_on_the_network(to) {
+  if is_a_share(to) {
     return Err(told!("storage.network", folder = shown(to)));
   }
   is_itself(to)?;
@@ -108,12 +106,58 @@ fn is_outside(from: &Path, to: &Path) -> Result<(), Told> {
   }
 }
 
+/// `Ok(false)` if nothing is there, too. Nothing behind a link is looked at.
+fn is_link(path: &Path) -> io::Result<bool> {
+  match fs::symlink_metadata(path) {
+    Ok(found) => Ok(found.is_symlink() && !is_volume_in_a_folder(path)),
+    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+    Err(error) => Err(error),
+  }
+}
+
+/// From the drive on: a look at what is below a link would already ask the server that it leads to, with the sign-in of the person.
+fn leads_there(folder: &Path, is_link: &dyn Fn(&Path) -> io::Result<bool>) -> Result<(), Told> {
+  let mut outward: Vec<_> = folder.ancestors().collect();
+  outward.reverse();
+  // The drive itself is no link, and has no name of its own to look at.
+  for around in outward.into_iter().skip(1) {
+    match is_link(around) {
+      Ok(false) => {}
+      Ok(true) => return Err(told!("storage.leads_elsewhere", folder = shown(around))),
+      Err(error) => return Err(told!("storage.not_read", file = shown(around), why = &error)),
+    }
+  }
+  Ok(())
+}
+
 /// [`look`] has followed all links, so one that is on the way now was put there since.
 pub fn is_itself(folder: &Path) -> Result<(), Told> {
+  leads_there(folder, &is_link)?;
   let there = folder.ancestors().find(|around| around.is_dir()).unwrap_or(folder);
   let real = fs::canonicalize(there).ok();
   match real.and_then(|real| below(&real, there)) {
     Some(rest) if rest.as_os_str().is_empty() => Ok(()),
     _ => Err(told!("storage.leads_elsewhere", folder = shown(folder))),
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use std::cell::RefCell;
+
+  use super::*;
+
+  #[test]
+  fn target_below_a_link_is_never_looked_at() {
+    let folder: PathBuf = ["/", "photos", "simpleharness", "data"].iter().collect();
+    let link = folder.parent().unwrap();
+    let looked_at = RefCell::new(Vec::new());
+    let look = |path: &Path| {
+      looked_at.borrow_mut().push(path.to_owned());
+      Ok(path == link)
+    };
+    let why = leads_there(&folder, &look).unwrap_err();
+    assert_eq!(why.key, "storage.leads_elsewhere");
+    assert_eq!(looked_at.into_inner(), [link.parent().unwrap(), link]);
   }
 }
