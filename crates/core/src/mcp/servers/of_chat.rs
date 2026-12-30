@@ -14,7 +14,7 @@ use super::{Link, Server, ServerState, ServerWords, Servers, Shared, locked};
 use crate::tools::path::shortened;
 use crate::tools::tool::{Shelf, Tool};
 
-/// Which servers there are to be. It is locked before the links are.
+/// It is locked before the links are.
 #[derive(Default)]
 pub(super) struct Wanted {
   pub servers: Vec<Server>,
@@ -28,7 +28,6 @@ enum HeldFor {
   NewChat(HashSet<String>),
 }
 
-/// While it is there, what the person has switched on in a chat stays connected.
 pub struct Hold {
   shared: Weak<Shared>,
   number: u64,
@@ -53,7 +52,6 @@ impl Wanted {
     }
   }
 
-  /// Also those that are off in the settings and on where something holds them.
   pub fn connected(&self) -> Vec<Server> {
     let is_held = |server: &Server| {
       self.held.values().any(|held| match held {
@@ -103,7 +101,6 @@ impl Servers {
     self.0.hold(HeldFor::NewChat(servers.into_iter().collect()))
   }
 
-  /// Gives back the chats in which something was switched.
   pub fn switch(&self, servers: Vec<Server>, switched: HashMap<ChatId, Switches>) -> Vec<ChatId> {
     let mut wanted = locked(&self.0.wanted);
     let known: HashSet<_> = wanted.switched.keys().chain(switched.keys()).copied().collect();
@@ -125,7 +122,6 @@ impl Servers {
   }
 }
 
-/// The servers as the agents of one chat have them.
 #[derive(Clone)]
 pub struct OfChat {
   shared: Weak<Shared>,
@@ -281,7 +277,6 @@ impl Shelf for OfChat {
   }
 }
 
-/// A server that is asked for one chat.
 pub(in crate::mcp) struct Reached {
   link: Arc<Link>,
   of: OfChat,

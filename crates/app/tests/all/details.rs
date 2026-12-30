@@ -885,16 +885,16 @@ fn details_stand_where_they_are_drawn() {
 fn details_name_the_servers_that_are_on_in_this_chat() {
   let stage = Stage::drawn();
   let mut screen = page(&stage);
-  assert!(says(&screen, "servers").contains("GitHub"));
+  assert!(screen.is_there("server-GitHub"));
   stage.chat(PARSER, |chat| {
     _ = chat.listed.servers.insert("GitHub".to_owned(), false)
   });
   screen.settle();
-  assert!(says(&screen, "servers").contains("GitHub"));
+  assert!(screen.is_there("server-GitHub"));
   stage.chat(CSV, |chat| _ = chat.listed.servers.insert("GitHub".to_owned(), false));
-  screen.until("it is off here", |screen| !says(screen, "servers").contains("GitHub"));
+  screen.until("it is off here", |screen| !screen.is_there("server-GitHub"));
   screen.open(PARSER);
   screen.settle();
   stage.chat(PARSER, |chat| chat.listed.servers.clear());
-  screen.until("it is on there", |screen| says(screen, "servers").contains("GitHub"));
+  screen.until("it is on there", |screen| screen.is_there("server-GitHub"));
 }

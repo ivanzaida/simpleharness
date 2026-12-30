@@ -13,7 +13,7 @@ use crate::told::Told;
 pub use covered::{is_shell, may_be_secret, names_a_secret};
 pub use locked::{exchange_marks, has_mark, mark};
 
-/// What the person has switched for one chat. A server that is not in it is as the settings have it.
+/// A server that is not in it is as the settings have it.
 pub type Switches = BTreeMap<String, bool>;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

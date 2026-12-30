@@ -1300,7 +1300,11 @@ fn under_box_switches_servers_of_a_chat_before_it_begins() {
   screen.open(CSV);
   screen.settle();
   assert_eq!(says(&screen, "under-box-tools"), "54 tools on");
+  assert_eq!(connected(), ["Playwright", ""], "nobody has it on that is shown");
   screen.desk.places.go(project(FERRY_TIMES));
+  screen.settle();
+  assert_eq!(connected().last().unwrap(), "Playwright");
+  stage.change(|world| world.connects("Playwright"));
   screen.settle();
   assert_eq!(says(&screen, "under-box-tools"), own);
 

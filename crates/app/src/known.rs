@@ -730,7 +730,7 @@ pub struct OpenParts {
   /// Both are `None` until the person chooses: what the next message goes with, `goes_with` and `mode` say.
   pub chosen: Signal<Option<With>>,
   pub chosen_mode: Signal<Option<Mode>>,
-  /// What was switched before the chat has begun. After that `switches` has what the runner knows.
+  /// It counts only until the chat has begun: `switches`.
   pub chosen_servers: Signal<Switches>,
   /// `None` as well until the person chooses, and then `begins_in_worktree` says where it begins.
   pub in_worktree: Signal<Option<bool>>,

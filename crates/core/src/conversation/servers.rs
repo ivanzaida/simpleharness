@@ -8,7 +8,7 @@ use super::database::sql;
 use super::{ChatError, Chats};
 
 pub(crate) const TABLES: &str = "
-  -- The MCP servers that the person has switched for one chat alone. All others are as the settings have them.
+  -- A server that is not in it is as the settings have it.
   CREATE TABLE chat_servers (
     chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
     server TEXT NOT NULL,
@@ -19,7 +19,6 @@ pub(crate) const TABLES: &str = "
 
 type Row = (i64, String, bool);
 
-/// What a change of the settings does to the switches of all chats.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Moved {
   forgotten: Vec<String>,
@@ -53,7 +52,6 @@ impl Moved {
     self.forgotten.is_empty() && self.renamed.is_none()
   }
 
-  /// Gives back what [`Self::undo`] needs.
   pub fn make(&self, change: &Transaction) -> rusqlite::Result<Vec<Row>> {
     let mut before = Vec::new();
     for server in self.names() {

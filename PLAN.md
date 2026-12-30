@@ -234,6 +234,9 @@ get the same approval check and log. The built-in tools are always on. A server 
   and a chat that begins from it takes it along. "74 tools on" counts what is on there.
 - **On the page MCP servers**, for all chats: those there are, also where it was switched otherwise before, and those that come.
 
+One that is off there and on in a chat is connected for that chat alone, while the chat is open, at work or waits with a planned
+message. An agent that calls a server that is off in its chat is told so.
+
 - On the web (streamable HTTP): an address and any number of headers. A server that needs a sign-in opens it in your
   browser. Its row waits for you there and can be cancelled; once you are signed in, the opened row has "Sign out". For a server
   that wants a client you registered yourself, there are fields for client ID, secret and scopes.

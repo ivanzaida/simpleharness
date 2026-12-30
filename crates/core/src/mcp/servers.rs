@@ -76,7 +76,6 @@ struct Shared {
   /// before it.
   shelves: Mutex<HashMap<ChatId, Arc<Vec<Arc<tool::ServerTool>>>>>,
   changes: AtomicU64,
-  /// Says that something was switched.
   switches: watch::Sender<()>,
   telling: tokio::sync::Mutex<()>,
   /// Made anew with every change, while `links` is locked, so that a late one never covers a newer one.
