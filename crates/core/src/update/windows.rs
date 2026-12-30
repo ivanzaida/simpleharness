@@ -30,6 +30,10 @@ use super::Installer;
 use super::record::Ended;
 use crate::process::let_children_outlive_this_program;
 
+pub const PLATFORM: &str = "windows";
+pub const PACKAGE: &str = "msi";
+pub const PACKAGE_ENDS: &str = "-x64.msi";
+
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const WINDOW: &str = "simpleharness.exe";
 const COURIER: &str = "simpleharness-courier.exe";
@@ -109,7 +113,8 @@ pub fn running(number: u32) -> io::Result<Running> {
   open(number).map(Running)
 }
 
-pub fn installs(package: &VerifiedArtifact, log: &Path) -> Ended {
+/// The installer knows where the app is, and opens it.
+pub fn installs(package: &VerifiedArtifact, log: &Path, _: &Path) -> Ended {
   let installer = WindowsMsiAdapter {
     ui: MsiUi::Passive,
     log_path: log.to_owned(),

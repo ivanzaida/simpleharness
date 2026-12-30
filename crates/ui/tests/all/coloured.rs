@@ -649,7 +649,7 @@ fn coloured_text_is_read_and_copied_as_plain_text_is() {
     let bounds = screen.bounds("reply");
     let all = copies(&mut screen, (0.5, 0.5), (SIZE.0 as f32 - 1.0, bounds.height - 0.5));
     // Not to the edge between two lines, for there lurq's rounding says which of them it is.
-    let part = copies(&mut screen, (60.0, 100.0), (120.0, 250.0));
+    let part = copies(&mut screen, (60.0, 108.0), (120.0, 258.0));
     let button = screen.ids("reply-code-0").pop().unwrap();
     screen.click(&button);
     (all, part, screen.copied(), code)

@@ -75,6 +75,7 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python installer/build.py` | after `release`: packs the four programs into `target/installer/simpleharness-<version>-x64.msi`, and installs nothing. Its tests install and remove the app, so they run only on GitHub, in `installer.yml` |
 | `python3 scripts/mac_app.py` | on a Mac: builds a release, puts it together as `target/release/simpleharness.app` and signs it |
 | `python3 scripts/mac_app.py install` | for a person, never for an agent: does the same and installs or updates the app in `/Applications` |
+| `python3 scripts/mac_app.py package` | on a Mac: builds and signs it and packs it as `target/installer/simpleharness-<version>-<arch>.zip`, and installs nothing. Apple notarizes it only if `NOTARY_KEY`, `NOTARY_KEY_ID` and `NOTARY_ISSUER` are in the environment, and without them it says that it is not |
 | `.\scripts\install.ps1 -Folder D:\apps` | for a person, never for an agent: builds a release into `target/release` and installs or updates the app in `D:\apps\simpleharness` |
 
 On a Mac the command is `python3`, and `prove computer` is not there yet. Nor is `notice`: macOS takes notices only from
@@ -89,10 +90,15 @@ Each night `versions.yml` runs the tests of these two with their newest versions
 `versions`, which only this workflow changes, and opens an issue on GitHub for a version that breaks a test.
 
 A release begins with the user's word: `version` in `Cargo.toml` and its notes in `releases/<version>.md`, on `master`, then the tag
-`v<version>`. `release.yml` builds the installer, tries it, puts it on GitHub and hands it to Shipmap. The environment `shipmap` has
+`v<version>`. `release.yml` builds the installer and the package for a Mac with Apple silicon, tries them, puts them on GitHub and hands
+them to Shipmap. The environment `shipmap` has
 the secrets for that, `SHIPMAP_API_KEY` and, if the user wants it signed there, `SHIPMAP_RELEASE_KEY`; only the user adds them.
 Before both, the PDBs go to GlitchTip on `errors.lurq.dev`, project `desktop`, with `GLITCHTIP_TOKEN`: they are in no installer.
 Without the second one the release is a draft on Shipmap until the user signs it. Who gets it is chosen in its dashboard.
+The environment `mac` has `MAC_CERTIFICATE`, the "Developer ID Application" with its key as a `.p12` in Base64,
+`MAC_CERTIFICATE_PASSWORD`, and for Apple's notary `NOTARY_KEY`, the text of a `.p8` of App Store Connect, `NOTARY_KEY_ID` and
+`NOTARY_ISSUER`. If one of them is missing, the release goes out without a Mac and the run warns of it. If the Mac fails, nothing goes
+out until the failed jobs were run again, for no package can be added to a release that is signed.
 Started by hand the workflow builds and tries the same and publishes nothing.
 
 Dependencies are built once. A worktree that is new, or needs others after a merge, takes them in a few seconds from a
@@ -142,8 +148,9 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   another computer one day. Three exceptions. Its panics go into `faults.txt` and `crash.json` in the folder of the data, and at its start it looks
   there, and in what Windows has recorded of its own crashes, for one that nobody has seen. The browser in the side pane, `src/web/`
   with `lurq_browser`, keeps a folder of its own and starts the engine of the system, that of Edge or WebKit. `simpleharness.exe --on-screen`, `src/on_screen/`, is a program of
-  its own that draws over the programs of a person: it may ask Windows where their windows are and be told when one changes, never
-  for a title or for what is in one, and it has Explorer open a chat. In its tests, but for those named `live_...`, it stands on
+  its own that draws over the programs of a person: it may ask the system where their windows are and be told when one changes, never
+  for a title or for what is in one, and it has Explorer open a chat. On a Mac, where it is `simpleharness --on-screen`, it asks for the
+  titles of its own windows alone, by which the hands know them, and all is in points there, with a scale of 1. In its tests, but for those named `live_...`, it stands on
   made-up monitors past the real ones, which `SIMPLEHARNESS_MONITORS` names. Skill: `lurq-app-code`.
 - What a person reads or hears comes from `crates/ui/i18n/en/` or `crates/app/i18n/en/`, a file for each file of components or
   screen, and what many say from `common.json`: look there first. `Words::of(ctx)` gives it, in a render or a handler, never in a

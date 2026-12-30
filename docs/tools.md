@@ -28,7 +28,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | `web_search` | searches the web | 2 |
 | `web_fetch` | reads one page as text | 2 |
 | `browser` | opens a page, clicks, types and takes screenshots | 4 |
-| `computer` | works in an app on your PC with a script: looks at its window, clicks, types. Off until you switch it on | 4 |
+| `computer` | works in an app on your computer with a script: looks at its window, clicks, types. Off until you switch it on | 4 |
 | `generate_image` | makes or changes an image | later |
 | **You** | | |
 | `ask_user` | asks you a question, with answers to choose from | 2 |

@@ -11720,7 +11720,7 @@
                         {
                           "type": "frame",
                           "id": "xtAwz",
-                          "name": "Chat Status",
+                          "name": "Room below the Folder",
                           "width": 16,
                           "height": 16,
                           "justifyContent": "center",
@@ -11812,23 +11812,11 @@
                         {
                           "type": "frame",
                           "id": "BrDyd",
-                          "name": "Chat Status",
+                          "name": "Room below the Folder",
                           "width": 16,
                           "height": 16,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "icon",
-                              "id": "auXW1",
-                              "name": "Chat Working",
-                              "width": 14,
-                              "height": 14,
-                              "library": "lucide",
-                              "icon": "loader-circle",
-                              "fill": "$soft"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -11871,12 +11859,62 @@
                         {
                           "type": "text",
                           "id": "GwGiq",
+                          "x": 228,
+                          "y": 8.5,
                           "name": "Chat Age",
+                          "enabled": false,
                           "fill": "$soft",
                           "fontFamily": "$font-ui",
                           "fontSize": "$size-caption",
                           "fontWeight": "$weight-regular",
                           "content": "now"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Z3Hw0M",
+                          "name": "Chat Agent at Work",
+                          "width": 20,
+                          "height": 20,
+                          "layout": "none",
+                          "children": [
+                            {
+                              "type": "ellipse",
+                              "id": "hIYeo",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Ring",
+                              "width": 20,
+                              "height": 20,
+                              "fill": "$edge",
+                              "innerRadius": 0.85
+                            },
+                            {
+                              "type": "ellipse",
+                              "id": "bOOns",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Ring Turning",
+                              "width": 20,
+                              "height": 20,
+                              "fill": "$claude",
+                              "innerRadius": 0.85,
+                              "startAngle": 45,
+                              "sweepAngle": 90
+                            },
+                            {
+                              "id": "A9Xfh",
+                              "type": "ref",
+                              "ref": "TTkaJ",
+                              "variant": {
+                                "agent": "claude"
+                              },
+                              "name": "Chat Agent",
+                              "x": 4.5,
+                              "y": 4.5,
+                              "width": 11,
+                              "height": 11
+                            }
+                          ]
                         },
                         {
                           "type": "icon",
@@ -11913,21 +11951,11 @@
                         {
                           "type": "frame",
                           "id": "wFhEK",
-                          "name": "Chat Status",
+                          "name": "Room below the Folder",
                           "width": 16,
                           "height": 16,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "ellipse",
-                              "id": "kNFgk",
-                              "name": "Chat Mark",
-                              "width": 8,
-                              "height": 8,
-                              "fill": "$attention"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -11970,12 +11998,35 @@
                         {
                           "type": "text",
                           "id": "nECmA",
+                          "x": 228,
+                          "y": 8.5,
                           "name": "Chat Age",
+                          "enabled": false,
                           "fill": "$soft",
                           "fontFamily": "$font-ui",
                           "fontSize": "$size-caption",
                           "fontWeight": "$weight-regular",
                           "content": "now"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "w6XSTg",
+                          "name": "Chat Mark Place",
+                          "width": 20,
+                          "height": 20,
+                          "layout": "none",
+                          "children": [
+                            {
+                              "type": "ellipse",
+                              "id": "EbjmJ",
+                              "x": 6,
+                              "y": 6,
+                              "name": "Chat Mark",
+                              "width": 8,
+                              "height": 8,
+                              "fill": "$attention"
+                            }
+                          ]
                         },
                         {
                           "type": "icon",
@@ -12012,21 +12063,11 @@
                         {
                           "type": "frame",
                           "id": "G8Mar",
-                          "name": "Chat Status",
+                          "name": "Room below the Folder",
                           "width": 16,
                           "height": 16,
                           "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "ellipse",
-                              "id": "jTwBk",
-                              "name": "Chat Mark",
-                              "width": 8,
-                              "height": 8,
-                              "fill": "$link"
-                            }
-                          ]
+                          "alignItems": "center"
                         },
                         {
                           "type": "text",
@@ -12069,12 +12110,35 @@
                         {
                           "type": "text",
                           "id": "KiLvY",
+                          "x": 228,
+                          "y": 8.5,
                           "name": "Chat Age",
+                          "enabled": false,
                           "fill": "$soft",
                           "fontFamily": "$font-ui",
                           "fontSize": "$size-caption",
                           "fontWeight": "$weight-regular",
                           "content": "now"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "EewG6",
+                          "name": "Chat Mark Place",
+                          "width": 20,
+                          "height": 20,
+                          "layout": "none",
+                          "children": [
+                            {
+                              "type": "ellipse",
+                              "id": "qwo0y",
+                              "x": 6,
+                              "y": 6,
+                              "name": "Chat Mark",
+                              "width": 8,
+                              "height": 8,
+                              "fill": "$link"
+                            }
+                          ]
                         },
                         {
                           "type": "icon",
@@ -22262,6 +22326,14 @@
                             },
                             "GwGiq": {
                               "content": "4m"
+                            },
+                            "bOOns": {
+                              "fill": "$codex"
+                            },
+                            "A9Xfh": {
+                              "variant": {
+                                "agent": "codex"
+                              }
                             }
                           }
                         },
@@ -197611,8 +197683,17 @@
                           "name": "Chat Age with Clock",
                           "descendants": {
                             "Q2DkBq": {
-                              "content": "4m"
+                              "content": "4m",
+                              "enabled": false
                             }
+                          }
+                        },
+                        "bOOns": {
+                          "fill": "$codex"
+                        },
+                        "A9Xfh": {
+                          "variant": {
+                            "agent": "codex"
                           }
                         }
                       }
@@ -197693,7 +197774,8 @@
                           "name": "Chat Age with Clock",
                           "descendants": {
                             "Q2DkBq": {
-                              "content": "16h"
+                              "content": "16h",
+                              "enabled": false
                             }
                           }
                         }
@@ -233934,6 +234016,14 @@
                     },
                     "GwGiq": {
                       "content": "4m"
+                    },
+                    "bOOns": {
+                      "fill": "$codex"
+                    },
+                    "A9Xfh": {
+                      "variant": {
+                        "agent": "codex"
+                      }
                     }
                   }
                 },

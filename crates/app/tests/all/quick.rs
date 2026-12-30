@@ -260,6 +260,8 @@ fn quick_a_command_that_prints_renders_its_step() {
     ("AtWorkLine", 1),
     ("Printing", 1),
     ("OutputView", 2),
+    ("CopyButton", 1),
+    ("TooltipHost", 1),
     ("Lines", 1),
     ("StepLine", 1),
     ("VirtualizedMountList", 3),

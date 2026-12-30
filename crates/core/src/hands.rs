@@ -6,10 +6,8 @@ use std::fmt;
 use std::rc::Rc;
 
 use simpleharness_link::on_screen;
-use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::Accessibility::IUIAutomationElement;
 
-use self::look::Tree;
+use self::look::{Element, Tree};
 use crate::question::Who;
 use crate::tools::Image;
 
@@ -18,11 +16,15 @@ mod app;
 mod call;
 mod did;
 pub mod look;
+#[cfg(target_os = "macos")]
+pub(crate) mod mac;
 mod messages;
 pub(crate) mod patience;
 pub mod script;
 mod serve;
 mod stop;
+#[cfg_attr(windows, path = "hands/window/windows.rs")]
+#[cfg_attr(target_os = "macos", path = "hands/window/mac.rs")]
 mod window;
 
 pub use app::{App, Largest, Program};
@@ -31,6 +33,9 @@ pub use did::{Did, Done, Way};
 pub use messages::{End, News, Order, Refused, Run, Wish, Work};
 pub use serve::{Play, serve, serve_with};
 pub use stop::{Stop, Why};
+
+pub const SYSTEM: &str = if cfg!(windows) { "Windows" } else { "macOS" };
+pub const COMPUTER: &str = if cfg!(windows) { "PC" } else { "Mac" };
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Trouble {
@@ -72,18 +77,6 @@ impl Trouble {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Handle(pub isize);
-
-impl From<HWND> for Handle {
-  fn from(window: HWND) -> Self {
-    Self(window.0 as isize)
-  }
-}
-
-impl From<Handle> for HWND {
-  fn from(handle: Handle) -> Self {
-    Self(handle.0 as _)
-  }
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Point {
@@ -217,8 +210,8 @@ pub struct CameOut {
 
 #[derive(Clone, Debug)]
 pub struct Aim {
-  /// `None` where the app tells Windows nothing of its controls.
-  pub element: Option<IUIAutomationElement>,
+  /// `None` where the app tells the system nothing of its controls.
+  pub element: Option<Element>,
   pub control: Option<Control>,
   /// The same for the same control, whatever stands in it or near it by now.
   pub which: Option<u32>,

@@ -35,33 +35,33 @@ class Github:
         self.versions, self.commits, self.made = None, [], {}
 
     def __call__(self, method, path, body=None):
-        match method, path.split("?")[0]:
-            case "GET", "git/ref/heads/versions":
-                if not self.commits:
-                    raise urllib.error.HTTPError(path, 404, "Not Found", None, None)
-                return {"object": {"sha": self.commits[-1]}}
-            case "GET", "contents/versions.json":
-                assert path.endswith(f"?ref={self.commits[-1]}")
-                return {"content": base64.encodebytes(self.versions.encode()).decode()}
-            case "POST", "git/trees":
-                self.made["tree"] = body["tree"][0]["content"]
-                return {"sha": "tree"}
-            case "POST", "git/commits":
-                assert body["parents"] == self.commits[-1:]
-                return {"sha": f"commit {len(self.commits) + 1}"}
-            case ("POST", "git/refs") | ("PATCH", "git/refs/heads/versions"):
-                assert (method == "POST") == (not self.commits)
-                self.commits.append(body["sha"])
-                self.versions = self.made["tree"]
-                return {}
-            case "GET", "issues":
-                assert "state=all&creator=github-actions%5Bbot%5D" in path
-                ours = [each for each in self.issues if each["by"] == "bot"]
-                page = int(path.rsplit("=", 1)[1])
-                return ours[100 * (page - 1) : 100 * page]
-            case "POST", "issues":
-                self.issues.append({**body, "by": "bot"})
-                return {"html_url": "https://github.com/a/b/issues/1"}
+        asked = method, path.split("?")[0]
+        if asked == ("GET", "git/ref/heads/versions"):
+            if not self.commits:
+                raise urllib.error.HTTPError(path, 404, "Not Found", None, None)
+            return {"object": {"sha": self.commits[-1]}}
+        elif asked == ("GET", "contents/versions.json"):
+            assert path.endswith(f"?ref={self.commits[-1]}")
+            return {"content": base64.encodebytes(self.versions.encode()).decode()}
+        elif asked == ("POST", "git/trees"):
+            self.made["tree"] = body["tree"][0]["content"]
+            return {"sha": "tree"}
+        elif asked == ("POST", "git/commits"):
+            assert body["parents"] == self.commits[-1:]
+            return {"sha": f"commit {len(self.commits) + 1}"}
+        elif asked in (("POST", "git/refs"), ("PATCH", "git/refs/heads/versions")):
+            assert (method == "POST") == (not self.commits)
+            self.commits.append(body["sha"])
+            self.versions = self.made["tree"]
+            return {}
+        elif asked == ("GET", "issues"):
+            assert "state=all&creator=github-actions%5Bbot%5D" in path
+            ours = [each for each in self.issues if each["by"] == "bot"]
+            page = int(path.rsplit("=", 1)[1])
+            return ours[100 * (page - 1) : 100 * page]
+        elif asked == ("POST", "issues"):
+            self.issues.append({**body, "by": "bot"})
+            return {"html_url": "https://github.com/a/b/issues/1"}
         raise AssertionError((method, path))
 
     def night(self, *results):

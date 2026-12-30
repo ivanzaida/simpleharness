@@ -1,0 +1,1 @@
+- The menus of the app stand at the end of the look at its main window. Look inside one and press what you mean there, without opening it. A dialog that belongs to a window hangs in it, and is read in its place.

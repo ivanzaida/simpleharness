@@ -15,6 +15,11 @@ use super::office::BLIND;
 use super::*;
 use crate::support::computer::{Drawn, inside};
 
+const A_SHELL: &str = if cfg!(windows) {
+  r"C:\Windows\System32\cmd.exe"
+} else {
+  "/bin/zsh"
+};
 const LOOKS: &str = "show(computer.open('Notes').window().look());";
 const SETS: &str =
   "const win = computer.open('Notes').window(); win.set(win.waitFor({ control: 'Name' }, 5), 'typed');";
@@ -226,7 +231,7 @@ async fn room_checks_an_unsigned_program_after_approval_and_between_calls() {
   fs::write(&file, "third").unwrap();
   using.begins(CLAUDE, "Once more.", &[OPEN]).await;
   let (number, _) = using.screen.approval().await;
-  fs::copy(r"C:\Windows\System32\cmd.exe", &file).unwrap();
+  fs::copy(A_SHELL, &file).unwrap();
   using
     .room
     .answer(number, Reply::Decision(Decision::Allow { offer: None }))
@@ -297,6 +302,8 @@ async fn room_reports_when_a_script_ends_for_lack_of_mouse_and_keyboard_access()
   refused(using.heard().remove(0), "Not in there.");
 }
 
+/// macOS lets nobody keep a file from whoever has it open.
+#[cfg(windows)]
 #[tokio::test]
 async fn room_a_log_failure_after_allow_blocks_the_action_without_reporting_a_denial() {
   for code in ["computer.open('Mail')", SETS] {

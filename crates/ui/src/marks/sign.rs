@@ -13,6 +13,7 @@ use lurq::ui::{Button, ButtonShape, ButtonSize};
 use super::Reach;
 use crate::controls::{edge, keyed, main, quiet, symbol};
 use crate::i18n::{Part, Words, parts};
+use crate::keys::IS_A_MAC;
 use crate::rows::Mark;
 use crate::theme::{Radius, Shade, Space, Type, icon};
 use crate::words::{agent_symbol, in_one_line};
@@ -149,6 +150,7 @@ impl Sign {
       Says::Uses(_) => words.t_args("marks.uses", and("app")),
       Says::UsesMonitors(many) => words.t_count_args("marks.uses_monitors", many, agent),
       Says::HasYourMouse => words.t_args("marks.has_your_mouse", agent),
+      Says::WaitsForYou if IS_A_MAC => words.t_args("marks.waits_for_you_on_a_mac", agent),
       Says::WaitsForYou => words.t_args("marks.waits_for_you", agent),
       Says::WaitsForTheMouseOf(_) => words.t_args("marks.waits_for_the_mouse", and("other")),
       Says::NeedsYourYes => words.t_args("marks.needs_your_yes", agent),

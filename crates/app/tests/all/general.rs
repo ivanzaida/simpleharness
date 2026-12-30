@@ -15,7 +15,7 @@ use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::settings::{Account, AgentKind, Change, Notify, Project, Theme};
 use simpleharness_link::told;
 use simpleharness_link::turn::FailureKind;
-use simpleharness_ui::keys::{BACK, FORWARD};
+use simpleharness_ui::keys::{BACK, FORWARD, IS_A_MAC};
 use simpleharness_ui::presses::DOUBLE;
 
 use crate::agents::{fails, not_installed, signed_out, stands};
@@ -491,7 +491,6 @@ fn general_says_when_windows_tells_something() {
   }
 }
 
-#[cfg(windows)]
 #[test]
 fn general_lets_agents_use_programs_only_when_switched_on() {
   let stage = Stage::drawn();
@@ -505,8 +504,16 @@ fn general_lets_agents_use_programs_only_when_switched_on() {
   };
   assert!(!is_on(&mut screen));
   assert!(screen.shows("Let agents use programs"));
-  assert!(screen.shows("Programs on this PC"));
-  assert!(screen.shows("They ask before each program, once for each chat. In Autopilot they don’t ask."));
+  let (title, note) = match IS_A_MAC {
+    true => (
+      "Programs on this Mac",
+      " Before the first one macOS wants your yes too.",
+    ),
+    false => ("Programs on this PC", ""),
+  };
+  assert!(screen.shows(title));
+  let asks = "They ask before each program, once for each chat. In Autopilot they don’t ask.";
+  assert!(screen.shows(&format!("{asks}{note}")));
 
   let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
   screen.click("programs");

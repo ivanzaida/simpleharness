@@ -1,19 +1,21 @@
+use std::time::Duration;
+
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-  HKL, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
-  KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL,
-  MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE,
-  MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, MapVirtualKeyExW,
-  SendInput, VIRTUAL_KEY, VK_DELETE, VK_DOWN, VK_END, VK_HOME, VK_INSERT, VK_LBUTTON, VK_LEFT, VK_MBUTTON, VK_NEXT,
-  VK_PRIOR, VK_RBUTTON, VK_RIGHT, VK_RMENU, VK_UP,
+  GetDoubleClickTime, GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS,
+  KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS,
+  MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN,
+  MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK,
+  MOUSEEVENTF_WHEEL, MOUSEINPUT, MapVirtualKeyExW, SendInput, VIRTUAL_KEY, VK_DELETE, VK_DOWN, VK_END, VK_HOME,
+  VK_INSERT, VK_LBUTTON, VK_LEFT, VK_MBUTTON, VK_NEXT, VK_PRIOR, VK_RBUTTON, VK_RIGHT, VK_RMENU, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
   GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
   WHEEL_DELTA,
 };
 
-use super::desk::Event;
-use super::person::OURS;
-use crate::hands::{Area, Button, Point, Trouble};
+use crate::hands::act::desk::Event;
+use crate::hands::act::person::OURS;
+use crate::hands::{Area, Button, Point, Trouble, window};
 
 /// Without this mark they are the keys of the number pad, which are digits while shift is held, and AltGr is the left Alt.
 const EXTENDED: [VIRTUAL_KEY; 11] = [
@@ -24,7 +26,10 @@ pub fn is_extended(key: VIRTUAL_KEY) -> bool {
   EXTENDED.contains(&key)
 }
 
-pub fn send(events: &[Event], layout: HKL) -> Result<(), Trouble> {
+pub fn send(events: &[Event]) -> Result<(), Trouble> {
+  let focus = window::keyboard_in(0).and_then(|keyboard| keyboard.focus);
+  // SAFETY: it only asks for the layout of a thread.
+  let layout = unsafe { GetKeyboardLayout(focus.map_or(0, window::thread_of)) };
   let inputs = events.iter().flat_map(|event| inputs(*event, screens(), layout));
   let inputs: Vec<INPUT> = inputs.collect();
   match go(&inputs) == inputs.len() {
@@ -33,6 +38,11 @@ pub fn send(events: &[Event], layout: HKL) -> Result<(), Trouble> {
       "Windows did not take the mouse and keyboard from us just now.".into(),
     )),
   }
+}
+
+pub fn double_click_time() -> Duration {
+  // SAFETY: it only asks for a setting.
+  Duration::from_millis(unsafe { GetDoubleClickTime() }.into())
 }
 
 pub fn nudge() {

@@ -1,4 +1,5 @@
-use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, HANDLE, POINT};
+use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
 use windows::Win32::Security::{
   GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
   TokenIntegrityLevel,
@@ -13,8 +14,9 @@ use windows::core;
 use crate::hands::window::{
   class, extended_style, is_cloaked, is_minimized, is_visible, keyboard_in, process_of, thread_of,
 };
-use crate::hands::{Handle, Trouble};
+use crate::hands::{Handle, Point, Trouble};
 
+pub const ABOVE_US: &str = "runs as administrator, and Windows lets nobody else into its windows";
 /// Those of Windows that do not say so themselves: menus, and the lists of combo boxes.
 const NEVER_IN_FRONT: [&str; 2] = ["#32768", "combolbox"];
 /// An app has a window of this class too, but inside of a frame that comes to the front in its place.
@@ -49,6 +51,12 @@ pub fn show(window: Handle) {
 pub fn leads_elsewhere(window: Handle) -> bool {
   let class = class(window);
   class == START_MENU_AND_SEARCH || TASKBARS_AND_ALT_TAB.contains(&&*class)
+}
+
+pub fn is_on_a_screen(point: Point) -> bool {
+  let at = POINT { x: point.x, y: point.y };
+  // SAFETY: it only asks which monitor is there.
+  !unsafe { MonitorFromPoint(at, MONITOR_DEFAULTTONULL) }.is_invalid()
 }
 
 /// The desktop, the taskbar and all folders are of one process.

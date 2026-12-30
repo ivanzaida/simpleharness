@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::iter::once;
 
-use windows::Win32::UI::Accessibility::*;
+use crate::hands::look::kinds::*;
 
 use super::super::super::Trouble;
 use super::super::tree::{Raw, Tree};

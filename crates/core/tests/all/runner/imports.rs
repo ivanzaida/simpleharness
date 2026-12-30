@@ -211,6 +211,12 @@ fn servers_of_codex_are_found_and_come_with_their_keys() {
 fn servers_of_claude_code_are_found_for_the_person_and_each_project() {
   let home = Home::new();
   let folder = project(home.folder.path());
+  // Claude Code writes down where a folder really is, and on a Mac the one for temporary files stands behind a link.
+  let folder = if cfg!(windows) {
+    folder
+  } else {
+    folder.canonicalize().unwrap()
+  };
   let listed = folder.display().to_string();
   let everything = json!({
     "numStartups": 7,
