@@ -5,12 +5,17 @@ mod system;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 pub use system::{is_in_use, is_on_the_network as is_a_share, keeps_rights, make_private, rights, set_rights};
 
 use crate::told;
 use crate::told::Told;
+
+const LETS_GO: Duration = Duration::from_secs(2);
+const LOOKS_AGAIN: Duration = Duration::from_millis(10);
 
 pub const FILE: &str = "data-folder.json";
 const NEW: &str = "data-folder.new";
@@ -262,8 +267,20 @@ impl Home {
     file.write_all(&serde_json::to_vec(place)?)?;
     file.sync_all()?;
     drop(file);
-    system::replace(&new, &self.folder.join(FILE))
+    let old = self.folder.join(FILE);
+    let begun = Instant::now();
+    loop {
+      match system::replace(&new, &old) {
+        // A window or a virus scanner that reads it at this moment keeps it from being replaced.
+        Err(error) if is_busy(&error) && begun.elapsed() < LETS_GO => sleep(LOOKS_AGAIN),
+        replaced => return replaced,
+      }
+    }
   }
+}
+
+fn is_busy(error: &io::Error) -> bool {
+  is_in_use(error) || error.kind() == io::ErrorKind::PermissionDenied
 }
 
 /// The chosen one, and those that a move makes in it.

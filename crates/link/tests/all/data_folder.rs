@@ -253,3 +253,27 @@ fn data_folder_that_is_there_and_empty_is_closed_to_others() {
   set_rights(&shared, &before).unwrap();
   assert_eq!(rights(&shared).unwrap(), before);
 }
+
+#[test]
+fn data_folder_is_noted_also_while_somebody_reads_where_it_is() {
+  use std::fs::OpenOptions;
+  use std::os::windows::fs::OpenOptionsExt;
+  let pc = Pc::new();
+  let folder = pc.program.join("data");
+  let place = Place {
+    folder: folder.clone(),
+    ..Place::default()
+  };
+  pc.home().write(&place).unwrap();
+  let file = pc.home().folder().join(FILE);
+  // Nobody else may delete it, and so not replace it either.
+  let reads = OpenOptions::new().read(true).share_mode(1).open(file).unwrap();
+  let lets_go = std::thread::spawn(move || {
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    drop(reads);
+  });
+  let begun = Place { is_begun: true, ..place };
+  pc.home().write(&begun).unwrap();
+  lets_go.join().unwrap();
+  assert_eq!(pc.home().read().unwrap(), Some(begun));
+}
