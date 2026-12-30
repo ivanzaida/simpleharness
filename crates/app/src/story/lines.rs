@@ -220,7 +220,6 @@ impl SoFar {
   }
 }
 
-/// The turn, what it does and since when.
 pub fn at_work(does: &Activity, lane: &Lane, is_asked: bool) -> Option<(u64, Does, u64)> {
   // Other steps can go on while one waits for its answer.
   let does_now = does.does().filter(|_| !is_asked);

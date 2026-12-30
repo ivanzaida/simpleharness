@@ -32,7 +32,6 @@ pub enum PlanState {
 
 pub struct Plan {
   pub id: Arc<str>,
-  /// What it does, in a sentence of the agent.
   pub headline: Option<String>,
   pub done: usize,
   pub all: usize,
@@ -66,11 +65,7 @@ pub fn plan(words: &Words, plan: Plan) -> Element {
     .width(ALL)
     .describe("a11y_role", "list")
     .with_children(steps);
-  framed(column)
-    .padding_vertical(Space::Lg)
-    .child(steps)
-    .id(block)
-    .into()
+  framed(column).padding_vertical(Space::Lg).child(steps).id(block).into()
 }
 
 pub fn step(words: &Words, step: &PlanStep) -> Element {

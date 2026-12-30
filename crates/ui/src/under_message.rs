@@ -72,7 +72,6 @@ pub struct UnderMessage {
   pub shows: Shows,
 }
 
-/// Of the whole turn that a reply ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sum {
   pub steps: usize,

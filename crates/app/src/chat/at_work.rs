@@ -60,7 +60,6 @@ struct Shown {
   work: Option<Arc<AtWork>>,
   first: Option<Arc<Line>>,
   steps: Vec<Arc<Line>>,
-  /// The one step that there is, if it leads elsewhere.
   leads_to: Option<Arc<Line>>,
 }
 

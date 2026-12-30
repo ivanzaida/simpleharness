@@ -205,7 +205,10 @@ fn under_messages_stand_in_the_space_that_is_there_anyway() {
   assert_eq!(screen.bounds(&words[0]).y, screen.bounds("lines").y + 24.0);
   assert_eq!(screen.bounds(&rows[0]).y, bottom(&mut screen, &words[0]) + GAP);
   assert_eq!(screen.bounds(&rows[1]).y, bottom(&mut screen, &fixed) + ABOVE_THE_ROW);
-  assert_eq!(screen.bounds(&words[1]).y, bottom(&mut screen, &rows[1]) + BELOW_THE_ROW);
+  assert_eq!(
+    screen.bounds(&words[1]).y,
+    bottom(&mut screen, &rows[1]) + BELOW_THE_ROW
+  );
   assert_eq!(screen.bounds(&rows[2]).y, bottom(&mut screen, &words[1]) + GAP);
   assert_eq!(
     screen.bounds(&explored).y,

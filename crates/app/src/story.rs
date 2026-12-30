@@ -167,7 +167,6 @@ pub struct Thinking {
 pub struct AtWork {
   /// 0 as long as it is only sent.
   pub turn: u64,
-  /// The entry since which its steps are counted.
   pub behind: u64,
   /// `None` as long as it is only sent.
   pub agent: Option<Arc<str>>,
@@ -186,7 +185,6 @@ pub struct Made {
   pub steps: usize,
   /// When the first of them began. It says nothing without a step.
   pub since: u64,
-  /// The steps, some put together, and thoughts between them.
   pub lines: Arc<[Arc<Line>]>,
 }
 

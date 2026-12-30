@@ -36,7 +36,6 @@ impl Now {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Told {
   pub now: Now,
-  /// Of its steps, and without one of what it does.
   pub since: u64,
   pub counts: bool,
   pub steps: usize,
