@@ -181,7 +181,7 @@ impl Room {
           return Ok(sent);
         }
       }
-      let by = self.answerer(with).await?;
+      let by = self.answerer(with, &CancellationToken::new()).await?;
       match message.command {
         Some(Command::Plan) => self.wants_plan(&message.command),
         // Only the person can do without a plan that they have asked for.
@@ -800,8 +800,14 @@ impl Host {
         return Err(too_much(format!("A command can open {MOST_CHATS} chats in one run.")));
       }
     }
-    let (project, text) = (self.begins.kit.project.clone(), self.covered(&text));
-    self.tell_window(ForWindow::OpenChat { project, text }).await
+    let (kit, text) = (&self.begins.kit, self.covered(&text));
+    let own = kit.parts().chats.listed(self.begins.chat.id()).await;
+    let open = ForWindow::OpenChat {
+      project: kit.project.clone(),
+      text,
+      servers: own.map_err(|error| failed(&error.told()))?.servers,
+    };
+    self.tell_window(open).await
   }
 
   async fn last(&self) -> Answer {

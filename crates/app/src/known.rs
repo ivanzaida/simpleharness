@@ -36,7 +36,7 @@ use simpleharness_link::mail::HeldFile;
 use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, TakenOut, Until, With};
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::runner::Runner;
-use simpleharness_link::server::ServerStatus;
+use simpleharness_link::server::{ServerStatus, Switches};
 use simpleharness_link::settings::{Account, AgentKind, NewAccount, Settings, deepseek};
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
@@ -729,6 +729,8 @@ pub struct OpenParts {
   /// Both are `None` until the person chooses: what the next message goes with, `goes_with` and `mode` say.
   pub chosen: Signal<Option<With>>,
   pub chosen_mode: Signal<Option<Mode>>,
+  /// It counts only until the chat has begun: `switches`.
+  pub chosen_servers: Signal<Switches>,
   /// `None` as well until the person chooses, and then `begins_in_worktree` says where it begins.
   pub in_worktree: Signal<Option<bool>>,
   /// What stands in the box is `in_box`: while a message is edited, this is what stood there before.
@@ -1025,6 +1027,7 @@ impl OpenChat {
       surroundings: Signal::new(None),
       chosen: Signal::new(None),
       chosen_mode: Signal::new(None),
+      chosen_servers: Signal::new(Switches::new()),
       in_worktree: Signal::new(None),
       draft: Draft::new(String::new(), Arc::default()),
       editing: Signal::new(None),
@@ -1186,6 +1189,11 @@ impl OpenChat {
     let is_there = self.opening.get() == Opening::There;
     let (is_chosen, has_answered) = (self.chosen.with(Option::is_some), self.answers.with(Option::is_some));
     is_there || is_chosen || has_answered
+  }
+
+  pub fn switches(&self) -> Switches {
+    let (listed, chosen) = (self.listed.get(), self.chosen_servers.get());
+    listed.map_or(chosen, |listed| listed.chat.servers.clone())
   }
 
   pub fn mode(&self) -> Mode {

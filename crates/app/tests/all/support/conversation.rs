@@ -131,6 +131,7 @@ impl Conversation {
         still_open: Vec::new(),
         next_planned: None,
         agent_has_planned: false,
+        servers: Default::default(),
         missed: None,
         worktree: None,
       },

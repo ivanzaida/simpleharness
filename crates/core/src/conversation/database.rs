@@ -190,6 +190,8 @@ static LISTED: LazyLock<String> = LazyLock::new(|| {
     "SELECT chats.id, chats.project, title, begun, changed, put_away, mode, ended, (
       SELECT max(message ->> '$.planned.was_for') FROM chat_waiting
       WHERE chat = chats.id AND (message ->> '$.planned.is_missed' OR why IS NOT NULL)
+    ), (
+      SELECT json_group_object(server, json(iif(is_on, 'true', 'false'))) FROM chat_servers WHERE chat = chats.id
     ), {WORKTREE} FROM chats LEFT JOIN worktrees ON worktrees.id = chats.worktree"
   )
 });
@@ -216,7 +218,8 @@ fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
     agent_has_planned: false,
     ended: outcome(row, 7)?,
     missed: row.get::<_, Option<i64>>(8)?.map(i64::unsigned_abs),
-    worktree: table::listed(row, 9)?.map(Box::new),
+    servers: serde_json::from_str(row.get_ref(9)?.as_str()?).unwrap_or_default(),
+    worktree: table::listed(row, 10)?.map(Box::new),
   })
 }
 
