@@ -622,6 +622,32 @@ async fn computer_is_described_in_as_much_as_a_model_gets() {
   }
 }
 
+/// It opens a window on the screen. Of all apps this one can do no harm: it only counts.
+#[tokio::test]
+#[cfg(target_os = "macos")]
+#[ignore = "opens the calculator on the screen and uses it, and needs the permissions of macOS"]
+async fn live_computer_counts_with_the_calculator() {
+  let (_, asked) = unbounded_channel();
+  let named = Named(vec![Program::File("/System/Applications/Calculator.app".into())]);
+  let chat = Chat::with(real(), proof(Arc::new(named), Form::Script), asked).await;
+  let looked = chat
+    .runs("show(computer.open('Calculator').window().look({ picture: true }))")
+    .await;
+  println!("{}", looked.text);
+  assert!(!looked.failed, "{}", looked.text);
+  assert_eq!(looked.images.len(), 1, "{}", looked.text);
+  let code = "
+    const win = computer.open('Calculator').window();
+    for (const sign of '12*12=') win.key(sign);
+    win.waitFor({ text: '144' }, 5);
+    show(win.look());";
+  let counted = chat.runs(code).await;
+  println!("{}", counted.text);
+  assert!(!counted.failed, "{}", counted.text);
+  let closed = chat.runs("computer.open('Calculator').window().key('cmd+w')").await;
+  assert!(!closed.failed, "{}", closed.text);
+}
+
 /// It opens a window on the screen. Of all apps this one can do no harm: it only collects characters.
 #[tokio::test]
 #[cfg(windows)]
