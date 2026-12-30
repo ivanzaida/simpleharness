@@ -52,8 +52,7 @@ fn with_code_and_pictures(entries: usize) -> Conversation {
   chat
 }
 
-/// The lowest line that opens, for each of them.
-fn lines(screen: &mut Screen) -> [String; 3] {
+fn lowest_that_open(screen: &mut Screen) -> [String; 3] {
   let last = |screen: &Screen, begins: &str, says: &str| {
     let lines = screen.ids(begins).into_iter();
     let line = lines.filter(|id| screen.text(id).contains(says)).last();
@@ -72,13 +71,13 @@ fn quick_a_thought_or_step_that_is_pressed_moves_nothing_to_and_fro() {
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.hold_still();
-  let [thought, step, _] = lines(&mut screen);
+  let [thought, step, _] = lowest_that_open(&mut screen);
   for (line, opens) in [(&thought, true), (&thought, false), (&step, true), (&step, false)] {
     screen.click(line);
     let mut stood = Vec::new();
     for _ in 0..FRAMES {
       let at = screen.bounds(line).y;
-      stood.push((at, at + room(&mut screen, line)));
+      stood.push((at, at + room_to_the_reply(&mut screen, line)));
       screen.after(FRAME);
     }
     if line == &thought {
@@ -102,7 +101,7 @@ fn quick_what_opens_costs_no_more_on_its_way_in_a_long_chat() {
     let mut screen = Screen::on(&stage);
     screen.open(CSV);
     screen.hold_still();
-    lines(&mut screen).map(|line| {
+    lowest_that_open(&mut screen).map(|line| {
       screen.click(&line);
       screen.after(Duration::ZERO);
       let cost = screen.cost(|screen| screen.after(FRAME));
@@ -120,8 +119,7 @@ fn quick_what_opens_costs_no_more_on_its_way_in_a_long_chat() {
   }
 }
 
-/// From the line to the reply below it.
-fn room(screen: &mut Screen, line: &str) -> f32 {
+fn room_to_the_reply(screen: &mut Screen, line: &str) -> f32 {
   let line = screen.bounds(line);
   let replies = screen
     .ids("reply-")
@@ -147,35 +145,35 @@ fn quick_what_opens_by_a_press_goes_there_and_back_and_stands_still() {
   };
   screen.draws_in(SECOND);
   assert_eq!(screen.draws_in(SECOND), 0, "nothing was pressed");
-  for line in lines(&mut screen) {
-    let folded = room(&mut screen, &line);
+  for line in lowest_that_open(&mut screen) {
+    let folded = room_to_the_reply(&mut screen, &line);
     press(&mut screen, &line);
-    let begins = room(&mut screen, &line);
+    let begins = room_to_the_reply(&mut screen, &line);
     assert!(
       (begins - folded).abs() <= 1.0,
       "{line} begins at {begins}, and was {folded}"
     );
     screen.after(OPENS / 2);
-    let half = room(&mut screen, &line);
+    let half = room_to_the_reply(&mut screen, &line);
     screen.after(OPENS / 2);
-    let open = room(&mut screen, &line);
+    let open = room_to_the_reply(&mut screen, &line);
     assert!(
       folded + 1.0 < half && half < open - 1.0,
       "{line}: {folded}, {half}, {open}"
     );
     screen.rest();
-    assert_eq!(room(&mut screen, &line), open, "{line}");
+    assert_eq!(room_to_the_reply(&mut screen, &line), open, "{line}");
     screen.draws_in(SECOND);
     assert_eq!(screen.draws_in(SECOND), 0, "{line} is open");
 
     press(&mut screen, &line);
-    let begins = room(&mut screen, &line);
+    let begins = room_to_the_reply(&mut screen, &line);
     assert!(
       (begins - open).abs() < 1.0,
       "{line} folds from {begins}, and was {open}"
     );
     screen.after(FOLDS / 2);
-    let folding = room(&mut screen, &line);
+    let folding = room_to_the_reply(&mut screen, &line);
     assert!(
       folded + 1.0 < folding && folding < open - 1.0,
       "{line}: {open}, {folding}, {folded}"
@@ -183,24 +181,24 @@ fn quick_what_opens_by_a_press_goes_there_and_back_and_stands_still() {
     screen.wait(DOUBLE);
     press(&mut screen, &line);
     screen.rest();
-    assert_eq!(room(&mut screen, &line), open, "{line} was turned round");
+    assert_eq!(room_to_the_reply(&mut screen, &line), open, "{line} was turned round");
     press(&mut screen, &line);
     screen.after(FOLDS);
     screen.rest();
-    assert_eq!(room(&mut screen, &line), folded, "{line}");
+    assert_eq!(room_to_the_reply(&mut screen, &line), folded, "{line}");
     screen.draws_in(SECOND);
     assert_eq!(screen.draws_in(SECOND), 0, "{line} is folded");
   }
   screen.reduce_motion();
-  for line in lines(&mut screen) {
-    let folded = room(&mut screen, &line);
+  for line in lowest_that_open(&mut screen) {
+    let folded = room_to_the_reply(&mut screen, &line);
     screen.click(&line);
-    let open = room(&mut screen, &line);
+    let open = room_to_the_reply(&mut screen, &line);
     assert!(open > folded, "{line}");
     screen.rest();
-    assert_eq!(room(&mut screen, &line), open, "{line}");
+    assert_eq!(room_to_the_reply(&mut screen, &line), open, "{line}");
     screen.click(&line);
-    assert_eq!(room(&mut screen, &line), folded, "{line}");
+    assert_eq!(room_to_the_reply(&mut screen, &line), folded, "{line}");
   }
 }
 
@@ -227,7 +225,10 @@ fn measures_of_the_frames_of_what_opens_in_a_long_chat() {
   };
   let still: Vec<_> = (0..TIMES).map(|_| vec![took(|| screen.after(FRAME))]).collect();
   println!("nothing moves: {:?}", of_its_own(&still).0);
-  for (what, line) in ["a thought", "a step", "a plan"].into_iter().zip(lines(&mut screen)) {
+  for (what, line) in ["a thought", "a step", "a plan"]
+    .into_iter()
+    .zip(lowest_that_open(&mut screen))
+  {
     let (mut opens, mut folds) = (Vec::new(), Vec::new());
     for time in 0..2 * TIMES {
       screen.click(&line);
