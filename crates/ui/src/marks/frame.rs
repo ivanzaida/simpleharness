@@ -12,6 +12,8 @@ use super::{Colours, FAINT, theme};
 use crate::theme::Radius;
 
 const ALL: Dimension = Dimension::Pct(100.0);
+/// A window there is round by 16 at least, and by 26 with a large bar of tools. The frame lies around it.
+const ROUND_ON_A_MAC: f32 = 20.0;
 const BESIDE: f32 = 1.0;
 
 /// It fills what it stands in, with its lines inside. For one around a window that place is larger than the window.
@@ -55,7 +57,11 @@ impl Corners {
     let round = Radius::Xl.px();
     match self {
       Self::Square => BorderRadius::all(0.0),
-      Self::Window => BorderRadius::all(round),
+      Self::Window => BorderRadius::all(if cfg!(target_os = "macos") {
+        ROUND_ON_A_MAC
+      } else {
+        round
+      }),
       Self::Pane => BorderRadius::new(0.0, 0.0, round, round),
     }
   }

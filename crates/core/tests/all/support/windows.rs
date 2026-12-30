@@ -1,9 +1,11 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
+#[cfg(windows)]
+use std::ptr;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
-use std::{iter, mem, ptr};
+use std::{iter, mem};
 
 use simpleharness_core::hands::look::cards::Numbers;
 use simpleharness_core::hands::look::{Node, Tree, text};
@@ -14,9 +16,24 @@ use simpleharness_core::hands::{
 use simpleharness_core::question::Who;
 use simpleharness_core::tools::Image;
 use simpleharness_link::on_screen;
+#[cfg(windows)]
 use windows::Win32::Foundation::HANDLE;
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, SetPropW};
+#[cfg(windows)]
 use windows::core::HSTRING;
+
+/// They are never started, but whoever is asked for one goes by its file.
+pub const TERMINAL: &str = if cfg!(windows) {
+  r"C:\Windows\System32\cmd.exe"
+} else {
+  "/System/Applications/Utilities/Terminal.app"
+};
+pub const EXPLORER: &str = if cfg!(windows) {
+  r"C:\Windows\explorer.exe"
+} else {
+  "/System/Library/CoreServices/Finder.app"
+};
 
 pub const HEIGHT: i32 = 20;
 pub const WIDTH: i32 = 100;
@@ -572,7 +589,10 @@ impl Look for MadeUp {
 
   fn is_of(&mut self, app: &App, window: Handle) -> Result<bool, Trouble> {
     // SAFETY: a handle that is made up, or of a window that is gone, gives none.
+    #[cfg(windows)]
     let around = Handle::from(unsafe { GetAncestor(window.into(), GA_ROOT) });
+    #[cfg(not(windows))]
+    let around = window;
     let scene = self.0.borrow();
     let mut windows = scene.windows.iter().map(|made| &made.window);
     Ok(windows.any(|made| made.app == *app && [window, around].contains(&made.handle)))
@@ -995,6 +1015,7 @@ pub struct Listening {
 type Told = Rc<dyn Fn(&on_screen::Act)>;
 type IsSo = Box<dyn Fn() -> bool>;
 
+#[cfg(windows)]
 pub fn marks_as_showing_an_agent(window: Handle) {
   let is_so = HANDLE(ptr::without_provenance_mut(1));
   // SAFETY: the window is of the test, and the name lives until it returns.

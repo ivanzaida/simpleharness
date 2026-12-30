@@ -1,6 +1,5 @@
 use std::fs::File;
 use std::io::Read;
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -9,7 +8,6 @@ use simpleharness_link::approval::FarReaching;
 use simpleharness_link::on_screen::Act;
 use simpleharness_link::tools::{Became, OfProgram, Refusal};
 use tokio::task::spawn_blocking;
-use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
 use super::mouse::Held;
 use super::refused::{always_refused, far_reaching};
@@ -20,6 +18,12 @@ use crate::hands::{App, Program, Refused, Wish};
 use crate::tools::approval::{Need, NotAllowed, name_of};
 use crate::tools::door::Asks;
 use crate::work::on_screen::Showing;
+
+#[cfg_attr(windows, path = "permit/windows.rs")]
+#[cfg_attr(target_os = "macos", path = "permit/mac.rs")]
+mod system;
+
+use system::opened;
 
 // Program decisions are numbered from one in the order reported during this call.
 const INPUT: u32 = 0;
@@ -34,7 +38,7 @@ pub struct Permit {
   answers: Mutex<Vec<(Asked, Result<(), Refused>)>>,
   told: Mutex<Vec<(String, Became)>>,
   mouse: Mutex<Option<Held>>,
-  // Deny writes and replacement from the last check through launch and use.
+  // On Windows they deny writes and replacement from the last check through launch and use.
   files: Mutex<Vec<File>>,
 }
 
@@ -63,11 +67,7 @@ async fn check(app: &App, simulated: bool) -> Result<Checked, String> {
     let mut digest = None;
     if !simulated && let Program::File(name) = &app.program {
       let path = Path::new(name);
-      let mut opened = File::options()
-        .read(true)
-        .share_mode(FILE_SHARE_READ)
-        .open(path)
-        .map_err(|_| CHANGED)?;
+      let mut opened = opened(path).ok_or(CHANGED)?;
       if !at_original_path(path) || signature::of_file(path) != app.signer {
         return Err(CHANGED.into());
       }

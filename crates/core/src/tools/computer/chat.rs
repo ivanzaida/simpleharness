@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use super::Computer;
 use super::permit::Permit;
 use crate::conversation::Programs;
-use crate::hands::{Did, End, News, Order, Refused, Run, Way, Work};
+use crate::hands::{COMPUTER, Did, End, News, Order, Refused, Run, Way, Work};
 use crate::process::{Exit, Running};
 use crate::question::Who;
 use crate::tools::approval::on_one_line;
@@ -39,9 +39,12 @@ const MOST_TOLD: usize = 20;
 const NUMBERS_OF_ONE: u32 = 10_000_000;
 const GIVEN_UP: &str = "The call was given up.";
 /// Without their names, for each gives itself its own.
-const FROM: &str = "the programs on this PC, with what this tool says about them,";
-const SWITCHED_OFF: &str =
-  "The user has switched off that agents use the programs of this PC, and that ends the call. Go on without them.";
+const FROM: &str = if cfg!(windows) {
+  "the programs on this PC, with what this tool says about them,"
+} else {
+  "the programs on this Mac, with what this tool says about them,"
+};
+const SWITCHED_OFF: &str = "The user has switched off that agents use the programs of this computer, and that ends the call. Go on without them.";
 
 pub struct Chat {
   computer: Arc<Computer>,
@@ -419,13 +422,13 @@ fn tell_why(exit: &Exit) {
 }
 
 fn not_started(error: impl Display) -> String {
-  format!("The apps on this PC cannot be used: {error}. Tell the user, and go on without them.")
+  format!("The apps on this {COMPUTER} cannot be used: {error}. Tell the user, and go on without them.")
 }
 
 fn in_use(patience: Duration) -> String {
   let seconds = patience.as_secs();
   format!(
-    "Another agent of this chat works in the programs of this PC, and only one of them can at a time. This has waited for \
+    "Another agent of this chat works in the programs of this {COMPUTER}, and only one of them can at a time. This has waited for \
      {seconds} seconds, and nothing was done. Go on with something else, or try it again later."
   )
 }

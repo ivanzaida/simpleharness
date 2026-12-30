@@ -35,14 +35,13 @@ use url::Url;
 use self::asks::Asking;
 use self::engine::{Arrivals, Hears, Listens};
 use self::heard::{Heard, Way, without_place};
-use self::inside::{Inside, hears_what_is_typed};
+use self::inside::{Inside, follows_documents};
 use crate::known::lock;
-use crate::web::agent::hands::{Because, Hands, Shared};
+use crate::web::agent::hands::{Because, Hands};
 use crate::web::agent::words;
 use crate::web::rules::{Whose, may_go_to, may_open};
 use crate::web::{Act, Aim, Asked, NotDone, OnWindow, Opened, Page, Read, Reading, Saved, Spot, Stands, Web, Working};
 
-const LETS_AGENTS_IN: bool = cfg!(windows);
 const WITHOUT_PAGES: Duration = Duration::from_secs(5 * 60);
 /// Of the addresses that the browser tells while it loads, each is looked at as it comes, and none is kept.
 const LONGEST_ADDRESS: usize = 4096;
@@ -140,9 +139,8 @@ impl Web for Browser {
     installed::is_webview2_there()
   }
 
-  /// WebKit has no DevTools.
   fn lets_agents_in(&self) -> bool {
-    LETS_AGENTS_IN
+    true
   }
 
   fn open(&self, address: &Url, whose: &Whose, on_window: &OnWindow) -> Option<Arc<dyn Page>> {
@@ -182,11 +180,7 @@ impl Inner {
     whose: &Whose,
     on_window: &OnWindow,
   ) -> Shown {
-    let shared = match LETS_AGENTS_IN {
-      true => whose.begins(),
-      false => Shared::Not,
-    };
-    let hands = Hands::new(self.clock.clone(), self.runtime.clone(), shared);
+    let hands = Hands::new(self.clock.clone(), self.runtime.clone(), whose.begins());
     let heard = Arc::new(Heard::going_to(address, &hands));
     let asks = Arc::new(Asking::new(self.rules(whose)));
     let arrivals = Arc::new(Arrivals::new());
@@ -208,7 +202,7 @@ impl Inner {
       ..PageOptions::default()
     };
     let page = engine.blank(options);
-    let inside = Inside::new(&page, &hands, self.runtime.clone());
+    let inside = Inside::new(&page, &hands, &arrivals, self.runtime.clone());
     let listening = page.journal().listen({
       let (heard, asks) = (heard.clone(), asks.clone());
       move |entry| {
@@ -237,6 +231,7 @@ impl Inner {
             page.is_typed_in.store(false, Ordering::Relaxed);
             set(page.led.page.close_wanted(), false);
             engine::tell_the_theme(&page.led.page, page.theme.get_untracked());
+            page.inside.has_another_document();
           }
         }
       }),
@@ -250,35 +245,34 @@ impl Inner {
       }),
     };
     let hears_arrivals = arrivals.listen(&page, hears);
-    for event in ["Page.frameNavigated", "Page.frameAttached"] {
-      let own = own.clone();
-      page.on_cdp(event, move |said| {
-        let is_another_page = said["frame"].is_object() && !said["frame"]["parentId"].is_string();
-        let frame = said["frame"]["id"].as_str().or(said["frameId"].as_str());
-        if let (Some(frame), Some(page)) = (frame, own.upgrade()) {
-          let own = own.clone();
-          hears_what_is_typed(&page.led.page, frame, move || {
-            // In a frame that is still empty nothing has run yet.
-            if let Some(page) = own.upgrade().filter(|_| is_another_page) {
-              page.is_made_anew();
-            }
-          });
+    follows_documents(
+      &page,
+      {
+        let own = own.clone();
+        move || own.upgrade().map(|page| page.led.page.clone())
+      },
+      {
+        let own = own.clone();
+        move || {
+          if let Some(page) = own.upgrade() {
+            page.is_made_anew();
+          }
         }
-      });
-    }
+      },
+    );
     let follows = [
       follows_loading(&page, &heard, &asks, &arrivals),
       follows_life(&page, &heard, &asks),
       follows_theme(&page, &self.theme),
-      complaints::are_heard(&page, &hands),
     ];
+    let complaints = complaints::are_heard(&page, &hands);
     Shown {
       inside,
       led: Led { page, heard, asks },
       theme: self.theme.clone(),
       is_typed_in: AtomicBool::new(false),
       runtime: self.runtime.clone(),
-      _listening: (listening, hears_arrivals),
+      _listening: (listening, hears_arrivals, complaints),
       _follows: follows,
       _counted: Counted {
         inner: Arc::downgrade(self),
@@ -388,6 +382,8 @@ impl Inner {
           let page = inner.page("", &whose, &on_window)?;
           if on_window(page.clone()) {
             reply.give((&page.led.page).into());
+            // The page is in another view from here on.
+            page.inside.has_another_document();
           }
           None
         }
@@ -642,8 +638,8 @@ struct Shown {
   theme: Signal<Theme>,
   is_typed_in: AtomicBool,
   runtime: Handle,
-  _listening: (Listening, Listens),
-  _follows: [Effect; 4],
+  _listening: (Listening, Listens, complaints::Listens),
+  _follows: [Effect; 3],
   _counted: Counted,
 }
 
@@ -874,7 +870,14 @@ impl Page for Shown {
 fn loads_again(keys: &str) -> bool {
   matches!(
     &*keys.to_ascii_lowercase(),
-    "f5" | "control+f5" | "shift+f5" | "control+r" | "controlormeta+r" | "control+shift+r" | "shift+control+r"
+    "f5"
+      | "control+f5"
+      | "shift+f5"
+      | "control+r"
+      | "controlormeta+r"
+      | "meta+r"
+      | "control+shift+r"
+      | "shift+control+r"
   )
 }
 

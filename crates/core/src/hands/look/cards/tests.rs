@@ -1,4 +1,4 @@
-use windows::Win32::UI::Accessibility::*;
+use crate::hands::look::kinds::*;
 
 use super::super::super::{Offer, Point};
 use super::super::tree::tests::{raws, tree};

@@ -51,7 +51,7 @@ impl Component for GeneralPage {
       .child(ctx.mount::<Suggestions>(()))
       .child(ctx.mount::<Notifications>(()))
       .child(ctx.mount::<SearchWith>(()))
-      .with_children((!IS_A_MAC).then(|| ctx.mount::<Programs>(())))
+      .child(ctx.mount::<Programs>(()))
       .child(ctx.mount::<Look>(()))
       .child(ctx.mount::<Secrets>(SecretsProps { project: None }))
       .child(ctx.mount_keyed::<super::scripts::Scripts>("personal-commands", None))
@@ -259,8 +259,12 @@ impl Component for Programs {
           }
         })
     };
-    let row = setting(&name, &words.t("general.programs.note"), turn);
-    section(&words.t("general.programs.title"), None, settings([row])).with_children(self.turns.refused(&words))
+    let (title, note) = match IS_A_MAC {
+      true => ("general.programs.title_on_a_mac", "general.programs.note_on_a_mac"),
+      false => ("general.programs.title", "general.programs.note"),
+    };
+    let row = setting(&name, &words.t(note), turn);
+    section(&words.t(title), None, settings([row])).with_children(self.turns.refused(&words))
   }
 }
 

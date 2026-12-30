@@ -1,4 +1,5 @@
 use simpleharness_ui::browser::Question;
+use simpleharness_ui::keys::IS_A_MAC;
 
 use super::*;
 
@@ -91,8 +92,10 @@ fn browser_real_agent_opens_nothing_with_a_press_that_would_take_your_keys() {
   let _one = one_at_a_time();
   let site = Site::new();
   for what in ["picker", "window", "choose"] {
+    // WebKit forgets sooner that somebody has pressed before a page opens a file.
+    let after = if IS_A_MAC && what == "choose" { 900 } else { 3500 };
     let (stage, folder) = (super::super::super::stage(), Folder::new());
-    let mut real = Real::shows(&stage, &folder, &site.page(&format!("/later?{what},3500")));
+    let mut real = Real::shows(&stage, &folder, &site.page(&format!("/later?{what},{after}")));
     let opens = |real: &mut Real<'_>| {
       real.page().opens().get_untracked().is_some()
         || real.own.tabs() > 1
@@ -103,14 +106,15 @@ fn browser_real_agent_opens_nothing_with_a_press_that_would_take_your_keys() {
     real.thinks();
     let began = Instant::now();
     real.is_done(click("Later"));
-    assert!(began.elapsed() < Duration::from_millis(3500), "it is over before that");
+    let took = began.elapsed();
+    assert!(took < Duration::from_millis(after), "it is over before that: {took:?}");
     while began.elapsed() < Duration::from_millis(4_800) {
       assert!(!opens(&mut real), "{what}");
       real.own.screen.turn();
       thread::sleep(Duration::from_millis(20));
     }
     real.presses(100.0, 140.0);
-    real.until("the person can", opens);
+    real.until(&format!("{what} of the person"), opens);
     drop(real);
     has_ended(folder.path());
   }
@@ -140,6 +144,10 @@ fn browser_real_agent_waits_until_you_have_answered_the_page() {
   drop(real);
 }
 
+#[cfg_attr(
+  target_os = "macos",
+  ignore = "lurq_browser 0.90 does not ask whether a page is to be left"
+)]
 #[test]
 fn browser_real_agent_does_not_leave_a_page_that_asks_first() {
   let _one = one_at_a_time();

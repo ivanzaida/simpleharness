@@ -8,7 +8,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::{self, BOOL, BSTR, Interface};
 
-use super::hangs;
+use crate::hands::act::hangs;
 use crate::hands::patience::{Free, LONGEST_ANSWER, within};
 use crate::hands::{App, Handle, Stop, Trouble, window};
 
