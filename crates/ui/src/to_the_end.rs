@@ -29,8 +29,6 @@ const MARK_FROM_THE_RIGHT: f32 = 1.0;
 const AFTER_THE_DOT_BEFORE: Duration = Duration::from_millis(160);
 const PASSES_OVER: Duration = Duration::from_millis(160);
 
-const BRIGHTENS: KeyframesId = KeyframesId::new(4);
-const GROWS: KeyframesId = KeyframesId::new(5);
 const HOPS: KeyframesId = KeyframesId::new(6);
 
 /// The third dot begins 0.32 s after the first and still has to come to rest within it.
@@ -109,7 +107,7 @@ impl Component for Drawn {
       .child(icon("arrow-down").color(Shade::Text))
       .opacity(if works.is_some() { 0.0 } else { 1.0 })
       .transition(Transition::opacity().duration(PASSES_OVER));
-    let dots = works.map(|agent| dots_over_the_button(agent, is_still));
+    let dots = works.map(|agent| dots_over_the_button(Colours::of(agent, theme(ctx)), is_still));
     let mark = shown.has_new_answer.then(|| {
       Row::new()
         .absolute(SIDE - MARK - MARK_FROM_THE_RIGHT, 0.0, MARK, MARK)
@@ -171,7 +169,7 @@ impl Component for Dots {
         .background(colours.agent);
       match is_still {
         true => dot,
-        false => dot.animation(goes_round(HOPS, 1200).delay(AFTER_THE_DOT_BEFORE * before)),
+        false => dot.animation(hops().delay(AFTER_THE_DOT_BEFORE * before)),
       }
     });
     Row::new()
@@ -186,12 +184,15 @@ impl Component for Dots {
   }
 }
 
-fn dots_over_the_button(agent: &str, is_still: bool) -> Row {
+fn dots_over_the_button(colours: Colours, is_still: bool) -> Row {
   let dots = (0..3).map(|before| {
-    let dot = Row::new().size(DOT, DOT).rounded(Radius::Full).background(Shade::Text);
+    let dot = Row::new()
+      .size(DOT, DOT)
+      .rounded(Radius::Full)
+      .background(colours.agent);
     match is_still {
       true => dot,
-      false => dot.animation(moves(agent).delay(AFTER_THE_DOT_BEFORE * before)),
+      false => dot.animation(hops().delay(AFTER_THE_DOT_BEFORE * before)),
     }
   });
   let dots = over_the_button("dots").spacing(BETWEEN_DOTS).with_children(dots);
@@ -204,44 +205,21 @@ fn dots_over_the_button(agent: &str, is_still: bool) -> Row {
     .exit_animation(fades(FADE_OUT))
 }
 
-fn moves(agent: &str) -> Animation {
-  let (frames, round) = match agent {
-    "Codex" => (BRIGHTENS, 1200),
-    "Claude Code" => (GROWS, 1400),
-    _ => (HOPS, 1200),
-  };
-  goes_round(frames, round)
-}
-
-fn goes_round(frames: KeyframesId, round: u64) -> Animation {
-  Animation::new(frames)
-    .duration_ms(round)
+fn hops() -> Animation {
+  Animation::new(HOPS)
+    .duration_ms(1200)
     .easing(Easing::EASE_IN_OUT)
     .fill_mode(AnimationFillMode::Backwards)
     .infinite()
 }
 
-pub(crate) fn keyframes() -> [Keyframes; 3] {
-  let round = |id, (rest, most): (Pose, Pose)| {
-    [(0.0, rest), (AT_ITS_MOST, most), (AT_REST, rest), (1.0, rest)]
-      .into_iter()
-      .fold(Keyframes::new(id), |frames, (at, pose)| {
-        frames.frame(at, |frame| {
-          frame.opacity(pose.opacity).scale(pose.scale).translate(0.0, -pose.up);
-        })
+pub(crate) fn keyframes() -> Keyframes {
+  let (rest, most) = ((0.45, 0.0), (1.0, HOP));
+  [(0.0, rest), (AT_ITS_MOST, most), (AT_REST, rest), (1.0, rest)]
+    .into_iter()
+    .fold(Keyframes::new(HOPS), |frames, (at, (opacity, up))| {
+      frames.frame(at, |frame| {
+        frame.opacity(opacity).translate(0.0, -up);
       })
-  };
-  let pose = |opacity, scale, up| Pose { opacity, scale, up };
-  [
-    round(BRIGHTENS, (pose(0.3, 1.0, 0.0), pose(1.0, 1.0, 0.0))),
-    round(GROWS, (pose(0.35, 0.7, 0.0), pose(1.0, 1.25, 0.0))),
-    round(HOPS, (pose(0.45, 1.0, 0.0), pose(1.0, 1.0, HOP))),
-  ]
-}
-
-#[derive(Clone, Copy)]
-struct Pose {
-  opacity: f32,
-  scale: f32,
-  up: f32,
+    })
 }

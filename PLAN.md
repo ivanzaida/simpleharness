@@ -468,10 +468,10 @@ What the screens share:
     is one, below the line at work or the row under a reply. Scrolled up, it stays where you read and goes on behind the message box,
     right up to its edge. Its scroll bar goes down past the box, and the wheel scrolls it over the box as well, unless the text in the
     box can scroll.
-  - Scrolled up, a round button above the message box leads back to the end. While an agent works three dots move in it, and else, and
-    always under the mouse, it has an arrow. A blue mark on it says that an answer has come since, until you are at the end.
-    How the dots move says who works: with Codex one after the other grows brighter, with Claude Code one after the other grows larger,
-    and with every other agent they hop one after the other. They stand still where Windows shows no animations.
+  - Scrolled up, a round button above the message box leads back to the end. While an agent works three dots move in it, in the
+    colour of that agent as in the chat, and else, and always under the mouse, it has an arrow. A blue mark on it says that an answer
+    has come since, until you are at the end.
+    The dots hop one after the other, as those in the chat do. They stand still where Windows shows no animations.
   - An agent can show a picture of the project or a trusted folder in a reply or a proposed plan with
     `![Desert](design/desert.png)`: as large as one of a message, in its place, its name below it. Several stand in a row, each
     at most 214 wide. It is the file as it is when the reply comes into view, and is read anew when you come back to the chat.

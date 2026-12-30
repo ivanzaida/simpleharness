@@ -324,7 +324,7 @@ fn i18n_says_anew_what_was_worked_out_before() {
     let output = |id: &str, printed: &Signal<Printed>| Output {
       id: id.into(),
       label: "Ferry".into(),
-      has_heading: false,
+      heading: None,
       printed: printed.clone(),
       stands: Stands::InChat,
     };

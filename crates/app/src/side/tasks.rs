@@ -215,7 +215,7 @@ impl Component for OutputOfTask {
     let output = Output {
       id: id.into(),
       label,
-      has_heading: false,
+      heading: None,
       printed: self.following.printed.clone(),
       stands: Stands::InPane,
     };
