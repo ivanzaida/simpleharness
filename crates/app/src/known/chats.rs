@@ -18,9 +18,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use lurq::core::{Effect, Signal};
+use serde::{Deserialize, Serialize};
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::later::When;
 use simpleharness_link::messages::{Ask, Refusal, Reply, Until, With};
+use simpleharness_link::server::Switches;
+use simpleharness_link::settings::Settings;
 use simpleharness_ui::signals::{Truth, set};
 use tokio_util::sync::CancellationToken;
 
@@ -176,6 +179,35 @@ pub fn new_chat(known: &Known) -> OpenChat {
   list(known).change(|list| list.new_chat())
 }
 
+pub fn marked(settings: &Settings, switches: Switches) -> Marked {
+  let switches = switches
+    .into_iter()
+    .filter(|(server, _)| settings.server(server).is_some());
+  let marked = switches.map(|(server, on)| (settings.mark_of_server(&server).to_owned(), on));
+  Marked(marked.collect())
+}
+
+fn still_count(settings: &Settings, Marked(marked): &Marked) -> Switches {
+  let servers = settings.servers.iter();
+  let on = |name: &String| marked.get(settings.mark_of_server(name)).copied();
+  let switches = servers.filter_map(|server| Some((server.name.clone(), on(&server.name)?)));
+  switches.collect()
+}
+
+/// Whoever switches a server for all chats means the one that has not begun as well.
+pub fn switched_for_all(known: &Known, chosen: Marked) {
+  let chosen = still_count(&known.0.settings.get_untracked(), &chosen);
+  set(&new_chat(known).chosen_servers, chosen);
+}
+
+fn on_only_in_new(known: &Known) -> Vec<String> {
+  let chat = known.0.shown.get();
+  let (number, chosen, settings) = (chat.number.get(), chat.chosen_servers.get(), known.0.settings.get());
+  let is_off = |server: &str| settings.server(server).is_some_and(|server| !server.on);
+  let on = chosen.into_iter().filter(|(server, on)| *on && is_off(server));
+  on.filter(|_| number.is_none()).map(|(server, _)| server).collect()
+}
+
 pub fn move_new(known: &Known, project: &str) -> bool {
   let chat = list(known).change(|list| list.new_chat());
   let is_free = !chat.sending.get_untracked();
@@ -325,11 +357,34 @@ pub fn rules(known: &Known) -> Vec<Effect> {
       }
     })
   };
+  let connects = {
+    let known = Arc::downgrade(&known.0);
+    let told = Mutex::new((None, Vec::new()));
+    Effect::new(move || {
+      let Some(known) = known.upgrade().map(Known) else {
+        return;
+      };
+      let servers = on_only_in_new(&known);
+      known.connection().with(|_| ());
+      let Some(connection) = connection::number(&known) else {
+        return;
+      };
+      let mut told = lock(&told);
+      // Each runner begins without any.
+      let before = if told.0 == Some(connection) { &*told.1 } else { &[] };
+      if *before != *servers {
+        let asked = asking(&known, Ask::ServersOfNewChat(servers.clone()));
+        known.spawn(async move { drop(asked.await) });
+      }
+      *told = (Some(connection), servers);
+    })
+  };
   vec![
     sees,
     looks_around,
     breaks_off,
     moves,
+    connects,
     making::brings_back_what_waited(known),
   ]
 }
@@ -363,22 +418,34 @@ fn delete(known: &Known, chats: impl IntoIterator<Item = ChatId>) {
   }
 }
 
+/// By the marks of the servers.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Marked(BTreeMap<String, bool>);
+
 pub struct Unsent {
   pub in_new: String,
   pub project_of_new: Option<String>,
+  pub servers_of_new: Marked,
   pub in_begun: BTreeMap<ChatId, String>,
   pub changing: BTreeMap<ChatId, Vec<Changing>>,
 }
 
 pub fn unsent(known: &Known) -> Unsent {
-  list(known).change(|list| list.unsent())
+  let chosen = new_chat(known).chosen_servers.get_untracked();
+  Unsent {
+    servers_of_new: marked(&known.0.settings.get_untracked(), chosen),
+    ..list(known).change(|list| list.unsent())
+  }
 }
 
 pub fn write_unsent(known: &Known, unsent: Unsent) {
   let chat = list(known).change(|list| list.put_unsent(unsent.in_begun, unsent.changing));
+  let settings = known.0.settings.get_untracked();
+  if chat.chosen_servers.with_untracked(Switches::is_empty) {
+    set(&chat.chosen_servers, still_count(&settings, &unsent.servers_of_new));
+  }
   if chat.draft.text.with_untracked(String::is_empty) {
     set(&chat.draft.text, unsent.in_new);
-    let settings = known.0.settings.get_untracked();
     let project = unsent.project_of_new;
     if let Some(project) = project.filter(|project| settings.project(project).is_some()) {
       goes_into(&chat, project);
@@ -396,9 +463,11 @@ pub fn from_script(known: &Known, id: ChatId, what: simpleharness_link::scripts:
         simpleharness_ui::signals::until(&chat.sending, |sending| !*sending).await;
         fill(&known, &chat, &text);
       }
-      ForWindow::OpenChat { project, text } => {
+      ForWindow::OpenChat { project, text, servers } => {
+        // What is switched on the page while this waits counts.
+        let servers = marked(&known.0.settings.get_untracked(), servers);
         let _opening = known.0.open.script_open.lock().await;
-        let (chat, place) = match for_script(&known, project).await {
+        let (chat, place) = match for_script(&known, project, &servers).await {
           Ok(pair) => pair,
           Err(why) => {
             list(&known)
@@ -420,8 +489,9 @@ fn fill(known: &Known, chat: &OpenChat, text: &str) {
   known.has_unsent();
 }
 
-async fn for_script(known: &Known, project: String) -> Result<(OpenChat, Place), Refusal> {
+async fn for_script(known: &Known, project: String, servers: &Marked) -> Result<(OpenChat, Place), Refusal> {
   use crate::chat::attached::queue::Queue;
+  let switches = || still_count(&known.0.settings.get_untracked(), servers);
   loop {
     let chat = new_chat(known);
     if chat.sending.get_untracked() {
@@ -430,12 +500,14 @@ async fn for_script(known: &Known, project: String) -> Result<(OpenChat, Place),
     }
     if chat.draft.is_empty() && !Queue::of(&chat).with_untracked(|queue| queue.has_any(&chat.draft)) {
       goes_into(&chat, project.clone());
+      set(&chat.chosen_servers, switches());
       return Ok((chat, Place::NewChat { project: Some(project) }));
     }
     // Only one unnumbered chat exists. Leave its draft and its pictures in their original project.
     let ask = Ask::BeginDraft {
       in_worktree: known.defaults_to_worktree(&project),
       project: project.clone(),
+      servers: switches(),
     };
     let Reply::Begun(id) = known.ask(ask).await? else {
       unreachable!("the runner returns the new chat")

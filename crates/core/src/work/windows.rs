@@ -22,6 +22,7 @@ use super::notices::Notices;
 use super::room::Parts;
 use super::rooms::Commands;
 use crate::conversation::{Chat, ChatError, ListNews, ListWatch, Watch};
+use crate::mcp::servers::Hold;
 
 const NEXT_TRY: Duration = Duration::from_secs(1);
 const REMEMBERED: usize = 100;
@@ -42,6 +43,7 @@ struct Seat {
   window: Window<Messages>,
   overview: Mutex<Option<Telling>>,
   looks: Mutex<Looks>,
+  of_new_chat: Mutex<Option<Hold>>,
 }
 
 /// A chat that has to be read first is opened after what was asked behind it. So the numbers say what was meant last,
@@ -170,6 +172,11 @@ impl Windows {
     let watch = opened.watch(after);
     let last = watch.newest_when_made();
     let tell = tell_chat(window.clone(), opened, watch, look, self.commands.clone());
+    let servers = self.parts.servers.hold(chat);
+    let tell = async move {
+      let _connected = servers;
+      tell.await
+    };
     locked(&self.seat(window).looks).open(chat, look, tell);
     Ok(last)
   }
@@ -179,6 +186,14 @@ impl Windows {
     if let Some(telling) = telling {
       telling.end().await;
     }
+  }
+
+  pub fn holds_servers(self: &Arc<Self>, window: &Window<Messages>, servers: Vec<String>) {
+    let seat = self.seat(window);
+    // One that is in both stays connected.
+    let hold = self.parts.servers.hold_for_new_chat(servers);
+    let before = locked(&seat.of_new_chat).replace(hold);
+    drop(before);
   }
 
   pub fn number(self: &Arc<Self>, window: &Window<Messages>) -> u64 {
@@ -216,6 +231,7 @@ impl Windows {
       window: window.clone(),
       overview: Mutex::default(),
       looks: Mutex::default(),
+      of_new_chat: Mutex::default(),
     });
     all.push(seat.clone());
     let (windows, window) = (Arc::downgrade(self), window.clone());

@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::time::Instant;
 
-use super::servers::{LONGEST_ANSWER, Link, Listed, Missing, Said, Servers, all_pages, cut, short};
+use super::servers::{LONGEST_ANSWER, Listed, Missing, OfChat, Reached, Said, all_pages, cut, short};
 use crate::prompts;
 use crate::tools::ToolDefinition;
 use crate::tools::approval::Need;
@@ -20,18 +20,18 @@ const READ: &str = "read_mcp_resource";
 const LONGEST_LIST: usize = 50 * 1024;
 const LONGEST_ADDRESS: usize = 2 * 1024;
 
-pub struct ListMcpResources(Arc<Servers>);
+pub struct ListMcpResources(Arc<OfChat>);
 
-pub struct ReadMcpResource(Arc<Servers>);
+pub struct ReadMcpResource(Arc<OfChat>);
 
 impl ListMcpResources {
-  pub fn new(servers: Arc<Servers>) -> Self {
+  pub fn new(servers: Arc<OfChat>) -> Self {
     Self(servers)
   }
 }
 
 impl ReadMcpResource {
-  pub fn new(servers: Arc<Servers>) -> Self {
+  pub fn new(servers: Arc<OfChat>) -> Self {
     Self(servers)
   }
 }
@@ -132,7 +132,7 @@ impl Page {
   }
 }
 
-async fn list(link: &Link, page: &Page, room: usize) -> Result<String, String> {
+async fn list(link: &Reached, page: &Page, room: usize) -> Result<String, String> {
   let params = PaginatedRequestParams::default().with_cursor(page.cursor.clone());
   let is_first = *page == Page::default();
   let (told, templates) = link

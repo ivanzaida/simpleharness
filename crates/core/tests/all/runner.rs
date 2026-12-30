@@ -31,6 +31,7 @@ mod slash;
 mod stage;
 mod standstill;
 mod storage;
+mod switched;
 mod updates;
 mod usage;
 mod waiting;

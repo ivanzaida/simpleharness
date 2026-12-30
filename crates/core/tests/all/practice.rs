@@ -2178,6 +2178,7 @@ async fn practice_commits_in_a_worktree_and_asks_for_the_project() {
     project: chatting.project.to_str().unwrap().into(),
     mode: Some(Mode::Write),
     from: None,
+    servers: Default::default(),
   };
   let Ok(Reply::Begun(chat)) = chatting.screen.ask(begin).await else {
     panic!("it is a repository")

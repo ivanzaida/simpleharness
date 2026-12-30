@@ -28,8 +28,13 @@ async fn has_been_worked_in(folders: &[&Path]) {
     let work = Work::open(folder, means(Arc::new(OfSettings))).await.unwrap();
     work.close().await;
     drop(work);
-    // The last that lets go of the database writes its log into it.
-    until(|| !folder.join(format!("{DATABASE}-wal")).exists()).await;
+    // Its log stays if the last to let go of the database could only read.
+    let has_no_log = || {
+      let _ = Connection::open(folder.join(DATABASE))
+        .and_then(|database| database.execute_batch("SELECT * FROM sqlite_schema"));
+      !folder.join(format!("{DATABASE}-wal")).exists()
+    };
+    until(has_no_log).await;
   }
 }
 

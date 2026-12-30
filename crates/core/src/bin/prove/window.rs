@@ -173,7 +173,14 @@ impl Window {
     let project = self.change(Change::AddProject(project)).await?;
     let project = project.ok_or("The runner has not named the project.")?;
     let mode = Some(mode);
-    match self.ask(Ask::Begin { project, mode }).await? {
+    match self
+      .ask(Ask::Begin {
+        project,
+        mode,
+        servers: Default::default(),
+      })
+      .await?
+    {
       Reply::Begun(chat) => self.look_at(chat).await.map(|()| chat),
       other => Err(unexpected(&other)),
     }

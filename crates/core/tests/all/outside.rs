@@ -121,10 +121,10 @@ impl Chat {
     let ours: Vec<Arc<dyn Tool>> = vec![
       Arc::new(WebSearch::new(searches.clone())),
       Arc::new(WebFetch::new(browser.clone())),
-      Arc::new(ListMcpResources::new(theirs.clone())),
-      Arc::new(ReadMcpResource::new(theirs.clone())),
+      Arc::new(ListMcpResources::new(theirs.of_chat(1))),
+      Arc::new(ReadMcpResource::new(theirs.of_chat(1))),
     ];
-    let mut shelves: Vec<Arc<dyn Shelf>> = vec![Arc::new(ours), theirs.clone()];
+    let mut shelves: Vec<Arc<dyn Shelf>> = vec![Arc::new(ours), theirs.of_chat(1)];
     shelves.push(Arc::new(Finding::new(shelves.clone())));
     Self {
       door: Door::new(desk.unwrap(), shelves),
