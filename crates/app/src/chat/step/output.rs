@@ -6,6 +6,7 @@ use lurq::core::{Memo, Signal};
 use lurq::node::Element;
 use simpleharness_link::turn::ToolAnswer;
 use simpleharness_ui::code::Stands;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::output::{Output, Printed};
 
 use crate::desk::Desk;
@@ -98,7 +99,7 @@ impl Component for Printing {
       Shows::Last => self.last.clone(),
       Shows::Now | Shows::Answer => self.now.clone(),
     };
-    boxed(id, label, printed)
+    boxed(ctx, id, label, printed)
   }
 }
 
@@ -139,15 +140,15 @@ impl Component for Answered {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let AnsweredProps { id, label, .. } = ctx.props::<AnsweredProps>().clone();
-    boxed(id, label, self.printed.clone())
+    boxed(ctx, id, label, self.printed.clone())
   }
 }
 
-fn boxed(id: Arc<str>, label: Arc<str>, printed: Signal<Printed>) -> Element {
+fn boxed(ctx: &Ctx, id: Arc<str>, label: Arc<str>, printed: Signal<Printed>) -> Element {
   let output = Output {
     id,
     label,
-    has_heading: false,
+    heading: Some(Words::of(ctx).t("transcript.output")),
     printed,
     stands: Stands::InChat,
   };

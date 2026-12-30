@@ -22,6 +22,7 @@
   "opening": "The chat is being opened",
   "own_message_copied": "Planned by {{agent}}: {{words}}",
   "planned": "Planned {{title}}",
+  "output": "Output",
   "printed": "What {{command}} printed",
   "sent_back": "sent back",
   "stop_first": "Stop the agent first"

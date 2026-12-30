@@ -18,14 +18,17 @@ use crate::theme::{Shade, Space, Type, height};
 
 pub(crate) const BUTTON_EDGE_TO_SYMBOL: f32 = (height::PANE_BUTTON - 14.0) / 2.0;
 
+const BELOW_HEADING: Space = Space::Sm;
+
 /// Not as high as its button, for the design has only the symbol there.
 pub(crate) fn heading(says: &str, copy: Option<Element>, beside: Space) -> Row {
   Row::new()
     .width(ALL)
-    .height(Space::Sm.px() + Type::Caption.line() + Space::Xs.px())
+    .height(Space::Sm.px() + Type::Caption.line() + Space::Xs.px() + BELOW_HEADING.px())
     .overflow_visible()
     .spacing(Space::Sm)
     .padding_top(Space::Xs)
+    .padding_bottom(BELOW_HEADING)
     .padding_left(beside)
     .padding_right(beside.px() - BUTTON_EDGE_TO_SYMBOL)
     .align_items(Alignment::Center)

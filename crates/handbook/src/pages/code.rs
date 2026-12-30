@@ -262,7 +262,7 @@ impl Component for ShowsOutput {
     Output {
       id: prints.id.into(),
       label: prints.label.into(),
-      has_heading: prints.has_heading,
+      heading: prints.has_heading.then(|| prints.label.into()),
       printed: self.printed.clone(),
       stands: prints.stands,
     }
@@ -305,7 +305,7 @@ impl Component for Grows {
     Output {
       id: "output-grows".into(),
       label: "Output".into(),
-      has_heading: false,
+      heading: None,
       printed: self.printed.clone(),
       stands: Stands::InChat,
     }

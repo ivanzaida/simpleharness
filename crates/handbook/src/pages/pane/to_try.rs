@@ -360,7 +360,7 @@ impl Component for TasksPane {
       Output {
         id: format!("output-of-{}", task.id).into(),
         label: task.command.clone(),
-        has_heading: false,
+        heading: None,
         printed: if task.id == 1 { serves } else { builds }.clone(),
         stands: Stands::InPane,
       }

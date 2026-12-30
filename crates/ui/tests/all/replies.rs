@@ -736,7 +736,7 @@ fn replies_copy_code_beside_the_name_of_its_language() {
   let right = |x: f32, width: f32| frame.x + frame.width - x - width;
   assert_eq!(right(button.x + copies.left, copies.size), 12.0);
   assert_eq!((language.x - frame.x, language.y - frame.y), (12.0, 8.0));
-  assert_eq!((code.x - frame.x, code.y - frame.y), (12.0, 27.0));
+  assert_eq!((code.x - frame.x, code.y - frame.y), (12.0, 35.0));
 }
 
 #[test]
