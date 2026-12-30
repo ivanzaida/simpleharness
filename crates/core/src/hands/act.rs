@@ -3,26 +3,32 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::POINT;
-use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, GetKeyboardLayout, VK_MENU, VK_RETURN, VK_TAB};
-
 use super::patience::{Free, LONGEST_ANSWER, answers, aside};
 use super::{
   Act, Action, Aim, Allowed, App, Area, Button, Call, CameOut, Did, Done, Handle, Look, Mark, Point, Target, Trouble,
   Way, Window, window,
 };
 
+#[cfg_attr(windows, path = "act/automation/windows.rs")]
+#[cfg_attr(target_os = "macos", path = "act/automation/mac.rs")]
 mod automation;
 mod control;
 mod desk;
+#[cfg_attr(windows, path = "act/frame/windows.rs")]
+#[cfg_attr(target_os = "macos", path = "act/frame/mac.rs")]
 mod frame;
 mod front;
+#[cfg_attr(windows, path = "act/input/windows.rs")]
+#[cfg_attr(target_os = "macos", path = "act/input/mac.rs")]
 mod input;
 mod keys;
+#[cfg_attr(windows, path = "act/message/windows.rs")]
+#[cfg_attr(target_os = "macos", path = "act/message/mac.rs")]
 mod message;
 mod person;
 mod shown;
+#[cfg_attr(windows, path = "act/start/windows.rs")]
+#[cfg_attr(target_os = "macos", path = "act/start/mac.rs")]
 mod start;
 mod typed;
 
@@ -33,6 +39,8 @@ use automation::Automation;
 use control::{Asked, Failed, GaveUp, Leave, NOT_BY_CONTROL};
 use desk::ThisDesk;
 use front::Front;
+#[cfg(target_os = "macos")]
+pub use keys::learn_the_keys;
 use keys::{Sign, Stroke};
 use message::{Taker, Takes};
 use shown::{Shown, Spot};
@@ -66,7 +74,7 @@ const MOST_MOVES: usize = 3;
 const NAMES_TOLD: usize = 20;
 
 const PASSWORD: &str = "That is a field for a password. It is the user's to type: ask them to do it.";
-const UNKNOWN_FOCUS: &str = "Windows does not say which control has the keyboard there, and it may be a field for a password. So \
+const UNKNOWN_FOCUS: &str = "The system does not say which control has the keyboard there, and it may be a field for a password. So \
                              nothing was typed. Look again, and use `set` with the number of the field if it has one, or ask \
                              the user to type it.";
 const DIALOG: &str = "The window takes nothing while a dialog of it is open. Work in the dialog first, it is among the \
@@ -75,21 +83,19 @@ const OFF: &str =
   "It is switched off in the app, so nothing was done. Look again, something else may have to come first.";
 const READ_ONLY: &str = "It can only be read, not set.";
 const ONLY_A_NUMBER: &str = "It takes only a number, such as 40 or 2.5.";
-const NO_CONTROL: &str = "The app tells Windows nothing of what is there. Use `click`, `type` and `key` for it.";
+const NO_CONTROL: &str = "The app tells the system nothing of what is there. Use `click`, `type` and `key` for it.";
 const OUT_OF_SIGHT: &str = "It is scrolled out of sight, or something else lies over it. Bring it into sight and look again, or \
                             use `press` or `set`.";
 const IN_ITS_MIDDLE: &str = "Its middle belongs to something inside it, which would get the click: ";
 const COMES_WITH_THE_MOUSE: &str = "Something else comes up in that place as soon as the mouse is over it, so the mouse was not \
                                     used there. Use `press` or `set`, a key, or another place of what you mean.";
 const SCROLL_TO_IT: &str = "It is scrolled out of sight. Scroll to it and look again.";
-const SEVERAL: &str =
-  "Several things in it have that name. Scroll to the one that you mean, look again, and use `press`.";
 const OFF_THE_SCREEN: &str = "That place of the window is not on the screen, so the mouse does not get there. Use `press` \
                               or `set`, or ask the user to move the window.";
 const COVERED: &str = "Something of another app lies over that place, so it was not clicked. Use `press`, or ask the user to \
                        clear the place.";
 const ELSEWHERE: &str = "What has the focus belongs to another app, so no key was pressed. Look again.";
-const NOT_IN_FRONT: &str = "Windows did not let the window come to the front, so the mouse and keyboard were not used. Use \
+const NOT_IN_FRONT: &str = "The system did not let the window come to the front, so the mouse and keyboard were not used. Use \
                             `press` or `set`, or ask the user to click on the window.";
 const PERSON: &str = "The user is using the mouse and keyboard themselves, so they were left alone. Go on with what needs \
                       neither, or ask the user.";
@@ -510,8 +516,9 @@ impl Hand {
     self.desk.is_free()?;
     if frame::is_above_us(window.handle)? {
       return Err(Trouble::Refused(format!(
-        "{} runs as administrator, and Windows lets nobody else into its windows. Ask the user to do this step.",
-        window.app.name
+        "{} {}. Ask the user to do this step.",
+        window.app.name,
+        frame::ABOVE_US
       )));
     }
     self.answers(window)?;
@@ -817,12 +824,7 @@ impl Hand {
   /// Of a window that is only partly on the screen the look does not believe this. And one that stands outside of all screens
   /// is told to be out of sight as a whole, and takes messages all the same.
   fn is_out_of_sight(&self, window: &Window, aim: &Aim) -> Result<bool, Trouble> {
-    let at = POINT {
-      x: aim.point.x,
-      y: aim.point.y,
-    };
-    // SAFETY: it only asks which monitor is there.
-    let is_on_a_screen = !unsafe { MonitorFromPoint(at, MONITOR_DEFAULTTONULL) }.is_invalid();
+    let is_on_a_screen = frame::is_on_a_screen(aim.point);
     match &aim.element {
       Some(element) if is_on_a_screen => self.automation.is_out_of_sight(&window.app, element),
       _ => Ok(false),
@@ -873,8 +875,8 @@ impl Hand {
       let key = match sign {
         Sign::Of(sign) => field.sign(*sign).map(|()| None)?,
         Sign::Enter if field.new_line_if_it_has_lines()? => None,
-        Sign::Enter => Some(VK_RETURN),
-        Sign::Tab => Some(VK_TAB),
+        Sign::Enter => Some(keys::ENTER),
+        Sign::Tab => Some(keys::TAB),
       };
       if let Some(key) = key {
         field.key(key)?;
@@ -918,8 +920,8 @@ impl Hand {
           let layout = self.desk.layout(focus.window);
           layout.and_then(|layout| keys::to_type(*sign, &*layout))
         }
-        Sign::Enter => Some(VK_RETURN.into()),
-        Sign::Tab => Some(VK_TAB.into()),
+        Sign::Enter => Some(keys::ENTER.into()),
+        Sign::Tab => Some(keys::TAB.into()),
       };
       let pause = match (stroke, sign) {
         (None, Sign::Of(sign)) => {
@@ -1037,14 +1039,12 @@ impl Hand {
   }
 
   fn key(&mut self, look: &mut dyn Look, window: &Window, said: &str) -> Result<Went, Trouble> {
-    // SAFETY: it only asks for the layout of a thread.
-    let layout = unsafe { GetKeyboardLayout(window::thread_of(window.handle)) };
-    let stroke = keys::stroke(said, layout)?;
+    let stroke = keys::stroke(said, &keys::board_of(window.handle))?;
     let to = Target::Focus;
     let aim = self.aim_and_go_there(look, window, to, |hand, look| hand.aim(look, window, to))?;
     if let Some(taker) = self.taker_focused(window, &aim)?
       && stroke.held.is_empty()
-      && stroke.key != VK_MENU
+      && Some(stroke.key) != keys::OPENS_THE_MENU
     {
       self.types_there(&aim);
       self.wait_in_field(look, window, &aim, &taker)?;
@@ -1565,8 +1565,7 @@ impl Hand {
 
   fn until_no_double_click(&self, at: Point) -> Option<Duration> {
     let (last, when) = self.clicked?;
-    // SAFETY: it only asks for a setting.
-    let longest = Duration::from_millis(unsafe { GetDoubleClickTime() }.into());
+    let longest = input::double_click_time();
     let is_near = (last.x - at.x).abs() <= SAME_PLACE && (last.y - at.y).abs() <= SAME_PLACE;
     longest.checked_sub(when.elapsed()).filter(|_| is_near)
   }

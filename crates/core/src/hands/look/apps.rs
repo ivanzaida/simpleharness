@@ -4,10 +4,10 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use super::super::{App, Program, Trouble};
-use super::installed::{Listed, description, listed, package, package_words, packaged_file};
+use super::super::{App, COMPUTER, Program, SYSTEM, Trouble};
+use super::installed::{self, Listed, description, listed, other_names, own_name, stem};
 use super::signature;
-use super::whose::{Running, explorer, is_part_of_windows, is_same, real_path, running_front_first};
+use super::whose::{Running, is_part_of_the_system, is_same, real_path, running_front_first};
 
 const FRESH: Duration = Duration::from_secs(60);
 const MOST_NAMED: usize = 12;
@@ -72,7 +72,9 @@ impl Apps {
             "`{}` is opened through another program, and that cannot be done here. Ask the user to open it.",
             app.name
           ),
-          None => format!("There is no app `{name}` on this PC. `computer.apps()` has the names of those that run."),
+          None => {
+            format!("There is no app `{name}` on this {COMPUTER}. `computer.apps()` has the names of those that run.")
+          }
         }))
       }
       [one] => Ok(one.clone()),
@@ -132,14 +134,7 @@ impl Apps {
     if let Some(app) = app {
       return app.name.clone();
     }
-    let own = match &found.program {
-      Program::File(file) => description(file),
-      Program::AppId(id) => {
-        let package = package(id);
-        package.and_then(|package| Some(package.DisplayName().ok()?.to_string()))
-      }
-    };
-    let own = own.filter(|name| !name.trim().is_empty());
+    let own = own_name(&found.program).filter(|name| !name.trim().is_empty());
     own
       .or_else(|| stem(&found.file))
       .unwrap_or_else(|| program_text(&found.program).into())
@@ -193,23 +188,6 @@ fn is_the_program(app: &Listed, program: &Program) -> bool {
     })
 }
 
-fn other_names(program: &Program) -> Vec<String> {
-  match program {
-    // The names that everybody knows, whatever the language of Windows is.
-    Program::File(file) if *file == explorer() => vec!["File Explorer".into(), "Windows Explorer".into()],
-    Program::File(file) => description(file).into_iter().collect(),
-    Program::AppId(id) => {
-      let file = packaged_file(id).and_then(|file| stem(&file));
-      file.into_iter().chain([package_words(id)]).collect()
-    }
-  }
-}
-
-fn stem(file: &str) -> Option<String> {
-  let stem = Path::new(file).file_stem()?.to_string_lossy();
-  (!stem.is_empty()).then(|| stem.into_owned())
-}
-
 pub fn program_text(program: &Program) -> &str {
   match program {
     Program::File(text) | Program::AppId(text) => text,
@@ -228,19 +206,15 @@ fn by_program(name: &str, candidates: &[Candidate]) -> Result<Candidate, Trouble
   }
   let Program::File(file) = &program else {
     return Err(Trouble::Refused(format!(
-      "There is no app with the ID `{name}` on this PC."
+      "There is no app with the ID `{name}` on this {COMPUTER}."
     )));
   };
   let path = Path::new(file);
-  if !path.is_file()
-    || path
-      .extension()
-      .is_none_or(|ending| !ending.eq_ignore_ascii_case("exe"))
-  {
-    return Err(Trouble::Refused(format!("`{name}` is no program on this PC.")));
+  if !installed::is_a_program(path) {
+    return Err(Trouble::Refused(format!("`{name}` is no program on this {COMPUTER}.")));
   }
-  if is_part_of_windows(path) {
-    return Err(Trouble::Refused(format!("`{name}` is a part of Windows and no app.")));
+  if is_part_of_the_system(path) {
+    return Err(Trouble::Refused(format!("`{name}` is a part of {SYSTEM} and no app.")));
   }
   Ok(Candidate {
     name: description(file).or_else(|| stem(file)).unwrap_or_else(|| file.clone()),
@@ -350,6 +324,10 @@ fn unclear(name: &str, several: &[Candidate]) -> Trouble {
 #[cfg(test)]
 mod tests {
   use super::*;
+  #[cfg(windows)]
+  use crate::hands::look::installed::package_words;
+  #[cfg(windows)]
+  use crate::hands::look::whose::explorer;
 
   fn app(name: &str, file: &str) -> Candidate {
     Candidate {
@@ -360,6 +338,7 @@ mod tests {
     }
   }
 
+  #[cfg(windows)]
   fn packaged(name: &str, id: &str) -> Candidate {
     Candidate {
       name: name.into(),
@@ -369,6 +348,7 @@ mod tests {
     }
   }
 
+  #[cfg(windows)]
   fn found(name: &str, all: &[Candidate]) -> Vec<String> {
     let others = |candidate: &Candidate| match &candidate.program {
       Program::File(_) => Vec::new(),
@@ -377,6 +357,7 @@ mod tests {
     fit(name, all, others).into_iter().map(|found| found.name).collect()
   }
 
+  #[cfg(windows)]
   #[test]
   fn look_finds_an_app_by_the_names_that_people_use() {
     let all = [
@@ -412,6 +393,7 @@ mod tests {
     assert!(found("Excel", &all).is_empty() && found(" ", &all).is_empty() && found("vs", &all).is_empty());
   }
 
+  #[cfg(windows)]
   #[test]
   fn look_finds_explorer_on_a_windows_that_speaks_another_language() {
     let german = Candidate {
@@ -425,6 +407,7 @@ mod tests {
     }
   }
 
+  #[cfg(windows)]
   #[test]
   fn look_finds_a_packaged_app_by_its_file() {
     let all = [
@@ -437,21 +420,28 @@ mod tests {
 
   #[test]
   fn look_tells_two_apps_of_one_name_apart() {
+    let (elsewhere, typed) = match cfg!(windows) {
+      true => (r"D:\notes.exe", r"D:\Notes.exe"),
+      false => ("/other/Notes.app", "/other/Notes.app"),
+    };
     let one = app("Notes", "notes");
     let two = Candidate {
-      program: Program::File(r"D:\notes.exe".into()),
+      program: Program::File(elsewhere.into()),
       ..one.clone()
     };
     let several = fit("notes", &[one.clone(), two.clone()], |_| Vec::new());
     assert_eq!(
       unclear("notes", &several).to_string(),
-      r"Several apps fit `notes`: `C:\Notes\notes.exe` (Notes), `D:\notes.exe` (Notes). Open one of them by what stands in the quotes."
+      format!(
+        r"Several apps fit `notes`: `C:\Notes\notes.exe` (Notes), `{elsewhere}` (Notes). Open one of them by what stands in the quotes."
+      )
     );
-    assert_eq!(by_program(r"D:\Notes.exe", &several), Ok(two.clone()));
+    assert_eq!(by_program(typed, &several), Ok(two.clone()));
     let runs = Candidate { runs: true, ..two };
     assert_eq!(fit("notes", &[one, runs.clone()], |_| Vec::new()), [runs]);
   }
 
+  #[cfg(windows)]
   #[test]
   fn look_takes_no_other_way_to_use_a_program_for_that_program() {
     let system = super::super::whose::windows_folder().join("System32");

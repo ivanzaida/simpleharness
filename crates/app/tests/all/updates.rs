@@ -460,7 +460,10 @@ fn updates_are_not_looked_for_in_a_copy_without_an_installer() {
   let mut screen = Screen::on(&stage);
   screen.desk.places.go(Place::Settings(Page::General));
   screen.settle();
-  assert!(screen.shows("This copy did not come from the installer"));
+  assert!(screen.shows(match cfg!(target_os = "macos") {
+    true => "This copy does not look for updates. Only the signed app does",
+    false => "This copy did not come from the installer",
+  }));
   assert!(!screen.is_there("look-for-update"));
 }
 

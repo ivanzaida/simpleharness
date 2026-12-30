@@ -17,8 +17,23 @@ const RULES: &str = prompt!("tools/computer/rules");
 const RULES_SEE: &str = prompt!("tools/computer/rules-see");
 const MORE_RULES: &str = prompt!("tools/computer/more-rules");
 
+const MENUS_OF_A_MAC: &str = prompt!("tools/computer/menus-mac");
+const SCRIPT_ONLY_ON_WINDOWS: &str = prompt!("tools/computer/script-examples-windows");
+const LIST_ONLY_ON_WINDOWS: &str = prompt!("tools/computer/list-examples-windows");
+
 /// Claude Code cuts it after 4,096 characters.
 pub fn description(form: Form, sees: bool) -> String {
+  let all = as_on_windows(form, sees);
+  match cfg!(windows) {
+    true => all,
+    false => all
+      .replace("Windows PC", "Mac")
+      .replace("Notepad", "TextEdit")
+      .replace("ctrl", "cmd"),
+  }
+}
+
+fn as_on_windows(form: Form, sees: bool) -> String {
   let if_sees = |text: &str| if sees { format!("\n{text}") } else { String::new() };
   let (functions, sees_as_well, examples) = match form {
     Form::Script => (SCRIPT, SCRIPT_SEES, SCRIPT_EXAMPLES),
@@ -28,8 +43,13 @@ pub fn description(form: Form, sees: bool) -> String {
     Form::Script => format!("{NOTHING_ELSE} "),
     Form::List => String::new(),
   };
+  let (of_menus, one_more) = match (cfg!(windows), form) {
+    (true, Form::Script) => (String::new(), format!("\n{SCRIPT_ONLY_ON_WINDOWS}")),
+    (true, Form::List) => (String::new(), format!("\n{LIST_ONLY_ON_WINDOWS}")),
+    (false, _) => (format!("\n{MENUS_OF_A_MAC}"), String::new()),
+  };
   format!(
-    "{FOR} {functions}{}\n\n{nothing_else}{ANSWER}{}.\n{RULES}{}\n{MORE_RULES}\n\n{examples}",
+    "{FOR} {functions}{}\n\n{nothing_else}{ANSWER}{}.\n{RULES}{}{of_menus}\n{MORE_RULES}\n\n{examples}{one_more}",
     if_sees(sees_as_well),
     if sees { ANSWER_SEES } else { "" },
     if_sees(RULES_SEE),

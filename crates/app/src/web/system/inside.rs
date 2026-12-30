@@ -1,3 +1,7 @@
+#[cfg_attr(windows, path = "inside/windows.rs")]
+#[cfg_attr(target_os = "macos", path = "inside/mac.rs")]
+mod own;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -8,10 +12,11 @@ use lurq_browser::{Settle, Watch, WebPage};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use simpleharness_link::pages::{INSIDE, On, Shot};
-use simpleharness_link::turn::Image;
 use tokio::runtime::Handle;
-use tokio::time::timeout;
 
+pub use self::own::follows_documents;
+use self::own::{CONTROL_OR_META, Eye, TOOLS, listens};
+use super::engine::Arrivals;
 use crate::known::lock;
 use crate::web::agent::hands::Hands;
 use crate::web::agent::words;
@@ -19,7 +24,7 @@ use crate::web::{Act, Aim, NotDone, Read, Reading, Spot, What};
 
 const SECRETS: &str = include_str!("scripts/secrets.js");
 const BESIDE: &str = include_str!("scripts/beside.js");
-/// The page's own scripts do not see it.
+/// The page's own scripts do not see it. Each document has one of its own, and tells us from there what is typed.
 const WORLD: &str = "simpleharness";
 const HEARS: &str = "simpleharnessHears";
 /// A page that a script holds says nothing at all.
@@ -35,6 +40,7 @@ pub struct Inside(Arc<Inner>);
 
 struct Inner {
   page: WebPage,
+  eye: Eye,
   desk: Desk,
   hands: Arc<Hands>,
   runtime: Handle,
@@ -63,15 +69,21 @@ impl From<Fault> for NotDone {
   }
 }
 
+/// Not a word of why: it can hold what stands in the page.
+fn failed_in_the_page() -> NotDone {
+  tracing::warn!("a script of ours failed in a page");
+  NotDone::Never(words::NOT_UNDERSTOOD.into())
+}
+
 fn between_two_documents() -> NotDone {
   NotDone::NotYet(words::ON_ITS_WAY.into())
 }
 
 impl Inside {
-  pub fn new(page: &WebPage, hands: &Arc<Hands>, runtime: Handle) -> Self {
+  pub fn new(page: &WebPage, hands: &Arc<Hands>, arrivals: &Arrivals, runtime: Handle) -> Self {
     let gate = hands.clone();
     let desk = Desk::new(AgentOptions {
-      tools: vec![Tool::Click, Tool::Type, Tool::Key, Tool::Cdp],
+      tools: TOOLS.to_vec(),
       on_use: Arc::new(move |wanted| {
         if gate.is_acting() {
           wanted.reply.allow();
@@ -89,6 +101,7 @@ impl Inside {
     desk.put(page);
     let own = Self(Arc::new(Inner {
       page: page.clone(),
+      eye: Eye::of(page, arrivals),
       desk,
       hands: hands.clone(),
       runtime,
@@ -99,19 +112,6 @@ impl Inside {
     listens(page, hands);
     own.watches_from_the_start();
     own
-  }
-
-  pub fn watches_from_the_start(&self) {
-    let script = json!({"source": SECRETS, "worldName": WORLD, "runImmediately": true});
-    drop(self.0.page.cdp("Page.addScriptToEvaluateOnNewDocument", script));
-  }
-
-  async fn cdp(&self, method: &str, params: Value) -> Result<Value, NotDone> {
-    match timeout(SILENCE, self.0.page.cdp(method, params)).await {
-      Err(_) => Err(NotDone::Never(words::NO_ANSWER.into())),
-      Ok(Err(_)) => Err(between_two_documents()),
-      Ok(Ok(said)) => Ok(said),
-    }
   }
 
   /// An act of the desk is done to its end, also if nobody waits for it any more: a button that was pressed is let go of. Only
@@ -128,59 +128,30 @@ impl Inside {
     }
   }
 
-  async fn world(&self) -> Result<Value, NotDone> {
-    let mut tree = self.cdp("Page.getFrameTree", json!({})).await?;
-    let world = json!({"frameId": tree["frameTree"]["frame"]["id"].take(), "worldName": WORLD});
-    let mut world = self.cdp("Page.createIsolatedWorld", world).await?;
-    Ok(world["executionContextId"].take())
-  }
-
   fn script(&self, call: &str) -> String {
     let next = self.0.next.load(Ordering::Relaxed);
     let typed = json!(self.0.hands.secrets.by_telling_beginning());
     format!(
-      "(globalThis.harness ??= {INSIDE}({BESIDE})).begin({next}, {typed});\
-       Promise.resolve(globalThis.harness.{call}).then((said) => ({{said, now: globalThis.harness.now()}}))"
+      "((globalThis.harness ??= {INSIDE}({BESIDE})).begin({next}, {typed}),\
+       Promise.resolve(globalThis.harness.{call}).then((said) => ({{said, now: globalThis.harness.now()}})))"
     )
   }
 
-  async fn evaluation(&self, call: &str) -> Result<Value, NotDone> {
-    Ok(json!({
-      "expression": self.script(call),
-      "contextId": self.world().await?,
-      "returnByValue": true,
-      "awaitPromise": true,
-    }))
-  }
-
   async fn run(&self, call: &str) -> Result<Said, NotDone> {
-    let evaluation = self.evaluation(call).await?;
-    self.understands(self.cdp("Runtime.evaluate", evaluation).await?)
+    self.understands(self.evaluates(call).await?)
   }
 
   async fn run_unless_the_person_is_there(&self, call: &str) -> Result<Said, NotDone> {
-    let evaluation = self.evaluation(call).await?;
-    let args = json!({"method": "Runtime.evaluate", "params": evaluation});
-    let ran = self.by_the_desk(Tool::Cdp, args).await?;
-    self.understands(ran)
+    self.understands(self.evaluates_unless_the_person_is_there(call).await?)
   }
 
   fn understands(&self, mut ran: Value) -> Result<Said, NotDone> {
-    if ran.get("exceptionDetails").is_some() {
-      // Not a word of it: it can hold what stands in the page.
-
-      tracing::warn!("a script of ours failed in a page");
-      return Err(NotDone::Never(words::NOT_UNDERSTOOD.into()));
-    }
     #[derive(Deserialize)]
     struct Now {
       title: String,
       address: String,
     }
-    let (now, said) = (
-      ran["result"]["value"]["now"].take(),
-      ran["result"]["value"]["said"].take(),
-    );
+    let (now, said) = (ran["now"].take(), ran["said"].take());
     let Ok(now) = Now::deserialize(now) else {
       return Err(between_two_documents());
     };
@@ -250,20 +221,12 @@ impl Inside {
         let choose = format!("chooses({number}, {})", json!(choice));
         self.run_unless_the_person_is_there(&choose).await.map(drop)
       }
-      Act::Scroll {
-        spot: Spot { at: (x, y), .. },
-        right,
-        down,
-      } => {
-        let turn = json!({"type": "mouseWheel", "x": x, "y": y, "deltaX": right, "deltaY": down});
-        let args = json!({"method": "Input.dispatchMouseEvent", "params": turn});
-        self.by_the_desk(Tool::Cdp, args).await.map(drop)
-      }
+      Act::Scroll { spot, right, down } => self.scrolls(spot, (right, down)).await,
     }
   }
 
   async fn key(&self, keys: &str) -> Result<(), NotDone> {
-    let keys = keys.replace("ControlOrMeta", "Control");
+    let keys = keys.replace("ControlOrMeta", CONTROL_OR_META);
     self.by_the_desk(Tool::Key, json!({"key": keys})).await.map(drop)
   }
 
@@ -389,32 +352,12 @@ impl Inside {
     };
     let before = self.may_be_shown(is_whole).await?;
     let ratio = self.run("ratio()").await?.what.as_f64().filter(|ratio| *ratio > 0.0);
-    let metrics = self.cdp("Page.getLayoutMetrics", json!({})).await?;
-    let seen = &metrics["cssVisualViewport"];
-    let of = |value: &Value, name: &str| value[name].as_f64().unwrap_or_default();
-    let (x, y, width, height) = match &part {
-      Some(part) => (of(part, "x"), of(part, "y"), of(part, "width"), of(part, "height")),
-      None => (
-        of(seen, "pageX"),
-        of(seen, "pageY"),
-        of(seen, "clientWidth"),
-        of(seen, "clientHeight"),
-      ),
-    };
-    let clip = json!({
-      "x": x, "y": y, "width": width.clamp(1.0, WIDEST), "height": height.clamp(1.0, HIGHEST),
-      "scale": 1.0 / ratio.unwrap_or(1.0),
-    });
-    let take = json!({"format": "png", "clip": clip, "captureBeyondViewport": is_whole});
-    let mut taken = self.cdp("Page.captureScreenshot", take).await?;
+    let (picture, is_cut) = self.takes(part.as_ref(), ratio.unwrap_or(1.0)).await?;
     // The page can have shown it since, or be another one by now.
     let after = self.may_be_shown(is_whole).await?;
     if after.address != before.address {
       return Err(between_two_documents());
     }
-    let picture = json!({"media_type": "image/png", "bytes": taken["data"].take()});
-    let picture = Image::deserialize(picture).map_err(|_| NotDone::Never(words::NOT_UNDERSTOOD.into()))?;
-    let is_cut = height > HIGHEST || width > WIDEST;
     Ok(after.read(|_| What::Picture { picture, is_cut }))
   }
 
@@ -462,49 +405,21 @@ impl Said {
   }
 }
 
-/// Each document has a world of ours of its own, and only what is asked for there tells us what is typed.
-fn listens(page: &WebPage, hands: &Arc<Hands>) {
-  page.on_cdp("Runtime.bindingCalled", {
-    let hands = hands.clone();
-    move |said| {
-      #[derive(Deserialize)]
-      #[serde(rename_all = "snake_case")]
-      enum Heard {
-        Holds { field: String, value: String },
-        Touched { surely: bool },
-      }
-      let heard = said["payload"].as_str().filter(|_| said["name"] == HEARS);
-      match heard.map(serde_json::from_str) {
-        Some(Ok(Heard::Holds { field, value })) => hands.secrets.holds(&field, &value),
-        // What comes by an input method and what is dragged the window hands over without a word. No agent writes in the first way.
-        Some(Ok(Heard::Touched { surely: true })) => hands.is_pressed_or_written_in(),
-        Some(Ok(Heard::Touched { surely: false })) if !hands.is_acting() => hands.is_touched(),
-        _ => {}
-      }
-    }
-  });
-}
-
-pub fn hears_what_is_typed(page: &WebPage, frame: &str, nothing_watches: impl FnOnce() + Send + 'static) {
-  let (of, world) = (page.clone(), json!({"frameId": frame, "worldName": WORLD}));
-  page.cdp("Page.createIsolatedWorld", world).then(move |made| {
-    let Ok(mut made) = made else { return };
-    let context = made["executionContextId"].take();
-    drop(of.cdp(
-      "Runtime.addBinding",
-      json!({"name": HEARS, "executionContextId": context}),
-    ));
-    let again = json!({
-      "expression": "globalThis.secrets?.tellsAgain(), !globalThis.secrets",
-      "contextId": context,
-      "returnByValue": true,
-    });
-    of.cdp("Runtime.evaluate", again).then(move |said| {
-      if said.is_ok_and(|said| said["result"]["value"] == true) {
-        nothing_watches();
-      }
-    });
-  });
+/// What the script of ours in each document tells of what is typed there.
+fn is_told(hands: &Hands, said: &str) {
+  #[derive(Deserialize)]
+  #[serde(rename_all = "snake_case")]
+  enum Heard {
+    Holds { field: String, value: String },
+    Touched { surely: bool },
+  }
+  match serde_json::from_str(said) {
+    Ok(Heard::Holds { field, value }) => hands.secrets.holds(&field, &value),
+    // What comes by an input method and what is dragged the window hands over without a word. No agent writes in the first way.
+    Ok(Heard::Touched { surely: true }) => hands.is_pressed_or_written_in(),
+    Ok(Heard::Touched { surely: false }) if !hands.is_acting() => hands.is_touched(),
+    _ => {}
+  }
 }
 
 fn is_of_the_clipboard(keys: &str) -> bool {

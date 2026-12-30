@@ -4,6 +4,7 @@ use simpleharness::place::{Page, Place};
 use simpleharness_link::crash::{Broke, Crash};
 use simpleharness_link::fault::{Program, report};
 use simpleharness_link::messages::Ask;
+#[cfg(windows)]
 use simpleharness_link::settings::{Change, CrashReports};
 use tempfile::TempDir;
 

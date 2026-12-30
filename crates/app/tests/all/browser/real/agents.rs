@@ -14,8 +14,7 @@ use simpleharness_link::pages::{
 use tokio::runtime::{Builder, Runtime};
 use url::Url;
 
-use super::still::Still;
-use super::system::falls;
+use super::system::{WAYS_TO_BE_MADE_ANEW, has_to_be_made_anew};
 use super::{Folder, PATIENCE, front, has_ended, one_at_a_time};
 use crate::browser::agents::Beside;
 use crate::browser::keyboard::TEXT;
@@ -206,7 +205,7 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
   });
   real.is_done(Does::Press {
     on: Some(number("\"Name\"")),
-    keys: "Control+a".into(),
+    keys: "ControlOrMeta+a".into(),
   });
   real.is_done(Does::Press {
     on: None,
@@ -217,7 +216,7 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
     "{}",
     real.look()
   );
-  for keys in ["Control+v", "Shift+Insert"] {
+  for keys in ["Control+v", "Meta+v", "Shift+Insert"] {
     let pastes = real.does(Does::Press {
       on: None,
       keys: keys.into(),
@@ -536,32 +535,15 @@ fn browser_real_agent_gets_no_password_that_was_typed_while_it_was_out_or_had_as
 fn browser_real_agent_gets_no_password_from_a_page_that_the_browser_has_made_anew() {
   let _one = one_at_a_time();
   let (site, runtime) = (Site::new(), runtime());
-  for what in ["the browser has fallen", "the page did not come back where it was"] {
+  for what in WAYS_TO_BE_MADE_ANEW {
     let (stage, folder) = (super::super::stage(), Folder::new());
     let way = format!("/way?{}/import", site.address());
     let mut real = Real::shows(&stage, &folder, &site.page(&way));
     real.is_done(click("Go"));
     let page = real.page();
     assert!(page.can_go_back().get_untracked());
-    if what == "the browser has fallen" {
-      falls(folder.path(), |_, command| !command.contains("--type="));
-    } else {
-      let still = Still::next_of(folder.path());
-      let has_come = || {
-        let answers = async { tokio::time::timeout(Duration::from_secs(2), page.is_used_by_keys()).await };
-        runtime.block_on(answers).is_ok()
-      };
-      let mut tries = 0;
-      while has_come() {
-        tries += 1;
-        assert!(tries < 8, "it came back each time");
-        falls(folder.path(), |number, command| {
-          command.contains("--type=renderer") && !still.is(number)
-        });
-      }
-    }
-    // What was before is known only to the view that is gone.
-    real.until(what, |real| !real.page().can_go_back().get_untracked());
+    let is_there_again = has_to_be_made_anew(what, folder.path(), &page, &runtime);
+    real.until(what, |real| is_there_again(&*real.page()));
     real.rests();
     real.look();
     let now = real.is_done(Does::Fill {
@@ -579,6 +561,45 @@ fn browser_real_agent_gets_no_password_from_a_page_that_the_browser_has_made_ane
     drop((page, real));
     has_ended(folder.path());
   }
+}
+
+#[test]
+fn browser_real_agent_gets_no_password_from_a_page_that_another_one_has_opened() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/import"));
+  let title = |real: &Real<'_>| real.page().title().get_untracked();
+  let first = real.number;
+  real.look();
+  real.presses(60.0, 536.0);
+  real.until("the window is there", |real| {
+    real.own.tabs() == 2 && title(real) == "Opened"
+  });
+  real.page().go(&Url::parse(&site.page("/import")).unwrap());
+  real.until("it has gone on", |real| {
+    title(real) == "Import" && !real.page().loads().get_untracked()
+  });
+  real.rests();
+  let listed = real.own.asks(&who("Codex"), None, Does::List);
+  let Ok(Said::Pages(pages)) = real.own.answers(listed) else {
+    panic!("{:?}", real.own.answer(listed));
+  };
+  real.number = pages
+    .iter()
+    .map(|page| page.number)
+    .find(|number| *number != first)
+    .unwrap();
+  real.presses(60.0, 36.0);
+  real.types("Ada");
+  real.presses(60.0, 86.0);
+  real.types(SECRET);
+  let all = real.asks_for_all();
+  // Where nothing has watched from the start on, every field would count as one for a password.
+  assert!(all.contains(r#"text field \"Name\" = \"Ada\""#), "{all}");
+  assert!(all.contains("You typed ***"), "{all}");
+  assert!(!all.contains("7731") && !all.contains("Picture {"), "{all}");
+  drop(real);
+  has_ended(folder.path());
 }
 
 #[test]

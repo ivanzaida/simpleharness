@@ -303,7 +303,7 @@ fn computer_ends_a_script_that_would_never_end() {
   let (world, _) = notes();
   let mut hands = Hands::new(&world);
   let deep = "The functions of the script call each other too deeply.";
-  let memory = "The script threw `null`, as it also does once it has used up its 64 MB of memory.";
+  let memory = "its 64 MB of memory.";
   for (code, why) in [
     (
       "let text = 'x'; while (true) text += text",

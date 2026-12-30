@@ -1,3 +1,4 @@
+use std::env::consts::ARCH;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,6 +18,14 @@ use tokio::time::sleep;
 use tokio_util::task::AbortOnDropHandle;
 
 const APPLICATION: &str = "c47651c8-fd2a-4acd-9c5a-0ae96600a4de";
+const PLATFORM: &str = match cfg!(target_os = "macos") {
+  true => "macos",
+  false => "windows",
+};
+const PACKAGE: &str = match cfg!(target_os = "macos") {
+  true => "zip",
+  false => "msi",
+};
 const OURS: [u8; 32] = [7; 32];
 const FOREIGN: [u8; 32] = [8; 32];
 
@@ -33,6 +42,8 @@ pub struct Shelf {
   pub newest: Option<&'static str>,
   pub is_signed_by_us: bool,
   pub is_damaged: bool,
+  /// In place of the few words that are the package of the others.
+  pub package: Option<Vec<u8>>,
   pub is_withdrawn: bool,
   pub history: Vec<(&'static str, &'static str)>,
   /// It is on GitHub, which works whatever Shipmap [`Is`].
@@ -62,6 +73,7 @@ impl Shipmap {
       newest,
       is_signed_by_us: true,
       is_damaged: false,
+      package: None,
       is_withdrawn: false,
       history: Vec::new(),
       versions: None,
@@ -145,7 +157,7 @@ fn answer(shelf: &Shelf, address: &str, what: &str) -> Response {
     "authorize" if shelf.is_withdrawn => json!({"authorized": false, "reason": "release_revoked"}),
     "authorize" => json!({"authorized": true, "downloadUrl": format!("{address}/package")}),
     "package" => {
-      let mut package = package(shelf.newest.unwrap());
+      let mut package = package(shelf, shelf.newest.unwrap());
       if shelf.is_damaged {
         package[0] ^= 1;
       }
@@ -157,7 +169,7 @@ fn answer(shelf: &Shelf, address: &str, what: &str) -> Response {
 }
 
 fn offer(shelf: &Shelf, version: &str) -> Value {
-  let package = package(version);
+  let package = package(shelf, version);
   let digest: String = Sha256::digest(&package)
     .iter()
     .map(|byte| format!("{byte:02x}"))
@@ -166,7 +178,7 @@ fn offer(shelf: &Shelf, version: &str) -> Value {
   let release = id(100 + number);
   // Its keys stand in the order of the alphabet, as those who sign and those who read it expect.
   let manifest = format!(
-    r#"{{"applicationId":"{APPLICATION}","artifacts":[{{"arch":"x86_64","packageType":"msi","platform":"windows","sha256":"{digest}","size":{}}}],"issuedAt":"2026-12-01T09:00:00Z","releaseId":"{release}","schema":"shipmap.manifest.v1","version":"{version}"}}"#,
+    r#"{{"applicationId":"{APPLICATION}","artifacts":[{{"arch":"{ARCH}","packageType":"{PACKAGE}","platform":"{PLATFORM}","sha256":"{digest}","size":{}}}],"issuedAt":"2026-12-01T09:00:00Z","releaseId":"{release}","schema":"shipmap.manifest.v1","version":"{version}"}}"#,
     package.len()
   );
   let key = SigningKey::from_bytes(if shelf.is_signed_by_us { &OURS } else { &FOREIGN });
@@ -195,8 +207,9 @@ fn offer(shelf: &Shelf, version: &str) -> Value {
   })
 }
 
-fn package(version: &str) -> Vec<u8> {
-  format!("the package of {version}").into_bytes()
+fn package(shelf: &Shelf, version: &str) -> Vec<u8> {
+  let words = || format!("the package of {version}").into_bytes();
+  shelf.package.clone().unwrap_or_else(words)
 }
 
 fn id(number: u8) -> String {

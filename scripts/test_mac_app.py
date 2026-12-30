@@ -67,6 +67,60 @@ class MacApp(unittest.TestCase):
         (app / "Contents/Resources/LICENSE").write_text("another")
         self.assertNotEqual(subprocess.run(["codesign", "--verify", "--strict", app], capture_output=True).returncode, 0)
 
+    def packs(self, environment, notary):
+        asked = []
+
+        def tool(*command, **options):
+            words = [str(word) for word in command]
+            if words[0] in ("xcrun", "spctl"):
+                asked.append(words)
+                return notary(words)
+            return "" if words[0] == "codesign" else real(*command, **options)
+
+        real = mac_app.tool
+        with mock.patch.object(mac_app, "tool", tool), mock.patch.object(mac_app, "PACKAGES", self.folder / "packages"):
+            mac_app.package(self.app("built", "new"), "Developer ID Application: A Person", environment)
+        return asked
+
+    def packed(self):
+        return list((self.folder / "packages").glob("*"))
+
+    def test_is_packed_whole_and_says_so_if_apple_has_not_seen_it(self):
+        says = io.StringIO()
+        with contextlib.redirect_stdout(says):
+            self.assertEqual(self.packs({}, None), [])
+        self.assertIn("NOT NOTARIZED", says.getvalue())
+        self.assertRegex(self.packed()[0].name, r"^simpleharness-\d+\.\d+\.\d+-(arm64|x86_64)\.zip$")
+        subprocess.run(["ditto", "-x", "-k", self.packed()[0], self.folder / "unpacked"], check=True)
+        self.assertEqual(self.says("unpacked"), "new")
+
+    def test_is_packed_after_apple_has_looked_at_it(self):
+        def notary(words):
+            if "submit" in words:
+                key = Path(words[words.index("--key") + 1])
+                self.assertEqual((key.read_text(), key.stat().st_mode & 0o777), ("a key", 0o600))
+            return '{"id": "1", "status": "Accepted"}'
+
+        says = io.StringIO()
+        with contextlib.redirect_stdout(says):
+            asked = self.packs({"NOTARY_KEY": "a key", "NOTARY_KEY_ID": "B", "NOTARY_ISSUER": "C"}, notary)
+        self.assertEqual([words[1:3] for words in asked[:2]], [["notarytool", "submit"], ["stapler", "staple"]])
+        self.assertEqual(asked[2][0], "spctl")
+        self.assertNotIn("a key", str(asked) + says.getvalue())
+        self.assertNotIn("NOT NOTARIZED", says.getvalue())
+        self.assertEqual(len(self.packed()), 1)
+
+    def test_is_not_packed_if_apple_refuses_it_or_something_is_missing(self):
+        told = {"NOTARY_KEY": "a key", "NOTARY_KEY_ID": "B", "NOTARY_ISSUER": "C"}
+        refuses = lambda words: "no timestamp" if "log" in words else '{"id": "1", "status": "Invalid"}'
+        with self.assertRaisesRegex(SystemExit, "Apple says Invalid(.|\n)*no timestamp"):
+            self.packs(told, refuses)
+        with self.assertRaisesRegex(SystemExit, "NOTARY_ISSUER is missing"):
+            mac_app.package(self.folder, "A Person", {**told, "NOTARY_ISSUER": ""})
+        with self.assertRaisesRegex(SystemExit, "Developer ID"):
+            mac_app.package(self.folder, None, told)
+        self.assertEqual(self.packed(), [])
+
     def test_replaces_only_itself(self):
         new = self.app("built", "new")
         mac_app.install(new, self.folder / "apps")

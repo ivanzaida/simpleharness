@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::FOLDER;
+use super::system::PACKAGE_ENDS;
 
 const PREVIOUS: &str = "previous";
 
@@ -54,7 +55,7 @@ fn kept(data: &Path, version: &Version) -> PathBuf {
 }
 
 fn name_of(version: &Version) -> String {
-  format!("simpleharness-{version}-x64.msi")
+  format!("simpleharness-{version}{PACKAGE_ENDS}")
 }
 
 pub(super) fn digest_of(file: &Path) -> io::Result<String> {

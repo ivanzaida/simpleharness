@@ -1,20 +1,22 @@
 use std::env;
 use std::fs::OpenOptions;
 use std::io;
-use std::os::windows::fs::OpenOptionsExt;
+use std::path::Path;
 use std::process;
 use std::sync::Arc;
 use std::thread;
 use std::time::Instant;
 
 use futures_util::future::BoxFuture;
-use simpleharness_core::hands::{Did, Done, News, Order, Program, Way, Wish, serve_with};
+use simpleharness_core::hands::{COMPUTER, Did, Done, News, Order, Program, Way, Wish, serve_with};
 use simpleharness_core::tools::computer::{Allow, Form, Named, Proof, Start};
 use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::{ToolAnswer, Toolbox};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::timeout;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::{
   OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
 };
@@ -23,7 +25,20 @@ use super::*;
 use crate::door::wait_for_records;
 use crate::support::computer::{Bench, inside, this_test};
 use crate::support::project::{self, Project, call, refused};
+use crate::support::windows::{EXPLORER, TERMINAL};
 
+#[cfg(windows)]
+const EDITOR: &str = r"C:\Windows\System32\notepad.exe";
+#[cfg(windows)]
+const EDITOR_IN_OTHER_WORDS: &str = r"c:\windows\system32\..\System32\NOTEPAD.EXE";
+#[cfg(windows)]
+const NOT_THE_EDITOR: &str = r"D:\notepad.exe";
+#[cfg(not(windows))]
+const EDITOR: &str = "/System/Applications/TextEdit.app";
+#[cfg(not(windows))]
+const EDITOR_IN_OTHER_WORDS: &str = "/system/Applications/../Applications/TEXTEDIT.app";
+#[cfg(not(windows))]
+const NOT_THE_EDITOR: &str = "/other/TextEdit.app";
 const PROGRAM: &str = env!("CARGO_BIN_EXE_simpleharness-hands");
 const HELPER: &str = "computer::tool::computer_helper_that_serves";
 pub const SCRIPTS: &str = "scene:scripts";
@@ -52,7 +67,7 @@ fn computer_helper_that_serves() {
       for name in ["Notes too", "My  Terminal"] {
         world.has_app(App {
           name: name.into(),
-          program: Program::File(r"C:\Windows\System32\cmd.exe".into()),
+          program: Program::File(TERMINAL.into()),
           signer: None,
         });
       }
@@ -63,7 +78,7 @@ fn computer_helper_that_serves() {
       });
       world.has_app(App {
         name: "Explorer".into(),
-        program: Program::File(r"C:\Windows\explorer.exe".into()),
+        program: Program::File(EXPLORER.into()),
         signer: None,
       });
       if let Some(path) = env::args().find_map(|arg| arg.strip_prefix("unsigned:").map(String::from)) {
@@ -129,12 +144,10 @@ fn computer_helper_that_serves() {
       let code = script_once_it_has_the_mouse();
       let (does, file) = code.split_once(' ').unwrap();
       let alone = || {
-        OpenOptions::new()
-          .write(true)
-          .create(true)
-          .truncate(true)
-          .share_mode(0)
-          .open(file)
+        let mut options = OpenOptions::new();
+        let file = options.write(true).create(true).truncate(true).open(file)?;
+        file.try_lock()?;
+        io::Result::Ok(file)
       };
       if does == "holds" {
         let _held = alone().unwrap();
@@ -421,6 +434,7 @@ async fn computer_notices_that_its_program_has_ended_between_two_calls() {
   assert_eq!(succeeds(chat.runs("1").await), second);
 }
 
+#[cfg(windows)]
 fn end_the_process(id: u32) {
   // SAFETY: the handle is closed once, after its last use.
   unsafe {
@@ -428,6 +442,20 @@ fn end_the_process(id: u32) {
     assert!(TerminateProcess(process, 1) != 0);
     assert_eq!(WaitForSingleObject(process, 10_000), WAIT_OBJECT_0);
     CloseHandle(process);
+  }
+}
+
+#[cfg(not(windows))]
+fn end_the_process(id: u32) {
+  // It is a child of ours, and whoever has started it clears it away later.
+  // SAFETY: the calls take numbers, and `about` outlives them.
+  unsafe {
+    assert_eq!(libc::kill(id.cast_signed(), libc::SIGKILL), 0);
+    let mut about = std::mem::zeroed();
+    assert_eq!(
+      libc::waitid(libc::P_PID, id, &mut about, libc::WEXITED | libc::WNOWAIT),
+      0
+    );
   }
 }
 
@@ -490,7 +518,10 @@ async fn computer_says_when_its_program_cannot_be_started() {
     arguments: Vec::new(),
   };
   let chat = Chat::with(none, names_nothing(Form::Script), asked).await;
-  refused(chat.runs("1").await, "The apps on this PC cannot be used: ");
+  refused(
+    chat.runs("1").await,
+    &format!("The apps on this {COMPUTER} cannot be used: "),
+  );
 
   // It ends at once, for no test has this name.
   let (_, asked) = unbounded_channel();
@@ -543,7 +574,7 @@ async fn computer_takes_a_script_or_a_list_as_it_was_set_up() {
 #[tokio::test]
 async fn computer_allows_the_programs_that_are_named_and_not_their_names() {
   let named = Named(vec![
-    Program::File(r"C:\Windows\System32\notepad.exe".into()),
+    Program::File(EDITOR.into()),
     Program::AppId("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into()),
   ]);
   let app = |name: &str, program: Program| App {
@@ -551,20 +582,17 @@ async fn computer_allows_the_programs_that_are_named_and_not_their_names() {
     program,
     signer: None,
   };
-  let same = app(
-    "Anything",
-    Program::File(r"c:\windows\system32\..\System32\NOTEPAD.EXE".into()),
-  );
-  let other = app("Notepad", Program::File(r"D:\notepad.exe".into()));
+  let same = app("Anything", Program::File(EDITOR_IN_OTHER_WORDS.into()));
+  let other = app("Notepad", Program::File(NOT_THE_EDITOR.into()));
   for wish in [Wish::App, Wish::MouseAndKeyboard] {
     assert_eq!(named.may(&who("tester"), &wish(same.clone())).await, Ok(()));
     assert_eq!(
       named.may(&who("tester"), &wish(other.clone())).await,
-      Err(
-        "Notepad is not one of the apps that may be used here. These are: notepad.exe, \
-         Microsoft.WindowsCalculator_8wekyb3d8bbwe!App."
-          .into()
-      )
+      Err(format!(
+        "Notepad is not one of the apps that may be used here. These are: {}, \
+           Microsoft.WindowsCalculator_8wekyb3d8bbwe!App.",
+        Path::new(EDITOR).file_name().unwrap().display()
+      ))
     );
   }
 }
@@ -594,8 +622,84 @@ async fn computer_is_described_in_as_much_as_a_model_gets() {
   }
 }
 
+/// It opens a window on the screen. Of all apps this one can do no harm: it only counts.
+#[tokio::test]
+#[cfg(target_os = "macos")]
+#[ignore = "opens the calculator on the screen and uses it, and needs the permissions of macOS"]
+async fn live_computer_counts_with_the_calculator() {
+  let (_, asked) = unbounded_channel();
+  let named = Named(vec![Program::File("/System/Applications/Calculator.app".into())]);
+  let chat = Chat::with(real(), proof(Arc::new(named), Form::Script), asked).await;
+  let looked = chat
+    .runs("show(computer.open('Calculator').window().look({ picture: true }))")
+    .await;
+  println!("{}", looked.text);
+  assert!(!looked.failed, "{}", looked.text);
+  assert_eq!(looked.images.len(), 1, "{}", looked.text);
+  let code = "
+    const win = computer.open('Calculator').window();
+    for (const sign of '12*12=') win.key(sign);
+    win.waitFor({ text: '144' }, 5);
+    show(win.look());";
+  let counted = chat.runs(code).await;
+  println!("{}", counted.text);
+  assert!(!counted.failed, "{}", counted.text);
+  let closed = chat.runs("computer.open('Calculator').window().key('cmd+w')").await;
+  assert!(!closed.failed, "{}", closed.text);
+}
+
+/// It opens a file of its own on the screen, and writes only into that.
+#[tokio::test]
+#[cfg(target_os = "macos")]
+#[ignore = "opens TextEdit on the screen and writes into it, and needs the permissions of macOS"]
+async fn live_computer_writes_and_saves_in_text_edit() {
+  let folder = tempfile::tempdir().unwrap();
+  let file = folder.path().join("simpleharness-live.txt");
+  let lines: String = (1..=80).map(|line| format!("line {line}\n")).collect();
+  std::fs::write(&file, lines).unwrap();
+  let opened = std::process::Command::new("/usr/bin/open")
+    .args(["-a", "TextEdit"])
+    .arg(&file)
+    .status();
+  assert!(opened.unwrap().success());
+
+  let (_, asked) = unbounded_channel();
+  let named = Named(vec![Program::File("/System/Applications/TextEdit.app".into())]);
+  let chat = Chat::with(real(), proof(Arc::new(named), Form::Script), asked).await;
+  let ours = |code: &str| {
+    format!(
+      "const app = computer.open('TextEdit');
+      const win = app.windows().find(win => win.title.includes('simpleharness-live'));
+      const number = (look, name) => look.split('\\n').find(line => name.test(line)).match(/\\d+/)[0];
+      {code}"
+    )
+  };
+  let steps = [
+    "show(win.look({ picture: true }));",
+    "const pane = () => number(win.look(), /\\d+ pane /); win.scroll(pane(), { down: 10 }); win.waitFor({ gone: 'at 0 %' }, 5);
+     win.scroll(pane(), { up: 30 }); show(win.look({ picture: true }));",
+    "win.drag([20, 60], [300, 200]); show(win.look({ picture: true }));",
+    "win.click([200, 120]); win.key('cmd+a'); win.type('Привіт, Mac! 12×12 \"144\" 🙂\\nSecond line');
+     win.waitFor({ text: 'Second line' }, 5); show(win.look({ picture: true }));",
+    "const menu = number(win.look(), /menu item \"File\"/); const save = number(win.look({ inside: menu }), /\\d+ menu item \"Save/);
+     win.press(save);",
+    "win.key('alt+shift+cmd+s'); win.waitFor({ control: 'Cancel' }, 5); show(win.look());",
+    "win.press(number(win.look(), /button \"Cancel\"/)); win.waitFor({ gone: 'Cancel' }, 5);",
+  ];
+  for step in steps {
+    let done = chat.runs(&ours(step)).await;
+    println!("{}", done.text);
+    assert!(!done.failed, "{}", done.text);
+  }
+  let closed = chat.runs(&ours("win.key('cmd+w');")).await;
+  assert!(!closed.failed, "{}", closed.text);
+  let saved = std::fs::read_to_string(&file).unwrap();
+  assert_eq!(saved, "Привіт, Mac! 12×12 \"144\" 🙂\nSecond line");
+}
+
 /// It opens a window on the screen. Of all apps this one can do no harm: it only collects characters.
 #[tokio::test]
+#[cfg(windows)]
 #[ignore = "opens the character map on the screen and writes into it"]
 async fn live_computer_writes_into_the_character_map() {
   let (_, asked) = unbounded_channel();
