@@ -1,9 +1,10 @@
 use std::collections::HashSet;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use reqwest::{Client, StatusCode, redirect};
+use reqwest::{Client, redirect};
 use serde_json::{Value, json};
 use simpleharness_link::crash::{self, Broke, Crash};
 use simpleharness_link::messages::Refusal;
@@ -22,23 +23,16 @@ const ADDRESS: &str = "https://errors.lurq.dev/api/4/store/";
 /// It only lets one send, and stands in every copy of the app.
 const KEY: &str = "b4c10ab5152a47f3a4cf0a44124323e2";
 const PATIENCE: Duration = Duration::from_secs(20);
-/// Of those that nobody has asked for, also over several runs of the runner.
-const MOST_TRIES: u32 = 5;
+const PATIENCE_TO_CONNECT: Duration = Duration::from_secs(10);
+/// Over all runs of the runner.
+const MOST_FAILURES: u32 = 5;
 /// Where a linker puts a program. Windows moves it at each start, and where to is nobody's business.
 const BEGINS: u64 = 0x1_4000_0000;
 
 struct NotSent {
   why: String,
-  is_for_good: bool,
-}
-
-impl NotSent {
-  fn now(why: String) -> Self {
-    Self {
-      why,
-      is_for_good: false,
-    }
-  }
+  /// Whoever waits in vain for an answer does not know.
+  may_have_arrived: bool,
 }
 
 #[derive(Clone)]
@@ -62,8 +56,14 @@ impl Reports {
   }
 
   async fn send(&self, crash: &Crash) -> Result<(), NotSent> {
-    let address = Url::parse(&self.address).map_err(|error| NotSent::now(error.to_string()))?;
-    let client = Client::builder().timeout(PATIENCE).redirect(redirect::Policy::none());
+    let address = Url::parse(&self.address).map_err(|error| NotSent {
+      why: error.to_string(),
+      may_have_arrived: false,
+    })?;
+    let client = Client::builder()
+      .timeout(PATIENCE)
+      .connect_timeout(PATIENCE_TO_CONNECT)
+      .redirect(redirect::Policy::none());
     let sent = async {
       let who = format!("Sentry sentry_version=7, sentry_client=simpleharness/1, sentry_key={KEY}");
       let client = past_proxy(client, &address).build()?;
@@ -73,16 +73,15 @@ impl Reports {
         .json(&event(crash));
       asked.send().await
     };
-    let answer = sent.await;
-    let status = answer
-      .map_err(|error: reqwest::Error| NotSent::now(error.without_url().to_string()))?
-      .status();
-    let may_be_later = [StatusCode::REQUEST_TIMEOUT, StatusCode::TOO_MANY_REQUESTS];
-    match status.is_success() {
+    let answer = sent.await.map_err(|error: reqwest::Error| NotSent {
+      may_have_arrived: !(error.is_connect() || error.is_builder()),
+      why: error.without_url().to_string(),
+    })?;
+    match answer.status().is_success() {
       true => Ok(()),
       false => Err(NotSent {
-        why: status.to_string(),
-        is_for_good: status.is_client_error() && !may_be_later.contains(&status),
+        why: answer.status().to_string(),
+        may_have_arrived: true,
       }),
     }
   }
@@ -115,13 +114,16 @@ fn event(crash: &Crash) -> Value {
     "environment": "production",
     "release": format!("simpleharness@{}", crash.version),
     "tags": { "program": crash.program },
-    "fingerprint": [crash.program, what, place],
     "contexts": {
       "os": { "type": "os", "name": crash.system },
       "device": { "type": "device", "arch": crash.arch },
     },
     "exception": { "values": [broken] },
   });
+  // Without it GlitchTip goes by the way, which tells those apart whose place is not known.
+  if crash.broke != Broke::Somewhere {
+    event["fingerprint"] = json!([crash.program, what, place]);
+  }
   if let Some(build) = &crash.build {
     event["debug_meta"] = json!({ "images": [{
       "type": "pe",
@@ -242,20 +244,14 @@ impl Crashes {
 
   async fn tries(&self, crash: &Crash) {
     let Some(reports) = &self.reports else { return };
-    let counted = {
-      let (data, crash) = (self.data.clone(), crash.clone());
-      spawn_blocking(move || crash::count_try(&data, &crash)).await
-    };
-    let tries = match counted {
-      Ok(Ok(tries)) => tries,
-      Ok(Err(error)) => {
-        tracing::warn!(%error, "a crash is not reported, for its tries cannot be counted");
-        return;
-      }
-      Err(_) => return,
-    };
-    if tries > MOST_TRIES {
-      self.settles(crash).await;
+    let may_have_arrived = self.notes(crash, |data, crash| Ok(crash::may_have_arrived(data, crash)));
+    match may_have_arrived.await {
+      Some(false) => {}
+      Some(true) => return self.settles(crash).await,
+      None => return,
+    }
+    // What cannot be noted would be sent again after a restart.
+    if self.notes(crash, crash::goes_out).await.is_none() {
       return;
     }
     let mut settings = self.settings.follow();
@@ -266,13 +262,32 @@ impl Crashes {
     };
     match sent {
       Ok(()) => self.settles(crash).await,
-      Err(NotSent { why, is_for_good }) => {
-        let is_given_up = is_for_good || tries == MOST_TRIES;
-        tracing::warn!(why, is_given_up, "a crash is not reported");
+      Err(NotSent { why, may_have_arrived }) => {
+        tracing::warn!(why, may_have_arrived, "a crash is not reported");
+        let is_given_up = may_have_arrived || {
+          let failures = self.notes(crash, crash::did_not_arrive).await;
+          failures.is_some_and(|failures| failures >= MOST_FAILURES)
+        };
         if is_given_up {
           self.settles(crash).await;
         }
       }
+    }
+  }
+
+  async fn notes<T: Send + 'static>(
+    &self,
+    crash: &Crash,
+    note: impl FnOnce(&Path, &Crash) -> io::Result<T> + Send + 'static,
+  ) -> Option<T> {
+    let (data, crash) = (self.data.clone(), crash.clone());
+    match spawn_blocking(move || note(&data, &crash)).await {
+      Ok(Ok(noted)) => Some(noted),
+      Ok(Err(error)) => {
+        tracing::warn!(%error, "what became of a crash cannot be noted");
+        None
+      }
+      Err(_) => None,
     }
   }
 
@@ -315,8 +330,12 @@ impl Crashes {
 
   async fn sends_as_asked(&self, crash: &Crash) -> Result<(), Refusal> {
     let Some(reports) = &self.reports else { return Ok(()) };
-    if let Err(NotSent { why, .. }) = reports.send(crash).await {
-      tracing::warn!(why, "a crash is not reported");
+    self.notes(crash, crash::goes_out).await;
+    if let Err(NotSent { why, may_have_arrived }) = reports.send(crash).await {
+      tracing::warn!(why, may_have_arrived, "a crash is not reported");
+      if !may_have_arrived {
+        self.notes(crash, crash::did_not_arrive).await;
+      }
       return Err(not_sent());
     }
     self.settles(crash).await;
@@ -407,10 +426,7 @@ impl Crashes {
       let mut settled = self.settled.lock().unwrap_or_else(PoisonError::into_inner);
       settled.insert(crash.number.clone());
     }
-    let (data, crash) = (self.data.clone(), crash.clone());
-    if let Ok(Err(error)) = spawn_blocking(move || crash::settle(&data, &crash)).await {
-      tracing::warn!(%error, "a crash cannot be forgotten");
-    }
+    self.notes(crash, crash::settle).await;
   }
 
   fn says(&self, crash: Option<Box<Crash>>) {
@@ -463,6 +479,16 @@ mod tests {
     assert_eq!(image["debug_id"], "63899386-2a1c-1dcb-4c4c-44205044422e-1");
     assert_eq!(event["release"], "simpleharness@1.0.0");
     assert_eq!(event["timestamp"], 1_798_634_000);
+  }
+
+  #[test]
+  fn crashes_at_places_that_are_not_known_are_told_apart_by_their_way() {
+    assert!(event(&crash(Broke::Somewhere, &[1])).get("fingerprint").is_none());
+    let known = event(&crash(Broke::At("app/src/start.rs:12".into()), &[1]));
+    assert_eq!(
+      known["fingerprint"],
+      json!(["simpleharness", "Panic", "app/src/start.rs:12"])
+    );
   }
 
   #[test]

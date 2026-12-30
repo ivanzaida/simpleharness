@@ -22,6 +22,7 @@ const FATE: &str = "crash.fate.json";
 const FATE_BEING_WRITTEN: &str = "crash.fate.new.json";
 const LARGEST: u64 = 64 * 1024;
 const MOST_PLACES: usize = 128;
+const PLACES: &[(&str, usize)] = include!(concat!(env!("OUT_DIR"), "/places.rs"));
 pub const UNKNOWN_CODE: &str = "an unknown code";
 /// In milliseconds. A panic that ends the program leaves a record of Windows as well, which says less.
 const OF_THE_SAME: u64 = 60_000;
@@ -54,9 +55,18 @@ pub enum Broke {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Fate {
   number: String,
+  program: String,
   when: u64,
-  tries: u32,
-  is_settled: bool,
+  failures: u32,
+  stands: Stands,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Stands {
+  Waits,
+  MayHaveArrived,
+  Settled,
 }
 
 struct Standing {
@@ -73,48 +83,66 @@ pub(crate) fn broke_here(folder: &Path, program: Program, place: Option<String>)
   let Some(Standing { build, way }) = system::standing() else {
     return Ok(());
   };
-  let broke = place.map_or(Broke::Somewhere, Broke::At);
+  let broke = place.map_or(Broke::Somewhere, Broke::At).without_strange_places();
   keep(folder, &Crash::of(program, SystemTime::now(), broke, build, way)?)
 }
 
 pub fn was_ended(folder: &Path, program: Program, when: SystemTime, code: &str) -> io::Result<()> {
   let ended = Crash::of(program, when, Broke::EndedWith(code.to_owned()), None, Vec::new())?;
-  let kept = find(folder)?.map(|kept| kept.when);
-  let settled = fate(folder).filter(|fate| fate.is_settled).map(|fate| fate.when);
-  match kept.max(settled) {
-    Some(before) if before.saturating_add(OF_THE_SAME) >= ended.when => Ok(()),
-    _ => keep(folder, &ended),
+  let is_the_same =
+    |program: &str, when: u64| program == ended.program && when.saturating_add(OF_THE_SAME) >= ended.when;
+  let is_told_of = match find(folder)? {
+    Some(kept) => kept.when >= ended.when || is_the_same(&kept.program, kept.when),
+    None => false,
+  };
+  let settled = fate(folder).filter(|fate| fate.stands == Stands::Settled);
+  if is_told_of || settled.is_some_and(|fate| is_the_same(&fate.program, fate.when)) {
+    return Ok(());
   }
+  keep(folder, &ended)
 }
 
 /// `None` as well for a file that no program of ours can have written, and for a crash that is settled.
 pub fn find(folder: &Path) -> io::Result<Option<Crash>> {
   let kept = read::<Crash>(&folder.join(FILE))?.filter(Crash::is_ours);
-  let is_settled = |crash: &Crash| fate(folder).is_some_and(|fate| fate.is_settled && fate.number == crash.number);
-  Ok(kept.filter(|crash| !is_settled(crash)))
+  let kept = kept.map(|crash| Crash {
+    broke: crash.broke.without_strange_places(),
+    ..crash
+  });
+  Ok(kept.filter(|crash| fate_of(folder, crash).stands != Stands::Settled))
 }
 
-/// Counts before the try, so that one which ends the program counts too.
-pub fn count_try(folder: &Path, crash: &Crash) -> io::Result<u32> {
-  let before = fate(folder).filter(|fate| fate.number == crash.number);
-  let tries = before.map_or(0, |fate| fate.tries).saturating_add(1);
+pub fn may_have_arrived(folder: &Path, crash: &Crash) -> bool {
+  fate_of(folder, crash).stands == Stands::MayHaveArrived
+}
+
+/// Before it is sent, so that nobody sends it again by itself if the program ends meanwhile.
+pub fn goes_out(folder: &Path, crash: &Crash) -> io::Result<()> {
   let fate = Fate {
-    number: crash.number.clone(),
-    when: crash.when,
-    tries,
-    is_settled: false,
+    stands: Stands::MayHaveArrived,
+    ..fate_of(folder, crash)
+  };
+  put(folder, FATE_BEING_WRITTEN, FATE, &fate)
+}
+
+/// Only if that is certain. Gives back how often this has happened.
+pub fn did_not_arrive(folder: &Path, crash: &Crash) -> io::Result<u32> {
+  let before = fate_of(folder, crash);
+  let failures = before.failures.saturating_add(1);
+  let fate = Fate {
+    failures,
+    stands: Stands::Waits,
+    ..before
   };
   put(folder, FATE_BEING_WRITTEN, FATE, &fate)?;
-  Ok(tries)
+  Ok(failures)
 }
 
 /// It is not found again even if its file cannot be removed. Another one that has come meanwhile stays.
 pub fn settle(folder: &Path, crash: &Crash) -> io::Result<()> {
   let fate = Fate {
-    number: crash.number.clone(),
-    when: crash.when,
-    tries: 0,
-    is_settled: true,
+    stands: Stands::Settled,
+    ..fate_of(folder, crash)
   };
   let noted = put(folder, FATE_BEING_WRITTEN, FATE, &fate);
   let file = folder.join(FILE);
@@ -128,6 +156,17 @@ pub fn settle(folder: &Path, crash: &Crash) -> io::Result<()> {
 
 fn fate(folder: &Path) -> Option<Fate> {
   read(&folder.join(FATE)).ok().flatten()
+}
+
+fn fate_of(folder: &Path, crash: &Crash) -> Fate {
+  let known = fate(folder).filter(|fate| fate.number == crash.number);
+  known.unwrap_or_else(|| Fate {
+    number: crash.number.clone(),
+    program: crash.program.clone(),
+    when: crash.when,
+    failures: 0,
+    stands: Stands::Waits,
+  })
 }
 
 fn read<T: DeserializeOwned>(file: &Path) -> io::Result<Option<T>> {
@@ -186,19 +225,27 @@ fn is_place(text: &str) -> bool {
   let Some((file, line)) = text.rsplit_once(':') else {
     return false;
   };
-  let parts: Vec<_> = file.split('/').collect();
-  let is_name = |part: &&str| {
-    let is_plain = |letter: u8| letter.is_ascii_alphanumeric() || b"_-.".contains(&letter);
-    (1..=64).contains(&part.len()) && !part.starts_with('.') && part.bytes().all(is_plain)
+  let Ok(known) = PLACES.binary_search_by_key(&file, |(file, _)| file) else {
+    return false;
   };
-  parts.len() <= 3 && parts.iter().all(is_name) && file.ends_with(".rs") && is_number(line, 7)
+  is_number(line, 7)
+    && line
+      .parse()
+      .is_ok_and(|line: usize| (1..=PLACES[known].1).contains(&line))
 }
 
 impl Broke {
+  /// Such a name can be anybody's. One of a dependency or of another version is lost by that too, but the way leads there.
+  fn without_strange_places(self) -> Self {
+    match self {
+      Self::At(place) if !is_place(&place) => Self::Somewhere,
+      broke => broke,
+    }
+  }
+
   fn is_ours(&self) -> bool {
     match self {
-      Self::At(place) => is_place(place),
-      Self::Somewhere => true,
+      Self::At(_) | Self::Somewhere => true,
       Self::EndedWith(code) => code == UNKNOWN_CODE || code.strip_prefix("0x").is_some_and(|code| is_hex(code, 16)),
     }
   }
@@ -280,7 +327,7 @@ mod tests {
 
   fn of_now(broke: Broke) -> Crash {
     let build = Some("63899386-2a1c-1dcb-4c4c-44205044422e-1".into());
-    Crash::of(Program::Runner, SystemTime::now(), broke, build, vec![1]).unwrap()
+    Crash::of(Program::Window, SystemTime::now(), broke, build, vec![1]).unwrap()
   }
 
   #[test]
@@ -319,12 +366,55 @@ mod tests {
   }
 
   #[test]
-  fn tries_are_counted_for_each_crash() {
+  fn end_of_the_window_is_told_of_also_just_after_a_crash_of_the_runner() {
+    for is_settled in [true, false] {
+      let folder = tempfile::tempdir().unwrap();
+      let of_runner = Crash {
+        program: Program::Runner.name().into(),
+        ..of_now(Broke::Somewhere)
+      };
+      keep(folder.path(), &of_runner).unwrap();
+      if is_settled {
+        settle(folder.path(), &of_runner).unwrap();
+      }
+      let when = UNIX_EPOCH + Duration::from_millis(of_runner.when) + Duration::from_secs(5);
+      was_ended(folder.path(), Program::Window, when, "0xc0000409").unwrap();
+      let found = find(folder.path()).unwrap().unwrap();
+      assert_eq!(found.program, Program::Window.name());
+    }
+  }
+
+  #[test]
+  fn failures_are_counted_for_each_crash() {
     let folder = tempfile::tempdir().unwrap();
     let (one, other) = (of_now(Broke::Somewhere), of_now(Broke::Somewhere));
-    assert_eq!(count_try(folder.path(), &one).unwrap(), 1);
-    assert_eq!(count_try(folder.path(), &one).unwrap(), 2);
-    assert_eq!(count_try(folder.path(), &other).unwrap(), 1);
+    for failures in 1..=2 {
+      goes_out(folder.path(), &one).unwrap();
+      assert!(may_have_arrived(folder.path(), &one));
+      assert_eq!(did_not_arrive(folder.path(), &one).unwrap(), failures);
+      assert!(!may_have_arrived(folder.path(), &one));
+    }
+    assert_eq!(did_not_arrive(folder.path(), &other).unwrap(), 1);
+  }
+
+  #[test]
+  fn place_that_is_not_in_our_code_is_not_named() {
+    let folder = tempfile::tempdir().unwrap();
+    for place in [
+      r"C:\Users\kim\a.rs:1",
+      "Jane/Payroll/bonus.rs:7",
+      "core/src/bonus.rs:7",
+      "core/src/work.rs",
+      "core/src/work.rs:0",
+      "core/src/work.rs:5551234",
+      "core/src/work.rs:12 of Kim",
+      "core/src/../work.rs:12",
+    ] {
+      let crash = of_now(Broke::At(place.into()));
+      keep(folder.path(), &crash).unwrap();
+      let found = find(folder.path()).unwrap().unwrap();
+      assert_eq!(found.broke, Broke::Somewhere, "{place}");
+    }
   }
 
   #[test]
@@ -333,7 +423,7 @@ mod tests {
     for broke in [
       Broke::Somewhere,
       Broke::At("core/src/work.rs:12".into()),
-      Broke::At("main.rs:1".into()),
+      Broke::At("src/work/crashes.rs:1".into()),
       Broke::EndedWith("0xc0000409".into()),
       Broke::EndedWith(UNKNOWN_CODE.into()),
     ] {
@@ -347,7 +437,7 @@ mod tests {
   fn crash_with_a_value_that_we_do_not_write_is_none() {
     type Spoils = fn(&mut Crash);
     let folder = tempfile::tempdir().unwrap();
-    let spoils: [(&str, Spoils); 17] = [
+    let spoils: [(&str, Spoils); 11] = [
       ("number", |crash| crash.number = "kim".into()),
       ("program", |crash| crash.program = "notepad".into()),
       ("version", |crash| crash.version = "1.0.0 of Kim".into()),
@@ -358,22 +448,6 @@ mod tests {
       }),
       ("system", |crash| crash.system = "Windows 11, 26300, PC of Kim".into()),
       ("when", |crash| crash.when = u64::MAX),
-      ("place with a drive", |crash| {
-        crash.broke = Broke::At(r"C:\Users\kim\a.rs:1".into())
-      }),
-      ("place too deep", |crash| {
-        crash.broke = Broke::At("Users/kim/src/a.rs:1".into())
-      }),
-      ("place with a space", |crash| {
-        crash.broke = Broke::At("src/my plan.rs:1".into())
-      }),
-      ("place above", |crash| crash.broke = Broke::At("../a.rs:1".into())),
-      ("place that is no code", |crash| {
-        crash.broke = Broke::At("kim/plan.docx:1".into())
-      }),
-      ("place without a line", |crash| {
-        crash.broke = Broke::At("src/a.rs".into())
-      }),
       ("code", |crash| crash.broke = Broke::EndedWith("Kim".into())),
       ("empty code", |crash| crash.broke = Broke::EndedWith("0x".into())),
       ("way", |crash| crash.way = vec![1; MOST_PLACES + 1]),

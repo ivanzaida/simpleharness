@@ -30,7 +30,8 @@ use super::updates::nothing_comes;
 #[derive(Clone)]
 struct Heard {
   got: Arc<Mutex<Vec<Value>>>,
-  says: Arc<Mutex<StatusCode>>,
+  /// `None` ends the connection without an answer.
+  says: Arc<Mutex<Option<StatusCode>>>,
   answers: watch::Sender<bool>,
 }
 
@@ -61,6 +62,7 @@ async fn hears(State(heard): State<Heard>, headers: HeaderMap, event: String) ->
   let mut answers = heard.answers.subscribe();
   answers.wait_for(|answers| *answers).await.unwrap();
   let says = *heard.says.lock().unwrap();
+  let says = says.expect("the test wants no answer");
   (says, [("Location", "/api/4/store/")])
 }
 
@@ -69,7 +71,7 @@ impl World {
     let server = Runtime::new().unwrap();
     let heard = Heard {
       got: Arc::default(),
-      says: Arc::new(Mutex::new(StatusCode::OK)),
+      says: Arc::new(Mutex::new(Some(StatusCode::OK))),
       answers: watch::Sender::new(true),
     };
     let listener = server.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
@@ -94,10 +96,12 @@ impl World {
   fn breaks(&self) {
     std::fs::create_dir_all(self.data()).unwrap();
     report(&self.data(), Program::Window, Some(Location::caller())).unwrap();
+    assert_eq!(find(&self.data()).unwrap().unwrap().broke, Broke::Somewhere);
+    self.spoils("broke", json!({ "at": "core/src/work.rs:12" }));
   }
 
-  fn says(&self, status: StatusCode) {
-    *self.heard.says.lock().unwrap() = status;
+  fn says(&self, status: impl Into<Option<StatusCode>>) {
+    *self.heard.says.lock().unwrap() = status.into();
   }
 
   fn answers(&self, answers: bool) {
@@ -112,6 +116,11 @@ impl World {
     let mut crash: Value = serde_json::from_slice(&fs::read(self.file()).unwrap()).unwrap();
     crash[field] = value;
     fs::write(self.file(), crash.to_string()).unwrap();
+  }
+
+  fn failures(&self) -> Option<u64> {
+    let fate = fs::read(self.data().join("crash.fate.json")).ok()?;
+    serde_json::from_slice::<Value>(&fate).ok()?["failures"].as_u64()
   }
 
   fn got(&self) -> Vec<Value> {
@@ -259,22 +268,32 @@ fn crash_is_sent_by_itself_with_always_and_never_with_never() {
 
 #[test]
 fn crash_with_words_of_a_person_is_neither_shown_nor_sent() {
-  for (field, value) in [
-    ("system", json!("Windows 11, 26300, the PC of Jane")),
-    ("broke", json!({ "at": r"C:\Users\Jane\plan.rs:1" })),
-  ] {
-    let world = World::new();
-    world.breaks();
-    world.spoils(field, value);
-    world.runs(async |near| {
-      let one = Screen::following(near).await;
-      assert!(one.crash.is_none(), "{field}");
-      one.change(Change::CrashReports(CrashReports::Always)).await;
-      Screen::following(near).await;
-      nothing_comes().await;
-    });
-    assert!(world.got().is_empty(), "{field}");
-  }
+  let world = World::new();
+  world.breaks();
+  world.spoils("system", json!("Windows 11, 26300, the PC of Jane"));
+  world.runs(async |near| {
+    let one = Screen::following(near).await;
+    assert!(one.crash.is_none());
+    one.change(Change::CrashReports(CrashReports::Always)).await;
+    Screen::following(near).await;
+    nothing_comes().await;
+  });
+  assert!(world.got().is_empty());
+}
+
+#[test]
+fn place_that_is_not_in_our_code_is_neither_shown_nor_sent() {
+  let world = World::new();
+  world.breaks();
+  world.spoils("broke", json!({ "at": "Jane/Payroll/bonus.rs:7" }));
+  world.runs(async |near| {
+    let one = Screen::following(near).await;
+    assert_eq!(one.crash.as_ref().unwrap().broke, Broke::Somewhere);
+    one.change(Change::CrashReports(CrashReports::Always)).await;
+    until(|| world.got().len() == 1).await;
+  });
+  let sent = world.got()[0].to_string();
+  assert!(!sent.contains("Jane") && !sent.contains("bonus"), "{sent}");
 }
 
 #[test]
@@ -390,11 +409,12 @@ fn crash_on_its_way_by_itself_is_not_asked_about() {
     let mut other = Screen::following(near).await;
     assert!(other.crash.is_none());
 
-    // It did not arrive, so now it is a question.
     world.says(StatusCode::BAD_GATEWAY);
     world.answers(true);
-    other.until(|other| other.crash.is_some()).await;
+    until(|| find(&world.data()).unwrap().is_none()).await;
     nothing_comes().await;
+    other = Screen::following(near).await;
+    assert!(other.crash.is_none());
   });
   assert_eq!(world.got().len(), 1);
 }
@@ -422,40 +442,112 @@ fn never_takes_back_a_crash_that_is_on_its_way_by_itself() {
 }
 
 #[test]
-fn crash_that_the_server_does_not_want_is_sent_by_itself_once() {
+fn crash_that_may_have_arrived_is_not_sent_by_itself_again() {
+  let answers = [
+    None,
+    Some(StatusCode::FOUND),
+    Some(StatusCode::FORBIDDEN),
+    Some(StatusCode::TOO_MANY_REQUESTS),
+    Some(StatusCode::BAD_GATEWAY),
+  ];
+  for says in answers {
+    let world = World::new();
+    world.breaks();
+    world.says(says);
+    world.runs(async |near| {
+      let one = Screen::following(near).await;
+      one.change(Change::CrashReports(CrashReports::Always)).await;
+      until(|| find(&world.data()).unwrap().is_none()).await;
+    });
+    world.runs(async |near| {
+      Screen::following(near).await;
+      nothing_comes().await;
+    });
+    assert_eq!(world.got().len(), 1, "{says:?}");
+  }
+}
+
+#[test]
+fn crash_is_not_sent_by_itself_again_after_the_runner_has_ended_meanwhile() {
   let world = World::new();
   world.breaks();
-  world.says(StatusCode::FORBIDDEN);
+  world.answers(false);
   world.runs(async |near| {
     let one = Screen::following(near).await;
     one.change(Change::CrashReports(CrashReports::Always)).await;
-    until(|| find(&world.data()).unwrap().is_none()).await;
+    until(|| world.got().len() == 1).await;
+  });
+  world.answers(true);
+  world.runs(async |near| {
     Screen::following(near).await;
-    nothing_comes().await;
+    until(|| find(&world.data()).unwrap().is_none()).await;
   });
   assert_eq!(world.got().len(), 1);
 }
 
 #[test]
-fn crash_that_does_not_arrive_is_sent_by_itself_five_times_at_most() {
+fn crash_that_may_have_arrived_goes_out_again_only_if_the_person_sends_it() {
   let world = World::new();
   world.breaks();
-  world.says(StatusCode::FOUND);
+  world.says(None);
+  world.runs(async |near| {
+    let one = Screen::following(near).await;
+    for _ in 0..2 {
+      one.refused(send(&one, false)).await;
+    }
+    assert_eq!(world.got().len(), 2);
+    one.change(Change::CrashReports(CrashReports::Always)).await;
+    until(|| find(&world.data()).unwrap().is_none()).await;
+  });
+  assert_eq!(world.got().len(), 2);
+}
+
+#[test]
+fn crash_that_does_not_arrive_is_sent_by_itself_five_times_at_most() {
+  let mut world = World::new();
+  world.breaks();
+  let there = world.address.clone();
+  let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+  world.address = format!("http://{}/", nobody.local_addr().unwrap());
+  drop(nobody);
   world.runs(async |near| {
     let one = Screen::following(near).await;
     one.change(Change::CrashReports(CrashReports::Always)).await;
-    until(|| world.got().len() == 1).await;
-    nothing_comes().await;
-    assert_eq!(world.got().len(), 1);
+    until(|| world.failures() == Some(1)).await;
   });
-  for _ in 0..6 {
+  for tries in 2..=5 {
+    assert!(find(&world.data()).unwrap().is_some());
     world.runs(async |near| {
       Screen::following(near).await;
-      nothing_comes().await;
+      until(|| world.failures() == Some(tries)).await;
+      until(|| find(&world.data()).unwrap().is_none() == (tries == 5)).await;
     });
   }
-  assert_eq!(world.got().len(), 5);
   assert_eq!(find(&world.data()).unwrap(), None);
+  world.address = there;
+  world.runs(async |near| {
+    Screen::following(near).await;
+    nothing_comes().await;
+  });
+  assert!(world.got().is_empty());
+}
+
+#[test]
+fn crash_that_did_not_arrive_is_sent_by_itself_with_the_next_window() {
+  let mut world = World::new();
+  world.breaks();
+  let there = std::mem::replace(&mut world.address, "http://127.0.0.1:1/".into());
+  world.runs(async |near| {
+    let one = Screen::following(near).await;
+    one.refused(send(&one, false)).await;
+    one.change(Change::CrashReports(CrashReports::Always)).await;
+    until(|| world.failures() == Some(2)).await;
+  });
+  world.address = there;
+  world.runs(async |near| {
+    Screen::following(near).await;
+    until(|| world.got().len() == 1).await;
+  });
 }
 
 #[test]
