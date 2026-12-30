@@ -648,6 +648,55 @@ async fn live_computer_counts_with_the_calculator() {
   assert!(!closed.failed, "{}", closed.text);
 }
 
+/// It opens a file of its own on the screen, and writes only into that.
+#[tokio::test]
+#[cfg(target_os = "macos")]
+#[ignore = "opens TextEdit on the screen and writes into it, and needs the permissions of macOS"]
+async fn live_computer_writes_and_saves_in_text_edit() {
+  let folder = tempfile::tempdir().unwrap();
+  let file = folder.path().join("simpleharness-live.txt");
+  let lines: String = (1..=80).map(|line| format!("line {line}\n")).collect();
+  std::fs::write(&file, lines).unwrap();
+  let opened = std::process::Command::new("/usr/bin/open")
+    .args(["-a", "TextEdit"])
+    .arg(&file)
+    .status();
+  assert!(opened.unwrap().success());
+
+  let (_, asked) = unbounded_channel();
+  let named = Named(vec![Program::File("/System/Applications/TextEdit.app".into())]);
+  let chat = Chat::with(real(), proof(Arc::new(named), Form::Script), asked).await;
+  let ours = |code: &str| {
+    format!(
+      "const app = computer.open('TextEdit');
+      const win = app.windows().find(win => win.title.includes('simpleharness-live'));
+      const number = (look, name) => look.split('\\n').find(line => name.test(line)).match(/\\d+/)[0];
+      {code}"
+    )
+  };
+  let steps = [
+    "show(win.look({ picture: true }));",
+    "const pane = () => number(win.look(), /\\d+ pane /); win.scroll(pane(), { down: 10 }); win.waitFor({ gone: 'at 0 %' }, 5);
+     win.scroll(pane(), { up: 30 }); show(win.look({ picture: true }));",
+    "win.drag([20, 60], [300, 200]); show(win.look({ picture: true }));",
+    "win.click([200, 120]); win.key('cmd+a'); win.type('Привіт, Mac! 12×12 = \"144\" 🙂\\nSecond line');
+     win.waitFor({ text: 'Second line' }, 5); show(win.look({ picture: true }));",
+    "const menu = number(win.look(), /menu item \"File\"/); const save = number(win.look({ inside: menu }), /\\d+ menu item \"Save/);
+     win.press(save);",
+    "win.key('alt+shift+cmd+s'); win.waitFor({ control: 'Cancel' }, 5); show(win.look());",
+    "win.press(number(win.look(), /button \"Cancel\"/)); win.waitFor({ gone: 'Cancel' }, 5);",
+  ];
+  for step in steps {
+    let done = chat.runs(&ours(step)).await;
+    println!("{}", done.text);
+    assert!(!done.failed, "{}", done.text);
+  }
+  let closed = chat.runs(&ours("win.key('cmd+w');")).await;
+  assert!(!closed.failed, "{}", closed.text);
+  let saved = std::fs::read_to_string(&file).unwrap();
+  assert_eq!(saved, "Привіт, Mac! 12×12 = \"144\" 🙂\nSecond line");
+}
+
 /// It opens a window on the screen. Of all apps this one can do no harm: it only collects characters.
 #[tokio::test]
 #[cfg(windows)]

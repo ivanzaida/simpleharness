@@ -582,8 +582,12 @@ fn menus_of(process: u32, until: Instant) -> (Vec<(Raw, Element)>, bool) {
 
 /// As `key` takes it. The bits say what else is held, and one of them that cmd is not.
 fn shortcut(sign: Option<&str>, held: Option<f64>) -> Option<String> {
+  const FN: u32 = 16;
   let sign = sign?.trim().to_lowercase();
   let held = held.unwrap_or_default() as u32;
+  if held & FN != 0 {
+    return None;
+  }
   let names = [(4, "ctrl"), (2, "alt"), (1, "shift")];
   let names = names.iter().filter(|(bit, _)| held & bit != 0).map(|(_, name)| *name);
   let names = names.chain((held & 8 == 0).then_some("cmd"));
@@ -870,6 +874,7 @@ mod tests {
     assert_eq!(shortcut(Some("F"), Some(12.0)).as_deref(), Some("ctrl+f"));
     assert_eq!(shortcut(Some("\u{f704}"), Some(0.0)), None);
     assert_eq!(shortcut(None, Some(0.0)), None);
+    assert_eq!(shortcut(Some("F"), Some(24.0)), None);
   }
 
   #[test]

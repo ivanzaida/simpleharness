@@ -13,8 +13,8 @@ use crate::hands::mac::ax::{self, Element, Value};
 use crate::hands::mac::{bundle, known, server};
 use crate::hands::{Handle, Point};
 
-/// What asks for a password or a finger before something is allowed.
-const ASK_ABOUT_RIGHTS: [&str; 3] = ["SecurityAgent", "coreautha", "universalAccessAuthWarn"];
+/// Not `universalAccessAuthWarn`: its window stays behind the others after the person has allowed us, for days.
+const ASK_ABOUT_RIGHTS: [&str; 2] = ["SecurityAgent", "coreautha"];
 
 pub const HELD: CGEventFlags = CGEventFlags(
   CGEventFlags::MaskShift.0 | CGEventFlags::MaskControl.0 | CGEventFlags::MaskAlternate.0 | CGEventFlags::MaskCommand.0,

@@ -51,8 +51,11 @@ const WAKING_STEP: Duration = Duration::from_millis(100);
 const BLINK_STEP: Duration = Duration::from_millis(50);
 /// A look that begins this soon after a reading has ended does not repeat it. To read a window takes about as long itself.
 const STILL_NEW: Duration = Duration::from_millis(100);
+const CLOSES: Duration = Duration::from_millis(500);
 const BESIDE_A_POINT: i32 = 120;
 const ABOVE_A_POINT: i32 = 24;
+/// On a Mac the bar lies over what scrolls, and fades away a second after that.
+const BAR_THAT_FADES: i32 = if cfg!(windows) { 0 } else { 16 };
 /// At 100 %. Most signs are narrower, and most lines are lower.
 const WIDE_SIGN: f32 = 10.0;
 const HIGH_LINE: f32 = 24.0;
@@ -382,6 +385,7 @@ impl Look for Eyes {
     let stop = &self.asker.stop;
     let mut last: Option<(Vec<Handle>, Rc<Tiles>)> = None;
     let mut watch = None;
+    let mut fails_since = None;
     loop {
       stop.check()?;
       let attached = popups(window)?;
@@ -401,11 +405,17 @@ impl Look for Eyes {
           watch = None;
           let scene = self.camera.take(window, &attached, stop);
           stop.check()?;
-          let scene = scene.map_err(|_| {
-            Trouble::Refused(
+          let Ok(scene) = scene else {
+            // One that closes is still listed for a moment.
+            if fails_since.get_or_insert_with(Instant::now).elapsed() < CLOSES {
+              stop.wait(CLOSES / 20)?;
+              continue;
+            }
+            return Err(Trouble::Refused(
               "The window or its menu cannot be captured to check that it has settled. Look again.".into(),
-            )
-          })?;
+            ));
+          };
+          fails_since = None;
           Rc::new(scene.tiles())
         }
       };
@@ -1681,9 +1691,12 @@ fn around(point: Point, node: Option<&Node>) -> Area {
     return near;
   };
   let has_lines = node.offers.contains(&Offer::Set) || node.offers.contains(&Offer::Scroll);
+  let without_the_bar = seen.width - BAR_THAT_FADES;
+  let is_beside_it = point.x < seen.x + without_the_bar;
   let line = Area {
     y: near.y,
     height: near.height,
+    width: if is_beside_it { without_the_bar } else { seen.width },
     ..seen
   };
   tree::common(if has_lines { line } else { near }, seen).unwrap_or(near)

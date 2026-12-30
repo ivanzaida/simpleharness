@@ -3,7 +3,8 @@ use std::time::Duration;
 
 use simpleharness_link::on_screen::WINDOW_PROPERTY;
 
-use super::mac::{known, server};
+use super::look::popups_front_first;
+use super::mac::{ax, known, server};
 use super::{Area, Handle};
 
 /// As long as the line in a field is there and as long as it is gone, and it fades from one to the other.
@@ -35,11 +36,21 @@ pub fn front() -> Option<Handle> {
   front_of(front_process()?)
 }
 
+/// The one with the keyboard. A panel with tools or the button of the Writing Tools lies above it and never has that.
 fn front_of(process: u32) -> Option<Handle> {
-  let mut windows = server::shown().into_iter();
-  let is_it =
-    |window: &server::Listed| window.process == process && server::OF_APPS.contains(&window.layer) && !is_ours(window);
-  windows.find(is_it).map(|window| window.handle)
+  let mut windows = server::shown();
+  windows.retain(|window| window.process == process && server::OF_APPS.contains(&window.layer) && !is_ours(window));
+  let first = windows.first()?.handle;
+  let focused = || ax::app(process)?.element("AXFocusedWindow")?.window();
+  let is_one = |focused: &Handle| windows.iter().any(|window| window.handle == *focused);
+  let used = (windows.len() > 1).then(focused).flatten().filter(is_one);
+  Some(goes_in_front(used.unwrap_or(first)))
+}
+
+/// What lies over the window comes to the front with it, and then that is the one in front.
+pub fn goes_in_front(window: Handle) -> Handle {
+  let is_one = |popup: &Handle| server::one(*popup).is_some_and(|popup| server::OF_APPS.contains(&popup.layer));
+  popups_front_first(window).into_iter().find(is_one).unwrap_or(window)
 }
 
 /// Also while it is hidden.

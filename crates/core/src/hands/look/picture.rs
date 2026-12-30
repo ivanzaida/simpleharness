@@ -16,9 +16,10 @@ use system::Source;
 pub(super) use system::Watching;
 
 const PRINT: Duration = Duration::from_secs(3);
-/// In a field that has the focus a line blinks. It is two pixels wide, so it never covers more than two of these.
 const TILE_WIDTH: usize = 4;
 const TILE_HEIGHT: usize = 16;
+/// In a field that has the focus a line blinks. On Windows it is two pixels wide, and on a Mac it shines on what is beside it.
+const WIDEST_CARET: usize = if cfg!(windows) { 2 } else { 3 };
 const HIGHEST_CARET: usize = 7;
 /// Some menus are as high as that.
 const FARTHEST_MENU: i32 = 1500;
@@ -261,7 +262,7 @@ impl Tiles {
       let least = places.iter().map(of).min().unwrap_or(0);
       places.iter().map(of).max().unwrap_or(0) - least + 1
     };
-    !places.is_empty() && (span(|place| place.0) > 2 || span(|place| place.1) > HIGHEST_CARET)
+    !places.is_empty() && (span(|place| place.0) > WIDEST_CARET || span(|place| place.1) > HIGHEST_CARET)
   }
 
   pub fn compare(&self, other: &Self, part_of_the_window: Area) -> Compared {
@@ -386,7 +387,8 @@ mod tests {
     let before = scene(empty.clone()).tiles();
     assert!(!before.differ(&before));
     assert!(!before.differ(&with(area(103, 50, 2, 40))));
-    assert!(before.differ(&with(area(100, 50, 12, 12))));
+    assert_eq!(before.differ(&with(area(100, 50, 12, 12))), cfg!(windows));
+    assert!(before.differ(&with(area(100, 50, 16, 12))));
     assert!(before.differ(&with(area(103, 0, 2, 300))));
     let far = with(area(300, 200, 50, 50));
     let near = |other: &Tiles, x: i32, y: i32| before.compare(other, area(x - 24, y - 24, 48, 48));

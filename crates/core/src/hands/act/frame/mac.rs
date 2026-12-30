@@ -2,9 +2,10 @@ use std::ffi::c_int;
 use std::mem::{self, MaybeUninit};
 use std::path::Path;
 
-use crate::hands::look::{dialogs_in_front_of, is_in, popups_front_first};
+use crate::hands::look::{dialogs_in_front_of, is_in};
 use crate::hands::mac::ax::{self, Value};
 use crate::hands::mac::{bundle, known, server};
+pub use crate::hands::window::goes_in_front;
 use crate::hands::window::process_of;
 use crate::hands::{Handle, Point, Trouble};
 
@@ -50,12 +51,6 @@ pub fn is_on_a_screen(point: Point) -> bool {
 pub fn is_of_the_shell(_: Handle, process: u32) -> bool {
   let dock = Path::new("/System/Library/CoreServices/Dock.app");
   bundle::file_of(process).is_some_and(|file| bundle::is_finder(&file) || file.starts_with(dock))
-}
-
-/// What lies over the window comes to the front with it, and then that is the one in front.
-pub fn goes_in_front(window: Handle) -> Handle {
-  let is_one = |popup: &Handle| server::one(*popup).is_some_and(|popup| server::OF_APPS.contains(&popup.layer));
-  popups_front_first(window).into_iter().find(is_one).unwrap_or(window)
 }
 
 pub fn is_above_us(window: Handle) -> Result<bool, Trouble> {
