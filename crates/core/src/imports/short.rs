@@ -34,18 +34,24 @@ fn site(url: &str) -> Option<String> {
 }
 
 fn program<'a>(command: &'a str, mut arguments: impl Iterator<Item = &'a str>) -> String {
-  let mut name = file_name(command);
+  let first = command.split_whitespace().next().unwrap_or(command);
+  // The folders of a path can have spaces as well.
+  let is_line = !first.contains(['/', '\\'])
+    || command
+      .split_whitespace()
+      .any(|word| word.starts_with('-') || word.contains("://"));
+  let mut name = match may_be_secret(command) && is_line {
+    true => file_name(first),
+    false => file_name(command),
+  };
   if is_shell(name) {
     match arguments.next() {
       Some("/c" | "/C") => match arguments.next() {
-        Some(inner) if !inner.contains(char::is_whitespace) => name = file_name(inner),
+        Some(inner) if !inner.contains(char::is_whitespace) && !may_be_secret(inner) => name = file_name(inner),
         _ => return name.to_owned(),
       },
       _ => return name.to_owned(),
     }
-  }
-  if may_be_secret(name) {
-    return String::new();
   }
   let what = STARTERS
     .contains(&&*name.to_lowercase())
@@ -112,6 +118,17 @@ mod tests {
       (json!({"command": "npx", "args": ["--key", "abc", "some-mcp"]}), "npx"),
       (json!({"command": "npx", "args": ["sk-0123456789abc"]}), "npx"),
       (json!({"command": "cmd", "args": ["/c", "npx x --key abc"]}), "cmd"),
+      (json!({"command": "cmd", "args": ["/c", "(locked:0a)"]}), "cmd"),
+      (json!({"command": "npx x https://a.example/b --token abc"}), "npx"),
+      (
+        json!({"command": "/opt/tides-0123456789abcdef0123"}),
+        "tides-0123456789abcdef0123",
+      ),
+      (json!({"command": "/bin/npx x --token abc/def"}), "npx"),
+      (
+        json!({"command": r"C:\Program Files\tides-0123456789abcdef0123\tides.exe"}),
+        "tides",
+      ),
       (json!(7), ""),
     ] {
       assert_eq!(of_unusable(&json), expected);

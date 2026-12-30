@@ -410,6 +410,41 @@ fn secrets_in_an_address_and_in_arguments_stay_in_the_runner() {
 }
 
 #[test]
+fn locked_line_for_a_shell_shows_the_shell() {
+  let home = Home::new();
+  home.write(
+    ".codex/config.toml",
+    r#"
+[mcp_servers.windows]
+command = "cmd"
+args = ["/c", "npx -y some-mcp"]
+enabled = false
+
+[mcp_servers.unix]
+command = "/bin/sh"
+args = ["-c", "npx -y some-mcp"]
+enabled = false
+"#,
+  );
+  home.near(async |near| {
+    let mut screen = Screen::following(near).await;
+    let found = found(&screen).await;
+    assert_eq!(one(&found, "windows").place, "cmd");
+    assert_eq!(one(&found, "unix").place, "sh");
+    assert!(!format!("{found:?}").contains("some-mcp"));
+    assert_eq!(import(&screen, &[&found[0], &found[1]]).await, []);
+    for server in servers(&mut screen, 2).await {
+      let [name] = &*server.place.marked() else {
+        panic!("{server:?}")
+      };
+      assert_eq!(home.keys.read(name).unwrap().unwrap().reveal(), "npx -y some-mcp");
+    }
+    assert!(!format!("{:?} {:?}", screen.settings, screen.servers).contains("some-mcp"));
+  });
+  assert!(!has(home.folder.path(), "some-mcp"));
+}
+
+#[test]
 fn password_of_an_address_that_comes_from_a_variable_reaches_the_server() {
   let home = Home::new();
   home.near(async |near| {
