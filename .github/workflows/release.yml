@@ -1,0 +1,141 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  # Builds and tries the same, and publishes nothing.
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      PYTHONUTF8: '1'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: See that the tag, the version and the notes belong together
+        id: version
+        shell: bash
+        run: |
+          version=$(python -c "import pathlib, sys; sys.path.insert(0, 'scripts'); import release; print(release.version(pathlib.Path('.')))" | tr -d '\r')
+          test -s "releases/$version.md" || { echo "::error::There is no releases/$version.md"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::The tag is $GITHUB_REF_NAME and the version $version"; exit 1; }
+            git merge-base --is-ancestor HEAD origin/master || { echo "::error::The tag is not on master"; exit 1; }
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Install WiX
+        run: dotnet tool install --global wix --version 5.0.2
+      - name: Build the release
+        run: python scripts/dev.py release
+      - name: Build the installer
+        run: python installer/build.py
+      - name: Install and remove it
+        run: |
+          python installer/test_package.py real "$env:RUNNER_TEMP\real"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          installer/as_somebody.ps1 "$env:RUNNER_TEMP\real" Real
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: target/installer/simpleharness-${{ steps.version.outputs.version }}-x64.msi
+          if-no-files-found: error
+
+  github:
+    needs: package
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+      - name: Publish it on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          gh release create "v$VERSION" "simpleharness-$VERSION-x64.msi" --verify-tag --title "simpleharness $VERSION" \
+            --notes-file "releases/$VERSION.md"
+
+  # Installed apps ask Shipmap for updates. Who gets this one is chosen there.
+  shipmap:
+    needs: package
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: shipmap
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+      - name: Install the program of Shipmap 0.2.1
+        run: >-
+          cargo install --locked --git https://github.com/ivanzaida/shipmap
+          --rev ddd08a87a80ddb5a0adc5a23133ec8f235eb7996 shipmap-cli
+      - name: Hand it to Shipmap
+        env:
+          SHIPMAP_ENDPOINT: https://shipmap.lurq.dev
+          SHIPMAP_API_KEY: ${{ secrets.SHIPMAP_API_KEY }}
+          # Without it the release stays a draft there, for whoever has the key to sign.
+          RELEASE_KEY: ${{ secrets.SHIPMAP_RELEASE_KEY }}
+          APPLICATION: c47651c8-fd2a-4acd-9c5a-0ae96600a4de
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          [ -n "$SHIPMAP_API_KEY" ] || { echo "::error::The environment shipmap has no secret SHIPMAP_API_KEY"; exit 1; }
+          file="simpleharness-$VERSION-x64.msi"
+
+          # A run that failed half way is started again, and goes on from there.
+          release=$(printf 'Authorization: Bearer %s' "$SHIPMAP_API_KEY" |
+            curl -fsS -H @- "$SHIPMAP_ENDPOINT/v1/applications/$APPLICATION/releases" |
+            jq -r --arg version "$VERSION" '[.items[] | select(.version == $version) | .id][0] // empty')
+          if [ -z "$release" ]; then
+            release=$(shipmap --json release create --app "$APPLICATION" --version "$VERSION" --notes-file "releases/$VERSION.md" | jq -er .id)
+          fi
+          stands=$(shipmap --json release show --release "$release")
+          if [ "$(jq -r .status <<< "$stands")" != draft ]; then
+            echo "$VERSION is $(jq -r .status <<< "$stands") on Shipmap already"
+            exit 0
+          fi
+          uploaded=$(jq -r '[.artifacts[] | select(.status == "finalized") | .sha256][0] // empty' <<< "$stands")
+          if [ -z "$uploaded" ]; then
+            shipmap artifact upload --release "$release" --platform windows --arch x86_64 --type msi "$file"
+          elif [ "$uploaded" != "$(sha256sum "$file" | cut -d ' ' -f 1)" ]; then
+            echo "::error::Shipmap has another installer for the draft $VERSION. Remove it there and run this again."
+            exit 1
+          fi
+
+          if [ -z "$RELEASE_KEY" ]; then
+            echo "::warning::$VERSION is a draft on Shipmap and has to be signed: release $release"
+            exit 0
+          fi
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$RELEASE_KEY" > "$key"
+          shipmap release publish --release "$release" --app "$APPLICATION" --version "$VERSION" --signing-key "$key" \
+            --artifact "windows/x86_64/msi=$file"

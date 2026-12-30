@@ -88,6 +88,12 @@ only for pull requests into `master`. A newer commit cancels the previous run on
 Each night `versions.yml` runs the tests of these two with their newest versions. It writes what came of it into `versions.json` on the branch
 `versions`, which only this workflow changes, and opens an issue on GitHub for a version that breaks a test.
 
+A release begins with the user's word: `version` in `Cargo.toml` and its notes in `releases/<version>.md`, on `master`, then the tag
+`v<version>`. `release.yml` builds the installer, tries it, puts it on GitHub and hands it to Shipmap. The environment `shipmap` has
+the secrets for that, `SHIPMAP_API_KEY` and, if the user wants it signed there, `SHIPMAP_RELEASE_KEY`; only the user adds them.
+Without the second one the release is a draft on Shipmap until the user signs it. Who gets it is chosen in its dashboard.
+Started by hand the workflow builds and tries the same and publishes nothing.
+
 Dependencies are built once. A worktree that is new, or needs others after a merge, takes them in a few seconds from a
 checkout in which `warm` has built them, and then compiles only our own crates. To keep it so:
 
