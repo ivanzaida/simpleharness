@@ -201,7 +201,6 @@ impl Crashes {
     choices
   }
 
-  /// Gives back what is to be sent without a question, unless it is the one that was just tried.
   async fn decides(self: &Arc<Self>, tried: Option<&str>) -> Option<(Box<Crash>, Claim)> {
     let _turn = self.in_turn.lock().await;
     let Some(crash) = self.found().await else {
@@ -404,9 +403,10 @@ impl Crashes {
   }
 
   async fn settles(&self, crash: &Crash) {
-    let mut settled = self.settled.lock().unwrap_or_else(PoisonError::into_inner);
-    settled.insert(crash.number.clone());
-    drop(settled);
+    {
+      let mut settled = self.settled.lock().unwrap_or_else(PoisonError::into_inner);
+      settled.insert(crash.number.clone());
+    }
     let (data, crash) = (self.data.clone(), crash.clone());
     if let Ok(Err(error)) = spawn_blocking(move || crash::settle(&data, &crash)).await {
       tracing::warn!(%error, "a crash cannot be forgotten");

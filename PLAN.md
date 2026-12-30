@@ -105,7 +105,7 @@ without the other.
     the last one was tried and whether it is settled, so that it is not sent twice even if its file cannot be removed.
   - It goes to our GlitchTip, `errors.lurq.dev`, and only from a copy that the installer has put there. The version is the one on
     Shipmap. A program has no symbols in it: the PDBs of each release go to GlitchTip before anybody gets it, and turn the numbers
-    into places in the code there.
+    into places in the code there. The folders of the computer that has built them are taken out of the PDBs first.
   - Where Windows ends the window at once, the report has only the code of that. From a Mac nothing is sent yet.
 - **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window lists the chats that wait for you, then
   those in which an agent works, then those with only a command, then those with planned messages, and asks: close and keep working, or

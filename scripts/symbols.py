@@ -1,3 +1,5 @@
+import contextlib
+import itertools
 import shutil
 import struct
 import sys
@@ -29,25 +31,50 @@ def named(program):
     raise ValueError("it names no PDB")
 
 
-def streams(pdb):
+def layout(pdb):
     if not pdb.startswith(MSF):
         raise ValueError("it is no PDB")
     block, _, _, size, _, listed = struct.unpack_from("<6I", pdb, len(MSF))
 
-    def joined(numbers, length):
-        return b"".join(pdb[number * block:(number + 1) * block] for number in numbers)[:length]
-
     def blocks(length):
         return -(-length // block)
 
-    directory = joined(struct.unpack_from(f"<{blocks(size)}I", pdb, listed * block), size)
+    directory = joined(pdb, block, struct.unpack_from(f"<{blocks(size)}I", pdb, listed * block), size)
     count = struct.unpack_from("<I", directory)[0]
     sizes = [0 if each == GONE else each for each in struct.unpack_from(f"<{count}I", directory, 4)]
-    place, made = 4 + 4 * count, []
+    place, laid = 4 + 4 * count, []
     for each in sizes:
-        made.append(joined(struct.unpack_from(f"<{blocks(each)}I", directory, place), each))
+        laid.append((struct.unpack_from(f"<{blocks(each)}I", directory, place), each))
         place += 4 * blocks(each)
-    return made
+    return block, laid
+
+
+def joined(pdb, block, numbers, length):
+    return b"".join(pdb[number * block:(number + 1) * block] for number in numbers)[:length]
+
+
+def streams(pdb):
+    block, laid = layout(pdb)
+    return [joined(pdb, block, numbers, length) for numbers, length in laid]
+
+
+def without_homes(pdb, root):
+    # Each gets something of the same length in its place, for a PDB finds everything by where it lies.
+    block, laid = layout(pdb)
+    made = bytearray(pdb)
+    whole = range(-(-len(pdb) // block))
+    for numbers, length in [*laid, (whole, len(pdb))]:
+        lower = joined(pdb, block, numbers, length).lower()
+        for home, name in release.homes(root).items():
+            for shown, way in itertools.product(release.spellings(home), ("utf-8", "utf-16-le")):
+                wanted = shown.lower().encode(way)
+                instead = name[:len(shown)].ljust(len(shown), "_").encode(way)
+                begins = lower.find(wanted)
+                while begins >= 0:
+                    for at, byte in enumerate(instead, begins):
+                        made[numbers[at // block] * block + at % block] = byte
+                    begins = lower.find(wanted, begins + len(wanted))
+    return bytes(made)
 
 
 def faults(pdb, wanted, root):
@@ -71,15 +98,17 @@ def gather(made, to, root):
         if Path(name).name != name:
             sys.exit(f"symbols: {program}.exe names a folder of this computer: {name}")
         pdb = (made / name).read_bytes()
+        with contextlib.suppress(IndexError, struct.error, ValueError):  # `faults` says what is wrong with it
+            pdb = without_homes(pdb, root)
         wrong += [f"{name}: {why}" for why in faults(pdb, wanted, root)]
-        found.append((name, wanted))
+        found.append((name, wanted, pdb))
         print(f"{name}  {wanted}  {len(pdb) / (1 << 20):.1f} MB")
     if wrong:
         sys.exit("symbols: these cannot be handed on:\n" + "\n".join(wrong))
     to.mkdir(parents=True)
-    for name, _ in found:
-        shutil.copy2(made / name, to)
-    (to / "ids.txt").write_text("".join(f"{each}\n" for _, each in found), encoding="ascii", newline="\n")
+    for name, _, pdb in found:
+        (to / name).write_bytes(pdb)
+    (to / "ids.txt").write_text("".join(f"{each}\n" for _, each, _ in found), encoding="ascii", newline="\n")
 
 
 if __name__ == "__main__":

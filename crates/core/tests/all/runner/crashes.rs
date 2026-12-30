@@ -45,7 +45,14 @@ struct World {
 async fn hears(State(heard): State<Heard>, headers: HeaderMap, event: String) -> impl IntoResponse {
   let named: Vec<_> = headers.keys().map(HeaderName::as_str).collect();
   for name in named {
-    let usual = ["host", "accept", "content-type", "content-length", "x-sentry-auth"];
+    let usual = [
+      "host",
+      "accept",
+      "accept-encoding",
+      "content-type",
+      "content-length",
+      "x-sentry-auth",
+    ];
     assert!(usual.contains(&name), "{name}");
   }
   let who = "Sentry sentry_version=7, sentry_client=simpleharness/1, sentry_key=b4c10ab5152a47f3a4cf0a44124323e2";

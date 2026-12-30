@@ -75,6 +75,18 @@ class Pdb(unittest.TestCase):
                     self.assertNotIn(shown.encode(way), held)
                     self.assertEqual(symbols.faults(held, ID, ROOT), [f"it names {ROOT}"])
 
+    def test_folder_of_whoever_builds_is_taken_out_and_nothing_moves(self):
+        for way in ("utf-8", "utf-16-le"):
+            for shown in (str(ROOT).upper(), str(ROOT).replace("\\", "/")):
+                with self.subTest(way=way, shown=shown):
+                    begins, ends = b"." * (BLOCK - 9), b"\\src\\main.rs" * 90
+                    held = pdb(begins + shown.encode(way) + ends)
+                    made = symbols.without_homes(held, ROOT)
+                    self.assertEqual(symbols.faults(made, ID, ROOT), [])
+                    instead = "simpleharness"[:len(shown)].ljust(len(shown), "_").encode(way)
+                    before, after = symbols.streams(held), symbols.streams(made)
+                    self.assertEqual(after, [*before[:4], begins + instead + ends])
+
     def test_pdbs_are_gathered_only_if_none_has_a_fault(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
             made, to = Path(folder) / "made", Path(folder) / "symbols"
@@ -86,7 +98,11 @@ class Pdb(unittest.TestCase):
             self.assertEqual((to / "ids.txt").read_text().split(), [ID] * 4)
             self.assertEqual(len(list(to.glob("*.pdb"))), 4)
 
-            for wrong in (pdb(age=1), pdb(str(ROOT).encode())):
+            (made / "simpleharness.pdb").write_bytes(pdb(str(ROOT).encode()))
+            symbols.gather(made, to, ROOT)
+            self.assertEqual(symbols.faults((to / "simpleharness.pdb").read_bytes(), ID, ROOT), [])
+
+            for wrong in (pdb(age=1), b"MZ"):
                 (made / "simpleharness-pdf.pdb").write_bytes(wrong)
                 with self.assertRaisesRegex(SystemExit, "simpleharness-pdf.pdb: it"):
                     symbols.gather(made, to, ROOT)

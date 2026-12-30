@@ -170,7 +170,10 @@ fn is_build(text: &str) -> bool {
   let [id @ .., age] = &parts[..] else { return false };
   let lengths = [8, 4, 4, 4, 12];
   id.len() == lengths.len()
-    && id.iter().zip(lengths).all(|(part, length)| part.len() == length && is_hex(part, length))
+    && id
+      .iter()
+      .zip(lengths)
+      .all(|(part, length)| part.len() == length && is_hex(part, length))
     && is_hex(age, 8)
 }
 
@@ -202,7 +205,6 @@ impl Broke {
 }
 
 impl Crash {
-  /// More exactly nobody is told: this is what is shown and what is sent.
   pub fn second(&self) -> u64 {
     self.when / 1000
   }
@@ -356,12 +358,22 @@ mod tests {
       }),
       ("system", |crash| crash.system = "Windows 11, 26300, PC of Kim".into()),
       ("when", |crash| crash.when = u64::MAX),
-      ("place with a drive", |crash| crash.broke = Broke::At(r"C:\Users\kim\a.rs:1".into())),
-      ("place too deep", |crash| crash.broke = Broke::At("Users/kim/src/a.rs:1".into())),
-      ("place with a space", |crash| crash.broke = Broke::At("src/my plan.rs:1".into())),
+      ("place with a drive", |crash| {
+        crash.broke = Broke::At(r"C:\Users\kim\a.rs:1".into())
+      }),
+      ("place too deep", |crash| {
+        crash.broke = Broke::At("Users/kim/src/a.rs:1".into())
+      }),
+      ("place with a space", |crash| {
+        crash.broke = Broke::At("src/my plan.rs:1".into())
+      }),
       ("place above", |crash| crash.broke = Broke::At("../a.rs:1".into())),
-      ("place that is no code", |crash| crash.broke = Broke::At("kim/plan.docx:1".into())),
-      ("place without a line", |crash| crash.broke = Broke::At("src/a.rs".into())),
+      ("place that is no code", |crash| {
+        crash.broke = Broke::At("kim/plan.docx:1".into())
+      }),
+      ("place without a line", |crash| {
+        crash.broke = Broke::At("src/a.rs".into())
+      }),
       ("code", |crash| crash.broke = Broke::EndedWith("Kim".into())),
       ("empty code", |crash| crash.broke = Broke::EndedWith("0x".into())),
       ("way", |crash| crash.way = vec![1; MOST_PLACES + 1]),

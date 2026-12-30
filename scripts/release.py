@@ -97,8 +97,12 @@ def holds(program, text):
     return any(text.lower().encode(way) in program for way in ("utf-8", "utf-16-le"))
 
 
+def spellings(home):
+    return {each for name in (home, short(home)) for each in (name, name.replace("\\", "/"))}
+
+
 def names(lower, home):
-    return any(holds(lower, each) for name in (home, short(home)) for each in (name, name.replace("\\", "/")))
+    return any(holds(lower, each) for each in spellings(home))
 
 
 def faults(program, root):
