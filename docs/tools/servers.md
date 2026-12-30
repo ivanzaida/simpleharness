@@ -27,6 +27,9 @@ the same question before a call, the same log, the same Stop. The agents never s
 - A server that is off on the page and on in a chat is connected for that chat, and its tools are offered nowhere else. It is
   connected while such a chat is open in a window, is at work, has a command in the background or waits with a planned message, and
   is disconnected after that. If nobody had such a chat open, its turn waits up to 15 seconds for the server before it begins.
+- The switches of a new chat are kept with its text over a restart, but for those of a server that you have switched on the page since.
+  A chat that a command opens with `chats.open` takes along those of the chat that the command runs in.
+- If simpleharness cannot read what is switched, no agent gets a tool of any server until it can. It tries again every second.
 - What is told of a server, such as how many tools are offered with every request, counts for each chat by what is on there.
 - "Sign in" and "Reconnect" are for all chats, wherever you press them.
 

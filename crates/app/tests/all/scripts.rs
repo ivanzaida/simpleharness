@@ -8,6 +8,7 @@ use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::messages::{Ask, Reply as Answer};
 use simpleharness_link::question::{ChoiceOption, Who};
 use simpleharness_link::scripts::*;
+use simpleharness_link::server::Switches;
 use simpleharness_link::turn::{Step, ToolAnswer, ToolCall};
 
 use crate::support::conversation::who;
@@ -861,6 +862,41 @@ fn script_open_chat_keeps_an_occupied_box_in_its_own_project() {
 }
 
 #[test]
+fn script_open_chat_takes_along_what_is_switched_in_the_chat_it_came_from() {
+  for is_occupied in [false, true] {
+    let stage = stage();
+    let switches = Switches::from([("GitHub".to_owned(), false)]);
+    stage.chat(CSV, |chat| chat.listed.servers = switches.clone());
+    let mut screen = Screen::on(&stage);
+    screen.key("Ctrl+N");
+    screen.settle();
+    let first = screen.desk.known.shown().get_untracked();
+    first.chosen_servers.set([("Postgres".to_owned(), false)].into());
+    if is_occupied {
+      first.draft.text.set("mine".into());
+    }
+    screen.open(CSV);
+    open_from_script(&stage, scene::NOTES_SITE);
+    screen.until("the draft", |s| s.value("message-text") == "another");
+    let draft = screen.desk.known.shown().get_untracked();
+    screen.until("it is told", |_| draft.switches() == switches);
+    draft.send();
+    screen.until("it has begun", |_| {
+      draft.listed.get_untracked().is_some() && draft.draft.is_empty()
+    });
+    assert_eq!(draft.switches(), switches);
+    let id = draft.number.get_untracked().unwrap();
+    assert_eq!(
+      stage.world(|world| world.chat(id).unwrap().listed.servers.clone()),
+      switches
+    );
+    if is_occupied {
+      assert_eq!(first.switches(), [("Postgres".to_owned(), false)].into());
+    }
+  }
+}
+
+#[test]
 fn script_open_chat_preserves_the_target_projects_worktree_choice() {
   use simpleharness_link::worktree::{Obstacle, Worktrees};
 
@@ -904,7 +940,9 @@ fn script_open_chat_preserves_the_target_projects_worktree_choice() {
     assert_eq!(draft.project.get_untracked().as_deref(), Some(FERRY_TIMES));
     assert_eq!(
       stage.asked(|ask| match ask {
-        Ask::BeginDraft { project, in_worktree } if project == FERRY_TIMES => Some(*in_worktree),
+        Ask::BeginDraft {
+          project, in_worktree, ..
+        } if project == FERRY_TIMES => Some(*in_worktree),
         _ => None,
       }),
       [in_worktree]

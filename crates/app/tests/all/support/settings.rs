@@ -378,6 +378,11 @@ impl World {
     if let Some(own) = self.servers.iter_mut().find(|status| status.name == name) {
       *own = status(&server, signed_in);
     }
+    for chat in &mut self.chats {
+      if let Some(on) = chat.listed.servers.remove(name) {
+        chat.listed.servers.insert(server.name.clone(), on);
+      }
+    }
     self.settings.servers[at] = server;
     Ok(())
   }

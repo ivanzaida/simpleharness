@@ -14,7 +14,7 @@ use simpleharness_link::chat::{ChatId, Now, Question};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::question::Choice;
 use simpleharness_link::server::{Server, ServerState, ServerStatus};
-use simpleharness_link::settings::{Change, Project};
+use simpleharness_link::settings::{Change, Project, ServerForm};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::Step;
 use simpleharness_ui::controls::quiet;
@@ -1260,7 +1260,6 @@ fn under_box_switches_a_server_for_the_chat_that_is_shown_alone() {
   screen.settle();
   assert_eq!(says(&screen, "under-box-tools"), "36 tools on");
 
-  // As another window does it.
   stage.chat(CSV, |chat| _ = chat.listed.servers.insert("Postgres".to_owned(), false));
   screen.settle();
   assert_eq!(says(&screen, "under-box-tools"), "30 tools on");
@@ -1345,4 +1344,68 @@ fn under_box_of_a_chat_before_it_begins_follows_a_switch_for_all() {
   stage.change(|world| world.connects("GitHub"));
   screen.settle();
   assert_eq!(says(&screen, "under-box-tools"), "48 tools on");
+}
+
+fn begins_with(stage: &Stage, screen: &mut Screen<'_>) -> Vec<Vec<(String, bool)>> {
+  let chat = screen.desk.known.shown().get_untracked();
+  chat.send();
+  screen.until("the chat has begun", |_| chat.number.get_untracked().is_some());
+  stage.asked(|ask| match ask {
+    Ask::Begin { servers, .. } => Some(servers.clone().into_iter().collect()),
+    _ => None,
+  })
+}
+
+#[test]
+fn under_box_has_the_switches_of_a_draft_again_after_a_restart() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, NEW);
+  presses(&mut screen, "GitHub");
+  presses(&mut screen, "Postgres");
+  presses(&mut screen, "Playwright");
+  let draft = screen.desk.known.shown().get_untracked();
+  draft.draft.text.set("For later".to_owned());
+  screen.settle();
+  stage.block_on(screen.desk.known.leave());
+  drop((draft, screen));
+  switches_for_all(&stage, "Postgres", false);
+  switches_for_all(&stage, "Playwright", true);
+
+  let mut screen = page(&stage, NEW);
+  screen.until("the draft is there again", |screen| {
+    let draft = screen.desk.known.shown().get_untracked();
+    draft.draft.text.get_untracked() == "For later"
+  });
+  assert_eq!(begins_with(&stage, &mut screen), [[("GitHub".to_owned(), false)]]);
+}
+
+#[test]
+fn under_box_keeps_the_switch_of_a_draft_when_its_server_gets_another_name() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, NEW);
+  presses(&mut screen, "GitHub");
+  presses(&mut screen, "Postgres");
+  let rename = |server: &str, name: &str, on: bool| {
+    let old = stage.world(|world| world.settings.server(server).unwrap().clone());
+    let form = ServerForm {
+      server: Server {
+        name: name.to_owned(),
+        on,
+        ..old
+      },
+      typed: Default::default(),
+    };
+    let server = server.to_owned();
+    let changed = stage.change(|world| world.set(Change::ChangeServer { server, form }));
+    assert_eq!(changed, Ok(None));
+  };
+  rename("GitHub", "Code", true);
+  screen.settle();
+  rename("Postgres", "Tables", false);
+  screen.settle();
+  switches_for_all(&stage, "Tables", true);
+  screen.settle();
+  let draft = screen.desk.known.shown().get_untracked();
+  draft.draft.text.set("Look.".to_owned());
+  assert_eq!(begins_with(&stage, &mut screen), [[("Code".to_owned(), false)]]);
 }

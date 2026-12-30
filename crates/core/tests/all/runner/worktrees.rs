@@ -159,6 +159,7 @@ fn runner_a_draft_in_the_project_keeps_the_worktree_preference() {
     let ask = Ask::BeginDraft {
       project: project.clone(),
       in_worktree: false,
+      servers: Default::default(),
     };
     let Ok(Reply::Begun(chat)) = one.ask(ask).await else {
       panic!("the draft could not be opened")

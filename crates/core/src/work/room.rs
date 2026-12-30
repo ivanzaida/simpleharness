@@ -17,7 +17,7 @@ use simpleharness_link::told;
 use simpleharness_link::wire::{LONGEST, LONGEST_MESSAGE};
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::task::spawn_blocking;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent};
@@ -122,12 +122,37 @@ pub struct Parts {
   pub computer: Arc<Computer>,
 }
 
+const BEFORE_SERVERS_ARE_TOLD_AGAIN: Duration = Duration::from_secs(1);
+
 impl Parts {
   /// Has to be called whenever the servers in the settings have changed, or what is switched in a chat.
-  pub(super) async fn tell_servers(&self) -> Result<(), ChatError> {
+  pub(super) async fn tell_servers(self: &Arc<Self>) -> Result<(), ChatError> {
+    let told = self.tell_servers_once().await;
+    if told.is_err() {
+      let parts = Arc::downgrade(self);
+      tokio::spawn(async move {
+        loop {
+          sleep(BEFORE_SERVERS_ARE_TOLD_AGAIN).await;
+          let Some(parts) = parts.upgrade() else { break };
+          if parts.tell_servers_once().await.is_ok() {
+            break;
+          }
+        }
+      });
+    }
+    told
+  }
+
+  async fn tell_servers_once(&self) -> Result<(), ChatError> {
     // One after the other, and each with what is set by then. So the last one brings the newest.
     let _turn = self.servers.telling().await;
-    let switched = self.chats.switched().await?;
+    let switched = match self.chats.switched().await {
+      Ok(switched) => switched,
+      Err(error) => {
+        self.servers.offer_nothing();
+        return Err(error);
+      }
+    };
     let changed = self.servers.switch(self.settings.now().servers.clone(), switched);
     changed.into_iter().for_each(|chat| self.chats.mark(chat));
     Ok(())

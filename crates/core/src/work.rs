@@ -15,7 +15,6 @@ use simpleharness_link::import::Importable;
 use simpleharness_link::later::Times;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, TakenOut, With};
 use simpleharness_link::serve::{Service, Window};
-use simpleharness_link::server::Switches;
 use simpleharness_link::settings::Change;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
@@ -443,9 +442,13 @@ impl Work {
         self.remember_choice(&project, false).await;
         return Ok(Reply::Begun(chat));
       }
-      Ask::BeginDraft { project, in_worktree } => {
+      Ask::BeginDraft {
+        project,
+        in_worktree,
+        servers,
+      } => {
         return self
-          .begin_chat(&project, None, in_worktree, None, Switches::new())
+          .begin_chat(&project, None, in_worktree, None, servers)
           .await
           .map(Reply::Begun);
       }

@@ -185,6 +185,8 @@ pub enum Ask {
   BeginDraft {
     project: String,
     in_worktree: bool,
+    #[serde(default, skip_serializing_if = "Switches::is_empty")]
+    servers: Switches,
   },
   /// If nothing is left of the title on one line, the chat keeps the one it has.
   Rename {

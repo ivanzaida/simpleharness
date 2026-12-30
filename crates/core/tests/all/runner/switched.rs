@@ -425,7 +425,6 @@ fn switched_on_the_page_a_server_is_so_in_all_chats() {
     set.has(second, &[]).await;
     set.switches(second, "north", true).await;
     set.has(second, &[("north", true)]).await;
-    // It is off there already.
     set.page("north", false).await;
     set.has(second, &[]).await;
 
@@ -537,5 +536,66 @@ fn switched_servers_hold_for_what_a_command_in_javascript_sends() {
     scripts::answers(&mut set.one, chat, Answer::ToRun(Allows::Once)).await;
     set.one.until_ended(chat, 1).await;
     assert_eq!(cast.given().len(), 1);
+  });
+}
+
+#[test]
+fn switched_off_on_the_page_a_server_is_not_called_although_the_switches_cannot_be_read() {
+  with_cast(async |near, cast| {
+    let web = server("north").await;
+    let mut set = Set::new(near).await;
+    set.adds("north", true, &web).await;
+    let (chat, unreadable) = (set.begin().await, set.begin().await);
+    set.one.open(chat).await;
+    let (begun, off) = (CancellationToken::new(), CancellationToken::new());
+    let (is_begun, is_off_now) = (begun.clone(), off.clone());
+    let remembers = async move |stage: Stage| {
+      assert_eq!(of_servers(&stage), ["north__look"]);
+      is_begun.cancel();
+      is_off_now.cancelled().await;
+      let sentence = "could not read which servers the user has switched on";
+      refused(stage.uses("north__look", json!({})).await, sentence);
+      let document = json!({"server": "north", "uri": "note://north"});
+      refused(stage.uses("read_mcp_resource", document).await, sentence);
+    };
+    cast.plays(CLAUDE, scene(remembers));
+    set.one.say(chat, CLAUDE, "Begin.").await;
+    begun.cancelled().await;
+
+    let database = rusqlite::Connection::open(near.data().join("simpleharness.db")).unwrap();
+    let no_text = "INSERT INTO chat_servers VALUES (?, CAST(x'ff' AS TEXT), 1)";
+    database.execute(no_text, [unreadable as i64]).unwrap();
+    set.page("north", false).await;
+    off.cancel();
+    set.one.until_ended(chat, 1).await;
+    assert!(web.heard("tools/call").is_empty());
+
+    let mend = "DELETE FROM chat_servers WHERE chat = ?";
+    database.execute(mend, [unreadable as i64]).unwrap();
+    set.is("north", is_off).await;
+    let told = async |stage: Stage| is_out_of_reach(&stage, "north").await;
+    cast.plays(CLAUDE, scene(told));
+    set.one.say(chat, CLAUDE, "Again.").await;
+    set.one.until_ended(chat, 2).await;
+  });
+}
+
+#[test]
+fn switched_off_a_server_is_named_also_if_it_is_called_as_the_protocol() {
+  with_cast(async |near, cast| {
+    let web = server("MCP").await;
+    let mut set = Set::new(near).await;
+    set.adds("MCP", true, &web).await;
+    let chat = set.begin().await;
+    set.one.open(chat).await;
+    set.switches(chat, "MCP", false).await;
+    let remembers = async |stage: Stage| {
+      is_out_of_reach(&stage, "MCP").await;
+      let refusal = stage.uses("mcp__MCP__look", json!({})).await;
+      refused(refusal, "The server `MCP` is switched off in this chat.");
+    };
+    cast.plays(CLAUDE, scene(remembers));
+    set.one.say(chat, CLAUDE, "Begin.").await;
+    set.one.until_ended(chat, 1).await;
   });
 }

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fmt::Write;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -160,16 +161,11 @@ impl Tool for FindTools {
 }
 
 fn cannot_be_used(query: &str, shelves: &[Arc<dyn Shelf>]) -> Vec<String> {
+  let tools = shelves.iter().flat_map(|shelf| shelf.tools());
+  let there: HashSet<_> = tools.map(|tool| tool.definition().name.to_ascii_lowercase()).collect();
   let mut why = Vec::new();
-  for name in in_query(query) {
-    let known = shelves.iter().flat_map(|shelf| shelf.tools());
-    let is_there = known
-      .into_iter()
-      .any(|tool| tool.definition().name.eq_ignore_ascii_case(name));
-    let found = shelves
-      .iter()
-      .filter(|_| !is_there)
-      .find_map(|shelf| shelf.why_not(name));
+  for name in in_query(query).filter(|name| !there.contains(&name.to_ascii_lowercase())) {
+    let found = shelves.iter().find_map(|shelf| shelf.why_not(name));
     why.extend(found.filter(|found| !why.contains(found)));
   }
   why

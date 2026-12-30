@@ -231,8 +231,15 @@ impl World {
         self.on_in_new.clone_from(servers);
         self.connects_what_is_on();
       }
-      Ask::BeginDraft { project, in_worktree } => {
-        return self.begins(project, None, now, *in_worktree, false).map(Reply::Begun);
+      Ask::BeginDraft {
+        project,
+        in_worktree,
+        servers,
+      } => {
+        let id = self.begins(project, None, now, *in_worktree, false)?;
+        self.chat_mut(id)?.listed.servers = servers.clone();
+        self.connects_what_is_on();
+        return Ok(Reply::Begun(id));
       }
       Ask::Rename { chat, title } => {
         let chat = self.chat_mut(*chat)?;

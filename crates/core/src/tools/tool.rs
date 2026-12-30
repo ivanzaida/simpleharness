@@ -206,7 +206,6 @@ impl From<&str> for Answer {
 pub trait Shelf: Send + Sync + 'static {
   fn tools(&self) -> Vec<Arc<dyn Tool>>;
 
-  /// For a name that is on no shelf, if this one knows why.
   fn why_not(&self, _name: &str) -> Option<String> {
     None
   }

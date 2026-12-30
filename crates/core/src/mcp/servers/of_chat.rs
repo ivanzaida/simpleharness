@@ -21,6 +21,8 @@ pub(super) struct Wanted {
   switched: HashMap<ChatId, Switches>,
   held: HashMap<u64, HeldFor>,
   next: u64,
+  /// What was switched could not be read, so no agent gets anything of a server until it is.
+  is_unread: bool,
 }
 
 enum HeldFor {
@@ -50,6 +52,10 @@ impl Wanted {
       Some(switches) => server.is_on_in(switches),
       None => server.on,
     }
+  }
+
+  fn offers(&self, chat: ChatId, server: &Server) -> bool {
+    !self.is_unread && self.is_on_in(chat, server)
   }
 
   pub fn connected(&self) -> Vec<Server> {
@@ -107,11 +113,18 @@ impl Servers {
     let is_other = |chat: &ChatId| wanted.switched.get(chat) != switched.get(chat);
     let changed = known.into_iter().filter(is_other).collect();
     (wanted.servers, wanted.switched) = (servers, switched);
+    wanted.is_unread = false;
     self.0.connect(wanted.connected());
     drop(wanted);
     self.0.forget_shelves();
     self.0.switches.send_replace(());
     changed
+  }
+
+  pub(crate) fn offer_nothing(&self) {
+    locked(&self.0.wanted).is_unread = true;
+    self.0.forget_shelves();
+    self.0.switches.send_replace(());
   }
 
   pub fn of_chat(&self, chat: ChatId) -> Arc<OfChat> {
@@ -133,8 +146,18 @@ impl OfChat {
     self.shared.upgrade().is_some_and(|shared| {
       let wanted = locked(&shared.wanted);
       let server = wanted.servers.iter().find(|server| server.name == name);
-      server.is_some_and(|server| wanted.is_on_in(self.chat, server))
+      server.is_some_and(|server| wanted.offers(self.chat, server))
     })
+  }
+
+  fn why_off(&self, name: &str) -> String {
+    match self.shared.upgrade() {
+      Some(shared) if locked(&shared.wanted).is_unread => format!(
+        "The server `{name}` cannot be used at the moment: simpleharness could not read which servers the user has switched on. Try \
+         again in a moment, or go on without it."
+      ),
+      _ => is_off(name),
+    }
   }
 
   fn names(&self) -> Vec<(String, bool)> {
@@ -144,7 +167,7 @@ impl OfChat {
     let wanted = locked(&shared.wanted);
     let names = wanted.servers.iter();
     names
-      .map(|server| (server.name.clone(), wanted.is_on_in(self.chat, server)))
+      .map(|server| (server.name.clone(), wanted.offers(self.chat, server)))
       .collect()
   }
 
@@ -213,7 +236,7 @@ impl OfChat {
     let links = self.links();
     let Some(link) = links.iter().find(|link| link.server.name == name) else {
       if self.names().iter().any(|(known, _)| known == name) {
-        return Err(is_off(name));
+        return Err(self.why_off(name));
       }
       let name = shortened(name);
       let names: Vec<_> = links.iter().map(|link| &*link.server.name).collect();
@@ -273,7 +296,7 @@ impl Shelf for OfChat {
     let fitting = all.filter(|(server, _)| tool::may_be_of(name, server));
     // `git` and `git__hub` can both be servers.
     let longest = fitting.max_by_key(|(server, on)| (tool::names_begin_with(server).len(), !on));
-    longest.filter(|(_, on)| !on).map(|(server, _)| is_off(&server))
+    longest.filter(|(_, on)| !on).map(|(server, _)| self.why_off(&server))
   }
 }
 
@@ -294,7 +317,7 @@ impl Reached {
   /// The switch can have changed since the tool was found, as while the person was asked.
   pub fn can_be_asked(&self) -> Result<(), String> {
     match self.of.is_on(&self.link.server.name) {
-      false if !self.link.stop.is_cancelled() => Err(is_off(&self.link.server.name)),
+      false if !self.link.stop.is_cancelled() => Err(self.of.why_off(&self.link.server.name)),
       _ => self.link.connection().map(drop),
     }
   }

@@ -337,6 +337,7 @@ impl List {
     Unsent {
       project_of_new: self.new.project.get_untracked().filter(|_| !in_new.is_empty()),
       in_new,
+      servers_of_new: BTreeMap::new(),
       in_begun: begun.collect(),
       changing,
     }

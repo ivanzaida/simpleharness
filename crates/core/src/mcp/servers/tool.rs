@@ -143,11 +143,12 @@ pub fn names_begin_with(server: &str) -> String {
 
 /// Also the name of the server alone, as somebody searches for it.
 pub fn may_be_of(name: &str, server: &str) -> bool {
-  let name = behind(ToolAccess::IN_FRONT, name)
-    .or(behind(FRONT_IN_ROLES, name))
-    .unwrap_or(name);
   let beginning = names_begin_with(server);
-  behind(&beginning, name).is_some() || name.eq_ignore_ascii_case(beginning.trim_end_matches("__"))
+  let is_of =
+    |name: &str| behind(&beginning, name).is_some() || name.eq_ignore_ascii_case(beginning.trim_end_matches("__"));
+  let own = behind(ToolAccess::IN_FRONT, name).or(behind(FRONT_IN_ROLES, name));
+  // A server can be called `MCP` itself.
+  own.is_some_and(is_of) || is_of(name)
 }
 
 /// `mcp__github` is all that this server has, whether there is one or not. `None` if a name can never be that of a tool.
