@@ -17,10 +17,11 @@ use simpleharness_link::crash::{Broke, Crash, find};
 use simpleharness_link::fault::{Program, report};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{Change, CrashReports};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
 use tokio_util::task::AbortOnDropHandle;
+use url::Url;
 
 use super::means;
 use super::near::{Near, asks, near_in, until};
@@ -39,8 +40,10 @@ struct World {
   folder: tempfile::TempDir,
   address: String,
   heard: Heard,
-  _serves: AbortOnDropHandle<()>,
-  _server: Runtime,
+  serves: Mutex<Option<AbortOnDropHandle<()>>>,
+  /// It keeps the port, and whoever connects to it is refused.
+  away: Mutex<Option<TcpSocket>>,
+  server: Runtime,
 }
 
 async fn hears(State(heard): State<Heard>, headers: HeaderMap, event: String) -> impl IntoResponse {
@@ -76,17 +79,45 @@ impl World {
     };
     let listener = server.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
     let address = format!("http://{}/api/4/store/", listener.local_addr().unwrap());
-    let routes = Router::new()
-      .route("/api/4/store/", post(hears))
-      .with_state(heard.clone());
-    let serves = server.spawn(async move { axum::serve(listener, routes).await.unwrap() });
-    Self {
+    let world = Self {
       folder: tempfile::tempdir().unwrap(),
       address,
       heard,
-      _serves: AbortOnDropHandle::new(serves),
-      _server: server,
-    }
+      serves: Mutex::default(),
+      away: Mutex::default(),
+      server,
+    };
+    world.serves(listener);
+    world
+  }
+
+  fn serves(&self, listener: TcpListener) {
+    let routes = Router::new()
+      .route("/api/4/store/", post(hears))
+      .with_state(self.heard.clone());
+    let serves = self
+      .server
+      .spawn(async move { axum::serve(listener, routes).await.unwrap() });
+    *self.serves.lock().unwrap() = Some(AbortOnDropHandle::new(serves));
+  }
+
+  async fn network_goes(&self) {
+    let serves = self.serves.lock().unwrap().take().unwrap();
+    serves.abort();
+    assert!(serves.await.unwrap_err().is_cancelled());
+    let port = Url::parse(&self.address).unwrap().port().unwrap();
+    let away = TcpSocket::new_v4().unwrap();
+    away.bind(([127, 0, 0, 1], port).into()).unwrap();
+    *self.away.lock().unwrap() = Some(away);
+  }
+
+  fn network_is_back(&self) {
+    let away = self.away.lock().unwrap().take().unwrap();
+    let listener = {
+      let _in_there = self.server.enter();
+      away.listen(16).unwrap()
+    };
+    self.serves(listener);
   }
 
   fn data(&self) -> PathBuf {
@@ -500,6 +531,62 @@ fn crash_that_may_have_arrived_goes_out_again_only_if_the_person_sends_it() {
     until(|| find(&world.data()).unwrap().is_none()).await;
   });
   assert_eq!(world.got().len(), 2);
+}
+
+#[test]
+fn crash_that_may_have_arrived_stays_so_after_a_try_without_a_network() {
+  async fn is_sent_in_vain(world: &World, near: &Near) {
+    let one = Screen::following(near).await;
+    world.says(None);
+    one.refused(send(&one, false)).await;
+    assert_eq!(world.got().len(), 1);
+    world.network_goes().await;
+    one.refused(send(&one, false)).await;
+  }
+
+  async fn always_is_chosen(near: &Near) {
+    let one = Screen::following(near).await;
+    assert!(one.crash.is_some());
+    one.change(Change::CrashReports(CrashReports::Always)).await;
+  }
+
+  async fn network_is_back(world: &World, near: &Near) {
+    world.says(StatusCode::OK);
+    world.network_is_back();
+    Screen::following(near).await;
+    until(|| find(&world.data()).unwrap().is_none()).await;
+    nothing_comes().await;
+    assert_eq!(world.got().len(), 1);
+
+    // With this the one before was not sent for the reason that is meant.
+    world.breaks();
+    Screen::following(near).await;
+    until(|| world.got().len() == 2).await;
+  }
+
+  let world = World::new();
+  world.breaks();
+  world.runs(async |near| {
+    is_sent_in_vain(&world, near).await;
+    always_is_chosen(near).await;
+    network_is_back(&world, near).await;
+  });
+
+  let world = World::new();
+  world.breaks();
+  world.runs(async |near| is_sent_in_vain(&world, near).await);
+  world.runs(async |near| {
+    always_is_chosen(near).await;
+    network_is_back(&world, near).await;
+  });
+
+  let world = World::new();
+  world.breaks();
+  world.runs(async |near| {
+    is_sent_in_vain(&world, near).await;
+    always_is_chosen(near).await;
+  });
+  world.runs(async |near| network_is_back(&world, near).await);
 }
 
 #[test]

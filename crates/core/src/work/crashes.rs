@@ -244,8 +244,8 @@ impl Crashes {
 
   async fn tries(&self, crash: &Crash) {
     let Some(reports) = &self.reports else { return };
-    let may_have_arrived = self.notes(crash, |data, crash| Ok(crash::may_have_arrived(data, crash)));
-    match may_have_arrived.await {
+    let may_have_arrived = self.notes(crash, crash::may_have_arrived).await;
+    match may_have_arrived {
       Some(false) => {}
       Some(true) => return self.settles(crash).await,
       None => return,
@@ -330,7 +330,9 @@ impl Crashes {
 
   async fn sends_as_asked(&self, crash: &Crash) -> Result<(), Refusal> {
     let Some(reports) = &self.reports else { return Ok(()) };
-    self.notes(crash, crash::goes_out).await;
+    if self.notes(crash, crash::goes_out).await.is_none() {
+      return Err(not_sent());
+    }
     if let Err(NotSent { why, may_have_arrived }) = reports.send(crash).await {
       tracing::warn!(why, may_have_arrived, "a crash is not reported");
       if !may_have_arrived {

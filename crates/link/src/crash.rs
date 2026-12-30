@@ -65,6 +65,9 @@ struct Fate {
 #[serde(rename_all = "snake_case")]
 enum Stands {
   Waits,
+  /// It waits again if this first try surely fails.
+  Underway,
+  /// Nothing takes this back.
   MayHaveArrived,
   Settled,
 }
@@ -95,7 +98,7 @@ pub fn was_ended(folder: &Path, program: Program, when: SystemTime, code: &str) 
     Some(kept) => kept.when >= ended.when || is_the_same(&kept.program, kept.when),
     None => false,
   };
-  let settled = fate(folder).filter(|fate| fate.stands == Stands::Settled);
+  let settled = fate(folder)?.filter(|fate| fate.stands == Stands::Settled);
   if is_told_of || settled.is_some_and(|fate| is_the_same(&fate.program, fate.when)) {
     return Ok(());
   }
@@ -109,29 +112,39 @@ pub fn find(folder: &Path) -> io::Result<Option<Crash>> {
     broke: crash.broke.without_strange_places(),
     ..crash
   });
-  Ok(kept.filter(|crash| fate_of(folder, crash).stands != Stands::Settled))
+  let Some(crash) = kept else { return Ok(None) };
+  let is_settled = fate_of(folder, &crash)?.stands == Stands::Settled;
+  Ok((!is_settled).then_some(crash))
 }
 
-pub fn may_have_arrived(folder: &Path, crash: &Crash) -> bool {
-  fate_of(folder, crash).stands == Stands::MayHaveArrived
+/// Not for one that somebody sends just now.
+pub fn may_have_arrived(folder: &Path, crash: &Crash) -> io::Result<bool> {
+  Ok(fate_of(folder, crash)?.stands != Stands::Waits)
 }
 
 /// Before it is sent, so that nobody sends it again by itself if the program ends meanwhile.
 pub fn goes_out(folder: &Path, crash: &Crash) -> io::Result<()> {
-  let fate = Fate {
-    stands: Stands::MayHaveArrived,
-    ..fate_of(folder, crash)
+  let before = fate_of(folder, crash)?;
+  let stands = match before.stands {
+    Stands::Waits => Stands::Underway,
+    Stands::Underway | Stands::MayHaveArrived => Stands::MayHaveArrived,
+    Stands::Settled => Stands::Settled,
   };
+  let fate = Fate { stands, ..before };
   put(folder, FATE_BEING_WRITTEN, FATE, &fate)
 }
 
-/// Only if that is certain. Gives back how often this has happened.
+/// Only if that is certain of this try. Gives back how often this has happened.
 pub fn did_not_arrive(folder: &Path, crash: &Crash) -> io::Result<u32> {
-  let before = fate_of(folder, crash);
+  let before = fate_of(folder, crash)?;
   let failures = before.failures.saturating_add(1);
+  let stands = match before.stands {
+    Stands::Underway => Stands::Waits,
+    stands => stands,
+  };
   let fate = Fate {
     failures,
-    stands: Stands::Waits,
+    stands,
     ..before
   };
   put(folder, FATE_BEING_WRITTEN, FATE, &fate)?;
@@ -142,7 +155,7 @@ pub fn did_not_arrive(folder: &Path, crash: &Crash) -> io::Result<u32> {
 pub fn settle(folder: &Path, crash: &Crash) -> io::Result<()> {
   let fate = Fate {
     stands: Stands::Settled,
-    ..fate_of(folder, crash)
+    ..fate_of(folder, crash).unwrap_or_else(|_| Fate::of(crash))
   };
   let noted = put(folder, FATE_BEING_WRITTEN, FATE, &fate);
   let file = folder.join(FILE);
@@ -154,19 +167,25 @@ pub fn settle(folder: &Path, crash: &Crash) -> io::Result<()> {
   noted.and(removed)
 }
 
-fn fate(folder: &Path) -> Option<Fate> {
-  read(&folder.join(FATE)).ok().flatten()
+impl Fate {
+  fn of(crash: &Crash) -> Self {
+    Self {
+      number: crash.number.clone(),
+      program: crash.program.clone(),
+      when: crash.when,
+      failures: 0,
+      stands: Stands::Waits,
+    }
+  }
 }
 
-fn fate_of(folder: &Path, crash: &Crash) -> Fate {
-  let known = fate(folder).filter(|fate| fate.number == crash.number);
-  known.unwrap_or_else(|| Fate {
-    number: crash.number.clone(),
-    program: crash.program.clone(),
-    when: crash.when,
-    failures: 0,
-    stands: Stands::Waits,
-  })
+fn fate(folder: &Path) -> io::Result<Option<Fate>> {
+  read(&folder.join(FATE))
+}
+
+fn fate_of(folder: &Path, crash: &Crash) -> io::Result<Fate> {
+  let known = fate(folder)?.filter(|fate| fate.number == crash.number);
+  Ok(known.unwrap_or_else(|| Fate::of(crash)))
 }
 
 fn read<T: DeserializeOwned>(file: &Path) -> io::Result<Option<T>> {
@@ -390,11 +409,37 @@ mod tests {
     let (one, other) = (of_now(Broke::Somewhere), of_now(Broke::Somewhere));
     for failures in 1..=2 {
       goes_out(folder.path(), &one).unwrap();
-      assert!(may_have_arrived(folder.path(), &one));
+      assert!(may_have_arrived(folder.path(), &one).unwrap());
       assert_eq!(did_not_arrive(folder.path(), &one).unwrap(), failures);
-      assert!(!may_have_arrived(folder.path(), &one));
+      assert!(!may_have_arrived(folder.path(), &one).unwrap());
     }
     assert_eq!(did_not_arrive(folder.path(), &other).unwrap(), 1);
+  }
+
+  #[test]
+  fn crash_that_may_have_arrived_once_stays_so_whatever_comes_later() {
+    let folder = tempfile::tempdir().unwrap();
+    let crash = of_now(Broke::Somewhere);
+    goes_out(folder.path(), &crash).unwrap();
+    did_not_arrive(folder.path(), &crash).unwrap();
+    // Nobody hears what became of this one.
+    goes_out(folder.path(), &crash).unwrap();
+    for _ in 0..3 {
+      goes_out(folder.path(), &crash).unwrap();
+      did_not_arrive(folder.path(), &crash).unwrap();
+      assert!(may_have_arrived(folder.path(), &crash).unwrap());
+    }
+  }
+
+  #[test]
+  fn crash_whose_fate_cannot_be_read_is_not_taken_for_one_that_waits() {
+    let folder = tempfile::tempdir().unwrap();
+    let crash = of_now(Broke::Somewhere);
+    keep(folder.path(), &crash).unwrap();
+    fs::create_dir(folder.path().join(FATE)).unwrap();
+    assert!(find(folder.path()).is_err());
+    assert!(may_have_arrived(folder.path(), &crash).is_err());
+    assert!(goes_out(folder.path(), &crash).is_err());
   }
 
   #[test]

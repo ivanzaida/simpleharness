@@ -101,7 +101,7 @@ without the other.
   - "Always send" counts together with "Send report", and from then on nobody is asked. General has "Ask each time", which is how it
     begins, "Always" and "Never". Whatever is chosen there while a report is on its way holds. With "Always" a report is
     tried again with the next windows only if the server could not be reached, five times in all. One that may have arrived is not sent
-    again by itself. "Never" also ends such a try.
+    again by itself, whatever becomes of a later try. "Never" also ends such a try.
   - `crash.json` is only taken for a report if each value in it is one that our programs write. `crash.fate.json` beside it says how often
     the last one did not arrive and whether it is settled, so that it is not sent twice even if its file cannot be removed. The place is
     named only if it is in our own code. For any other, such as one in a dependency, the report has just the way there.
