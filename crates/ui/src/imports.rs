@@ -1,18 +1,21 @@
 use std::collections::BTreeSet;
 
+use lurq::app::events::MouseEvent;
 use lurq::components::{Column, Row, Text};
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use lurq::ui::{Button, ButtonSize};
+use lurq::ui::ButtonSize;
 use simpleharness_link::import::{Found, Hurdle, Importable, Origin, Program};
 
-use crate::controls::quiet;
+use crate::controls::{quiet, symbol};
 use crate::dialog::refused;
 use crate::i18n::Words;
 use crate::rows::{self, Entry};
 use crate::theme::{NOT_NOW, Shade, Space, Type};
 use crate::words::in_one_line;
+
+pub const IMPORT: &str = "import-servers";
 
 /// One that can be imported still needs its `.on_click(..)`.
 pub fn row(words: &Words, found: &Found, is_ticked: bool) -> Entry {
@@ -27,9 +30,7 @@ pub fn row(words: &Words, found: &Found, is_ticked: bool) -> Entry {
   };
   match found.can_be_imported() {
     true => row,
-    false => row
-      .leading(crate::controls::symbol("square").opacity(NOT_NOW))
-      .soft(),
+    false => row.leading(Row::new().opacity(NOT_NOW).child(symbol("square"))).soft(),
   }
 }
 
@@ -62,7 +63,11 @@ fn whence(words: &Words, found: &Found) -> String {
 }
 
 /// `None` if nothing is left that can be imported and all could be read.
-pub fn left(words: &Words, found: &Importable, imports: Button) -> Option<Column> {
+pub fn left(
+  words: &Words,
+  found: &Importable,
+  on_import: impl Fn(MouseEvent) + Send + Sync + 'static,
+) -> Option<Column> {
   let left: Vec<&Found> = found.servers.iter().filter(|one| one.can_be_imported()).collect();
   let programs: BTreeSet<Program> = left
     .iter()
@@ -96,9 +101,17 @@ pub fn left(words: &Words, found: &Importable, imports: Button) -> Option<Column
           .color(Shade::Soft)
           .flex(1.0),
       )
-      .child(imports.size(ButtonSize::Sm))
+      .child(
+        quiet(&words.t("imports.import"))
+          .size(ButtonSize::Sm)
+          .id(IMPORT)
+          .on_click(on_import),
+      )
   });
-  let unread = found.unread.iter().map(|told| Element::from(refused(&words.told(told))));
+  let unread = found
+    .unread
+    .iter()
+    .map(|told| Element::from(refused(&words.told(told))));
   Some(
     Column::new()
       .spacing(Space::Sm)
@@ -107,8 +120,4 @@ pub fn left(words: &Words, found: &Importable, imports: Button) -> Option<Column
       .with_children(unread)
       .with_children(line),
   )
-}
-
-pub fn import(words: &Words) -> Button {
-  quiet(&words.t("imports.import"))
 }

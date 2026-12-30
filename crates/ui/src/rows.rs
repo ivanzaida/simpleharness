@@ -449,7 +449,14 @@ impl From<Entry> for Element {
     let mut row: Element = match entry.on_click {
       Some(on_click) => {
         let mut row = components::Button::empty()
-          .describe("a11y_role", if entry.is_ticked.is_some() { "checkbox" } else { "button" })
+          .describe(
+            "a11y_role",
+            if entry.is_ticked.is_some() {
+              "checkbox"
+            } else {
+              "button"
+            },
+          )
           .describe("a11y_name", read_as)
           .tab_index(0)
           .stops_inside(has_controls)

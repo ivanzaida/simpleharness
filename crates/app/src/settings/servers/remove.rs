@@ -41,7 +41,7 @@ impl Going {
     let sign_in = sign_in_of(server);
     let mut others = settings.servers.iter().filter(|other| other.name != name);
     Some(Self {
-      place: match &server.place {
+      place: match &server.place.covered() {
         ServerPlace::Web { url, .. } => url[Position::BeforeHost..Position::AfterPort].to_owned(),
         ServerPlace::Program { command, arguments, .. } => command_line::written(command, arguments),
       },

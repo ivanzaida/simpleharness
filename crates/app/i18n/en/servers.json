@@ -1,6 +1,17 @@
 {
   "add": "Add server",
   "connecting": "Connecting",
+  "import": {
+    "go": "Import",
+    "go_many": {
+      "one": "Import {{count}}",
+      "other": "Import {{count}}"
+    },
+    "keys": "Keys and tokens come along into Windows Credential Manager. Each server starts once you have imported it.",
+    "not_now": "Not now",
+    "note": "Your other programs have servers that simpleharness doesn’t. They stay there as they are.",
+    "title": "Import MCP servers?"
+  },
   "not_connected": "Can’t connect",
   "not_signed_in": "Not signed in",
   "note": "Every agent can use the servers you switch on. Except in Autopilot, their tools ask before they run.",

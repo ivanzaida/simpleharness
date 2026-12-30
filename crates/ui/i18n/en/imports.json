@@ -1,9 +1,5 @@
 {
   "import": "Import",
-  "import_many": {
-    "one": "Import {{count}}",
-    "other": "Import {{count}}"
-  },
   "in_project": "{{program}} ({{project}})",
   "left": {
     "one_program": {

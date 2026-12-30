@@ -52,7 +52,7 @@ impl Stands {
     let server = settings.server(name)?;
     let status = servers.iter().find(|status| status.name == name);
     Some(Self {
-      place: match &server.place {
+      place: match &server.place.covered() {
         ServerPlace::Web { url, .. } => url.to_string(),
         ServerPlace::Program { command, arguments, .. } => command_line::written(command, arguments),
       },

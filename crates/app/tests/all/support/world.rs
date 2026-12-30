@@ -10,11 +10,12 @@ use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said, Suggestion, SuggestionStage};
 use simpleharness_link::commands::{Command, Offered};
 use simpleharness_link::goal::{OfGoal, State};
+use simpleharness_link::import::Importable;
 use simpleharness_link::mail::HeldFile;
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, Until, With};
 use simpleharness_link::project::{Folder, FolderKind, Found, Page, Surroundings};
 use simpleharness_link::question::PlanReply;
-use simpleharness_link::server::{Server, ServerState, ServerStatus, ServerTool};
+use simpleharness_link::server::{Server, ServerPlace, ServerState, ServerStatus, ServerTool};
 use simpleharness_link::settings::{Account, AgentKind, Settings, deepseek};
 use simpleharness_link::task::Printed;
 use simpleharness_link::told::Told;
@@ -62,6 +63,8 @@ pub struct World {
   pub folders: BTreeMap<String, Result<Folder, Refusal>>,
   pub remembered: Option<Value>,
   pub seen: Option<Seen>,
+  pub importable: Importable,
+  pub saw_import: bool,
   pub given: Given,
 }
 
@@ -76,6 +79,20 @@ impl Given {
   pub(super) fn mark(&mut self) -> String {
     self.marks += 1;
     format!("{:016x}", self.marks)
+  }
+}
+
+fn imported(name: &str) -> Server {
+  Server {
+    name: name.to_owned(),
+    on: true,
+    place: ServerPlace::Program {
+      command: "npx".into(),
+      arguments: vec![name.to_lowercase()],
+      folder: None,
+      environment: Vec::new(),
+    },
+    timeout: std::time::Duration::from_secs(60),
   }
 }
 
@@ -467,6 +484,25 @@ impl World {
         };
       }
       Ask::DoNotUpdate => self.update.stands = Stands::AtRest,
+      Ask::Importable { at_start } => {
+        let found = match *at_start && self.saw_import {
+          true => Importable::default(),
+          false => self.importable.clone(),
+        };
+        return Ok(Reply::Importable(found));
+      }
+      Ask::SawImport => self.saw_import = true,
+      Ask::Import(ids) => {
+        for found in self.importable.servers.extract_if(.., |one| ids.contains(&one.id)) {
+          self.servers.push(ServerStatus {
+            name: found.name.clone(),
+            state: ServerState::Connecting,
+            signed_in: false,
+          });
+          self.settings.servers.push(imported(&found.name));
+        }
+        return Ok(Reply::Imported(Vec::new()));
+      }
       Ask::SawWhatChanged => {
         if let Some(changed) = &mut self.update.changed {
           changed.is_seen = true;
