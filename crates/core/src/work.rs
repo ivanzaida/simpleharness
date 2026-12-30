@@ -894,7 +894,7 @@ impl Work {
       }
       Ask::SawImport => remembered::keep(&self.store, IMPORT_WAS_SHOWN, true.to_string()).await?,
       Ask::Import(ids) => return self.import(&ids).await.map(Reply::Imported),
-      Ask::SendCrash { number, always } => while_there(window, self.crashes.send(&number, always)).await?,
+      Ask::SendCrash { crash, always } => while_there(window, self.crashes.send(crash, always)).await?,
       Ask::ForgetCrash(number) => self.crashes.forget(&number).await,
     }
     Ok(Reply::Done)
@@ -988,7 +988,12 @@ impl Work {
       Some(false) => self.updating.sends_nothing_more().await,
       None => {}
     }
+    let choosing = match reports_otherwise {
+      true => Some(self.crashes.chooses().await),
+      false => None,
+    };
     let added = self.parts.settings.change(change).await;
+    drop(choosing);
     if looks_for_updates.is_some() {
       self.updating.is_switched().await;
     }
