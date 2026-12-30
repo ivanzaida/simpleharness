@@ -17,7 +17,9 @@ use lurq::components::{
 use lurq::core::{ElementRef, Memo, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{ScrollState, ShrinkLimit};
+use lurq::layout::quad::RichTextSpan;
 use lurq::layout::text_style::TextStyle;
+use lurq::node::color::Color;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
 use lurq::ui::{Button, ButtonPart, ButtonShape, ButtonSize, ButtonVariant};
@@ -116,7 +118,8 @@ pub struct MessageBox {
   /// One for each draft, by which the box knows that it is another one. Whoever has it empties it once the message is taken.
   pub text: Signal<String>,
   pub hint: String,
-  /// In place of `hint` while the box is empty, and Tab makes it the text.
+  /// In place of `hint` while the box is empty. What is left of it stands behind what is written as long as it begins with that, and
+  /// Tab makes all of it the text.
   pub suggestion: Option<Arc<str>>,
   pub edits: Option<Edits>,
   pub pictures: Arc<[Attached]>,
@@ -532,6 +535,14 @@ impl Whole {
               .flex_shrink(1.0),
           )
       });
+    let rest = message.suggested().map(|suggested| {
+      let rest = SuggestedProps {
+        id: message.part("suggestion"),
+        text: message.text.clone(),
+        suggested: suggested.clone(),
+      };
+      Element::component_keyed::<Rest>(rest.key("rest"), rest)
+    });
     let input = Element::from(field)
       .key(message.text.id().to_string())
       .id(message.part("text"));
@@ -548,7 +559,13 @@ impl Whole {
       .on_key_down(self.stays_after_esc())
       .on_paste(pastes(message))
       // Another draft gets another field, or Ctrl+Z would bring back what was written in the one before.
-      .child(lurq::components::Stack::new().width(ALL).child(input).with_children(hint))
+      .child(
+        lurq::components::Stack::new()
+          .width(ALL)
+          .child(input)
+          .with_children(hint)
+          .with_children(rest),
+      )
   }
 
   fn goes(&self, message: &MessageBox, send: Press) -> Goes {
@@ -651,8 +668,9 @@ impl Whole {
       if let Some(words) = &suggested
         && is_own
         && is_free
-        && text.with_untracked(String::is_empty)
-        && naming.takes_suggestion(words)
+        && let written = text.get_untracked()
+        && let Some(rest) = rest_of(words, &written)
+        && naming.takes_suggestion(written.len(), rest)
       {
         event.stop_propagation();
         event.prevent_default();
@@ -692,12 +710,13 @@ impl Whole {
     });
     // Its place is there already while nothing is in the box, or the name of the agent would be cut with the first letter.
     let least = least + later.as_ref().map_or(0.0, |_| Space::Xxs.px() + height::ROW);
-    let takes_it = message.suggested().map(|_| {
-      let takes_it = TakesItProps {
+    let takes_it = message.suggested().map(|suggested| {
+      let takes_it = SuggestedProps {
         id: message.part("takes-suggestion"),
         text: message.text.clone(),
+        suggested: suggested.clone(),
       };
-      Element::component_keyed::<TakesIt>(format!("takes-{}", message.text.id()), takes_it)
+      Element::component_keyed::<TakesIt>(takes_it.key("takes"), takes_it)
     });
     let begins = Row::new()
       .flex_full(1.0, 1.0, None)
@@ -705,8 +724,8 @@ impl Whole {
       .spacing(Space::Xxs)
       .align_items(Alignment::Center)
       .child(plus)
-      .with_children(takes_it)
       .with_children(later)
+      .with_children(takes_it)
       .with_children(note);
     let goes = GoProps {
       message: message.clone(),
@@ -968,39 +987,91 @@ fn steers(ctx: &Ctx) -> Arc<str> {
   words.t_args("message_box.steer", [("keys", words.t(CTRL_ENTER))])
 }
 
-#[derive(Clone)]
-struct TakesItProps {
-  id: String,
-  text: Signal<String>,
+/// What of the suggestion is still to be written, if it begins with what is.
+fn rest_of<'s>(suggested: &'s str, text: &str) -> Option<&'s str> {
+  suggested.strip_prefix(text).filter(|rest| !rest.is_empty())
 }
 
-impl PartialEq for TakesItProps {
+#[derive(Clone)]
+struct SuggestedProps {
+  id: String,
+  text: Signal<String>,
+  suggested: Arc<str>,
+}
+
+impl PartialEq for SuggestedProps {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, self.text.id()) == (&other.id, other.text.id())
+    (&self.id, self.text.id(), &self.suggested) == (&other.id, other.text.id(), &other.suggested)
   }
 }
 
-/// By itself, because it goes with the first letter.
-struct TakesIt {
-  is_empty: Memo<bool>,
+impl SuggestedProps {
+  /// The memos of both know only the text and the suggestion they began with.
+  fn key(&self, name: &str) -> String {
+    format!("{name}-{}-{}", self.text.id(), self.suggested)
+  }
 }
 
-impl Component for TakesIt {
-  type Props = TakesItProps;
+struct Rest {
+  written: Memo<Option<usize>>,
+}
+
+impl Component for Rest {
+  type Props = SuggestedProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let text = ctx.props::<TakesItProps>().text.clone();
+    let SuggestedProps { text, suggested, .. } = ctx.props::<SuggestedProps>().clone();
+    let written = move |text: &String| rest_of(&suggested, text).map(|_| text.len());
     Self {
-      is_empty: ctx.memo(move || text.with(String::is_empty)),
+      written: ctx.memo(move || text.with(&written).filter(|written| *written > 0)),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    if !self.is_empty.get() {
+    let Some(written) = self.written.get() else {
+      return Row::new();
+    };
+    let SuggestedProps { id, suggested, .. } = ctx.props::<SuggestedProps>().clone();
+    let (written, rest) = suggested.split_at(written);
+    let look = ctx.theme();
+    let ink = |color| TextStyle {
+      color,
+      ..look.typography_style(Type::Body.wrapped())
+    };
+    // The field breaks its lines without knowing the rest of a word, and so a line may end here as well.
+    let spans = [
+      RichTextSpan::new(format!("{written}\u{200b}"), ink(Color::new(0, 0, 0, 0))),
+      RichTextSpan::new(written_out(rest), ink(look.palette_color(Shade::Soft))),
+    ];
+    Row::new()
+      .width(ALL)
+      .padding_right(Space::Sm)
+      .pointer_events_none()
+      .child(Text::rich(spans).id(id).flex_shrink(1.0))
+  }
+}
+
+/// By itself, because it goes with the first letter that the suggestion does not have.
+struct TakesIt {
+  is_possible: Memo<bool>,
+}
+
+impl Component for TakesIt {
+  type Props = SuggestedProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let SuggestedProps { text, suggested, .. } = ctx.props::<SuggestedProps>().clone();
+    Self {
+      is_possible: ctx.memo(move || text.with(|text| rest_of(&suggested, text).is_some())),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    if !self.is_possible.get() {
       return Row::new();
     }
     let hint = KeyHintProps {
-      id: ctx.props::<TakesItProps>().id.clone(),
+      id: ctx.props::<SuggestedProps>().id.clone(),
       says: Words::of(ctx).t("message_box.takes_suggestion"),
     };
     Row::new()

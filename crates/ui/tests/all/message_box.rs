@@ -1610,6 +1610,7 @@ fn message_box_keeps_ctrl_enter_from_the_messages_that_wait_while_it_belongs_els
 
 const SUGGESTED: &str = "Commit this and push";
 const TAKES: &str = "message-takes-suggestion";
+const LEFT: &str = "message-suggestion";
 
 fn suggesting(pictures: usize) -> Draft {
   let draft = Draft::new("", pictures);
@@ -1660,7 +1661,7 @@ fn message_box_gives_a_suggestion_back_with_ctrl_z() {
 }
 
 #[test]
-fn message_box_lets_a_suggestion_go_with_a_letter_and_a_picture() {
+fn message_box_lets_a_suggestion_go_with_another_letter_and_a_picture() {
   let draft = suggesting(0);
   let mut screen = draft.screen();
   screen.click("message-text");
@@ -1679,6 +1680,67 @@ fn message_box_lets_a_suggestion_go_with_a_letter_and_a_picture() {
   screen.settle();
   assert!(!screen.shows(SUGGESTED) && screen.shows("Ask for a follow-up"));
   assert!(!screen.is_there(TAKES));
+}
+
+#[test]
+fn message_box_keeps_what_is_left_of_a_suggestion_while_one_writes_it() {
+  let draft = suggesting(0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  for letter in ["C", "o", "m", "m", "i", "t", " ", "t"] {
+    screen.write(letter);
+    screen.settle();
+    assert!(screen.is_there(LEFT) && screen.is_there(TAKES), "{}", draft.written());
+  }
+  assert_eq!(screen.text(LEFT).replace('\u{200b}', ""), SUGGESTED);
+  screen.picture("message-suggested-half-written");
+  screen.write("o");
+  screen.settle();
+  assert!(
+    !screen.is_there(LEFT) && !screen.is_there(TAKES),
+    "it goes on otherwise"
+  );
+  screen.key("Backspace");
+  screen.settle();
+  assert!(screen.is_there(LEFT) && screen.is_there(TAKES));
+  screen.key("Home");
+  screen.key("Tab");
+  screen.settle();
+  assert_eq!(draft.written(), SUGGESTED);
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  assert!(
+    !screen.is_there(LEFT) && !screen.is_there(TAKES),
+    "nothing of it is left"
+  );
+  screen.key("Ctrl+Z");
+  screen.settle();
+  assert_eq!(draft.written(), "Commit t");
+  assert!(screen.is_there(LEFT) && screen.is_there(TAKES));
+}
+
+#[test]
+fn message_box_breaks_the_lines_of_a_half_written_suggestion_as_those_of_the_text() {
+  let draft = Draft::new("", 0);
+  let long = "Skip blank lines in the nightly import as well, and add a test for it. ".repeat(2);
+  let long = long.trim_end();
+  draft.suggestion.set(Some(long.into()));
+  let mut screen = draft.shown((320, 700));
+  let high = screen.bounds("message").height;
+  screen.click("message-text");
+  for letter in long[..long.len() - 1].chars() {
+    screen.write(&letter.to_string());
+    screen.settle();
+    let (text, rest) = (screen.bounds("message-text"), screen.bounds(LEFT));
+    assert_eq!((text.x, text.y), (rest.x, rest.y), "{}", draft.written());
+    assert!(
+      (screen.bounds("message").height - high).abs() <= LINE,
+      "{}",
+      draft.written()
+    );
+    if draft.written().ends_with("import as w") {
+      screen.picture("message-suggested-half-written-narrow");
+    }
+  }
 }
 
 #[test]
