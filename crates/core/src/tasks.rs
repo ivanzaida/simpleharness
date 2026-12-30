@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
+use futures_util::future::join_all;
 pub use simpleharness_link::task::{Printed, Task, TaskState};
 use simpleharness_link::woken::OfTask;
 use tokio::io::AsyncWriteExt;
@@ -18,6 +19,7 @@ use self::wake::{Listener, Pace, Wake, Waker};
 use crate::hidden::Hidden;
 use crate::process::{Launch, ProcessError, Watched};
 use crate::question::Who;
+use crate::tools::steered::Steered;
 
 mod output;
 mod terminal;
@@ -145,6 +147,7 @@ struct Entry {
   input: Option<mpsc::Sender<Typed>>,
   heard: HashMap<(String, Option<u32>), Heard>,
   waker: Option<AbortOnDropHandle<()>>,
+  let_go_in_turn: Option<u64>,
   /// Dropping it ends the program.
   _keeper: AbortOnDropHandle<()>,
 }
@@ -280,6 +283,16 @@ impl Tasks {
     self.get(id).ok_or(TaskError::Unknown)
   }
 
+  pub(crate) async fn stop_let_go(&self, turn: u64) {
+    let of_turn: Vec<_> = {
+      let known = self.known();
+      let entries = known.entries.iter();
+      let of_turn = entries.filter(|(_, entry)| entry.let_go_in_turn == Some(turn));
+      of_turn.map(|(id, _)| *id).collect()
+    };
+    join_all(of_turn.into_iter().map(|id| self.stop(id))).await;
+  }
+
   /// Has to be called inside tokio.
   pub(crate) fn start(&self, launch: Launch, order: Order) -> Result<Front, TaskError> {
     let output = Arc::new(Output::new(self.0.hidden.clone()).map_err(TaskError::NoRoom)?);
@@ -335,6 +348,7 @@ impl Tasks {
         input,
         heard: HashMap::new(),
         waker: None,
+        let_go_in_turn: None,
         _keeper: AbortOnDropHandle::new(tokio::spawn(keeper.keep())),
       },
     );
@@ -444,13 +458,26 @@ pub(crate) struct Front {
 impl Front {
   /// A command that takes longer goes to the background.
   pub async fn wait(&self, at_most: Duration) -> Task {
+    self.wait_until_steered(at_most, Steered::default()).await.0
+  }
+
+  /// And whether it was let go because the person has steered.
+  pub async fn wait_until_steered(&self, at_most: Duration, steered: Steered) -> (Task, bool) {
     let id = self.task.id;
-    let settled = self.tasks.settled(id, |state| *state != TaskState::Running);
-    let in_time = timeout(at_most, settled).await.is_ok();
-    if !in_time {
+    let (is_settled, turn) = tokio::select! {
+      biased;
+      () = self.tasks.settled(id, |state| *state != TaskState::Running) => (true, None),
+      turn = steered.lets_go_of_command() => (false, Some(turn)),
+      () = sleep(at_most) => (false, None),
+    };
+    if !is_settled {
+      if let Some(entry) = self.tasks.known().entries.get_mut(&id) {
+        entry.let_go_in_turn = turn;
+      }
       change(&self.tasks.0.list, id, |task| task.background |= !task.state.is_over());
     }
-    self.tasks.get(id).unwrap_or_else(|| self.task.clone())
+    let task = self.tasks.get(id).unwrap_or_else(|| self.task.clone());
+    (task, turn.is_some())
   }
 }
 

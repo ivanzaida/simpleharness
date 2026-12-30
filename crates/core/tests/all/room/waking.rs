@@ -1,4 +1,4 @@
-use crate::support::program::{SLEEPS, until_there};
+use crate::support::program::{SLEEPS, is_running, leaves_running, until_there};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
@@ -436,4 +436,59 @@ async fn waking_tells_the_agent_of_the_chat_once_its_helper_is_done() {
     "{}",
     given.prompt
   );
+}
+
+#[tokio::test]
+async fn waking_stop_ends_only_the_command_that_its_own_turn_has_let_go() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = allowed(&office).await;
+  let waits = |command: String| {
+    async move |stage: Stage| {
+      let said = succeeds(stage.uses("run_command", json!({"command": command})).await);
+      assert!(said.contains("You were let go"), "{said}");
+      stage.hears().await;
+    }
+  };
+  let before = waits(SLEEPS.into());
+  let first = async move |stage: Stage| {
+    succeeds(stage.uses("run_command", starts(SLEEPS)).await);
+    before(stage).await;
+  };
+  office.cast.plays(CLAUDE, scene(first));
+  let number = office.path("number");
+  let long = waits(format!("{}; {SLEEPS}", leaves_running(&number)));
+  let (tells, has_let_go) = oneshot::channel();
+  let second = async move |stage: Stage| {
+    long(stage).await;
+    let _ = tells.send(());
+    pending::<()>().await;
+  };
+  office.cast.plays(CLAUDE, scene(second));
+  let number_of = || fs::read_to_string(&number).unwrap_or_default().trim().to_owned();
+
+  say(&room, "Start them.").await;
+  let by = screen.begun().await;
+  until(|| room.tasks().watch().borrow().len() == 2).await;
+  steers(&room, &by, "Go on.").await;
+  screen.done().await;
+  say(&room, "Now the next.").await;
+  let by = screen.begun().await;
+  until(|| !number_of().is_empty()).await;
+  steers(&room, &by, "Hurry.").await;
+  in_time(has_let_go).await.unwrap();
+  let child = number_of();
+  assert!(is_running(&child));
+
+  in_time(room.stop()).await;
+  let list = room.tasks().watch();
+  let states: Vec<_> = list.borrow().iter().map(|task| task.state.clone()).collect();
+  assert!(
+    matches!(
+      states[..],
+      [TaskState::Running, TaskState::Running, TaskState::Stopped { .. }]
+    ),
+    "{states:?}"
+  );
+  until(|| !is_running(&child)).await;
+  assert_eq!(office.cast.given().len(), 2);
 }

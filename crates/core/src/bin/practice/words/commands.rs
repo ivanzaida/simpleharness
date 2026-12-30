@@ -136,8 +136,12 @@ pub const ALL_PASS: &str = "All three tests pass.";
 pub async fn passing(scene: &mut Scene<'_>) {
   scene.say("I run the tests for CSV files.").await;
   let run = json!({"command": PASSING, "description": "Runs the tests for CSV files"});
-  if scene.try_to("run_command", run).await.is_some() {
-    scene.say(ALL_PASS).await;
+  if let Some(answer) = scene.try_to("run_command", run).await {
+    let said = match answer.starts_with("It is still running") {
+      true => "The tests go on, and I am told how they went.",
+      false => ALL_PASS,
+    };
+    scene.say(said).await;
   }
 }
 
@@ -255,5 +259,18 @@ pub async fn background(scene: &mut Scene<'_>) {
     scene
       .say(&format!("The server runs as task {task}, and goes on when I am done."))
       .await;
+  }
+}
+
+pub async fn wait(scene: &mut Scene<'_>) {
+  scene.say("I build it, and wait until it is over.").await;
+  let command = format!("{SAY}'Compiling'; {SLEEP} 600; {SAY}'Finished'");
+  let run = json!({"command": command, "description": "Build the project", "timeout": 900_000});
+  if let Some(answer) = scene.try_to("run_command", run).await {
+    let said = match answer.starts_with("It is still running") {
+      true => "The build goes on, and I am told when it is over.",
+      false => "It is built.",
+    };
+    scene.say(said).await;
   }
 }

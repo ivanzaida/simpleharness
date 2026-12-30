@@ -56,7 +56,7 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 61] = [
+const WORDS: [&str; 62] = [
   "tally",
   "read",
   "edit",
@@ -68,6 +68,7 @@ const WORDS: [&str; 61] = [
   "secret",
   "failing",
   "background",
+  "wait",
   "tests",
   "serve",
   "weeks",
@@ -765,6 +766,40 @@ async fn practice_takes_a_message_after_a_step() {
   let text = chatting.text();
   assert!(text.contains("> Leave out the README.\n"), "{text}");
   assert_eq!(goes(&chatting.screen), [Goes::NotSent(None)]);
+}
+
+#[tokio::test]
+async fn practice_lets_its_command_go_on_for_a_steered_message_but_not_for_a_queued_one() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
+  let (chat, account) = (chatting.chat, chatting.account.clone());
+  chatting.say("wait").await;
+  let runs = |screen: &Screen, background: bool| {
+    let tasks = screen.open[&chat].tasks.iter();
+    tasks
+      .flatten()
+      .any(|task| !task.state.is_over() && task.background == background)
+  };
+  chatting.screen.until(|screen| runs(screen, false)).await;
+  chatting.screen.done(screen::say(chat, &account, "read")).await;
+  sleep(Duration::from_millis(1500)).await;
+  assert!(runs(&chatting.screen, false));
+
+  chatting
+    .screen
+    .done(screen::steer(chat, &account, "Leave out the README."))
+    .await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert!(runs(&chatting.screen, true));
+  let since = chatting.since();
+  let said = What::SaidMeanwhile("Leave out the README.".into());
+  let at = since.iter().position(|what| *what == said).unwrap();
+  let answer = since[..at].iter().rev().find_map(|what| match what {
+    What::Step(Step::ToolResult { answer, .. }) => Some(&*answer.text),
+    _ => None,
+  });
+  assert!(answer.unwrap().starts_with("It is still running after "), "{answer:?}");
+  assert!(chatting.text().contains("The build goes on"));
 }
 
 #[tokio::test]

@@ -1,6 +1,7 @@
 //! Codex has tools of its own that write, and no single switch turns them off, so a turn does not begin if one is left.
 //! An event of such a tool is no barrier: Codex gives none for a refused patch or command, nor for a sub-agent.
 
+use std::collections::VecDeque;
 use std::env;
 use std::ffi::OsString;
 use std::mem;
@@ -250,7 +251,7 @@ impl Codex {
       record,
       look: None,
     };
-    let calls = Arc::new(Calls::of(turn.tools, self.line_wait));
+    let calls = Arc::new(Calls::of(turn.tools, self.line_wait, steps.mail().clone()));
     turn.tools = calls.clone();
     // Declared before the program, so that it goes after the program has ended.
     let (access, _server) = served(&self.access, &turn, "Codex").await?;
@@ -273,14 +274,14 @@ impl Codex {
         biased;
         line = running.next_line() => match line? {
           Some(line) => {
-            if !given.is_empty() {
+            if !given.is_empty() || calls.is_steered() {
               pause = FIRST_LOOK;
             }
             reader.read(&line)?
           }
           None => break,
         },
-        () = sleep(pause), if named.is_some() || !given.is_empty() => {
+        () = sleep(pause), if named.is_some() || !given.is_empty() || calls.is_steered() => {
           pause = LATER_LOOK.min(pause * 2);
           Vec::new()
         }
@@ -303,12 +304,21 @@ impl Codex {
       if named.is_none() && written.session.is_some() {
         send(written.news(), &steps).await;
       }
-      for step in said {
-        if matches!(step, Step::ToolCall(_))
-          && written.model_has_all_answers(reader.calls_done)
-          && reader.open.len() == 1
-          && let Some((held, room)) = between_steps(&calls, written, &steps, entry.model.context_window).await
-        {
+      let mut said = VecDeque::from(said);
+      loop {
+        let has_all_answers = written.model_has_all_answers(reader.calls_done);
+        let is_between_steps = match said.front() {
+          Some(Step::ToolCall(_)) if has_all_answers && reader.open.len() == 1 => {
+            between_steps(&calls, written, &steps, entry.model.context_window).await
+          }
+          // Its next request has just begun without the message, and is given up for one that has it.
+          None if has_all_answers && calls.is_steered() && reader.open.is_empty() && reader.end.is_none() => {
+            calls.hold().map(|held| (held, Room::IsThere))
+          }
+          _ => None,
+        };
+        if let Some((held, room)) = is_between_steps {
+          held.is_steered_no_more();
           let mut is_cut_off = false;
           if room == Room::IsWanted {
             // First, for only one program at a time may have the conversation.
@@ -353,6 +363,7 @@ impl Codex {
             break;
           }
         }
+        let Some(step) = said.pop_front() else { break };
         calls.hand_on(step, &reader.open, &steps).await;
       }
     }
@@ -1427,7 +1438,7 @@ mod tests {
       }),
       last_looks: mpsc::unbounded_channel().0,
     };
-    let calls = Calls::of(Arc::new(NoTools), calls::LINE_WAIT);
+    let calls = Calls::of(Arc::new(NoTools), calls::LINE_WAIT, Mail::default());
     {
       let mut asks = pin!(between_steps(&calls, &mut written, &steps, Some(1_000)));
       assert!(poll!(&mut asks).is_pending());

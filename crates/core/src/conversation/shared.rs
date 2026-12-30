@@ -49,6 +49,7 @@ use crate::tools::Image;
 use crate::tools::approval::{Decision, Request};
 use crate::tools::change::Meant;
 use crate::tools::log::hash;
+use crate::tools::steered::{Steered, Steering};
 
 const LONGEST_UNSAVED: Duration = Duration::from_millis(500);
 const NEXT_TRY: Duration = Duration::from_secs(1);
@@ -64,6 +65,7 @@ pub(super) struct Shared {
   changed: watch::Sender<()>,
   edited: watch::Sender<Arc<Vec<Edited>>>,
   to_save: Notify,
+  lets_go: watch::Sender<Option<Steering>>,
 }
 
 pub(super) struct State {
@@ -477,6 +479,7 @@ impl Shared {
       changed: watch::Sender::new(()),
       edited,
       to_save: Notify::new(),
+      lets_go: watch::Sender::new(None),
     }
   }
 
@@ -512,9 +515,22 @@ impl Shared {
     if state.later.version() != later {
       self.tell_timetable(&state);
     }
+    let is_let_go = !state.gone && !state.asks_the_person() && state.is_steered();
+    let turn = state.turn.as_ref().filter(|_| is_let_go).map(|turn| turn.begun);
+    self.lets_go.send_if_modified(|before| {
+      let is_other = before.as_ref().map(Steering::turn) != turn;
+      if is_other {
+        *before = turn.map(Steering::of);
+      }
+      is_other
+    });
     drop(state);
     self.changed.send_replace(());
     made
+  }
+
+  pub fn steered(&self) -> Steered {
+    Steered::hearing(self.lets_go.subscribe())
   }
 
   pub fn hears_the_person_in_queue(&self) {

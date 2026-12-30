@@ -28,6 +28,7 @@ use simpleharness_ui::plan::PlanStep;
 use simpleharness_ui::question::Answer;
 use simpleharness_ui::sent::Sent;
 use simpleharness_ui::step::State;
+use simpleharness_ui::waiting::Holds;
 use simpleharness_ui::words::ByClock;
 
 use crate::place::Pane;
@@ -67,6 +68,7 @@ impl Story {
 pub struct Told {
   pub work: Option<Arc<AtWork>>,
   pub thinking: Option<Thinking>,
+  pub held: Option<Holds>,
   pub lines: Arc<[Arc<Line>]>,
   pub asked: Arc<[Arc<Asked>]>,
   pub helpers: Arc<[Arc<Helper>]>,

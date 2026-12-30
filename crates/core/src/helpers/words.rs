@@ -35,6 +35,14 @@ pub fn asked(question: &Mail) -> String {
   )
 }
 
+pub fn let_go(number: u32, name: &str) -> String {
+  format!(
+    "Helper {number}, `{name}`, works on in the background. You were let go before it is done because the user has written to \
+     you: read that first. Do not give the task away again. You are told when the helper is done, also when your turn is over \
+     by then."
+  )
+}
+
 pub fn answered(text: &str) -> String {
   format!("Your agent answers:\n\n{text}")
 }

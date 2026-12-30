@@ -551,3 +551,39 @@ async fn helper_mail_after_a_crash_is_with_its_agent_again_and_no_question_is_le
   assert_eq!(mail.text, "Make it blue.");
   in_time(room.stop_all()).await;
 }
+
+#[tokio::test]
+async fn helper_mail_answers_one_that_works_on_when_its_agent_is_let_go_for_a_message() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Read).await;
+  let go = CancellationToken::new();
+  let (goes, has_read) = (go.clone(), CancellationToken::new());
+  let reads = has_read.clone();
+  let paints = scene(async move |stage: Stage| {
+    let said = succeeds(stage.uses("send_message", json!({"message": "Which colour?"})).await);
+    assert!(said.ends_with("Red."), "{said}");
+    reads.cancel();
+    goes.cancelled().await;
+    stage.step(Step::Text("Red it is.".into())).await;
+  });
+  office.cast.plays(CODEX, paints);
+  let answers = async |stage: Stage| {
+    succeeds(stage.uses("delegate", gives("Codex", "paint", json!({}))).await);
+    let said = succeeds(stage.uses("send_message", to_helper(1, "Red.")).await);
+    assert!(
+      said.starts_with("Helper 1, `paint`, works on in the background. You were let go"),
+      "{said}"
+    );
+    stage.hears().await;
+  };
+  office.cast.plays(CLAUDE, scene(answers));
+  office.cast.plays(CLAUDE, says("c", "Good."));
+  say(&room, "Paint it.", CLAUDE).await;
+  let by = screen.begun().await;
+  in_time(has_read.cancelled()).await;
+  steers(&room, &by, "Leave the roof.").await;
+  screen.done().await;
+  go.cancel();
+  let told = of_helpers(&screen.done().await);
+  assert_eq!(told[0].said, "Red it is.");
+}

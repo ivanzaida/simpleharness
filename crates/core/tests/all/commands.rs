@@ -13,8 +13,10 @@ use simpleharness_core::secrets::Secrets;
 use simpleharness_core::tasks::{Task, TaskState, Tasks};
 use simpleharness_core::tools::commands::shell::Shells;
 use simpleharness_core::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOutput};
+use simpleharness_core::tools::steered::{Steered, Steering};
 use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::{ToolAnswer, ToolDefinition, Toolbox};
+use tokio::sync::watch;
 use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
@@ -51,6 +53,12 @@ impl Chat {
   fn new() -> Self {
     let tasks = Tasks::new();
     let project = Project::with_tools(tools(&tasks));
+    Self { project, tasks }
+  }
+
+  fn that_hears(steers: &watch::Sender<Option<Steering>>) -> Self {
+    let tasks = Tasks::new();
+    let project = Project::that_hears(tools(&tasks), Steered::hearing(steers.subscribe()));
     Self { project, tasks }
   }
 
@@ -728,6 +736,56 @@ async fn commands_that_take_long_go_on_in_the_background() {
   }
   let on = succeeds(read(json!({"task": 1})).await);
   assert!(on.ends_with("It has printed nothing new."), "{on}");
+}
+
+#[tokio::test]
+async fn commands_and_whoever_waits_for_one_are_let_go_together_when_the_person_steers() {
+  let steers = watch::Sender::new(None);
+  let chat = Chat::that_hears(&steers);
+  let server = chat.background("echo ready; sleep 300", "bash").await;
+  chat.until(server, "ready").await;
+  let slow = "echo one | tee printed.txt; until [ -e go ]; do sleep 0.1; done; echo two | tee -a printed.txt; exit 3";
+  let begins = async {
+    let task = chat.settled(2, |_| true).await;
+    let mut printed = String::new();
+    while !printed.contains("one") {
+      printed += &chat.tasks.output(task.id, printed.len() as u64).await.unwrap().text;
+    }
+    steers.send_replace(Some(Steering::of(1)));
+    Instant::now()
+  };
+  let (ran, output, end, since) = tokio::join!(
+    chat.bash(slow),
+    chat.call("task_output", json!({"task": server, "wait_for": "output"})),
+    chat.call("task_output", json!({"task": server, "wait_for": "end"})),
+    begins,
+  );
+  assert!(since.elapsed() < Duration::from_secs(1), "{:?}", since.elapsed());
+  let ran = succeeds(ran);
+  assert!(ran.starts_with("It is still running after "), "{ran}");
+  assert!(ran.contains(" goes on in the background as task 2."), "{ran}");
+  assert!(
+    ran.contains("the user has written to you") && ran.contains("do not start it again"),
+    "{ran}"
+  );
+  assert_eq!(ran.split_once("\n\n").unwrap().1.trim_end(), "one");
+  for waited in [output, end] {
+    let said = succeeds(waited);
+    assert!(said.starts_with("Task 1 is running, for "), "{said}");
+    assert!(
+      said.contains("You were let go before that because the user has written to you"),
+      "{said}"
+    );
+  }
+  assert!(chat.settled(2, |state| !state.is_over()).await.background);
+
+  // The message still waits, and what is over soon is worth that much.
+  assert_eq!(printed(chat.bash("echo quick").await, 0), "quick");
+  std::fs::write(chat.project.path("go"), "").unwrap();
+  let over = chat.settled(2, TaskState::is_over).await;
+  assert!(matches!(over.state, TaskState::Ended { code: 3, .. }), "{over:?}");
+  assert_eq!(chat.whole(2).await.replace("\r\n", "\n"), "one\ntwo\n");
+  assert_eq!(chat.project.on_disk("printed.txt"), "one\ntwo\n");
 }
 
 #[tokio::test]

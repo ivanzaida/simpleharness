@@ -123,6 +123,7 @@ impl View {
     set(&chat.lines, told.lines);
     set(&chat.thinking, told.thinking);
     set(&chat.work, told.work);
+    set(&chat.held, told.held);
     set(&chat.asked, told.asked);
     set(&chat.who_helps, told.helpers.iter().map(WhoHelps::of).collect());
     set(&chat.helpers, told.helpers);

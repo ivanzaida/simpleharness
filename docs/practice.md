@@ -43,6 +43,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `secret` | asks for a command with the secret `FERRY_API_KEY`, which prints it: you see `[hidden]`. Add that one in the settings first, with any value; without it the agent says that it is not there. In Autopilot it asks too |
 | `failing` | asks for a command in which one test fails, with exit code 101 |
 | `background` | asks for a command that prints a line each second for five minutes, and goes on when the turn is over |
+| `wait` | asks for a command of ten minutes and waits for it. Steer with Ctrl+Enter meanwhile: the step says at once that it goes on in the background, and the agent repeats your message. Enter lets it wait |
 | `tests` | asks for tests in the background and ends its turn; about five seconds later they have ended, one of them failed, and the agent goes on by itself |
 | `serve` | asks for a server in the background, and goes on by itself when that prints that it listens, three seconds later; a minute later it ends, and the agent is told of that as well |
 | `weeks` | asks for one command after the other in the background, a new one whenever the last is over; after 20 of them the chat waits for you. Allow them all, or take Autopilot |

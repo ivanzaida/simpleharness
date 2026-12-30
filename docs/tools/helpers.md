@@ -51,6 +51,9 @@ Helper 1 (`Codex`, model `gpt-6.3-astra`, effort `high`) is done. To go on with 
 The test fails because `parse` drops the last line.
 ```
 
+If you [steer](commands.md#a-message-that-steers-lets-go) while it waits, its call ends at once: the helper works on in the background, and
+the agent is told when it is done, as if it had given the task away with `background`. The step says "goes on in the background".
+
 Of an answer over 32 KB it gets the beginning and the end, and is told how much is missing. You see all of it. If a helper ends
 without a word, the answer says which files it changed.
 

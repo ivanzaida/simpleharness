@@ -365,6 +365,36 @@ async fn goal_is_not_checked_while_a_command_works_in_the_background() {
   is(&room, State::Reached).await;
 }
 
+#[tokio::test]
+async fn goal_is_not_checked_while_a_command_goes_on_that_was_let_go_for_a_message() {
+  let office = Office::new(&[]).await;
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let _follows = follows(&room);
+  let go = office.path("go");
+  let runs = until_there(&go);
+  let waits = async move |stage: Stage| {
+    let said = succeeds(stage.uses("run_command", json!({"command": runs})).await);
+    assert!(said.contains("You were let go"), "{said}");
+    stage.hears().await;
+  };
+  office.cast.plays(CLAUDE, scene(waits));
+  office
+    .cast
+    .plays_for(CLAUDE, "Background task 1", says("a", "It is over."));
+  judges(&office, true, "All pass.");
+  sets_goal(&room).await;
+  let by = screen.begun().await;
+  until(|| !room.tasks().watch().borrow().is_empty()).await;
+  steers(&room, &by, "Leave the roof.").await;
+  is(&room, State::WaitsForOthers).await;
+  assert_eq!(office.cast.given().len(), 1);
+  fs::write(&go, "").unwrap();
+  let seen = screen.until(|what| matches!(what, What::Checked(_))).await;
+  assert!(seen.iter().any(|(_, what)| matches!(what, What::Woken(_))), "{seen:?}");
+  is(&room, State::Reached).await;
+}
+
 async fn left_running(number: &Path) -> String {
   let number = || fs::read_to_string(number).unwrap_or_default().trim().to_owned();
   until(|| !number().is_empty()).await;

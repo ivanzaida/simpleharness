@@ -412,6 +412,12 @@ impl Queue {
       .any(|slot| !slot.is_given && slot.goes_after_step(by))
   }
 
+  fn steers(&self, by: &Begun) -> bool {
+    let line = self.in_line();
+    let mut reached = line.take_while(|slot| slot.steers || slot.goes_after_step(by));
+    reached.any(|slot| slot.steers && !slot.is_given && slot.goes_after_step(by))
+  }
+
   fn give(&mut self, by: &Begun) -> Vec<(u64, Arc<Letter>)> {
     let ahead = self.slots.iter_mut().take_while(|slot| !slot.holds_others_back());
     let line = ahead.filter(|slot| slot.is_sent && !slot.is_taken_out);
@@ -806,6 +812,11 @@ impl State {
   pub fn has_for(&self, begun: u64) -> bool {
     let turn = self.turn.as_ref().filter(|turn| turn.begun == begun);
     turn.is_some_and(|turn| self.queue.has_for(&turn.by) || self.has_news_for(&turn.by.agent))
+  }
+
+  pub fn is_steered(&self) -> bool {
+    let turn = self.turn.as_ref().filter(|turn| turn.takes_messages);
+    turn.is_some_and(|turn| self.queue.steers(&turn.by))
   }
 
   pub fn enter_meanwhile(&mut self, number: u64) {

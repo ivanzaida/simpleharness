@@ -13,6 +13,7 @@ use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, take_back};
 use simpleharness_ui::step::State;
+use simpleharness_ui::waiting::Holds;
 
 use crate::story::asked::{Asking, Permit};
 use crate::story::lines::event::{Back, Called};
@@ -192,6 +193,16 @@ impl Lane {
       .collect();
     running.sort_by_key(|(since, _)| *since);
     running.into_iter().map(|(_, line)| line.clone()).collect()
+  }
+
+  pub fn held(&self, is_asked: bool) -> Option<Holds> {
+    let calls = self.unsettled.iter().filter_map(|place| self.call(*place));
+    let mut open = calls.filter(|call| call.back.is_none()).peekable();
+    open.peek()?;
+    match is_asked {
+      true => Some(Holds::Question),
+      false => open.find_map(Call::holds),
+    }
   }
 
   pub fn finish_thought(&mut self, place: usize, thought: Thinking) {

@@ -12,6 +12,7 @@ use super::approval::Need;
 use super::change::FileChange;
 use super::door::Asks;
 use super::path::{Place, Workspace};
+use super::steered::Steered;
 use crate::hands::Did;
 use crate::question::Who;
 use crate::scripts::uses::Uses;
@@ -63,6 +64,8 @@ pub struct Call<'a> {
   /// Of a command in JavaScript, which gets [`Answer::value`]. It need not have read a file to change it, for the person has
   /// allowed it to do that.
   pub script: Option<&'a Arc<Uses>>,
+  /// Of a helper and of a script nobody hears here: the person steers only the agent of the chat.
+  pub steered: &'a Steered,
 }
 
 impl Call<'_> {

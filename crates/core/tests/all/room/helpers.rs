@@ -3150,3 +3150,92 @@ async fn helper_whose_account_is_signed_out_is_left_to_the_person() {
   let prompt = given_to(&office, CLAUDE).pop().unwrap().prompt;
   assert!(prompt.contains("Only the user can put that right."), "{prompt}");
 }
+
+#[tokio::test]
+async fn helper_works_on_and_is_told_of_when_its_agent_is_let_go_for_a_message() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let go = CancellationToken::new();
+  office
+    .cast
+    .plays_for(CODEX, "Do paint.", waits_for(&go, "It is green.".into()));
+  office
+    .cast
+    .plays_for(CODEX, "Do sweep.", waits_for(&go, "It is clean.".into()));
+  let waits = async |stage: Stage| {
+    let gives = |name| stage.uses("delegate", gives("Codex", name, json!({})));
+    let (paint, sweep) = tokio::join!(gives("paint"), gives("sweep"));
+    for said in [succeeds(paint), succeeds(sweep)] {
+      assert!(
+        said.contains("`, works on in the background. You were let go before it is done"),
+        "{said}"
+      );
+    }
+    let heard = stage.hears().await;
+    assert_eq!(
+      heard.iter().map(|heard| &*heard.text).collect::<Vec<_>>(),
+      ["Leave the roof."]
+    );
+    let list = succeeds(stage.uses("helpers", json!({})).await);
+    assert_eq!(list.matches("`Codex`: works, for ").count(), 2, "{list}");
+  };
+  office.cast.plays(CLAUDE, scene(waits));
+  for _ in 0..2 {
+    office.cast.plays(CLAUDE, says("c", "Good."));
+  }
+  say(&room, "Paint it.", CLAUDE).await;
+  let by = screen.begun().await;
+  until(|| given_to(&office, CODEX).len() == 2).await;
+  steers(&room, &by, "Leave the roof.").await;
+  screen.done().await;
+  assert!(room.works() && !room.chat().is_answering());
+
+  go.cancel();
+  let mut told = Vec::new();
+  while told.len() < 2 {
+    told.extend(of_helpers(&screen.done().await));
+  }
+  told.sort_by_key(|told| told.helper);
+  let mut said: Vec<_> = told.iter().map(|told| &*told.said).collect();
+  said.sort_unstable();
+  assert_eq!(said, ["It is clean.", "It is green."]);
+  assert!(told.iter().all(|told| told.ended == Ended::Done), "{told:?}");
+  is_quiet(&room).await;
+}
+
+#[tokio::test]
+async fn helper_is_waited_for_while_its_question_is_open_and_the_message_steers_only_after_that() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Write).await;
+  let go = office.path("go");
+  let runs = until_there(&go);
+  let runs = async move |stage: Stage| {
+    succeeds(stage.uses("run_command", json!({"command": runs})).await);
+  };
+  office.cast.plays(CODEX, scene(runs));
+  let is_let_go = CancellationToken::new();
+  let tells = is_let_go.clone();
+  let waits = async move |stage: Stage| {
+    let said = succeeds(stage.uses("delegate", gives("Codex", "run", json!({}))).await);
+    tells.cancel();
+    assert!(said.contains("You were let go"), "{said}");
+    assert_eq!(stage.hears().await.len(), 1);
+  };
+  office.cast.plays(CLAUDE, scene(waits));
+  for _ in 0..2 {
+    office.cast.plays(CLAUDE, says("c", "Good."));
+  }
+  say(&room, "Run it.", CLAUDE).await;
+  let by = screen.begun().await;
+  let (question, _) = screen.asked().await;
+  steers(&room, &by, "And quickly.").await;
+  // Longer than anything is given that begins while a message waits.
+  tokio::time::sleep(Duration::from_millis(1500)).await;
+  assert!(!is_let_go.is_cancelled());
+  let allow = Reply::Decision(Decision::Allow { offer: None });
+  room.answer(question, allow).await.unwrap();
+  screen.done().await;
+  fs::write(&go, "").unwrap();
+  let seen = screen.done().await;
+  assert_eq!(of_helpers(&seen).len(), 1, "{seen:?}");
+}

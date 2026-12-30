@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::future::pending;
 use std::mem;
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
@@ -32,6 +33,7 @@ use crate::tools::delegate::NAME;
 use crate::tools::helpers::NAME as LIST;
 use crate::tools::plan_first;
 use crate::tools::send_message::{NAME as WRITE, Writer};
+use crate::tools::steered::Steered;
 use crate::tools::tool::{Answer, Shelf};
 use crate::tools::{Desk, find_tools};
 use crate::worktrees::table::Row;
@@ -201,6 +203,11 @@ struct Works {
   place: Option<OwnedSemaphorePermit>,
 }
 
+enum HasBegun {
+  InBackground(Answer),
+  AndIsAwaited(u32),
+}
+
 struct Waited {
   work: JoinHandle<Result<Answer, NotGiven>>,
   nobody_waits: CancellationToken,
@@ -235,6 +242,7 @@ pub(crate) struct Order {
   pub from: GivenBy,
   /// No call wants it that would end with a Stop.
   pub begins_by_itself: bool,
+  pub steered: Steered,
 }
 
 pub(crate) enum GivenBy {
@@ -602,21 +610,40 @@ impl Helpers {
     let (tell, has_begun) = oneshot::channel();
     let (awaited, asked) = oneshot::channel();
     let awaited = (!order.in_background).then_some(awaited);
+    let steered = order.steered.clone();
     // On a task of its own, so that its end is told also when nobody waits for its answer any more.
     let work = tokio::spawn(self.clone().work_and_go_on(order, nobody_waits.clone(), awaited, tell));
     let waits = nobody_waits.clone().drop_guard();
-    if let Ok(begun) = has_begun.await {
-      waits.disarm();
-      return Ok(begun);
-    }
+    let begun = has_begun.await;
     waits.disarm();
-    self.waits_for(Waited { work, nobody_waits }, asked).await
+    let number = match begun {
+      Ok(HasBegun::InBackground(begun)) => return Ok(begun),
+      Ok(HasBegun::AndIsAwaited(number)) => Some(number),
+      Err(_) => None,
+    };
+    self
+      .waits_for(Waited { work, nobody_waits }, asked, number, steered)
+      .await
   }
 
   /// If this is dropped, the helper is stopped.
-  async fn waits_for(&self, waited: Waited, asked: oneshot::Receiver<Mail>) -> Result<Answer, NotGiven> {
+  async fn waits_for(
+    &self,
+    waited: Waited,
+    asked: oneshot::Receiver<Mail>,
+    number: Option<u32>,
+    steered: Steered,
+  ) -> Result<Answer, NotGiven> {
     let Waited { mut work, nobody_waits } = waited;
     let waits = nobody_waits.clone().drop_guard();
+    let let_go = async {
+      steered.lets_go().await;
+      match number.and_then(|number| self.is_awaited_no_more(number)) {
+        Some(answer) => answer,
+        // It has just asked or ended, and one of the others says so.
+        None => pending().await,
+      }
+    };
     tokio::select! {
       // If it was stopped right after it had asked, its end is told apart from this.
       biased;
@@ -636,7 +663,20 @@ impl Helpers {
           "The helper broke because of a fault in simpleharness. Tell the user, and do the task yourself.",
         ))
       }),
+      answer = let_go => {
+        waits.disarm();
+        Ok(answer)
+      }
     }
+  }
+
+  /// From here on its agent is told of its end as of one in the background.
+  fn is_awaited_no_more(&self, number: u32) -> Option<Answer> {
+    let mut known = self.known();
+    let helper = known.get_mut(&number)?;
+    helper.works.as_mut()?.awaited.take()?;
+    helper.terms.in_background = true;
+    Some(words::let_go(number, &helper.name).into())
   }
 
   fn work_and_go_on(
@@ -644,7 +684,7 @@ impl Helpers {
     order: Order,
     nobody_waits: CancellationToken,
     awaited: Option<oneshot::Sender<Mail>>,
-    has_begun: oneshot::Sender<Answer>,
+    has_begun: oneshot::Sender<HasBegun>,
   ) -> BoxFuture<'static, Result<Answer, NotGiven>> {
     Box::pin(async move {
       let mut number = None;
@@ -767,7 +807,10 @@ impl Helpers {
       }
     };
     match answered {
-      Some(Some((waited, asked))) => self.waits_for(waited, asked).await.map_err(|why| why.to_agent),
+      Some(Some((waited, asked))) => self
+        .waits_for(waited, asked, Some(number), writer.steered)
+        .await
+        .map_err(|why| why.to_agent),
       Some(None) => Ok(format!("Helper {number} has your answer and goes on. You are told when it is done.").into()),
       None => {
         let by = Begun {
@@ -781,6 +824,7 @@ impl Helpers {
           let helper = known.get(&number);
           helper.map(|helper| Order {
             programs: writer.programs,
+            steered: writer.steered,
             ..helper.goes_on(number, by, text, writer.call, writer.workspace)
           })
         };
@@ -908,7 +952,7 @@ impl Helpers {
     order: Order,
     nobody_waits: CancellationToken,
     awaited: Option<oneshot::Sender<Mail>>,
-    has_begun: oneshot::Sender<Answer>,
+    has_begun: oneshot::Sender<HasBegun>,
     is: &mut Option<u32>,
   ) -> Result<Answer, NotGiven> {
     let Some(ready) = nobody_waits.run_until_cancelled(self.ready(&order)).await else {
@@ -959,8 +1003,11 @@ impl Helpers {
       left: None,
     };
     match order.in_background {
-      true => _ = has_begun.send(beside.of_one_that_has_begun(&entered, &by).into()),
-      false => drop(has_begun),
+      true => {
+        let begun = beside.of_one_that_has_begun(&entered, &by).into();
+        let _ = has_begun.send(HasBegun::InBackground(begun));
+      }
+      false => _ = has_begun.send(HasBegun::AndIsAwaited(number)),
     }
 
     let mut said = Said::default();
@@ -983,9 +1030,10 @@ impl Helpers {
       self.tell(number, HelperNews::StoppedBy(stopper)).await;
     }
     let tools = self.known().get(&number).and_then(|helper| helper.tools.clone());
-    let is_awaited = self.known().get(&number).is_some_and(|helper| {
-      let works = helper.works.as_ref();
-      works.is_some_and(|works| works.awaited.is_some())
+    // Taken, for from here on whoever waits gets the answer and can be let go no more.
+    let is_awaited = self.known().get_mut(&number).is_some_and(|helper| {
+      let works = helper.works.as_mut();
+      works.is_some_and(|works| works.awaited.take().is_some())
     });
     let has_no_answer = !is_awaited || nobody_waits.is_cancelled();
     if has_no_answer
@@ -1873,6 +1921,7 @@ impl Helper {
       role_file: None,
       from: GivenBy::Agent,
       begins_by_itself: false,
+      steered: Steered::default(),
     }
   }
 }

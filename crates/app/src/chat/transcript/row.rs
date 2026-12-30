@@ -373,7 +373,7 @@ impl Component for LineRow {
           .child(self.watched(row));
         return dims(row);
       }
-      Item::Unread(row, asking) => {
+      Item::Unread(row, asking, held) => {
         let chat = props.of.chat.clone();
         let key = Key::Unread(row.number);
         let message = yours(ctx, chat, key, &row.words, &row.pictures.clone().into(), None);
@@ -381,6 +381,7 @@ impl Component for LineRow {
           number: row.number,
           agent: row.by.agent.clone(),
           asking: *asking,
+          held: held.clone(),
           on_press: props.on_waiting.clone(),
         };
         let block = column(None, 0.0)

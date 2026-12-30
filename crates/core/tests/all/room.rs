@@ -33,7 +33,7 @@ use crate::support::model::{Model, Say};
 use crate::support::project::{edit, refused, succeeds};
 use crate::web::Site;
 use notes::Notes;
-use office::{CLAUDE, CODEX, Cast, Office, Scene, Screen, Stage, in_time, message, says, scene, until, with};
+use office::{CLAUDE, CODEX, Cast, Office, Scene, Screen, Stage, in_time, message, says, scene, steers, until, with};
 
 mod back;
 mod goal;

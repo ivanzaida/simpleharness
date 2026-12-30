@@ -525,8 +525,11 @@ What the screens share:
     that waits from an older version with more than 20 stays, says so and lets the others pass. If the runner refuses what you have
     changed in a message that waits, that goes back as it was, and what you wrote is in the box.
   - Ctrl+Enter steers: the message stands in the chat at once, below what the agent does, and says "Claude Code hasn't read this yet".
-    The agent gets it after its step, before the queue, or begins the next turn with it if it is done first. Then that line goes, and
-    the agent goes on below under its name. The cornered arrow in a row, "Steer", does the same with one from the queue.
+    The agent gets it at once: if it waits for a command, for a task or for a helper, that goes on in the background, and the step says
+    so. Stop in that turn ends such a command. Only a script in a page or on the computer, a command of the project, a tool of a server and
+    a search or a page of the web are waited for, as is your answer while something is asked, and the line names it: "Claude Code reads
+    this when the script in the page is over". It comes before the queue, or begins the next turn if the agent is done first. Then that
+    line goes, and the agent goes on below under its name. The cornered arrow in a row, "Steer", does the same with one from the queue.
     So does Ctrl+Enter while nothing but blanks is in the box: it presses the arrow of the first row that has one, and again for the next.
     Planned messages are passed over, also one that was missed. The tip of the arrow that the key would press names it: "Steer, Ctrl+Enter".
   - Where nothing can be steered, Ctrl+Enter does what Enter does, and a row has no such arrow: for another agent or model, for a
@@ -838,7 +841,7 @@ Each step is one module or more.
 4. **Add what everyday use still lacks.** Done when each of these has been used by all three agents in a real task. What one sees of
    them is drawn first.
    - **A message while an agent works.** Enter lets it wait above the message box until the agent is done, Ctrl+Enter puts it into the
-     chat, and the agent gets it before its next step. Until then you can still change it or take it back.
+     chat, and the agent gets it at once: a command or a helper that it waits for goes on in the background. Until then you can still change it or take it back.
    - **A notice of Windows** when an agent is done, has a question or waits for your yes, and you do not have that chat before you. A
      click on it opens the chat. It comes from the runner, so also when the window is closed.
    - **`@` in the message box** finds a file or folder of the project and of its trusted folders and puts its path into the message.

@@ -9,6 +9,7 @@ use super::ToolDefinition;
 use super::chats::Others;
 use super::computer::Access;
 use super::path::plain;
+use super::steered::Steered;
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
 use crate::helpers::Helpers;
@@ -23,6 +24,7 @@ pub(crate) struct Writer {
   pub call: String,
   pub workspace: PathBuf,
   pub programs: Option<Access>,
+  pub steered: Steered,
 }
 
 impl Writer {
@@ -33,6 +35,7 @@ impl Writer {
       call: call.id.into(),
       workspace: PathBuf::from(plain(&call.workspace.find(".")?.full)),
       programs,
+      steered: call.steered.clone(),
     })
   }
 }

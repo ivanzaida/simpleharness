@@ -29,6 +29,7 @@ pub mod schedule;
 pub mod search;
 pub mod send_message;
 pub mod skill;
+pub mod steered;
 pub mod text;
 pub mod tool;
 pub mod update_plan;

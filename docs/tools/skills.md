@@ -44,6 +44,8 @@ The files are read at the beginning of each turn, so a change counts from your n
 
 ## `use_command`
 
+A message of yours that steers waits until the command is over, and the line below it says so.
+
 | Argument | Type | Meaning |
 |---|---|---|
 | `name` | text | the command name without the slash |

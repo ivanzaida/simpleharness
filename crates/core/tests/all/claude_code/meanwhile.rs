@@ -1,10 +1,11 @@
 use std::pin::pin;
+use std::time::{Duration, Instant};
 
 use simpleharness_core::agent::start_with_mail;
 
 use super::played::{Played, words};
 use super::*;
-use crate::support::letters::{Hold, Letterbox, NoRoom, Told, is_full, to_the_end};
+use crate::support::letters::{Hold, Letterbox, NoRoom, TenMinutes, Told, is_full, says_that_it_goes_on, to_the_end};
 
 #[tokio::test]
 async fn claude_code_gets_a_message_behind_the_last_answer_of_a_step() {
@@ -246,4 +247,38 @@ async fn live_claude_code_takes_a_message_behind_its_step() {
       "{said}"
     );
   }
+}
+
+#[tokio::test]
+async fn claude_code_has_a_steered_message_within_a_second_while_its_command_takes_ten_minutes() {
+  let mut claude = Played::new().await;
+  let letters = Letterbox::default();
+  let tools = TenMinutes::of(&letters);
+  let mut turn = crate::support::turn("Fix the reader.", claude.folder());
+  turn.tools = tools.clone();
+  let stop = CancellationToken::new();
+  let mut events = start_with_mail(Arc::new(claude.agent()), turn, letters.mail(), stop);
+  claude.begins().await;
+  claude.tells_of("toolu_1").await;
+  let mut answer = pin!(read(claude.makes("toolu_1").await));
+  tools.has_begun().await;
+  let since = Instant::now();
+  letters.steer(7, "Also the tests.");
+  let message = tokio::select! {
+    biased;
+    _ = &mut answer => panic!("it has the answer before the message"),
+    message = claude.hears() => message.unwrap(),
+  };
+  let answer = answer.await;
+  assert!(since.elapsed() < Duration::from_secs(1), "{:?}", since.elapsed());
+  assert_eq!(words(&message), "Also the tests.");
+  says_that_it_goes_on(answer["result"]["content"][0]["text"].as_str().unwrap());
+  claude.has_answer("toolu_1").await;
+  claude.takes(&message).await;
+  claude.says_text("Both.").await;
+  claude.is_done().await;
+  let (told, end) = to_the_end(&mut events).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert!(told.contains(&Told::Took(7)), "{told:?}");
+  assert!(tools.goes_on());
 }

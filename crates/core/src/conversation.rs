@@ -28,6 +28,7 @@ use crate::question::Questions;
 use crate::store::{Store, StoreError};
 use crate::times::Wrong;
 use crate::tools::change::Changes;
+use crate::tools::steered::Steered;
 use crate::tools::{Image, Toolbox};
 use crate::worktrees::table::{self, Row};
 use changes::notes::{self, SETTLING};
@@ -468,6 +469,15 @@ impl Chat {
 
   pub fn is_answering(&self) -> bool {
     self.shared.state().is_answering()
+  }
+
+  pub(crate) fn turn(&self) -> Option<u64> {
+    self.shared.state().turn.as_ref().map(|turn| turn.begun)
+  }
+
+  /// Does not keep the chat.
+  pub fn steered(&self) -> Steered {
+    self.shared.steered()
   }
 
   pub fn works(&self) -> bool {
