@@ -41,6 +41,8 @@ pub struct StepLineProps {
   pub helper: Option<u32>,
   pub line: Arc<Line>,
   pub nested: bool,
+  /// The line at work says of its only step what its own row would.
+  pub is_said_above: bool,
 }
 
 impl StepLineProps {
@@ -93,6 +95,7 @@ impl Component for StepLine {
       helper,
       line,
       nested,
+      ..
     } = ctx.props::<StepLineProps>().clone();
     let line = Arc::new(Mutex::new(line));
     let (element, of_link) = (ElementRef::new(), chat.clone());
@@ -155,6 +158,7 @@ impl Component for StepLine {
       helper,
       line,
       nested,
+      is_said_above,
     } = ctx.props::<StepLineProps>().clone();
     let before = {
       let mut own = self.line.lock().unwrap_or_else(PoisonError::into_inner);
@@ -175,7 +179,7 @@ impl Component for StepLine {
       return Column::new();
     };
     let id = format!("step-{}", line.key);
-    let is_open = ctx.props::<StepLineProps>().is_open();
+    let is_open = ctx.props::<StepLineProps>().is_open() || is_said_above;
     let shown_as = |pane: &Pane| chat.pane_of(&self.desk.known, helper, pane);
     let opens = match &said.opens {
       Opens::Nothing => drawn::Opens::Nothing,
@@ -217,6 +221,13 @@ impl Component for StepLine {
       _ if is_open => below(ctx, (&chat, helper), &line, said, (&id, &named)),
       _ => None,
     };
+    if is_said_above {
+      return Column::new()
+        .width(ALL)
+        .overflow_visible()
+        .ref_element(self.element.clone())
+        .with_children(below);
+    }
     if let Some(below) = below {
       shown = shown.below(below);
     }
@@ -397,6 +408,7 @@ pub fn below(
           helper,
           line: line.clone(),
           nested: true,
+          is_said_above: false,
         };
         ctx.mount_keyed::<StepLine>(&line.key.to_string(), props)
       });
