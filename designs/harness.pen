@@ -189249,6 +189249,1206 @@
               ]
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "dm5SP",
+          "x": 0,
+          "y": 2940,
+          "name": "Agents Talk",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "l5CwBO",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "mZD9E",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "YiW8U": {
+                      "content": "Platform changes"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "I145Ud",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "RGAh1",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "cP69y": {
+                          "variant": {
+                            "status": "needs"
+                          }
+                        },
+                        "cP69y/Agcqd": {
+                          "content": "Platform changes"
+                        },
+                        "cP69y/nECmA": {
+                          "content": "now"
+                        },
+                        "j0ssy": {
+                          "variant": {
+                            "status": "needs"
+                          }
+                        },
+                        "j0ssy/Agcqd": {
+                          "content": "Winter timetable parser"
+                        },
+                        "j0ssy/nECmA": {
+                          "content": "now"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "jm86X",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "tANue",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "eHpos",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "cL93E",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "y0ILDB",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "Show platform changes on the timetable, with the time at the new pier."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "epcTL",
+                                      "name": "Claude Code Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "children": [
+                                        {
+                                          "id": "jt0O5",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Claude Code Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "claude"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Claude Code"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Opus 5.6"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "dfuVD",
+                                          "name": "Explored Step",
+                                          "gap": "$space-sm",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "NV95H",
+                                              "name": "Did",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "Explored"
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "LEG8s",
+                                              "name": "About",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "5 files, 2 searches"
+                                            },
+                                            {
+                                              "type": "icon",
+                                              "id": "F9Syr2",
+                                              "name": "Chevron",
+                                              "width": 12,
+                                              "height": 12,
+                                              "library": "lucide",
+                                              "icon": "chevron-right",
+                                              "fill": "$soft"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "D6zkz",
+                                          "name": "Text",
+                                          "width": "fill_container",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-body",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "Another chat is working on row.rs. I’ll ask it, and begin with the view meanwhile.",
+                                          "textGrowth": "fixed-width"
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "RUe7I",
+                                          "name": "Message to Winter timetable parser",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "JYdzk",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "type": "frame",
+                                                  "id": "Ik1Pt",
+                                                  "name": "Mention",
+                                                  "fill": "$raised-2",
+                                                  "cornerRadius": "$radius-sm",
+                                                  "padding": [
+                                                    1,
+                                                    "$space-xs"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "l1yLP",
+                                                      "name": "Mention Name",
+                                                      "fill": "$link",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-body",
+                                                      "fontWeight": "$weight-regular",
+                                                      "lineHeight": "$leading",
+                                                      "content": "@Winter timetable parser"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "jRxUK",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "I need timetable/row.rs too, for a second pier in each row. Please tell me"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "X1HAB",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "when you are done with it, and whether parse_row still returns one pier.",
+                                              "textGrowth": "fixed-width"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "R8V6rk",
+                                      "name": "Codex Message",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "children": [
+                                        {
+                                          "id": "cfsJp",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Winter timetable parser",
+                                              "fill": "$link"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "NIfKZ",
+                                          "name": "Message to Platform changes",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "Y2Ebl",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "type": "frame",
+                                                  "id": "J1Ryc",
+                                                  "name": "Mention",
+                                                  "fill": "$raised-2",
+                                                  "cornerRadius": "$radius-sm",
+                                                  "padding": [
+                                                    1,
+                                                    "$space-xs"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "bdOht",
+                                                      "name": "Mention Name",
+                                                      "fill": "$link",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-body",
+                                                      "fontWeight": "$weight-regular",
+                                                      "lineHeight": "$leading",
+                                                      "content": "@Platform changes"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "DqiqN",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "row.rs is free now. parse_row gives the pier without its time, which stands in"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "ci7zs",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "the next column. Do you need both in one place?",
+                                              "textGrowth": "fixed-width"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "ppSaC",
+                                      "name": "Claude Code Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "children": [
+                                        {
+                                          "id": "vLJoD",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Claude Code Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "claude"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Claude Code"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Opus 5.6"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "Gt4Bo",
+                                          "name": "Message to Winter timetable parser",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "TZlwb",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "type": "frame",
+                                                  "id": "iI1J3",
+                                                  "name": "Mention",
+                                                  "fill": "$raised-2",
+                                                  "cornerRadius": "$radius-sm",
+                                                  "padding": [
+                                                    1,
+                                                    "$space-xs"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "HntPI",
+                                                      "name": "Mention Name",
+                                                      "fill": "$link",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-body",
+                                                      "fontWeight": "$weight-regular",
+                                                      "lineHeight": "$leading",
+                                                      "content": "@Winter timetable parser"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "oktAP",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "Yes, the view shows them side by side. I’ll look the time up myself, so leave"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "nc9qQ",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "parse_row as it is.",
+                                              "textGrowth": "fixed-width"
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "Rh0b7",
+                                              "name": "State",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-caption",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "Not read yet"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "lKepc",
+                                          "name": "Edited Step",
+                                          "gap": "$space-sm",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "pvqBr",
+                                              "name": "Did",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "Edited"
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "x4P35H",
+                                              "name": "About",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "timetable/view.rs"
+                                            },
+                                            {
+                                              "type": "icon",
+                                              "id": "Z3dqa7",
+                                              "name": "Chevron",
+                                              "width": 12,
+                                              "height": 12,
+                                              "library": "lucide",
+                                              "icon": "chevron-right",
+                                              "fill": "$soft"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "N7DYeK",
+                                          "name": "Text",
+                                          "width": "fill_container",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-body",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "The view shows the second pier with its time. Next I add the tests.",
+                                          "textGrowth": "fixed-width"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "RRoou",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "xc3QF",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Ask for a follow-up"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "claude"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "Claude Code"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "Opus 5.6 High"
+                                    },
+                                    "wfEqy": {
+                                      "enabled": true
+                                    },
+                                    "VhQN1": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "wFzVu",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "HPqxL": {
+                                      "content": "Personal"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "PS63Y",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "IXqEk",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "sWx8E/tyjoV": {
+                                  "content": "+61"
+                                },
+                                "sWx8E/CGC4W": {
+                                  "content": "−18"
+                                },
+                                "ERxki/a7wpQg": {
+                                  "content": "23%"
+                                },
+                                "ERxki/EmEuu": {
+                                  "width": 6
+                                },
+                                "mTxpB": {
+                                  "enabled": false
+                                },
+                                "jnrAW": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "TIiTD",
+          "x": 1616,
+          "y": 2940,
+          "name": "Agents Talk Long and Not Delivered",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "HH6Qc",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "yDnWX",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "YiW8U": {
+                      "content": "Platform changes"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "jy3g1",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "c2A4p",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "cP69y": {
+                          "variant": {
+                            "status": "needs"
+                          }
+                        },
+                        "cP69y/Agcqd": {
+                          "content": "Platform changes"
+                        },
+                        "cP69y/nECmA": {
+                          "content": "now"
+                        },
+                        "j0ssy": {
+                          "variant": {
+                            "status": "needs"
+                          }
+                        },
+                        "j0ssy/Agcqd": {
+                          "content": "Winter timetable parser"
+                        },
+                        "j0ssy/nECmA": {
+                          "content": "now"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "rvySM",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "Lf9ZP",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "louKN",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "xuCUm",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "uyes9",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "Show platform changes on the timetable, with the time at the new pier."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "Cy7mm",
+                                      "name": "Codex Message",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "children": [
+                                        {
+                                          "id": "Eh9LI",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Winter timetable parser",
+                                              "fill": "$link"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "shcuE",
+                                          "name": "Message to Platform changes",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "Yd9I6",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "type": "frame",
+                                                  "id": "Leeia",
+                                                  "name": "Mention",
+                                                  "fill": "$raised-2",
+                                                  "cornerRadius": "$radius-sm",
+                                                  "padding": [
+                                                    1,
+                                                    "$space-xs"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "kJilB",
+                                                      "name": "Mention Name",
+                                                      "fill": "$link",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-body",
+                                                      "fontWeight": "$weight-regular",
+                                                      "lineHeight": "$leading",
+                                                      "content": "@Platform changes"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "M9yv6M",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "Thank you, that is a good list. I compared it with the code and with the files"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "UsVSV",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "of last winter.\n\nI agree on: one row for each pier, the time beside the pier, and no change to the names of the columns.\n\nI don’t agree on: parse_row returning a list. Three callers take the first pier only, and none of them",
+                                              "textGrowth": "fixed-width"
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "y9HjbS",
+                                              "name": "Show more",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-caption",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "Show more"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "Q9iHDk",
+                                      "name": "Claude Code Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "children": [
+                                        {
+                                          "id": "bCjdr",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Claude Code Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "claude"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Claude Code"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Opus 5.6"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "Somw3",
+                                          "name": "Text",
+                                          "width": "fill_container",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-body",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "That is right for the export, but the view needs all piers.",
+                                          "textGrowth": "fixed-width"
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "jBZYu",
+                                          "name": "Message to Winter timetable parser",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "VWbNH",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "type": "frame",
+                                                  "id": "LRiQp",
+                                                  "name": "Mention",
+                                                  "fill": "$raised-2",
+                                                  "cornerRadius": "$radius-sm",
+                                                  "padding": [
+                                                    1,
+                                                    "$space-xs"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "qffzW",
+                                                      "name": "Mention Name",
+                                                      "fill": "$link",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-body",
+                                                      "fontWeight": "$weight-regular",
+                                                      "lineHeight": "$leading",
+                                                      "content": "@Winter timetable parser"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "BAC3j",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "Then keep parse_row, and give me a second function for the view that returns"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "PwYH3",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "all piers of a row.",
+                                              "textGrowth": "fixed-width"
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "xk6Gb",
+                                              "name": "State",
+                                              "fill": "$attention",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-caption",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "Not delivered. The Codex account Work is at its limit until 20:00."
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "o0jOh",
+                                          "name": "Message to tests",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "TCgeh",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "type": "frame",
+                                                  "id": "iXaoq",
+                                                  "name": "Mention",
+                                                  "fill": "$raised-2",
+                                                  "cornerRadius": "$radius-sm",
+                                                  "padding": [
+                                                    1,
+                                                    "$space-xs"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "zwR6Z",
+                                                      "name": "Mention Name",
+                                                      "fill": "$link",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-body",
+                                                      "fontWeight": "$weight-regular",
+                                                      "lineHeight": "$leading",
+                                                      "content": "@tests"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "j5Kv9D",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "Please check the export with two piers in a row as well."
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "sy621",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "It has to keep the names of the columns.",
+                                              "textGrowth": "fixed-width"
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "j7t24q",
+                                              "name": "State",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-caption",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "Not read yet"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "j4MA6",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "tTYAl",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Ask for a follow-up"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "claude"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "Claude Code"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "Opus 5.6 High"
+                                    },
+                                    "wfEqy": {
+                                      "enabled": true
+                                    },
+                                    "VhQN1": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "eiYd6",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "HPqxL": {
+                                      "content": "Personal"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "mLmm6",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "vjiND",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "sWx8E/tyjoV": {
+                                  "content": "+61"
+                                },
+                                "sWx8E/CGC4W": {
+                                  "content": "−18"
+                                },
+                                "ERxki/a7wpQg": {
+                                  "content": "23%"
+                                },
+                                "ERxki/EmEuu": {
+                                  "width": 6
+                                },
+                                "mTxpB": {
+                                  "enabled": false
+                                },
+                                "jnrAW": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     },
