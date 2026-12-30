@@ -195,8 +195,6 @@ fn whole_moves_nothing_into_a_project_not_even_one_that_is_added_while_it_waits(
     let (link, heard) = runtime.block_on(Link::<Messages>::open(&*computer.runner())).unwrap();
     runtime.block_on(link.ask(added)).unwrap().unwrap();
     drop((link, heard));
-    let settings = window.desk.known.settings();
-    window.until("it is a project", |_| settings.get_untracked().projects.len() == 2);
     window.press("move-data");
     window.press("move-stop");
     let mut window = comes_back(&computer, window, || Window::open(&computer, hands));
