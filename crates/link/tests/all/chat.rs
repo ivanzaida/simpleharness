@@ -383,6 +383,7 @@ fn chat_in_the_list_arrives_as_it_was_sent() {
       mode: Mode::Autopilot,
       now,
       ended,
+      agent_at_work: (now != Now::Idle).then(|| "Codex".into()),
       over_before: 12,
       still_open: ended.map(|_| 8).into_iter().collect(),
       next_planned: Some(3),

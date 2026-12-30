@@ -35,7 +35,7 @@ use super::database::{self, Batch, Ends, Found, Session};
 use super::goal::Own as OwnGoal;
 use super::kind::Kind;
 use super::later::{Later, Timetable};
-use super::list::{Happened, List};
+use super::list::{Happened, List, Open};
 use super::scripts::Runs;
 use super::suggestion::Own as OwnSuggestion;
 use super::turns::Turn;
@@ -86,6 +86,7 @@ pub(super) struct State {
   stay_until: Instant,
   given_up: bool,
   pub turn: Option<Running>,
+  answered_last: Option<String>,
   helpers: BTreeMap<u32, u64>,
   pub helpers_work_for: BTreeMap<u32, Begun>,
   pub left_by_helpers: BTreeMap<u32, (Begun, OfHelper)>,
@@ -452,6 +453,7 @@ impl Shared {
         stay_until: Instant::now(),
         given_up: false,
         turn: None,
+        answered_last: None,
         helpers: BTreeMap::new(),
         helpers_work_for: BTreeMap::new(),
         left_by_helpers: BTreeMap::new(),
@@ -489,8 +491,7 @@ impl Shared {
 
   pub fn change<T>(&self, work: impl FnOnce(&mut State) -> T) -> T {
     let mut state = self.state();
-    let what_is_open = |state: &State| (state.now(), state.outcome, state.ended, state.go_on_after_the_turn());
-    let (save_at, before) = (state.save_at, what_is_open(&state));
+    let (save_at, before) = (state.save_at, state.what_is_open());
     let later = state.later.version();
     let goal = state.goal.shown().map(|goal| goal.state.clone());
     let known = state.unsaved.len();
@@ -508,7 +509,7 @@ impl Shared {
     if now.map(|now| &now.state) != goal.as_ref() {
       self.list.tells(self.chat, Happened::Goal(now.cloned().map(Box::new)));
     }
-    let after = what_is_open(&state);
+    let after = state.what_is_open();
     if after != before {
       self.list.set_now(self.chat, after);
     }
@@ -1416,6 +1417,24 @@ impl State {
     }
   }
 
+  fn what_is_open(&self) -> Open {
+    let now = self.now();
+    Open {
+      now,
+      agent: self.agent_at_work().filter(|_| now != Now::Idle).map(str::to_owned),
+      outcome: self.outcome,
+      last_end: self.ended,
+      still_open: self.go_on_after_the_turn(),
+    }
+  }
+
+  fn agent_at_work(&self) -> Option<&str> {
+    match &self.turn {
+      Some(turn) => Some(&turn.by.agent),
+      None => self.answered_last.as_deref(),
+    }
+  }
+
   pub fn works(&self) -> bool {
     let to_save = !self.is_saved() && !self.given_up;
     !self.gone
@@ -1527,6 +1546,7 @@ impl State {
     self.outcome = Some((&ended).into());
     self.ended = self.append(What::Ended(ended).into());
     if let Some(by) = by {
+      self.answered_last = Some(by.agent.clone());
       self.ends_without_an_answer(&by.agent);
       if goes_on {
         self.suggestion_hears_of_reply(by);

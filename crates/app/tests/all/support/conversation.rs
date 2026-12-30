@@ -33,6 +33,7 @@ pub struct Conversation {
   pub returning: Vec<Returning>,
   pub at: u64,
   helper: Option<u32>,
+  agent: Option<String>,
   open: Open,
   base: u64,
   letters: Vec<Letter>,
@@ -127,6 +128,7 @@ impl Conversation {
         mode: Mode::Write,
         now: Now::Idle,
         ended: None,
+        agent_at_work: None,
         over_before: 0,
         still_open: Vec::new(),
         next_planned: None,
@@ -143,6 +145,7 @@ impl Conversation {
       returning: Vec::new(),
       at,
       helper: None,
+      agent: None,
       open: Open::default(),
       base: 0,
       letters: Vec::new(),
@@ -209,6 +212,10 @@ impl Conversation {
     let number = self.last().max(self.base) + length;
     self.open.take(number, &what);
     self.listed.now = self.open.now();
+    if let What::Begun(by) | What::Compacts { by, .. } = &what {
+      self.agent = Some(by.agent.clone());
+    }
+    self.listed.agent_at_work = self.agent.clone().filter(|_| self.listed.now != Now::Idle);
     self.listed.changed = self.at;
     if matches!(what, What::Ended(_) | What::Compacted(_)) {
       self.listed.over_before = number;

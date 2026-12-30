@@ -116,6 +116,7 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
     mode: Mode::Write,
     now: Now::Idle,
     ended: None,
+    agent_at_work: None,
     over_before: 0,
     still_open: Vec::new(),
     next_planned: None,

@@ -36,6 +36,9 @@ pub struct Listed {
   pub put_away: bool,
   pub mode: Mode,
   pub now: Now,
+  /// Called by the name that the person knows. `None` also from an older runner, or if only a command works.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub agent_at_work: Option<String>,
   /// While a turn runs, this is still about the one before it.
   pub ended: Option<Outcome>,
   /// Each turn that began with an entry before this one is over, also while `now` says that the chat works: the next one can

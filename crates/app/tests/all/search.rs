@@ -184,6 +184,7 @@ impl Component for ChatLine {
       id: format!("chat-{chat}").into(),
       name: words.chat_name(&shown.chat).to_string(),
       mark: self.desk.known.mark(&shown),
+      agent: None,
       next_message: None,
       age: words.ago(Ago::of(shown.chat.changed, now())).to_string(),
       is_selected: self.desk.places.now().get() == Place::Chat(chat),

@@ -7,6 +7,7 @@ use lurq::app::theme::IconSize;
 use lurq::components::{self, Row, Stack, Text};
 use lurq::core::ElementRef;
 use lurq::layout::Alignment;
+use lurq::layout::layout_kind::Justify;
 use lurq::layout::stack_alignment::StackAlignment;
 use lurq::layout::text_style::TextAlign;
 use lurq::node::{CursorIcon, Element, Style};
@@ -19,10 +20,11 @@ use crate::clock::Clock;
 use crate::controls::{focus, icon_button, symbol, tip_beside};
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::marks::{SIDE, at_work};
 use crate::theme::{Radius, Shade, Space, Type, height};
 use crate::words::split_path;
 
-/// So wide that the clocks of all chats stand below each other.
+/// So wide that the clocks of all chats stand below each other, and stay there when a mark takes the place of the age.
 const AGE: f32 = 27.0;
 
 pub fn sidebar_link(symbol_name: &'static str, label: &str) -> Entry {
@@ -61,6 +63,7 @@ impl ProjectRow {
       },
       chats: self.folded.map(|(chats, _)| chats),
       mark: self.folded.and_then(|(_, mark)| mark),
+      agent: None,
       next_message: None,
       age: String::new(),
       is_selected: self.is_selected,
@@ -82,6 +85,8 @@ pub struct ChatRow {
   pub id: Arc<str>,
   pub name: String,
   pub mark: Option<Mark>,
+  /// Shown only with `Mark::Works`. Without it that is a ring with nothing in it.
+  pub agent: Option<Arc<str>>,
   /// In milliseconds since 1970.
   pub next_message: Option<u64>,
   pub age: String,
@@ -100,7 +105,7 @@ impl ChatRow {
         .align_items(Alignment::Start)
         .padding_horizontal(Space::Sm)
         .padding_vertical(Space::Xs)
-        .child(place(self.mark.map(Element::from)).height(height::PANE_BUTTON))
+        .child(place(None).height(height::PANE_BUTTON))
         .child(field)
         .into();
     }
@@ -109,9 +114,10 @@ impl ChatRow {
       name: self.name.into(),
       differs_in: None,
       folder: None,
-      sign: Sign::Mark(self.mark),
+      sign: Sign::Chat,
       chats: None,
-      mark: None,
+      mark: self.mark,
+      agent: self.agent,
       next_message: self.next_message,
       age: self.age,
       is_selected: self.is_selected,
@@ -138,6 +144,7 @@ struct Shown {
   sign: Sign,
   chats: Option<usize>,
   mark: Option<Mark>,
+  agent: Option<Arc<str>>,
   next_message: Option<u64>,
   age: String,
   is_selected: bool,
@@ -151,7 +158,7 @@ type OnMenu = Arc<dyn Fn((f32, f32)) + Send + Sync>;
 #[derive(Clone, Copy, PartialEq)]
 enum Sign {
   Folder { is_folded: bool },
-  Mark(Option<Mark>),
+  Chat,
 }
 
 impl PartialEq for Shown {
@@ -165,7 +172,7 @@ impl PartialEq for Shown {
       && (&self.id, &self.name) == (&other.id, &other.name)
       && (&self.differs_in, &self.folder) == (&other.differs_in, &other.folder)
       && (self.sign, self.next_message, &self.age) == (other.sign, other.next_message, &other.age)
-      && (self.chats, self.mark) == (other.chats, other.mark)
+      && (self.chats, self.mark, &self.agent) == (other.chats, other.mark, &other.agent)
       && (self.is_selected, self.has_open_menu) == (other.is_selected, other.has_open_menu)
   }
 }
@@ -194,9 +201,8 @@ impl Component for SidebarRow {
     let buttons = ctx.children().to_vec();
     let has_buttons = !buttons.is_empty();
     let words = Words::of(ctx);
-    let marked = |mark: Option<Mark>| mark.map(|mark| mark.drawn(&words));
     let sign = match shown.sign {
-      Sign::Mark(mark) => place(marked(mark).map(Element::from)).into(),
+      Sign::Chat => place(None).into(),
       Sign::Folder { is_folded } => {
         let chevron = if is_folded { "chevron-right" } else { "chevron-down" };
         let folder = place([symbol("folder").into()]);
@@ -209,7 +215,7 @@ impl Component for SidebarRow {
     };
     let of = match shown.sign {
       Sign::Folder { .. } => Type::Strong,
-      Sign::Mark(_) => Type::Body,
+      Sign::Chat => Type::Body,
     };
     let chats = shown.chats.map(|chats| {
       let chats = format!("· {}", words.number(chats));
@@ -219,15 +225,11 @@ impl Component for SidebarRow {
         .nowrap()
         .flex_shrink(0.0)
     });
-    let age = (!shown.age.is_empty()).then(|| {
-      Text::new(&shown.age)
-        .variant(Type::Caption)
-        .color(Shade::Soft)
-        .nowrap()
-        .min_width(AGE)
-        .text_align(TextAlign::Right)
-        .flex_shrink(0.0)
-    });
+    let ends_with: Option<Element> = match (shown.sign, shown.mark) {
+      (Sign::Folder { .. }, mark) => mark.map(|mark| mark.drawn(&words).into()),
+      (Sign::Chat, Some(mark)) => Some(in_place_of_the_age(mark, shown.agent.clone(), &words).into()),
+      (Sign::Chat, None) => (!shown.age.is_empty()).then(|| age(&shown.age).into()),
+    };
     let next_message = shown.next_message.map(|at| {
       let id = format!("{}-next", shown.id);
       ctx.mount_keyed::<NextMessage>("next", Next { id, at })
@@ -236,8 +238,7 @@ impl Component for SidebarRow {
       Row::new()
         .align_items(Alignment::Center)
         .padding_end(Space::Xs)
-        .with_children(marked(shown.mark))
-        .with_children(age),
+        .with_children(ends_with),
     ];
     if has_buttons {
       // lurq tells the row of a press on what is in it.
@@ -322,6 +323,33 @@ impl Component for SidebarRow {
     }
     row
   }
+}
+
+fn age(says: &str) -> Text {
+  Text::new(says)
+    .variant(Type::Caption)
+    .color(Shade::Soft)
+    .nowrap()
+    .min_width(AGE)
+    .text_align(TextAlign::Right)
+    .flex_shrink(0.0)
+}
+
+fn in_place_of_the_age(mark: Mark, agent: Option<Arc<str>>, words: &Words) -> Row {
+  let mark = match (mark, agent) {
+    (Mark::Works, Some(agent)) => at_work(agent),
+    (mark, _) => mark.drawn(words).into(),
+  };
+  let round = Row::new()
+    .size(SIDE, SIDE)
+    .align_items(Alignment::Center)
+    .justify(Justify::Center)
+    .child(mark);
+  Row::new()
+    .min_width(AGE)
+    .flex_shrink(0.0)
+    .justify(Justify::End)
+    .child(round)
 }
 
 #[derive(PartialEq)]

@@ -113,6 +113,7 @@ fn chat_row(number: usize, name: &str) -> ChatRow {
     id: format!("chat-{number}").into(),
     name: name.to_owned(),
     mark: None,
+    agent: None,
     next_message: None,
     age: "3d".to_owned(),
     is_selected: false,
