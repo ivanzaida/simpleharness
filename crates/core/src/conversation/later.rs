@@ -74,10 +74,7 @@ pub fn stopped() -> Refusal {
 /// An agent takes what comes as a message for the word of the person, and these words are its own.
 pub(super) fn told(planned_by: Option<&PlannedBy>, text: String) -> String {
   match planned_by {
-    Some(PlannedBy { agent, .. }) => format!(
-      "[`{agent}` has planned this message with the tool `schedule`, to come now. The user has not written it, and may not \
-       be here.]\n\n{text}"
-    ),
+    Some(PlannedBy { agent, .. }) => prompt!("history/planned", agent, text),
     None => text,
   }
 }

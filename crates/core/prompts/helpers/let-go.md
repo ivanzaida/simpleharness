@@ -1,0 +1,1 @@
+Helper {number}, `{name}`, works on in the background. You were let go before it is done because the user has written to you: read that first. Do not give the task away again. You are told when the helper is done, also when your turn is over by then.

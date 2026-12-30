@@ -1,0 +1,1 @@
+Where one of your tools is named without `{in_front}` in front, such as in the rules of the project, in a skill or in the answer of a tool, call it by its whole name all the same: `{read_file}`, not `read_file`.

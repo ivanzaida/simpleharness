@@ -1,0 +1,1 @@
+This comes from the app that you are in: your context was nearly full, so the memory of the chat was written in the middle of your turn. The user sees one turn that goes on, so go on with the work where it stands, without a greeting and without a word about this. What the memory says is done is done: do none of it a second time.

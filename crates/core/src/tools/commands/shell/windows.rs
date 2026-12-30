@@ -10,11 +10,7 @@ pub const COMPUTER: &str = "Windows PC";
 /// Windows takes 32,767 for a command line, and for a variable. This leaves room for what we add.
 pub const LONGEST_COMMAND: usize = 32_000;
 pub const MISSING: &str = "Git Bash is not installed on this PC. Write the command for PowerShell.";
-pub const ABOUT: &str = "\
-- PowerShell 5.1 has no `&&` and no `||`: use `;` or `if ($?) { ... }`. If it says that running scripts is disabled, \
-call the `.cmd` of the same name, such as `npm.cmd`.
-- PowerShell can lose a table, such as that of `pwd` or `select`, and all text after it if the command then ends with \
-`exit`, `throw` or `-ErrorAction Stop`. Leave out the `exit`, or pipe the table into `Out-Host`.";
+pub const ABOUT: &str = prompt!("tools/shells-windows");
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
