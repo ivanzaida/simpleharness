@@ -91,7 +91,7 @@ impl Component for AtWorkLine {
       let of = of.clone();
       ctx.memo(move || of.work())
     };
-    let pressed = Ref::new(None);
+    let (pressed, look) = (Ref::new(None), ctx.app_ref().theme().clone());
     let on_press = {
       let (desk, of, shown, element) = (desk.clone(), of.clone(), shown.clone(), element.clone());
       let (reading, pressed) = (reading.clone(), pressed.clone());
@@ -111,7 +111,8 @@ impl Component for AtWorkLine {
         }
         if steps.is_empty() {
           if let Some(thought) = of.chat.thinking.get_untracked().filter(|_| of.helper.is_none()) {
-            thought::toggle_live(&of.chat, &thought, reading.as_ref(), &element);
+            pressed.set(Some(!thought::is_open(&of.chat, &thought)));
+            thought::toggle_live(&of.chat, &thought, reading.as_ref(), &element, !look.reduced_motion());
           }
           return;
         }
@@ -238,6 +239,7 @@ impl Component for AtWorkLine {
       Some(settings.account(&with.account)?.agent.name().into())
     });
     let is_away = |reading: &Reading| reading.is_away().get_untracked();
+    let is_away = self.reading.as_ref().is_some_and(is_away);
     let line = drawn::AtWork {
       id: match of.helper {
         None => "at-work".into(),
@@ -253,7 +255,8 @@ impl Component for AtWorkLine {
       on_press: self.on_press.clone(),
       on_link: self.on_link.clone(),
       below,
-      moves: self.pressed.get() == Some(is_open) || !self.reading.as_ref().is_some_and(is_away),
+      moves: self.pressed.get() == Some(opens.is_open()) || !is_away,
+      words_pass_over: !is_away,
     };
     Column::new()
       .width(ALL)

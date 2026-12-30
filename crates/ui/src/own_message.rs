@@ -193,6 +193,6 @@ impl Said {
       keeps_the_focus: false,
       on_press: Some(own.on_press.clone()),
     };
-    frame.around(ctx, inside.chain(marks(opens, false, own.is_open)).collect())
+    frame.around(ctx, inside.chain(marks(opens, false, own.is_open, true)).collect())
   }
 }

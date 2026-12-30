@@ -37,9 +37,63 @@ struct Folds(Option<FoldsNow>);
 #[derive(Clone)]
 struct FoldsNow {
   high: f32,
-  /// Of one that is over the last words were seen, and of one that is pressed the first.
-  is_over: bool,
+  shows: Shows,
   room: ElementRef,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Shows {
+  Beginning,
+  End,
+  EndAboveTheWork,
+}
+
+impl FoldsNow {
+  fn from(high: f32, shows: Shows) -> Self {
+    Self {
+      high,
+      shows,
+      room: ElementRef::new(),
+    }
+  }
+
+  fn draw(self, words: &str, on_gone: Arc<dyn Fn() + Send + Sync>) -> Element {
+    let shows_its_end = self.shows != Shows::Beginning;
+    let mut parts = Thought::parts_of(words);
+    let words = if shows_its_end { parts.last() } else { parts.next() };
+    let words = Thought {
+      id: "folds-away".into(),
+      words: words.unwrap_or_default().into(),
+    };
+    let above = if shows_its_end { 0.0 } else { BETWEEN_PARTS };
+    let words = Column::new().width(ALL).padding_top(above).child(words);
+    let folds = folds_away("folds", self.high, words, on_gone).shows_its_end(shows_its_end);
+    let room = Column::new().key("folds").width(ALL).ref_element(self.room);
+    room.child(folds).into()
+  }
+}
+
+fn folds_of(chat: &OpenChat, thought: u64) -> Signal<Folds> {
+  chat.own(Key::Entry(thought))
+}
+
+/// How high what is folding above the line at work began.
+pub fn folds_above_the_work(chat: &OpenChat, thought: u64) -> Option<f32> {
+  let Folds(folds) = folds_of(chat, thought).get_untracked();
+  let folds = folds.filter(|folds| folds.shows == Shows::EndAboveTheWork)?;
+  Some(folds.high)
+}
+
+pub fn above_the_work(chat: &OpenChat, thought: &Thinking) -> Option<Element> {
+  let folds = folds_of(chat, thought.first);
+  let Folds(now) = folds.get();
+  let now = now.filter(|now| now.shows == Shows::EndAboveTheWork)?;
+  let chat = chat.clone();
+  let on_gone = Arc::new(move || {
+    folds.set(Folds(None));
+    tells_change(&chat);
+  });
+  Some(now.draw(&thought.words, on_gone))
 }
 
 pub fn hears_changes(chat: &OpenChat) {
@@ -100,16 +154,12 @@ pub(super) fn toggle(
 ) {
   let was_open = is_open(chat, thought);
   if let Some(reading) = reading.filter(|_| !is_nested) {
-    let folds = chat.own::<Folds>(Key::Entry(thought.first));
+    let folds = folds_of(chat, thought.first);
     if was_open {
       let high = reading.height_of_words(thought.first);
       reading.folds_thought(thought.first);
       if moves && high > 0.0 {
-        folds.set(Folds(Some(FoldsNow {
-          high,
-          is_over: false,
-          room: ElementRef::new(),
-        })));
+        folds.set(Folds(Some(FoldsNow::from(high, Shows::Beginning))));
       }
     } else {
       let Folds(folding) = folds.get_untracked();
@@ -127,22 +177,33 @@ pub(super) fn toggle(
 }
 
 /// The words stand above the line that was pressed, which stays under the pointer.
-pub fn toggle_live(chat: &OpenChat, thought: &Thinking, reading: Option<&Reading>, line: &ElementRef) {
+pub fn toggle_live(chat: &OpenChat, thought: &Thinking, reading: Option<&Reading>, line: &ElementRef, moves: bool) {
   let was_open = is_open(chat, thought);
   if let Some(reading) = reading {
-    reading.stays(line);
+    let folds = folds_of(chat, thought.first);
+    let Folds(folding) = folds.get_untracked();
+    let high = reading.height_of_words(thought.first);
+    let high = high.min(reading.scrolled().region.height());
+    let from = folding.map_or(0.0, |folding| folding.room.height());
+    reading.folds_thought(thought.first);
+    folds.set(Folds(
+      (was_open && moves && high > 0.0).then(|| FoldsNow::from(high, Shows::EndAboveTheWork)),
+    ));
+    if !was_open && moves {
+      reading.words_come_from(thought.first, from);
+    }
+    reading.stays(line, moves);
   }
   chat.own::<Hidden>(Key::Entry(thought.turn)).set(Hidden(was_open));
   turns(chat, thought, was_open);
 }
 
 /// Once there are steps, a press on the line at work opens those.
-pub fn folds_live(chat: &OpenChat, first: u64, reading: &Reading) {
+pub fn folds_live(chat: &OpenChat, first: u64, reading: &Reading, moves: bool) {
   let live = chat.thinking.get_untracked().filter(|thought| thought.first == first);
   if let Some(thought) = live.filter(|thought| is_open(chat, thought)) {
-    reading.folds_thought(first);
-    chat.own::<Hidden>(Key::Entry(thought.turn)).set(Hidden(true));
-    turns(chat, &thought, true);
+    let line = reading.row(Key::AtWork).unwrap_or_default();
+    toggle_live(chat, &thought, Some(reading), &line, moves);
   }
 }
 
@@ -166,11 +227,7 @@ pub fn folds_when_over(ctx: &mut Ctx, chat: &OpenChat, reading: &Reading) {
       let high = reading.height_of_words(thought.first) - ROW_OF_A_STEP;
       let high = high.min(reading.scrolled().region.height());
       if high > 0.0 && !is_still() {
-        chat.own(Key::Entry(thought.first)).set(Folds(Some(FoldsNow {
-          high,
-          is_over: true,
-          room: ElementRef::new(),
-        })));
+        folds_of(&chat, thought.first).set(Folds(Some(FoldsNow::from(high, Shows::End))));
       }
     }
   };
@@ -251,7 +308,7 @@ pub(super) fn draw(
   thought: &Thinking,
   with_words: bool,
   press: Arc<dyn Fn() + Send + Sync>,
-) -> Element {
+) -> (Element, Option<Element>) {
   let words = Words::of(ctx);
   let (at, end) = thought.end.unwrap_or((thought.since, ThoughtEnd::Done));
   let time = words.took(at.saturating_sub(thought.since));
@@ -267,7 +324,7 @@ pub(super) fn draw(
   )
   .result(Some(note.to_string()));
   if !has_words(thought) {
-    return line.into();
+    return (line.into(), None);
   }
   let is_open = is_open(chat, thought);
   line = line.opens(Opens::Below { is_open }, press);
@@ -281,24 +338,9 @@ pub(super) fn draw(
     });
     line = line.below(Column::new().width(ALL).with_children(parts));
   }
-  let folds = chat.own::<Folds>(Key::Entry(thought.first));
-  let Folds(Some(FoldsNow { high, is_over, room })) = folds.get() else {
-    return line.into();
-  };
-  let mut parts = Thought::parts_of(&thought.words);
-  let words = if is_over { parts.last() } else { parts.next() };
-  let words = Thought {
-    id: "folds-away".into(),
-    words: words.unwrap_or_default().into(),
-  };
-  let above = if is_over { 0.0 } else { BETWEEN_PARTS };
-  let words = Column::new().width(ALL).padding_top(above).child(words);
-  let on_gone = Arc::new(move || folds.set(Folds(None)));
-  let folds = folds_away("folds", high, words, on_gone).shows_its_end(is_over);
-  Column::new()
-    .width(ALL)
-    .overflow_visible()
-    .child(line)
-    .child(Column::new().width(ALL).ref_element(room).child(folds))
-    .into()
+  let folds = folds_of(chat, thought.first);
+  let Folds(now) = folds.get();
+  let now = now.filter(|now| now.shows != Shows::EndAboveTheWork);
+  let folding = now.map(|now| now.draw(&thought.words, Arc::new(move || folds.set(Folds(None)))));
+  (line.into(), folding)
 }

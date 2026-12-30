@@ -213,7 +213,9 @@ fn took(does: impl FnOnce()) -> Duration {
 #[test]
 #[ignore = "measures the frames as the tests are built, and wants a computer that does nothing else"]
 fn measures_of_the_frames_of_what_opens_in_a_long_chat() {
-  let stage = Stage::with(scene::world_with(with_code_and_pictures(ENTRIES)));
+  let stage = Stage::with(scene::world_with(with_code_and_pictures(
+    std::env::var("MANY").map_or(ENTRIES, |many| many.parse().unwrap()),
+  )));
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.hold_still();

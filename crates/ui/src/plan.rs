@@ -40,7 +40,6 @@ pub struct Plan {
   pub steps: Option<Vec<Element>>,
   /// Is made once, in `create`, as that of a step.
   pub on_press: Arc<dyn Fn() + Send + Sync>,
-  /// Not by itself for whoever reads further up.
   pub moves: bool,
 }
 
@@ -54,7 +53,8 @@ pub fn plan(words: &Words, plan: Plan) -> Element {
   let head = step::step(plan.id, State::Done { after: None }, &did)
     .about(about)
     .result(Some(words.t_args("plan.count", count).to_string()))
-    .opens(Opens::Below { is_open }, plan.on_press);
+    .opens(Opens::Below { is_open }, plan.on_press)
+    .moves(plan.moves);
   let around = if is_open { Space::Lg.px() } else { 0.0 };
   let head = Row::new()
     .width(ALL)
@@ -76,11 +76,11 @@ pub fn plan(words: &Words, plan: Plan) -> Element {
     .width(ALL)
     .overflow_visible()
     .rounded(Radius::Xl)
-    .transition(motion::frame_comes())
     .child(room_above("above", around).moves(plan.moves))
     .child(head)
     .child(unfolds("steps", steps).above(Space::Sm.px()).moves(plan.moves))
     .child(room_above("below", around).moves(plan.moves));
+  let column = motion::frame_comes(column, plan.moves);
   let column = match is_open {
     true => column.border_inside(1.0, Shade::Line),
     false => column,

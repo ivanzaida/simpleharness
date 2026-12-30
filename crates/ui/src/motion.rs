@@ -68,15 +68,18 @@ pub(crate) fn fades() -> Transition {
   Transition::opacity().duration(OPENS).easing(STANDARD)
 }
 
-pub(crate) fn frame_comes() -> Transition {
-  Transition::border_color().duration(FOLDS).easing(STANDARD)
+pub(crate) fn frame_comes(column: Column, moves: bool) -> Column {
+  match moves {
+    true => column.transition(Transition::border_color().duration(FOLDS).easing(STANDARD)),
+    false => column,
+  }
 }
 
 /// Not where it comes together with what it stands in, such as a row that is scrolled into view.
-pub(crate) fn passes_over(ctx: &Ctx, text: Text, words: &str) -> Text {
+pub(crate) fn passes_over(ctx: &Ctx, text: Text, words: &str, moves: bool) -> Text {
   let text = text.key(format!("words:{words}"));
   // An animation is drawn once from its beginning also with less motion, and the words would be gone for a frame.
-  if ctx.reduced_motion() {
+  if !moves || ctx.reduced_motion() {
     return text;
   }
   text.animation(
@@ -87,14 +90,17 @@ pub(crate) fn passes_over(ctx: &Ctx, text: Text, words: &str) -> Text {
   )
 }
 
-pub(crate) fn turned(points_right: impl Into<Element>, is_open: bool) -> Row {
+pub(crate) fn turned(points_right: impl Into<Element>, is_open: bool, moves: bool) -> Row {
   let turned = if is_open { 90.0 } else { 0.0 };
-  Row::new()
+  let row = Row::new()
     .key("chevron")
     .flex_shrink(0.0)
-    .transform(Transform2D::rotate_deg(turned))
-    .transition(Transition::transform().duration(OPENS).easing(STANDARD))
-    .child(points_right)
+    .transform(Transform2D::rotate_deg(turned));
+  let row = match moves {
+    true => row.transition(Transition::transform().duration(OPENS).easing(STANDARD)),
+    false => row,
+  };
+  row.child(points_right)
 }
 
 /// A `WindowHandle` says for ever what was so when it was made.
@@ -320,13 +326,12 @@ impl Unfolds {
     self
   }
 
-  /// `false` has it open or folded at once, as for whoever reads further up.
   pub fn moves(mut self, moves: bool) -> Self {
     self.shown.is_still = !moves;
     self
   }
 
-  /// Opens also where it is new, for a row that only now comes into a list. It begins as high as what it takes the place of.
+  /// For a row that only now comes into a list, and begins as high as what it takes the place of.
   pub fn comes(mut self, from: Option<f32>) -> Self {
     self.shown.comes = from;
     self
@@ -402,7 +407,7 @@ impl Component for Unfolding {
       let lasts = if is_open { OPENS } else { FOLDS };
       self.moved.begins(from.min(self.moved.most_that_is_seen()), 0.0, lasts);
       self.frames.start();
-    } else if was_open != Some(is_open) {
+    } else if was_open != Some(is_open) || is_still {
       self.moved.is_there();
     }
     let room = Column::new()
@@ -477,7 +482,6 @@ impl Grows {
     self
   }
 
-  /// `false` has each new height there at once, as for whoever reads further up.
   pub fn moves(mut self, moves: bool) -> Self {
     self.grown.moves = moves;
     self
@@ -534,7 +538,11 @@ impl Component for Growing {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    *self.grown.lock().unwrap_or_else(PoisonError::into_inner) = *ctx.props::<Grown>();
+    let grown = *ctx.props::<Grown>();
+    *self.grown.lock().unwrap_or_else(PoisonError::into_inner) = grown;
+    if !grown.moves && self.moved.moves() {
+      self.moved.is_there();
+    }
     let inside = ctx.children().to_vec();
     let room = Column::new().width(ALL).ref_element(self.moved.room.clone());
     let room = match self.moved.moves() {
@@ -578,7 +586,6 @@ pub struct Distance {
 }
 
 impl Distance {
-  /// `false` has it there at once, as for whoever reads further up.
   pub fn moves(mut self, moves: bool) -> Self {
     self.room.moves = moves;
     self
@@ -624,8 +631,10 @@ impl Component for Room {
     let RoomProps { side, long, moves } = *ctx.props::<RoomProps>();
     let is_still = !moves || ctx.reduced_motion();
     let before = self.long.lock().unwrap_or_else(PoisonError::into_inner).replace(long);
-    if let Some(before) = before.filter(|before| *before != long) {
-      if is_still || !self.moved.is_in_view() {
+    if is_still {
+      self.moved.is_there();
+    } else if let Some(before) = before.filter(|before| *before != long) {
+      if !self.moved.is_in_view() {
         self.moved.is_there();
       } else {
         let lasts = if long > before { OPENS } else { FOLDS };

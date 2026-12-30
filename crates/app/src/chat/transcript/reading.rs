@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, FrameCallback};
 use lurq::app::events::ScrollEvent;
 use lurq::components::VirtualizedList;
 use lurq::core::{ElementRef, Signal};
 use simpleharness_ui::controls::scrolled::{NEAR, Scrolled, WheelWithin};
+use simpleharness_ui::motion::LONGEST;
 use simpleharness_ui::signals::set;
 
 use crate::known::lock;
@@ -27,6 +29,7 @@ struct Inner {
   within: WheelWithin,
   turned: Mutex<Option<Turned>>,
   turns: Signal<u64>,
+  frames: Mutex<Option<FrameCallback>>,
   kept: Mutex<Kept>,
 }
 
@@ -38,6 +41,7 @@ struct Kept {
   y: f32,
   is_at_end: bool,
   opened: Option<Opened>,
+  words_come: Option<(u64, f32)>,
   folded: Option<Folded>,
 }
 
@@ -73,6 +77,9 @@ struct Folded {
   ended_at: f32,
   /// Else only one that got shorter is moved back.
   stays: bool,
+  left: Duration,
+  /// What has scrolled between two frames is a person, and nothing holds them back.
+  y: f32,
 }
 
 impl PartialEq for Reading {
@@ -96,6 +103,7 @@ impl Default for Reading {
       within: WheelWithin::default(),
       turned: Mutex::default(),
       turns: Signal::new(0),
+      frames: Mutex::default(),
       kept: Mutex::new(Kept {
         heights: HashMap::new(),
         rows: HashMap::new(),
@@ -104,6 +112,7 @@ impl Default for Reading {
         y: 0.0,
         is_at_end: true,
         opened: None,
+        words_come: None,
         folded: None,
       }),
     }))
@@ -201,6 +210,10 @@ impl Reading {
     self.lock().heights.insert(line, height);
   }
 
+  pub fn heights(&self, tells: impl FnOnce(&HashMap<Key, f32>)) {
+    tells(&self.lock().heights);
+  }
+
   /// With another height than it had, a line that is not built yet would move all that stands below it.
   pub fn height(&self, line: Key) -> Option<f32> {
     self.lock().heights.get(&line).copied()
@@ -225,8 +238,16 @@ impl Reading {
     self.follows(step, Some(thought), from);
   }
 
+  pub fn words_come_from(&self, thought: u64, from: f32) {
+    self.lock().words_come = Some((thought, from));
+  }
+
   pub fn words_come(&self, thought: u64) -> Option<f32> {
     let kept = self.lock();
+    let is_measured = |key: &Key| matches!(key, Key::Thought(of, _) if *of == thought);
+    if let Some((_, from)) = kept.words_come.filter(|(of, _)| *of == thought) {
+      return (!kept.heights.keys().any(is_measured)).then_some(from);
+    }
     kept
       .opened
       .as_ref()
@@ -236,7 +257,9 @@ impl Reading {
 
   pub fn folds_thought(&self, thought: u64) {
     let is_of_it = |key: &Key| matches!(key, Key::Thought(of, _) if *of == thought);
-    self.lock().heights.retain(|key, _| !is_of_it(key));
+    let mut kept = self.lock();
+    kept.heights.retain(|key, _| !is_of_it(key));
+    kept.words_come = None;
   }
 
   fn follows(&self, step: &ElementRef, thought: Option<u64>, comes: Option<f32>) {
@@ -260,16 +283,48 @@ impl Reading {
       what: what.clone(),
       ended_at: what.y() + what.height(),
       stays: false,
+      left: Duration::ZERO,
+      y: self.scrolled().scroll.scroll_y(),
     });
   }
 
-  /// For what gets higher or lower above it.
-  pub fn stays(&self, what: &ElementRef) {
+  /// For what gets higher or lower above it, at once or on its way.
+  pub fn stays(&self, what: &ElementRef, moves: bool) {
+    if !what.is_attached() {
+      return;
+    }
     self.lock().folded = Some(Folded {
       what: what.clone(),
       ended_at: what.y() + what.height(),
       stays: true,
+      left: if moves { LONGEST } else { Duration::ZERO },
+      y: self.scrolled().scroll.scroll_y(),
     });
+    if let Some(frames) = lock(&self.0.frames).as_ref().filter(|_| moves) {
+      frames.start();
+    }
+  }
+
+  pub fn hears_frames(&self, ctx: &mut Ctx) {
+    let reading = Arc::downgrade(&self.0);
+    let frames = ctx.on_frame(move |frame| {
+      let reading = reading.upgrade().map(Self);
+      reading.is_some_and(|reading| reading.still_holds(frame.delta))
+    });
+    frames.cancel();
+    *lock(&self.0.frames) = Some(frames);
+  }
+
+  fn still_holds(&self, time: Duration) -> bool {
+    let y = self.scrolled().scroll.scroll_y();
+    let mut kept = self.lock();
+    let Some(folded) = &mut kept.folded else { return false };
+    if folded.left.is_zero() || (y - folded.y).abs() > NEAR / 2.0 {
+      kept.folded = None;
+      return false;
+    }
+    folded.left = folded.left.saturating_sub(time);
+    true
   }
 
   pub fn height_of_words(&self, thought: u64) -> f32 {
@@ -287,6 +342,11 @@ impl Reading {
     let element = element.clone();
     kept.rows.insert(name, Row { element, number });
     number
+  }
+
+  pub fn row(&self, line: Key) -> Option<ElementRef> {
+    let kept = self.lock();
+    Some(kept.rows.get(&line.to_string())?.element.clone())
   }
 
   /// lurq leaves an element that is gone attached for a while, with the bounds that it had. Its place can be taken by then.
@@ -432,13 +492,17 @@ impl Reading {
   }
 
   fn keeps_the_end_of_what_was_folded(&self) {
-    let Some(Folded { what, ended_at, stays }) = self.lock().folded.take() else {
+    let Some(folded) = self.lock().folded.take() else {
       return;
     };
-    let by = what.y() + what.height() - ended_at;
-    if by < 0.0 || stays && by > 0.0 {
-      let scroll = &self.scrolled().scroll;
+    let (what, scroll) = (&folded.what, &self.scrolled().scroll);
+    let by = what.y() + what.height() - folded.ended_at;
+    if by < 0.0 || folded.stays && by > 0.0 {
       scroll.set_scroll(0.0, scroll.scroll_y() + by);
+    }
+    if !folded.left.is_zero() && what.is_attached() {
+      let y = scroll.scroll_y();
+      self.lock().folded = Some(Folded { y, ..folded });
     }
   }
 

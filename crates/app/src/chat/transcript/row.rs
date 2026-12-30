@@ -247,7 +247,11 @@ fn has_what_keeps_clear(item: &Item, line: Option<&Line>) -> bool {
     Item::Line { at, .. } => at % EACH == 0 || line.is_some_and(is_high),
     // A part of a long thought can fill the view by itself.
     Item::AtWork { .. } | Item::Thought { .. } | Item::Unread(..) => true,
-    Item::Under { .. } | Item::Bottom(_) | Item::RoomBehindTheBox { .. } | Item::RoomAbove(_) => false,
+    Item::FoldsAboveTheWork { .. }
+    | Item::Under { .. }
+    | Item::Bottom(_)
+    | Item::RoomBehindTheBox { .. }
+    | Item::RoomAbove(_) => false,
   }
 }
 
@@ -373,9 +377,10 @@ impl Component for LineRow {
           return Column::new();
         };
         let (chat, reading, first) = (props.of.chat.clone(), props.reading.clone(), *first);
+        let look = ctx.app_ref().theme().clone();
         let words = Column::new()
           .width(ALL)
-          .on_click(move |_| thought::folds_live(&chat, first, &reading))
+          .on_click(move |_| thought::folds_live(&chat, first, &reading, !look.reduced_motion()))
           .child(ThoughtPart {
             thought: first,
             part: *part,
@@ -391,6 +396,11 @@ impl Component for LineRow {
         return dims(around(props.of.helper, self.watched(row)))
           .with_children(keeps_clear)
           .ref_element(self.element.clone());
+      }
+      Item::FoldsAboveTheWork { first, .. } => {
+        let folds = thought_of(&props.of, *first).and_then(|thought| thought::above_the_work(&props.of.chat, &thought));
+        let row = column(props.of.helper, 0.0).with_children(folds);
+        return dims(around(props.of.helper, self.watched(row))).ref_element(self.element.clone());
       }
       Item::Under { above, under } => {
         let row = Column::new()

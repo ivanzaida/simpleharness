@@ -171,11 +171,13 @@ impl Component for StepLine {
       ctx.focus_visible(&self.element);
     }
     if let Says::Thought(thought) = &line.says {
+      let (line, folding) = thought::draw(ctx, &chat, thought, nested, self.on_press.clone());
       return Column::new()
         .width(ALL)
         .overflow_visible()
         .ref_element(self.element.clone())
-        .child(thought::draw(ctx, &chat, thought, nested, self.on_press.clone()));
+        .child(line)
+        .with_children(folding);
     }
     let Says::Step(said) = &line.says else {
       return Column::new();

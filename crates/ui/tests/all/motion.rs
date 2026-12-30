@@ -506,6 +506,7 @@ fn at_work(says: &'static str, time: &'static str) -> (Screen, Signal<(&'static 
       on_link: Arc::new(|_| {}),
       below: None,
       moves: true,
+      words_pass_over: true,
     };
     drawn::at_work(&Words::of(ctx), line)
   })

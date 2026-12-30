@@ -3,7 +3,7 @@ use std::sync::Arc;
 use lurq::node::Element;
 
 use crate::i18n::Words;
-use crate::step::{Opens, State, Word, attempt_of, step, summing_up};
+use crate::step::{self, Opens, State, Word, attempt_of, step, summing_up};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Does {
@@ -37,8 +37,8 @@ pub struct AtWork {
   pub on_press: Arc<dyn Fn() + Send + Sync>,
   pub on_link: Arc<dyn Fn(usize) + Send + Sync>,
   pub below: Option<Element>,
-  /// Not by itself for whoever reads further up.
   pub moves: bool,
+  pub words_pass_over: bool,
 }
 
 impl Does {
@@ -71,7 +71,12 @@ pub fn at_work(words: &Words, work: AtWork) -> Element {
   let mut line = step(work.id.clone(), State::Running { since: work.since }, &did)
     .about(about)
     .result(result)
-    .at_work(work.agent, steps, again)
+    .at_work(step::AtWork {
+      agent: work.agent,
+      steps,
+      again,
+      words_pass_over: work.words_pass_over,
+    })
     .counts(work.counts)
     .opens(work.opens, work.on_press)
     .link_in_pane(work.link_in_pane)
