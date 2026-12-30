@@ -3,11 +3,13 @@
 
 use std::env;
 use std::ffi::OsString;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
 
 use simpleharness_core::browser::Options;
+use simpleharness_core::storage;
 use simpleharness_core::tools::computer;
 #[cfg(windows)]
 use simpleharness_core::tools::computer::Start;
@@ -15,6 +17,7 @@ use simpleharness_core::work::notices::Nobody;
 use simpleharness_core::work::on_screen::stand_in;
 use simpleharness_core::work::usage::NOT_TWICE_WITHIN;
 use simpleharness_core::work::{Means, program};
+use simpleharness_link::data_folder::HOME;
 use simpleharness_link::local::{self, Pipe};
 use simpleharness_link::messages::Messages;
 use simpleharness_link::told::Told;
@@ -82,6 +85,14 @@ fn main() -> ExitCode {
     [first, _, _] if first == PROJECT => Some(PathBuf::from(given.remove(1))),
     _ => None,
   };
+  let home = match given.as_slice() {
+    [first, _, _] if first == HOME => Some(PathBuf::from(given.remove(1))),
+    _ => None,
+  };
+  let storage = home.map(|home| storage::Means {
+    home,
+    opens_the_app: opens_the_app(),
+  });
   let Some(folder) = given.pop() else {
     eprintln!("Give the folder where this runner keeps its data.");
     return ExitCode::from(2);
@@ -92,7 +103,7 @@ fn main() -> ExitCode {
       alone::forget_the_person(&Place::home_in(&folder));
       match project {
         Some(project) => prepare(&folder, &project),
-        None => run(&folder),
+        None => run(&folder, storage),
       }
     });
   done.unwrap_or_else(|why| {
@@ -101,7 +112,7 @@ fn main() -> ExitCode {
   })
 }
 
-fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>) -> Means {
+fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>, storage: Option<storage::Means>) -> Means {
   Means {
     keys: keys.clone(),
     home: Some(place.home()),
@@ -123,6 +134,7 @@ fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>) -> Means {
     git: None,
     computer: made_up_programs(place),
     updates: None,
+    storage,
   }
 }
 
@@ -148,12 +160,30 @@ fn made_up_programs(_: &Place) -> computer::Means {
   computer::Means::default()
 }
 
+/// With what the window was started with, before it is forgotten here. The windows of the tests are in their own programs.
+fn opens_the_app() -> Arc<dyn Fn() -> io::Result<()> + Send + Sync> {
+  let given: Vec<_> = env::vars_os().collect();
+  let is_driven = env::var_os("SIMPLEHARNESS_DRIVEN").is_some_and(|value| value == "1");
+  Arc::new(move || {
+    if is_driven {
+      let window = env::current_exe()?.with_file_name(format!("simpleharness{}", env::consts::EXE_SUFFIX));
+      let nothing = Stdio::null;
+      let mut window = Command::new(window);
+      window.env_clear().envs(given.clone());
+      window.stdin(nothing()).stdout(nothing()).stderr(nothing());
+      simpleharness_core::process::let_children_outlive_this_program()?;
+      window.spawn()?;
+    }
+    Ok(())
+  })
+}
+
 #[cfg(windows)]
 fn own_program() -> PathBuf {
   env::current_exe().unwrap_or_default()
 }
 
-fn run(folder: &Path) -> Result<ExitCode, String> {
+fn run(folder: &Path, storage: Option<storage::Means>) -> Result<ExitCode, String> {
   let keys = Arc::new(MemoryKeys::default());
   let opened = Place::open(folder).and_then(|opened| {
     let Opened::Ours(place) = opened else { return Ok(None) };
@@ -161,7 +191,7 @@ fn run(folder: &Path) -> Result<ExitCode, String> {
     Ok(Some((place, site)))
   });
   match opened {
-    Ok(Some((place, site))) => Ok(program::run(folder, means(&place, &site, &keys), Ok(()))),
+    Ok(Some((place, site))) => Ok(program::run(folder, means(&place, &site, &keys, storage), Ok(()))),
     // Another one is there already, and that is no fault.
     Ok(None) => Ok(ExitCode::SUCCESS),
     Err(why) => {

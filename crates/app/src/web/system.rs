@@ -52,10 +52,13 @@ const PATIENCE: Duration = Duration::from_secs(1);
 const IS_WRITTEN_IN: &str = include_str!("system/scripts/is_written_in.js");
 const INITIAL_VALUES: &str = include_str!("system/scripts/initial_values.js");
 
+/// `None` as long as nobody knows where the data are.
+type Folder = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
+
 pub struct Browser(Arc<Inner>);
 
 struct Inner {
-  folder: PathBuf,
+  folder: Folder,
   clock: Clock,
   words: Words,
   runtime: Handle,
@@ -118,9 +121,14 @@ impl OfAgents {
 }
 
 impl Browser {
-  pub fn new(folder: PathBuf, clock: Clock, words: Words, runtime: Handle) -> Self {
+  pub fn new(
+    folder: impl Fn() -> Option<PathBuf> + Send + Sync + 'static,
+    clock: Clock,
+    words: Words,
+    runtime: Handle,
+  ) -> Self {
     Self(Arc::new(Inner {
-      folder,
+      folder: Box::new(folder),
       clock,
       words,
       runtime,
@@ -162,6 +170,10 @@ impl Web for Browser {
       running.engine.take()
     };
     drop(engine);
+  }
+
+  fn begins_again(&self) {
+    lock(&self.0.running).is_over = false;
   }
 }
 
@@ -296,7 +308,7 @@ impl Inner {
     if running.engine.is_none() {
       // Every window has to ask for the same, or WebView2 lets only the first one into the folder.
       let options = EngineOptions {
-        folder: self.folder.clone(),
+        folder: (self.folder)()?,
         ..EngineOptions::default()
       };
       match Engine::start(options) {

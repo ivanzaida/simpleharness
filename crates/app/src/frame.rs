@@ -34,6 +34,7 @@ use crate::settings::{Settings, SettingsProps, SettingsSidebar};
 use crate::side::details::{Details, DetailsProps};
 use crate::side::panes::{Panes, PanesProps};
 use crate::sidebar::Sidebar;
+use crate::storage;
 use crate::updates;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -56,6 +57,7 @@ impl Component for Frame {
     let layout = Layout::new(ctx, &desk);
     ctx.provide(layout);
     updates::closes_and_shows_what_changed(ctx, &desk);
+    storage::follows_the_move(ctx, &desk);
     Self {
       around,
       shortcuts: Shortcuts::of(&desk),

@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::panic::resume_unwind;
+use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -16,6 +17,7 @@ use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::serve::{Service, Window, serve_one};
 use simpleharness_link::server::{ServerState, ServerStatus};
 use simpleharness_link::settings::{Change, Settings};
+use simpleharness_link::storage::Storage;
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
 use simpleharness_link::update::Update;
@@ -214,6 +216,7 @@ struct Before {
   limits: Vec<Limit>,
   usage: Vec<AccountUsage>,
   update: Update,
+  storage: Option<Storage>,
   chats: BTreeMap<ChatId, Known>,
 }
 
@@ -251,6 +254,7 @@ impl Before {
       limits: world.limits.clone(),
       usage: world.usage.clone(),
       update: world.update.clone(),
+      storage: world.storage.clone(),
       chats: world.chats.iter().map(|chat| (chat.listed.id, known(chat))).collect(),
     }
   }
@@ -311,6 +315,11 @@ impl Inside {
     if world.update != before.update {
       queue.put_for_all(follow, &News::Update(world.update.clone()));
     }
+    if let Some(storage) = &world.storage
+      && world.storage != before.storage
+    {
+      queue.put_for_all(follow, &News::Storage(storage.clone()));
+    }
     for chat in &world.chats {
       let known = before.chats.get(&chat.listed.id);
       let last = known.map_or(0, |known| known.last);
@@ -365,6 +374,11 @@ impl Inside {
     self.follow.retain(|other| !other.is(window));
     self.follow.push(window.clone());
     let world = &self.world;
+    if let Some(storage) = &world.storage {
+      self
+        .queue
+        .put(To::Window(window.clone()), News::Storage(storage.clone()));
+    }
     for news in [
       News::Settings(world.settings.clone()),
       News::Servers(world.servers.clone()),
@@ -870,6 +884,21 @@ impl Service for Served {
 pub(super) struct Door(pub Arc<Here>);
 
 impl Runner for Door {
+  fn works_in(&self, folder: PathBuf) -> BoxFuture<'_, Result<(), Told>> {
+    let is_the_one = |reach: &mut Reach| {
+      let is_named = matches!(reach, Reach::NoData(why) if why.sentence.contains(&*folder.to_string_lossy()));
+      if is_named {
+        *reach = Reach::Works;
+      }
+      is_named
+    };
+    let found = match self.0.reach.send_if_modified(is_the_one) {
+      true => Ok(()),
+      false => Err(Told::said("No data here.")),
+    };
+    Box::pin(async { found })
+  }
+
   fn name(&self) -> &str {
     "This PC"
   }
@@ -884,6 +913,7 @@ impl Runner for Door {
           let why = Told::said(why);
           return Err(RunnerError::NotStarted { name, why });
         }
+        Ok(Reach::NoData(why)) => return Err(RunnerError::NoData { why: why.clone() }),
         Ok(Reach::Older(version)) => {
           let version = version.clone();
           return Err(RunnerError::OtherVersion { name, version });

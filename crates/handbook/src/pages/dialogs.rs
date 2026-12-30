@@ -7,7 +7,7 @@ use lurq::node::Element;
 use simpleharness_link::changes::{Lines, Returning, Returns, Stays};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::{field, growing, input, main, quiet};
-use simpleharness_ui::dialog::{NARROW, WIDTH, buttons, choice, choices, dialog, question, refused, says};
+use simpleharness_ui::dialog::{NARROW, WIDTH, buttons, choice, choices, dialog, progress, question, refused, says};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
 use simpleharness_ui::going_back::GoingBack;
 use simpleharness_ui::rows::{Mark, card, folding, row};
@@ -72,6 +72,22 @@ fn draw(ctx: &mut Ctx) -> Element {
       "The main one comes last",
       buttons([quiet("Cancel"), main("Add server")]),
     ),
+    component("dialog::progress")
+      .within(
+        NARROW,
+        "Begins",
+        progress("bar-begins", "Moving app data", 0, "0 of 640 MB"),
+      )
+      .within(
+        NARROW,
+        "Under way",
+        progress("bar-under-way", "Moving app data", 33, "214 of 640 MB"),
+      )
+      .within(
+        NARROW,
+        "Done",
+        progress("bar-done", "Moving app data", 100, "640 of 640 MB"),
+      ),
     component("dialog::says").within(NARROW, "At rest", says(GONE)),
     component("dialog::refused").within(
       WIDTH,

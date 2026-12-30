@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -7,8 +7,8 @@ use std::{env, fs, panic};
 use lurq::app::wgpu_render::WgpuRenderEngine;
 use lurq::app::winit_shell::WinitWindow;
 use lurq::app::{App, Tree, Window};
+use simpleharness_link::data_folder::Home;
 use simpleharness_link::fault;
-use simpleharness_link::local::Local;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::{self, Texts, Words};
 use simpleharness_ui::{signals, texts, theme};
@@ -21,6 +21,7 @@ use tokio_util::task::AbortOnDropHandle;
 use crate::address::mac;
 use crate::address::{Started, listens, started};
 use crate::closing;
+use crate::data::{Data, OnThisComputer};
 use crate::desk::Desk;
 #[cfg(windows)]
 use crate::ended;
@@ -37,7 +38,7 @@ const LEAST: (u32, u32) = (720, 480);
 pub const TEXTS: Texts = texts!(
   "en": "accounts", "agent_menu", "agents", "approvals", "browser", "busy", "closing", "compacts", "crashed", "details", "ends", "frame",
   "general", "goal", "going_back", "helpers", "message_box", "outside", "panes", "pictures", "questions", "search", "server_form", "servers",
-  "scripts", "secrets", "sidebar", "slash", "steps", "transcript", "under_box", "updates", "usage", "woken_tasks",
+  "scripts", "secrets", "sidebar", "slash", "steps", "storage", "transcript", "under_box", "updates", "usage", "woken_tasks",
   "worktrees",
 );
 
@@ -58,7 +59,7 @@ pub fn window() -> ExitCode {
     .expect("a program can have threads");
   let data = data(is_driven);
   reports_faults_in(data.clone());
-  let started = runtime.block_on(started(&data, env::args_os().nth(1)));
+  let started = runtime.block_on(started(data.home(), env::args_os().nth(1)));
   let Started::AsWindow { door, chat } = started else {
     return ExitCode::SUCCESS;
   };
@@ -78,22 +79,27 @@ pub fn window() -> ExitCode {
 
   // Beside the runner's own, and of this program alone: no other browser of the person has its profiles there.
   let web = Browser::new(
-    data.join("web"),
+    {
+      let data = data.clone();
+      move || Some(data.folder().ok()?.join("web"))
+    },
     Clock::real(),
     Words::of_app(&app),
     runtime.handle().clone(),
   );
   let desk = Desk::new(
-    Arc::new(Local::new(runner(is_driven), &data)),
+    Arc::new(OnThisComputer::new(runner(is_driven), data.clone())),
     Clock::real(),
-    outside(is_driven, &data),
+    outside(is_driven, data.home()),
     Arc::new(web),
     tree.window().handle(),
     runtime.handle().clone(),
   );
-  #[cfg(windows)]
-  ended::report_in(&data);
-  desk.faults.look_in(&data);
+  if let Ok(folder) = data.folder() {
+    #[cfg(windows)]
+    ended::report_in(&folder);
+    desk.faults.look_in(&folder);
+  }
   tree.mount_root::<Frame>(&mut app, desk.clone());
   closing::watch(&desk);
   #[cfg(target_os = "macos")]
@@ -133,13 +139,14 @@ pub fn window() -> ExitCode {
   ExitCode::SUCCESS
 }
 
-fn reports_faults_in(data: PathBuf) {
+fn reports_faults_in(data: Data) {
   let before = panic::take_hook();
   panic::set_hook(Box::new(move |panic| {
     before(panic);
+    let Ok(folder) = data.folder() else { return };
     // The first start of all may break before the runner has made the folder.
-    let _ = fs::create_dir_all(&data);
-    let _ = fault::report(&data, fault::Program::Window, panic.location());
+    let _ = fs::create_dir_all(&folder);
+    let _ = fault::report(&folder, fault::Program::Window, panic.location());
   }));
 }
 
@@ -158,7 +165,17 @@ fn told(is_driven: bool, name: &str) -> Option<PathBuf> {
   is_driven.then(|| env::var_os(name).map(PathBuf::from)).flatten()
 }
 
-pub(crate) fn data(is_driven: bool) -> PathBuf {
+pub(crate) fn data(is_driven: bool) -> Data {
+  let program = env::current_exe().ok();
+  // What `dev.py` builds lies in a folder that it deletes later.
+  let program = program
+    .as_deref()
+    .and_then(Path::parent)
+    .filter(|_| !cfg!(feature = "driven"));
+  Data::new(Home::new(home(is_driven), program))
+}
+
+fn home(is_driven: bool) -> PathBuf {
   told(is_driven, "SIMPLEHARNESS_DATA").unwrap_or_else(|| {
     folder_for_data()
       .expect("the system knows the folder of the person")
@@ -185,7 +202,7 @@ fn runner(is_driven: bool) -> PathBuf {
   })
 }
 
-pub(crate) fn outside(is_driven: bool, data: &std::path::Path) -> Arc<dyn Outside> {
+pub(crate) fn outside(is_driven: bool, data: &Path) -> Arc<dyn Outside> {
   #[cfg(feature = "driven")]
   if is_driven {
     return Arc::new(driven::Outside::new(data));
@@ -301,7 +318,7 @@ mod tests {
   #[ignore = "started by another test"]
   fn start_helper_that_breaks() {
     let Some(folder) = env::var_os(FOLDER) else { return };
-    reports_faults_in(PathBuf::from(folder));
+    reports_faults_in(Data::new(Home::new(folder, None)));
     panic!("the words of Jane");
   }
 

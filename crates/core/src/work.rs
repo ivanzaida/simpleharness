@@ -12,7 +12,7 @@ use simpleharness_link::chat::{Begun, ChatId, Message, Outcome};
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::{self, Check, OfGoal, Run};
 use simpleharness_link::later::Times;
-use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, TakenOut, With};
+use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, Shown, TakenOut, With};
 use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
 use simpleharness_link::told;
@@ -35,6 +35,7 @@ use crate::keys::{Keys, SystemKeys};
 use crate::mcp::Servers;
 use crate::scripts::trust::Trust;
 use crate::settings::{SettingsStore, folder};
+use crate::storage;
 use crate::store::Store;
 use crate::tasks::Outputs;
 use crate::times::Rule;
@@ -44,6 +45,7 @@ use crate::update::{Ready, Updates};
 use crate::worktrees::Worktrees;
 use daily::Daily;
 use limits::Limits;
+use mover::ToMove;
 use notices::{Notices, Notifier};
 use on_screen::Stopped;
 use pages::Pages;
@@ -55,6 +57,7 @@ use rooms::{AtDoor, Rooms};
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
 use standstill::Standstill;
+use storing::Storing;
 use timekeeper::Timekeeper;
 use updating::{Around, Updating};
 use usage::Usage;
@@ -72,6 +75,7 @@ mod reply_picture;
 pub use reply_picture::decode_picture;
 mod daily;
 mod gate;
+mod mover;
 mod refusal;
 pub(crate) mod remembered;
 mod removal;
@@ -80,6 +84,7 @@ mod rooms;
 pub mod searching;
 mod sign_ins;
 mod standstill;
+mod storing;
 mod timekeeper;
 mod updating;
 pub mod usage;
@@ -105,6 +110,8 @@ pub struct Means {
   pub computer: computer::Means,
   /// `None` where no other version can be installed.
   pub updates: Option<Updates>,
+  /// `None` where the data cannot be moved.
+  pub storage: Option<storage::Means>,
 }
 
 impl Means {
@@ -121,6 +128,7 @@ impl Means {
       git: None,
       computer: computer::Means::default(),
       updates: Updates::of_this_computer(),
+      storage: None,
     }
   }
 }
@@ -133,6 +141,7 @@ pub struct Work {
   still: Arc<Standstill>,
   timekeeper: Timekeeper,
   updating: Arc<Updating>,
+  storing: Arc<Storing>,
   windows: Arc<Windows>,
   notices: Arc<Notices>,
   sign_ins: SignIns,
@@ -156,6 +165,7 @@ impl Work {
       git,
       computer,
       updates,
+      storage,
     } = means;
     let logs = folder.join("calls");
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
@@ -231,8 +241,15 @@ impl Work {
     let rooms_of_them = Arc::downgrade(&rooms);
     let stops = move || tokio::spawn(stop_all_who_are_stopped_on_the_screen(stopped, rooms_of_them));
     parts.computer.at_the_first_call(stops);
+    let storing = Storing::new(storage, folder);
     let work = Self {
-      windows: Windows::new(parts.clone(), rooms.commands(), notices.clone(), updating.follow()),
+      windows: Windows::new(
+        parts.clone(),
+        rooms.commands(),
+        notices.clone(),
+        updating.follow(),
+        storing.follow(),
+      ),
       notices,
       timekeeper: Timekeeper::begin(
         parts.clone(),
@@ -241,6 +258,7 @@ impl Work {
         Daily::new(updating.clone()),
       ),
       updating,
+      storing,
       still,
       rooms,
       parts,
@@ -251,6 +269,7 @@ impl Work {
       _finishes: AbortOnDropHandle::new(finishes),
     };
     work.tell_servers();
+    work.storing.is_begun();
     Ok(work)
   }
 
@@ -276,6 +295,18 @@ impl Work {
 
   pub fn take_update(&self) -> Option<Ready> {
     self.updating.take_ready()
+  }
+
+  pub async fn take_ready_to_move(&self) -> Option<ToMove> {
+    let ready = self.storing.take_ready()?;
+    let settings = (*self.parts.settings.now()).clone();
+    let chats = self.parts.chats.all().await.unwrap_or_default();
+    let chats = chats.into_iter().map(|chat| Shown { chat, commands: 0 });
+    Some(ToMove {
+      ready,
+      settings,
+      chats: chats.collect(),
+    })
   }
 
   async fn stop_everything(&self, window: &Window<Messages>) {
@@ -320,6 +351,9 @@ impl Work {
       // It would be ended a moment later, and the window that has said it is about to close.
       if self.updating.is_installing() && !matches!(ask, Ask::Follow) {
         return Err(refused(told!("update.installs")));
+      }
+      if self.storing.is_moving() && !matches!(ask, Ask::Follow) {
+        return Err(refused(told!("storage.moves")));
       }
     }
     let Parts {
@@ -847,18 +881,40 @@ impl Work {
         version,
         stops_everything,
       } => {
-        // So that it is known as one that is there.
-        self.windows.number(window);
-        let around = Around {
-          rooms: self.rooms.clone(),
-          windows: self.windows.clone(),
-        };
+        if self.storing.is_under_way() {
+          return Err(refused(told!("storage.under_way")));
+        }
+        let around = self.around(window);
         self.updating.update(around, &version, stops_everything)?;
       }
       Ask::DoNotUpdate => self.updating.take_back(),
       Ask::SawWhatChanged => self.updating.saw_what_changed().await,
+
+      Ask::CountData => self.storing.counts()?,
+      Ask::LookAtFolder(folder) => {
+        let looks = while_there(window, self.storing.looks(folder));
+        return looks.await.map(Reply::Target);
+      }
+      Ask::MoveData { to, stops_everything } => {
+        if self.updating.is_under_way() {
+          return Err(refused(told!("storage.updates")));
+        }
+        self.storing.moves(self.around(window), to, stops_everything)?;
+      }
+      Ask::DoNotMove => self.storing.take_back(),
+      Ask::LeavesData => self.windows.leaves(window),
+      Ask::SawNotMoved => self.storing.saw_not_moved(),
     }
     Ok(Reply::Done)
+  }
+
+  fn around(&self, window: &Window<Messages>) -> Around {
+    // So that it is known as one that is there.
+    self.windows.number(window);
+    Around {
+      rooms: self.rooms.clone(),
+      windows: self.windows.clone(),
+    }
   }
 
   async fn has_project(&self, chat: ChatId) -> Result<(), Refusal> {
@@ -1040,7 +1096,8 @@ impl Service for Work {
 
   fn works(&self) -> bool {
     // Nothing can begin then. What came in all the same is kept in its chat and goes on with the next runner.
-    !self.updating.is_installing() && (!self.parts.chats.working().is_empty() || self.rooms.works())
+    self.storing.is_moving()
+      || !self.updating.is_installing() && (!self.parts.chats.working().is_empty() || self.rooms.works())
   }
 
   fn stays_for(&self) -> Option<String> {
@@ -1049,6 +1106,10 @@ impl Service for Work {
 
   fn ends_with_its_windows(&self) -> bool {
     self.still.lasts() || self.updating.is_installing()
+  }
+
+  fn hands_over(&self) -> bool {
+    self.storing.is_ready()
   }
 }
 

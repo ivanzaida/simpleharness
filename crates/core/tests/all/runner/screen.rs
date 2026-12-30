@@ -308,6 +308,7 @@ impl Screen {
       News::Usage(usage) => self.usage = Some(usage),
       News::Held(held) => self.held = held,
       News::Update(update) => self.update = Some(update),
+      News::Storage(_) => {}
       News::Chats(chats) => {
         let chats = chats.into_iter().map(|shown| (shown.chat.id, shown)).collect();
         self.chats = Some(chats);

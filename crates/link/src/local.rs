@@ -3,7 +3,7 @@
 
 pub mod door;
 #[cfg(windows)]
-mod person;
+pub(crate) mod person;
 #[cfg_attr(target_os = "macos", path = "local/mac/pipe.rs")]
 mod pipe;
 #[cfg_attr(target_os = "macos", path = "local/mac/start.rs")]
@@ -50,6 +50,12 @@ pub struct Local {
 }
 
 impl Local {
+  pub const NAME: &str = if cfg!(target_os = "macos") {
+    "This Mac"
+  } else {
+    "This PC"
+  };
+
   /// The program gets the folder as its last argument.
   pub fn new(program: impl Into<PathBuf>, folder: impl Into<PathBuf>) -> Self {
     Self {
@@ -121,10 +127,7 @@ impl Local {
 
 impl Runner for Local {
   fn name(&self) -> &str {
-    match cfg!(target_os = "macos") {
-      true => "This Mac",
-      false => "This PC",
-    }
+    Self::NAME
   }
 
   fn reach(&self) -> BoxFuture<'_, Result<Way, RunnerError>> {
@@ -158,6 +161,9 @@ pub async fn serve<S: Service>(pipe: &mut Pipe, service: Arc<S>) {
         looks.reset_immediately();
       }
       _ = looks.tick() => {
+        if host.hands_over() {
+          break;
+        }
         if !windows.is_empty() || !host.is_idle() {
           idle_since = None;
         } else if host.ends_with_its_windows() {

@@ -8,7 +8,8 @@ use simpleharness_link::messages::Messages;
 use tokio::runtime::Builder;
 use tokio::time::timeout;
 
-use super::{Means, Work, log};
+use super::mover::Mover;
+use super::{Means, Work, log, storing};
 use crate::process::{Limit, leave_no_crash_report, limit_this_program, show_no_box};
 use crate::update::Ready;
 
@@ -42,11 +43,20 @@ pub fn run(folder: &Path, means: Means, path: Result<(), String>) -> ExitCode {
     // Work goes on: only a child that is just being made when we are killed would be left.
     tracing::warn!(%error, "what the runner starts may not end with it");
   }
-  let (code, update) = runtime.block_on(serve(&mut pipe, folder, means));
+  let storage = means.storage.clone();
+  let (code, after) = runtime.block_on(serve(&mut pipe, folder, means));
   runtime.shutdown_timeout(FAREWELL);
-  if let Some(update) = update {
-    tracing::info!("an update is installed");
-    update.installs(folder);
+  match after {
+    After::Nothing => {}
+    After::Installs(update) => {
+      tracing::info!("an update is installed");
+      update.installs(folder);
+    }
+    After::OpensTheApp => {
+      if let Some(Err(error)) = storage.map(|storage| (storage.opens_the_app)()) {
+        tracing::error!(%error, "the app does not open again");
+      }
+    }
   }
   tracing::info!("the runner ends");
   // Last of all: the next runner starts now.
@@ -54,19 +64,45 @@ pub fn run(folder: &Path, means: Means, path: Result<(), String>) -> ExitCode {
   code
 }
 
-async fn serve(pipe: &mut Pipe, folder: &Path, means: Means) -> (ExitCode, Option<Ready>) {
+enum After {
+  Nothing,
+  Installs(Box<Ready>),
+  OpensTheApp,
+}
+
+async fn serve(pipe: &mut Pipe, folder: &Path, means: Means) -> (ExitCode, After) {
+  let storage = means.storage.clone();
+  if let Err(why) = storing::is_the_one(storage.as_ref(), folder) {
+    local::refuse::<Messages>(pipe, &why).await;
+    return (ExitCode::SUCCESS, After::Nothing);
+  }
   let work = match Work::open(folder, means).await {
     Ok(work) => Arc::new(work),
     Err(why) => {
       tracing::error!(error = %why, "the runner cannot work");
+      storing::goes_back(storage.as_ref(), &why);
       local::refuse::<Messages>(pipe, &why).await;
-      return (ExitCode::FAILURE, None);
+      return (ExitCode::FAILURE, After::Nothing);
     }
   };
   local::serve(pipe, work.clone()).await;
   let update = work.take_update();
+  let ready = work.take_ready_to_move().await;
   if timeout(FAREWELL, work.close()).await.is_err() {
     tracing::warn!("something does not end, and is cut off");
   }
-  (ExitCode::SUCCESS, update)
+  let Some(ready) = ready else {
+    return (
+      ExitCode::SUCCESS,
+      update.map_or(After::Nothing, |ready| After::Installs(Box::new(ready))),
+    );
+  };
+  // With it the last connection to the database goes.
+  drop(work);
+  let mover = Mover::begins(ready);
+  local::serve(pipe, mover.clone()).await;
+  match mover.opens_the_app() {
+    true => (ExitCode::SUCCESS, After::OpensTheApp),
+    false => (ExitCode::SUCCESS, After::Nothing),
+  }
 }

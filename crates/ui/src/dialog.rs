@@ -11,6 +11,7 @@ use lurq::ui::{Dialog, DialogPart};
 
 pub(crate) use self::message::draw_message;
 pub(crate) use self::sheet::{QUESTION, asks, draw_dialog};
+use crate::bar::Bar;
 use crate::controls::{focus, symbol};
 use crate::dialogs::{self, Dialogs, Opened};
 use crate::i18n::Words;
@@ -73,6 +74,17 @@ pub fn says(text: &str) -> Text {
 
 pub fn refused(why: &str) -> Text {
   Text::new(why).variant(Type::Label.wrapped()).color(Shade::Attention)
+}
+
+pub fn progress(id: &str, of: &str, percent: u64, says: &str) -> Row {
+  let bar = Bar {
+    id: id.to_owned(),
+    of: of.into(),
+    percent,
+    says: says.into(),
+    is_short: false,
+  };
+  Row::new().child(bar.filling_the_room())
 }
 
 pub fn choices(label: &str, choices: impl IntoIterator<Item = Element>) -> Column {

@@ -8,6 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
+use simpleharness_link::data_folder::{HOME, Home, Place};
 use simpleharness_link::local::Local;
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use tempfile::TempDir;
@@ -47,13 +48,21 @@ impl Computer {
     let project = folder.path().join("ferry-times");
     writes_the_project(&project, &folder.path().join(data));
     let data = folder.path().join("data");
+    let home = Home::new(folder.path().join("home"), None);
+    if cfg!(windows) {
+      let place = Place {
+        folder: data.clone(),
+        ..Place::default()
+      };
+      home.write(&place).unwrap();
+    }
     let runtime = Builder::new_multi_thread()
       .worker_threads(1)
       .enable_all()
       .build()
       .unwrap();
     let door = Door {
-      local: Local::new(practice(), &data),
+      home,
       data,
       running: Arc::default(),
       dooms: AtomicUsize::new(0),
@@ -77,6 +86,12 @@ impl Computer {
 
   pub fn data(&self) -> &Path {
     &self.door.data
+  }
+
+  /// Where the data are now.
+  #[cfg(windows)]
+  pub fn folder(&self) -> PathBuf {
+    self.door.folder()
   }
 
   pub fn has_written(&self, text: &str) -> bool {
@@ -153,7 +168,8 @@ impl Drop for Computer {
 }
 
 struct Door {
-  local: Local,
+  /// What says where the data are, once they have moved.
+  home: Home,
   data: PathBuf,
   running: Arc<Mutex<Vec<Running>>>,
   dooms: AtomicUsize,
@@ -164,7 +180,7 @@ struct Doorway(Arc<Door>);
 
 impl Runner for Doorway {
   fn name(&self) -> &str {
-    self.0.local.name()
+    Local::NAME
   }
 
   fn reach(&self) -> BoxFuture<'_, Result<Way, RunnerError>> {
@@ -176,16 +192,28 @@ impl Runner for Doorway {
 }
 
 impl Door {
+  fn folder(&self) -> PathBuf {
+    match cfg!(windows) {
+      true => self.home.find().unwrap(),
+      false => self.data.clone(),
+    }
+  }
+
   async fn reach(&self) -> Result<Way, RunnerError> {
     let mut running = self.running.lock().await;
+    let folder = self.folder();
+    let local = match cfg!(windows) {
+      true => Local::new(practice(), &folder).arg(HOME).arg(self.home.folder()),
+      false => Local::new(practice(), &folder),
+    };
     let mut starts = 1;
     let way = loop {
-      match self.local.reach().await {
+      match local.reach().await {
         Err(RunnerError::NotStarted { why, .. }) if why.key == "runner.not_ready" && starts < STARTS => starts += 1,
         reached => break reached?,
       }
     };
-    let number = who_answers(&self.data).await;
+    let number = who_answers(&folder).await;
     if let Some(number) = number
       && running.last().is_none_or(|last| last.number != number)
     {

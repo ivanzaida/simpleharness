@@ -1,5 +1,5 @@
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -8,6 +8,7 @@ use simpleharness_link::agent::AccountUsage;
 use simpleharness_link::chat::{ChatId, Listed, Next};
 use simpleharness_link::messages::{Messages, News, Refusal, Shown};
 use simpleharness_link::serve::{Untold, Window};
+use simpleharness_link::storage::Storage;
 use simpleharness_link::told;
 use simpleharness_link::update::Update;
 use simpleharness_link::wire::{LONGEST, WireError};
@@ -29,6 +30,7 @@ pub struct Windows {
   commands: watch::Receiver<Commands>,
   notices: Arc<Notices>,
   updates: watch::Receiver<Update>,
+  storage: watch::Receiver<Option<Storage>>,
   all: Mutex<Vec<Arc<Seat>>>,
   last: AtomicU64,
 }
@@ -38,6 +40,8 @@ struct Seat {
   window: Window<Messages>,
   overview: Mutex<Option<Telling>>,
   looks: Mutex<Looks>,
+  /// It has nothing of the data open any more.
+  has_left: AtomicBool,
 }
 
 /// A chat that has to be read first is opened after what was asked behind it. So the numbers say what was meant last,
@@ -120,12 +124,14 @@ impl Windows {
     commands: watch::Receiver<Commands>,
     notices: Arc<Notices>,
     updates: watch::Receiver<Update>,
+    storage: watch::Receiver<Option<Storage>>,
   ) -> Arc<Self> {
     Arc::new(Self {
       parts,
       commands,
       notices,
       updates,
+      storage,
       all: Mutex::default(),
       last: AtomicU64::new(0),
     })
@@ -139,6 +145,7 @@ impl Windows {
       commands: self.commands.clone(),
       usage: self.parts.usage.follow(),
       updates: self.updates.clone(),
+      storage: self.storage.clone(),
       told: HashMap::new(),
     };
     self.parts.pages.comes(window);
@@ -191,6 +198,16 @@ impl Windows {
     locked(&self.all).iter().any(is_there)
   }
 
+  pub fn leaves(self: &Arc<Self>, window: &Window<Messages>) {
+    self.seat(window).has_left.store(true, Ordering::Relaxed);
+  }
+
+  pub fn have_left(&self) -> bool {
+    let is_there = |seat: &Arc<Seat>| seat.window.gone().now_or_never().is_none();
+    let has_left = |seat: &Arc<Seat>| seat.has_left.load(Ordering::Relaxed) || !is_there(seat);
+    locked(&self.all).iter().all(has_left)
+  }
+
   pub fn leave_all(&self) {
     locked(&self.all).clear();
   }
@@ -206,6 +223,7 @@ impl Windows {
       window: window.clone(),
       overview: Mutex::default(),
       looks: Mutex::default(),
+      has_left: AtomicBool::new(false),
     });
     all.push(seat.clone());
     let (windows, window) = (Arc::downgrade(self), window.clone());
@@ -227,6 +245,7 @@ struct Overview {
   commands: watch::Receiver<Commands>,
   usage: watch::Receiver<Vec<AccountUsage>>,
   updates: watch::Receiver<Update>,
+  storage: watch::Receiver<Option<Storage>>,
   told: HashMap<ChatId, u32>,
 }
 
@@ -248,6 +267,7 @@ impl Overview {
     self.say(News::Held(now)).await?;
     let now = self.updates.borrow_and_update().clone();
     self.say(News::Update(now)).await?;
+    self.tell_of_storage().await?;
     self.told = self.commands.borrow_and_update().running();
     let chats = chats.into_iter().map(|chat| self.shown(chat)).collect();
     self.say(News::Chats(chats)).await?;
@@ -277,6 +297,7 @@ impl Overview {
           let now = self.updates.borrow_and_update().clone();
           self.say(News::Update(now)).await?;
         }
+        Ok(()) = self.storage.changed() => self.tell_of_storage().await?,
         Ok(()) = self.commands.changed() => self.tell_of_commands().await?,
         changed = list.next() => match changed {
           Ok(changed) => {
@@ -295,6 +316,14 @@ impl Overview {
 
   async fn say(&self, news: News) -> Result<(), Untold> {
     self.window.tell_at_its_pace(&news).await
+  }
+
+  async fn tell_of_storage(&mut self) -> Result<(), Untold> {
+    let now = self.storage.borrow_and_update().clone();
+    match now {
+      Some(now) => self.say(News::Storage(now)).await,
+      None => Ok(()),
+    }
   }
 
   async fn tell_of(&mut self, changed: ListNews) -> Result<(), Untold> {

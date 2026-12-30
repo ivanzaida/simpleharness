@@ -62,7 +62,13 @@ impl Window {
   pub fn browsing(computer: &Computer, folder: &Path) -> Self {
     let clock = Self::clock();
     let mut own = Self::with(computer, Hands::Mouse, clock.clone(), |runtime| {
-      Arc::new(Browser::new(folder.to_owned(), clock, words().clone(), runtime))
+      let folder = folder.to_owned();
+      Arc::new(Browser::new(
+        move || Some(folder.clone()),
+        clock,
+        words().clone(),
+        runtime,
+      ))
     });
     // A real browser draws nowhere else.
     own.screen.has_a_window();
@@ -139,6 +145,13 @@ impl Window {
     self.awaits_id("closing");
     self.counted.asked();
     answers(&mut self);
+    self.until("the window is closed", |own| own.counted.asked() > 0);
+    self.leaves();
+  }
+
+  #[track_caller]
+  #[cfg(windows)]
+  pub fn closes_for_the_move(mut self) {
     self.until("the window is closed", |own| own.counted.asked() > 0);
     self.leaves();
   }

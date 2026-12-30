@@ -76,8 +76,9 @@ impl Drop for Folder {
 }
 
 fn browser_in(folder: &Path, stage: &Stage) -> Arc<Browser> {
+  let folder = folder.to_owned();
   Arc::new(Browser::new(
-    folder.to_owned(),
+    move || Some(folder.clone()),
     stage.clock.clone(),
     words().clone(),
     stage.runtime(),

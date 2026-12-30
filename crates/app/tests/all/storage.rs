@@ -1,0 +1,242 @@
+use std::mem::discriminant;
+
+use simpleharness::place::{Dialog, Page, Place};
+use simpleharness_link::chat::{Now, Outcome};
+use simpleharness_link::messages::Ask;
+use simpleharness_link::storage::{Stands, Storage, Target};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
+
+use crate::support::scene::{CSV, DUPLICATES, LINKS, PARSER, SEARCH, stands};
+use crate::support::screen::Screen;
+use crate::support::stage::{Reach, Stage};
+
+const FROM: &str = r"D:\apps\simpleharness\data";
+const TO: &str = r"E:\simpleharness\data";
+const MEGABYTES: u64 = 1_000_000;
+
+fn idle() -> Stage {
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    world.storage = Some(Storage {
+      folder: FROM.into(),
+      size: Some(640 * MEGABYTES),
+      stands: Stands::AtRest,
+    });
+    world.room_there = Some(Target {
+      folder: TO.into(),
+      free: 347_000 * MEGABYTES,
+      size: 640 * MEGABYTES,
+    });
+  });
+  for chat in [CSV, PARSER] {
+    stage.chat(chat, |chat| {
+      stands(chat, Now::Idle, Some(Outcome::Done));
+      chat.tasks.clear();
+    });
+  }
+  stage
+}
+
+fn busy() -> Stage {
+  let stage = idle();
+  stage.chat(PARSER, |chat| stands(chat, Now::Waiting, None));
+  for chat in [CSV, DUPLICATES, LINKS, SEARCH] {
+    stage.chat(chat, |chat| stands(chat, Now::Working, None));
+  }
+  stage
+}
+
+fn stores(stage: &Stage, to: Stands) {
+  stage.change(|world| world.stores(to));
+}
+
+fn general(stage: &Stage) -> Screen<'_> {
+  let mut screen = Screen::on(stage);
+  screen.desk.places.go(Place::Settings(Page::General));
+  screen.settle();
+  screen
+}
+
+fn moves(stage: &Stage) -> Vec<(String, bool)> {
+  stage.asked(|ask| match ask {
+    Ask::MoveData { to, stops_everything } => Some((to.clone(), *stops_everything)),
+    _ => None,
+  })
+}
+
+fn asked(stage: &Stage, which: &Ask) -> usize {
+  let is_it = |ask: &Ask| discriminant(ask) == discriminant(which);
+  stage.asked(|ask| is_it(ask).then_some(())).len()
+}
+
+fn is_open(screen: &Screen, which: impl Fn(&Dialog) -> bool) -> bool {
+  let open = screen.desk.dialogs.all().get_untracked();
+  open.iter().any(|opened| which(opened.dialog()))
+}
+
+fn chooses<'s>(stage: &'s Stage) -> Screen<'s> {
+  stage.picks(r"E:\");
+  let mut screen = general(stage);
+  screen.click("move-data");
+  screen.awaits("Move app data?");
+  screen.settle();
+  screen
+}
+
+#[test]
+fn storage_says_where_the_data_are_and_counts_them_only_when_somebody_looks() {
+  let stage = idle();
+  stage.change(|world| world.storage.as_mut().unwrap().size = None);
+  let screen = Screen::on(&stage);
+  assert_eq!(asked(&stage, &Ask::CountData), 0);
+  drop(screen);
+  let mut screen = general(&stage);
+  assert_eq!(asked(&stage, &Ask::CountData), 1);
+  assert!(screen.shows(&format!("Chats, settings, sign-ins and cache in {FROM}")));
+  stage.change(|world| world.storage.as_mut().unwrap().size = Some(640 * MEGABYTES));
+  screen.awaits(&format!("Chats, settings, sign-ins and cache. 640 MB in {FROM}"));
+  screen.settle();
+  screen.picture("storage-general");
+}
+
+#[test]
+fn storage_is_not_shown_where_nothing_can_be_moved() {
+  let stage = Stage::drawn();
+  let mut screen = general(&stage);
+  assert!(!screen.is_there("move-data") && !screen.shows("Storage"));
+}
+
+#[test]
+fn storage_shows_the_whole_path_before_anything_happens() {
+  let stage = idle();
+  let mut screen = chooses(&stage);
+  for shown in [FROM, TO, "640 MB", "347 GB free"] {
+    assert!(screen.shows(shown), "{shown}");
+  }
+  screen.picture("storage-move");
+  screen.click("move-cancel");
+  screen.settle();
+  assert!(moves(&stage).is_empty() && screen.desk.dialogs.all().get_untracked().is_empty());
+
+  let mut screen = chooses(&stage);
+  screen.click("move-begin");
+  screen.until("it is asked", |_| moves(&stage) == [(TO.to_owned(), false)]);
+}
+
+#[test]
+fn storage_says_why_a_folder_will_not_do() {
+  let stage = idle();
+  stage.change(|world| world.room_there = None);
+  stage.picks(r"Z:\");
+  let mut screen = general(&stage);
+  screen.click("move-data");
+  screen.awaits(r"Z:\ is on a network drive.");
+  screen.settle();
+  screen.picture("storage-refused");
+  assert!(screen.desk.dialogs.all().get_untracked().is_empty());
+}
+
+#[test]
+fn storage_waits_for_agents_or_stops_them() {
+  let stage = busy();
+  let mut screen = chooses(&stage);
+  screen.click("move-begin");
+  screen.awaits("Move when these are done?");
+  screen.settle();
+  assert!(moves(&stage).is_empty());
+  assert!(screen.shows("waits for you") && screen.shows("What you start meanwhile is waited for too."));
+  screen.picture("storage-while-working");
+  screen.click("move-when-done");
+  screen.awaits(&format!("Moves to {TO} when all is done."));
+  assert_eq!(moves(&stage), [(TO.to_owned(), false)]);
+
+  screen.settle();
+  screen.click("move-data");
+  screen.awaits("Moving app data when these are done");
+  screen.settle();
+  screen.picture("storage-waits");
+  screen.click("move-stop");
+  screen.until("they are stopped", |_| {
+    moves(&stage).last() == Some(&(TO.to_owned(), true))
+  });
+
+  screen.settle();
+  screen.click("move-data");
+  screen.awaits_id("move-take-back");
+  screen.settle();
+  screen.click("move-take-back");
+  screen.awaits(&format!("640 MB in {FROM}"));
+  assert_eq!(asked(&stage, &Ask::DoNotMove), 1);
+}
+
+#[test]
+fn storage_moves_after_the_window_has_let_go_and_closes_it() {
+  let stage = idle();
+  let mut screen = Screen::on(&stage);
+  stores(&stage, Stands::Begins);
+  screen.awaits("Moving app data");
+  screen.until("the browser has ended", |_| asked(&stage, &Ask::LeavesData) == 1);
+  assert_eq!(stage.web().ends(), 1);
+  let (done, total) = (214 * MEGABYTES, 640 * MEGABYTES);
+  stores(&stage, Stands::Moving { done, total });
+  screen.awaits("214 of 640 MB. simpleharness opens again by itself.");
+  screen.settle();
+  screen.picture("storage-moving");
+  screen.key("Escape");
+  screen.settle();
+  assert!(is_open(&screen, |dialog| *dialog == Dialog::MovingData));
+  screen.click("moving-cancel");
+  screen.until("it is asked", |_| asked(&stage, &Ask::DoNotMove) == 1);
+}
+
+#[test]
+fn storage_that_was_not_moved_is_said_once() {
+  let stage = idle();
+  let mut screen = Screen::on(&stage);
+  stores(&stage, Stands::Begins);
+  screen.until("the browser has ended", |_| asked(&stage, &Ask::LeavesData) == 1);
+  let why = Told::said("The drive is full.");
+  stores(&stage, Stands::NotMoved { why });
+  screen.awaits("App data wasn’t moved");
+  screen.awaits("The drive is full.");
+  screen.settle();
+  assert!(!is_open(&screen, |dialog| *dialog == Dialog::MovingData));
+  assert_eq!(asked(&stage, &Ask::SawNotMoved), 1);
+  assert_eq!(stage.web().begins_again(), 1, "the browser can be used again");
+  screen.picture("storage-not-moved");
+  screen.click("not-moved-close");
+  screen.settle();
+  assert!(screen.desk.dialogs.all().get_untracked().is_empty());
+}
+
+#[test]
+fn storage_that_is_not_there_can_be_looked_for_and_chosen() {
+  let stage = idle();
+  stage.reach(Reach::NoData(told!("data_folder.missing", folder = TO)));
+  let mut screen = Screen::on(&stage);
+  screen.awaits(&format!("The folder with your chats and settings isn’t there: {TO}"));
+  assert!(screen.shows("Connect its drive and try again, or choose where the folder is now."));
+  screen.settle();
+  screen.picture("storage-not-there");
+
+  stage.picks(r"F:\nothing");
+  screen.click("runner-choose-folder");
+  screen.awaits("No data here.");
+  assert!(!stage.is_reached());
+  stage.picks(TO);
+  screen.settle();
+  screen.click("runner-choose-folder");
+  screen.until("it opens", |_| stage.is_reached());
+
+  let stage = idle();
+  stage.reach(Reach::NoData(told!("data_folder.missing", folder = TO)));
+  let mut screen = Screen::on(&stage);
+  screen.awaits_id("runner-choose-folder");
+  stage.reach(Reach::Works);
+  screen.settle();
+  if screen.is_there("runner-try-again") {
+    screen.click("runner-try-again");
+  }
+  screen.until("it opens", |_| stage.is_reached());
+}

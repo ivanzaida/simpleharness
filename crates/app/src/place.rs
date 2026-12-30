@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{ChatId, Picture};
 use simpleharness_link::project::Folder;
+use simpleharness_link::storage::Target;
+use simpleharness_link::told::Told;
 use simpleharness_link::worktree::WorktreeId;
 use simpleharness_ui::dialogs;
 use simpleharness_ui::signals::{Truth, set};
@@ -763,6 +765,16 @@ pub enum Dialog {
     version: String,
   },
   WhatChanged,
+  MoveData {
+    target: Target,
+  },
+  MoveDataWaits {
+    to: String,
+  },
+  MovingData,
+  DataNotMoved {
+    why: Told,
+  },
 }
 
 #[derive(Clone, Debug, PartialEq)]

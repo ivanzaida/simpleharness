@@ -32,6 +32,7 @@ pub mod secrets;
 pub mod server;
 pub mod settings;
 pub mod skills;
+pub mod storage;
 pub mod store;
 pub mod tasks;
 pub mod times;
