@@ -533,11 +533,15 @@ async fn script_shows_the_person_something_and_no_agent_hears_of_it() {
 #[tokio::test]
 async fn script_that_works_alone_has_the_chat_name_no_agent() {
   let office = Office::new(&[]).await;
-  write(
-    &office,
-    "waits",
-    &script("", "show('Here.');\nawait new Promise(() => {});"),
-  );
+  let (uses, body) = if cfg!(windows) {
+    (
+      "project: { run: ['ping'] }",
+      "await project.run('ping', ['-n', '60', '127.0.0.1']);",
+    )
+  } else {
+    ("project: { run: ['sleep'] }", "await project.run('sleep', ['60']);")
+  };
+  write(&office, "waits", &script(uses, body));
   let room = office.room(Mode::Write).await;
   let mut screen = Screen::of(&room);
   office.cast.plays(CODEX, says("a", "Done."));
@@ -548,16 +552,16 @@ async fn script_that_works_alone_has_the_chat_name_no_agent() {
   screen.done().await;
   starts(&office, &room, "/waits").await.unwrap();
   allows(&room, &mut screen, Allows::Once).await;
-  let shows = |what: &What| {
+  let has_called = |what: &What| {
     matches!(
       what,
       What::OfScript {
-        what: ScriptNews::Shows(_),
+        what: ScriptNews::Step(_),
         ..
       }
     )
   };
-  screen.until(shows).await;
+  screen.until(has_called).await;
   let listed = office.parts.chats.all().await.unwrap().remove(0);
   assert_eq!((listed.now, listed.agent_at_work), (Now::Working, None));
   in_time(room.stop()).await;
