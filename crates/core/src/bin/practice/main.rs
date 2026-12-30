@@ -12,6 +12,7 @@ use simpleharness_core::tools::computer;
 #[cfg(windows)]
 use simpleharness_core::tools::computer::Start;
 use simpleharness_core::work::notices::Nobody;
+#[cfg(windows)]
 use simpleharness_core::work::on_screen::stand_in;
 use simpleharness_core::work::usage::NOT_TWICE_WITHIN;
 use simpleharness_core::work::{Means, program};
