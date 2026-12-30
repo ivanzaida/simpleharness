@@ -11,7 +11,7 @@ use simpleharness_link::later::{End, Every, Times};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::waiting::{Goes, Message, Missed, OnPress, Sender, UnreadLine, Waiting};
+use simpleharness_ui::waiting::{Goes, Holds, Message, Missed, OnPress, Sender, UnreadLine, Waiting};
 
 use crate::pages::Page;
 use crate::show::{all, component};
@@ -187,19 +187,55 @@ fn draw(ctx: &mut Ctx) -> Element {
     .fold(component("waiting::Waiting"), |shown, (word, id, messages)| {
       shown.within(COLUMN, word, tried(begins(id, messages)))
     });
-  let unread = |number, asking| {
+  let unread = |number, asking, held| {
     Column::new().width(ALL).align_items(Alignment::End).child(UnreadLine {
       number,
       agent: CLAUDE.into(),
       asking,
+      held,
       on_press: Arc::new(|_, _| {}),
     })
   };
   all([
     shown.within(NARROWEST, "With the least room", tried(begins("narrow", narrow))),
     component("waiting::UnreadLine")
-      .within(COLUMN, "Before the next step", unread(1, false))
-      .within(COLUMN, "Waiting for the agent", unread(2, true)),
+      .within(COLUMN, "Before the next step", unread(1, false, None))
+      .within(COLUMN, "Waiting for the agent", unread(2, true, None))
+      .within(
+        COLUMN,
+        "Until a script in a page is over",
+        unread(3, false, Some(Holds::Page)),
+      )
+      .within(
+        COLUMN,
+        "Until a script on the computer is over",
+        unread(4, false, Some(Holds::Computer)),
+      )
+      .within(
+        COLUMN,
+        "Until a search of the web is over",
+        unread(8, false, Some(Holds::Search)),
+      )
+      .within(
+        COLUMN,
+        "Until a page of the web is there",
+        unread(9, false, Some(Holds::Site)),
+      )
+      .within(
+        COLUMN,
+        "Until a command of the project is over",
+        unread(5, false, Some(Holds::Command("/release".into()))),
+      )
+      .within(
+        COLUMN,
+        "Until a server has answered",
+        unread(6, false, Some(Holds::Server("github".into()))),
+      )
+      .within(
+        COLUMN,
+        "Until the person has answered",
+        unread(7, false, Some(Holds::Question)),
+      ),
   ])
 }
 

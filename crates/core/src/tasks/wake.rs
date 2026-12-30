@@ -579,6 +579,7 @@ mod tests {
         input: None,
         heard: HashMap::new(),
         waker: None,
+        let_go_in_turn: None,
         _keeper: AbortOnDropHandle::new(tokio::spawn(pending())),
       };
       tasks.known().entries.insert(1, entry);

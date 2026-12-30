@@ -1,9 +1,11 @@
+use std::time::{Duration, Instant};
+
 use simpleharness_core::agent::start_with_mail;
 use simpleharness_core::event::SumsUp;
 
 use super::shortening::{LISTED, SUMMARY, Small, WISH, reads, said};
 use super::*;
-use crate::support::letters::{Hold, Letterbox, Told, is_full, to_the_end};
+use crate::support::letters::{Hold, Letterbox, TenMinutes, Told, is_full, says_that_it_goes_on, to_the_end};
 
 async fn finish(chat: ChatApi, hold: &Arc<Hold>, letters: &Letterbox, id: Option<&str>) -> (Vec<Told>, End) {
   let turn = turn("Fix it.", hold.clone(), id);
@@ -291,4 +293,43 @@ async fn chat_has_what_the_app_says_behind_the_answers_of_the_tools() {
   let last = said.last().unwrap();
   let (app, person) = (last.find("It has ended."), last.find("And be quick."));
   assert!(app.is_some() && app < person, "{last}");
+}
+
+#[tokio::test]
+async fn chat_has_a_steered_message_within_a_second_while_its_command_takes_ten_minutes() {
+  let kept = Kept::new();
+  // It has them one after the other, and each of the last three would wait for ten minutes too.
+  let waits = || Say::call("task_output", json!({"task": 1, "wait_for": "end"}));
+  let calls = Say::AtOnce(vec![Say::call("hold", json!({})), waits(), waits(), waits()]);
+  let model = Model::start([calls, Say::text("Both.")]).await;
+  let letters = Letterbox::default();
+  let tools = TenMinutes::of(&letters);
+  let turn = turn("Fix it.", tools.clone(), None);
+  let api = Arc::new(kept.api(&model.url));
+  let mut events = start_with_mail(api, turn, letters.mail(), CancellationToken::new());
+  let steers = async {
+    tools.has_begun().await;
+    let since = Instant::now();
+    letters.steer(7, "Also the tests.");
+    since
+  };
+  let (since, (told, end)) = tokio::join!(steers, to_the_end(&mut events));
+  assert!(since.elapsed() < Duration::from_secs(1), "{:?}", since.elapsed());
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert!(told.contains(&Told::Took(7)), "{told:?}");
+  let asked = model.asked();
+  let messages = asked[1].body["messages"].as_array().unwrap();
+  let [.., answer, first, second, third, message] = &messages[..] else {
+    panic!("{messages:?}")
+  };
+  for waited in [first, second, third] {
+    let said = waited["content"].as_str().unwrap();
+    assert!(said.contains("You were let go before that"), "{said}");
+  }
+  says_that_it_goes_on(answer["content"].as_str().unwrap());
+  assert_eq!(
+    (&message["role"], &message["content"]),
+    (&json!("user"), &json!("Also the tests."))
+  );
+  assert!(tools.goes_on());
 }

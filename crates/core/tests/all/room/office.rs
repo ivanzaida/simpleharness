@@ -32,7 +32,7 @@ use simpleharness_core::work::searching::Searching;
 use simpleharness_core::work::usage::{NOT_TWICE_WITHIN, Usage};
 use simpleharness_core::worktrees::Worktrees;
 use simpleharness_link::approval::{Approval, Decision, Offer};
-use simpleharness_link::chat::{ChatId, Message, Next, Question, Reply, Waiting, What};
+use simpleharness_link::chat::{Begun, ChatId, Message, Next, Question, Reply, Waiting, What};
 use simpleharness_link::messages::With;
 use simpleharness_link::woken::Untold;
 use tempfile::TempDir;
@@ -68,6 +68,11 @@ pub async fn until(so: impl Fn() -> bool) {
     }
   };
   in_time(work).await;
+}
+
+pub async fn steers(room: &Room, by: &Begun, text: &str) {
+  let steered = room.chat().wait_for_turn(message(text), by.clone(), None, true);
+  assert!(steered.await.unwrap());
 }
 
 pub type Scene = Box<dyn FnOnce(Stage) -> BoxFuture<'static, Result<(), AgentError>> + Send>;
@@ -261,6 +266,10 @@ impl Player {
 }
 
 impl Agent for Player {
+  fn takes_messages(&self) -> bool {
+    true
+  }
+
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
     Box::pin(async {
       if let Some(error) = self.cast.0.lock().unwrap().refused.remove(&self.account) {
@@ -652,6 +661,14 @@ impl Screen {
       .await
       .unwrap();
     self.done().await
+  }
+
+  pub async fn begun(&mut self) -> Begun {
+    let seen = self.until(|what| matches!(what, What::Begun(_))).await;
+    match seen.into_iter().last() {
+      Some((_, What::Begun(by))) => by,
+      other => panic!("{other:?}"),
+    }
   }
 
   pub async fn asked(&mut self) -> (u64, Question) {

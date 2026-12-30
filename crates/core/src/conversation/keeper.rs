@@ -242,6 +242,15 @@ impl Letters for OfTurn {
     chat.is_none_or(|chat| !chat.state().has_for(self.begun))
   }
 
+  fn is_steered(&self) -> bool {
+    let is_of_it = |state: &State| state.turn.as_ref().is_some_and(|turn| turn.begun == self.begun);
+    let chat = self.chat.upgrade();
+    chat.is_some_and(|chat| {
+      let state = chat.state();
+      is_of_it(&state) && state.is_steered()
+    })
+  }
+
   fn give(&self) -> BoxFuture<'_, Vec<Meanwhile>> {
     Box::pin(async {
       match self.chat.upgrade() {

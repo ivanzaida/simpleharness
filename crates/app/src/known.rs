@@ -45,6 +45,7 @@ use simpleharness_link::worktree::{Worktree, WorktreeId};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::signals::set;
+use simpleharness_ui::waiting::Holds;
 use tokio::runtime::Handle;
 use tokio_util::task::{AbortOnDropHandle, TaskTracker};
 
@@ -691,6 +692,7 @@ pub struct OpenParts {
   pub opening: Signal<Opening>,
   pub lines: Signal<Arc<[Arc<Line>]>>,
   pub work: Signal<Option<Arc<AtWork>>>,
+  pub held: Signal<Option<Holds>>,
   pub thinking: Signal<Option<crate::story::Thinking>>,
   pub asked: Signal<Arc<[Arc<Asked>]>>,
   pub helpers: Signal<Arc<[Arc<Helper>]>>,
@@ -997,6 +999,7 @@ impl OpenChat {
       opening: Signal::new(opening),
       lines: Signal::new(Arc::default()),
       work: Signal::new(None),
+      held: Signal::new(None),
       thinking: Signal::new(None),
       asked: Signal::new(Arc::default()),
       helpers: Signal::new(Arc::default()),

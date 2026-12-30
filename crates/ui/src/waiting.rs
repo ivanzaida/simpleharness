@@ -601,17 +601,29 @@ impl Row {
   }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Holds {
+  Page,
+  Computer,
+  Search,
+  Site,
+  Command(String),
+  Server(String),
+  Question,
+}
+
 #[derive(Clone)]
 pub struct UnreadLine {
   pub number: u64,
   pub agent: String,
   pub asking: bool,
+  pub held: Option<Holds>,
   pub on_press: OnPress,
 }
 
 impl PartialEq for UnreadLine {
   fn eq(&self, other: &Self) -> bool {
-    (self.number, &self.agent, self.asking) == (other.number, &other.agent, other.asking)
+    (self.number, &self.agent, self.asking, &self.held) == (other.number, &other.agent, other.asking, &other.held)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -636,11 +648,22 @@ impl Component for Unread {
       number,
       agent,
       asking,
+      held,
       on_press,
     } = ctx.props::<UnreadLine>().clone();
     let words = Words::of(ctx);
-    let key = if asking { "waiting.asked" } else { "waiting.unread" };
-    let says = words.t_args(key, [("agent", written_out(&agent))]);
+    let by = ("agent", written_out(&agent));
+    let says = match held {
+      _ if asking => words.t_args("waiting.asked", [by]),
+      None => words.t_args("waiting.unread", [by]),
+      Some(Holds::Page) => words.t_args("waiting.held_by_page", [by]),
+      Some(Holds::Computer) => words.t_args("waiting.held_by_computer", [by]),
+      Some(Holds::Search) => words.t_args("waiting.held_by_search", [by]),
+      Some(Holds::Site) => words.t_args("waiting.held_by_site", [by]),
+      Some(Holds::Command(name)) => words.t_args("waiting.held_by_command", [by, ("command", written_out(&name))]),
+      Some(Holds::Server(name)) => words.t_args("waiting.held_by_server", [by, ("server", written_out(&name))]),
+      Some(Holds::Question) => words.t_args("waiting.held_by_question", [by]),
+    };
     let presses = Keys::of(ctx).presses().clone();
     let id = format!("unread-{number}");
     let mut button = |press: Press, symbol, label| {

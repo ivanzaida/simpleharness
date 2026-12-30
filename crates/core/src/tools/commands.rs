@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::json;
+use tokio::time::sleep;
 
 use super::ToolDefinition;
 use super::approval::Need;
@@ -40,7 +41,8 @@ stdout and stderr together; of a long output you get the beginning and the end.
 - Each call has a new shell. A folder or variable set in an earlier call is not set any more; use `workdir`.",
   "\
 - A command that takes longer than `timeout` is not ended. It goes on as a background task, and so does whatever a \
-command leaves running.
+command leaves running. So does one that you wait for when the user writes to you meanwhile: its answer comes early and \
+says so. Read what they want, and do not start that command again.
 - Start servers, watchers and other things that do not end with `run_in_background`. `task_output` reads what they \
 print.
 - When a background task ends you are told, with what it has printed, also when your turn is over by then. So if nothing \
@@ -64,6 +66,10 @@ cannot be sent; `stop_task` ends a task.";
 const LIST_TASKS: &str = "\
 Lists the background tasks of this chat, those that run and the last ones that are over. The user and other agents in \
 this chat may have started or stopped some of them.";
+
+const LET_GO_OF_COMMAND: &str = " You were let go before its time because the user has written to you: read that first. The command was \
+                                 not stopped, so do not start it again. You can end your turn while it runs.";
+const LET_GO_OF_TASK: &str = " You were let go before that because the user has written to you: read that first.";
 
 fn wait(asked: Option<u64>) -> Duration {
   Duration::from_millis(asked.unwrap_or(WAIT).min(LONGEST_WAIT))
@@ -206,6 +212,7 @@ impl Tool for RunCommand {
     let wanted = self.secrets.find(&run.secrets)?;
     let needs = [need].into_iter().chain(wanted.iter().cloned().map(Need::Secret));
     let (tasks, secrets, wait) = (self.tasks.clone(), self.secrets.clone(), wait(run.timeout));
+    let steered = call.steered.clone();
     Ok(Plan {
       needs: needs.collect(),
       act: Act::run(async move {
@@ -225,13 +232,17 @@ impl Tool for RunCommand {
             .into(),
           );
         }
-        let task = front.wait(wait).await;
+        let (task, is_let_go) = front.wait_until_steered(wait, steered).await;
         let printed = tasks.read(&task, &task.who, false).await;
         let woken = match (&task.state, &wake) {
           (TaskState::Running, _) | (TaskState::LeftRunning { .. }, Wake::With(_)) => woken(&tasks, &task, wake),
           _ => String::new(),
         };
-        let said = with_output(came_back(&task) + &woken, printed, "It printed nothing.");
+        let let_go = match task.state {
+          TaskState::Running if is_let_go => LET_GO_OF_COMMAND,
+          _ => "",
+        };
+        let said = with_output(came_back(&task) + &woken + let_go, printed, "It printed nothing.");
         match task.state {
           TaskState::Running | TaskState::LeftRunning { code: 0, .. } | TaskState::Ended { code: 0, .. } => {
             Ok(said.into())
@@ -576,7 +587,7 @@ impl Tool for TaskOutput {
   fn plan(&self, call: &Call) -> Result<Plan, String> {
     let read: Read = arguments(call.arguments)?;
     let id = meant(&self.0, read.task)?.id;
-    let (tasks, who) = (self.0.clone(), call.who.clone());
+    let (tasks, who, steered) = (self.0.clone(), call.who.clone(), call.steered.clone());
     let from_start = read.from_start.unwrap_or(false);
     Ok(Plan {
       needs: Vec::new(),
@@ -591,9 +602,20 @@ impl Tool for TaskOutput {
             None => {}
           }
         };
-        let _ = tokio::time::timeout(wait(read.timeout), come).await;
+        let mut is_let_go = false;
+        tokio::select! {
+          biased;
+          () = come => {}
+          _ = steered.lets_go() => is_let_go = true,
+          () = sleep(wait(read.timeout)) => {}
+        }
         let task = meant(&tasks, id)?;
-        let said = format!("Task {id} {}.", stands(&task));
+        let let_go = if is_let_go && !task.state.is_over() {
+          LET_GO_OF_TASK
+        } else {
+          ""
+        };
+        let said = format!("Task {id} {}.{let_go}", stands(&task));
         let printed = tasks.read(&task, &who, from_start).await;
         Ok(with_output(said, printed, "It has printed nothing new.").into())
       }),
@@ -808,6 +830,7 @@ mod tests {
   use super::*;
   use crate::question::Who;
   use crate::tools::path::Workspace;
+  use crate::tools::steered::Steered;
   use crate::tools::tool::Actions;
 
   #[tokio::test]
@@ -833,6 +856,7 @@ mod tests {
         given_up: &tokio_util::sync::CancellationToken::new(),
         asked_at: &std::sync::OnceLock::new(),
         script: None,
+        steered: &Steered::default(),
       };
       tool.plan(&call).map(|plan| plan.needs)
     };

@@ -22,6 +22,7 @@ use super::change::{Changes, FileChange, Ready};
 use super::changing::{Changing, door_of};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
 use super::path::{Place, Workspace, holds_keys, plain, shortened};
+use super::steered::Steered;
 use super::tool::{Act, Actions, Answer, Call, Plan, Shelf, Tool, Work};
 use super::written::{Writer, Written};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools, plan_first};
@@ -71,6 +72,7 @@ pub struct Desk {
   hidden: Hidden,
   writer: Writer,
   held_by_others: Arc<OnceLock<Box<Holds>>>,
+  steered: OnceLock<Steered>,
   is_of_a_helper: bool,
 }
 
@@ -100,6 +102,7 @@ impl Desk {
       hidden: Hidden::default(),
       writer: Writer::default(),
       held_by_others: Arc::default(),
+      steered: OnceLock::new(),
       is_of_a_helper: false,
     }))
   }
@@ -120,8 +123,13 @@ impl Desk {
       hidden: self.hidden.clone(),
       writer: self.writer.clone(),
       held_by_others: self.held_by_others.clone(),
+      steered: OnceLock::new(),
       is_of_a_helper: true,
     }))
+  }
+
+  pub fn hears_steering(&self, steered: Steered) {
+    let _ = self.steered.set(steered);
   }
 
   /// It may block.
@@ -639,6 +647,9 @@ impl Visit {
     let told_of = uses.and_then(|uses| self.place_told_of(uses, call, changes_files));
     let workspace = &self.door.desk.workspace;
     let mut named_keys = BTreeSet::new();
+    let is_of_the_agent = self.who.helper.is_none() && self.who.script.is_none();
+    let steered = self.door.desk.steered.get().filter(|_| is_of_the_agent);
+    let steered = steered.cloned().unwrap_or_default();
     let plan = tool.and_then(|tool| {
       if tool.changes_files() {
         self.door.desk.has_its_worktree()?;
@@ -654,6 +665,7 @@ impl Visit {
         given_up: &self.given_up,
         asked_at: &self.asked_at,
         script: uses,
+        steered: &steered,
       };
       let plan = tool.plan(&tool_call)?;
       if matches!(&plan.act, Act::Change { .. }) {

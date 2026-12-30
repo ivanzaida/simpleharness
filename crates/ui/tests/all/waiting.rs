@@ -11,7 +11,7 @@ use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::reply::{self, Pressed};
 use simpleharness_ui::screen::time;
 use simpleharness_ui::theme::Shade;
-use simpleharness_ui::waiting::{Goes, Message, Missed, OnPress, Press, Sender, Waiting};
+use simpleharness_ui::waiting::{Goes, Holds, Message, Missed, OnPress, Press, Sender, UnreadLine, Waiting};
 
 use crate::controls::Paper;
 use crate::drawn::symbols;
@@ -641,4 +641,69 @@ fn waiting_messages_name_the_key_at_the_one_arrow_that_it_presses() {
   screen.hover("waiting-3-send");
   screen.wait(REST);
   assert!(screen.shows(&format!("Send now, {keys}")));
+}
+
+#[test]
+fn unread_message_says_what_it_waits_for_and_can_still_be_changed() {
+  for (asking, held, says) in [
+    (false, None, "Claude Code hasn’t read this yet"),
+    (
+      false,
+      Some(Holds::Page),
+      "Claude Code reads this when the script in the page is over",
+    ),
+    (
+      false,
+      Some(Holds::Computer),
+      "Claude Code reads this when its script on the computer is over",
+    ),
+    (
+      false,
+      Some(Holds::Search),
+      "Claude Code reads this when its search of the web is over",
+    ),
+    (
+      false,
+      Some(Holds::Site),
+      "Claude Code reads this when the page from the web is there",
+    ),
+    (
+      false,
+      Some(Holds::Command("/release".into())),
+      "Claude Code reads this when /release is over",
+    ),
+    (
+      false,
+      Some(Holds::Server("github".into())),
+      "Claude Code reads this when github has answered",
+    ),
+    (
+      false,
+      Some(Holds::Question),
+      "Claude Code reads this once you have answered",
+    ),
+    (true, Some(Holds::Page), "asking if Claude Code has it"),
+  ] {
+    let pressed: Arc<Mutex<Vec<(u64, Press)>>> = Arc::default();
+    let on_press: OnPress = {
+      let pressed = pressed.clone();
+      Arc::new(move |number, press| pressed.lock().unwrap().push((number, press)))
+    };
+    let mut screen = Screen::of((WIDTH, 100), move |_| {
+      Column::new()
+        .child(Element::from(UnreadLine {
+          number: 7,
+          agent: CLAUDE.into(),
+          asking,
+          held: held.clone(),
+          on_press: on_press.clone(),
+        }))
+        .into()
+    });
+    screen.settle();
+    assert!(screen.text("unread-7").starts_with(says), "{says}");
+    screen.click("unread-7-change");
+    let expected = if asking { vec![] } else { vec![(7, Press::Change)] };
+    assert_eq!(*pressed.lock().unwrap(), expected, "{says}");
+  }
 }

@@ -7,19 +7,30 @@ use futures_util::future::BoxFuture;
 use serde_json::json;
 use simpleharness_core::agent::{Fullness, Letters, Mail, Meanwhile};
 use simpleharness_core::event::{End, Event, Step};
+use simpleharness_core::secrets::Secrets;
+use simpleharness_core::tasks::Tasks;
+use simpleharness_core::tools::commands::shell::Shells;
+use simpleharness_core::tools::commands::{RunCommand, TaskOutput};
+use simpleharness_core::tools::steered::{Steered, Steering};
 use simpleharness_core::tools::{Image, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::time::timeout;
+
+use super::program::SLEEPS;
+use super::project::Project;
 
 const SOON: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Default)]
-pub struct Letterbox(Arc<Mutex<Vec<Meanwhile>>>);
+pub struct Letterbox {
+  letters: Arc<Mutex<Vec<Meanwhile>>>,
+  steers: Arc<watch::Sender<Option<Steering>>>,
+}
 
 impl Letterbox {
   pub fn put(&self, number: u64, text: &str, images: Vec<Image>) {
     let text = text.into();
-    self.0.lock().unwrap().push(Meanwhile {
+    self.letters.lock().unwrap().push(Meanwhile {
       number,
       text,
       images,
@@ -28,12 +39,17 @@ impl Letterbox {
   }
 
   pub fn put_from_app(&self, number: u64, text: &str) {
-    self.0.lock().unwrap().push(Meanwhile {
+    self.letters.lock().unwrap().push(Meanwhile {
       number,
       text: text.into(),
       images: Vec::new(),
       is_from_app: true,
     });
+  }
+
+  pub fn steer(&self, number: u64, text: &str) {
+    self.put(number, text, Vec::new());
+    self.steers.send_replace(Some(Steering::of(1)));
   }
 
   pub fn mail(&self) -> Mail {
@@ -42,12 +58,17 @@ impl Letterbox {
 }
 
 impl Letters for Letterbox {
+  fn is_steered(&self) -> bool {
+    self.steers.borrow().is_some()
+  }
+
   fn is_empty(&self) -> bool {
-    self.0.lock().unwrap().is_empty()
+    self.letters.lock().unwrap().is_empty()
   }
 
   fn give(&self) -> BoxFuture<'_, Vec<Meanwhile>> {
-    let all = mem::take(&mut *self.0.lock().unwrap());
+    let all = mem::take(&mut *self.letters.lock().unwrap());
+    self.steers.send_replace(None);
     Box::pin(async { all })
   }
 }
@@ -181,5 +202,77 @@ impl Toolbox for Hold {
       self.goes.acquire().await.unwrap().forget();
       ToolAnswer::ok("held")
     })
+  }
+}
+
+pub struct TenMinutes {
+  project: Project,
+  tasks: Tasks,
+}
+
+impl TenMinutes {
+  pub fn of(letters: &Letterbox) -> Arc<Self> {
+    let tasks = Tasks::new();
+    let run = RunCommand::new(tasks.clone(), Shells::find(), Secrets::default());
+    let read = TaskOutput(tasks.clone());
+    let project = Project::that_hears(
+      vec![Arc::new(run), Arc::new(read)],
+      Steered::hearing(letters.steers.subscribe()),
+    );
+    Arc::new(Self { project, tasks })
+  }
+
+  pub async fn has_begun(&self) {
+    let begins = async {
+      let mut list = self.tasks.watch();
+      list.wait_for(|list| !list.is_empty()).await.unwrap();
+      let mut printed = String::new();
+      while !printed.contains("begun") {
+        printed += &self.tasks.output(1, printed.len() as u64).await.unwrap().text;
+      }
+    };
+    timeout(SOON, begins).await.expect("it begins in time");
+  }
+
+  pub fn goes_on(&self) -> bool {
+    let list = self.tasks.watch();
+    let list = list.borrow();
+    list.len() == 1 && list[0].background && !list[0].state.is_over()
+  }
+}
+
+pub fn says_that_it_goes_on(answer: &str) {
+  for said in [
+    "It is still running after ",
+    "goes on in the background as task 1.",
+    "because the user has written to you",
+    "do not start it again",
+    "\n\nbegun",
+  ] {
+    assert!(answer.contains(said), "{said}: {answer}");
+  }
+}
+
+impl Toolbox for TenMinutes {
+  fn definitions(&self) -> Vec<ToolDefinition> {
+    let hold = ToolDefinition {
+      name: "hold".into(),
+      description: "Runs.".into(),
+      parameters: json!({"type": "object", "properties": {}}),
+    };
+    [hold].into_iter().chain(self.project.tools.definitions()).collect()
+  }
+
+  fn call<'a>(&'a self, agent: &'a str, call: ToolCall) -> BoxFuture<'a, ToolAnswer> {
+    if call.tool != "hold" {
+      return self.project.tools.call(agent, call);
+    }
+    let command = format!("echo begun; {SLEEPS}");
+    let run = ToolCall {
+      tool: "run_command".into(),
+      arguments: json!({"command": command}),
+      ..call
+    };
+    self.project.tools.call(agent, run)
   }
 }

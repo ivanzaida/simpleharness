@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use simpleharness_core::tools::log::{Change, Record};
+use simpleharness_core::tools::steered::Steered;
 use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::{Door, EditFile, ReadFile, ToolAnswer, ToolCall, Toolbox};
 use tempfile::TempDir;
@@ -24,6 +25,15 @@ impl Project {
     let folder = tempfile::tempdir().unwrap();
     fs::create_dir_all(folder.path().join("app/src")).unwrap();
     let tools = super::door(&folder.path().join("app"), &folder.path().join("log.jsonl"), tools);
+    Self { tools, folder }
+  }
+
+  pub fn that_hears(tools: Vec<Arc<dyn Tool>>, steered: Steered) -> Self {
+    let folder = tempfile::tempdir().unwrap();
+    fs::create_dir_all(folder.path().join("app")).unwrap();
+    let desk = super::desk(&folder.path().join("app"), &folder.path().join("log.jsonl"));
+    desk.hears_steering(steered);
+    let tools = Door::new(desk, vec![Arc::new(tools)]);
     Self { tools, folder }
   }
 
