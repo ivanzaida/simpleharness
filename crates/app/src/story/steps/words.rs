@@ -94,6 +94,8 @@ texts! {
   READ_SKILL: "steps.read_skill.wants", "steps.read_skill.does", "steps.read_skill.did", "steps.read_skill.helper";
   RUN: "steps.run.wants", "steps.run.does", "steps.run.did", "steps.run.helper";
   RUN_WITH: "steps.run_with.wants", "steps.run_with.does", "steps.run_with.did", "steps.run_with.helper";
+  SAID: "steps.said.wants", "steps.said.does", "steps.said.did", "steps.said.helper";
+  SAID_WITH: "steps.said_with.wants", "steps.said_with.does", "steps.said_with.did", "steps.said_with.helper";
   SEARCH: "steps.search.wants", "steps.search.does", "steps.search.did", "steps.search.helper";
   SEARCH_IN: "steps.search_in.wants", "steps.search_in.does", "steps.search_in.did", "steps.search_in.helper";
   SEARCH_TOOLS:
@@ -154,6 +156,10 @@ impl Says {
 impl Did {
   pub(super) fn used(call: &Call) -> Self {
     used(call).in_form(Form::Did)
+  }
+
+  pub(super) fn said(said: Explained) -> Self {
+    SAID.with([("words", Word::Said(said))]).in_form(Form::Did)
   }
 
   pub(super) fn waits_for(who: Word) -> Self {
@@ -243,6 +249,13 @@ fn says(call: &Call, is_done: bool) -> Says {
     }
     "write_file" => WRITE_FILE.with([("file", changed(call).unwrap_or_else(|| file(given("path"), false)))]),
     "edit_file" | "apply_patch" => edited(call),
+    "run_command" | "computer" if let Some(said) = said(call) => {
+      let words = ("words", Word::Said(said));
+      match secrets(call) {
+        Some(secrets) => SAID_WITH.with([words, ("secrets", secrets)]),
+        None => SAID.with([words]),
+      }
+    }
     "run_command" => {
       let (texts, with_secrets) = match call.starts() {
         true => (START, START_WITH),
@@ -378,6 +391,27 @@ pub fn command(call: &Call) -> Word {
     (None, _) => Word::Text {
       key: "steps.what.command",
     },
+  }
+}
+
+pub(super) fn said(call: &Call) -> Option<Explained> {
+  let command = match &*call.tool {
+    "run_command" => text(&call.arguments, "command")?.to_owned(),
+    "computer" => script(call),
+    _ => return None,
+  };
+  Some(Explained {
+    command,
+    agent: call.agent.clone(),
+    says: text(&call.arguments, "description")?.to_owned(),
+  })
+}
+
+pub(super) fn script(call: &Call) -> String {
+  match (text(&call.arguments, "code"), call.arguments.get("actions")) {
+    (Some(code), _) => code.to_owned(),
+    (None, Some(actions)) => format!("{actions:#}"),
+    (None, None) => String::new(),
   }
 }
 

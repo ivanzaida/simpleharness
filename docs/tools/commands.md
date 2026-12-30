@@ -7,7 +7,7 @@ Part of [the built-in tools](../tools.md).
 | Argument | | |
 |---|---|---|
 | `command` | text | the command, of one line or many |
-| `description` | text, optional | what it does, in a few words for you |
+| `description` | text, optional | what it does, in five to ten words in your language, for somebody who does not read commands |
 | `workdir` | text, optional | the folder to run it in; otherwise the project's folder |
 | `shell` | `powershell` or `bash`, optional | Windows PowerShell 5.1 unless it says `bash`, which is Git Bash and offered only if Git is installed |
 | `timeout` | number, optional | how long to wait for its end, in milliseconds: 120,000 if left out; more than 600,000 counts as that |
@@ -34,8 +34,18 @@ PowerShell holds a table back for a moment, such as that of `pwd` or `Get-Proces
 ends with `exit`, `throw` or `-ErrorAction Stop`, PowerShell throws the table away, and all text after it. The agents are
 told to leave out the `exit` or to pipe the table into `Out-Host`.
 
-You read the `description` where the pointer or the focus rests on the command: in the chat, in the rows of the background tasks and
-in an approval. It stands there with the name of the agent, for it is only what the agent says, and the whole command is below it.
+You read the `description` in place of the command in the line at work, in the line of the step and in the rows of the background tasks.
+Without one the command itself stands there. The whole command is one step away, for the words are only what the agent says:
+
+- where the pointer or the focus rests on them, below the name of the agent and its words;
+- once the step is opened, first and with a button that copies it, and then what it printed. A command in the background has both in the
+  pane, also without words.
+
+A program that a script of yours has started runs without a shell. Its line is there to be read, not to be copied: opened, it has only
+what was printed.
+
+An approval has the command first and whole, and the words only where the pointer or the focus rests on it. The log and the search of a
+chat keep the command.
 
 - **It is never ended for taking too long.** When the time is over it goes on as a background task, and the answer gives
   its number. What a command leaves running when it ends becomes a background task too.

@@ -6,21 +6,29 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use serde_json::{Value, json};
+use simpleharness_core::agent::{ChatApi, Codex, ToolAccess, Turn, start};
 use simpleharness_core::process::leave_no_crash_report;
+use simpleharness_core::secret::Secret;
 use simpleharness_core::secrets::Secrets;
 use simpleharness_core::tasks::{Task, TaskState, Tasks};
 use simpleharness_core::tools::commands::shell::Shells;
 use simpleharness_core::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOutput};
 use simpleharness_core::tools::tool::Tool;
-use simpleharness_core::tools::{ToolAnswer, Toolbox};
+use simpleharness_core::tools::{ToolAnswer, ToolDefinition, Toolbox};
 use tokio::time::{Instant, sleep, timeout};
+use tokio_util::sync::CancellationToken;
 
+use crate::claude_code::{Held, tools_of};
+use crate::codex::Fake;
+use crate::server::Client;
 use crate::support::door;
 use crate::support::files::native;
+use crate::support::model::{Model, Say};
 #[cfg(target_os = "macos")]
 use crate::support::passes_with;
-use crate::support::program::{SLEEPS, USUAL_SHELL, USUAL_SHELL_SHOWN, here, is_running};
+use crate::support::program::{SLEEPS, USUAL_SHELL, USUAL_SHELL_SHOWN, here, is_running, waits_for};
 use crate::support::project::{Project, call, refused, succeeds};
+use crate::support::turn;
 
 const LONG: Duration = Duration::from_secs(60);
 
@@ -503,6 +511,90 @@ fn commands_are_offered_with_the_shells_that_are_there() {
   let offered = offered(shells);
   assert_eq!(offered["enum"], json!([USUAL_SHELL]));
   assert!(!offered["description"].as_str().unwrap().contains("Bash"));
+}
+
+fn asks_for_words(tools: &[ToolDefinition]) {
+  let run = tools.iter().find(|tool| tool.name == "run_command").unwrap();
+  let asked = run.parameters["properties"]["description"]["description"]
+    .as_str()
+    .unwrap();
+  for part in [
+    "five to ten words",
+    "language that the user writes in",
+    "does not read commands",
+    "Runs a command",
+  ] {
+    assert!(asked.contains(part), "{part}: {asked}");
+  }
+  assert_eq!(run.parameters["required"], json!(["command"]));
+}
+
+#[tokio::test]
+async fn commands_ask_claude_code_for_words_that_a_person_reads() {
+  let (chat, held) = (Chat::new(), Held::new());
+  let turn = Turn {
+    tools: Arc::new(chat.project.tools),
+    ..turn("Run it.", chat.project.folder.path())
+  };
+  let mut events = start(Arc::new(held.agent()), turn, CancellationToken::new());
+  let (_, client) = held.given().await;
+  asks_for_words(&tools_of(&client).await);
+  held.goes_on();
+  while timeout(LONG, events.recv()).await.unwrap().is_some() {}
+}
+
+#[tokio::test]
+async fn commands_ask_codex_for_words_that_a_person_reads() {
+  let (chat, fake) = (Chat::new(), Fake::new());
+  fake.script(&waits_for("done"), 0);
+  let agent = Codex::new(Some(fake.folder.path().into()), fake.folder.path()).with_path(fake.folder.path());
+  let turn = Turn {
+    tools: Arc::new(chat.project.tools),
+    ..turn("Run it.", chat.project.folder.path())
+  };
+  let mut events = start(Arc::new(agent), turn, CancellationToken::new());
+  let environment = fake.file("environment.txt");
+  let told = async {
+    loop {
+      match std::fs::read_to_string(&environment) {
+        Ok(told) if told.ends_with('\n') => return told,
+        _ => sleep(Duration::from_millis(20)).await,
+      }
+    }
+  };
+  let environment = timeout(LONG, told).await.unwrap();
+  let token = environment[1..].split(']').next().unwrap();
+  let arguments = fake.arguments().unwrap();
+  let url = &arguments[arguments.find("http://127.0.0.1:").unwrap()..];
+  let access = ToolAccess {
+    url: url[..url.find("/mcp").unwrap() + "/mcp".len()].into(),
+    token: Secret::new(token),
+  };
+  asks_for_words(&tools_of(&Client::connect(&access, "2025-11-25").await).await);
+  fake.put("done", "");
+  while timeout(LONG, events.recv()).await.unwrap().is_some() {}
+}
+
+#[tokio::test]
+async fn commands_ask_a_chat_api_for_words_that_a_person_reads() {
+  let chat = Chat::new();
+  let model = Model::start([Say::text("Done.")]).await;
+  let turn = Turn {
+    tools: Arc::new(chat.project.tools),
+    model: Some("some-model".into()),
+    ..turn("Run it.", chat.project.folder.path())
+  };
+  let api = ChatApi::new("DeepSeek", &model.url, Secret::new("made-up"));
+  let mut events = start(Arc::new(api), turn, CancellationToken::new());
+  while timeout(LONG, events.recv()).await.unwrap().is_some() {}
+  let asked = model.asked();
+  let tools = asked[0].body["tools"].as_array().unwrap().iter();
+  let tools = tools.map(|tool| ToolDefinition {
+    name: tool["function"]["name"].as_str().unwrap().into(),
+    description: tool["function"]["description"].as_str().unwrap().into(),
+    parameters: tool["function"]["parameters"].clone(),
+  });
+  asks_for_words(&tools.collect::<Vec<_>>());
 }
 
 #[cfg(windows)]

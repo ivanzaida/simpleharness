@@ -312,7 +312,11 @@ async fn secrets_are_blacked_out_in_the_background_and_in_what_a_command_leaves_
   let command = format!("echo {0} > a.txt; {1}; {1}", var("TOKEN"), says("TOKEN"));
   let run = json!({"command": command, "secrets": ["TOKEN"], "run_in_background": true});
   succeeds(chat.call("run_command", run, IN_THIS_CHAT).await.1);
-  let task = chat.tasks.watch().borrow().last().unwrap().id;
+  let named = json!({"command": says("TOKEN"), "secrets": ["TOKEN"], "description": format!("Publishes with {VALUE}")});
+  succeeds(chat.call("run_command", named, IN_THIS_CHAT).await.1);
+  let described = chat.tasks.watch().borrow().last().unwrap().description.clone();
+  assert_eq!(described.as_deref(), Some("Publishes with [hidden]"));
+  let task = chat.tasks.watch().borrow().first().unwrap().id;
   let whole = chat.whole(task).await;
   assert_eq!(whole.matches("got [hidden].").count(), 2, "{whole}");
   let read = json!({"task": task, "wait_for": "end", "from_start": true});

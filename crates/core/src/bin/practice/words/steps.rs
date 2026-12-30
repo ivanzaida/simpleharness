@@ -25,9 +25,9 @@ pub async fn take(scene: &mut Scene<'_>) {
   }
   scene.aloud().await;
   let all = [
-    ("Build the import", 2),
-    ("Check the timetable", 4),
-    ("Compare the weeks", 6),
+    ("Builds the import", 2),
+    ("Checks the timetable", 4),
+    ("Compares the weeks", 6),
   ];
   let all = all.map(|(what, seconds)| json!({"command": pause(seconds, what), "description": what}));
   let answers = scene.call_at_once("run_command", all.into()).await;

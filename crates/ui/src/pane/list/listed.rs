@@ -181,7 +181,11 @@ impl<T: Item> Component for Line<T> {
       own.hands_on_the_focus(ctx, is_there.then_some(()), &self.row);
     }
     if let Some(all) = says.whole {
-      entry = entry.whole(all).said(says.said);
+      entry = match says.is_whole_code {
+        true => entry.whole_code(all),
+        false => entry.whole(all),
+      }
+      .said(says.said);
     }
     Column::new()
       .width(ALL)

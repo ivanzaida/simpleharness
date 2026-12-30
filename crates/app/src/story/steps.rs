@@ -27,7 +27,7 @@ use crate::story::steps::mail::{OfMail, held_by_another};
 use crate::story::steps::programs::Programs;
 use crate::story::steps::ran::{How, Ran};
 use crate::story::steps::tested::Tested;
-use crate::story::steps::words::{Form, command, did, one_line, text};
+use crate::story::steps::words::{Form, command, did, one_line, said, script, text};
 use crate::story::{Brought, Goes, InBrowser, Opens, Outcome, Says, Step, Word};
 
 /// The runner counts its commands from 1: it has none with this number, so the answer of the call is shown.
@@ -300,7 +300,9 @@ impl Call {
 
   fn step(&self, stands: Stands) -> Step {
     if !self.programs.is_empty() {
-      return self.programs.step(self.opens(stands.state), self.brought(), stands);
+      return self
+        .programs
+        .step(said(self), self.opens(stands.state), self.brought(), stands);
     }
     let Stands {
       state,
@@ -351,10 +353,13 @@ impl Call {
       lines,
       result,
       pictures: self.brought(),
-      opens: if form == Form::Wants && !self.is("send_message") && !self.is("computer") {
-        Opens::Nothing
-      } else {
-        self.opens(state)
+      opens: match form {
+        Form::Wants if self.is("run_command") && said(self).is_some() => match self.command() {
+          Some(command) => Opens::NotRun { command },
+          None => Opens::Nothing,
+        },
+        Form::Wants if !self.is("send_message") && !self.is("computer") => Opens::Nothing,
+        _ => self.opens(state),
       },
       is_joined: false,
       state,
@@ -542,7 +547,7 @@ impl Call {
       ("browser" | "computer", _) => {
         let pictures = self.back.as_ref().map(|(_, back)| back.pictures.clone());
         Opens::Used {
-          script: text(&self.arguments, "code").unwrap_or_default().into(),
+          script: script(self).into(),
           back: self.answer_with_what_is_around_the_frame(),
           pictures: pictures.unwrap_or_default(),
           asks: self.asks_in_page().map(|asked| InBrowser {
@@ -572,6 +577,14 @@ impl Call {
     }
   }
 
+  /// A program that a script has started has no shell: its line is only to be read, and a shell can take it otherwise.
+  fn command(&self) -> Option<Arc<str>> {
+    if self.arguments.get("program").is_some() {
+      return None;
+    }
+    text(&self.arguments, "command").map(Arc::from)
+  }
+
   fn opens_output(&self, state: State) -> Opens {
     let goes_on = self.ran.as_ref().is_some_and(|ran| ran.task().is_some());
     let went_there = self.ran.as_ref().is_some_and(Ran::is_in_background);
@@ -584,12 +597,19 @@ impl Call {
       Some(task) if task.background && !has_failed && (goes_on || answer.is_none()) => {
         Opens::Pane(Pane::Tasks { task: Some(task.id) })
       }
-      Some(task) => Opens::Output { task: task.id, answer },
+      Some(task) => Opens::Output {
+        task: task.id,
+        answer,
+        command: self.command(),
+      },
       None if matches!(state, State::Running { .. }) => Opens::Nothing,
-      None if went_there || (goes_on && answer.is_none()) => Opens::NotKept,
+      None if went_there || (goes_on && answer.is_none()) => Opens::NotKept {
+        command: self.command(),
+      },
       None => Opens::Output {
         task: FORGOTTEN,
         answer,
+        command: self.command(),
       },
     }
   }

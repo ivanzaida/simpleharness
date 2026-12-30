@@ -2,11 +2,12 @@ use std::sync::Arc;
 
 use simpleharness_link::tools::{Became, Refusal};
 use simpleharness_link::turn::Ended;
+use simpleharness_ui::explained::Explained;
 use simpleharness_ui::step::State;
 
 use super::Stands;
 use super::words::{Form, one_line, programs};
-use crate::story::{Brought, Opens, Outcome, Step};
+use crate::story::{Brought, Did, Opens, Outcome, Step};
 
 #[derive(Default)]
 pub struct Programs {
@@ -50,10 +51,18 @@ impl Programs {
       Ended::Done => Stands::done(None),
       _ => Stands::stopped(None, Some(how)),
     };
-    self.step(Opens::Nothing, Arc::default(), stands)
+    self.step(None, Opens::Nothing, Arc::default(), stands)
   }
 
-  pub(super) fn step(&self, opens: Opens, pictures: Arc<[Brought]>, stands: Stands) -> Step {
+  fn refusals(&self) -> impl Iterator<Item = Outcome> {
+    let denied = self.denied.iter().map(|name| Outcome::DeniedProgram(one_line(name)));
+    let forbidden = self.forbidden.iter();
+    let forbidden = forbidden.map(|name| Outcome::ForbiddenProgram(one_line(name)));
+    let input = self.denied_input.then_some(Outcome::DeniedInput);
+    denied.chain(forbidden).chain(input)
+  }
+
+  pub(super) fn step(&self, said: Option<Explained>, opens: Opens, pictures: Arc<[Brought]>, stands: Stands) -> Step {
     let mut state = stands.state;
     let mut result = stands.result;
     if let State::Failed { after } = state
@@ -62,10 +71,28 @@ impl Programs {
       state = State::Done { after };
       result.retain(|outcome| *outcome != Outcome::Failed);
     }
-    let (names, form) = if self.used.is_empty() {
-      if matches!(state, State::Done { .. }) {
-        state = State::Done { after: None };
+    if self.used.is_empty() && matches!(state, State::Done { .. }) {
+      state = State::Done { after: None };
+    }
+    if let Some(said) = said {
+      match self.names() {
+        Some(names) => {
+          result.insert(0, Outcome::InPrograms(names));
+          result.extend(self.refusals());
+        }
+        None => _ = result.splice(..0, self.refusals()),
       }
+      return Step {
+        did: Did::said(said),
+        lines: None,
+        state,
+        opens,
+        result,
+        pictures,
+        is_joined: false,
+      };
+    }
+    let (names, form) = if self.used.is_empty() {
       if self.denied.is_empty() && !self.forbidden.is_empty() {
         result.insert(0, Outcome::NotAllowed);
         (&self.forbidden, Form::Wants)

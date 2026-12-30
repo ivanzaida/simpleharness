@@ -17,7 +17,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::mail;
 use simpleharness_ui::output::in_place_of_output;
 use simpleharness_ui::picture::Whose;
-use simpleharness_ui::sent::{came_back, script, sent};
+use simpleharness_ui::sent::{came_back, command, script, sent};
 use simpleharness_ui::step::{self as drawn, State, Word, step};
 use simpleharness_ui::theme::Space;
 
@@ -333,7 +333,22 @@ fn now(line: &Mutex<Arc<Line>>) -> Arc<Line> {
 }
 
 pub fn name(about: &[Word]) -> String {
-  about.iter().map(Word::in_one_line).collect::<Vec<_>>().join(" ")
+  let words = about.iter().map(|word| match word {
+    Word::Said(explained) => Word::Command(explained.clone()).in_one_line(),
+    word => word.in_one_line(),
+  });
+  words.collect::<Vec<_>>().join(" ")
+}
+
+fn with_command(id: &str, ran: Option<&str>, printed: Element) -> Element {
+  let Some(ran) = ran else { return printed };
+  let both = Column::new()
+    .width(ALL)
+    .overflow_visible()
+    .spacing(Space::Sm)
+    .child(command(&format!("{id}-command"), ran))
+    .child(printed);
+  both.into()
 }
 
 pub fn below(
@@ -345,13 +360,17 @@ pub fn below(
 ) -> Option<Element> {
   match &step.opens {
     Opens::Nothing | Opens::Pane(_) | Opens::Message(_) => None,
-    Opens::Output { task, answer } => {
+    Opens::Output {
+      task,
+      answer,
+      command: ran,
+    } => {
       let answered = AnsweredProps {
         id: format!("{id}-output").into(),
         label: Words::of(ctx).t_args("transcript.printed", [("command", name)]),
         answer: answer.clone(),
       };
-      Some(match task {
+      let printed = match task {
         0 => answered.mount(ctx),
         task => {
           let props = PrintingProps {
@@ -362,12 +381,15 @@ pub fn below(
           };
           ctx.mount_keyed::<Printing>(&task.to_string(), props)
         }
-      })
+      };
+      Some(with_command(id, ran.as_deref(), printed))
     }
-    Opens::NotKept => {
+    Opens::NotKept { command: ran } => {
       let says = Words::of(ctx).t("transcript.no_longer_runs");
-      Some(in_place_of_output(&format!("{id}-output"), &says))
+      let says = in_place_of_output(&format!("{id}-output"), &says);
+      Some(with_command(id, ran.as_deref(), says))
     }
+    Opens::NotRun { command: wanted } => Some(command(&format!("{id}-command"), wanted)),
     Opens::Pictures(pictures) => Some(small(chat, id, pictures, Whose::Tool)),
     Opens::Used {
       script: code,

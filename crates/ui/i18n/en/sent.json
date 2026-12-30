@@ -1,5 +1,6 @@
 {
   "came_back": "Came back",
+  "command": "Command",
   "nothing": "Nothing",
   "pictures": {
     "one": "{{count}} picture",

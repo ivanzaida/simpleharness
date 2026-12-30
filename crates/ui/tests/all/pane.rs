@@ -1205,7 +1205,7 @@ fn pane_list_says_what_the_agent_says_of_a_command_over_all_of_it() {
   let tasks = [task(1, "npm test"), task(2, &long)];
   let mut screen = in_a_pane(800, move || list(tasks.clone(), None));
   let said = "DeepSeek, for Codex: Runs the tests";
-  assert_eq!(says(&screen, "row-1"), "npm test · DeepSeek, for Codex 1 s");
+  assert_eq!(says(&screen, "row-1"), "Runs the tests · DeepSeek, for Codex 1 s");
   for row in ["row-1", "row-2"] {
     stays_under_the_pointer(&mut screen, row, said);
   }
@@ -1214,7 +1214,7 @@ fn pane_list_says_what_the_agent_says_of_a_command_over_all_of_it() {
   screen.wait(REST);
   assert_eq!(
     screen.texts().matches("npm test").count(),
-    2,
+    1,
     "never without the command"
   );
   screen.picture("pane-explained");

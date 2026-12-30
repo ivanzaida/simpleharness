@@ -585,17 +585,18 @@ fn helpers_and_agents_say_what_their_commands_do() {
     task(3, "npm test", TaskState::Running),
   ]));
   let mut screen = page(&stage, tasks(None));
-  assert!(!screen.shows("Looks at it"));
-  for (row, says) in [
-    ("pane-task-1", Some("Codex: Looks at it")),
-    ("pane-task-2", Some("DeepSeek, for Codex: Looks at it")),
-    ("pane-task-3", None),
+  assert_eq!(says(&screen, "pane-task-1"), "Looks at it · Codex 3 min Stop");
+  assert!(!screen.shows("cargo watch"));
+  for (row, said, command) in [
+    ("pane-task-1", Some("Codex: Looks at it"), SERVER),
+    ("pane-task-2", Some("DeepSeek, for Codex: Looks at it"), "cargo watch"),
+    ("pane-task-3", None, "npm test"),
   ] {
     screen.hover(row);
     screen.wait(SECOND);
     screen.wait(SECOND);
-    assert_eq!(screen.shows("Looks at it"), says.is_some(), "{row}");
-    assert!(says.is_none_or(|says| screen.shows(says)), "{row}");
+    assert!(screen.shows(command), "{row}");
+    assert!(said.is_none_or(|said| screen.shows(said)), "{row}");
     screen.leave();
     screen.hover("close-pane");
     screen.wait(SECOND);
@@ -644,6 +645,61 @@ fn helpers_say_that_an_output_is_no_longer_there() {
   let stage = stage_with(with_tasks([]));
   let mut screen = page(&stage, tasks(Some(9)));
   screen.awaits("The output is no longer there");
+}
+
+#[test]
+fn helpers_show_the_command_of_a_task_that_has_words_above_its_output() {
+  let says = Task {
+    description: Some("Starts the server".to_owned()),
+    ..task(1, SERVER, TaskState::Running)
+  };
+  let mut chat = with_tasks([says, task(2, "cargo doc", TaskState::Running)]);
+  chat.prints(1, "Listening\n");
+  let stage = stage_with(chat);
+  let mut screen = page(&stage, tasks(Some(1)));
+  screen.awaits("Listening");
+  assert!(screen.text("pane-task-1").contains("Starts the server"));
+  let (command, output) = (
+    screen.bounds("output-of-task-1-command"),
+    screen.bounds("output-of-task-1"),
+  );
+  assert!(screen.text("output-of-task-1-command").contains(SERVER));
+  assert!(command.y + command.height <= output.y && output.height > 100.0);
+  screen.picture("tasks-with-words");
+  screen.click("pane-task-2");
+  screen.settle();
+  assert!(screen.text("output-of-task-2-command").contains("cargo doc"));
+}
+
+#[test]
+fn helpers_show_every_line_of_a_command_without_words_but_no_line_of_a_script() {
+  let lines = "cd pages\ncargo doc";
+  let blank = Task {
+    description: Some(" \n".to_owned()),
+    ..task(1, lines, TaskState::Running)
+  };
+  let of_helper = Task {
+    who: helper("DeepSeek", "Codex", 1),
+    ..task(2, lines, TaskState::Running)
+  };
+  let of_script = Task {
+    who: who("/pages"),
+    shell: String::new(),
+    ..task(3, "git grep \"$HOME\"", TaskState::Running)
+  };
+  let stage = stage_with(with_tasks([blank, of_helper, of_script]));
+  let mut screen = page(&stage, tasks(Some(1)));
+  for task in [1, 2] {
+    screen.click(&format!("pane-task-{task}"));
+    screen.settle();
+    let command = format!("output-of-task-{task}-command");
+    assert!(screen.text(&command).contains(lines), "{}", screen.text(&command));
+    screen.click(&format!("{command}-copy"));
+    assert_eq!(screen.copied().as_deref(), Some(lines));
+  }
+  screen.click("pane-task-3");
+  screen.settle();
+  assert!(screen.is_there("output-of-task-3") && !screen.is_there("output-of-task-3-command"));
 }
 
 #[test]
@@ -839,7 +895,7 @@ fn helpers_say_for_how_long_they_work() {
   let stage = stage_with(csv_server_runs());
   let mut screen = page(&stage, tasks(None));
   screen.awaits("Listening on http://localhost:8080");
-  assert_eq!(says(&screen, "pane-task-2"), "cargo run -- serve · Codex 3 min Stop");
+  assert_eq!(says(&screen, "pane-task-2"), "Starts the server · Codex 3 min Stop");
 }
 
 #[test]

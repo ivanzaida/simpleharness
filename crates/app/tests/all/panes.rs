@@ -395,7 +395,7 @@ fn panes_say_how_many_helpers_and_commands_run() {
   screen.desk.side.open(tasks);
   screen.settle();
   assert!(
-    says(&screen, "panes").starts_with("Background tasks 1 running cargo run"),
+    says(&screen, "panes").starts_with("Background tasks 1 running Starts the server"),
     "the tests ran in front"
   );
   screen.click("pin-tasks");

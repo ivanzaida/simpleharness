@@ -135,7 +135,7 @@ pub const ALL_PASS: &str = "All three tests pass.";
 
 pub async fn passing(scene: &mut Scene<'_>) {
   scene.say("I run the tests for CSV files.").await;
-  let run = json!({"command": PASSING, "description": "Run the tests for CSV files"});
+  let run = json!({"command": PASSING, "description": "Runs the tests for CSV files"});
   if scene.try_to("run_command", run).await.is_some() {
     scene.say(ALL_PASS).await;
   }
@@ -143,7 +143,7 @@ pub async fn passing(scene: &mut Scene<'_>) {
 
 pub async fn commit(scene: &mut Scene<'_>) {
   take_notes(scene, super::files::NOTES).await;
-  let run = json!({"command": COMMIT, "description": "Commit all that is changed"});
+  let run = json!({"command": COMMIT, "description": "Commits all that is changed"});
   if scene.try_to("run_command", run).await.is_some() {
     scene.say("It is committed.").await;
   }
@@ -151,7 +151,7 @@ pub async fn commit(scene: &mut Scene<'_>) {
 
 pub async fn long(scene: &mut Scene<'_>) {
   scene.say("I count the departures of a week.").await;
-  let run = json!({"command": LONG, "description": "Count the departures of a week"});
+  let run = json!({"command": LONG, "description": "Counts the departures of a week"});
   if scene.try_to("run_command", run).await.is_some() {
     scene.say("That is all of them, without the day of the storm.").await;
   }
@@ -159,7 +159,7 @@ pub async fn long(scene: &mut Scene<'_>) {
 
 pub async fn secret(scene: &mut Scene<'_>) {
   scene.say("I use your secret, and try to read it.").await;
-  let run = json!({"command": TELLS, "description": "Print the secret", "secrets": ["FERRY_API_KEY"]});
+  let run = json!({"command": TELLS, "description": "Prints the secret", "secrets": ["FERRY_API_KEY"]});
   if let Some(answer) = scene.try_to("run_command", run).await {
     let line = answer.lines().last().unwrap_or_default().to_owned();
     scene.say(&format!("The command had it, and I read only: {line}")).await;
@@ -172,7 +172,7 @@ pub fn pause(seconds: u32, says: &str) -> String {
 
 pub async fn failing(scene: &mut Scene<'_>) {
   scene.say("I run the tests once more.").await;
-  let run = json!({"command": FAILING, "description": "Run the tests for CSV files"});
+  let run = json!({"command": FAILING, "description": "Runs the tests for CSV files"});
   let answer = scene.call("run_command", run).await;
   // It counts as failed either way, with its exit code or because nobody allowed it.
   if !answer.text.contains("test result: FAILED") {
@@ -187,7 +187,7 @@ pub async fn tests(scene: &mut Scene<'_>) {
   scene.say("I run all tests in the background.").await;
   let run = json!({
     "command": format!("{SLEEP} 3; {FAILING}"),
-    "description": "Run all tests",
+    "description": "Runs all tests",
     "run_in_background": true,
   });
   if scene.try_to("run_command", run).await.is_some() {
@@ -209,7 +209,7 @@ pub async fn serve(scene: &mut Scene<'_>) {
   scene.say("I start the server.").await;
   let run = json!({
     "command": SERVING_LATER,
-    "description": "Start the server",
+    "description": "Starts the server",
     "run_in_background": true,
     "wake": "^Listening on",
   });
@@ -221,7 +221,7 @@ pub async fn serve(scene: &mut Scene<'_>) {
 pub async fn week(scene: &mut Scene<'_>, week: u32) {
   let run = json!({
     "command": format!("{SLEEP} 1; {SAY}'Nothing changes in week {week}.'"),
-    "description": format!("Compare week {week}"),
+    "description": format!("Compares week {week}"),
     "run_in_background": true,
   });
   if scene.try_to("run_command", run).await.is_some() {
@@ -240,7 +240,7 @@ pub async fn next_week(scene: &mut Scene<'_>, by_app: &str) {
 
 pub async fn background(scene: &mut Scene<'_>) {
   scene.say("I start the server, and leave it running.").await;
-  let run = json!({"command": SERVING, "description": "Start the server", "run_in_background": true});
+  let run = json!({"command": SERVING, "description": "Starts the server", "run_in_background": true});
   let Some(answer) = scene.try_to("run_command", run).await else {
     return;
   };

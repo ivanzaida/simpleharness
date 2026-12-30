@@ -5,15 +5,19 @@ use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::{Memo, Ref};
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::question::Who;
 use simpleharness_link::task;
 use simpleharness_ui::code::Stands;
+use simpleharness_ui::controls::scroll;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::output::Output;
 use simpleharness_ui::pane::{List, Picked, Task, halves, nothing};
+use simpleharness_ui::sent;
 use simpleharness_ui::step::State;
+use simpleharness_ui::theme::Space;
 
 use super::details::work::{of_task, place};
 use super::stops::{Rows, Stops, Work, asks, chosen};
@@ -21,6 +25,9 @@ use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
 use crate::place::Pane;
 use crate::printed::Following;
+
+const ALL: Dimension = Dimension::Pct(100.0);
+const MOST_OF_COMMAND: Dimension = Dimension::Px(240.0);
 
 #[derive(Clone, PartialEq)]
 pub struct TasksProps {
@@ -33,6 +40,7 @@ struct Row {
   task: Task,
   who: Who,
   begun: u64,
+  has_shell: bool,
 }
 
 pub struct Tasks {
@@ -95,7 +103,14 @@ impl Component for Tasks {
     };
     self.follows.set(Some(follows));
     let label = words.t("helpers.output");
-    let props = OutputProps { chat, task, label };
+    let shown = rows.shown.iter().find(|row| row.task.id == task);
+    let command = shown.filter(|row| row.has_shell).map(|row| row.task.command.clone());
+    let props = OutputProps {
+      chat,
+      task,
+      label,
+      command,
+    };
     let below = ctx.mount_keyed::<OutputOfTask>(&format!("{}-{}", follows.0, follows.1), props);
     if rows.shown.is_empty() {
       return below;
@@ -142,6 +157,7 @@ impl Row {
     Self {
       who: task.who.clone(),
       begun: task.begun,
+      has_shell: !task.shell.is_empty(),
       task: Task {
         is_stopping: stops.is_on_its_way(Work::StopTask(task.id), runs_since(&shown)),
         ..shown
@@ -163,6 +179,7 @@ struct OutputProps {
   chat: ChatId,
   task: u32,
   label: Arc<str>,
+  command: Option<Arc<str>>,
 }
 
 struct OutputOfTask {
@@ -180,13 +197,29 @@ impl Component for OutputOfTask {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let OutputProps { task, label, .. } = ctx.props::<OutputProps>().clone();
-    Output {
-      id: format!("output-of-task-{task}").into(),
+    let OutputProps {
+      task, label, command, ..
+    } = ctx.props::<OutputProps>().clone();
+    let id = format!("output-of-task-{task}");
+    let command = command.map(|command| {
+      let command = Column::new()
+        .width(ALL)
+        .padding_horizontal(Space::Lg)
+        .padding_top(Space::Md)
+        .child(sent::command(&format!("{id}-command"), &command));
+      Column::new()
+        .width(ALL)
+        .flex_shrink(0.0)
+        .child(scroll(command).max_height(MOST_OF_COMMAND))
+    });
+    let output = Output {
+      id: id.into(),
       label,
       has_heading: false,
       printed: self.following.printed.clone(),
       stands: Stands::InPane,
-    }
+    };
+    let output = Column::new().width(ALL).flex(1.0).min_height(0.0).child(output);
+    Column::new().size(ALL, ALL).with_children(command).child(output)
   }
 }

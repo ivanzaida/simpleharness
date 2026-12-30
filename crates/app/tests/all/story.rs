@@ -221,13 +221,14 @@ fn step_says(step: &Shown) -> String {
     Word::Plain(text) => text,
     Word::Code(text) | Word::Command(Explained { command: text, .. }) => format!("`{text}`"),
     Word::Link(name) => format!("[{name}]"),
+    Word::Said(explained) => explained.says,
   });
   let changed = step.lines.map(|lines| format!("+{} -{}", lines.added, lines.removed));
   let after = after.map(|after| words().took(after).to_string());
   let note: Vec<String> = step.result(words()).into_iter().chain(after).collect();
   let note = (!note.is_empty()).then(|| format!("({})", note.join(", ")));
   let mut says: Vec<String> = state.map(str::to_owned).into_iter().collect();
-  says.push(did);
+  says.extend(Some(did).filter(|did| !did.is_empty()));
   says.extend(about);
   says.extend(changed);
   says.extend(note);
@@ -391,11 +392,11 @@ fn story_of_the_drawn_chat() {
       "@Codex",
       "Explored 3 files",
       "The fix looks right. I’ll run the new tests ",
-      "Ran `cargo test --test csv_rows` (3 passed, ",
+      "Runs the new tests (3 passed, 6 s)",
       "All three tests pass and the fix is right. O",
     ]
   );
-  assert_eq!(said[11], "Ran `cargo test --test csv_rows` (3 passed, 6 s)");
+  assert_eq!(said[11], "Runs the new tests (3 passed, 6 s)");
   assert_eq!(told.answers.as_deref(), Some(&codex()));
   let context = [
     Context {
@@ -412,11 +413,11 @@ fn story_of_the_drawn_chat() {
   assert_eq!(*told.context, context);
 
   let running = lines(&csv(Far::Runs));
-  assert_eq!(running.last().unwrap(), "running: Running `cargo test --test csv_rows`");
+  assert_eq!(running.last().unwrap(), "running: Runs the new tests");
   let issue = lines(&scene::csv_issue_opened());
   assert_eq!(issue[issue.len() - 2], "Used `GitHub create_issue` (1 s)");
   let server = told_step(&scene::csv_server_runs(), 2);
-  assert_eq!(step_says(&server), "Started `cargo run -- serve` (in the background)");
+  assert_eq!(step_says(&server), "Starts the server (in the background)");
   assert_eq!(server.opens, Opens::Pane(Pane::Tasks { task: Some(2) }));
 }
 
@@ -1216,6 +1217,7 @@ fn story_a_command_says_how_it_ended() {
   let opens = |task: u32| Opens::Output {
     task,
     answer: answer(text, false),
+    command: Some("cd x\n  cargo test".into()),
   };
   assert_eq!(step.opens, opens(1));
   // Another runner knows none of the commands of before, and gives their numbers once more.
@@ -1422,7 +1424,12 @@ fn story_a_command_in_the_background_can_be_forgotten() {
     let mut chat = begun();
     chat.uses("a", "run_command", json!({"command": "serve"}), answer);
     let step = last_step(&chat);
-    assert_eq!((step_says(&step), step.opens), (said.to_owned(), Opens::NotKept));
+    assert_eq!(step_says(&step), said);
+    assert!(
+      matches!(step.opens, Opens::NotKept { command: Some(_) }),
+      "{:?}",
+      step.opens
+    );
   }
 
   let mut chat = begun();
@@ -1483,6 +1490,7 @@ fn story_a_command_can_leave_something_running() {
   let Opens::Output {
     task: 5,
     answer: Some(kept),
+    ..
   } = &failing.opens
   else {
     panic!("{:?}", failing.opens);
@@ -1912,7 +1920,11 @@ fn story_a_command_of_a_helper_has_its_task() {
   let its = of_helper(&shown);
   assert_eq!(
     step_of(its.last().unwrap()).opens,
-    Opens::Output { task: 8, answer: None }
+    Opens::Output {
+      task: 8,
+      answer: None,
+      command: Some("its".into()),
+    }
   );
 }
 
@@ -1925,7 +1937,7 @@ fn story_keeps_what_an_agent_says_of_its_command_with_the_command() {
       .1
       .into_iter()
       .find_map(|word| match word {
-        Word::Command(explained) => Some((explained.command, explained.agent, explained.says)),
+        Word::Command(explained) | Word::Said(explained) => Some((explained.command, explained.agent, explained.says)),
         _ => None,
       })
   };
@@ -1984,6 +1996,154 @@ fn story_keeps_what_an_agent_says_of_its_command_with_the_command() {
   let shown = told(&chat);
   let its = of_helper(&shown);
   assert_eq!(explains(step_of(its.last().unwrap())), of("its", "DeepSeek", "Its own"));
+}
+
+#[test]
+fn story_a_command_says_what_it_does_while_it_runs_and_afterwards() {
+  let run = json!({"command": "cargo test", "description": "Runs the tests"});
+  let mut chat = begun();
+  chat.calls("a", "run_command", run);
+  chat.runs(command(&chat, 1, "a", "cargo test"));
+  chat.wait(4);
+  assert_eq!(step_says(&last_step(&chat)), "running: Runs the tests");
+  let mut stopped = chat.clone();
+  stopped.ends(Ended::Stopped);
+  assert_eq!(
+    step_says(&told_step(&stopped, 2)),
+    "stopped: Runs the tests (stopped, 4 s)"
+  );
+  let mut failed = chat.clone();
+  failed.is_over(1, 101);
+  failed.fails("a", "Exit code 101 after 4.0 s.\n\nerror: no such file");
+  assert_eq!(
+    step_says(&last_step(&failed)),
+    "failed: Runs the tests (exit code 101, 4 s)"
+  );
+  chat.is_over(1, 0);
+  chat.gives("a", "Exit code 0 after 4.0 s.\n\n3 passed in 2.00s");
+  let done = last_step(&chat);
+  assert_eq!(step_says(&done), "Runs the tests (3 passed, 4 s)");
+  assert!(matches!(&done.opens, Opens::Output { command: Some(command), .. } if &**command == "cargo test"));
+
+  chat.uses(
+    "b",
+    "run_command",
+    json!({"command": "cargo fmt", "description": "Formats all files"}),
+    "Exit code 0 after 1.0 s.",
+  );
+  let both = last_step(&chat);
+  assert!(step_says(&both).starts_with("Ran 2 commands"), "{}", step_says(&both));
+  let Opens::Steps(inside) = &both.opens else {
+    panic!("{:?}", both.opens)
+  };
+  assert_eq!(
+    read(inside),
+    ["Runs the tests (3 passed, 4 s)", "Formats all files (1 s)"]
+  );
+}
+
+#[test]
+fn story_the_same_command_with_other_words_keeps_its_own_line() {
+  let mut chat = begun();
+  for (id, says) in [("a", "Shows what is changed"), ("b", "Looks once more")] {
+    let run = json!({"command": "git status", "description": says});
+    chat.uses(id, "run_command", run, "Exit code 0 after 1.0 s.");
+  }
+  let Opens::Steps(inside) = last_step(&chat).opens else {
+    panic!("two steps are one line")
+  };
+  assert_eq!(read(&inside), ["Shows what is changed (1 s)", "Looks once more (1 s)"]);
+}
+
+#[test]
+fn story_a_command_with_words_that_was_denied_can_be_looked_at() {
+  let given = call(
+    "a",
+    "run_command",
+    json!({"command": "rm -r out", "description": "Tidies up"}),
+  );
+  let mut chat = begun();
+  chat.step(Step::ToolCall(given.clone()));
+  let question = chat.asks(who("Codex"), scene::runs(given, "rm -r out", false));
+  chat.answered(question, Reply::Decision(Decision::Deny { why: None }));
+  chat.fails("a", "The user said no to this call.");
+  let denied = last_step(&chat);
+  assert_eq!(step_says(&denied), "Tidies up (denied)");
+  assert_eq!(
+    denied.opens,
+    Opens::NotRun {
+      command: "rm -r out".into()
+    }
+  );
+}
+
+#[test]
+fn story_a_command_with_words_names_its_secrets() {
+  let mut chat = begun();
+  let run = json!({"command": "npm publish", "description": "Publishes it", "secrets": ["NPM_TOKEN"]});
+  chat.calls("a", "run_command", run);
+  begins(&mut chat, "a", "npm publish");
+  assert_eq!(step_says(&last_step(&chat)), "running: Publishes it with NPM_TOKEN");
+}
+
+#[test]
+fn story_a_helper_says_what_its_command_does() {
+  let mut chat = begun();
+  hands(&mut chat, 1, "e", "docs");
+  chat.calls(
+    "e",
+    "delegate",
+    json!({"agent": "DeepSeek", "name": "docs", "task": "Do it"}),
+  );
+  let its = json!({"command": "its", "description": "Builds the pages"});
+  chat.as_helper(1, |chat| chat.calls("f", "run_command", its));
+  let task = Task {
+    who: helper("DeepSeek", "Codex", 1),
+    ..command(&chat, 8, "f", "its")
+  };
+  chat.runs(task);
+  let shown = told(&chat);
+  let its = of_helper(&shown);
+  let step = step_of(its.last().unwrap());
+  assert_eq!(step_says(step), "running: Builds the pages");
+  let says = step.did.says_of_helper("DeepSeek", words(), clock());
+  let says: Vec<_> = says.iter().map(Word::in_one_line).collect();
+  assert_eq!(says, ["DeepSeek:", "Builds the pages"]);
+}
+
+#[test]
+fn story_a_script_for_the_computer_says_what_it_does_and_in_which_programs() {
+  let run = json!({"code": "press()", "description": "Marks the parcel as paid"});
+  let mut chat = begun();
+  chat.calls("a", "computer", run);
+  assert_eq!(after_the_byline(&chat), ["running: Marks the parcel as paid"]);
+  let mut denied = chat.clone();
+  denied.program("a", "Explorer", ProgramBecame::Denied);
+  denied.program("a", "Explorer", ProgramBecame::EndedBy(Refusal::User));
+  denied.fails("a", "Permission denied.");
+  assert_eq!(
+    after_the_byline(&denied),
+    ["Marks the parcel as paid (Explorer denied)"]
+  );
+  chat.program("a", "Parcel List", ProgramBecame::Used);
+  chat.program("a", "1Password", ProgramBecame::NeverAllowed);
+  chat.wait(3);
+  chat.gives("a", "");
+  assert_eq!(
+    after_the_byline(&chat),
+    ["Marks the parcel as paid (Parcel List, 1Password not allowed for agents, 3 s)"]
+  );
+
+  let mut listed = begun();
+  let actions = json!([{"do": "press", "control": 4}]);
+  listed.calls(
+    "a",
+    "computer",
+    json!({"actions": actions, "description": "Presses Paid"}),
+  );
+  let step = last_step(&listed);
+  assert_eq!(step_says(&step), "running: Presses Paid");
+  assert!(matches!(&step.opens, Opens::Used { script, .. } if script.contains("\"press\"")));
 }
 
 fn plan(steps: &[(&str, &str)]) -> Value {
@@ -4187,7 +4347,7 @@ fn story_background_tasks_belong_to_the_script_run_even_after_it_ends() {
     };
     let without = scripts(&shown);
     let Says::Script(run) = &without[1].says else { panic!() };
-    assert_eq!(step_of(&run.steps[0]).opens, Opens::NotKept);
+    assert!(matches!(step_of(&run.steps[0]).opens, Opens::NotKept { .. }));
     story.tasks(&chat.tasks[1..]);
     let restored = story.told();
     assert_eq!(shown.lines.len(), restored.lines.len());
@@ -4654,6 +4814,46 @@ fn story_script_called_by_an_agent_opens_as_one_step_with_its_own_steps() {
   assert_eq!(steps.len(), 1);
   assert!(says(&steps[0]).contains("boat.png"));
   assert!(!lines(&chat).contains(&"/image".to_owned()));
+}
+
+#[test]
+fn story_a_program_of_a_script_opens_what_it_printed_and_no_command_to_copy() {
+  let shown = "git grep \"$HOME\"";
+  let arguments = json!({"command": shown, "program": "git", "args": ["grep", "$HOME"]});
+  for (answer, is_kept) in [
+    ("Exit code 0 after 1.0 s.\n\nfound", true),
+    (
+      "It runs in the background, as task 4. `task_output` reads what it prints, `send_to_task` types into it.",
+      false,
+    ),
+  ] {
+    let mut chat = begun();
+    let run = starts(&mut chat, "/find");
+    of_script(&mut chat, run, ScriptNews::Starts);
+    let call = ToolCall {
+      id: "r".into(),
+      tool: "run_command".into(),
+      arguments: arguments.clone(),
+    };
+    of_script(&mut chat, run, ScriptNews::Step(Step::ToolCall(call)));
+    let what = ScriptNews::Step(Step::ToolResult {
+      id: "r".into(),
+      answer: ToolAnswer::ok(answer),
+    });
+    of_script(&mut chat, run, what);
+    let told = told(&chat);
+    let steps = told.lines.iter().find_map(|line| match &line.says {
+      Says::Script(run) => Some(run.steps.clone()),
+      _ => None,
+    });
+    let steps = steps.expect("the script has a line");
+    assert!(says(&steps[0]).contains(shown), "{}", says(&steps[0]));
+    match step_of(&steps[0]).opens.clone() {
+      Opens::Output { command: None, .. } => assert!(is_kept),
+      Opens::NotKept { command: None } => assert!(!is_kept),
+      other => panic!("{other:?}"),
+    }
+  }
 }
 
 fn starts(chat: &mut Conversation, text: &str) -> u64 {

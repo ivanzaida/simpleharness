@@ -69,7 +69,7 @@ pub async fn cleanup(scene: &mut Scene<'_>) {
   } else {
     "rm"
   };
-  let run = json!({"command": format!("{remove} {path}"), "description": "Delete the temporary practice file"});
+  let run = json!({"command": format!("{remove} {path}"), "description": "Deletes the temporary practice file"});
   if scene.try_to("run_command", run).await.is_some() {
     scene.say("The temporary file is gone.").await;
   }

@@ -208,7 +208,8 @@ fn drawn_rest_the_panes() {
   let step = |says: &'static str| move |screen: &mut Screen<'_>| presses(screen, says);
   shows(csv(Far::Delegated), SIZE, &step("Delegating"), "helper-open");
   shows(csv(Far::Fixed), SIZE, &step("Delegated"), "helper-finished");
-  shows(csv_server_runs(), SIZE, &step("Started"), "background-tasks-open");
+  let tasks = step("Starts the server");
+  shows(csv_server_runs(), SIZE, &tasks, "background-tasks-open");
 
   let mut world = scene::world_with(arrival_times());
   let other = world.chats.iter_mut().find(|chat| chat.listed.id == ROUTES);

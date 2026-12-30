@@ -316,8 +316,14 @@ fn details_have_only_the_commands_that_run_in_the_background() {
       TaskState::LeftRunning { code: 0, at: begun },
     ));
   });
-  screen.awaits_id("tasks");
-  assert_eq!(screen.ids("task-"), ["task-2", "task-3"]);
+  let says_it = Task {
+    description: Some(" Builds the\n pages ".to_owned()),
+    ..command(4, "cargo doc", begun, TaskState::Running)
+  };
+  stage.chat(CSV, |chat| chat.runs(says_it));
+  screen.awaits_id("task-4");
+  assert_eq!(says(&screen, "task-4"), "Builds the pages 3 min");
+  assert_eq!(screen.ids("task-"), ["task-2", "task-3", "task-4"]);
   assert_eq!(says(&screen, "task-2"), "cargo run -- serve 3 min");
   assert_eq!(says(&screen, "task-3"), "npm run dev & Programs still run");
 }

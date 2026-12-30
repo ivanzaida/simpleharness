@@ -12,7 +12,7 @@ use simpleharness_link::turn::{Image, ToolAnswer};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::copy::copy;
 use simpleharness_ui::reply::{Pressed, Reply, ReplyPictures};
-use simpleharness_ui::sent::{Sent, came_back, script, sent};
+use simpleharness_ui::sent::{Sent, came_back, command as ran, script, sent};
 use simpleharness_ui::theme::{Shade, Space};
 
 use crate::pages::Page;
@@ -172,6 +172,13 @@ fn draw(_: &mut Ctx) -> Element {
         sent("sent-nothing", of("{}", Some(answer(String::new())))),
       ),
     component("sent::script").within(CHAT, "What an agent did in the browser", script("script", SCRIPT)),
+    component("sent::command")
+      .within(CHAT, "What an agent has run", ran("ran", "cargo clippy --workspace"))
+      .within(
+        CHAT,
+        "Several lines",
+        ran("ran-lines", "cd crates/import\ncargo test --test csv_rows"),
+      ),
     component("sent::came_back").within(
       CHAT,
       "What a script has shown",

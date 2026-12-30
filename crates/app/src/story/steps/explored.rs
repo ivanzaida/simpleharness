@@ -5,7 +5,7 @@ use serde_json::Value;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::step::State;
 
-use super::words::{one_line, text, wanted};
+use super::words::{one_line, said, text, wanted};
 use super::{Call, sum};
 use crate::story::{Brought, Did, Line, Opens, Outcome, Says, Step, Word};
 
@@ -82,6 +82,7 @@ impl Call {
       && (!matches!(&*self.tool, "list_mcp_resources" | "read_mcp_resource") || self.server() == other.server())
       && (!self.is("use_command") || self.arguments.get("name") == other.arguments.get("name"))
       && (!self.is("run_command") || self.arguments.get("command") == other.arguments.get("command"))
+      && said(self).map(|said| said.says) == said(other).map(|said| said.says)
   }
 }
 

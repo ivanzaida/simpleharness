@@ -518,6 +518,14 @@ fn tests(id: &str, state: State, did: &str) -> Step {
     .result(passed.map(str::to_owned))
 }
 
+fn said(command: &str, says: &str) -> Word {
+  Word::Said(Explained {
+    command: command.to_owned(),
+    agent: "Codex".to_owned(),
+    says: says.to_owned(),
+  })
+}
+
 fn thought(id: &str) -> simpleharness_ui::step::Thought {
   simpleharness_ui::step::Thought {
     id: id.into(),
@@ -614,6 +622,16 @@ fn at_work(ctx: &mut Ctx) -> Shown {
     result: None,
     more,
   };
+  let says = |more| Does::Runs {
+    did: String::new(),
+    about: [said(
+      "cargo clippy --workspace",
+      "Checks the whole workspace for warnings",
+    )]
+    .into(),
+    result: None,
+    more,
+  };
   let clippy = |more| runs("Running", code("cargo clippy --workspace"), more);
   let below = |is_open| Opens::Below { is_open };
   component("at_work::at_work")
@@ -629,6 +647,16 @@ fn at_work(ctx: &mut Ctx) -> Shown {
       line("work-begins", Does::Thinks, 1, Opens::Nothing),
     )
     .within(COLUMN, "A step runs", line("work-runs", clippy(0), 4, below(false)))
+    .within(
+      COLUMN,
+      "A command in the words of its agent",
+      line("work-says", says(0), 7, below(false)),
+    )
+    .within(
+      COLUMN,
+      "Several at once, in the words of the agent",
+      line("work-says-several", says(2), 7, below(false)),
+    )
     .within(
       COLUMN,
       "Several at once",
@@ -735,8 +763,31 @@ fn more(shown: Shown) -> Shown {
     )
     .within(
       COLUMN,
-      "What the agent says of its command, under the pointer and with the focus",
-      below(step("step-explained", took(6000), "Ran"), false).about([Word::Command(Explained {
+      "A command in the words of its agent",
+      below(step("step-says", took(7000), ""), false).about([said(
+        "cargo clippy --workspace",
+        "Checks the whole workspace for warnings",
+      )]),
+    )
+    .within(
+      COLUMN,
+      "A command in the words of its agent, failed",
+      below(step("step-says-failed", State::Failed { after: Some(6000) }, ""), false)
+        .about([said("cargo test --test csv_rows", "Runs the tests of the import")])
+        .result(Some("1 failed".to_owned())),
+    )
+    .within(
+      NARROW,
+      "The words of an agent, longer than their room",
+      below(step("step-says-long", took(7000), ""), false).about([said(
+        "cargo clippy --workspace",
+        "Checks the whole workspace for warnings and all that the import of the timetables needs",
+      )]),
+    )
+    .within(
+      COLUMN,
+      "What the agent says of the command of a task, under the pointer and with the focus",
+      below(step("step-explained", took(6000), "Read the output of"), false).about([Word::Command(Explained {
         command: "cargo test --test csv_rows".to_owned(),
         agent: "Codex".to_owned(),
         says: "Runs the tests of the import".to_owned(),

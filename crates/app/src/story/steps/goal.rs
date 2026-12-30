@@ -27,6 +27,7 @@ pub fn checked(checked: &Checked) -> Step {
       let opens = Opens::Output {
         task: FORGOTTEN,
         answer: Some(answer.into()),
+        command: None,
       };
       let command = ("command", Word::Code(one_line(command)));
       let (key, places) = match folder {
