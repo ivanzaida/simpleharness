@@ -25,6 +25,8 @@ const AROUND_THE_PLAN: f32 = 16.0;
 const BETWEEN_PARTS: f32 = 12.0;
 const BELOW_THE_PLAN: f32 = AROUND_THE_PLAN + HALF_THE_LINE;
 const A_TEXT: f32 = 33.0;
+/// With its headline and four steps.
+const A_PLAN: f32 = 156.0;
 
 fn long_before() -> Conversation {
   let mut chat = Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0);
@@ -163,6 +165,10 @@ impl Painted {
   fn stands_as(&self, other: &Self) -> bool {
     let is_same = |one: &f32, other: &f32| (one - other).abs() < 0.75;
     is_same(&self.work, &other.work)
+      && match (self.plan, other.plan) {
+        (Some(one), Some(other)) => is_same(&one.top, &other.top) && is_same(&one.height, &other.height),
+        (one, other) => one.is_none() && other.is_none(),
+      }
       && self.below.len() == other.below.len()
       && self
         .below
@@ -175,13 +181,16 @@ impl Painted {
     self.work - other.work
   }
 
-  /// The line at work and all that is below it, by the same.
+  /// The line at work, the plan above it and all that is below it, by the same.
   fn moved_as_one(&self, other: &Self) -> bool {
     let lower = self.is_lower_than(other);
     let back = Self {
       work: self.work - lower,
       below: self.below.iter().map(|y| y - lower).collect(),
-      plan: self.plan,
+      plan: self.plan.map(|plan| Frame {
+        top: plan.top - lower,
+        ..plan
+      }),
       rows: self.rows,
     };
     back.stands_as(other)
@@ -200,8 +209,10 @@ fn dots(screen: &mut Screen<'_>) -> Vec<RectCmd> {
   dots
 }
 
-fn stands_right_above_the_line(plan: Frame, work: f32) -> bool {
-  (work - plan.top - plan.height - BELOW_THE_PLAN).abs() < 0.75
+fn has_its_plan(stands: &Painted, is_there: bool) -> bool {
+  let Some(plan) = stands.plan else { return !is_there };
+  let top = stands.work - BELOW_THE_PLAN - A_PLAN;
+  is_there && (plan.height - A_PLAN).abs() < 0.75 && (plan.top - top).abs() < 0.75
 }
 
 fn painted(screen: &mut Screen<'_>) -> Painted {
@@ -272,6 +283,7 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
   let mut beats = score.beats.iter().peekable();
   let mut stood = painted(&mut screen);
   let mut told = BTreeSet::new();
+  let mut has_a_plan = false;
   // Folding takes 160 ms.
   let (mut thinks, mut folds_until, mut pushed) = (false, 0, false);
   for now in (0..score.at).step_by(TICK as usize) {
@@ -282,6 +294,7 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
       comes = Some(beat.moves)
         .filter(|moves| matches!(moves, Moves::Plan | Moves::Text))
         .or(comes);
+      has_a_plan |= beat.moves == Moves::Plan;
       if thinks && beat.moves != Moves::Thoughts {
         folds_until = now + 3 * TICK;
       }
@@ -298,26 +311,23 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
       stage.backstage.settle();
       screen.turn();
       let stands = painted(&mut screen);
-      if let Some(plan) = stands.plan {
-        assert!(
-          stands_right_above_the_line(plan, stands.work),
-          "after {now} ms: {stands:?}"
-        );
-      }
+      assert!(has_its_plan(&stands, has_a_plan), "after {now} ms: {stands:?}");
       let lower = stands.is_lower_than(&stood);
-      match comes.take().filter(|_| is_short) {
-        Some(Moves::Plan) => {
-          let is_new = stands.plan.filter(|_| stood.plan.is_none());
-          let room = is_new.map_or(0.0, |plan| plan.height + 2.0 * AROUND_THE_PLAN - BETWEEN_PARTS);
+      match comes.take() {
+        Some(Moves::Plan) if stood.plan.is_none() => {
+          let room = match is_short {
+            true => A_PLAN + 2.0 * AROUND_THE_PLAN - BETWEEN_PARTS,
+            false => 0.0,
+          };
           assert!(
             (lower - room).abs() < 0.75,
             "after {now} ms: {stands:?}, before {stood:?}"
           );
         }
-        Some(Moves::Text) => {
+        Some(Moves::Text) if is_short => {
           // The line of the last thought was there before, and has the steps in it now.
           assert!(
-            (lower - A_TEXT).abs() < 0.75,
+            (lower - A_TEXT).abs() < 0.75 && stands.moved_as_one(&stood),
             "after {now} ms: {stands:?}, before {stood:?}"
           );
         }
@@ -333,7 +343,6 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
           );
         }
       }
-      assert!(stands.plan.is_some() || stood.plan.is_none(), "the plan stays");
       stood = stands;
     }
     let says = screen.text("at-work");
@@ -352,6 +361,7 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
     );
     screen.wait(Duration::from_millis(TICK));
     let stands = painted(&mut screen);
+    assert!(has_its_plan(&stands, has_a_plan), "after {now} ms: {stands:?}");
     assert!(
       stands_well(&stands, &stood),
       "after {now} ms: {stands:?}, before {stood:?}"

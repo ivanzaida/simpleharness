@@ -52,7 +52,13 @@ fn told(chat: &Conversation) -> Told {
   let mut story = Story::default();
   story.take(Next::Entries(chat.entries.clone()));
   story.tasks(&chat.tasks);
-  story.told()
+  let told = story.told();
+  assert_eq!(
+    told_of(&chat.entries, usize::MAX, &chat.tasks),
+    told,
+    "a new window hears of the tasks first"
+  );
+  told
 }
 
 fn lines(chat: &Conversation) -> Vec<String> {
@@ -2956,6 +2962,51 @@ fn story_the_line_at_work_says_that_no_answer_has_come_once_there_are_steps() {
   let now = told(&chat);
   assert_eq!(now.work, None);
   assert!(!now.lines.iter().any(|line| matches!(line.says, Says::SumsUp { .. })));
+}
+
+#[test]
+fn story_a_new_window_learns_at_once_what_another_one_has_learned_bit_by_bit() {
+  let mut chat = begun();
+  chat.text("One.");
+  let retry = |attempt| Step::Retry {
+    attempt,
+    of: Some(4),
+    at: 9_000,
+  };
+  let steps = |chat: &mut Conversation| {
+    chat.step(retry(2));
+    chat.calls("a", "read_file", json!({ "path": "a.rs" }));
+    chat.gives("a", "1");
+    chat.step(retry(2));
+    chat.step(retry(3));
+    chat.step(Step::SumsUp(SumsUp::Begun));
+    chat.step(Step::SumsUp(SumsUp::Done));
+    chat.calls("b", "read_file", json!({ "path": "b.rs" }));
+    chat.step(retry(2));
+    chat.gives("b", "1");
+    chat.step(retry(3));
+  };
+  steps(&mut chat);
+  hands(&mut chat, 1, "d", "docs");
+  chat.as_helper(1, steps);
+  chat.ends(Ended::Stopped);
+  for upto in 1..=chat.entries.len() {
+    let entries = &chat.entries[..upto];
+    let at_once = told_of(entries, usize::MAX, &chat.tasks);
+    assert_eq!(at_once, told_of(entries, 1, &chat.tasks), "{upto}");
+    let is_silent = |line: &Arc<Line>| matches!(line.says, Says::Unanswered(_) | Says::SumsUp { .. });
+    let says_so = |work: &Option<Arc<story::AtWork>>| {
+      let does = work.as_ref().map(|work| work.does);
+      matches!(does, Some(Does::Unanswered(_) | Does::SumsUp))
+    };
+    assert!(
+      !(says_so(&at_once.work) && at_once.lines.iter().any(is_silent)),
+      "{upto}"
+    );
+    for helper in at_once.helpers.iter() {
+      assert!(!(says_so(&helper.work) && helper.lines.iter().any(is_silent)), "{upto}");
+    }
+  }
 }
 
 #[test]

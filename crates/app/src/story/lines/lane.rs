@@ -44,8 +44,7 @@ pub struct Lane {
   asks_to_go_on: HashMap<u64, usize>,
   works_for: Option<Arc<str>>,
   has_broken_off: bool,
-  holds_steps: bool,
-  is_silent_at_work: bool,
+  line_at_work: LineAtWork,
   last_end: Option<usize>,
   last_compacts: Option<usize>,
   was_checked: bool,
@@ -54,6 +53,14 @@ pub struct Lane {
   before: HashMap<Key, Arc<Line>>,
   plan: Option<Arc<Line>>,
   lines: Arc<[Arc<Line>]>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum LineAtWork {
+  #[default]
+  HoldsNothing,
+  HoldsSteps,
+  HoldsStepsAndSilence,
 }
 
 struct Turn {
@@ -987,11 +994,12 @@ impl Lane {
       self.look_at_what_changed();
     }
     let goes_on = !self.has_broken_off && self.turns.last().is_some_and(|turn| turn.over.is_none());
-    let does = at_work(self).filter(|_| goes_on);
-    let is_silent = matches!(does, Some(Does::Unanswered(_) | Does::SumsUp));
-    let is_new = mem::replace(&mut self.holds_steps, does.is_some()) != does.is_some()
-      || mem::replace(&mut self.is_silent_at_work, is_silent) != is_silent;
-    if is_new || has_changed {
+    let line_at_work = match at_work(self).filter(|_| goes_on) {
+      None => LineAtWork::HoldsNothing,
+      Some(Does::Unanswered(_) | Does::SumsUp) => LineAtWork::HoldsStepsAndSilence,
+      Some(_) => LineAtWork::HoldsSteps,
+    };
+    if mem::replace(&mut self.line_at_work, line_at_work) != line_at_work || has_changed {
       self.build();
     }
   }
@@ -1006,11 +1014,14 @@ impl Lane {
 
   fn build(&mut self) {
     let keeps = |old: Option<&Arc<Line>>, line| keep(&self.before, old, line);
-    self.rows.build(&self.items, self.holds_steps, keeps);
+    let holds_steps = self.line_at_work != LineAtWork::HoldsNothing;
+    self.rows.build(&self.items, holds_steps, keeps);
     let plan = self.plan_at_the_end();
     self.plan = plan.map(|line| keep(&self.before, self.plan.as_ref(), line));
     self.before.clear();
-    let silence = self.waiting.filter(|_| self.is_silent_at_work);
+    let silence = self
+      .waiting
+      .filter(|_| self.line_at_work == LineAtWork::HoldsStepsAndSilence);
     let silence = silence.map(|at| Key::Entry(self.items[at].number));
     let lines = self.rows.lines().filter(|line| Some(line.key) != silence);
     let lines: Vec<Arc<Line>> = lines.chain(&self.plan).cloned().collect();
