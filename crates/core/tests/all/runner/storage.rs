@@ -35,31 +35,33 @@ async fn has_been_worked_in(folders: &[&Path]) {
 
 #[tokio::test]
 async fn storage_is_not_worked_in_before_that_is_noted() {
-  let all = tempfile::tempdir().unwrap();
-  let [home, old, new] = ["home", "old", "new"].map(|name| all.path().join(name));
-  has_been_worked_in(&[&old, &new]).await;
-  let place = Place {
-    folder: new.clone(),
-    before: Some(Before {
-      folder: old.clone(),
-      mark: Mark::of(&old).unwrap(),
-      database: storage::database_in(&new).unwrap(),
-    }),
-    ..Place::default()
-  };
-  let own = Home::new(&home, None);
-  own.write(&place).unwrap();
-  // As on a full disk: the small file can be read and not written.
-  let blocks = home.join("data-folder.new");
-  fs::create_dir(&blocks).unwrap();
-  let why = Work::open(&new, means_in(&home)).await.err().unwrap();
-  assert_eq!(why.key, "storage.not_begun");
-  assert_eq!(own.read().unwrap().unwrap(), place);
-
-  fs::remove_dir(&blocks).unwrap();
-  let work = Work::open(&new, means_in(&home)).await.unwrap();
-  assert!(own.read().unwrap().unwrap().is_begun);
-  work.close().await;
+  for can_be_noted in [false, true] {
+    let all = tempfile::tempdir().unwrap();
+    let [home, old, new] = ["home", "old", "new"].map(|name| all.path().join(name));
+    has_been_worked_in(&[&old, &new]).await;
+    let place = Place {
+      folder: new.clone(),
+      before: Some(Before {
+        folder: old.clone(),
+        mark: Mark::of(&old).unwrap(),
+        database: storage::database_in(&new).unwrap(),
+      }),
+      ..Place::default()
+    };
+    let own = Home::new(&home, None);
+    own.write(&place).unwrap();
+    if can_be_noted {
+      let work = Work::open(&new, means_in(&home)).await.unwrap();
+      assert!(own.read().unwrap().unwrap().is_begun);
+      work.close().await;
+    } else {
+      // As on a full disk: the small file can be read and not written.
+      fs::create_dir(home.join("data-folder.new")).unwrap();
+      let why = Work::open(&new, means_in(&home)).await.err().unwrap();
+      assert_eq!(why.key, "storage.not_begun");
+      assert_eq!(own.read().unwrap().unwrap(), place);
+    }
+  }
 }
 
 #[tokio::test]
