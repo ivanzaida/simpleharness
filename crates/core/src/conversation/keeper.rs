@@ -752,7 +752,10 @@ impl Keeper {
     let Some(turn) = &mut self.turn else { return };
     match event {
       Some(Event::Step(step)) => {
-        let step = find_tools::shown(step);
+        let mut step = find_tools::shown(step);
+        if let Step::ToolCall(call) = &mut step {
+          turn.given.by.around.hide(&mut call.arguments);
+        }
         match &step {
           Step::Session(name) => {
             turn.session = Some(name.clone());

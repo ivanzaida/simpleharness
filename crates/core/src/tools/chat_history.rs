@@ -66,6 +66,10 @@ impl ChatHistory {
     self.covers.clone().cover().await
   }
 
+  pub fn hidden(&self) -> &Hidden {
+    self.covers.secrets.hidden()
+  }
+
   pub fn count_of_hidden(&self) -> Option<u64> {
     self.covers.secrets.count_of_hidden()
   }

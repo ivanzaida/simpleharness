@@ -1407,7 +1407,11 @@ impl Helpers {
         Some(Event::Step(Step::Thought(_))) => continue,
         Some(Event::Step(step)) => {
           said.hear(&step);
-          self.tell(number, HelperNews::Step(find_tools::shown(step))).await;
+          let mut step = find_tools::shown(step);
+          if let Step::ToolCall(call) = &mut step {
+            self.desk.hidden().json(&mut call.arguments);
+          }
+          self.tell(number, HelperNews::Step(step)).await;
         }
         Some(Event::Took(with)) => {
           let taken = self.mail.as_ref().map(|mail| mail.taken(number, with));

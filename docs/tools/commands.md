@@ -85,7 +85,9 @@ the words of those that they can use here, and never a value.
 - **What is not there is refused.** The agent is told which there are, and that only you can add one.
 - **The value is blacked out**: where it turns up you, the agent, the chat, the log and all that is saved have `[hidden]` in its
   place. That is so in what every command of this chat prints from then on, also one that ran before, in a background task and in the
-  lines of `wake`, and in what any tool answers to an agent, such as `read_file` for a file into which a command has written it. An agent
+  lines of `wake`, and in what any tool answers to an agent, such as `read_file` for a file into which a command has written it. It is so
+  too where an agent or a helper repeats the value in a call, as in a command or its `description`: the call runs as it was given, and the
+  chat shows and keeps it with `[hidden]`. What stood in the chat before the value was first used stays as it is. An agent
   cannot save such a file with the word `[hidden]` in it.
 - **Where it is kept**: in Windows Credential Manager, on a Mac in the Keychain, and nowhere else. It is never shown again and can only be
   replaced. The settings have the name, the words, the project and when it was used last. Removing a project from the list removes its
