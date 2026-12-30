@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -7,11 +8,13 @@ use lurq::app::ctx::{Ctx, FrameCallback};
 use lurq::app::theme::{MotionDuration, MotionEasing, Theme, ThemeDefinition};
 use lurq::app::window::WindowInfo;
 use lurq::components::{Column, Row, Stack, Text};
-use lurq::core::{ElementRect, ElementRef, ElementRefMut, Signal};
+use lurq::core::{ElementRect, ElementRef, ElementRefMut, RectObserver, Signal};
 use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::node::transform::Transform2D;
+
+use crate::signals::set;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -23,6 +26,7 @@ pub const OPENS: Duration = Duration::from_millis(160);
 pub const TAKES_A_PLACE: Duration = Duration::from_millis(200);
 pub const LONGEST: Duration = Duration::from_millis(240);
 const CONTENT_COMES_AFTER: Duration = Duration::from_millis(40);
+const COMES_BEHIND: Duration = Duration::from_millis(80);
 
 /// Not the way of something to its place, but signs of an agent that go on by themselves.
 pub(crate) const DOTS_HOP: Duration = Duration::from_millis(1200);
@@ -656,13 +660,17 @@ impl Component for Growing {
       let of = moved.clone();
       frames(ctx, &moved, move || Some(of.way().goal))
     };
-    let measured = Mutex::new(None::<ElementRect>);
+    let measured = Mutex::new(None::<(ElementRect, f32)>);
     inside.observe_rect_before_paint({
       let (moved, grown) = (moved.clone(), grown.clone());
       move |now| {
-        let before = measured.lock().unwrap_or_else(PoisonError::into_inner).replace(now);
-        let Some(before) = before else { return };
-        let is_as_wide = before.width == now.width;
+        let window = moved.most_that_is_seen();
+        let before = measured
+          .lock()
+          .unwrap_or_else(PoisonError::into_inner)
+          .replace((now, window));
+        let Some((before, window_before)) = before else { return };
+        let is_as_wide = before.width == now.width && window_before == window;
         if is_as_wide && before.height == now.height {
           return;
         }
@@ -914,6 +922,186 @@ impl Component for Leaving {
             .with_children(inside),
         ),
       )
+  }
+}
+
+/// For what stood at `from` on the screen a moment ago, on another page. `mark` is what stands in it at the same place as then.
+pub fn glides(id: &str, from: f32, mark: &ElementRef, inside: impl Into<Element>) -> Element {
+  let glides = Glides {
+    from,
+    mark: mark.clone(),
+  };
+  Element::component_with::<Gliding>(glides, vec![inside.into()]).key(id)
+}
+
+#[derive(Clone)]
+struct Glides {
+  from: f32,
+  mark: ElementRef,
+}
+
+impl PartialEq for Glides {
+  fn eq(&self, other: &Self) -> bool {
+    self.from == other.from
+  }
+}
+
+struct Gliding {
+  /// `None` once it goes to where it is laid out.
+  away: Signal<Option<f32>>,
+  _watches: RectObserver,
+}
+
+impl Component for Gliding {
+  type Props = Glides;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let Glides { from, mark } = ctx.props::<Glides>().clone();
+    let away = ctx.signal((!ctx.reduced_motion()).then_some(0.0));
+    let goes = {
+      let away = away.clone();
+      ctx.create_timeout(Duration::ZERO, move || set(&away, None))
+    };
+    let watches = {
+      let away = away.clone();
+      mark.add_rect_observer_before_paint(move |now| {
+        if away.with_untracked(Option::is_some) {
+          set(&away, Some(from - now.y));
+          goes.restart();
+        }
+      })
+    };
+    Self {
+      away,
+      _watches: watches,
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let away = self.away.get();
+    let column = Column::new()
+      .width(ALL)
+      .flex_shrink(1.0)
+      .transform(Transform2D::translate(0.0, away.unwrap_or_default()));
+    let column = match away {
+      Some(_) => column,
+      None => column.transition(Transition::transform().duration(LONGEST).easing(STANDARD)),
+    };
+    column.with_children(ctx.children().to_vec())
+  }
+}
+
+/// For what is seen only once something else has made way for it.
+pub fn comes_behind(ctx: &Ctx, column: Column) -> Column {
+  if ctx.reduced_motion() {
+    return column;
+  }
+  let comes = Animation::new(from_seen(COMES_FROM, 0.0)).duration(OPENS);
+  column.animation(
+    comes
+      .easing(STANDARD)
+      .delay(COMES_BEHIND)
+      .fill_mode(AnimationFillMode::Backwards),
+  )
+}
+
+/// It takes no room and no press, and is gone after that.
+pub fn fades_away(id: &str, at: ElementRect, inside: impl Into<Element>) -> Element {
+  Element::component_with::<FadingAway>(FadesAway(at), vec![inside.into()]).key(id)
+}
+
+#[derive(Clone, PartialEq)]
+struct FadesAway(ElementRect);
+
+struct FadingAway {
+  is_gone: Signal<bool>,
+}
+
+impl Component for FadingAway {
+  type Props = FadesAway;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let is_gone = ctx.signal(ctx.reduced_motion());
+    let mut passed = Duration::ZERO;
+    ctx.on_frame({
+      let is_gone = is_gone.clone();
+      move |frame| {
+        passed += frame.delta;
+        if passed >= GOES {
+          set(&is_gone, true);
+        }
+        passed < GOES
+      }
+    });
+    Self { is_gone }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let FadesAway(at) = *ctx.props::<FadesAway>();
+    let column = Column::new().absolute_position(at.x, at.y);
+    if self.is_gone.get() {
+      return column;
+    }
+    let goes = Animation::new(from_seen(GOES_FROM, 1.0)).duration(GOES);
+    column
+      .width(at.width)
+      .pointer_events_none()
+      .animation(goes.easing(STANDARD).fill_mode(AnimationFillMode::Forwards))
+      .with_children(ctx.children().to_vec())
+  }
+}
+
+/// Room below what has just become less high, so that what stands around both follows by and by.
+pub(crate) struct Lowers {
+  moved: Arc<Moved>,
+  content: ElementRef,
+}
+
+impl Lowers {
+  /// `may` is asked only when the content gets lower by more than `line`, and is over with that.
+  pub fn of(ctx: &mut Ctx, may: Arc<AtomicBool>, line: f32) -> Self {
+    let (moved, content) = (Moved::of(ctx, Side::High), ElementRef::new());
+    let frames = {
+      let of = moved.clone();
+      frames(ctx, &moved, move || Some(of.way().goal))
+    };
+    let measured = Mutex::new(None::<(ElementRect, f32)>);
+    content.observe_rect_before_paint({
+      let moved = moved.clone();
+      move |now| {
+        let window = moved.most_that_is_seen();
+        let before = measured
+          .lock()
+          .unwrap_or_else(PoisonError::into_inner)
+          .replace((now, window));
+        let Some((before, window_before)) = before else { return };
+        if before.width != now.width || window_before != window {
+          return moved.is_there();
+        }
+        let less = before.height - now.height;
+        let has_moved = moved.moves();
+        let left = if has_moved { moved.way().shown + less } else { less };
+        let moves = has_moved || less > line + 0.5 && may.swap(false, Ordering::Relaxed);
+        if less == 0.0 || !moves {
+          return;
+        }
+        moved.is_there();
+        if left > 0.0 && !moved.is_still() {
+          moved.begins(left, 0.0, OPENS);
+          frames.start();
+        }
+      }
+    });
+    Self { moved, content }
+  }
+
+  pub fn holds(&self, content: Column) -> [Column; 2] {
+    let room = Column::new()
+      .width(ALL)
+      .height(0.0)
+      .flex_shrink(0.0)
+      .ref_element(self.moved.room.clone());
+    [content.ref_element(self.content.clone()), room]
   }
 }
 

@@ -1,9 +1,11 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Effect;
+use lurq::core::{Effect, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::Question;
@@ -12,30 +14,67 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::words::in_one_line;
 
 use crate::chat::approval::{ApprovalRow, ApprovalRowProps, can_be_compared};
+use crate::chat::comes::{WasOpen, comes};
 use crate::chat::proposed_plan::{PlanCard, PlanCardProps};
 use crate::chat::question::{QuestionCard, QuestionCardProps};
+use crate::desk::Desk;
 use crate::known::{Known, OpenChat};
-use crate::place::{Pane, Side};
-use crate::story::Asked;
+use crate::place::{Pane, Places, Side};
+use crate::story::{Asked, Key};
+
+/// So long the next question may take to come in the place of the one before.
+const STAYS: Duration = Duration::from_millis(400);
 
 #[derive(Clone, PartialEq)]
 pub struct AskingProps {
   pub chat: OpenChat,
 }
 
-pub struct Asking;
+pub struct Asking {
+  places: Places,
+  was_open: WasOpen,
+  has_focus: Arc<AtomicBool>,
+}
 
 impl Component for Asking {
   type Props = AskingProps;
 
-  fn create(_: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    let (places, chat) = (Desk::of(ctx).places.clone(), ctx.props::<AskingProps>().chat.clone());
+    let has_focus = Arc::new(AtomicBool::new(false));
+    ctx.on_effect({
+      let (places, has_focus) = (places.clone(), has_focus.clone());
+      move || {
+        // What one types goes on in the box at once, and not only when the card is gone.
+        if only_stays(&chat) && has_focus.load(Ordering::Relaxed) {
+          places.to_message_box();
+        }
+      }
+    });
+    Self {
+      places,
+      was_open: WasOpen::default(),
+      has_focus,
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let chat = ctx.props::<AskingProps>().chat.clone();
     let waiting_behind = chat.asked.with(|asked| shown(asked).count().saturating_sub(1));
-    let asks = oldest(&chat).and_then(|asked| match asked.question {
+    let moves = self.was_open.moves(&chat);
+    let [comes_in, goes_out] = [(); 2].map(|()| self.has_focus.clone());
+    let leads_on = {
+      let (chat, places) = (chat.clone(), self.places.clone());
+      move || {
+        comes_in.store(true, Ordering::Relaxed);
+        if only_stays(&chat) {
+          places.to_message_box();
+        }
+      }
+    };
+    let (oldest, answered) = (oldest(&chat), answered(&chat).get());
+    let shown = oldest.or_else(|| answered.map(|answered| answered.asked.clone()));
+    let asks = shown.and_then(|asked| match asked.question {
       // The next one takes the place of this one, so the focus stays where it is.
       Question::Approval(_) | Question::ToRun(_) => Some(ctx.mount_keyed::<ApprovalRow>(
         "approval",
@@ -70,8 +109,67 @@ impl Component for Asking {
       }
       Question::InPage(_) | Question::GoesOn(_) | Question::NewChat(_) => None,
     });
-    Column::new().width(Dimension::Pct(100.0)).with_children(asks)
+    Column::new()
+      .width(Dimension::Pct(100.0))
+      .on_focus(leads_on)
+      .on_blur(move || goes_out.store(false, Ordering::Relaxed))
+      .child(comes("card", asks, moves))
   }
+}
+
+struct Answered {
+  asked: Arc<Asked>,
+}
+
+fn answered(chat: &OpenChat) -> Signal<Option<Arc<Answered>>> {
+  chat.own(Key::Entry(0))
+}
+
+fn only_stays(chat: &OpenChat) -> bool {
+  let (oldest, answered) = (oldest(chat), answered(chat).get());
+  oldest.is_none() && answered.is_some()
+}
+
+pub fn is_asked(chat: &OpenChat, question: u64) -> bool {
+  chat
+    .asked
+    .with_untracked(|asked| asked.iter().any(|asked| asked.number == question))
+}
+
+pub fn stays_for_the_next(desk: &Desk, chat: &OpenChat, question: u64) {
+  let asked = chat.asked.with_untracked(|asked| {
+    let own = shown(asked).find(|asked| asked.number == question)?;
+    Some(own.clone())
+  });
+  let Some(asked) = asked else { return };
+  let now = Arc::new(Answered { asked });
+  answered(chat).set(Some(now.clone()));
+  let (is_over, chat) = (desk.clock.after(STAYS), chat.clone());
+  desk.runtime().spawn(async move {
+    is_over.await;
+    let is_it = |own: &Option<Arc<Answered>>| own.as_ref().is_some_and(|own| Arc::ptr_eq(own, &now));
+    if answered(&chat).with_untracked(is_it) {
+      stays_no_more(&chat);
+    }
+  });
+}
+
+pub fn stays_no_more(chat: &OpenChat) {
+  answered(chat).set(None);
+  chat.shows_what_waited();
+}
+
+/// Else the line at work would come back above the card, only to go again for the next question.
+pub fn holds_the_lines(chat: &OpenChat, asked: &[Arc<Asked>]) -> bool {
+  let stays = answered(chat);
+  let Some(own) = stays.get_untracked() else {
+    return false;
+  };
+  let next = first(asked);
+  if next.as_ref().is_some_and(|next| next.number != own.asked.number) {
+    stays.set(None);
+  }
+  next.is_none()
 }
 
 fn oldest(chat: &OpenChat) -> Option<Arc<Asked>> {

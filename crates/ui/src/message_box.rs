@@ -37,6 +37,7 @@ use crate::file_menu::Names;
 use crate::i18n::Words;
 use crate::keys::{CTRL_ENTER, IS_A_MAC, Keys};
 use crate::menu::Handle;
+use crate::motion::Lowers;
 use crate::picture::Attached;
 use crate::presses::DOUBLE;
 use crate::send_later::SendLater;
@@ -229,6 +230,9 @@ struct Whole {
   drops: Drops,
   has_drops_around: bool,
   caret_goes_to: Mutex<Option<usize>>,
+  on_press: Arc<dyn Fn(Press) + Send + Sync>,
+  is_sent: Arc<AtomicBool>,
+  lowers: Lowers,
 }
 
 impl Component for Whole {
@@ -237,9 +241,25 @@ impl Component for Whole {
   fn create(ctx: &mut Ctx) -> Self {
     let around = ctx.use_context::<Drops>();
     let naming = Naming::new(ctx);
-    let on_press = ctx.props::<MessageBox>().on_press.clone();
+    // The box of a new chat is another one as soon as the message has made it a chat.
+    let is_sent = Arc::new(AtomicBool::new(ctx.props::<MessageBox>().is_locked()));
+    let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
+      let (on_press, is_sent) = (ctx.props::<MessageBox>().on_press.clone(), is_sent.clone());
+      Arc::new(move |press| {
+        if matches!(press, Press::Send | Press::Steer | Press::SendLater(_)) {
+          is_sent.store(true, Ordering::Relaxed);
+        }
+        on_press(press);
+      })
+    };
+    let line = ctx.theme().typography_style(Type::Body.wrapped());
+    let lowers = Lowers::of(ctx, is_sent.clone(), line.font_size * line.line_height);
+    let sends_later = on_press.clone();
     Self {
-      on_later: Arc::new(move |when| on_press(Press::SendLater(when))),
+      on_press,
+      is_sent,
+      lowers,
+      on_later: Arc::new(move |when| sends_later(Press::SendLater(when))),
       has_drops_around: around.is_some(),
       drops: around.unwrap_or_default(),
       keys: Keys::of(ctx),
@@ -257,7 +277,10 @@ impl Component for Whole {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let message = ctx.props::<MessageBox>().clone();
+    let message = MessageBox {
+      on_press: self.on_press.clone(),
+      ..ctx.props::<MessageBox>().clone()
+    };
     let name = Words::of(ctx).t("message_box.message");
     let many = message.pictures.len();
     let before = self.many.swap(many, Ordering::Relaxed);
@@ -291,6 +314,12 @@ impl Component for Whole {
       true => Shade::Focus,
       false => Shade::Line,
     };
+    let content = Column::new()
+      .width(ALL)
+      .flex_shrink(1.0)
+      .with_children(self.editing(ctx, &message))
+      .with_children(self.pictures(ctx, &message))
+      .child(self.words(ctx, &message, &name, goes));
     let whole = Column::new()
       .id(&*message.id)
       .width(ALL)
@@ -309,9 +338,7 @@ impl Component for Whole {
         move |event: KeyboardEvent| naming.hears_key(&event)
       })
       .on_key_down(self.stops_editing(&message))
-      .with_children(self.editing(ctx, &message))
-      .with_children(self.pictures(ctx, &message))
-      .child(self.words(ctx, &message, &name, goes))
+      .with_children(self.lowers.holds(content))
       .child(self.controls(ctx, &message))
       .child(Element::component_keyed::<Asked>(message.focus.id().to_string(), asks))
       .with_children(message.can_name_files().then(|| self.naming.menu(&message.text)));
@@ -475,6 +502,7 @@ impl Whole {
       ..look.typography_style(Type::Body.wrapped())
     };
     let (edited, moved, left) = (self.naming.clone(), self.naming.clone(), self.naming.clone());
+    let is_sent = self.is_sent.clone();
     let (presses, focus, own) = (self.keys.presses().clone(), self.focus.clone(), self.field.clone());
     let can_name_files = message.can_name_files();
     let field = TextInput::new(message.text.clone())
@@ -495,7 +523,10 @@ impl Whole {
       .on_input(move |event: TextInputEvent| {
         if is_locked || is_other_enter(&event.keyboard) {
           event.prevent_default();
-        } else if can_name_files {
+          return;
+        }
+        is_sent.store(false, Ordering::Relaxed);
+        if can_name_files {
           edited.hears_edit(&event);
         }
       })

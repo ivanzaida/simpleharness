@@ -1237,6 +1237,10 @@ impl OpenChat {
     planned.collect()
   }
 
+  pub fn shows_what_waited(&self) {
+    chats::show_what_waited(self);
+  }
+
   pub fn waits_no_more(&self) {
     chats::waits_no_more(self);
   }
