@@ -41,7 +41,6 @@ mod mail;
 mod message_box;
 mod naming;
 mod new_chat;
-#[cfg(windows)]
 mod on_screen;
 mod outside;
 mod panes;

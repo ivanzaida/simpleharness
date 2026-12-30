@@ -42,6 +42,7 @@ pub fn journal() -> JournalOptions {
   JournalOptions {
     network: true,
     console: true,
+    errors: true,
     ..JournalOptions::default()
   }
 }
@@ -79,6 +80,11 @@ impl Arrivals {
 
   pub fn scripts(&self) -> Vec<String> {
     vec![format!("{}('{}')", TELLS_THAT_IT_CAME.trim_end(), self.secret)]
+  }
+
+  /// Its script is in the view of this page and in no other.
+  pub fn secret(&self) -> &str {
+    &self.secret
   }
 
   pub fn goes_to(&self, address: &str) {

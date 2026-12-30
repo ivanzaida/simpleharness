@@ -5,11 +5,11 @@ pub mod record;
 #[cfg_attr(windows, path = "update/windows.rs")]
 mod system;
 
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
+use std::{env, fs};
 
 use jiff::Timestamp;
 use reqwest::{Client, redirect};
@@ -85,9 +85,9 @@ impl Source {
     fs::create_dir_all(folder)?;
     let key = TrustedKey::from_base64url(&self.key).map_err(SdkError::from)?;
     let target = Target {
-      platform: "windows".into(),
-      arch: "x86_64".into(),
-      package_type: "msi".into(),
+      platform: system::PLATFORM.into(),
+      arch: env::consts::ARCH.into(),
+      package_type: system::PACKAGE.into(),
     };
     let version = self.version.clone();
     let mut config = ShipmapConfig::new(&*self.address, APPLICATION, version, target, vec![key], folder);
@@ -261,6 +261,7 @@ impl Fault {
       Self::Damaged(_) => told!("update.damaged"),
       Self::Nonsense(_) | Self::Withdrawn => told!("update.nonsense"),
       Self::NotKept(why) => told!("update.not_kept", why = &**why),
+      Self::NotInstalled if cfg!(target_os = "macos") => told!("update.not_installed_on_a_mac"),
       Self::NotInstalled => told!("update.not_installed"),
       Self::IsOff => told!("update.is_off"),
       Self::Ours => told!("update.fault"),
@@ -292,7 +293,8 @@ pub struct Updates {
 }
 
 impl Updates {
-  /// `None` for a copy that the installer has not put there: it would install another one beside it.
+  /// `None` for a copy that the installer has not put there: it would install another one beside it. On a Mac also for one that
+  /// is not signed by us, and where nothing can be changed.
   pub fn of_this_computer() -> Option<Self> {
     let installer = system::installer()?;
     let source = Source::ours();

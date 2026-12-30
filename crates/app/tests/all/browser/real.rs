@@ -1,4 +1,3 @@
-#[cfg(windows)]
 mod agents;
 mod keyboard;
 mod moves;

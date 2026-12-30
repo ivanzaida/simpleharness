@@ -283,7 +283,7 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
       ("200 OK", fields(title, which))
     }
     "/asks" => ("200 OK", wishes(include_str!("asks.html"))),
-    "/import" => ("200 OK", include_str!("agents.html").to_owned()),
+    "/import" => ("200 OK", wishes(include_str!("agents.html"))),
     "/leaky" => ("200 OK", LEAKY.to_owned()),
     "/kinds-of-field" => ("200 OK", KINDS_OF_FIELD.to_owned()),
     "/editors" => ("200 OK", EDITORS.to_owned()),

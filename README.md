@@ -12,7 +12,8 @@ It has no limit of time or cost, so look at it now and then; you can pause or en
 
 **[Download it](https://github.com/ivanzaida/simpleharness/releases/latest)** for Windows 11 x64, or build it from this repository.
 The installer is not signed by a publisher yet, so Windows may warn before it opens.
-On a Mac it runs as a preview: there is no browser pane, and agents cannot use your programs.
+On a Mac it runs as a preview. For one with Apple silicon and macOS 14.4 or later, take the file that ends in `-arm64.zip`: open it and
+move **simpleharness** to Applications before you start it. If the release has no such file, [build it yourself](#build-and-install).
 
 ## What you need
 
@@ -97,12 +98,14 @@ the app says so and lets you try again or choose the folder. On a Mac the data s
 
 ### Updates
 
-A copy that came from the installer looks for a newer version once a day. If there is one, a line above **Settings** says so. A press shows
+A copy that came from the installer looks for a newer version once a day. On a Mac that is the signed app, in a folder that you may
+change, such as Applications; one that you build yourself does so only if you have the certificate of its developer. If there is one, a line above **Settings** says so. A press shows
 what is new, and only **Update** downloads it. The update waits until no agent works. Then the window closes, the new version is installed,
-and the window opens again with your chats, keys and settings. Only a package signed with the key of simpleharness is started.
+and the window opens again with your chats, keys and settings. Only a package signed with the key of simpleharness is started, and on
+a Mac only an app with the same signature as the one that is there takes its place.
 
 What is sent to `shipmap.lurq.dev` is a random number for this installation, its version, and the kind of system and installer, such as an MSI
-for Windows on x64. As with every website, it also sees the address you connect from. Nothing is sent about you, your projects, your chats or your
+for Windows on x64 or a ZIP for a Mac with Apple silicon. As with every website, it also sees the address you connect from. Nothing is sent about you, your projects, your chats or your
 accounts. With the same look the app reads a public list on GitHub that says which versions of Claude Code and Codex were tried with it.
 Nothing is sent for that but the request itself. To stop that, switch off **Look for updates once a day** in Settings under General.
 
@@ -113,7 +116,8 @@ internet address without its end. **Crash reports** in Settings under General ha
 If an update fails, the old version opens again and says why. If a new version is installed but does not start, go back to the one before.
 First find its package in `updates\previous` in the folder that **Storage** names, or `data-folder.json` in
 `%LOCALAPPDATA%\simpleharness` if the app does not open: it has the older version in its name. Only if it is there, remove
-**simpleharness** under Installed apps and open the package. Your chats, keys and settings stay. The app puts the package of each version
+**simpleharness** under Installed apps and open the package. On a Mac the package lies in
+`~/Library/Application Support/simpleharness/updates/previous`: open it and move the app to where the new one is. Your chats, keys and settings stay. The app puts the package of each version
 there that it installs, and before the next update looks whether it still is, byte for byte, the one that was signed.
 
 ## Let agents use programs

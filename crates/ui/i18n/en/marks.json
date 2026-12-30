@@ -12,5 +12,6 @@
   },
   "waits_for_the_mouse": "{{agent}} waits for the mouse, {{other}} has it",
   "waits_for_you": "{{agent}} waits while you use the PC",
+  "waits_for_you_on_a_mac": "{{agent}} waits while you use the Mac",
   "was_stopped": "{{agent}} was stopped"
 }

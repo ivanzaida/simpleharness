@@ -50,7 +50,11 @@ def is_moved(folder, to):
     """The system would move it under everybody's hands."""
     with contextlib.ExitStack() as held:
         for name in (".in-use", ".cargo-lock"):
-            if (folder / name).exists() and not is_locked(held.enter_context(open(folder / name, "a"))):
+            if not (folder / name).exists():
+                continue
+            place = open(folder / name, "a")
+            held.callback(place.close)
+            if not is_locked(place):
                 return False
         folder.rename(to)
         return True

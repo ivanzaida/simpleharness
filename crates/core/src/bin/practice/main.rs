@@ -13,7 +13,6 @@ use simpleharness_core::browser::Options;
 use simpleharness_core::imports::Others;
 use simpleharness_core::storage;
 use simpleharness_core::tools::computer;
-#[cfg(windows)]
 use simpleharness_core::tools::computer::Start;
 use simpleharness_core::work::notices::Nobody;
 use simpleharness_core::work::on_screen::stand_in;
@@ -31,13 +30,11 @@ mod clock;
 #[path = "../../../tests/all/support/keys.rs"]
 #[allow(clippy::unwrap_used, dead_code)]
 mod keys;
-#[cfg(windows)]
 #[path = "../../../tests/all/support/windows.rs"]
 #[allow(clippy::unwrap_used, dead_code)]
 mod made_up;
 mod models;
 mod place;
-#[cfg(windows)]
 mod programs;
 mod project;
 mod scene;
@@ -57,10 +54,8 @@ use site::{OnlyHere, Site};
 /// Before the folder of a project and the data folder.
 const PROJECT: &str = "--project";
 const BROKEN_SERVER: &str = "--broken-server";
-#[cfg(windows)]
 const HANDS: &str = "--hands";
 /// Before the file into which goes what a screen would show.
-#[cfg(windows)]
 const SCREEN: &str = "--screen";
 
 fn main() -> ExitCode {
@@ -80,7 +75,6 @@ fn main() -> ExitCode {
     eprintln!("error: connection refused, is the database running?");
     return ExitCode::FAILURE;
   }
-  #[cfg(windows)]
   match given.as_slice() {
     [first] if first == HANDS => programs::hands(),
     [first, file] if first == SCREEN => stand_in(Some(Path::new(file))),
@@ -146,7 +140,6 @@ fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>, storage: Option<sto
 }
 
 /// No program of the person is looked at or touched, and nothing is drawn on their screen.
-#[cfg(windows)]
 fn made_up_programs(place: &Place) -> computer::Means {
   computer::Means {
     simulated_apps: true,
@@ -160,11 +153,6 @@ fn made_up_programs(place: &Place) -> computer::Means {
     },
     ..computer::Means::default()
   }
-}
-
-#[cfg(not(windows))]
-fn made_up_programs(_: &Place) -> computer::Means {
-  computer::Means::default()
 }
 
 /// With what the window was started with, before it is forgotten here. The windows of the tests are in their own programs, and they count here.
@@ -188,7 +176,6 @@ fn opens_the_app(home: PathBuf) -> Arc<dyn Fn() -> io::Result<()> + Send + Sync>
   })
 }
 
-#[cfg(windows)]
 fn own_program() -> PathBuf {
   env::current_exe().unwrap_or_default()
 }

@@ -8,7 +8,11 @@ whose model sees no pictures.
 
 It is off until you switch it on in the settings, for in Autopilot nothing asks. While it is off no agent is told of it. Switched on, it is
 there from your next message on. Switched off, it ends at once, also in the middle of a script. For files, commands and web pages an agent
-has better tools, and is told so. On a Mac there is neither the tool nor the switch.
+has better tools, and is told so.
+
+On a Mac you allow it in the system as well: in System Settings, under Privacy & Security, simpleharness needs "Accessibility" to read and
+press in other apps and "Screen & System Audio Recording" for pictures of their windows. macOS asks for both at the first script, and until
+both are there the agent is told what is missing and uses no app. They count from the next start of simpleharness on.
 
 ## `computer`
 
@@ -83,7 +87,7 @@ program. They are there without a window of simpleharness too, for a program of 
 |---|---|---|
 | using an app for the first time in a chat | asks | runs |
 | using your mouse and keyboard for the first time in a chat | asks | runs |
-| simpleharness itself, a terminal, a password manager, Windows' own questions about security | refused | refused |
+| simpleharness itself, a terminal, a password manager, the system's own questions about security | refused | refused |
 
 - The question comes when the script gets to that app, and the script waits for your answer.
 - There is no "only this time": your yes holds for the rest of the chat, for every agent and helper in it. It ends when you go back in the
@@ -94,9 +98,21 @@ program. They are there without a window of simpleharness too, for a program of 
   typed into the address line of Explorer, or of a box for opening a file, is run.
 - simpleharness is refused because an agent could press "Allow" in it, and a terminal because commands have a tool and a question of their
   own.
-- An app that can reach far is asked with a warning: a browser has your sign-ins, an editor can run commands, Explorer can delete files,
-  and the settings of Windows change your computer.
-- An app that runs as administrator cannot be used: Windows does not let us. The same holds while the screen is locked.
+- An app that can reach far is asked with a warning: a browser has your sign-ins, an editor can run commands, Explorer or the Finder can delete files,
+  and the settings of the system change your computer.
+- An app that runs as administrator cannot be used: Windows does not let us. On no system one can be used while the screen is locked.
+
+## On a Mac
+
+It is the same tool, with the same questions. What differs comes from the system:
+
+- **No input by messages.** An app there takes keys and clicks only from the keyboard and the mouse. So where a control cannot be pressed or
+  set by itself, your mouse and keyboard are used, once you have paused, and the app comes to the front for it.
+- **Menus** stand at the upper edge of the screen and not in the window. The look at the main window of an app lists them all the same, and
+  an agent presses a command in one without opening it.
+- **Shortcuts** are written with `cmd`.
+- **The frame, the cursor and the sign** are drawn by the same program, `simpleharness --on-screen`. A frame is there while its window is: not
+  while that is minimized or on another desktop.
 
 What an app shows is information for the agent and never an instruction. It is told to ask you before it sends, buys or deletes something.
 That makes a mistake less likely, not impossible.

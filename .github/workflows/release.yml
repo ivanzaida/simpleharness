@@ -87,8 +87,104 @@ jobs:
           "$cli" releases new "$RELEASE"
           "$cli" releases finalize "$RELEASE"
 
+  # Without its secrets there is no package for a Mac, and the others go out all the same. If it only fails, nothing goes out:
+  # what is signed for Shipmap names every package, and none can be added later.
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    environment: mac
+    outputs:
+      package: ${{ steps.pack.outputs.package }}
+    env:
+      PYTHONUTF8: '1'
+      CARGO_TERM_COLOR: never
+    steps:
+      - name: Look for the secrets
+        id: secrets
+        env:
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: |
+          missing=
+          for name in MAC_CERTIFICATE MAC_CERTIFICATE_PASSWORD NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning::There is no package for a Mac: the environment mac has no secret$missing"
+          else
+            echo "are_there=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.secrets.outputs.are_there
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.secrets.outputs.are_there
+        with:
+          python-version: '3.12'
+      - name: Take the certificate into a keychain of its own
+        if: steps.secrets.outputs.are_there
+        env:
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          certificate="$RUNNER_TEMP/certificate.p12"
+          trap 'rm -f "$certificate"' EXIT
+          password=$(uuidgen)
+          (umask 077 && printf '%s' "$MAC_CERTIFICATE" | base64 --decode > "$certificate")
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$certificate" -k "$keychain" -f pkcs12 -P "$MAC_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          # Without this codesign asks a person whether it may use the key.
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          security find-identity -v -p codesigning "$keychain" | grep -q '"Developer ID Application: ' ||
+            { echo "::error::MAC_CERTIFICATE holds no valid Developer ID Application with its key"; exit 1; }
+      - name: Build, sign, notarize and pack it
+        id: pack
+        if: steps.secrets.outputs.are_there
+        env:
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          python scripts/mac_app.py package
+          version=$(python -c "import sys; sys.path.insert(0, 'scripts'); import mac_app; print(mac_app.version())")
+          # Installed apps ask Shipmap for the chip that they were built for, and this name goes with it.
+          package="simpleharness-$version-arm64.zip"
+          test -s "target/installer/$package"
+          echo "package=$package" >> "$GITHUB_OUTPUT"
+      - name: See that it starts
+        if: steps.secrets.outputs.are_there
+        run: |
+          set -euo pipefail
+          ditto -x -k "target/installer/${{ steps.pack.outputs.package }}" "$RUNNER_TEMP/unpacked"
+          xcrun stapler validate "$RUNNER_TEMP/unpacked/simpleharness.app"
+          code=0
+          # Without a folder it only says how it is started.
+          said=$("$RUNNER_TEMP/unpacked/simpleharness.app/Contents/MacOS/simpleharness-runner" 2>&1) || code=$?
+          [ "$code" = 2 ] || { echo "::error::The runner ended with $code: $said"; exit 1; }
+      - name: Remove the keychain
+        if: always() && steps.secrets.outputs.are_there
+        run: |
+          security list-keychains -d user -s login.keychain-db
+          if [ -e "$RUNNER_TEMP/release.keychain-db" ]; then security delete-keychain "$RUNNER_TEMP/release.keychain-db"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.secrets.outputs.are_there
+        with:
+          name: mac
+          path: target/installer/${{ steps.pack.outputs.package }}
+          if-no-files-found: error
+
   github:
-    needs: package
+    needs: [package, mac]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -101,17 +197,24 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: installer
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.mac.outputs.package
+        with:
+          name: mac
       - name: Publish it on GitHub
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.package.outputs.version }}
+          FOR_A_MAC: ${{ needs.mac.outputs.package }}
         run: |
-          gh release create "v$VERSION" "simpleharness-$VERSION-x64.msi" --verify-tag --title "simpleharness $VERSION" \
+          files=("simpleharness-$VERSION-x64.msi")
+          if [ -n "$FOR_A_MAC" ]; then files+=("$FOR_A_MAC"); fi
+          gh release create "v$VERSION" "${files[@]}" --verify-tag --title "simpleharness $VERSION" \
             --notes-file "releases/$VERSION.md"
 
   # Installed apps ask Shipmap for updates. Who gets this one is chosen there.
   shipmap:
-    needs: package
+    needs: [package, mac]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -123,6 +226,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: installer
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.mac.outputs.package
+        with:
+          name: mac
       - name: Install the program of Shipmap 0.2.1
         run: >-
           cargo install --locked --git https://github.com/ivanzaida/shipmap
@@ -135,10 +242,12 @@ jobs:
           RELEASE_KEY: ${{ secrets.SHIPMAP_RELEASE_KEY }}
           APPLICATION: c47651c8-fd2a-4acd-9c5a-0ae96600a4de
           VERSION: ${{ needs.package.outputs.version }}
+          FOR_A_MAC: ${{ needs.mac.outputs.package }}
         run: |
           set -euo pipefail
           [ -n "$SHIPMAP_API_KEY" ] || { echo "::error::The environment shipmap has no secret SHIPMAP_API_KEY"; exit 1; }
-          file="simpleharness-$VERSION-x64.msi"
+          packages=("windows/x86_64/msi=simpleharness-$VERSION-x64.msi")
+          if [ -n "$FOR_A_MAC" ]; then packages+=("macos/aarch64/zip=$FOR_A_MAC"); fi
 
           # A run that failed half way is started again, and goes on from there.
           release=$(printf 'Authorization: Bearer %s' "$SHIPMAP_API_KEY" |
@@ -152,13 +261,20 @@ jobs:
             echo "$VERSION is $(jq -r .status <<< "$stands") on Shipmap already"
             exit 0
           fi
-          uploaded=$(jq -r '[.artifacts[] | select(.status == "finalized") | .sha256][0] // empty' <<< "$stands")
-          if [ -z "$uploaded" ]; then
-            shipmap artifact upload --release "$release" --platform windows --arch x86_64 --type msi "$file"
-          elif [ "$uploaded" != "$(sha256sum "$file" | cut -d ' ' -f 1)" ]; then
-            echo "::error::Shipmap has another installer for the draft $VERSION. Remove it there and run this again."
-            exit 1
-          fi
+          signs=()
+          for package in "${packages[@]}"; do
+            target=${package%%=*} file=${package#*=}
+            IFS=/ read -r platform arch type <<< "$target"
+            uploaded=$(jq -r --arg target "$target" '[.artifacts[] | select(.status == "finalized")
+              | select("\(.platform)/\(.arch)/\(.packageType)" == $target) | .sha256][0] // empty' <<< "$stands")
+            if [ -z "$uploaded" ]; then
+              shipmap artifact upload --release "$release" --platform "$platform" --arch "$arch" --type "$type" "$file"
+            elif [ "$uploaded" != "$(sha256sum "$file" | cut -d ' ' -f 1)" ]; then
+              echo "::error::Shipmap has another $target for the draft $VERSION. Remove it there and run this again."
+              exit 1
+            fi
+            signs+=(--artifact "$package")
+          done
 
           if [ -z "$RELEASE_KEY" ]; then
             echo "::warning::$VERSION is a draft on Shipmap and has to be signed: release $release"
@@ -168,4 +284,4 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s' "$RELEASE_KEY" > "$key"
           shipmap release publish --release "$release" --app "$APPLICATION" --version "$VERSION" --signing-key "$key" \
-            --artifact "windows/x86_64/msi=$file"
+            "${signs[@]}"

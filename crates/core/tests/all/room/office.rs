@@ -41,10 +41,8 @@ use tokio::sync::oneshot;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
-#[cfg(windows)]
 use crate::computer::tool::{SCRIPTS, made_up};
 use crate::support::clock::Played;
-#[cfg(windows)]
 use crate::support::computer::Drawn;
 use crate::support::files::either_slash;
 use crate::support::keys::MemoryKeys;
@@ -390,7 +388,6 @@ impl Agent for AtLimit {
   }
 }
 
-#[cfg(windows)]
 const UNSIGNED: &str = "app/Unsigned.exe";
 
 pub struct Office {
@@ -399,7 +396,6 @@ pub struct Office {
   pub keys: Arc<MemoryKeys>,
   pub project: String,
   pub clock: Arc<Played>,
-  #[cfg(windows)]
   pub drawn: Drawn,
   folder: TempDir,
 }
@@ -410,7 +406,6 @@ impl Office {
     Self::with(Arc::new(cast.clone()), cast, files).await
   }
 
-  #[cfg(windows)]
   pub async fn with_unsigned_app() -> Self {
     Self::new(&[(UNSIGNED, "first")]).await
   }
@@ -459,14 +454,18 @@ impl Office {
     );
     let usage = Arc::new(usage.await.unwrap());
     let chats = Arc::new(Chats::open_with(store.clone(), clock.clone()).await.unwrap());
-    #[cfg(windows)]
     let drawn = Drawn::in_folder(folder.path());
-    #[cfg(windows)]
     let means = {
       let mut hands = made_up(SCRIPTS);
       let on_disk = path(UNSIGNED).exists();
       if on_disk {
-        let unsigned = format!("unsigned:{}", path(UNSIGNED).display());
+        // The folder for what is temporary lies behind a link on a Mac.
+        let file = if cfg!(target_os = "macos") {
+          path(UNSIGNED).canonicalize().unwrap()
+        } else {
+          path(UNSIGNED)
+        };
+        let unsigned = format!("unsigned:{}", file.display());
         hands.arguments.push(unsigned.into());
       }
       Means {
@@ -476,8 +475,6 @@ impl Office {
         ..Means::default()
       }
     };
-    #[cfg(not(windows))]
-    let means = Means::default();
     let (computer, _) = Computer::new(means, chats.clone(), settings.clone());
     let searching = Searching::new(settings.clone(), agents.clone(), limits.clone(), usage.clone());
     let parts = Parts {
@@ -508,7 +505,6 @@ impl Office {
       keys,
       project,
       clock,
-      #[cfg(windows)]
       drawn,
       folder,
     }

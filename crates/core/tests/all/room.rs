@@ -43,7 +43,6 @@ mod looking_back;
 pub mod notes;
 pub mod office;
 mod plans;
-#[cfg(windows)]
 mod programs;
 mod scripts;
 mod servers;
@@ -762,7 +761,6 @@ fn gate() -> (oneshot::Sender<()>, impl Future<Output = ()> + Send) {
   (open, async move { opened.await.unwrap() })
 }
 
-#[cfg(windows)]
 #[tokio::test]
 async fn room_takes_what_is_set_with_the_next_turn() {
   let office = Office::new(&[("app/a.txt", "one"), ("other/b.txt", "two")]).await;

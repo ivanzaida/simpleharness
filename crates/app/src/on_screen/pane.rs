@@ -1,7 +1,9 @@
-use std::ptr::{null_mut, without_provenance_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
+use super::inbox::{Inbox, Word};
+use super::place::Area;
+use super::scene::{Draws, SignOf};
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::DragEvent;
@@ -11,38 +13,28 @@ use lurq::components::Stack;
 use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use lurq::raw_window_handle::RawWindowHandle;
-use simpleharness_link::on_screen::{Point, WINDOW_PROPERTY};
+use simpleharness_link::on_screen::Point;
 use simpleharness_ui::marks::{Cursor, Press, Sign};
-use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
-use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-  GWL_STYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetPropW,
-  SetWindowLongPtrW, SetWindowPos, WS_CLIPSIBLINGS, WS_POPUP, WS_VISIBLE,
-};
 
-use super::desktop::{NORMAL_DPI, place, wide};
-use super::inbox::{Inbox, Word};
-use super::place::Area;
-use super::scene::{Draws, SignOf};
+#[cfg_attr(windows, path = "pane/windows.rs")]
+#[cfg_attr(target_os = "macos", path = "pane/mac.rs")]
+mod system;
+
+use system::{cut_round, dress, may_be_pressed, moves, place, raw, scale};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const NAME: &str = "simpleharness";
 const SIGN: &str = "sign";
 const SMALLEST: (u32, u32) = (64, 64);
-/// Explorer takes a window that is as large as a monitor for one in full screen, and puts the taskbar away.
-const IS_NOT_IN_FULL_SCREEN: &str = "NonRudeHWND";
 const HAND_TREMBLES: f32 = 4.0;
 
-/// One that shows nothing stands far away from every monitor. A hidden window would draw only once it is seen, and be empty for
-/// a moment.
+/// One that shows nothing stands out of sight. A hidden window would draw only once it is seen, and be empty for a moment.
 pub struct Pane {
   pub number: u64,
   pub takes_presses: bool,
   handle: Arc<OnceLock<WindowHandle>>,
   draws: Signal<Option<Draws>>,
-  window: Option<HWND>,
+  window: Option<i64>,
   cut_to: Option<(i32, i32)>,
 }
 
@@ -82,9 +74,9 @@ impl Pane {
   }
 
   /// `None` until lurq has made it.
-  pub fn window(&mut self) -> Option<HWND> {
+  pub fn window(&mut self) -> Option<i64> {
     if self.window.is_none() {
-      let window = raw(&self.handle)?;
+      let window = raw(self.handle.get()?)?;
       dress(window);
       self.window = Some(window);
     }
@@ -98,18 +90,20 @@ impl Pane {
   }
 
   pub fn moves_to(&mut self, wanted: Area) {
+    self.goes_to(wanted);
+    if let Some(window) = self.window.filter(|_| self.takes_presses) {
+      may_be_pressed(window, true);
+    }
+  }
+
+  fn goes_to(&mut self, wanted: Area) {
     let Some(window) = self.window else { return };
     // Where the scale is another one, Windows has it resized while it moves.
     for _ in 0..2 {
       if place(window) == Some(wanted) {
         break;
       }
-      let (width, height) = wanted.size();
-      let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
-      // SAFETY: the window is one of this thread, and one that is gone is an error like any other.
-      unsafe {
-        SetWindowPos(window, null_mut(), wanted.left, wanted.top, width, height, flags);
-      }
+      moves(window, wanted);
     }
     if self.takes_presses && self.cut_to != Some(wanted.size()) {
       self.cut_to = Some(wanted.size());
@@ -119,7 +113,10 @@ impl Pane {
 
   /// As small as it can be, for its pictures are as large as it is.
   pub fn is_put_away(&mut self, beside: Point) {
-    self.moves_to(Area::at(beside.x, beside.y, (SMALLEST.0 as i32, SMALLEST.1 as i32)));
+    self.goes_to(Area::at(beside.x, beside.y, (SMALLEST.0 as i32, SMALLEST.1 as i32)));
+    if let Some(window) = self.window {
+      may_be_pressed(window, false);
+    }
   }
 
   pub fn is_gone(&mut self) -> bool {
@@ -133,38 +130,6 @@ impl Pane {
   }
 }
 
-fn raw(handle: &OnceLock<WindowHandle>) -> Option<HWND> {
-  match handle.get()?.raw_window_handle()? {
-    RawWindowHandle::Win32(made) => Some(made.hwnd.get() as HWND),
-    _ => None,
-  }
-}
-
-fn dress(window: HWND) {
-  let is_so = without_provenance_mut(1);
-  let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED;
-  // Windows makes one that has a caption no smaller than a title bar, and winit gives it one even where none is drawn. The name
-  // of a chat is lower than that.
-  // SAFETY: the window is one of this thread, and the names end with a zero.
-  unsafe {
-    for name in [WINDOW_PROPERTY, IS_NOT_IN_FULL_SCREEN] {
-      SetPropW(window, wide(name).as_ptr(), is_so);
-    }
-    SetWindowLongPtrW(window, GWL_STYLE, (WS_POPUP | WS_VISIBLE | WS_CLIPSIBLINGS) as isize);
-    SetWindowPos(window, null_mut(), 0, 0, 0, 0, flags);
-  }
-}
-
-/// A press beside the round ends of the sign goes to what lies there.
-fn cut_round(window: HWND, (width, height): (i32, i32)) {
-  // SAFETY: Windows owns the region from here on.
-  unsafe {
-    // One pixel around it is kept, for there its edge is drawn half through. Those named last are not in it.
-    let round = CreateRoundRectRgn(-1, -1, width + 2, height + 2, height + 2, height + 2);
-    SetWindowRgn(window, round, 1);
-  }
-}
-
 #[derive(Clone)]
 struct Shows {
   number: u64,
@@ -174,8 +139,8 @@ struct Shows {
 }
 
 impl Shows {
-  fn window(&self) -> Option<HWND> {
-    raw(&self.window)
+  fn window(&self) -> Option<i64> {
+    raw(self.window.get()?)
   }
 }
 
@@ -291,9 +256,8 @@ impl Component for Drawn {
   }
 }
 
-fn on_the_screen(window: HWND, (x, y): (f32, f32)) -> Option<Point> {
-  // SAFETY: a window that is gone has none.
-  let scale = unsafe { GetDpiForWindow(window) } as f32 / NORMAL_DPI;
+fn on_the_screen(window: i64, (x, y): (f32, f32)) -> Option<Point> {
+  let scale = scale(window);
   let place = place(window)?;
   Some(Point {
     x: place.left + (x * scale).round() as i32,

@@ -8,6 +8,7 @@ pub mod opens;
 pub mod order;
 mod pane;
 pub mod place;
+mod reader;
 pub mod scene;
 mod stage;
 pub mod stop;
@@ -25,18 +26,13 @@ use simpleharness_link::address::of_chat;
 use simpleharness_link::chat::ChatId;
 use simpleharness_ui::{i18n, theme};
 use url::Url;
-use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 
 use self::desktop::Desktop;
 use self::stage::Outside;
 use crate::start;
 
 pub fn run() -> ExitCode {
-  // lurq does the same, but only once it runs, and until then Windows would tell of other pixels.
-  // SAFETY: it only changes how Windows counts for this program.
-  unsafe {
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-  }
+  desktop::begin();
   let mut app = App::new();
   theme::install(&mut app);
   theme::leave_unknown_symbols_empty();
@@ -90,7 +86,7 @@ fn opens(chat: ChatId) {
     outside.show(&Url::parse(&address).expect("an address of ours is one"));
     return;
   }
-  opens::by_explorer(address);
+  opens::opens(address);
 }
 
 fn desktop() -> Desktop {

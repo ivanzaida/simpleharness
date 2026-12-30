@@ -36,8 +36,11 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       "codex update",
     ],
   ),
-  ("app/src/on_screen/order.rs", &["ComboLBox"]),
-  ("app/src/on_screen/pane.rs", &["NonRudeHWND"]),
+  ("app/src/on_screen/desktop/mac.rs", &["C"]),
+  ("app/src/on_screen/order/windows.rs", &["ComboLBox"]),
+  ("app/src/on_screen/pane/mac.rs", &["C-unwind"]),
+  ("app/src/on_screen/pane/windows.rs", &["NonRudeHWND"]),
+  ("app/src/on_screen/reader/mac.rs", &["C-unwind"]),
   (
     "app/src/registered.rs",
     &[
@@ -74,7 +77,11 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("app/src/web/rules.rs", &["yours"]),
   ("app/src/web/system.rs", &["Tab"]),
   (
-    "app/src/web/system/complaints.rs",
+    "app/src/web/system/complaints/mac.rs",
+    &["Uncaught: {first}{}", "the server responded with a status of {status}"],
+  ),
+  (
+    "app/src/web/system/complaints/windows.rs",
     &["Uncaught in a promise", "Uncaught"],
   ),
   (
@@ -86,6 +93,18 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       "NSAppearanceNameAqua",
       "Err{number}",
     ],
+  ),
+  (
+    "app/src/web/system/inside/mac.rs",
+    &[
+      "Meta",
+      r"globalThis.{HEARS} = (said) => webkit.messageHandlers.{HEARS}.postMessage(said);\n{SECRETS}",
+      "try {{ return JSON.stringify(await {script}) }} catch {{ return false }}",
+    ],
+  ),
+  (
+    "app/src/web/system/inside/windows.rs",
+    &["Control", "globalThis.secrets?.tellsAgain(), !globalThis.secrets"],
   ),
   (
     "app/src/web/system/installed.rs",

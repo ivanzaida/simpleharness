@@ -12,7 +12,7 @@ use simpleharness_core::hands::script::Scripts;
 use simpleharness_core::hands::{App, Offer, Program, serve_with};
 use simpleharness_core::tools::Image;
 
-use super::made_up::{MadeUp, button, control, field};
+use super::made_up::{self, MadeUp, button, control, field};
 use super::words::programs::{COMMAND_PROMPT, EXPLORER, LABELS, PARCELS};
 
 /// Long enough to see in the window that it is at work, and to stop it.
@@ -51,13 +51,9 @@ fn world(is_paid: &Rc<Cell<bool>>) -> MadeUp {
     r"C:\Program Files\Parcels\parcel-list.exe",
     Some("North Harbours Software"),
   );
-  let explorer = app(EXPLORER, r"C:\Windows\explorer.exe", Some("Microsoft Corporation"));
+  let explorer = app(EXPLORER, made_up::EXPLORER, Some("Microsoft Corporation"));
   let labels = app(LABELS, r"C:\Tools\labels\label-printer.exe", None);
-  app(
-    COMMAND_PROMPT,
-    r"C:\Windows\System32\cmd.exe",
-    Some("Microsoft Corporation"),
-  );
+  app(COMMAND_PROMPT, made_up::TERMINAL, Some("Microsoft Corporation"));
 
   let row = |text: &str| control("list item", text, None, Offer::Choose);
   let window = world.window(
