@@ -116,7 +116,7 @@ fn fill_from(
     .collect()
 }
 
-/// It blocks for a moment. The place with the locked values in its address and its arguments, for nobody but the server.
+/// It blocks for a moment. What it returns holds the locked values, so it goes to nobody but the server.
 pub fn opened(place: &ServerPlace, keys: &dyn Keys, hidden: &Hidden) -> Result<ServerPlace, Told> {
   let mut opened = place.clone();
   opened

@@ -43,7 +43,6 @@ pub fn exchange_marks<E>(text: &str, mut with: impl FnMut(&str) -> Result<String
 }
 
 impl ServerPlace {
-  /// By their names in the store of keys.
   pub fn marked(&self) -> Vec<String> {
     let mut names = Vec::new();
     let collect = |name: &str| {

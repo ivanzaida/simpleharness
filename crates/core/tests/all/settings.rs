@@ -199,6 +199,7 @@ fn referred(settings: &Settings) -> BTreeSet<String> {
     .filter_map(|account| account.key.clone())
     .collect();
   for server in &settings.servers {
+    names.extend(server.place.marked());
     names.extend(fields(server).iter().filter_map(|field| match &field.value {
       Value::Locked(name) => Some(name.clone()),
       Value::Open(_) => None,

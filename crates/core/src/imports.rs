@@ -61,7 +61,7 @@ impl Others {
     }
   }
 
-  /// It blocks. The files are only read, and nothing that stands in them is started or asked.
+  /// It blocks.
   pub fn look(&self, projects: &[String]) -> Seen {
     let mut seen = Seen::default();
     if let Some(file) = &self.claude {

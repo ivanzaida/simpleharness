@@ -238,12 +238,15 @@ get the same approval check and log. Each server can be switched on or off. The 
   "Import", which opens the same window. The files are read again when the page opens. One that cannot be read holds nothing up at the
   start, and the page says so.
   - The same server in several programs is one line. One of a single project has the name of its folder behind the program, and works for
-    all projects once it is imported. One that is switched off there comes switched off.
+    all projects once it is imported. One that is switched off there comes switched off. If its entries differ, one of them is taken
+    whole, with its own folder, keys and switch: one that is switched on first, then the one with the most values.
   - What cannot simply be taken says why in orange and is not ticked. A server whose name is taken, here or by another in the list, can
     still be ticked and gets a free name, "Sentry 2". A kind that simpleharness does not know, such as `sse`, an entry that cannot be
-    read and one that needs a variable that is not set cannot be ticked.
+    read and one that needs a variable that is not set cannot be ticked. If only such ones are left, no window comes at the start, but the
+    line on the page says how many they are, and "Show" opens the window with the reasons.
   - Of an address or a command the window shows no value that looks like a key, but `***`. The page and the question before a server is
-    removed do the same.
+    removed do the same. What looks like a key there is locked as it is imported: the address or the argument is saved, sent to the window
+    and shown for editing with `(locked:…)` in its place, and only the runner puts the value back, when it connects.
   - Keys and tokens come along, locked. A sign-in through the browser does not, and is made again. Nothing is read aloud, connected to or
     started before "Import", and nothing is changed in the other programs.
 

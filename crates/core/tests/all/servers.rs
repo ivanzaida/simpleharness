@@ -1763,7 +1763,7 @@ async fn servers_get_what_is_locked_in_an_address_and_an_argument_and_nobody_els
   let ServerPlace::Program { arguments, .. } = &mut refuses.place else {
     unreachable!()
   };
-  arguments.push("--token=(locked:0b)".into());
+  arguments.push("token=(locked:0b)".into());
   let without = Server {
     name: "without".into(),
     ..refuses.clone()
@@ -1781,9 +1781,9 @@ async fn servers_get_what_is_locked_in_an_address_and_an_argument_and_nobody_els
     .unwrap();
   chat.servers.set(vec![refuses]);
   let (_, output) = chat.failed("program", false).await;
-  let letters = "--token=one-more-made-up-key".len();
+  let letters = "token=one-more-made-up-key".len();
   assert!(
-    output.contains(&format!("{letters} letters are too many in --token=[hidden]")),
+    output.contains(&format!("{letters} letters are too many in token=[hidden]")),
     "{output}"
   );
 }

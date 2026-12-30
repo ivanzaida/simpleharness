@@ -194,11 +194,14 @@ fn servers_that_are_ticked_are_imported() {
 #[test]
 fn import_that_was_opened_by_hand_is_not_offered_again() {
   let stage = stage(as_drawn());
+  let held = stage.holds(|ask| matches!(ask, Ask::Importable { .. }));
   let mut screen = Screen::on(&stage);
   screen.click(BOX);
   screen.write("a");
   screen.key("b");
+  held.go();
   screen.settle();
+  assert!(!is_open(&screen), "somebody writes");
   let found = Arc::new(stage.world(|world| world.importable.clone()));
   screen.desk.dialogs.open(Dialog::ImportServers { found });
   opens(&mut screen);
@@ -216,11 +219,14 @@ fn import_that_was_opened_by_hand_is_not_offered_again() {
 #[test]
 fn import_that_waited_shows_what_is_there_by_then() {
   let stage = stage(as_drawn());
+  let held = stage.holds(|ask| matches!(ask, Ask::Importable { .. }));
   let mut screen = Screen::on(&stage);
   screen.click(BOX);
   screen.write("a");
   screen.key("b");
+  held.go();
   screen.settle();
+  assert!(!is_open(&screen), "somebody writes");
   stage.change(|world| world.saw_import = true);
   for _ in 0..20 {
     screen.wait(SECOND);

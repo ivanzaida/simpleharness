@@ -13,7 +13,7 @@ pub(super) fn of(place: &ServerPlace) -> String {
   }
 }
 
-/// So that a person knows it again. Of the arguments only what a known program starts, for a key can be anywhere.
+/// Of the arguments only what a known program starts, for a key can be anywhere.
 pub(super) fn of_unusable(json: &Json) -> String {
   let text = |name: &str| json.get(name).and_then(Json::as_str);
   match (text("command"), text("url")) {

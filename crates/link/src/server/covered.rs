@@ -44,7 +44,6 @@ const BEGINNINGS: [&str; 15] = [
 const LONG: usize = 20;
 
 impl ServerPlace {
-  /// For many a key stands in an address or an argument.
   pub fn covered(&self) -> Self {
     let mut covered = self.clone();
     covered.replace(&mut |_| COVER.to_owned());
