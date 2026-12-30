@@ -81,11 +81,37 @@ class Pdb(unittest.TestCase):
                 with self.subTest(way=way, shown=shown):
                     begins, ends = b"." * (BLOCK - 9), b"\\src\\main.rs" * 90
                     held = pdb(begins + shown.encode(way) + ends)
-                    made = symbols.without_homes(held, ROOT)
+                    made = symbols.without_folders(held, ROOT)
                     self.assertEqual(symbols.faults(made, ID, ROOT), [])
                     instead = "simpleharness"[:len(shown)].ljust(len(shown), "_").encode(way)
                     before, after = symbols.streams(held), symbols.streams(made)
                     self.assertEqual(after, [*before[:4], begins + instead + ends])
+
+    def test_any_folder_of_whoever_builds_is_found_and_taken_out(self):
+        with tempfile.TemporaryDirectory(prefix="Jürgen builds ") as above:
+            checkout = Path(above) / "checkout"
+            checkout.mkdir()
+            for shown in (above, above.upper(), above.replace("\\", "/"), above.replace("\\", "\\\\")):
+                for before, after in (("\0", "\\edge_embedded_browser\\client\\win\\loader_override.cc\0"), ("cl -I", " -LQ:\\none"), ("Q:\\none ", "\0")):
+                    for way in ("utf-8", "utf-16-le"):
+                        with self.subTest(shown=shown, before=before, way=way):
+                            begins = b"." * (BLOCK - 20) + before.encode(way)
+                            held = pdb(begins + shown.encode(way) + after.encode(way))
+                            self.assertIn(f"it names {shown}", symbols.faults(held, ID, checkout))
+                            made = symbols.without_folders(held, checkout)
+                            self.assertEqual(symbols.faults(made, ID, checkout), [])
+                            length = len(shown.encode(way)) // len("_".encode(way))
+                            instead = "computer".ljust(length, "_").encode(way)
+                            self.assertEqual(symbols.streams(made)[4], begins + instead + after.encode(way))
+
+    def test_folder_of_another_computer_stays(self):
+        with tempfile.TemporaryDirectory() as folder:
+            gone = f"{Path(folder).anchor}no-folder-of-this-computer\\crt\\new_scalar.obj"
+        for holds in (gone.encode(), gone.encode("utf-16-le"), b"C:\\. C:\\.. https://crates.io"):
+            with self.subTest(holds=holds):
+                held = pdb(holds)
+                self.assertEqual(symbols.faults(held, ID, ROOT), [])
+                self.assertEqual(symbols.without_folders(held, ROOT), held)
 
     def test_pdbs_are_gathered_only_if_none_has_a_fault(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
