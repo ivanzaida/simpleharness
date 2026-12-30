@@ -6,7 +6,6 @@ use crate::told::Told;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Importable {
   pub servers: Vec<Found>,
-  /// Of each program whose files could not be read, why.
   pub unread: Vec<Told>,
 }
 
@@ -63,6 +62,5 @@ pub enum Hurdle {
   SameName,
   Kind,
   Unreadable,
-  /// Its command or address needs this variable, which is not set.
   Needs(String),
 }

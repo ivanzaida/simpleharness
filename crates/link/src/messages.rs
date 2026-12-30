@@ -467,7 +467,6 @@ pub enum Ask {
     at_start: bool,
   },
   SawImport,
-  /// By [`import::Found::id`](crate::import::Found::id).
   Import(Vec<String>),
 }
 
@@ -524,7 +523,6 @@ pub enum Reply {
   /// The name of what was added, if the runner chose it.
   Changed(Option<String>),
   Importable(Importable),
-  /// Of each that was not added, why.
   Imported(Vec<Told>),
   Standing(Checked),
   LoginMethods(Vec<LoginMethod>),

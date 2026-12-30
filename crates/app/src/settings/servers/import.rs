@@ -24,10 +24,8 @@ use crate::known::Known;
 use crate::place::{Dialog, Opened};
 
 const LOOKS_EVERY: Duration = Duration::from_secs(1);
-/// Somebody who writes a message.
 const STOPS_TO_THINK: Duration = Duration::from_secs(5);
 
-/// Once in the life of a window. The runner knows whether the person has seen it before.
 pub fn offers_at_start(desk: &Desk) -> AbortOnDropHandle<()> {
   let (desk, runtime) = (desk.clone(), desk.runtime().clone());
   AbortOnDropHandle::new(runtime.spawn(async move {

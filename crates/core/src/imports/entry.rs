@@ -11,7 +11,6 @@ use url::Url;
 use crate::mcp::{Client, Field, Server, ServerPlace, Value};
 use crate::settings::edit::is_web;
 
-/// What the window begins with for a server that is typed in.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 pub(super) struct Entry<'a>(&'a Map<String, Json>);
@@ -203,7 +202,6 @@ fn fields(pairs: Vec<(String, String)>, lock: &mut impl FnMut(String) -> String)
   fields.collect()
 }
 
-/// `${NAME}`, or `Bearer ${NAME}`.
 fn is_variable(value: &str) -> bool {
   let variable = match value.split_once(' ') {
     Some(("Bearer" | "Basic" | "Token" | "token" | "bearer", variable)) => variable,
@@ -241,7 +239,6 @@ fn taken_out(url: &mut Url) -> Option<String> {
 
 type Part<'a> = (&'a str, Option<(&'a str, Option<&'a str>)>);
 
-/// The text before the next `${NAME}` or `${NAME:-otherwise}`, that one, and what comes after it.
 fn next_variable(text: &str) -> (Part<'_>, &str) {
   let mut from = 0;
   while let Some(at) = text[from..].find("${").map(|at| from + at) {

@@ -32,7 +32,6 @@ const MOST_SERVERS: usize = 1000;
 /// Another one in each runner, so that an id tells nothing of a key in the entry.
 static MARKS: LazyLock<RandomState> = LazyLock::new(RandomState::new);
 
-/// Where other programs keep their MCP servers. One without a place is not looked for.
 #[derive(Clone, Debug, Default)]
 pub struct Others {
   pub claude: Option<PathBuf>,
@@ -93,7 +92,6 @@ struct Candidate {
   form: Result<ServerForm, Hurdle>,
 }
 
-/// One of the list, with all that it needs to be added.
 pub struct Offered {
   pub found: Found,
   form: Option<ServerForm>,
@@ -193,7 +191,6 @@ impl Offered {
     }
   }
 
-  /// With a name that none of `ours` has. `None` for one that cannot be taken.
   pub fn into_form(self, ours: &[Server]) -> Option<ServerForm> {
     let mut form = self.form?;
     let is_free =
@@ -228,7 +225,6 @@ impl Same {
   }
 }
 
-/// All of them are the same server.
 fn offer(group: Vec<Candidate>) -> Option<Offered> {
   let mut origins: Vec<Origin> = group.iter().map(|one| one.origin.clone()).collect();
   origins.sort();

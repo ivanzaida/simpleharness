@@ -62,7 +62,6 @@ fn whence(words: &Words, found: &Found) -> String {
   }
 }
 
-/// `None` if nothing is left that can be imported and all could be read.
 pub fn left(
   words: &Words,
   found: &Importable,

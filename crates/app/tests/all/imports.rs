@@ -4,7 +4,6 @@ use simpleharness::place::{Dialog, Page, Place};
 use simpleharness_link::import::{Found, Hurdle, Origin, Program};
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::told::Told;
-use simpleharness_ui::presses::DOUBLE;
 
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
@@ -55,6 +54,7 @@ fn is_open(screen: &Screen) -> bool {
     .any(|opened| matches!(opened.dialog(), Dialog::ImportServers { .. }))
 }
 
+#[track_caller]
 fn opens(screen: &mut Screen) {
   screen.until("the window for the import", |screen| is_open(screen));
   screen.settle();
@@ -161,6 +161,9 @@ fn import_waits_until_no_other_dialog_is_open_and_nobody_writes() {
 fn servers_that_are_ticked_are_imported() {
   let stage = stage(as_drawn());
   let mut screen = page(&stage);
+  // lurq 0.90 learns only by painting where a page that scrolls lies, and takes a press on the button for one on its bar.
+  screen.resize(1536, 1200);
+  screen.settle();
   assert!(screen.shows("5 more in Claude Code, Codex and dsh"));
   screen.picture("servers-to-import");
   screen.click("import-servers");
@@ -175,7 +178,6 @@ fn servers_that_are_ticked_are_imported() {
   assert_eq!(imported(&stage), [["linear", "maps", "sentry", "tides"]]);
   screen.awaits("1 more in Claude Code and Codex");
   assert!(screen.is_there("server-maps"));
-  screen.wait(DOUBLE);
   screen.settle();
   screen.click("import-servers");
   opens(&mut screen);

@@ -258,7 +258,6 @@ impl Entry {
     self
   }
 
-  /// With a box in front of it, which a press on the row is to tick.
   pub(crate) fn ticked(mut self, is_ticked: bool) -> Self {
     self.is_ticked = Some(is_ticked);
     let (name, shade) = match is_ticked {

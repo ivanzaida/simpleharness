@@ -53,7 +53,6 @@ fn program<'a>(command: &'a str, mut arguments: impl Iterator<Item = &'a str>) -
   }
 }
 
-/// Without its folder and `.exe`.
 fn file_name(command: &str) -> &str {
   let name = command.rsplit(['/', '\\']).next().unwrap_or(command);
   let ends = [".exe", ".cmd", ".bat"];
