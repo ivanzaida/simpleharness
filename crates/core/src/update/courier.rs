@@ -322,10 +322,10 @@ impl Errands {
     let folder = self.data.join(FOLDER);
     // The end of its input comes a moment earlier, and the installer changes nothing while one of our programs runs.
     let how = match runner.ends_within(PATIENCE) {
-      true => self.installer(package, &folder),
+      true => self.installer(package, &folder, window),
       false => Ended::NotBegun(told!("update.still_runs", programs = "simpleharness-runner")),
     };
-    // The installer opens the window itself.
+    // Whoever installs it opens the window as well.
     if matches!(how, Ended::Well) {
       return ExitCode::SUCCESS;
     }
@@ -337,9 +337,10 @@ impl Errands {
     }
   }
 
-  fn installer(&self, package: &VerifiedArtifact, folder: &Path) -> Ended {
+  fn installer(&self, package: &VerifiedArtifact, folder: &Path, window: &Path) -> Ended {
     #[cfg(feature = "testing")]
-    if self.source.is_on_this_computer {
+    // A test that names a whole app of a Mac has it replaced in earnest.
+    if self.source.is_on_this_computer && window.extension().is_none() {
       let installs = || {
         package.reverify().map_err(|error| error.to_string())?;
         fs::copy(package.path(), folder.join("installed")).map_err(|error| error.to_string())
@@ -349,7 +350,7 @@ impl Errands {
         Err(why) => Ended::NotBegun(told!("update.not_started", why)),
       };
     }
-    system::installs(package, &folder.join(LOG))
+    system::installs(package, &folder.join(LOG), window)
   }
 }
 
