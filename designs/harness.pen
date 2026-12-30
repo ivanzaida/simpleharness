@@ -99221,6 +99221,2464 @@
               ]
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "IMVpC",
+          "x": 8080,
+          "y": 3920,
+          "name": "Settings General Storage",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "QrSzn",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "RUYMd",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "icon": "settings"
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "Settings"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "pU3Gz",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "kJJHH",
+                      "type": "ref",
+                      "ref": "K1uSh8",
+                      "name": "Settings Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "ZCVKQ": {
+                          "fill": "$raised"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "IT6hG",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        "$space-section",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "MRaoc",
+                          "name": "Page Column",
+                          "width": 800,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "children": [
+                            {
+                              "id": "t0kZsL",
+                              "type": "ref",
+                              "ref": "Q2X8mD",
+                              "name": "Page Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "RLhgv": {
+                                  "content": "General"
+                                },
+                                "K1fJWB": {
+                                  "enabled": false
+                                },
+                                "GogO6": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "VF090",
+                              "name": "Notifications Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "wlj9Q",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Notifications Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Notifications"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "dWxV2",
+                                  "name": "Notifications Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "Grik2",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Notifications Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Notify me"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Not about the chat you are looking at. A click opens the chat."
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "When an agent is done or needs me"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "w1VC3f",
+                              "name": "Web Search Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "uuQMD",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Web Search Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Web search"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "vY3aR",
+                                  "name": "Web Search Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "HJzuW",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Web Search Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Search with"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Every agent searches with Claude Code or Codex. Automatic takes the agent’s own account, else the first one signed in. It uses that account’s limit."
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "Automatic"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "P9AoV",
+                              "name": "Programs Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "t3xn4D",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Programs Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Programs on this PC"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "saNZN",
+                                  "name": "Web Search Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "KxEwh",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Programs Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Let agents use programs"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "They ask before each program, once for each chat. In Autopilot they don’t ask."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "Z9pS8": {
+                                          "enabled": true,
+                                          "variant": {
+                                            "state": "off"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "hJfH8",
+                              "name": "Look Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "lFChp",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Look Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Look"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "zHO2A",
+                                  "name": "Look Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "qRruE",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Theme Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Theme"
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "Dark"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "f4YpI",
+                              "name": "Storage Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "UQ6gR",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Storage Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Storage"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "Rkwh6",
+                                  "name": "Storage Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "Y0P2Z2",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "App Data Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "App data"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Chats, settings, sign-ins and cache. 640 MB in D:\\apps\\simpleharness\\data"
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        },
+                                        "aLNkQ/eCKuh": {
+                                          "content": "Move"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "NZKHB",
+                              "name": "Updates Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "W2rFO",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Updates Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Updates"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "xi5qW",
+                                  "name": "Updates Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "w2PWS",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Look for Updates Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Look for updates once a day"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Sends a random number for this installation, its version and the kind of Windows. Nothing about you, your chats or projects."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "Z9pS8": {
+                                          "enabled": true
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "N5AXEx",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Version Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "simpleharness 1.0.0"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Looked today at 9:12. This is the newest version."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        },
+                                        "aLNkQ/eCKuh": {
+                                          "content": "Look now"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "mi18f",
+          "x": 9696,
+          "y": 3920,
+          "name": "Move App Data",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "E6LuYb",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "bi1DF",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "icon": "settings"
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "Settings"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "pTxdU",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "KxzpY",
+                      "type": "ref",
+                      "ref": "K1uSh8",
+                      "name": "Settings Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "ZCVKQ": {
+                          "fill": "$raised"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "jBJk3",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        "$space-section",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "nXAGY",
+                          "name": "Page Column",
+                          "width": 800,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "children": [
+                            {
+                              "id": "tAY2d",
+                              "type": "ref",
+                              "ref": "Q2X8mD",
+                              "name": "Page Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "RLhgv": {
+                                  "content": "General"
+                                },
+                                "K1fJWB": {
+                                  "enabled": false
+                                },
+                                "GogO6": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "YsR4g",
+                              "name": "Notifications Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "dWMcA",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Notifications Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Notifications"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "WsDYh",
+                                  "name": "Notifications Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "a3Bz4",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Notifications Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Notify me"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Not about the chat you are looking at. A click opens the chat."
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "When an agent is done or needs me"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "hTqzV",
+                              "name": "Web Search Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "yeYOV",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Web Search Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Web search"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "xBitP",
+                                  "name": "Web Search Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "bWPi4",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Web Search Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Search with"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Every agent searches with Claude Code or Codex. Automatic takes the agent’s own account, else the first one signed in. It uses that account’s limit."
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "Automatic"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Eof40",
+                              "name": "Programs Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "OK4AV",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Programs Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Programs on this PC"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "OieDn",
+                                  "name": "Web Search Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "fWq33",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Programs Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Let agents use programs"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "They ask before each program, once for each chat. In Autopilot they don’t ask."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "Z9pS8": {
+                                          "enabled": true,
+                                          "variant": {
+                                            "state": "off"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "aQgxJ",
+                              "name": "Look Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "E8Svi",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Look Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Look"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "qKYok",
+                                  "name": "Look Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "xNpJ0",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Theme Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Theme"
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "Dark"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "x14XJm",
+                              "name": "Storage Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "vMZuz",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Storage Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Storage"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "wVLyF",
+                                  "name": "Storage Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "Y3BQTO",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "App Data Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "App data"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Chats, settings, sign-ins and cache. 640 MB in D:\\apps\\simpleharness\\data"
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        },
+                                        "aLNkQ/eCKuh": {
+                                          "content": "Move"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "p9Thu",
+                              "name": "Updates Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "x51VyY",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Updates Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Updates"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "vlp3Q",
+                                  "name": "Updates Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "t0CGch",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Look for Updates Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Look for updates once a day"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Sends a random number for this installation, its version and the kind of Windows. Nothing about you, your chats or projects."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "Z9pS8": {
+                                          "enabled": true
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "GCOLK",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Version Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "simpleharness 1.0.0"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Looked today at 9:12. This is the newest version."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        },
+                                        "aLNkQ/eCKuh": {
+                                          "content": "Look now"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "Awayg",
+              "x": 0,
+              "y": 0,
+              "name": "Dialog Layer",
+              "width": 1536,
+              "height": 900,
+              "fill": "$scrim",
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "baAWz",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Dialog",
+                  "width": 480,
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Move app data?"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "Xxga8",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "ahr3C",
+                          "name": "Folders Card",
+                          "width": "fill_container",
+                          "fill": "$raised",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "padding": "$space-xs",
+                          "children": [
+                            {
+                              "id": "AxZkP",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "From Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "Z0TLrJ": {
+                                  "content": "From"
+                                },
+                                "Qx5cF": {
+                                  "content": "D:\\apps\\simpleharness\\data",
+                                  "enabled": true
+                                },
+                                "bp4ui": {
+                                  "content": "640 MB",
+                                  "enabled": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "UjUBz",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "To Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "Z0TLrJ": {
+                                  "content": "To"
+                                },
+                                "Qx5cF": {
+                                  "content": "E:\\simpleharness\\data",
+                                  "enabled": true
+                                },
+                                "bp4ui": {
+                                  "content": "347 GB free",
+                                  "enabled": true
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "oDWZZ",
+                          "name": "Move Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "Everything is moved, and simpleharness opens again. The old folder is deleted once all of it is in the new one.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "sniXz/eCKuh": {
+                      "content": "Cancel"
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Move"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "X00Wfc",
+          "x": 11312,
+          "y": 3920,
+          "name": "Move App Data While Working",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "idD7I",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "R7Rx0",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "icon": "settings"
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "Settings"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "gpxpo",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "trikZ",
+                      "type": "ref",
+                      "ref": "K1uSh8",
+                      "name": "Settings Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "ZCVKQ": {
+                          "fill": "$raised"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "MQ0Ko",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        "$space-section",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "wZ2Po",
+                          "name": "Page Column",
+                          "width": 800,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "children": [
+                            {
+                              "id": "BFHGD",
+                              "type": "ref",
+                              "ref": "Q2X8mD",
+                              "name": "Page Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "RLhgv": {
+                                  "content": "General"
+                                },
+                                "K1fJWB": {
+                                  "enabled": false
+                                },
+                                "GogO6": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "oQZ2d",
+                              "name": "Notifications Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "Ze2sX",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Notifications Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Notifications"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "Ndg0K",
+                                  "name": "Notifications Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "QvvZf",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Notifications Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Notify me"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Not about the chat you are looking at. A click opens the chat."
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "When an agent is done or needs me"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "d44ka",
+                              "name": "Web Search Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "XRPJZ",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Web Search Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Web search"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "QPJM9",
+                                  "name": "Web Search Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "qrJeL",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Web Search Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Search with"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Every agent searches with Claude Code or Codex. Automatic takes the agent’s own account, else the first one signed in. It uses that account’s limit."
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "Automatic"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "SvJwe",
+                              "name": "Programs Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "e83QJn",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Programs Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Programs on this PC"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "sWYzt",
+                                  "name": "Web Search Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "XwPpC",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Programs Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Let agents use programs"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "They ask before each program, once for each chat. In Autopilot they don’t ask."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "Z9pS8": {
+                                          "enabled": true,
+                                          "variant": {
+                                            "state": "off"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "DbS2I",
+                              "name": "Look Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "VHmQa",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Look Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Look"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "xPnb3",
+                                  "name": "Look Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "Xk1r5",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Theme Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Theme"
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "Dark"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "tkSWb",
+                              "name": "Storage Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "U8DRq",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Storage Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Storage"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "kbbpX",
+                                  "name": "Storage Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "K6zXVR",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "App Data Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "App data"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Chats, settings, sign-ins and cache. 640 MB in D:\\apps\\simpleharness\\data"
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        },
+                                        "aLNkQ/eCKuh": {
+                                          "content": "Move"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "vceUF",
+                              "name": "Updates Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "SEKzq",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Updates Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Updates"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "i0XwZ",
+                                  "name": "Updates Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "frYSl",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Look for Updates Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Look for updates once a day"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Sends a random number for this installation, its version and the kind of Windows. Nothing about you, your chats or projects."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "Z9pS8": {
+                                          "enabled": true
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "GdDeW",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Version Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "simpleharness 1.0.0"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Looked today at 9:12. This is the newest version."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        },
+                                        "aLNkQ/eCKuh": {
+                                          "content": "Look now"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "qLhPX",
+              "x": 0,
+              "y": 0,
+              "name": "Dialog Layer",
+              "width": 1536,
+              "height": 900,
+              "fill": "$scrim",
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "glfzg",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Dialog",
+                  "width": 480,
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Move when these are done?"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "QNdDw",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "iJRji",
+                          "name": "Working Card",
+                          "width": "fill_container",
+                          "fill": "$raised",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "padding": "$space-xs",
+                          "children": [
+                            {
+                              "id": "x9lQ6s",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Last CSV row missing Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "loader-circle"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Last CSV row missing"
+                                },
+                                "Qx5cF": {
+                                  "content": "· ferry-times",
+                                  "enabled": true
+                                },
+                                "bp4ui": {
+                                  "content": "working",
+                                  "enabled": true
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "M6Za81",
+                          "name": "Waiting Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "What you start meanwhile is waited for too.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "sniXz/eCKuh": {
+                      "content": "Stop everything and move"
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Move when done"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "Cj7IS",
+          "x": 12928,
+          "y": 3920,
+          "name": "Moving App Data",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "AcaH7",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "FzYDq",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "icon": "settings"
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "Settings"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "Zn4KW",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "TVULZ",
+                      "type": "ref",
+                      "ref": "K1uSh8",
+                      "name": "Settings Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "ZCVKQ": {
+                          "fill": "$raised"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "RIMxW",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        "$space-section",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "FeqrJ",
+                          "name": "Page Column",
+                          "width": 800,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "children": [
+                            {
+                              "id": "ylHyi",
+                              "type": "ref",
+                              "ref": "Q2X8mD",
+                              "name": "Page Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "RLhgv": {
+                                  "content": "General"
+                                },
+                                "K1fJWB": {
+                                  "enabled": false
+                                },
+                                "GogO6": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "tUwe2",
+                              "name": "Notifications Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "bO3Ct",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Notifications Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Notifications"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "FdG9K",
+                                  "name": "Notifications Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "mn4co",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Notifications Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Notify me"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Not about the chat you are looking at. A click opens the chat."
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "When an agent is done or needs me"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "w1fj3F",
+                              "name": "Web Search Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "LgCE2",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Web Search Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Web search"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "k5JEbC",
+                                  "name": "Web Search Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "FRdR6",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Web Search Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Search with"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Every agent searches with Claude Code or Codex. Automatic takes the agent’s own account, else the first one signed in. It uses that account’s limit."
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "Automatic"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "XqiOg",
+                              "name": "Programs Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "RJfFG",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Programs Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Programs on this PC"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "wJCXw",
+                                  "name": "Web Search Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "jDxAA",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Programs Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Let agents use programs"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "They ask before each program, once for each chat. In Autopilot they don’t ask."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "Z9pS8": {
+                                          "enabled": true,
+                                          "variant": {
+                                            "state": "off"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "miVOW",
+                              "name": "Look Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "FafGM",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Look Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Look"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "qd6zn",
+                                  "name": "Look Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "D2pif",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Theme Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Theme"
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "Dark"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "RN2dV",
+                              "name": "Storage Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "FKcCe",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Storage Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Storage"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "Cuz8g",
+                                  "name": "Storage Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "kKuEB",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "App Data Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "App data"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Chats, settings, sign-ins and cache. 640 MB in D:\\apps\\simpleharness\\data"
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        },
+                                        "aLNkQ/eCKuh": {
+                                          "content": "Move"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "hLP5K",
+                              "name": "Updates Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "nlNyF",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Updates Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Updates"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "uLEAf",
+                                  "name": "Updates Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "sslYO",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Look for Updates Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Look for updates once a day"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Sends a random number for this installation, its version and the kind of Windows. Nothing about you, your chats or projects."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "Z9pS8": {
+                                          "enabled": true
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "WjOWh",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Version Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "simpleharness 1.0.0"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Looked today at 9:12. This is the newest version."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        },
+                                        "aLNkQ/eCKuh": {
+                                          "content": "Look now"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "DAuOZ",
+              "x": 0,
+              "y": 0,
+              "name": "Dialog Layer",
+              "width": 1536,
+              "height": 900,
+              "fill": "$scrim",
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "rPP7l",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Dialog",
+                  "width": 480,
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Moving app data"
+                    },
+                    "u7Pytl/rnT0O": {
+                      "enabled": false
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "nvzM8",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "tIAGV",
+                          "name": "Move Track",
+                          "width": "fill_container",
+                          "height": 8,
+                          "fill": "$edge",
+                          "cornerRadius": "$radius-full",
+                          "padding": "$space-2xs",
+                          "children": [
+                            {
+                              "type": "rectangle",
+                              "id": "n3Ghg",
+                              "name": "Move Fill",
+                              "width": 144,
+                              "height": 4,
+                              "fill": "$link",
+                              "cornerRadius": "$radius-full"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "o4MIgY",
+                          "name": "Moved Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "214 of 640 MB. simpleharness opens again by itself.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "sniXz": {
+                      "enabled": false
+                    },
+                    "dqA5l": {
+                      "variant": {
+                        "kind": "quiet",
+                        "size": "md"
+                      }
+                    },
+                    "dqA5l/eCKuh": {
+                      "content": "Cancel"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "I3X9p9",
+          "x": 14544,
+          "y": 3920,
+          "name": "App Data Not Found",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "kkrf1",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "RYIhK",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "wsquu": {
+                      "opacity": 0.45
+                    },
+                    "ympEM": {
+                      "opacity": 0.45
+                    },
+                    "DeEc2": {
+                      "enabled": false
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "enabled": false,
+                      "content": "New chat"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "IMURx",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "iyZK2",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "VsQKU": {
+                          "fill": "$frame",
+                          "opacity": 0.45
+                        },
+                        "j8PsNf": {
+                          "opacity": 0.45
+                        },
+                        "stGKM": {
+                          "enabled": false
+                        },
+                        "GfV7A": {
+                          "enabled": false
+                        },
+                        "cP69y": {
+                          "enabled": false,
+                          "fill": "$frame"
+                        },
+                        "j0ssy": {
+                          "enabled": false
+                        },
+                        "c9wqf": {
+                          "enabled": false
+                        },
+                        "vST0M": {
+                          "enabled": false
+                        },
+                        "NNDEL": {
+                          "enabled": false
+                        },
+                        "QEXQq": {
+                          "enabled": false
+                        },
+                        "X8UNac": {
+                          "enabled": false
+                        },
+                        "RiWZv": {
+                          "enabled": false
+                        },
+                        "A27WHn": {
+                          "enabled": false
+                        },
+                        "zsfgp": {
+                          "opacity": 0.45
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "fDhHD",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        0,
+                        0,
+                        "$space-sm",
+                        0
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "bNIAD",
+                          "name": "New Chat Center",
+                          "width": 680,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-section",
+                            0
+                          ],
+                          "children": [
+                            {
+                              "id": "rBzW4",
+                              "type": "ref",
+                              "ref": "a42pzj",
+                              "name": "Data Notice",
+                              "width": "fill_container",
+                              "variant": {
+                                "kind": "failed"
+                              },
+                              "descendants": {
+                                "qLQDa": {
+                                  "content": "The folder with your chats and settings isn’t there: E:\\simpleharness\\data\nConnect its drive and try again, or choose where the folder is now."
+                                },
+                                "go5oI": {
+                                  "enabled": true
+                                },
+                                "go5oI/Lfd5y": {
+                                  "content": "Choose folder"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     },

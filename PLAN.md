@@ -875,6 +875,13 @@ Each step is one module or more.
      - The installer is one MSI for one person, made with WiX. It goes into `%LOCALAPPDATA%\Programs\simpleharness` or a folder that is named
        the first time, and an update stays there and opens the new version. It ends none of our programs: while one runs it changes
        nothing and says so. Whatever goes wrong, the old version is whole or the new one. Removing it leaves chats, keys and settings.
+     - All that the app keeps, its chats, settings, sign-ins and cache, lies in one folder: `data` beside `simpleharness.exe`. Under
+       General, "Storage" says where that is and how much it holds, and "Move" takes it to another folder or drive. Whoever has data in
+       `%LOCALAPPDATA%\simpleharness` from before goes on with it there until they move it. On a Mac it stays in Application Support.
+     - A move waits for agents as an update does. All of it is copied and compared, the app opens on the new folder, and only then the
+       old one is deleted. Whatever goes wrong before that, or on Cancel, the app goes on with the old one, which is whole.
+     - One small file in `%LOCALAPPDATA%\simpleharness` says where the folder is, so that a new install finds it. If the folder is not
+       there, the app says so and never begins with an empty one instead. Neither an update nor a removal of the app touches it.
      - A newer version is said in one quiet place, a line above Settings: "Update to 1.1.0". A press says what is new, with "Later" and
        "Update". Nothing is downloaded before that. If agents work, it names their chats, with "Update when done" and "Stop everything
        and update". The line then says "Downloading", "Updates when all is done" or "1.1.0 wasn't installed".
