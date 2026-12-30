@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -22,7 +23,7 @@ use super::{ALL, TranscriptProps, reading_of};
 use crate::chat::at_work::is_unfolded;
 use crate::chat::step::thought::{self, Beside, Held, beside, held};
 use crate::desk::Desk;
-use crate::known::Fold;
+use crate::known::{Fold, lock};
 use crate::story::{Does, Key, Line, Says, Showed, Thinking, line_of_thought, thought_in};
 
 pub const BELOW_UNREAD: f32 = Space::Sm.px();
@@ -90,7 +91,7 @@ impl Item {
     }
   }
 
-  fn name(&self) -> String {
+  pub fn name(&self) -> String {
     match self {
       Self::Line { line, .. } => line.row().to_string(),
       Self::AtWork { .. } => Key::AtWork.to_string(),
@@ -116,7 +117,9 @@ impl Item {
       Self::Under { above, .. } => above + HIGH,
       Self::Unread(..) => BETWEEN_BLOCKS + ROW_BELOW,
       Self::Bottom(height) => *height,
-      Self::RoomBehindTheBox { more } => more + reading.covered_below().get_untracked(),
+      Self::RoomBehindTheBox { more } => {
+        more + reading.covered_below().get_untracked() + reading.laid_out_room().height()
+      }
     }
   }
 }
@@ -197,6 +200,7 @@ fn items_of_helper(lines: &[Arc<Line>], works: bool) -> Vec<Item> {
     false if ends_with_a_reason(lines) => BELOW_THE_WORK - ABOVE_A_BUTTON,
     false => BETWEEN_BLOCKS,
   }));
+  items.push(Item::RoomBehindTheBox { more: 0.0 });
   items
 }
 
@@ -238,9 +242,10 @@ fn items(
   };
   // Of those that are folded into these lines, what one has opened or still reads stays where it is.
   let Held(held) = stands.held;
-  let shown = |lines: &[Arc<Line>], is_folded: bool, head| {
-    let own = stands.beside.iter().filter(|_| is_folded);
+  let shown = |lines: &[Arc<Line>], is_folded: &dyn Fn() -> bool, head| {
+    let own = stands.beside.iter();
     let own = own.filter_map(|first| Some((*first, line_of_thought(lines, *first)?)));
+    let own = own.filter(|_| is_folded());
     let own = own.map(|(first, line)| {
       let own = Item::Line {
         line: line.clone(),
@@ -304,7 +309,7 @@ fn items(
       None => begins.then_some(line.key),
     };
     if let Says::Thought(thought) = &line.says {
-      let mut before = shown(stands.at_work, !stands.is_unfolded, head);
+      let mut before = shown(stands.at_work, &|| !stands.is_unfolded, head);
       before.retain(|(first, _)| (behind..thought.first).contains(first));
       items.extend(before.into_iter().flat_map(|(_, items)| items));
       behind = thought.first;
@@ -334,7 +339,7 @@ fn items(
     if let Says::Thought(thought) = &line.says {
       items.extend(words(thought, head, line_comes_later || is_open(thought)));
     } else {
-      let shown = shown(std::slice::from_ref(line), is_folded(line), head);
+      let shown = shown(std::slice::from_ref(line), &|| is_folded(line), head);
       items.extend(shown.into_iter().flat_map(|(_, items)| items));
     }
     if let Says::OwnMessage(own) = &line.says {
@@ -353,7 +358,7 @@ fn items(
   let is_named = reply.is_some();
   let reply = reply.filter(|reply| !reply.has_its_row);
   items.extend(reply.and_then(|reply| reply.row_below()));
-  let mut read = shown(stands.at_work, !stands.is_unfolded, head);
+  let mut read = shown(stands.at_work, &|| !stands.is_unfolded, head);
   read.retain(|(first, _)| *first >= behind);
   let plan = items.pop_if(|item| stands.works && matches!(item, Item::Line { line, .. } if is_the_plan_at_work(line)));
   items.extend(read.into_iter().flat_map(|(_, items)| items));
@@ -435,6 +440,7 @@ pub struct Lines {
   of: TranscriptProps,
   reading: Reading,
   items: Memo<Arc<Vec<Item>>>,
+  shown: Mutex<Arc<Vec<Item>>>,
   growing: Memo<Option<Key>>,
   on_press: OnPress,
   on_waiting: simpleharness_ui::waiting::OnPress,
@@ -531,6 +537,7 @@ impl Component for Lines {
       of,
       reading,
       items,
+      shown: Mutex::default(),
       growing,
       on_press,
       on_waiting,
@@ -549,6 +556,7 @@ impl Component for Lines {
       on_waiting: self.on_waiting.clone(),
     };
     let items = self.items.get();
+    self.keeps_what_is_in_view(&items);
     let list = self
       .reading
       .list(ctx, &items)
@@ -581,6 +589,29 @@ impl Component for Lines {
 
   fn after_layout(&self) {
     self.reading.settle();
+  }
+}
+
+impl Lines {
+  /// lurq keeps the topmost row in its place, but none of the others where that one is gone.
+  fn keeps_what_is_in_view(&self, items: &Arc<Vec<Item>>) {
+    let before = std::mem::replace(&mut *lock(&self.shown), items.clone());
+    if Arc::ptr_eq(&before, items) {
+      return;
+    }
+    let in_view = self.reading.rows_in_view();
+    if in_view.is_empty() {
+      return;
+    }
+    let places: HashMap<_, _> = items.iter().enumerate().map(|(at, item)| (item.name(), at)).collect();
+    let mut rows = in_view.into_iter().enumerate();
+    let left = rows.find_map(|(number, row)| Some((number, *places.get(&row.name)?, row)));
+    let Some((number, at, row)) = left else { return };
+    if number > 0 {
+      let top = items[..at].iter().map(|item| item.height(&self.reading)).sum();
+      self.reading.goes_to(&row, top);
+    }
+    self.reading.keeps_in_place(row);
   }
 }
 

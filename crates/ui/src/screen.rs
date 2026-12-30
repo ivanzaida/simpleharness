@@ -439,10 +439,15 @@ impl Screen {
 
   #[track_caller]
   pub fn bounds(&mut self, id: &str) -> ElementRect {
-    let Some(bounds) = self.tree.get_element_by_id_mut(id).and_then(|element| element.bounds()) else {
+    let Some(bounds) = self.laid_out(id) else {
       self.lacks(id)
     };
     bounds
+  }
+
+  /// None as well for what has been built since the last frame.
+  pub fn laid_out(&mut self, id: &str) -> Option<ElementRect> {
+    self.tree.get_element_by_id_mut(id)?.bounds()
   }
 
   /// The lowest first.

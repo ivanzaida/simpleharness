@@ -899,6 +899,176 @@ fn at_work_steps_that_fold_move_nothing_for_who_reads_further_up() {
   }
 }
 
+/// By their place, without those that stand within another row.
+fn rows(screen: &mut Screen<'_>) -> Vec<(String, ElementRect)> {
+  let left = screen.bounds("message").x + 20.0;
+  let ids = ["message-", "reply-", "step-", "plan"]
+    .iter()
+    .flat_map(|begin| screen.ids(begin));
+  let is_a_row = |id: &String| {
+    let mut parts = id.split('-').skip(1);
+    parts.next().is_none_or(|number| number.parse::<u64>().is_ok())
+  };
+  let ids: Vec<_> = ids.filter(is_a_row).collect();
+  let rows = ids
+    .into_iter()
+    .filter_map(|id| Some((id.clone(), screen.laid_out(&id)?)));
+  let mut rows: Vec<_> = rows
+    .filter(|(id, at)| !id.starts_with("step-") || at.x == left)
+    .collect();
+  rows.extend(screen.laid_out("at-work").map(|at| ("at-work".to_owned(), at)));
+  rows.sort_by(|(_, one), (_, other)| one.y.total_cmp(&other.y));
+  rows
+}
+
+/// First to the top, for below the last line there can be room.
+fn scrolls_to_the_end(screen: &mut Screen<'_>) {
+  for by in [-1_000_000.0, 1_000_000.0] {
+    screen.scroll("lines", by);
+    screen.settle();
+  }
+}
+
+fn moves_nothing(stage: &Stage, screen: &mut Screen<'_>, when: &str, plays: impl FnOnce(&mut Conversation)) {
+  let view = screen.bounds("lines");
+  let mut stood = rows(screen);
+  stood.retain(|(_, at)| at.y < view.y + view.height && at.y + at.height > view.y);
+  goes_to(stage, 1000, plays);
+  let mut frames = Vec::new();
+  for _ in 0..12 {
+    stage.backstage.settle();
+    screen.turn();
+    frames.push(rows(screen));
+    screen.wait(Duration::from_millis(TICK));
+  }
+  let place = |frame: &[(String, ElementRect)], row: &str| {
+    let mut rows = frame.iter();
+    rows.find_map(|(id, at)| (id == row).then_some(*at))
+  };
+  let last = frames.last().unwrap();
+  let left = stood.iter().find(|(row, _)| place(last, row).is_some());
+  let (row, stood) = left.unwrap_or_else(|| panic!("{when}: nothing is left of {stood:?} in {last:?}"));
+  if row == "at-work" && place(last, row).is_some_and(|at| stood.y + at.height <= view.y) {
+    assert!(
+      !screen.is_there("lines-end"),
+      "{when}: only its open steps were in view, and it is folded"
+    );
+    return;
+  }
+  let stands: Vec<_> = frames.iter().map(|frame| place(frame, row).map(|at| at.y)).collect();
+  assert_eq!(stands, vec![Some(stood.y); stands.len()], "{when}: {row}");
+}
+
+fn plays_with_open_steps(above_the_end: f32) {
+  for (height, thinks) in [(600, false), (600, true), (900, false), (900, true)] {
+    let stage = begun("Look.");
+    let mut screen = Screen::on(&stage);
+    screen.resize(1536, height);
+    screen.open(CSV);
+    goes_to(&stage, 0, |chat| {
+      chat.text("I look.");
+      let steps = json!([{ "step": "Find it", "status": "in_progress" }, { "step": "Mend it", "status": "pending" }]);
+      chat.uses("plan", "update_plan", json!({ "plan": steps }), "Done.");
+      if thinks {
+        chat.step(Step::Thought("A clue says that a row is lost.\n".repeat(6)));
+      }
+      searches_through_all(chat, "first");
+    });
+    screen.awaits("12 steps");
+    if thinks {
+      let thought = done_line(&mut screen, "Thought");
+      screen.click(&thought);
+      screen.awaits("A clue says");
+    }
+    screen.click("at-work");
+    done_line(&mut screen, "first 11");
+    let plays = |screen: &mut Screen<'_>, when: &str, plays: &mut dyn FnMut(&mut Conversation)| {
+      scrolls_to_the_end(screen);
+      screen.scroll("lines", -above_the_end);
+      screen.settle();
+      let when = format!("{when}, {above_the_end} above the end at {height}, with a thought: {thinks}");
+      if above_the_end == 0.0 {
+        goes_to(&stage, 1000, plays);
+        stays_at_the_end(&stage, screen, &when);
+      } else {
+        assert!(screen.is_there("lines-end"), "{when}");
+        moves_nothing(&stage, screen, &when, plays);
+      }
+    };
+    let opens_the_grey_line = |screen: &mut Screen<'_>| {
+      scrolls_to_the_end(screen);
+      let grey = done_line(screen, "12 searches");
+      screen.wait(Duration::from_secs(1));
+      screen.click(&grey);
+      screen.settle();
+      assert_eq!(screen.said(&grey, "a11y_expanded").as_deref(), Some("true"));
+    };
+
+    let mut question = 0;
+    plays(&mut screen, "an approval", &mut |chat| {
+      question = asks_to_run(chat, "build")
+    });
+    opens_the_grey_line(&mut screen);
+    plays(&mut screen, "the yes", &mut |chat| {
+      chat.answered(question, Reply::Decision(Decision::Allow { offer: None }));
+      chat.gives("build", "Exit code 0 after 1.0 s.");
+    });
+    scrolls_to_the_end(&mut screen);
+    assert_eq!(screen.said("at-work", "a11y_expanded").as_deref(), Some("true"));
+    plays(&mut screen, "a text", &mut |chat| chat.text("There it is."));
+    opens_the_grey_line(&mut screen);
+    plays(&mut screen, "the end of the turn", &mut |chat| chat.ends(Ended::Done));
+  }
+}
+
+#[test]
+fn at_work_open_steps_move_nothing_for_who_reads_at_the_top() {
+  plays_with_open_steps(1_000_000.0);
+}
+
+#[test]
+fn at_work_open_steps_move_nothing_for_who_reads_in_the_middle() {
+  for above_the_end in [200.0, 60.0] {
+    plays_with_open_steps(above_the_end);
+  }
+}
+
+#[test]
+fn at_work_room_below_a_chat_that_got_shorter_goes_as_one_scrolls_or_writes() {
+  for writes in [false, true] {
+    let stage = with_a_plan_and_steps();
+    let mut screen = Screen::on(&stage);
+    screen.resize(1536, 600);
+    screen.open(CSV);
+    screen.awaits("12 steps");
+    screen.click("at-work");
+    done_line(&mut screen, "first 11");
+    scrolls_to_the_end(&mut screen);
+    screen.scroll("lines", -200.0);
+    screen.settle();
+    moves_nothing(&stage, &mut screen, "a text", |chat| chat.text("There it is."));
+    let stood = screen.bounds("at-work").y;
+    if writes {
+      stage.chat(CSV, |chat| chat.said("Go on."));
+    } else {
+      scrolls_to_the_end(&mut screen);
+    }
+    screen.settle();
+    assert!(!screen.is_there("lines-end"));
+    if !writes {
+      let (last, view) = (screen.bounds("at-work"), screen.bounds("lines-in-sight"));
+      let below = view.y + view.height - last.y - last.height;
+      assert!(last.y > stood, "{last:?}, before {stood}");
+      assert!((0.0..60.0).contains(&below), "{last:?} in {view:?}");
+    }
+  }
+}
+
+#[test]
+fn at_work_open_steps_leave_a_chat_at_its_end() {
+  plays_with_open_steps(0.0);
+}
+
 #[test]
 fn at_work_the_line_keeps_the_focus_whatever_it_says_and_hands_it_to_the_message_box() {
   let stage = begun("Look.");

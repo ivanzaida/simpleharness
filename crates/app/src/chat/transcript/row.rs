@@ -218,7 +218,12 @@ impl Component for BehindTheBox {
     let covered = reading.covered_below().get();
     let row = Column::new().width(ALL);
     match has {
-      Behind::Room { more } => row.height(more + covered),
+      Behind::Room { more } => {
+        let room = Column::new().width(ALL).height(reading.room().get());
+        row
+          .padding_top(more + covered)
+          .child(room.ref_element(reading.laid_out_room().clone()))
+      }
       // What takes the focus is scrolled by lurq to where nothing that sticks to the edge covers it, and lurq knows of nothing
       // else that lies there.
       Behind::KeepsClear => row.height(0.0).sticky(Sticky::bottom(covered)),
@@ -258,6 +263,7 @@ pub struct LineRow {
   key: Option<Key>,
   reading: Reading,
   element: ElementRef,
+  placed: Option<(String, u64)>,
   pointed: Pointed,
   part: Option<Part>,
   goes_with_the_edited: Option<Memo<bool>>,
@@ -275,6 +281,9 @@ impl Component for LineRow {
       ..
     } = ctx.props::<RowProps>().clone();
     let key = item.key();
+    let element = ElementRef::new();
+    let is_a_row = !matches!(item, Item::Bottom(_) | Item::RoomBehindTheBox { .. });
+    let placed = is_a_row.then(|| (item.name(), reading.row_comes(item.name(), &element)));
     let desk = Desk::of(ctx);
     if let Some(Key::Entry(entry)) = key {
       let link = ctx.props::<RowProps>().on_press.clone();
@@ -327,7 +336,8 @@ impl Component for LineRow {
       words,
       key,
       reading,
-      element: ElementRef::new(),
+      element,
+      placed,
       pointed: Pointed::of(ctx),
       part: item.part(),
       goes_with_the_edited,
@@ -366,7 +376,6 @@ impl Component for LineRow {
             thought: first,
             part: *part,
             words,
-            nested: false,
           });
         let row = column(props.of.helper, above_part(*part)).child(words);
         return dims(around(props.of.helper, self.watched(row)))
@@ -472,6 +481,9 @@ impl Component for LineRow {
   }
 
   fn on_unmounted(&self) {
+    if let Some((name, number)) = &self.placed {
+      self.reading.row_leaves(name, *number);
+    }
     if let Some(part) = self.part {
       self.pointed.is_gone(part);
     }

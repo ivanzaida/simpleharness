@@ -27,11 +27,11 @@ use self::in_page::{InPage, is_beside};
 use self::output::{AnsweredProps, Printing, PrintingProps, forget};
 use crate::chat::picture::{AtEnd, AtEndProps, small};
 use crate::chat::title::TitleNow;
-use crate::chat::transcript::reading::{AtWork, Reading};
+use crate::chat::transcript::reading::Reading;
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat};
 use crate::place::{Pane, Place, Side};
-use crate::story::{Key, Line, Message, Opens, Says, Step, Unread};
+use crate::story::{Line, Message, Opens, Says, Step, Unread};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -79,7 +79,6 @@ pub struct StepLine {
   link: Shown,
   title: TitleNow,
   element: ElementRef,
-  placed: Option<(Reading, Key, u64)>,
   on_press: Arc<dyn Fn() + Send + Sync>,
   on_link: Arc<dyn Fn(usize) + Send + Sync>,
 }
@@ -95,15 +94,9 @@ impl Component for StepLine {
       line,
       nested,
     } = ctx.props::<StepLineProps>().clone();
-    let (key, is_open) = (line.key, ctx.props::<StepLineProps>().is_open());
     let line = Arc::new(Mutex::new(line));
     let (element, of_link) = (ElementRef::new(), chat.clone());
     let reading = ctx.use_context::<Reading>();
-    let at_work = ctx.use_context::<AtWork>().is_some();
-    let placed = reading.clone().map(|reading| {
-      let number = reading.step(key, &element, nested, at_work, is_open);
-      (reading, key, number)
-    });
     let on_press = {
       let (desk, line, element) = (desk.clone(), line.clone(), element.clone());
       Arc::new(move || {
@@ -151,7 +144,6 @@ impl Component for StepLine {
       link: Shown::default(),
       title: TitleNow::default(),
       element,
-      placed,
       on_press,
       on_link,
     }
@@ -258,12 +250,6 @@ impl Component for StepLine {
       .ref_element(self.element.clone())
       .child(shown)
       .with_children(helped)
-  }
-
-  fn on_unmounted(&self) {
-    if let Some((reading, key, number)) = &self.placed {
-      reading.leaves(*key, *number);
-    }
   }
 }
 

@@ -3244,7 +3244,7 @@ fn before_group() -> Conversation {
 }
 
 #[test]
-fn transcript_keeps_visible_reads_in_place_when_an_edit_joins_them() {
+fn transcript_stays_at_its_end_when_an_edit_joins_visible_reads() {
   let mut chat = before_group();
   for path in ["first.rs", "middle.rs", "last.rs"] {
     chat.uses(path, "read_file", json!({"path":path}), "contents");
@@ -3256,6 +3256,7 @@ fn transcript_keeps_visible_reads_in_place_when_an_edit_joins_them() {
   screen.click("at-work");
   let middle = step(&mut screen, "Read middle.rs");
   screen.settle();
+  assert!(!screen.is_there("lines-end"));
   let y = screen.bounds(&middle).y;
 
   stage.chat(CSV, |chat| {
@@ -3266,7 +3267,12 @@ fn transcript_keeps_visible_reads_in_place_when_an_edit_joins_them() {
   let reads = step(&mut screen, "Explored 3 files");
   assert_eq!(screen.said(&reads, "a11y_expanded").as_deref(), Some("true"));
   assert!(screen.in_view(&middle) && screen.text(&middle).contains("middle.rs"));
-  assert_eq!(screen.bounds(&middle).y, y);
+  assert!(!screen.is_there("lines-end"));
+  assert_eq!(
+    screen.bounds(&middle).y,
+    y - STEP - BETWEEN_LISTED,
+    "a line comes below it"
+  );
 
   screen.wait(Duration::from_secs(1));
   screen.click(&reads);
@@ -3282,7 +3288,7 @@ fn transcript_keeps_visible_reads_in_place_when_an_edit_joins_them() {
 }
 
 #[test]
-fn transcript_keeps_output_in_view_when_it_gains_a_parent() {
+fn transcript_stays_at_its_end_when_visible_output_gains_a_parent() {
   for count in [1, 3] {
     let mut chat = before_group();
     for i in 1..=count {
@@ -3306,12 +3312,19 @@ fn transcript_keeps_output_in_view_when_it_gains_a_parent() {
     let report = format!("report {count}");
     screen.awaits(&report);
     screen.settle();
+    screen.scroll("lines", 1_000_000.0);
+    screen.settle();
     let y = screen.bounds(&output).y;
     stage.chat(CSV, |chat| over(chat, count + 1, 0));
     let group = step(&mut screen, &format!("Ran {} commands", count + 1));
     screen.settle();
     assert!(screen.shows(&report) && screen.in_view(&output), "{}", screen.texts());
-    assert_eq!(screen.bounds(&output).y, y);
+    assert!(!screen.is_there("lines-end"));
+    assert_eq!(
+      screen.bounds(&output).y,
+      y - STEP - BETWEEN_LISTED,
+      "a line comes below it"
+    );
     assert_eq!(screen.said(&group, "a11y_expanded").as_deref(), Some("true"));
     if count == 3 {
       let twice = step(&mut screen, "2 times");

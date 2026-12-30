@@ -193,7 +193,6 @@ pub struct ThoughtPart {
   pub thought: u64,
   pub part: usize,
   pub words: Arc<str>,
-  pub nested: bool,
 }
 
 impl From<ThoughtPart> for Element {
@@ -202,22 +201,13 @@ impl From<ThoughtPart> for Element {
   }
 }
 
-struct ThoughtPartRow {
-  element: ElementRef,
-  placed: Option<(Reading, Key, u64)>,
-}
+struct ThoughtPartRow;
 
 impl Component for ThoughtPartRow {
   type Props = ThoughtPart;
 
-  fn create(ctx: &mut Ctx) -> Self {
-    let of = ctx.props::<ThoughtPart>().clone();
-    let (element, key) = (ElementRef::new(), Key::Thought(of.thought, of.part));
-    let placed = ctx.use_context::<Reading>().map(|reading| {
-      let number = reading.step(key, &element, of.nested, false, true);
-      (reading, key, number)
-    });
-    Self { element, placed }
+  fn create(_: &mut Ctx) -> Self {
+    Self
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -226,16 +216,7 @@ impl Component for ThoughtPartRow {
       id: format!("step-{}", Key::Thought(of.thought, of.part)).into(),
       words: of.words.clone(),
     };
-    Column::new()
-      .width(ALL)
-      .ref_element(self.element.clone())
-      .child(thought)
-  }
-
-  fn on_unmounted(&self) {
-    if let Some((reading, key, number)) = &self.placed {
-      reading.leaves(*key, *number);
-    }
+    Column::new().width(ALL).child(thought)
   }
 }
 
@@ -271,7 +252,6 @@ pub(super) fn draw(
         thought: thought.first,
         part,
         words: words.into(),
-        nested: true,
       })
     });
     line = line.below(Column::new().width(ALL).with_children(parts));

@@ -114,10 +114,7 @@ impl Whose<'_> {
 
   /// They had a line of their own while a question was open.
   fn goes_into_the_line_at_work(&self, gone: &[Arc<Line>], work: &AtWork) {
-    let is_there = |line: &&Arc<Line>| {
-      let key = entry_in(line);
-      matches!(line.says, Says::Step(_)) && work.made.lines.iter().any(|made| has(made, key))
-    };
+    let is_there = |line: &&Arc<Line>| matches!(line.says, Says::Step(_)) && has_any(&work.made.lines, line);
     let (mut had_a_line, mut was_open) = (false, false);
     for line in gone.iter().filter(is_there) {
       let fold = self.chat.fold(line.key);
@@ -134,13 +131,14 @@ impl Whose<'_> {
   }
 }
 
-fn entry_in(line: &Line) -> Key {
-  match &line.says {
+/// A thought in it can stay outside of the line at work.
+fn has_any(lines: &[Arc<Line>], of: &Line) -> bool {
+  match &of.says {
     Says::Step(Step {
       opens: Opens::Steps(inside),
       ..
-    }) => inside.first().map_or(line.key, |line| entry_in(line)),
-    _ => line.key,
+    }) => inside.iter().any(|line| has_any(lines, line)),
+    _ => lines.iter().any(|line| has(line, of.key)),
   }
 }
 
