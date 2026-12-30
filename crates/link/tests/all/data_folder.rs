@@ -130,6 +130,7 @@ fn data_folder_goes_back_only_as_long_as_nobody_has_worked_in_the_new_one() {
   let before = Before {
     folder: old.clone(),
     mark,
+    database: String::new(),
   };
   let mut place = Place {
     folder: new.clone(),
@@ -179,6 +180,7 @@ fn data_folder_with_another_folder_in_its_place_is_none_of_ours() {
     before: Some(Before {
       folder: old.clone(),
       mark: Mark::of(&old).unwrap(),
+      database: String::new(),
     }),
     filled: Some(filled),
     ..Place::default()

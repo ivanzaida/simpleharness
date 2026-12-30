@@ -87,8 +87,7 @@ pub fn follows_the_move(ctx: &mut Ctx, desk: &Desk) {
 fn closes_to_come_back(desk: &Desk) {
   let own = desk.clone();
   desk.spawn(async move {
-    let is_minimized = own.window.info().is_minimized;
-    own.known.leaves_for_a_moment(is_minimized).await;
+    own.known.leaves_for_a_moment().await;
     closing::close(&own);
   });
 }

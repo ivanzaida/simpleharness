@@ -77,11 +77,7 @@ pub enum Step {
 
 /// `goes_on` hears each step and says whether the person still wants it. After [`Step::Written`] nobody can take it back.
 pub fn moves(home: &Home, from: &Path, to: &Path, goes_on: &dyn Fn(Step) -> bool) -> Result<(), Stopped> {
-  let mut place = home.read().ok().flatten().unwrap_or_else(|| Place {
-    folder: from.into(),
-    is_begun: true,
-    ..Place::default()
-  });
+  let mut place = noted(home, from);
   if place.before.is_some() || place.filled.is_some() {
     return Err(told!("storage.left_over").into());
   }
@@ -105,6 +101,56 @@ pub fn moves(home: &Home, from: &Path, to: &Path, goes_on: &dyn Fn(Step) -> bool
   }
 }
 
+fn noted(home: &Home, from: &Path) -> Place {
+  home.read().ok().flatten().unwrap_or_else(|| Place {
+    folder: from.into(),
+    is_begun: true,
+    ..Place::default()
+  })
+}
+
+/// Before anything was begun.
+pub fn stays(home: &Home, from: &Path, why: Told) {
+  let place = Place {
+    not_moved: Some(why),
+    ..noted(home, from)
+  };
+  if let Err(error) = home.write(&place) {
+    tracing::warn!(%error, "the next start does not say why the data were not moved");
+  }
+}
+
+/// As long as the file that this gives is open nobody can remove or replace it, so what is opened next is the one that was looked at.
+pub fn holds_what_was_moved(home: &Home, folder: &Path) -> Result<Option<File>, Told> {
+  let place = home.read().ok().flatten();
+  let place = place.filter(|place| data_folder::is_same(&place.folder, folder));
+  let Some((before, is_begun)) = place.and_then(|place| Some((place.before?, place.is_begun))) else {
+    return Ok(None);
+  };
+  let another = || told!("storage.another_database", folder = shown(folder));
+  let held = patiently(is_in_use, || {
+    system::stays_there(OpenOptions::new().read(true)).open(folder.join(data_folder::DATABASE))
+  });
+  let held = held.map_err(|_| another())?;
+  let is_it = match is_begun {
+    true => data_folder::holds_data(folder),
+    false => database_in(folder).is_ok_and(|now| now == before.database),
+  };
+  is_it.then_some(Some(held)).ok_or_else(another)
+}
+
+/// With its log, in which something can still stand after a crash.
+pub fn database_in(folder: &Path) -> io::Result<String> {
+  let mut piece = vec![0; AT_ONCE];
+  let mut digest = digest_of(&folder.join(data_folder::DATABASE), &mut piece)?;
+  match digest_of(&folder.join(format!("{}-wal", data_folder::DATABASE)), &mut piece) {
+    Ok(log) => digest.extend(log),
+    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+    Err(error) => return Err(error),
+  }
+  Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
 fn fills(
   home: &Home,
   place: &mut Place,
@@ -116,10 +162,8 @@ fn fills(
   // Once more, for the move can have waited for hours.
   fits(from, to, size(from))?;
   let not_writable = |error: io::Error| told!("storage.not_writable", folder = shown(to), why = &error);
-  let before = Before {
-    folder: from.into(),
-    mark: Mark::of(from).map_err(|error| told!("storage.not_read", file = shown(from), why = &error))?,
-  };
+  let not_read = |error: io::Error| told!("storage.not_read", file = shown(from), why = &error);
+  let mark = Mark::of(from).map_err(not_read)?;
   let is_there = to.is_dir();
   let around = to.ancestors().find(|around| around.is_dir()).unwrap_or(to);
   let mut filled = Filled {
@@ -155,6 +199,11 @@ fn fills(
   filled.is_copied = true;
   place.filled = Some(filled.clone());
   note(home, place)?;
+  let before = Before {
+    folder: from.into(),
+    mark,
+    database: database_in(from).map_err(not_read)?,
+  };
   puts_in_place(&all, &stage, to, goes_on)?;
   fs::remove_dir(&stage).map_err(not_writable)?;
   let new = Place {

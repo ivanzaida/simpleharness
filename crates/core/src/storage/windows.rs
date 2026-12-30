@@ -13,11 +13,12 @@ use std::sync::Arc;
 
 use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::Storage::FileSystem::{
-  FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, GetDiskFreeSpaceExW, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+  FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE, GetDiskFreeSpaceExW,
+  MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
 use windows_sys::core::BOOL;
 
-pub use self::browsers::{ends_browsers_in, has_browsers_in};
+pub use self::browsers::{browsers_in, ends_our_browser};
 use super::Opens;
 use crate::process::let_children_outlive_this_program;
 use crate::tools::path::is_junction;
@@ -75,6 +76,10 @@ pub fn puts(from: &Path, to: &Path) -> io::Result<()> {
 
 pub fn only_ours(options: &mut OpenOptions) -> &mut OpenOptions {
   options.share_mode(0)
+}
+
+pub fn stays_there(options: &mut OpenOptions) -> &mut OpenOptions {
+  options.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
 }
 
 pub fn links(like: &Path, target: &Path, link: &Path) -> io::Result<()> {

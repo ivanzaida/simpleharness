@@ -60,6 +60,7 @@ use room::{Agents, OfSettings, Parts, Room, Which, begun, can_be_used, prepare_m
 use rooms::{AtDoor, Rooms};
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
+use simpleharness_link::data_folder::Home;
 use standstill::Standstill;
 use storing::Storing;
 use timekeeper::Timekeeper;
@@ -188,17 +189,21 @@ impl Work {
     let logs = folder.join("calls");
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
     let turns = Turns::of(folder);
+    let (small_file, within) = (storage.as_ref().map(|means| means.home.clone()), folder.to_owned());
     let store = spawn_blocking(move || {
+      let moved = small_file.map(|home| storage::holds_what_was_moved(&Home::new(home, None), &within));
+      let moved = moved.transpose()?.flatten();
       let made = std::fs::create_dir_all(&needed);
       let folder = needed.display().to_string();
       made.map_err(|error| told!("settings.folder", folder, why = &error))?;
       let store = Store::open(&file).map_err(|error| error.told())?;
       // No turn has begun, so what is there was left by a runner that was killed. In a folder that is not ours nothing may go.
       turns.sweep();
-      Ok(store)
+      Ok((store, moved))
     });
     let store = store.await.map_err(|_| told!("database.fault_at_start"))?;
-    let store = Arc::new(store.map_err(Told::whole)?);
+    let (store, moved) = store.map_err(Told::whole)?;
+    let store = Arc::new(store);
     let settings = SettingsStore::open(store.clone(), keys.clone(), folder).await;
     let settings = Arc::new(settings.map_err(|error| error.told().whole())?);
     let limits = Limits::open(store.clone(), settings.clone()).await;
@@ -224,6 +229,7 @@ impl Work {
     let data = storing::own_data(storage.as_ref(), folder);
     let storing = Storing::new(storage, data.clone());
     storing.begins().await.map_err(Told::whole)?;
+    drop(moved);
     removal::sweep(logs.clone(), all.iter().map(|chat| chat.id).collect()).await;
 
     let chats = Arc::new(chats);
@@ -869,7 +875,11 @@ impl Work {
       Ask::TakeBackScript { project, name } => project::take_back(&self.parts, project, &name).await?,
 
       Ask::Remember(value) => {
-        remembered::keep(&self.store, OF_THE_WINDOW, of_the_window(&value)?).await?;
+        let json = value.to_string();
+        if json.len() > MOST_OF_THE_WINDOW {
+          return Err(refused(told!("window.too_much_to_remember")));
+        }
+        remembered::keep(&self.store, OF_THE_WINDOW, json).await?;
       }
       Ask::Remembered => {
         let value = remembered::find(&self.store, OF_THE_WINDOW).await?;
@@ -1205,14 +1215,6 @@ impl Service for Work {
 
   fn hands_over(&self) -> bool {
     self.storing.is_ready()
-  }
-}
-
-fn of_the_window(value: &serde_json::Value) -> Result<String, Refusal> {
-  let json = value.to_string();
-  match json.len() > MOST_OF_THE_WINDOW {
-    true => Err(refused(told!("window.too_much_to_remember"))),
-    false => Ok(json),
   }
 }
 

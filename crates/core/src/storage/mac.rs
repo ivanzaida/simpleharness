@@ -8,17 +8,18 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::Opens;
+use super::browsers::Browsers;
 
 /// There they stay in Application Support.
 pub fn opens_the_app() -> Option<Arc<Opens>> {
   None
 }
 
-pub fn has_browsers_in(_: &Path) -> io::Result<bool> {
-  Ok(false)
+pub fn browsers_in(_: &Path) -> io::Result<Browsers> {
+  Ok(Browsers::default())
 }
 
-pub fn ends_browsers_in(_: &Path) -> io::Result<()> {
+pub fn ends_our_browser(_: &Path) -> io::Result<()> {
   Ok(())
 }
 
@@ -43,6 +44,10 @@ pub fn puts(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 pub fn only_ours(options: &mut OpenOptions) -> &mut OpenOptions {
+  options
+}
+
+pub fn stays_there(options: &mut OpenOptions) -> &mut OpenOptions {
   options
 }
 

@@ -4,13 +4,13 @@ use std::fs::{self, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::thread::sleep;
+use std::thread::{scope, sleep};
 use std::time::{Duration, Instant};
 
 use simpleharness_core::storage::{Step, Stopped};
 use tempfile::TempDir;
 
-use super::{Pc, seen};
+use super::{Pc, junction, seen};
 
 const HOLDS: &str = "SIMPLEHARNESS_TEST_HOLDS";
 const UNTIL: &str = "SIMPLEHARNESS_TEST_UNTIL";
@@ -31,9 +31,13 @@ struct Browser {
 
 impl Browser {
   fn starts(folder: &Path) -> Self {
+    Self::named("msedgewebview2.exe", folder)
+  }
+
+  fn named(name: &str, folder: &Path) -> Self {
     // Beside the tests, for a hard link does not reach another disk.
     let program = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
-    let engine = program.path().join("msedgewebview2.exe");
+    let engine = program.path().join(name);
     fs::hard_link(current_exe().unwrap(), &engine).unwrap();
     let (cookies, goes) = (folder.join(COOKIES), program.path().join("goes"));
     fs::create_dir_all(cookies.parent().unwrap()).unwrap();
@@ -127,6 +131,36 @@ fn storage_ends_only_its_own_browser_if_that_does_not_go() {
   let before = seen(&pc.old);
   assert_eq!(pc.starts(), pc.new);
   pc.only_the_new_one_is_there(&before);
+}
+
+#[test]
+fn storage_stays_where_a_browser_of_somebody_else_works_in_it() {
+  let is_in_use = |name: &str, profile: &dyn Fn(&Pc) -> PathBuf| {
+    let pc = Pc::new();
+    let mut own = Browser::starts(&pc.old.join("web/EBWebView"));
+    let mut another = Browser::named(name, &profile(&pc));
+    let Err(Stopped::Failed(why)) = pc.moves(&|_| true) else {
+      panic!("it moved")
+    };
+    assert_eq!(why.key, "storage.in_use");
+    assert!(another.still_runs() && own.still_runs());
+    drop((own, another));
+    assert_eq!(pc.home().read().unwrap().unwrap().not_moved, Some(why));
+    pc.only_the_old_one_is_there(&seen(&pc.old));
+  };
+  scope(|all| {
+    all.spawn(|| is_in_use("msedge.exe", &|pc| pc.old.join("profile of a test")));
+    all.spawn(|| is_in_use("msedgewebview2.exe", &|pc| pc.old.join("web/EBWebView/Default")));
+    all.spawn(|| is_in_use("chrome.exe", &|pc| pc.old.join("web/EBWebView")));
+    all.spawn(|| is_in_use("chrome.exe", &|pc| pc.old.join("to the project/profile")));
+    all.spawn(|| {
+      is_in_use("brave.exe", &|pc| {
+        let link = pc.all.path().join("link");
+        junction(&link, &pc.old);
+        link.join("nothing in it")
+      });
+    });
+  });
 }
 
 #[test]

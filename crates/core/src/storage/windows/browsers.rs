@@ -12,11 +12,16 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::Shell::CommandLineToArgvW;
 
+use simpleharness_link::data_folder::BROWSER;
+
 use crate::storage::below;
+use crate::storage::browsers::Browsers;
 use crate::update::processes;
 
-const BROWSERS: [&str; 3] = ["msedgewebview2.exe", "msedge.exe", "chrome.exe"];
-const ITS_FOLDER: &str = "--user-data-dir=";
+const ENGINE: &str = "msedgewebview2.exe";
+/// WebView2 makes it in the folder that it is given.
+const ITS_PROFILE: &str = "EBWebView";
+const SAYS_ITS_PROFILE: &str = "--user-data-dir=";
 const COMMAND_LINE: i32 = 60;
 /// The longest that Windows starts a program with, and what stands before it.
 const ROOM: usize = 2 * 32_768 + size_of::<UNICODE_STRING>();
@@ -26,50 +31,73 @@ unsafe extern "system" {
   fn NtQueryInformationProcess(process: HANDLE, what: i32, into: *mut c_void, length: u32, written: *mut u32) -> i32;
 }
 
-pub fn has_browsers_in(folder: &Path) -> io::Result<bool> {
-  let rights = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
-  Ok(!browsers_in(folder, rights)?.is_empty())
+enum Whose {
+  Ours,
+  Another,
 }
 
-pub fn ends_browsers_in(folder: &Path) -> io::Result<()> {
+pub fn browsers_in(folder: &Path) -> io::Result<Browsers> {
+  let mut found = Browsers::default();
+  for (_, whose) in all_in(folder, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE)? {
+    match whose {
+      Whose::Ours => found.is_ours = true,
+      Whose::Another => found.is_of_another = true,
+    }
+  }
+  Ok(found)
+}
+
+pub fn ends_our_browser(folder: &Path) -> io::Result<()> {
   let rights = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE | PROCESS_TERMINATE;
-  for browser in browsers_in(folder, rights)? {
-    // SAFETY: the handle is open. It is the one whose folder was looked at, whoever has its number by now.
-    unsafe { TerminateProcess(browser.as_raw_handle(), 1) };
+  for (process, whose) in all_in(folder, rights)? {
+    if let Whose::Ours = whose {
+      // SAFETY: the handle is open. It is the one whose folder was looked at, whoever has its number by now.
+      unsafe { TerminateProcess(process.as_raw_handle(), 1) };
+    }
   }
   Ok(())
 }
 
-/// Each says the folder it was started with, and so do the programs that it starts itself. One that cannot be asked belongs to
+/// A browser says the folder of its profile, and so do the programs that it starts itself. One that cannot be asked belongs to
 /// somebody else.
-fn browsers_in(folder: &Path, rights: u32) -> io::Result<Vec<OwnedHandle>> {
-  let is_a_browser = |name: &str| BROWSERS.iter().any(|browser| name.eq_ignore_ascii_case(browser));
-  let all = processes()?.into_iter().filter(|process| is_a_browser(&process.name));
-  let opened = all.filter_map(|process| {
+fn all_in(folder: &Path, rights: u32) -> io::Result<Vec<(OwnedHandle, Whose)>> {
+  let ours = folder.join(BROWSER).join(ITS_PROFILE);
+  let real = fs::canonicalize(folder).unwrap_or_else(|_| folder.into());
+  let mut all = Vec::new();
+  for process in processes()? {
     // SAFETY: a handle that is not null is ours to close.
-    unsafe {
+    let handle = unsafe {
       let handle = OpenProcess(rights, 0, process.number);
-      (!handle.is_null()).then(|| OwnedHandle::from_raw_handle(handle))
-    }
-  });
-  let is_ours = |browser: &OwnedHandle| {
+      if handle.is_null() {
+        continue;
+      }
+      OwnedHandle::from_raw_handle(handle)
+    };
     // SAFETY: the handle is open.
-    let has_ended = unsafe { WaitForSingleObject(browser.as_raw_handle(), 0) } == WAIT_OBJECT_0;
-    !has_ended && folder_of(browser).is_some_and(|own| is_within(&own, folder))
-  };
-  Ok(opened.filter(is_ours).collect())
+    let has_ended = unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) } == WAIT_OBJECT_0;
+    let Some(profile) = profile_of(&handle).filter(|_| !has_ended) else {
+      continue;
+    };
+    let is_exactly = below(&profile, &ours).is_some_and(|rest| rest.as_os_str().is_empty());
+    if is_exactly && process.name.eq_ignore_ascii_case(ENGINE) {
+      all.push((handle, Whose::Ours));
+    } else if is_within(&profile, folder, &real) {
+      all.push((handle, Whose::Another));
+    }
+  }
+  Ok(all)
 }
 
-fn is_within(own: &Path, folder: &Path) -> bool {
-  let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.into());
-  own.is_absolute() && (below(own, folder).is_some() || below(&real(own), &real(folder)).is_some())
+fn is_within(profile: &Path, folder: &Path, real: &Path) -> bool {
+  let leads_there = || fs::canonicalize(profile).is_ok_and(|profile| below(&profile, real).is_some());
+  profile.is_absolute() && (below(profile, folder).is_some() || leads_there())
 }
 
-fn folder_of(process: &OwnedHandle) -> Option<PathBuf> {
+fn profile_of(process: &OwnedHandle) -> Option<PathBuf> {
   let arguments = arguments_of(process)?;
   arguments
     .iter()
-    .find_map(|argument| argument.strip_prefix(ITS_FOLDER))
+    .find_map(|argument| argument.strip_prefix(SAYS_ITS_PROFILE))
     .map(PathBuf::from)
 }
 

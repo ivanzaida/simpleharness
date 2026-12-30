@@ -18,6 +18,8 @@ pub const DATABASE: &str = "simpleharness.db";
 pub const HOME: &str = "--home";
 const OF_THE_APP: &str = "simpleharness";
 pub const NAME: &str = "data";
+/// The one that the browser of the window works in.
+pub const BROWSER: &str = "web";
 /// Has the runner only say whether it could work in the folder.
 pub const CHECKS: &str = "--holds-data";
 
@@ -77,6 +79,9 @@ pub fn is_on_disk(folder: &Path, disk: u32) -> bool {
 pub struct Before {
   pub folder: PathBuf,
   pub mark: Mark,
+  /// The digest of what was copied, which the new folder has to begin with.
+  #[serde(default)]
+  pub database: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

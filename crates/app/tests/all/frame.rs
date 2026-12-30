@@ -1421,21 +1421,6 @@ fn frame_keeps_its_place() {
 }
 
 #[test]
-fn frame_that_comes_back_small_by_itself_is_shown_the_next_time() {
-  let stage = Stage::drawn();
-  stage.change(|world| world.remembered = Some(json!({ "is_minimized": true })));
-  let screen = Screen::on(&stage);
-  let is_minimized = screen.desk.known.remembered().is_minimized.clone();
-  assert!(is_minimized.get_untracked());
-  is_minimized.set(false);
-  let desk = screen.desk.clone();
-  drop(screen);
-  stage.block_on(desk.known.leave());
-  let left = stage.world(|world| world.remembered.clone()).unwrap();
-  assert_eq!(left["is_minimized"], false);
-}
-
-#[test]
 fn frame_comes_back_where_it_was() {
   let window = |x: i32| json!({ "x": x, "y": 60, "width": 1200, "height": 800, "is_maximized": true });
   let stage = Stage::drawn();

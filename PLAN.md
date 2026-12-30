@@ -941,10 +941,12 @@ Each step is one module or more.
        General, "Storage" says where that is and how much it holds, and "Move" takes it to another folder or drive. Whoever has data in
        `%LOCALAPPDATA%\simpleharness` from before goes on with it there until they move it. On a Mac it stays in Application Support.
      - A move waits for agents as an update does. Then the app closes and opens again by itself, and shows how far the move is. Nothing
-       is copied while the browser of the app still runs in the old folder. After 15 seconds what is left of it is ended, never another
-       browser of the person. If it stays all the same, nothing is moved, and the app says so.
-     - All of it is copied and compared, the app closes and opens on the new folder, and only then the old one is deleted. Whatever goes
-       wrong before that, or on Cancel, the app goes on with the old one, which is whole.
+       is copied before that window has said that it is there, nor while the browser of the app still runs in the old folder. After 15
+       seconds what is left of that browser is ended. Where another program has a profile in the folder, that one is left alone. If the
+       window does not come or something stays, nothing is moved, and the app says so.
+     - All of it is copied and compared, and the app closes and opens on the new folder. Meanwhile nothing is written into a database.
+       The old folder is deleted last: once a runner has opened the new database and found it to be the one that was copied. If it is
+       missing or another one, on Cancel and whatever else goes wrong before that, the app goes on with the old folder, which is whole.
      - A folder that has something in it gets one of its own inside, `simpleharness\data`, and the whole path is shown first. One on a
        network drive, in the present folder, with the data of another copy, without room or without the right to write is refused, and
        so is one on a drive that keeps nobody out, such as a stick with exFAT. The folder is open only to the person, Windows and its

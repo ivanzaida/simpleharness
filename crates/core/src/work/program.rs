@@ -53,7 +53,7 @@ pub fn run(folder: &Path, means: Means, path: Result<(), String>) -> ExitCode {
       tracing::info!("an update is installed");
       update.installs(folder);
     }
-    After::OpensTheApp => opens_the_app(storage.as_ref()),
+    After::OpensTheApp => _ = opens_the_app(storage.as_ref()),
   }
   tracing::info!("the runner ends");
   // Last of all: the next runner starts now.
@@ -61,10 +61,13 @@ pub fn run(folder: &Path, means: Means, path: Result<(), String>) -> ExitCode {
   code
 }
 
-fn opens_the_app(storage: Option<&storage::Means>) {
-  if let Some(Err(error)) = storage.map(|storage| (storage.opens_the_app)()) {
+fn opens_the_app(storage: Option<&storage::Means>) -> bool {
+  let Some(storage) = storage else { return false };
+  let opened = (storage.opens_the_app)();
+  if let Err(error) = &opened {
     tracing::error!(%error, "the app does not open again");
   }
+  opened.is_ok()
 }
 
 enum After {
@@ -102,10 +105,8 @@ async fn serve(pipe: &mut Pipe, folder: &Path, means: Means) -> (ExitCode, After
   };
   // With it the last connection to the database goes.
   drop(work);
-  let mover = Mover::begins(ready);
-  opens_the_app(storage.as_ref());
+  let mover = Mover::begins(ready, opens_the_app(storage.as_ref()));
   local::serve(pipe, mover.clone()).await;
-  mover.keeps_what_is_remembered().await;
   match mover.opens_the_app() {
     true => (ExitCode::SUCCESS, After::OpensTheApp),
     false => (ExitCode::SUCCESS, After::Nothing),

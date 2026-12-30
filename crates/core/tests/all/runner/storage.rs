@@ -38,6 +38,7 @@ async fn storage_is_not_worked_in_before_that_is_noted() {
     before: Some(Before {
       folder: old.clone(),
       mark: Mark::of(&old).unwrap(),
+      database: storage::database_in(&new).unwrap(),
     }),
     ..Place::default()
   };
@@ -54,6 +55,46 @@ async fn storage_is_not_worked_in_before_that_is_noted() {
   let work = Work::open(&new, means_in(&home)).await.unwrap();
   assert!(own.read().unwrap().unwrap().is_begun);
   work.close().await;
+}
+
+#[tokio::test]
+async fn storage_with_another_database_than_the_copied_one_is_neither_begun_nor_made() {
+  let all = tempfile::tempdir().unwrap();
+  let [home, old, new] = ["home", "old", "new"].map(|name| all.path().join(name));
+  for folder in [&old, &new] {
+    let work = Work::open(folder, means(Arc::new(OfSettings))).await.unwrap();
+    work.close().await;
+  }
+  let own = Home::new(&home, None);
+  let database = new.join(DATABASE);
+  let copied = storage::database_in(&new).unwrap();
+  let mut place = Place {
+    folder: new.clone(),
+    before: Some(Before {
+      folder: old.clone(),
+      mark: Mark::of(&old).unwrap(),
+      database: copied.clone(),
+    }),
+    ..Place::default()
+  };
+  let is_refused = async |place: &Place| {
+    own.write(place).unwrap();
+    let why = Work::open(&new, means_in(&home)).await.err().unwrap();
+    assert_eq!(why.key, "storage.another_database");
+    assert_eq!(own.read().unwrap().as_ref(), Some(place));
+  };
+  let mut another = fs::read(&database).unwrap();
+  *another.last_mut().unwrap() ^= 1;
+  fs::write(&database, &another).unwrap();
+  is_refused(&place).await;
+  assert_eq!(fs::read(&database).unwrap(), another);
+
+  fs::remove_file(&database).unwrap();
+  is_refused(&place).await;
+  place.is_begun = true;
+  is_refused(&place).await;
+  assert!(!database.exists());
+  assert!(old.join(DATABASE).exists());
 }
 
 #[tokio::test]

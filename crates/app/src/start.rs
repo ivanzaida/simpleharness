@@ -7,7 +7,7 @@ use std::{env, fs, panic};
 use lurq::app::wgpu_render::WgpuRenderEngine;
 use lurq::app::winit_shell::WinitWindow;
 use lurq::app::{App, Tree, Window};
-use simpleharness_link::data_folder::Home;
+use simpleharness_link::data_folder::{BROWSER, Home};
 use simpleharness_link::fault;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::{self, Texts, Words};
@@ -81,7 +81,7 @@ pub fn window() -> ExitCode {
   let web = Browser::new(
     {
       let data = data.clone();
-      move || Some(data.folder().ok()?.join("web"))
+      move || Some(data.folder().ok()?.join(BROWSER))
     },
     Clock::real(),
     Words::of_app(&app),
@@ -159,11 +159,7 @@ async fn show(desk: Desk, window: Window, is_made: Arc<Notify>) {
   icon::give_to(&window);
   size::restore(&desk);
   desk.window.set_visible(true);
-  if desk.known.remembered().is_minimized.get_untracked() {
-    // Shown later than this it would come up again.
-    desk.window.set_minimized(true);
-    signals::set(&desk.known.remembered().is_minimized, false);
-  }
+  desk.window.set_minimized(false);
 }
 
 fn told(is_driven: bool, name: &str) -> Option<PathBuf> {

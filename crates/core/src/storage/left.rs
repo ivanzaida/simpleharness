@@ -17,7 +17,10 @@ pub fn settles(home: &Home, folder: &Path) -> io::Result<bool> {
   if !is_same(&place.folder, folder) || !place.is_begun {
     return Ok(true);
   }
-  if let Some(Before { folder: before, mark }) = place.before.clone() {
+  if let Some(Before {
+    folder: before, mark, ..
+  }) = place.before.clone()
+  {
     match mark.find(&before) {
       Found::DiskAway => return Ok(false),
       Found::Gone => {}

@@ -275,8 +275,7 @@ impl Known {
   }
 
   /// As [`Self::leave`], but the window goes on. What it is doing is not waited for, for this is a part of it.
-  pub(crate) async fn leaves_for_a_moment(&self, is_minimized: bool) {
-    set(&self.0.remembered.is_minimized, is_minimized);
+  pub(crate) async fn leaves_for_a_moment(&self) {
     chats::put_back_all(self);
     remembered::save(self).await;
   }
@@ -1372,8 +1371,6 @@ pub struct Remembered {
   /// Before that the window stands where the system has put it, and `window` is not to be written.
   pub is_placed: Signal<bool>,
   pub window: Signal<Option<WindowPlace>>,
-  /// Only of one that comes back by itself. Whoever opens the app wants to see it.
-  pub is_minimized: Signal<bool>,
   pub seen: Signal<Arc<Seen>>,
   pub folded: Signal<Arc<BTreeSet<String>>>,
   pub used: Signal<Arc<[With]>>,
@@ -1387,7 +1384,6 @@ impl Default for Remembered {
       is_read: Signal::new(false),
       is_placed: Signal::new(false),
       window: Signal::new(None),
-      is_minimized: Signal::new(false),
       seen: Signal::new(Arc::default()),
       folded: Signal::new(Arc::default()),
       used: Signal::new(Arc::default()),

@@ -1,8 +1,11 @@
 use std::fs::{self, File};
 use std::path::Path;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use lurq::app::events::ClipboardContent;
 use simpleharness::data::{Data, OnThisComputer};
+use simpleharness::known::WindowPlace;
 use simpleharness_link::data_folder::{DATABASE, Home, holds_data};
 use simpleharness_link::runner::Runner;
 use simpleharness_link::storage::Stands;
@@ -188,7 +191,12 @@ fn whole_moves_its_data_away_from_a_browser_that_has_shown_a_page() {
     assert!(processes_in(all) > 0);
     assert!(matches!(stands(&window), Stands::Moving { done: 0, .. }));
     assert!(fs::read_dir(&disk).unwrap().next().is_none());
-    before.ends();
+    if is_open {
+      before.ends();
+    } else {
+      window.until("the runner has ended it", |_| processes_in(all) == 0);
+      before.ends();
+    }
     window = comes_back(&computer, window, opens);
     assert!(!window.shows("App data wasn’t moved"));
     assert!(computer.folder().starts_with(&disk) || computer.folder().starts_with(fs::canonicalize(&disk).unwrap()));
@@ -232,6 +240,85 @@ fn is_as_before(window: &mut Window, computer: &Computer, disk: &Path) {
   window.says("hello again");
   window.awaits("hello again");
   window.awaits_the_end();
+}
+
+#[test]
+fn whole_goes_back_if_the_moved_database_is_not_there_or_another_one() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let disk = computer.data().with_file_name("disk");
+    let (mut window, held) = holds_the_move_up(&computer, hands, &disk);
+    let place = WindowPlace {
+      x: 40,
+      y: 60,
+      width: 1000,
+      height: 700,
+      is_maximized: false,
+    };
+    window.desk.known.remembered().window.set(Some(place));
+    window.wait(DOUBLE);
+    drop(held);
+    window.closes_for_the_move();
+    computer.awaits_that_the_runner_opens_the_app();
+    let moved = disk.join(DATABASE);
+    match hands {
+      Hands::Mouse => fs::remove_file(&moved).unwrap(),
+      Hands::Keys => {
+        let mut another = fs::read(&moved).unwrap();
+        *another.last_mut().unwrap() ^= 1;
+        fs::write(&moved, another).unwrap();
+      }
+    }
+    let mut window = Window::open(&computer, hands);
+    window.awaits("App data wasn’t moved");
+    window.press("not-moved-close");
+    window.press("settings-back");
+    window.press("chat-1");
+    window.awaits("hello");
+    window.press("sidebar-settings");
+    is_as_before(&mut window, &computer, &disk);
+  });
+}
+
+fn begins_to_move(computer: &Computer, disk: &Path) {
+  fs::create_dir(disk).unwrap();
+  let mut window = Window::open(computer, Hands::Mouse);
+  moves_into(&mut window, disk, disk);
+  window.closes_for_the_move();
+  computer.awaits_that_the_runner_opens_the_app();
+}
+
+#[test]
+fn whole_moves_nothing_if_no_window_comes() {
+  let computer = Computer::with_the_project();
+  let disk = computer.data().with_file_name("disk");
+  begins_to_move(&computer, &disk);
+  computer.awaits_that_the_runner_opens_the_app();
+  let mut window = Window::open(&computer, Hands::Mouse);
+  window.awaits("App data wasn’t moved");
+  window.awaits("The window that shows the move did not open in time");
+  window.press("not-moved-close");
+  is_as_before(&mut window, &computer, &disk);
+}
+
+#[test]
+fn whole_moves_nothing_if_the_window_says_nothing() {
+  let computer = Computer::with_the_project();
+  let disk = computer.data().with_file_name("disk");
+  begins_to_move(&computer, &disk);
+  // Nobody draws it, so it never comes to the point where it says that it is there.
+  let window = Window::open(&computer, Hands::Mouse);
+  let home = Home::new(computer.data().with_file_name("home"), None);
+  let begun = Instant::now();
+  while home.read().unwrap().unwrap().not_moved.is_none() {
+    assert!(begun.elapsed() < Duration::from_secs(90), "it moves");
+    assert!(fs::read_dir(&disk).unwrap().next().is_none());
+    thread::sleep(DOUBLE);
+  }
+  let mut window = comes_back(&computer, window, || Window::open(&computer, Hands::Mouse));
+  window.awaits("App data wasn’t moved");
+  window.press("not-moved-close");
+  is_as_before(&mut window, &computer, &disk);
 }
 
 #[test]
