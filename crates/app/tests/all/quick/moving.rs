@@ -301,13 +301,12 @@ fn seen_at(screen: &Screen, (from, to): (f32, f32)) -> Vec<(f32, f32, f32)> {
 
 #[track_caller]
 fn assert_looks_the_same(before: &[(f32, f32, f32)], now: &[(f32, f32, f32)], when: &str) {
-  let is_same = |(one, other): (&(f32, f32, f32), &(f32, f32, f32))| {
-    (one.0 - other.0).abs() <= 1.0 && (one.1 - other.1).abs() <= 1.0 && (one.2 - other.2).abs() < 0.06
+  let differs = |(one, other): &(&(f32, f32, f32), &(f32, f32, f32))| {
+    (one.0 - other.0).abs() > 1.0 || (one.1 - other.1).abs() > 1.0 || (one.2 - other.2).abs() >= 0.06
   };
-  assert!(
-    before.len() == now.len() && before.iter().zip(now).all(is_same),
-    "{when}: {before:?}, then {now:?}"
-  );
+  let other = before.iter().zip(now).find(differs);
+  assert_eq!(other, None, "{when}: a letter jumps");
+  assert_eq!(before.len(), now.len(), "{when}: letters come or go");
 }
 
 fn live(lines: usize) -> Conversation {
@@ -371,9 +370,12 @@ fn quick_a_live_thought_opens_and_folds_above_the_line_at_work_which_stands_stil
       assert!(at.iter().all(|at| *at == stood), "{when}: {stood}, then {at:?}");
     };
 
+    let words = (stood - BETWEEN_PARTS - 6.0 * A_LINE, stood);
+    let seen = seen_at(&screen, words);
     folds(&mut screen);
     let begins = room_of_the_words(&mut screen);
     assert!((begins - open).abs() <= 1.0, "{when}: {open}, then {begins}");
+    assert_looks_the_same(&seen, &seen_at(&screen, words), &when);
     steady(&mut screen, FOLDS / 2);
     let folding = room_of_the_words(&mut screen);
     let faded = brightest(&screen, last_words);
@@ -394,7 +396,7 @@ fn quick_a_live_thought_opens_and_folds_above_the_line_at_work_which_stands_stil
     for passed in [OPENS / 4, OPENS * 5 / 8] {
       steady(&mut screen, passed);
       let before = room_of_the_words(&mut screen);
-      let words = (stood - before + BETWEEN_PARTS, stood);
+      let words = (stood - (before - folded), stood);
       let seen = seen_at(&screen, words);
       assert_eq!(seen.is_empty(), passed == OPENS / 4, "{when}: {seen:?}");
       screen.press_without_a_pointer("at-work");
@@ -418,14 +420,16 @@ fn quick_a_live_thought_opens_and_folds_above_the_line_at_work_which_stands_stil
     screen.after(Duration::ZERO);
     let turns = room_of_the_words(&mut screen);
     assert!((turns - half).abs() <= 1.0, "{when}: {half}, then {turns}");
-    steady(&mut screen, FOLDS / 2);
-    let before = (room_of_the_words(&mut screen), brightest(&screen, last_words));
+    steady(&mut screen, FOLDS / 4);
+    let before = room_of_the_words(&mut screen);
+    let words = (stood - (before - folded), stood);
+    let seen = seen_at(&screen, words);
+    assert!(!seen.is_empty(), "{when}");
     screen.press_without_a_pointer("at-work");
     screen.after(Duration::ZERO);
     let after = room_of_the_words(&mut screen);
-    assert!((after - before.0).abs() <= 1.0, "{when}: {before:?}, then {after}");
-    let now = brightest(&screen, last_words);
-    assert!((now - before.1).abs() < 0.05, "{when}: {before:?}, then {now}");
+    assert!((after - before).abs() <= 1.0, "{when}: {before}, then {after}");
+    assert_looks_the_same(&seen, &seen_at(&screen, words), &when);
     steady(&mut screen, OPENS);
     steady(&mut screen, OPENS);
     assert_eq!(room_of_the_words(&mut screen), open, "{when}");

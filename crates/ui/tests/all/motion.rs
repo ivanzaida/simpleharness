@@ -73,6 +73,19 @@ fn room_between(screen: &mut Screen) -> f32 {
   screen.bounds("below").y - screen.bounds("above").y - BAR
 }
 
+/// Also of what is on its way out, and has no name any more.
+fn seen_between(screen: &mut Screen) -> f32 {
+  let (from, to) = (BAR, screen.bounds("below").y);
+  let list = screen.drawn();
+  let letters = list.glyphs.iter().filter(|glyph| (from..to).contains(&glyph.y));
+  let seen = letters.map(|glyph| {
+    let around = list.layers.iter();
+    let around = around.filter(|layer| (layer.start_order..layer.end_order).contains(&glyph.order));
+    glyph.color[3] * around.map(|layer| layer.opacity).product::<f32>()
+  });
+  seen.fold(0.0, f32::max)
+}
+
 fn is_on_its_way(now: f32, from: f32, to: f32) -> bool {
   let (least, most) = (from.min(to), from.max(to));
   now > least + 1.0 && now < most - 1.0
@@ -106,13 +119,13 @@ fn motion_opens_and_folds_what_unfolds() {
 fn motion_of_what_unfolds_turns_round_from_where_it_is() {
   let (mut screen, now) = opens(false);
   turns(&mut screen, &now, true);
-  screen.after(OPENS / 4);
+  screen.after(OPENS / 2);
   let before = room_between(&mut screen);
-  let seen = screen.seen("inside-text");
+  let seen = seen_between(&mut screen);
   turns(&mut screen, &now, false);
   assert_eq!(room_between(&mut screen), before);
-  let begins = screen.seen("inside-text");
-  assert!((begins - seen).abs() < 0.05, "{seen}, then {begins}");
+  let begins = seen_between(&mut screen);
+  assert!(seen < 0.95 && (begins - seen).abs() < 0.05, "{seen}, then {begins}");
   screen.after(FOLDS / 2);
   let folding = room_between(&mut screen);
   assert!(is_on_its_way(folding, 0.0, before), "{folding} of {before}");

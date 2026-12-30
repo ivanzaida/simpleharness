@@ -503,9 +503,12 @@ impl Component for Unfolding {
     }
     let room = Column::new()
       .width(ALL)
-      .ref_element(self.moved.room.clone())
       .presence()
       .opacity(if is_open { 1.0 } else { 0.0 });
+    let room = match self.held_at_its_end {
+      Some(_) => room,
+      None => room.ref_element(self.moved.room.clone()),
+    };
     let room = if is_open { room } else { room.height(0.0) };
     let room = match is_open && !self.moved.moves() {
       true => room.overflow_visible(),
@@ -539,6 +542,8 @@ impl Component for Unfolding {
           Stack::new()
             .key("at-its-end")
             .width(ALL)
+            .flex_shrink(0.0)
+            .ref_element(self.moved.room.clone())
             .stack_align(StackAlignment::BottomStart)
             .child(Column::new().width(ALL).ref_element(at_its_end.clone()).child(held)),
         ),
