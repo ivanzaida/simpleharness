@@ -272,7 +272,10 @@ fn data_folder_is_noted_also_while_somebody_reads_where_it_is() {
     std::thread::sleep(std::time::Duration::from_millis(200));
     drop(reads);
   });
-  let begun = Place { is_begun: true, ..place };
+  let begun = Place {
+    is_begun: true,
+    ..place
+  };
   pc.home().write(&begun).unwrap();
   lets_go.join().unwrap();
   assert_eq!(pc.home().read().unwrap(), Some(begun));
