@@ -10,8 +10,8 @@ use lurq::node::dimension::Dimension;
 use simpleharness_ui::at_work::{self as drawn, AtWork, Does};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::motion::{
-  FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shown, TAKES_A_PLACE, folds_away, grows, room_above, room_beside,
-  unfolds,
+  FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shown, TAKES_A_PLACE, folds_away, grows, room_above,
+  room_beside, unfolds,
 };
 use simpleharness_ui::plan::{self, Plan, PlanState, PlanStep};
 use simpleharness_ui::step::{Opens, State, step};
@@ -628,7 +628,14 @@ fn motion_of_the_words_at_work_passes_over() {
   let (mut screen, now) = at_work("Reads", "1 s");
   let at_first = now.get_untracked();
   assert_eq!(screen.seen("step"), 1.0);
-  turns(&mut screen, &now, Now { says: "Writes", ..at_first });
+  turns(
+    &mut screen,
+    &now,
+    Now {
+      says: "Writes",
+      ..at_first
+    },
+  );
   let begins = brightest_left(&mut screen);
   screen.after(PASSES_OVER / 2);
   let half = brightest_left(&mut screen);

@@ -473,7 +473,9 @@ impl Component for Unfolding {
         held = held.exit_animation(Animation::new(STAYS).duration(FOLDS));
       }
       if let Some(from) = self.comes {
-        let comes = Animation::new(comes_from(from.seen)).duration(PASSES_OVER).easing(STANDARD);
+        let comes = Animation::new(comes_from(from.seen))
+          .duration(PASSES_OVER)
+          .easing(STANDARD);
         held = held.animation(comes.delay(CONTENT_COMES_AFTER).fill_mode(AnimationFillMode::Backwards));
       }
       held

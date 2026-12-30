@@ -323,7 +323,10 @@ fn quick_a_live_thought_opens_and_folds_above_the_line_at_work_which_stands_stil
     steady(&mut screen, FOLDS / 2);
     let folding = room_of_the_words(&mut screen);
     let faded = brightest(&screen, last_words);
-    assert!(folding < open - 1.0 && faded > 0.0 && faded < 0.9, "{when}: {folding}, {faded}");
+    assert!(
+      folding < open - 1.0 && faded > 0.0 && faded < 0.9,
+      "{when}: {folding}, {faded}"
+    );
     steady(&mut screen, FOLDS / 2);
     steady(&mut screen, OPENS);
     let folded = room_of_the_words(&mut screen);
@@ -336,7 +339,10 @@ fn quick_a_live_thought_opens_and_folds_above_the_line_at_work_which_stands_stil
     assert!((begins - folded).abs() <= 1.0, "{when}: {folded}, then {begins}");
     steady(&mut screen, OPENS / 2);
     let half = room_of_the_words(&mut screen);
-    assert!(folded + 1.0 < half && half < open - 1.0, "{when}: {folded}, {half}, {open}");
+    assert!(
+      folded + 1.0 < half && half < open - 1.0,
+      "{when}: {folded}, {half}, {open}"
+    );
     screen.press_without_a_pointer("at-work");
     screen.after(Duration::ZERO);
     let turns = room_of_the_words(&mut screen);
@@ -387,7 +393,10 @@ fn measures_of_the_frames_of_what_opens_in_a_long_chat() {
   let still = (0..2 * TIMES).map(|_| vec![took(|| screen.after(FRAME)); 2]);
   let still = still.collect();
   says("nothing moves", still);
-  for (what, line) in ["a thought", "a step", "a plan"].into_iter().zip(lowest_that_open(&mut screen)) {
+  for (what, line) in ["a thought", "a step", "a plan"]
+    .into_iter()
+    .zip(lowest_that_open(&mut screen))
+  {
     let (mut opens, mut folds) = (Vec::new(), Vec::new());
     for time in 0..2 * TIMES {
       let mut frames = vec![took(|| screen.press_without_a_pointer(&line))];
