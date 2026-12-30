@@ -1343,6 +1343,95 @@ runner of your computer, built with lurq: agents, files and keys stay on the com
 - **Before building:** a short trial of lurq on a real iPhone, with the keyboard, scrolling a long chat, dictation and the glass. It
   needs a Mac and an Apple developer account.
 
+## Relay
+
+Not in the first version, and drawn on the page `Relay`. A relay is a small server of the person's own, over which their devices meet from
+everywhere: to see on the phone who works on what while they are away from the PC, and to have the chats of several computers in one list.
+
+- **It only passes on.** Each device connects to it by itself, so no port is opened at home. What the devices say is encrypted from one to
+  the other: the relay sees which device is there, when, and how much it says, but no chat, no code and no name of a project.
+- **What that leaves open:** the phone gets its page from the relay, so whoever has taken over the server could give it another page. That is
+  accepted for a server of one's own, and only an app would close it.
+- **It keeps no chat.** What was said lies on the computer where the chat works, and is read from there each time: the last entries first,
+  older ones as one scrolls up, the output of a command and pictures only when they are opened. After a break only what is new comes. The
+  relay keeps the devices, their public keys and where their notices go, and whoever loses that only connects the devices anew.
+- **A computer that is off** can't be asked. The phone then shows what it had already loaded, with the time up to which it is true.
+- **Setting it up:** one program or container, started on a server with the name under which it is reached. Its log shows the line for the
+  first device, and a new one whenever that has expired, as long as no device is connected. A command on the server makes one at any
+  time, for whoever has lost all devices.
+- **The address** is typed nowhere twice. A line such as `relay.kim.dev/418206` holds the address and a code. It is pasted on the page
+  `Devices` of a computer, together with a name for that computer. A phone scans a QR code, which only opens the page, and types the
+  code there, for a page on the Home Screen of an iPhone knows nothing of what was open in the browser.
+- **A code** works once and for 10 minutes, and the relay lets nobody try many. The two devices make their keys from it in such a way that the
+  relay learns neither the code nor the keys, with a known method for short codes and none of our own.
+- **All computers are equal**, and each sees the same list. Any of them adds and removes a device. A removed one is told so, deletes what it
+  had of the others, for it may be a lost one, and gets in again only with a new code. "Disconnect" does the same with this computer.
+- **Nobody uses a computer before it was connected there.** The dialog says that the others can use it from then on, also while no window
+  is open. "Let my other devices use it" turns that off, and then this computer only sees the others.
+- **No window has to be open.** For a computer that others may use, a small program keeps the connection from the sign-in to Windows on, and
+  starts the runner when somebody needs it. Nobody could wake it from outside. Without a relay, or with the switch off, it is not there. After a
+  restart somebody has to sign in to Windows there once.
+- **What the phone shows:** the chats by what matters, not by computer: those that need you, those at work with what they are doing
+  now, those that are done today. Each has its project and its computer. A chat can be opened and read as it goes.
+- **It may only look at first.** What a phone may do is chosen on a computer and kept by each runner, so neither the phone nor the relay can
+  get around it. Allowing, answering, stopping and writing are the second step.
+  Until then a chat that waits shows what the agent wants, and says that it is answered at a computer.
+- **Notices** on the phone say that an agent needs you or is done. They go over the service of the maker of the phone, encrypted. On an
+  iPhone they need the page on the Home Screen, so it asks for that first, and for notices once it is connected.
+- **What it says to the phone is a format of its own**, small and able to grow, for a window and a runner have to be of the same version, and a
+  phone must not break with every update.
+- **When the relay doesn't answer**, each computer works on as before, and only the others are out of sight.
+- **In this order:** the relay, the codes and the encryption, with the phone that only looks; then the chats of several computers in one list; then
+  acting from the phone. Before that a trial: a phone sees a chat over a relay on a real server, also after the connection broke off.
+
+## On another computer
+
+Not in the first version, and drawn on the page `Another Computer`. Agents work on a computer that stays on, such as a mini PC, and the
+window on your PC shows their chats together with those of your PC. Files, accounts, keys, projects and chats stay on the computer
+that they belong to. The two meet over the relay.
+
+- **All chats stand in one list**, in the order in which you last wrote in them, whichever computer they are on. The window has a
+  connection for every computer at once. Of this PC nothing is said. A project that is only on another computer has the name of that one
+  at the end of its line in the sidebar. The title bar, the line under the message box and the search name the computer of a chat.
+- **The same project on two computers is one.** Each runner says with a project the address of its Git repository, `origin`, and where in
+  the repository the project lies. Different ways to write the same address count as one, and a name or a token in it is
+  left out. Whoever shows the projects puts those with the same address together: the relay can't, for it can't read them.
+  - Its chats then have a small screen in the sidebar if they are on another computer, and the tip over it names that one.
+  - Folders of different names go under the name of the repository.
+  - Two folders of one computer are never put together. Neither are forks, for they have another address.
+  - Without Git or without an `origin` they are two projects. Later the person can say that they are one, and take that back. The computers
+    keep it, not the relay.
+- **A new chat** in such a project has a choice of the computer under the message box, and remembers the last one. The choice shows the branch
+  of each and what is not committed. With the computer come its accounts, MCP servers and tools. A chat never moves to another one.
+- **Files are never kept in step** between the two: that is what Git is for.
+- **"Add project"** asks from which computer as soon as there are two.
+- **Settings:** Agents, Usage and MCP servers have a part for each computer, one below the other. General holds for all of them. What
+  belongs to one PC alone, such as where the app data lies, is that of the PC at which you sit.
+- **Notices** of all computers come on the PC at which you sit.
+- **At the other computer itself** the person installs the app as on any PC. Opened there, its window shows the same chats: what you
+  send from your PC appears there at once, and an approval can be given at either. Under the pointer a message that came from
+  another PC says from which. The chats of your PC are seen there as well, as long as it lets the other devices use it.
+  - Each PC keeps for itself what belongs to its window: its place and size, the open chat, what is folded, and what is written and not
+    sent. Today the runner keeps one of these for all windows, and the last one to save would overwrite the others.
+  - A notice comes only at the PC that was used last, and at none if somebody looks at the chat in any window.
+- **Agents there** can be installed from the page Agents: the command of their maker runs on that computer once you say so.
+- **Choosing a folder** there is a dialog of our own, for the one of Windows sees only this PC: its drives and folders, a path that
+  can be typed, a new folder, and a clone from Git. A click chooses a folder, a double click opens it, and the button names what it
+  takes. The same dialog chooses a trusted folder.
+- **What this PC can't open:** Explorer and an editor don't reach a folder there, so its path is copied instead. A page on `localhost` in
+  the side pane is that of the other computer and comes over the relay, as does the answer of a sign-in.
+- **When the connection goes**, the agents there go on. The window connects again by itself, first at once and then every minute, and
+  what it shows is marked with the time up to which it is true. The chats of that computer are dimmed and their small screen is
+  crossed out, and a project that is only there says "offline". That stays so after a new start of the window, which keeps their names.
+  Everything else works on. What you wrote stays in the box. A relay that doesn't answer is told apart from a computer that is away.
+- **Closing the window** asks nothing for what works on another computer, for it goes on.
+- **Another version there** is replaced as soon as nothing works, as on this PC. Until then only its chats can't be opened. An agent
+  that waits for an answer would hold that up for ever, so "Stop and update" is there as well.
+  If this window is the older one, it says so and offers to update this PC.
+- **Removing one** takes its chats out of the list. simpleharness, projects and chats stay there, and its agents go on.
+- **In this order:** one list of chats with the same project as one; choosing a folder. After that has been used for a while: cloning,
+  `localhost`, and saying oneself that two projects are one.
+
 ## Needed from you
 
 For step 5, and not before:
