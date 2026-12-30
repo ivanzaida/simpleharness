@@ -1,7 +1,9 @@
 use std::env;
-use std::io::{BufRead, BufReader, Read};
-use std::os::windows::io::AsRawHandle;
-use std::os::windows::process::CommandExt;
+use std::io::Read;
+#[cfg(windows)]
+use std::io::{BufRead, BufReader};
+#[cfg(windows)]
+use std::os::windows::{io::AsRawHandle, process::CommandExt};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::thread;
@@ -18,7 +20,9 @@ use simpleharness_core::question::Who;
 use simpleharness_link::on_screen::Act;
 use tokio::sync::oneshot;
 use tokio::time::timeout;
+#[cfg(windows)]
 use windows::Win32::Foundation::HANDLE;
+#[cfg(windows)]
 use windows::Win32::UI::HiDpi::{
   AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiAwarenessContextForProcess,
 };
@@ -30,6 +34,7 @@ pub mod engine;
 const PROGRAM: &str = env!("CARGO_BIN_EXE_simpleharness-hands");
 const HELPER: &str = "hands::hands_helper_that_serves";
 const SERVES: &str = "SIMPLEHARNESS_TEST_SERVES_HANDS";
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const MINUTE: Duration = Duration::from_secs(60);
 const LARGEST: Largest = Largest {
@@ -186,6 +191,7 @@ fn notes() -> App {
   MadeUp::new().app("Notes")
 }
 
+#[cfg(windows)]
 #[test]
 fn hands_see_each_monitor_in_its_own_scale() {
   let mut hands = Command::new(PROGRAM)
@@ -320,8 +326,10 @@ async fn hands_that_break_say_where_but_not_what() {
 
 #[test]
 fn hands_take_no_order_that_they_do_not_know() {
-  let mut hands = Command::new(PROGRAM)
-    .creation_flags(CREATE_NO_WINDOW)
+  let mut hands = Command::new(PROGRAM);
+  #[cfg(windows)]
+  hands.creation_flags(CREATE_NO_WINDOW);
+  let mut hands = hands
     .stdin(Stdio::piped())
     .stdout(Stdio::null())
     .stderr(Stdio::piped())

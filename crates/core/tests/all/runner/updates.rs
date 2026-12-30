@@ -24,6 +24,9 @@ use simpleharness_link::update::{Stands, Update};
 use tokio::runtime::Runtime;
 use tokio::time::sleep;
 
+#[cfg(target_os = "macos")]
+mod on_a_mac;
+
 use super::later::{MORNING, plan};
 use super::means;
 use super::near::{Near, near_in, until};
@@ -499,7 +502,11 @@ fn update_is_for_no_copy_that_the_installer_has_not_put_there() {
     let one = Screen::following(near).await;
     assert!(!now(&one).is_installed);
     assert_eq!(now(&one).version, env!("CARGO_PKG_VERSION"));
-    assert_eq!(one.refused(Ask::LookForUpdate).await.told.key, "update.not_installed");
+    let says = match cfg!(target_os = "macos") {
+      true => "update.not_installed_on_a_mac",
+      false => "update.not_installed",
+    };
+    assert_eq!(one.refused(Ask::LookForUpdate).await.told.key, says);
   });
 }
 
@@ -527,8 +534,13 @@ fn updated_once() -> World {
 }
 
 fn package_of(version: &str, near: &Near) -> PathBuf {
+  let ends = match (cfg!(target_os = "macos"), cfg!(target_arch = "aarch64")) {
+    (false, _) => "-x64.msi",
+    (true, true) => "-arm64.zip",
+    (true, false) => "-x86_64.zip",
+  };
   let previous = near.data().join("updates/previous");
-  previous.join(format!("simpleharness-{version}-x64.msi"))
+  previous.join(format!("simpleharness-{version}{ends}"))
 }
 
 #[test]
@@ -794,7 +806,10 @@ struct HandedOver {
 }
 
 fn hands_over() -> HandedOver {
-  let world = World::with(Some("1.0.2"));
+  hands_over_to(World::with(Some("1.0.2")), Path::new("nothing"))
+}
+
+fn hands_over_to(world: World, window: &Path) -> HandedOver {
   let source = json!({"From": {
     "address": world.shipmap.address,
     "key": Shipmap::key(),
@@ -826,7 +841,7 @@ fn hands_over() -> HandedOver {
   let package = does(json!({"Fetch": {"release": release, "into": world.folder.path()}}));
   let updates = world.folder.path().join("updates");
   std::fs::write(updates.join("going.json"), found["record"].to_string()).unwrap();
-  does(json!({"Install": {"release": release, "runner": runner.id(), "window": "nothing"}}));
+  does(json!({"Install": {"release": release, "runner": runner.id(), "window": window}}));
   HandedOver {
     package: package["file"].as_str().unwrap().into(),
     world,

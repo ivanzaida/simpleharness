@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
+#[cfg(windows)]
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use simpleharness_link::approval::Mode;
@@ -8,7 +10,9 @@ use simpleharness_link::later::{Every, First, When};
 use simpleharness_link::local::{Local, Pipe, PipeError};
 use simpleharness_link::messages::{Ask, Messages};
 use simpleharness_link::runner::RunnerError;
-use simpleharness_link::settings::{AgentKind, Change, NewAccount, Notify, Typed};
+#[cfg(windows)]
+use simpleharness_link::settings::Notify;
+use simpleharness_link::settings::{AgentKind, Change, NewAccount, Typed};
 use simpleharness_link::turn::Ended;
 use simpleharness_link::window::Link;
 use tokio::time::sleep;

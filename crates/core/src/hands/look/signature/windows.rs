@@ -19,7 +19,7 @@ use windows::Win32::Security::WinTrust::{
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
-use super::installed::package;
+use crate::hands::look::installed::package;
 
 const SHA256: usize = 32;
 

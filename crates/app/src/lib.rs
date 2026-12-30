@@ -16,7 +16,6 @@ mod first_thread;
 pub mod frame;
 pub mod icon;
 pub mod known;
-#[cfg(windows)]
 pub mod on_screen;
 pub mod outside;
 pub mod place;

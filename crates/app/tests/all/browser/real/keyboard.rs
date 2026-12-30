@@ -326,7 +326,7 @@ fn browser_real_page_is_gone_through_with_tab() {
 }
 
 #[test]
-fn browser_real_page_that_is_one_editor_is_come_back_to_with_tab() {
+fn browser_real_page_that_is_one_editor_is_come_back_to_with_a_key() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
@@ -338,10 +338,16 @@ fn browser_real_page_that_is_one_editor_is_come_back_to_with_tab() {
   window.rests();
   window.screen.write("Har");
   window.is_called("Written Har");
-  window.screen.click("browser-more");
-  window.screen.key("Esc");
-  window.screen.settle();
-  window.screen.key("Tab");
+  // Tab goes past a page of WebKit.
+  if IS_A_MAC {
+    window.screen.click(TEXT);
+    window.screen.key("F6");
+  } else {
+    window.screen.click("browser-more");
+    window.screen.key("Esc");
+    window.screen.settle();
+    window.screen.key("Tab");
+  }
   window.rests();
   window.screen.write("bour");
   window.is_called("Written Harbour");

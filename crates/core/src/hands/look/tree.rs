@@ -2,9 +2,8 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use windows::Win32::UI::Accessibility::*;
-
 use super::super::{Area, Control, Handle, Offer, Point, Tells};
+use super::kinds::*;
 
 const DEEPEST: usize = 200;
 const MOST_TOLD_APART: usize = 100_000;
@@ -46,6 +45,8 @@ pub struct Raw {
   pub range: Option<(f64, f64)>,
   /// `None` if the app does not tell.
   pub scrolled: Option<Scrolled>,
+  /// On a Mac it stands outside of all windows. What it holds can be pressed without opening it.
+  pub is_of_the_menu_bar: bool,
 }
 
 pub struct Part<'a> {
@@ -81,6 +82,8 @@ pub struct Node {
   pub has_focus: bool,
   pub handle: Handle,
   pub has_own_window: bool,
+  /// Nobody sees it in the window, and nothing there would lead to it.
+  pub is_always_told: bool,
   pub parent: Option<usize>,
   /// Behind the last one inside it.
   pub end: usize,
@@ -570,6 +573,9 @@ pub fn grow(window_and_popups: &[Part], is_minimized: bool, controls: &mut Contr
   controls.tell_apart(&mut nodes);
   let is_the_apps = |origin: &Origin| {
     let raws = &parts[origin.part].raws;
+    if raws[origin.raw].is_of_the_menu_bar {
+      return false;
+    }
     let parent = raws[origin.raw]
       .parent
       .map(|parent| UIA_CONTROLTYPE_ID(raws[parent].kind));
@@ -744,6 +750,7 @@ impl Growing<'_> {
       has_focus: raw.has_focus,
       handle: seen.handle,
       has_own_window: raw.has_own_window,
+      is_always_told: raw.is_of_the_menu_bar && parent.is_some_and(|parent| parent.kind != "menu item"),
       parent: None,
       end: 0,
       id: raw.id.clone(),

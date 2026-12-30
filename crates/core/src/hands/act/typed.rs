@@ -1,10 +1,9 @@
 use std::time::{Duration, Instant};
 
-use windows::Win32::UI::Accessibility::IUIAutomationElement;
-
 use super::automation::Automation;
 use super::keys::Sign;
 use super::{Aim, BEAT, lines};
+use crate::hands::look::Element;
 use crate::hands::{CameOut, Stop, Trouble};
 
 /// An app that is behind still changes its text, and one that has changed it by itself does not.
@@ -23,7 +22,7 @@ pub struct Typed {
 struct Field {
   which: u32,
   since: Instant,
-  element: IUIAutomationElement,
+  element: Element,
   before: String,
   selected: Option<String>,
   meant: String,

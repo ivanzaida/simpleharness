@@ -1,8 +1,14 @@
 use std::env;
 use std::path::Path;
 use std::process::Command;
+use std::sync::Arc;
+use std::time::Duration;
 
 use lurq_browser::WebPage;
+use simpleharness::web::Page;
+use tokio::runtime::Runtime;
+
+use super::still::Still;
 
 pub const PYTHON: &str = "python";
 pub const WISH: &str = "This page wants to know where you are.";
@@ -35,7 +41,37 @@ pub fn has_the_pages_fall(folder: &Path) {
   falls(folder, |_, command| command.contains("--type=renderer"));
 }
 
-pub fn falls(folder: &Path, which: impl Fn(u32, &str) -> bool) {
+pub const WAYS_TO_BE_MADE_ANEW: [&str; 2] = ["the browser has fallen", "the page did not come back where it was"];
+
+/// Gives what holds once the page is in another view.
+pub fn has_to_be_made_anew(
+  way: &str,
+  folder: &Path,
+  page: &Arc<dyn Page>,
+  runtime: &Runtime,
+) -> impl Fn(&dyn Page) -> bool + use<> {
+  if way == WAYS_TO_BE_MADE_ANEW[0] {
+    falls(folder, |_, command| !command.contains("--type="));
+  } else {
+    let still = Still::next_of(folder);
+    let has_come = || {
+      let answers = async { tokio::time::timeout(Duration::from_secs(2), page.is_used_by_keys()).await };
+      runtime.block_on(answers).is_ok()
+    };
+    let mut tries = 0;
+    while has_come() {
+      tries += 1;
+      assert!(tries < 8, "it came back each time");
+      falls(folder, |number, command| {
+        command.contains("--type=renderer") && !still.is(number)
+      });
+    }
+  }
+  // What was before is known only to the view that is gone.
+  |page| !page.can_go_back().get_untracked()
+}
+
+fn falls(folder: &Path, which: impl Fn(u32, &str) -> bool) {
   for process in processes_in(folder) {
     let (number, command) = process.split_once(' ').unwrap();
     if which(number.parse().unwrap(), command) {
