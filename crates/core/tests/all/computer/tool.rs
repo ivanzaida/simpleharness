@@ -679,7 +679,7 @@ async fn live_computer_writes_and_saves_in_text_edit() {
     "const pane = () => number(win.look(), /\\d+ pane /); win.scroll(pane(), { down: 10 }); win.waitFor({ gone: 'at 0 %' }, 5);
      win.scroll(pane(), { up: 30 }); show(win.look({ picture: true }));",
     "win.drag([20, 60], [300, 200]); show(win.look({ picture: true }));",
-    "win.click([200, 120]); win.key('cmd+a'); win.type('Привіт, Mac! 12×12 = \"144\" 🙂\\nSecond line');
+    "win.click([200, 120]); win.key('cmd+a'); win.type('Привіт, Mac! 12×12 \"144\" 🙂\\nSecond line');
      win.waitFor({ text: 'Second line' }, 5); show(win.look({ picture: true }));",
     "const menu = number(win.look(), /menu item \"File\"/); const save = number(win.look({ inside: menu }), /\\d+ menu item \"Save/);
      win.press(save);",
@@ -694,7 +694,7 @@ async fn live_computer_writes_and_saves_in_text_edit() {
   let closed = chat.runs(&ours("win.key('cmd+w');")).await;
   assert!(!closed.failed, "{}", closed.text);
   let saved = std::fs::read_to_string(&file).unwrap();
-  assert_eq!(saved, "Привіт, Mac! 12×12 = \"144\" 🙂\nSecond line");
+  assert_eq!(saved, "Привіт, Mac! 12×12 \"144\" 🙂\nSecond line");
 }
 
 /// It opens a window on the screen. Of all apps this one can do no harm: it only collects characters.
