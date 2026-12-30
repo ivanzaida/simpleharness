@@ -1,5 +1,5 @@
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -42,8 +42,6 @@ struct Seat {
   window: Window<Messages>,
   overview: Mutex<Option<Telling>>,
   looks: Mutex<Looks>,
-  /// It has nothing of the data open any more.
-  has_left: AtomicBool,
 }
 
 /// A chat that has to be read first is opened after what was asked behind it. So the numbers say what was meant last,
@@ -203,16 +201,6 @@ impl Windows {
     locked(&self.all).iter().any(is_there)
   }
 
-  pub fn leaves(self: &Arc<Self>, window: &Window<Messages>) {
-    self.seat(window).has_left.store(true, Ordering::Relaxed);
-  }
-
-  pub fn have_left(&self) -> bool {
-    let is_there = |seat: &Arc<Seat>| seat.window.gone().now_or_never().is_none();
-    let has_left = |seat: &Arc<Seat>| seat.has_left.load(Ordering::Relaxed) || !is_there(seat);
-    locked(&self.all).iter().all(has_left)
-  }
-
   pub fn leave_all(&self) {
     locked(&self.all).clear();
   }
@@ -228,7 +216,6 @@ impl Windows {
       window: window.clone(),
       overview: Mutex::default(),
       looks: Mutex::default(),
-      has_left: AtomicBool::new(false),
     });
     all.push(seat.clone());
     let (windows, window) = (Arc::downgrade(self), window.clone());

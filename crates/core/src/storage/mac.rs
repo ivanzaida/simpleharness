@@ -14,6 +14,14 @@ pub fn opens_the_app() -> Option<Arc<Opens>> {
   None
 }
 
+pub fn has_browsers_in(_: &Path) -> io::Result<bool> {
+  Ok(false)
+}
+
+pub fn ends_browsers_in(_: &Path) -> io::Result<()> {
+  Ok(())
+}
+
 pub fn free(folder: &Path) -> io::Result<u64> {
   let folder = CString::new(folder.as_os_str().as_bytes())?;
   // SAFETY: the text ends with a zero, and the structure is one of numbers only.

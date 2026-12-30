@@ -11,6 +11,7 @@ use tokio::time::timeout;
 use super::mover::Mover;
 use super::{Means, Work, log, storing};
 use crate::process::{Limit, leave_no_crash_report, limit_this_program, show_no_box};
+use crate::storage;
 use crate::update::Ready;
 
 /// A window that comes meanwhile has to wait this long for the next runner.
@@ -52,16 +53,18 @@ pub fn run(folder: &Path, means: Means, path: Result<(), String>) -> ExitCode {
       tracing::info!("an update is installed");
       update.installs(folder);
     }
-    After::OpensTheApp => {
-      if let Some(Err(error)) = storage.map(|storage| (storage.opens_the_app)()) {
-        tracing::error!(%error, "the app does not open again");
-      }
-    }
+    After::OpensTheApp => opens_the_app(storage.as_ref()),
   }
   tracing::info!("the runner ends");
   // Last of all: the next runner starts now.
   drop(pipe);
   code
+}
+
+fn opens_the_app(storage: Option<&storage::Means>) {
+  if let Some(Err(error)) = storage.map(|storage| (storage.opens_the_app)()) {
+    tracing::error!(%error, "the app does not open again");
+  }
 }
 
 enum After {
@@ -100,7 +103,9 @@ async fn serve(pipe: &mut Pipe, folder: &Path, means: Means) -> (ExitCode, After
   // With it the last connection to the database goes.
   drop(work);
   let mover = Mover::begins(ready);
+  opens_the_app(storage.as_ref());
   local::serve(pipe, mover.clone()).await;
+  mover.keeps_what_is_remembered().await;
   match mover.opens_the_app() {
     true => (ExitCode::SUCCESS, After::OpensTheApp),
     false => (ExitCode::SUCCESS, After::Nothing),

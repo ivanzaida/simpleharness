@@ -475,6 +475,7 @@ pub enum Ask {
   },
   /// Without effect once the app is about to open on the new folder.
   DoNotMove,
+  /// Said while they move, by a window that opens no browser until they lie there.
   LeavesData,
   SawNotMoved,
 

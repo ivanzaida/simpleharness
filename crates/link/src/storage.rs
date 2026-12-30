@@ -18,9 +18,10 @@ pub enum Stands {
   WhenDone {
     to: String,
   },
-  /// Each window ends its browser and says [`Ask::LeavesData`](crate::messages::Ask::LeavesData). It is cut off soon after, and
-  /// comes back.
+  /// Each window closes when it hears this, for its browser ends only with it, and the app opens again.
   Begins,
+  /// A window opens no browser meanwhile, and says so with [`Ask::LeavesData`](crate::messages::Ask::LeavesData). Before that nothing
+  /// is copied.
   Moving {
     done: u64,
     total: u64,

@@ -28,7 +28,7 @@ pub use courier::{Courier, ERRANDS, Program, Stop, aside, runs_errands};
 use previous::Package;
 use record::Record;
 #[cfg(windows)]
-pub(crate) use system::opens as opens_window;
+pub(crate) use system::{opens as opens_window, processes};
 
 use crate::agent::versions::Versions;
 use crate::here::past_proxy;

@@ -33,6 +33,7 @@ fn stands(desk: &Desk) -> Stands {
 #[derive(Clone, PartialEq)]
 enum Turn {
   Nothing,
+  Begins,
   Moves,
   Closes,
   NotMoved(Told),
@@ -42,19 +43,27 @@ pub fn follows_the_move(ctx: &mut Ctx, desk: &Desk) {
   let watched = desk.clone();
   let turn = ctx.memo(move || match stands(&watched) {
     Stands::AtRest | Stands::WhenDone { .. } => Turn::Nothing,
-    Stands::Begins | Stands::Moving { .. } => Turn::Moves,
+    Stands::Begins => Turn::Begins,
+    Stands::Moving { .. } => Turn::Moves,
     Stands::Over => Turn::Closes,
     Stands::NotMoved { why } => Turn::NotMoved(why),
   });
   let (desk, has_left) = (desk.clone(), AtomicBool::new(false));
   ctx.on_effect(move || match turn.get() {
+    Turn::Begins => {
+      desk.dialogs.open_over(Dialog::MovingData);
+      closes_to_come_back(&desk);
+    }
     Turn::Moves => {
       if !has_left.swap(true, Ordering::Relaxed) {
-        desk.dialogs.open_over(Dialog::MovingData);
-        leaves(&desk);
+        let is_shown = |opened: &Opened| *opened.dialog() == Dialog::MovingData;
+        if !desk.dialogs.all().with_untracked(|all| all.iter().any(is_shown)) {
+          desk.dialogs.open_over(Dialog::MovingData);
+        }
+        ends_the_browser(&desk);
       }
     }
-    Turn::Closes => closing::close(&desk),
+    Turn::Closes => closes_to_come_back(&desk),
     after @ (Turn::Nothing | Turn::NotMoved(_)) => {
       // Another runner is there: the one that moved them has fallen, and nobody opens the app again.
       if has_left.swap(false, Ordering::Relaxed) {
@@ -68,11 +77,19 @@ pub fn follows_the_move(ctx: &mut Ctx, desk: &Desk) {
   });
 }
 
-/// The browser has files of the data open, and what the window remembers goes into them.
-fn leaves(desk: &Desk) {
+/// Its browser goes on for as long as this program, and the runner opens the app again.
+fn closes_to_come_back(desk: &Desk) {
   let own = desk.clone();
   desk.spawn(async move {
-    own.known.leaves_for_a_moment().await;
+    let is_minimized = own.window.info().is_minimized;
+    own.known.leaves_for_a_moment(is_minimized).await;
+    closing::close(&own);
+  });
+}
+
+fn ends_the_browser(desk: &Desk) {
+  let own = desk.clone();
+  desk.spawn(async move {
     own.pages.end();
     own.clock.after(DRAWS_WITHOUT_PAGES).await;
     own.pages.end_the_browser();

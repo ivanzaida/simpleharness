@@ -157,13 +157,13 @@ fn ends(process: &OwnedHandle, patience: Duration) -> Option<u32> {
   }
 }
 
-struct Process {
-  number: u32,
+pub(crate) struct Process {
+  pub number: u32,
   parent: u32,
-  name: String,
+  pub name: String,
 }
 
-fn processes() -> io::Result<Vec<Process>> {
+pub(crate) fn processes() -> io::Result<Vec<Process>> {
   let mut entry = PROCESSENTRY32W {
     dwSize: size_of::<PROCESSENTRY32W>() as u32,
     ..Default::default()

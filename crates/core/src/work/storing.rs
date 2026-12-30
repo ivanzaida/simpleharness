@@ -22,7 +22,7 @@ use crate::storage::{self, Means, fits, look, settles, size};
 use crate::tools::path::OwnData;
 
 const LOOKS_AGAIN: Duration = Duration::from_millis(200);
-/// A window has to save what it remembers and to end its browser.
+/// A window has to save what it remembers and to close.
 const WINDOWS_HAVE: Duration = Duration::from_secs(30);
 /// The runner before this one and its programs still hold something of the old folder at first.
 const TRIES: u32 = 120;
@@ -55,7 +55,6 @@ pub struct Ready {
   pub size: u64,
   pub means: Means,
   pub is_cancelled: Arc<AtomicBool>,
-  pub is_seen: bool,
   /// Nothing begins any more until all of it has ended.
   _shut: Shut,
 }
@@ -284,8 +283,8 @@ impl Storing {
     };
     self.stands(Stands::Begins);
     let begun = Instant::now();
-    // One that hangs is cut off. If its browser goes on, the copy finds out.
-    while !around.windows.have_left() && begun.elapsed() < WINDOWS_HAVE {
+    // One that hangs is cut off, and its browser is ended before anything is copied.
+    while around.windows.is_anybody_there() && begun.elapsed() < WINDOWS_HAVE {
       sleep(LOOKS_AGAIN).await;
     }
     *locked(&self.ready) = Some(Ready {
@@ -295,7 +294,6 @@ impl Storing {
       size,
       means: of.means,
       is_cancelled: self.is_cancelled.clone(),
-      is_seen: around.windows.is_anybody_there(),
       _shut: shut,
     });
     Ok(true)
@@ -307,7 +305,7 @@ impl Storing {
       task.take();
       self.stands(Stands::AtRest);
     } else {
-      // Its windows have ended their browsers, so the app has to open again all the same.
+      // Its windows have closed, so the app has to open again all the same.
       self.is_cancelled.store(true, Ordering::Relaxed);
     }
   }

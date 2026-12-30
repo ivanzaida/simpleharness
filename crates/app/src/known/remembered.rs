@@ -49,6 +49,8 @@ pub struct Kept {
   #[serde(deserialize_with = "or_none")]
   window: Option<WindowPlace>,
   #[serde(deserialize_with = "or_none")]
+  is_minimized: bool,
+  #[serde(deserialize_with = "or_none")]
   seen: Option<Seen>,
   #[serde(deserialize_with = "or_none")]
   folded: BTreeSet<String>,
@@ -113,6 +115,7 @@ impl Kept {
       details: Some(inner.side.details().get_untracked()),
       pinned: inner.side.pinned(),
       window: remembered.window.get_untracked(),
+      is_minimized: remembered.is_minimized.get_untracked(),
       seen: Some(seen),
       folded: BTreeSet::clone(&remembered.folded.get_untracked()),
       used: remembered.used.get_untracked().to_vec(),
@@ -178,6 +181,7 @@ pub fn begin(known: &Known, kept: Kept) {
   if kept.window.is_some() && remembered.window.with_untracked(Option::is_none) {
     remembered.window.set(kept.window);
   }
+  set(&remembered.is_minimized, kept.is_minimized);
   // With nothing remembered, what there is was seen: else every chat would have a dot.
   let last_changed = || {
     let chats = inner.chats.get_untracked();

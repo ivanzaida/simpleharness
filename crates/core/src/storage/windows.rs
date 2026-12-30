@@ -1,3 +1,6 @@
+#[path = "windows/browsers.rs"]
+mod browsers;
+
 use std::env;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io;
@@ -14,6 +17,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 use windows_sys::core::BOOL;
 
+pub use self::browsers::{ends_browsers_in, has_browsers_in};
 use super::Opens;
 use crate::process::let_children_outlive_this_program;
 use crate::tools::path::is_junction;

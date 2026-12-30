@@ -159,6 +159,11 @@ async fn show(desk: Desk, window: Window, is_made: Arc<Notify>) {
   icon::give_to(&window);
   size::restore(&desk);
   desk.window.set_visible(true);
+  if desk.known.remembered().is_minimized.get_untracked() {
+    // Shown later than this it would come up again.
+    desk.window.set_minimized(true);
+    signals::set(&desk.known.remembered().is_minimized, false);
+  }
 }
 
 fn told(is_driven: bool, name: &str) -> Option<PathBuf> {

@@ -5,6 +5,7 @@ use lurq::app::events::ClipboardContent;
 use simpleharness::data::{Data, OnThisComputer};
 use simpleharness_link::data_folder::{DATABASE, Home, holds_data};
 use simpleharness_link::runner::Runner;
+use simpleharness_link::storage::Stands;
 use simpleharness_ui::presses::DOUBLE;
 
 use tokio::runtime::Runtime;
@@ -32,6 +33,25 @@ fn moves(window: &mut Window, to: &Path) {
   window.awaits("Move app data?");
   window.awaits(&to.join("simpleharness").join("data").display().to_string());
   window.press("move-begin");
+}
+
+/// It closes before the move and once more after it. Whoever comes late finds it done.
+fn comes_back(window: Window, opens: impl Fn() -> Window) -> Window {
+  window.closes_for_the_move();
+  let window = opens();
+  let stands = window
+    .desk
+    .known
+    .storage()
+    .get_untracked()
+    .map(|now| now.stands.clone());
+  match stands {
+    Some(Stands::Moving { .. } | Stands::Over) => {
+      window.closes_for_the_move();
+      opens()
+    }
+    _ => window,
+  }
 }
 
 #[test]
@@ -75,9 +95,7 @@ fn whole_moves_its_data_and_finds_all_of_it_there() {
     let seen = window.text("lines");
     window.until("the picture is in the chat", |window| pictures(window) == 1);
     moves(&mut window, &disk);
-    window.closes_for_the_move();
-
-    let mut window = Window::open(&computer, hands);
+    let mut window = comes_back(window, || Window::open(&computer, hands));
     let folder = computer.folder();
     let (new, now) = (
       fs::canonicalize(&folder),
@@ -130,8 +148,7 @@ fn whole_waits_with_the_move_until_the_agents_are_stopped() {
     assert!(holds_data(computer.data()) && !disk.join("simpleharness").exists());
     window.press("move-data");
     window.press("move-stop");
-    window.closes_for_the_move();
-    let mut window = Window::open(&computer, hands);
+    let mut window = comes_back(window, || Window::open(&computer, hands));
     assert!(computer.folder().starts_with(fs::canonicalize(&disk).unwrap()) || computer.folder().starts_with(&disk));
     window.press("settings-back");
     window.press("chat-1");

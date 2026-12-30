@@ -328,10 +328,12 @@ impl Work {
     let settings = (*self.parts.settings.now()).clone();
     let chats = self.parts.chats.all().await.unwrap_or_default();
     let chats = chats.into_iter().map(|chat| Shown { chat, commands: 0 });
+    let remembered = remembered::find(&self.store, OF_THE_WINDOW).await;
     Some(ToMove {
       ready,
       settings,
       chats: chats.collect(),
+      remembered: remembered.unwrap_or_default(),
     })
   }
 
@@ -867,11 +869,7 @@ impl Work {
       Ask::TakeBackScript { project, name } => project::take_back(&self.parts, project, &name).await?,
 
       Ask::Remember(value) => {
-        let json = value.to_string();
-        if json.len() > MOST_OF_THE_WINDOW {
-          return Err(refused(told!("window.too_much_to_remember")));
-        }
-        remembered::keep(&self.store, OF_THE_WINDOW, json).await?;
+        remembered::keep(&self.store, OF_THE_WINDOW, of_the_window(&value)?).await?;
       }
       Ask::Remembered => {
         let value = remembered::find(&self.store, OF_THE_WINDOW).await?;
@@ -931,7 +929,7 @@ impl Work {
         self.storing.moves(self.around(window), to, stops_everything)?;
       }
       Ask::DoNotMove => self.storing.take_back(),
-      Ask::LeavesData => self.windows.leaves(window),
+      Ask::LeavesData => {}
       Ask::SawNotMoved => self.storing.saw_not_moved(),
 
       Ask::Importable { at_start } => {
@@ -1202,6 +1200,14 @@ impl Service for Work {
 
   fn hands_over(&self) -> bool {
     self.storing.is_ready()
+  }
+}
+
+fn of_the_window(value: &serde_json::Value) -> Result<String, Refusal> {
+  let json = value.to_string();
+  match json.len() > MOST_OF_THE_WINDOW {
+    true => Err(refused(told!("window.too_much_to_remember"))),
+    false => Ok(json),
   }
 }
 

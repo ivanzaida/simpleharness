@@ -1,11 +1,15 @@
-//! Takes the place of [`Work`](super::Work) while the data move: nothing holds them open, and the windows still see how far it is.
+//! Takes the place of [`Work`](super::Work) while the data move: nothing holds them open, and the app, which opens again
+//! meanwhile, still sees how far it is.
 
+use std::mem;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
+use serde_json::Value;
+use simpleharness_link::data_folder::{DATABASE, Home};
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown};
 use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Settings;
@@ -13,21 +17,25 @@ use simpleharness_link::storage::{Stands, Storage};
 use simpleharness_link::told;
 use tokio::sync::watch;
 use tokio::task::spawn_blocking;
-use tokio::time::Instant;
+use tokio::time::{Instant, sleep};
 
 use super::refusal::refused;
 use super::storing::Ready;
+use super::{OF_THE_WINDOW, of_the_window, remembered};
 use crate::storage::{Step, Stopped, moves};
+use crate::store::Store;
 
-/// They were cut off, and come back by themselves.
+/// The app is opened again as soon as this begins.
 const COME_BACK_WITHIN: Duration = Duration::from_secs(20);
 const WINDOWS_HAVE: Duration = Duration::from_secs(60);
 const SAYS_AGAIN: Duration = Duration::from_millis(100);
+const LOOKS_AGAIN: Duration = Duration::from_millis(50);
 
 pub struct ToMove {
   pub ready: Ready,
   pub settings: Settings,
   pub chats: Vec<Shown>,
+  pub remembered: Option<Value>,
 }
 
 pub struct Mover {
@@ -36,9 +44,27 @@ pub struct Mover {
   now: watch::Sender<Storage>,
   is_cancelled: Arc<AtomicBool>,
   begun: Instant,
-  is_seen: bool,
-  windows: Mutex<Vec<Window<Messages>>>,
+  home: Arc<Home>,
+  remembered: Mutex<Remembered>,
+  windows: Mutex<Vec<Seat>>,
   over: Mutex<Option<Over>>,
+}
+
+struct Seat {
+  window: Window<Messages>,
+  opens_no_browser: bool,
+}
+
+impl Seat {
+  fn is_there(&self) -> bool {
+    self.window.gone().now_or_never().is_none()
+  }
+}
+
+#[derive(Default)]
+struct Remembered {
+  value: Option<Value>,
+  is_new: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -49,7 +75,12 @@ struct Over {
 
 impl Mover {
   pub fn begins(what: ToMove) -> Arc<Self> {
-    let ToMove { ready, settings, chats } = what;
+    let ToMove {
+      ready,
+      settings,
+      chats,
+      remembered,
+    } = what;
     let moving = Stands::Moving {
       done: 0,
       total: ready.size,
@@ -64,12 +95,17 @@ impl Mover {
       }),
       is_cancelled: ready.is_cancelled.clone(),
       begun: Instant::now(),
-      is_seen: ready.is_seen,
+      home: ready.home.clone(),
+      remembered: Mutex::new(Remembered {
+        value: remembered,
+        is_new: false,
+      }),
       windows: Mutex::default(),
       over: Mutex::default(),
     });
     let own = mover.clone();
     tokio::spawn(async move {
+      own.until_no_window_opens_a_browser().await;
       let moving = own.clone();
       let moved = spawn_blocking(move || {
         // Kept until the end, so that nothing begins meanwhile.
@@ -85,6 +121,18 @@ impl Mover {
       own.is_over();
     });
     mover
+  }
+
+  /// One that never comes keeps nothing waiting: whatever browser is there is waited for before anything is copied.
+  async fn until_no_window_opens_a_browser(&self) {
+    let have_said_so = || {
+      let windows = locked(&self.windows);
+      let mut there = windows.iter().filter(|seat| seat.is_there()).peekable();
+      there.peek().is_some() && there.all(|seat| seat.opens_no_browser)
+    };
+    while !have_said_so() && !self.is_cancelled.load(Ordering::Relaxed) && self.begun.elapsed() < COME_BACK_WITHIN {
+      sleep(LOOKS_AGAIN).await;
+    }
   }
 
   fn hears(&self, step: Step) -> bool {
@@ -103,12 +151,8 @@ impl Mover {
   }
 
   fn is_over(&self) {
-    let is_there = |window: &Window<Messages>| window.gone().now_or_never().is_none();
     let windows = locked(&self.windows);
-    let opens = match windows.is_empty() {
-      true => self.is_seen,
-      false => windows.iter().any(is_there),
-    };
+    let opens = windows.is_empty() || windows.iter().any(Seat::is_there);
     *locked(&self.over) = Some(Over {
       since: Instant::now(),
       opens,
@@ -118,6 +162,23 @@ impl Mover {
 
   pub fn opens_the_app(&self) -> bool {
     locked(&self.over).is_some_and(|over| over.opens)
+  }
+
+  /// In the folder that counts by now. Whoever opens the app next finds it as this one was left.
+  pub async fn keeps_what_is_remembered(&self) {
+    let Remembered { value, is_new: true } = mem::take(&mut *locked(&self.remembered)) else {
+      return;
+    };
+    let (Some(json), Ok(Some(place))) = (value.and_then(|value| of_the_window(&value).ok()), self.home.read()) else {
+      return;
+    };
+    let kept = match Store::open(&place.folder.join(DATABASE)) {
+      Ok(store) => remembered::keep(&store, OF_THE_WINDOW, json).await,
+      Err(error) => Err(error),
+    };
+    if let Err(error) = kept {
+      tracing::warn!(%error, "the app opens as it was before the move");
+    }
   }
 
   fn follow(&self, window: &Window<Messages>) -> Result<(), Refusal> {
@@ -131,7 +192,10 @@ impl Mover {
     for news in news {
       window.tell(&news).map_err(|error| refused(error.told()))?;
     }
-    locked(&self.windows).push(window.clone());
+    locked(&self.windows).push(Seat {
+      window: window.clone(),
+      opens_no_browser: false,
+    });
     let window = window.clone();
     tokio::spawn(async move {
       while now.changed().await.is_ok() {
@@ -139,7 +203,7 @@ impl Mover {
         if window.tell_at_its_pace(&news).await.is_err() {
           return;
         }
-        tokio::time::sleep(SAYS_AGAIN).await;
+        sleep(SAYS_AGAIN).await;
       }
     });
     Ok(())
@@ -154,10 +218,19 @@ impl Service for Mover {
       match ask {
         Ask::Follow => self.follow(window)?,
         Ask::DoNotMove => self.is_cancelled.store(true, Ordering::Relaxed),
-        Ask::LeavesData | Ask::LooksAt(_) | Ask::StopAll | Ask::KeepWorking => {}
-        // It has saved all of it before the move, and waits for this before it closes.
-        Ask::Remember(_) => {}
-        Ask::Remembered => return Ok(Reply::Remembered(None)),
+        Ask::LeavesData => {
+          let mut windows = locked(&self.windows);
+          let own = windows.iter_mut().find(|seat| seat.window.is(window));
+          own.into_iter().for_each(|seat| seat.opens_no_browser = true);
+        }
+        Ask::LooksAt(_) | Ask::StopAll | Ask::KeepWorking => {}
+        Ask::Remember(value) => {
+          *locked(&self.remembered) = Remembered {
+            value: Some(value),
+            is_new: true,
+          };
+        }
+        Ask::Remembered => return Ok(Reply::Remembered(locked(&self.remembered).value.clone())),
         _ => {
           // The window shows all as it was meanwhile, and a refusal would show in the chat. Later it would keep it from closing.
           let mut now = self.now.subscribe();
@@ -174,7 +247,7 @@ impl Service for Mover {
 
   fn works(&self) -> bool {
     let over = *locked(&self.over);
-    let has_come_back = !self.is_seen || !locked(&self.windows).is_empty();
+    let has_come_back = !locked(&self.windows).is_empty();
     over.is_none() || !has_come_back && self.begun.elapsed() < COME_BACK_WITHIN
   }
 

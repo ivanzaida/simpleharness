@@ -1,6 +1,7 @@
 //! Moves the folder of the data. Until the small file names the new one, the old one stays as it is, and each start clears away
 //! what a move has left.
 
+mod browsers;
 mod left;
 mod list;
 #[cfg_attr(target_os = "macos", path = "storage/mac.rs")]
@@ -64,6 +65,7 @@ impl From<Told> for Stopped {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
+  Waits,
   Noted,
   Made,
   Listed { total: u64 },
@@ -110,6 +112,7 @@ fn fills(
   to: &Path,
   goes_on: &dyn Fn(Step) -> bool,
 ) -> Result<(), Stopped> {
+  browsers::are_gone(from, goes_on)?;
   // Once more, for the move can have waited for hours.
   fits(from, to, size(from))?;
   let not_writable = |error: io::Error| told!("storage.not_writable", folder = shown(to), why = &error);

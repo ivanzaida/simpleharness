@@ -12,6 +12,7 @@ use simpleharness_ui::theme::Type;
 use crate::support::scene::{CSV, DUPLICATES, LINKS, PARSER, SEARCH, stands};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
+use crate::support::window::Window;
 
 const FROM: &str = r"D:\apps\simpleharness\data";
 const TO: &str = r"E:\simpleharness\data";
@@ -200,10 +201,29 @@ fn storage_waits_for_agents_or_stops_them() {
 }
 
 #[test]
-fn storage_moves_after_the_window_has_let_go_and_closes_it() {
+fn storage_closes_the_window_before_the_move_and_after_it() {
+  for stands in [Stands::Begins, Stands::Over] {
+    let stage = idle();
+    let window = Window::new();
+    let mut screen = Screen::with(&stage, window.handle());
+    screen.settle();
+    window.asked();
+    stores(&stage, stands);
+    screen.until("it is closed", |_| window.asked() > 0);
+    assert_eq!(
+      asked(&stage, &Ask::LeavesData),
+      0,
+      "its browser goes on until it has ended"
+    );
+  }
+}
+
+#[test]
+fn storage_opens_no_browser_while_the_data_move() {
   let stage = idle();
   let mut screen = Screen::on(&stage);
-  stores(&stage, Stands::Begins);
+  let total = 640 * MEGABYTES;
+  stores(&stage, Stands::Moving { done: 0, total });
   screen.awaits("Moving app data");
   screen.settle();
   assert_eq!(
@@ -214,7 +234,7 @@ fn storage_moves_after_the_window_has_let_go_and_closes_it() {
   screen.wait(Duration::from_secs(1));
   screen.until("the browser has ended", |_| asked(&stage, &Ask::LeavesData) == 1);
   assert_eq!(stage.web().ends(), 1);
-  let (done, total) = (214 * MEGABYTES, 640 * MEGABYTES);
+  let done = 214 * MEGABYTES;
   stores(&stage, Stands::Moving { done, total });
   screen.awaits("214 of 640 MB. simpleharness opens again by itself.");
   screen.settle();
@@ -230,7 +250,7 @@ fn storage_moves_after_the_window_has_let_go_and_closes_it() {
 fn storage_that_was_not_moved_is_said_once() {
   let stage = idle();
   let mut screen = Screen::on(&stage);
-  stores(&stage, Stands::Begins);
+  stores(&stage, Stands::Moving { done: 0, total: 1 });
   screen.awaits("Moving app data");
   screen.settle();
   screen.wait(Duration::from_secs(1));

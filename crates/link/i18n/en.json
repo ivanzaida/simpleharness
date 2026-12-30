@@ -733,6 +733,7 @@
     "updates": "An update is under way. Move the app data when it is done.",
     "moves": "The app data is being moved. Say it again when the window is back.",
     "not_noted": "What was to be moved can’t be noted: {{why}}.",
+    "browser_stays": "The browser of simpleharness doesn’t end, so nothing was moved. Restart the computer and try again.",
     "not_let_go": "Something in simpleharness still uses the app data.",
     "not_read": "{{file}} can’t be read: {{why}}.",
     "not_copied": "{{file}} can’t be copied: {{why}}.",
