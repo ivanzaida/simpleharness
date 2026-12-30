@@ -445,11 +445,13 @@ What the screens share:
 - First start: without a project there is one thing to do, "Add project". Below it stands a row for each agent, APIs you added
   among them, with what the page Agents says of its first account: its plan, or that it is signed out, with "Sign in". New chat,
   search and the filter are grey until then, and the arrows as long as there is nothing to go back to.
-- Sidebar: new chat, search, then projects with their chats, and Settings at the bottom. A mark shows which chat is
-  working or has finished. An orange dot shows one that waits for you, until you have answered, and one that broke off, until you
-  have looked at it, also if only its helpers were cut off. Of more than ten chats in a project the older ones are behind "Show
-  more". A chat that began with a picture alone is called "New chat" until you say something in it. A small clock stands beside a chat
-  in which messages are planned, and the tip over it says when the next one goes. A message that was missed gives its chat the orange
+- Sidebar: new chat, search, then projects with their chats, and Settings at the bottom. At the end of its line a
+  chat says how long ago you wrote in it, or in place of that what matters more. While an agent works there, that is the symbol of
+  this agent in its colour, in a ring that turns. A blue dot shows a chat that has finished, until you have looked at it. An orange
+  one shows a chat that waits for you, until you have answered, and one that broke off, until you have looked at it, also if only its
+  helpers were cut off. Nothing stands before the name. Of more than ten chats in a project the older ones are behind "Show
+  more". A chat that began with a picture alone is called "New chat" until you say something in it. A small clock stands before that end
+  in a chat in which messages are planned, and the tip over it says when the next one goes. A message that was missed gives its chat the orange
   dot until you have looked at it.
   - A click on a project folds its chats away. Then it shows how many there are and one mark: that a chat needs you, else that one
     is working, else that one has finished. Under the pointer it has a button for a new chat and a menu: new chat, project
