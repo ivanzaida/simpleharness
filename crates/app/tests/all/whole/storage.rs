@@ -7,8 +7,10 @@ use lurq::app::events::ClipboardContent;
 use simpleharness::data::{Data, OnThisComputer};
 use simpleharness::known::WindowPlace;
 use simpleharness_link::data_folder::{BROWSER, DATABASE, Home, holds_data};
+use simpleharness_link::messages::{Ask, Messages};
 use simpleharness_link::runner::Runner;
 use simpleharness_link::storage::Stands;
+use simpleharness_link::window::Link;
 use simpleharness_ui::presses::DOUBLE;
 
 use tokio::runtime::Runtime;
@@ -229,7 +231,11 @@ fn holds_the_move_up(computer: &Computer, hands: Hands, disk: &Path) -> (Window,
   window.awaits("Moving app data");
   let home = Home::new(computer.data().with_file_name("home"), None);
   window.until("it is noted what is filled", |_| {
-    home.read().unwrap().unwrap().filled.is_some()
+    let place = home.read().unwrap().unwrap();
+    if let Some(why) = &place.not_moved {
+      assert_eq!(why.key, "storage.broken_off");
+    }
+    place.filled.is_some()
   });
   (window, held)
 }
@@ -309,8 +315,10 @@ fn whole_moves_nothing_if_the_window_says_nothing() {
   let computer = Computer::with_the_project();
   let disk = computer.data().with_file_name("disk");
   begins_to_move(&computer, &disk);
-  // Nobody draws it, so it never comes to the point where it says that it is there.
-  let window = Window::open(&computer, Hands::Mouse);
+  let runtime = Runtime::new().unwrap();
+  let runner = computer.runner();
+  let (link, heard) = runtime.block_on(Link::<Messages>::open(&*runner)).unwrap();
+  runtime.block_on(link.ask(Ask::Follow)).unwrap().unwrap();
   let home = Home::new(computer.data().with_file_name("home"), None);
   let begun = Instant::now();
   while home.read().unwrap().unwrap().not_moved.is_none() {
@@ -318,7 +326,9 @@ fn whole_moves_nothing_if_the_window_says_nothing() {
     assert!(fs::read_dir(&disk).unwrap().next().is_none());
     thread::sleep(DOUBLE);
   }
-  let mut window = comes_back(&computer, window, || Window::open(&computer, Hands::Mouse));
+  drop((link, heard));
+  computer.awaits_that_the_runner_opens_the_app();
+  let mut window = Window::open(&computer, Hands::Mouse);
   window.awaits("App data wasn’t moved");
   window.press("not-moved-close");
   is_as_before(&mut window, &computer, &disk);

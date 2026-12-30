@@ -86,8 +86,15 @@ fn is_a_browser() {
   let (Some(file), Some(until)) = (var_os(HOLDS), var_os(UNTIL)) else {
     return;
   };
-  let _held = OpenOptions::new().read(true).share_mode(0).open(file).unwrap();
   let begun = Instant::now();
+  // Whoever looks whether it is held has it open for a moment.
+  let _held = loop {
+    match OpenOptions::new().read(true).share_mode(0).open(&file) {
+      Ok(held) => break held,
+      Err(error) => assert!(begun.elapsed() < PATIENCE, "{error}"),
+    }
+    sleep(Duration::from_millis(1));
+  };
   while !Path::new(&until).exists() && begun.elapsed() < 3 * PATIENCE {
     sleep(Duration::from_millis(10));
   }
