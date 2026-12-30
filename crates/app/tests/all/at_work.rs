@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use lurq::layout::render_list::GlyphCmd;
+use lurq::core::ElementRect;
+use lurq::layout::render_list::{GlyphCmd, RectCmd};
 use serde_json::json;
 use simpleharness::known::OpenChat;
 use simpleharness_link::approval::{Approval, Decision};
@@ -17,7 +18,8 @@ use crate::support::stage::Stage;
 
 const TICK: u64 = 100;
 const LINE: f32 = 12.0;
-const A_ROW: f32 = 28.0;
+const A_ROW: f32 = 32.0;
+const DOT: f32 = 3.0;
 
 fn long_before() -> Conversation {
   let mut chat = Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0);
@@ -173,28 +175,38 @@ impl Painted {
   }
 }
 
+/// Of the line at work, which are the only ones of their size in the chat.
+fn dots(screen: &mut Screen<'_>) -> Vec<RectCmd> {
+  let view = screen.bounds("lines-in-sight");
+  let is_dot = |rect: &&RectCmd| {
+    let is_of_its_size = (rect.width - DOT).abs() < 0.01 && (rect.height - DOT).abs() < 0.01;
+    is_of_its_size && (view.x..view.x + view.width).contains(&rect.x)
+  };
+  let mut dots: Vec<_> = screen.drawn().rects.iter().filter(is_dot).cloned().collect();
+  dots.sort_by(|one, other| one.x.total_cmp(&other.x));
+  dots
+}
+
 fn painted(screen: &mut Screen<'_>) -> Painted {
   let view = screen.bounds("lines-in-sight");
   let chat = shown(screen);
   let list = screen.drawn();
-  let of_chat = |glyph: &&GlyphCmd| {
-    (view.x..view.x + view.width).contains(&glyph.x) && (view.y..view.y + view.height).contains(&glyph.y)
+  let is_in_view = |x: f32, y: f32| {
+    (view.x..view.x + view.width).contains(&x) && (view.y..view.y + view.height).contains(&y)
   };
-  let turning = list.glyphs.iter().filter(of_chat);
-  let turning = turning.filter(|glyph| glyph.transform != [1.0, 0.0, 0.0, 1.0]);
-  // It turns around its first corner and is put where its middle stays.
-  let middle = |glyph: &GlyphCmd| {
-    let [_, across, _, down] = glyph.transform;
-    glyph.y + (across * glyph.width + down * glyph.height) / 2.0
-  };
-  let symbol = turning.map(middle).min_by(f32::total_cmp);
-  let symbol = symbol.expect("the line at work is always there");
-  let below = list.glyphs.iter().filter(of_chat);
-  let mut below: Vec<_> = below.map(middle).filter(|y| *y > symbol + LINE).collect();
+  let middle = |glyph: &GlyphCmd| glyph.y + glyph.height / 2.0;
+  let last = dots(screen).pop().expect("the line at work is always there");
+  let first_letter = list.glyphs.iter().filter(|glyph| {
+    is_in_view(glyph.x, glyph.y) && glyph.x > last.x && (middle(glyph) - last.y).abs() < LINE
+  });
+  let first_letter = first_letter.min_by(|one, other| one.x.total_cmp(&other.x));
+  let work = middle(first_letter.expect("it says something"));
+  let in_view = list.glyphs.iter().filter(|glyph| is_in_view(glyph.x, glyph.y));
+  let mut below: Vec<_> = in_view.map(middle).filter(|y| *y > work + LINE).collect();
   below.sort_by(f32::total_cmp);
   below.dedup_by_key(|y| y.round());
   Painted {
-    work: symbol,
+    work,
     below,
     rows: chat.lines.with_untracked(|lines| lines.len()) + usize::from(chat.thinking.with_untracked(Option::is_some)),
   }
@@ -280,7 +292,7 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
         .map(str::to_owned),
     );
     told.extend(
-      ["Thinking", "Writing", "2 more"]
+      ["Thinking", "Writing", " steps"]
         .iter()
         .filter(|word| says.contains(**word))
         .map(|word| (*word).to_owned()),
@@ -425,32 +437,68 @@ fn done_line(screen: &mut Screen<'_>, says: &str) -> String {
 }
 
 #[test]
-fn at_work_a_line_keeps_the_focus_and_stays_open_when_a_step_joins_it() {
+fn at_work_what_is_open_stays_open_while_more_steps_come_and_until_a_text_folds_them() {
   let stage = begun("Look.");
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.awaits_id("at-work");
   goes_to(&stage, 0, |chat| {
+    chat.text("I look.");
     searches(chat, "first");
     chat.gives("first", "a.rs:1: first");
   });
-  let one = done_line(&mut screen, "first");
-  screen.settle();
-  tabs_to(&mut screen, &one);
+  screen.awaits("I look.");
+  tabs_to(&mut screen, "at-work");
+  assert_eq!(screen.said("at-work", "a11y_expanded").as_deref(), Some("false"));
   screen.key("Enter");
   screen.awaits("a.rs:1: first");
   screen.settle();
-  let stood = screen.bounds(&one);
-  goes_to(&stage, 100, |chat| {
-    searches(chat, "second");
-    chat.gives("second", "b.rs:2: second");
-  });
-  screen.awaits_id(&format!("{one}-more"));
+  let high = screen.bounds("at-work").height;
+  for (at, step) in [(100, "second"), (200, "third")] {
+    goes_to(&stage, at, |chat| {
+      searches(chat, step);
+      chat.gives(step, "b.rs:2: more");
+    });
+    let line = done_line(&mut screen, step);
+    screen.settle();
+    assert!(screen.bounds(&line).y > screen.bounds("at-work").y);
+    assert_eq!(screen.focus().as_deref(), Some("at-work"));
+    assert!(screen.has_ring());
+    assert!(screen.shows("a.rs:1: first") && !screen.shows("b.rs:2: more"));
+    assert_eq!(screen.bounds("at-work").height, high);
+  }
+  assert!(screen.text("at-work").contains("3 steps"), "{}", screen.text("at-work"));
+
+  goes_to(&stage, 300, |chat| chat.text("There it is."));
+  let folded = done_line(&mut screen, "Explored");
   screen.settle();
-  assert_eq!(screen.focus(), Some(format!("{one}-more")));
-  assert!(screen.has_ring());
-  assert!(screen.shows("a.rs:1: first"), "{}", screen.texts());
-  assert_eq!(screen.bounds(&format!("{one}-more")).height, stood.height);
+  assert!(screen.bounds(&folded).y < screen.bounds("at-work").y);
+  assert!(!screen.text("at-work").contains("step"), "the count begins anew");
+  assert_ne!(screen.said("at-work", "a11y_expanded").as_deref(), Some("true"));
+  assert!(screen.shows("a.rs:1: first"), "what one reads there stays open");
+  assert_eq!(screen.focus().as_deref(), Some("at-work"));
+}
+
+#[test]
+fn at_work_a_list_that_was_only_looked_at_folds_at_a_text() {
+  let stage = begun("Look.");
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits_id("at-work");
+  goes_to(&stage, 0, |chat| {
+    for id in ["first", "second"] {
+      searches(chat, id);
+      chat.gives(id, "a.rs:1: a row");
+    }
+  });
+  screen.awaits("2 steps");
+  screen.click("at-work");
+  done_line(&mut screen, "second");
+  goes_to(&stage, 300, |chat| chat.text("There it is."));
+  screen.awaits("There it is.");
+  screen.settle();
+  let folded = done_line(&mut screen, "Explored");
+  assert_eq!(screen.said(&folded, "a11y_expanded").as_deref(), Some("false"));
 }
 
 #[test]
@@ -486,7 +534,7 @@ fn at_work_the_line_keeps_the_focus_whatever_it_says_and_hands_it_to_the_message
 }
 
 #[test]
-fn at_work_several_at_once_open_together_and_stay_open_while_one_runs() {
+fn at_work_several_at_once_open_together_and_stay_open() {
   let stage = begun("Look.");
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
@@ -495,7 +543,7 @@ fn at_work_several_at_once_open_together_and_stay_open_while_one_runs() {
   goes_to(&stage, 0, |chat| all.iter().for_each(|id| searches(chat, id)));
   screen.settle();
   screen.wait(Duration::from_millis(500));
-  screen.awaits("2 more");
+  screen.awaits("3 steps");
   assert!(screen.text("at-work").contains("first"));
   let high = screen.bounds("at-work").height;
   screen.click("at-work");
@@ -509,7 +557,7 @@ fn at_work_several_at_once_open_together_and_stay_open_while_one_runs() {
   goes_to(&stage, 500, |chat| chat.gives("first", "a.rs:1: first"));
   screen.settle();
   screen.wait(Duration::from_millis(500));
-  screen.awaits("1 more");
+  screen.awaits("3 steps");
   assert!(screen.text("at-work").contains("second"));
   assert_eq!(screen.said("at-work", "a11y_expanded").as_deref(), Some("true"));
   assert_eq!(screen.bounds("at-work").height, high);
@@ -520,7 +568,14 @@ fn at_work_several_at_once_open_together_and_stay_open_while_one_runs() {
   screen.settle();
   screen.wait(Duration::from_millis(500));
   screen.awaits("Thinking");
-  assert_ne!(screen.said("at-work", "a11y_expanded").as_deref(), Some("true"));
+  assert!(screen.text("at-work").contains("3 steps"));
+  assert_eq!(screen.said("at-work", "a11y_expanded").as_deref(), Some("true"));
+  assert_eq!(own(&screen), [true; 3], "{}", screen.texts());
+  goes_to(&stage, 1500, |chat| searches(chat, "fourth"));
+  screen.settle();
+  screen.wait(Duration::from_millis(500));
+  screen.awaits("4 steps");
+  assert_eq!(screen.bounds("at-work").height, high);
 }
 
 #[test]
@@ -566,7 +621,7 @@ fn at_work_has_the_words_of_the_command_that_has_run_longest() {
   });
   screen.settle();
   screen.wait(Duration::from_millis(600));
-  screen.awaits("2 more");
+  screen.awaits("3 steps");
   assert!(screen.shows("Checks for warnings"));
   assert!(!screen.shows("Runs the tests") && !screen.shows("Builds the pages"));
 }
@@ -721,40 +776,111 @@ fn at_work_a_thought_folds_only_once_nobody_reads_further_up() {
 }
 
 #[test]
-fn at_work_the_line_stands_between_the_steps_and_the_plan_in_every_window() {
+fn at_work_the_line_is_the_last_below_the_plan_in_every_window() {
   let stage = begun("Look.");
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.awaits_id("at-work");
   goes_to(&stage, 0, |chat| {
+    chat.text("I look for it.");
     reads(chat, "before");
     chat.gives("before", "1");
     let plan = json!([
       { "step": "Find the row that is lost", "status": "completed" },
       { "step": "Keep the last row", "status": "in_progress" },
+      { "step": "Add a test", "status": "pending" },
     ]);
-    chat.uses("plan", "update_plan", json!({ "plan": plan }), "Done.");
+    let plan = json!({ "headline": "Keep the last row of a CSV file", "plan": plan });
+    chat.uses("plan", "update_plan", plan, "Done.");
     ["first", "second", "third"].iter().for_each(|id| searches(chat, id));
   });
   screen.settle();
   screen.wait(Duration::from_secs(4));
-  screen.awaits("2 more");
-  screen.click("at-work");
+  screen.awaits("4 steps");
+  let middle = |at: ElementRect| at.y + at.height / 2.0;
   for (name, size) in [("wide", (1440, 900)), ("narrow", (640, 600))] {
     screen.resize(size.0, size.1);
     screen.settle();
     screen.scroll("lines", 1_000_000.0);
     screen.settle();
-    let done = done_line(&mut screen, "before");
-    let (done, work) = (screen.bounds(&done), screen.bounds("at-work"));
+    let reply = screen.ids("reply-").pop().expect("there is a text");
     let frame = |id: &String| id.starts_with("plan-") && id.ends_with("-block");
     let plan = screen.ids("plan-").into_iter().find(frame).expect("the plan is there");
-    let plan = screen.bounds(&plan);
-    assert!(done.y < work.y && work.y < plan.y, "{name}: {done:?} {work:?} {plan:?}");
-    assert_eq!(work.height, done.height);
+    let [text, plan, work] = [&reply, &plan, "at-work"].map(|id| screen.bounds(id));
+    assert_eq!(plan.y - (text.y + text.height), 16.0, "{name}: {text:?} {plan:?}");
+    assert_eq!(work.y - (plan.y + plan.height), 16.0, "{name}: {plan:?} {work:?}");
     assert_eq!(screen.sticks_out_of("at-work"), Vec::<String>::new());
     screen.picture(&format!("at-work-{name}"));
+    screen.click("at-work");
+    let before = done_line(&mut screen, "before");
+    assert!(middle(screen.bounds(&before)) > middle(screen.bounds("at-work")));
+    screen.picture(&format!("at-work-open-{name}"));
+    screen.click("at-work");
+    screen.settle();
   }
+}
+
+#[test]
+fn at_work_the_dots_move_in_the_colour_of_the_agent_and_stand_still_without_motion() {
+  let mut colours = Vec::new();
+  for by in [scene::claude(), scene::codex(), scene::deepseek_flash()] {
+    let stage = begun_by(&by, long_before());
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    screen.awaits_id("at-work");
+    screen.settle();
+    screen.hold_still();
+    let high = |screen: &mut Screen<'_>| dots(screen).iter().map(|dot| dot.y).collect::<Vec<_>>();
+    let stood = high(&mut screen);
+    assert_eq!(stood.len(), 3);
+    let moved = (0..12).any(|_| {
+      screen.after(Duration::from_millis(100));
+      high(&mut screen) != stood
+    });
+    assert!(moved, "{}", by.agent);
+    screen.reduce_motion();
+    screen.rest();
+    let still = dots(&mut screen);
+    let work = screen.bounds("at-work");
+    for dot in &still {
+      assert_eq!(dot.y + dot.height / 2.0, work.y + work.height / 2.0);
+      assert_eq!(dot.color, still[0].color);
+    }
+    screen.after(Duration::from_millis(400));
+    assert_eq!(high(&mut screen), still.iter().map(|dot| dot.y).collect::<Vec<_>>());
+    colours.push(still[0].color);
+  }
+  colours.dedup();
+  assert_eq!(colours.len(), 3, "{colours:?}");
+}
+
+#[test]
+fn at_work_at_the_end_the_sum_of_the_turn_stands_beside_the_buttons_and_the_failed_step_is_found() {
+  let stage = begun("Look.");
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits_id("at-work");
+  goes_to(&stage, 0, |chat| {
+    searches(chat, "first");
+    chat.gives("first", "a.rs:1: first");
+    chat.text("I look further.");
+    searches(chat, "second");
+  });
+  goes_to(&stage, 65_000, |chat| {
+    chat.fails("second", "It broke.");
+    chat.text("It does not work.");
+  });
+  screen.awaits("It does not work.");
+  assert!(!screen.ids("under-").iter().any(|id| id.ends_with("-sum")));
+  goes_to(&stage, 65_000, |chat| chat.ends(Ended::Done));
+  screen.until("the turn is over", |screen| !screen.is_there("at-work"));
+  screen.settle();
+  let sum = screen.ids("under-").into_iter().find(|id| id.ends_with("-sum"));
+  let sum = screen.text(&sum.expect("the sum is there"));
+  assert!(sum.contains("2 steps") && sum.contains("1 min 5 s"), "{sum}");
+  let failed = done_line(&mut screen, "failed");
+  screen.click(&failed);
+  screen.awaits("It broke.");
 }
 
 fn task(chat: &Conversation, id: u32, call: String, command: &str) -> Task {
@@ -785,7 +911,7 @@ fn is_done(chat: &mut Conversation, task: u32) {
 }
 
 #[test]
-fn at_work_what_opened_steps_have_printed_stays_until_the_last_is_over() {
+fn at_work_what_opened_steps_have_printed_stays_until_a_text_and_is_then_in_the_grey_line() {
   let stage = begun("Look.");
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
@@ -797,9 +923,11 @@ fn at_work_what_opened_steps_have_printed_stays_until_the_last_is_over() {
   });
   screen.settle();
   screen.wait(Duration::from_millis(500));
-  screen.awaits("2 more");
+  screen.awaits("3 steps");
   screen.click("at-work");
   for command in ["build", "check", "test"] {
+    let line = done_line(&mut screen, command);
+    screen.click(&line);
     screen.awaits(&format!("{command} says this"));
   }
   for (task, at) in [(1, 500), (3, 1000)] {
@@ -820,9 +948,14 @@ fn at_work_what_opened_steps_have_printed_stays_until_the_last_is_over() {
   screen.settle();
   screen.wait(Duration::from_secs(1));
   screen.settle();
-  assert!(!screen.shows("says this"), "{}", screen.texts());
+  assert!(!screen.shows("Ran 3 commands"));
+  goes_to(&stage, 2500, |chat| chat.text("All is well."));
   let line = done_line(&mut screen, "Ran 3 commands");
-  assert_eq!(screen.said(&line, "a11y_expanded").as_deref(), Some("false"));
+  screen.settle();
+  assert_eq!(screen.said(&line, "a11y_expanded").as_deref(), Some("true"));
+  for command in ["build", "check", "test"] {
+    assert_eq!(screen.texts().matches(&format!("{command} says this")).count(), 1);
+  }
 }
 
 struct AtTheEnd {
@@ -858,9 +991,6 @@ fn ends_after(begins: impl FnOnce(&mut Conversation), how: &Ended) -> AtTheEnd {
     stood.push(screen.bounds(&reply).y);
     screen.wait(Duration::from_millis(100));
   }
-  let copy = screen.ids("under-").into_iter().rfind(|id| id.ends_with("-copy"));
-  screen.click(&copy.expect("the reply can be copied"));
-  assert_eq!(screen.copied().as_deref(), Some("Here it is, but"));
   let end = end(&screen).unwrap();
   let end = screen.bounds(&end);
   let middle = |y: f32, height: f32| y + height / 2.0;
@@ -872,6 +1002,9 @@ fn ends_after(begins: impl FnOnce(&mut Conversation), how: &Ended) -> AtTheEnd {
     screen.picture(&format!("at-work-ended-{width}"));
     assert_eq!(screen.sticks_out_of("lines"), Vec::<String>::new(), "{how:?}");
   }
+  let copy = screen.ids("under-").into_iter().rfind(|id| id.ends_with("-copy"));
+  screen.click(&copy.expect("the reply can be copied"));
+  assert_eq!(screen.copied().as_deref(), Some("Here it is, but"));
   AtTheEnd {
     reply_stood_at: stood,
     reason_is_lower_by: moved,
@@ -892,49 +1025,27 @@ fn at_work_an_opened_step_that_is_over_is_opened_and_closed_only_in_the_list() {
   });
   screen.settle();
   screen.wait(Duration::from_millis(500));
-  screen.awaits("2 more");
+  screen.awaits("3 steps");
   screen.click("at-work");
-  let listed = |screen: &Screen<'_>, command: &str| {
-    let lines = screen.ids("step-").into_iter().filter(|id| id.ends_with("-listed"));
-    let mut lines = lines.filter(|id| screen.text(id).contains(command));
-    lines.next().expect("it is in the list")
-  };
-  let times = |screen: &mut Screen<'_>, command: &str| screen.texts().matches(&format!("{command} says this")).count();
-  for (task, at, done) in [(1, 500, "build"), (3, 1000, "Ran 2 commands")] {
+  let build = done_line(&mut screen, "build");
+  let times = |screen: &mut Screen<'_>| screen.texts().matches("build says this").count();
+  for (task, at) in [(1, 500), (3, 1000), (2, 1500)] {
     goes_to(&stage, at, |chat| is_done(chat, task));
     screen.settle();
     screen.wait(Duration::from_millis(500));
     screen.settle();
-    let above = done_line(&mut screen, done);
-    let build = listed(&screen, "build");
-    assert_ne!(above, build);
-    let is_single = task == 1;
-    let opens = |screen: &mut Screen<'_>| screen.said(&above, "a11y_expanded");
-    assert_eq!(opens(&mut screen).is_none(), is_single);
-    for count in [0, 1, 0, 1] {
+    for count in [1, 0] {
       screen.click(&build);
       screen.settle();
-      assert_eq!(times(&mut screen, "build"), count, "{task}: {}", screen.texts());
-      assert_eq!(times(&mut screen, "check"), 1);
+      assert_eq!(times(&mut screen), count, "{task}: {}", screen.texts());
+      assert!(!screen.shows("check says this"));
     }
-    if !is_single {
-      screen.click(&above);
-      screen.settle();
-      assert_eq!(times(&mut screen, "build"), 1, "{}", screen.texts());
-      let mut ids = screen.ids("step-");
-      let all = ids.len();
-      ids.sort();
-      ids.dedup();
-      assert_eq!(ids.len(), all);
-      screen.click(&above);
-      screen.settle();
-    }
+    let mut ids = screen.ids("step-");
+    let all = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), all);
   }
-  goes_to(&stage, 1500, |chat| is_done(chat, 2));
-  screen.settle();
-  screen.wait(Duration::from_secs(1));
-  screen.settle();
-  assert!(!screen.shows("says this"), "{}", screen.texts());
 }
 
 #[test]
@@ -961,7 +1072,11 @@ fn at_work_what_is_open_stays_while_the_next_step_is_not_told_of_yet() {
     );
     screen.wait(Duration::from_millis(100));
   }
+  let next = done_line(&mut screen, "check");
+  assert!(!screen.shows("check says this"), "the next one waits to be opened");
+  screen.click(&next);
   screen.awaits("check says this");
+  assert!(screen.shows("build says this"));
 }
 
 #[test]
@@ -983,9 +1098,11 @@ fn at_work_why_a_turn_has_ended_takes_the_place_of_the_line_whatever_the_reason(
       },
       &how,
     );
-    for end in [after_a_text, after_a_step] {
+    for (end, rows) in [(after_a_text, 0.0), (after_a_step, A_ROW)] {
       let stood = end.reply_stood_at;
-      assert_eq!(stood.len(), 1, "the reply has moved: {stood:?} {how:?}");
+      let moved = stood[0] - stood[stood.len() - 1];
+      assert_eq!(moved, rows, "only the line of the step pushes it up: {stood:?} {how:?}");
+      assert!(stood.len() <= 2, "{stood:?} {how:?}");
       assert_eq!((end.reason_is_lower_by, end.reason_is_high), (0.0, 28.0), "{how:?}");
     }
   }
@@ -1003,20 +1120,23 @@ fn at_work_the_line_stands_close_below_a_text_and_stays_there_when_a_step_is_ove
   screen.settle();
   let reply = screen.ids("reply-").pop().expect("there is a reply");
   let (text, work) = (screen.bounds(&reply), screen.bounds("at-work"));
-  assert_eq!(text.y + text.height + 8.0, work.y, "nothing is left free between them");
+  assert_eq!(text.y + text.height + 12.0, work.y, "nothing is left free between them");
   goes_to(&stage, 0, |chat| {
     searches(chat, "first");
     chat.gives("first", "a.rs:1: first");
   });
-  let done = done_line(&mut screen, "first");
+  screen.wait(Duration::from_millis(500));
   screen.settle();
-  assert_eq!(screen.bounds("at-work"), work);
-  assert_eq!(screen.bounds(&done).y, work.y - A_ROW);
-  assert_eq!(
-    screen.bounds(&reply).y,
-    text.y - A_ROW,
-    "the chat fills the window, so the text goes up"
-  );
+  assert_eq!(screen.bounds("at-work").y, work.y);
+  assert_eq!(screen.bounds(&reply), text);
+  goes_to(&stage, 1000, |chat| chat.text("There it is."));
+  let folded = done_line(&mut screen, "first");
+  screen.settle();
+  assert_eq!(screen.bounds("at-work").y, work.y);
+  let next = screen.ids("reply-").pop().expect("there is a second text");
+  let (next, folded) = (screen.bounds(&next), screen.bounds(&folded));
+  assert_eq!(next.y + next.height + 12.0, work.y);
+  assert_eq!(folded.y + A_ROW, next.y);
 }
 
 #[test]
@@ -1056,7 +1176,7 @@ fn at_work_commands_that_are_not_allowed_yet_wait_and_their_time_begins_with_the
   screen.wait(Duration::from_millis(500));
   screen.awaits("Running");
   let says = screen.text("at-work");
-  assert!(says.contains("build") && !says.contains("more"), "{says}");
+  assert!(says.contains("build") && !says.contains("steps"), "{says}");
   assert!(!says.contains(" s"), "it has only begun: {says}");
 
   goes_to(&stage, 4500, |chat| chat.gives("build", "Exit code 0 after 1.0 s."));
@@ -1070,6 +1190,6 @@ fn at_work_commands_that_are_not_allowed_yet_wait_and_their_time_begins_with_the
   screen.wait(Duration::from_millis(500));
   screen.awaits("Running");
   let says = screen.text("at-work");
-  assert!(says.contains("test") && !says.contains("more"), "{says}");
-  assert!(!says.contains(" s"), "it has only begun: {says}");
+  assert!(says.contains("test") && says.contains("2 steps"), "{says}");
+  assert!(says.contains(" 5 s"), "both of them took so long: {says}");
 }

@@ -23,9 +23,7 @@ use crate::story::steps::goal::checked;
 use crate::story::steps::mail::Reader;
 use crate::story::steps::programs::Programs;
 use crate::story::steps::{Call, Handed, Shown, edited_alone, is_a_change, sum};
-use crate::story::{
-  Asked, Compacts, CompactsEnd, End, Key, Line, Made, Run, Says, Showed, Step, Thinking, Word, plan,
-};
+use crate::story::{Asked, Compacts, CompactsEnd, End, Key, Line, Made, Run, Says, Showed, Step, Thinking, Word, plan};
 
 #[derive(Default)]
 pub struct Lane {

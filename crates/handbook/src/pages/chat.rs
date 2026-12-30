@@ -623,20 +623,18 @@ fn steps(ctx: &mut Ctx) -> Shown {
 
 fn at_work(ctx: &mut Ctx) -> Shown {
   let (now, words) = (Clock::of(ctx).now(), Words::of(ctx));
-  let line = |id: &str, does: Does, seconds: u64, opens: Opens| {
-    AtWork {
-      id: id.into(),
-      agent: Some("Claude Code".into()),
-      does,
-      steps: 0,
-      since: now - seconds * 1000,
-      counts: seconds >= 3,
-      opens,
-      link_in_pane: false,
-      on_press: Arc::new(|| {}),
-      on_link: Arc::new(|_| {}),
-      below: None,
-    }
+  let line = |id: &str, does: Does, seconds: u64, opens: Opens| AtWork {
+    id: id.into(),
+    agent: Some("Claude Code".into()),
+    does,
+    steps: 0,
+    since: now - seconds * 1000,
+    counts: seconds >= 3,
+    opens,
+    link_in_pane: false,
+    on_press: Arc::new(|| {}),
+    on_link: Arc::new(|_| {}),
+    below: None,
   };
   let runs = |did: &str, about: Word| Does::Runs {
     did: did.to_owned(),
@@ -679,11 +677,7 @@ fn at_work(ctx: &mut Ctx) -> Shown {
   };
   let below = |is_open| Opens::Below { is_open };
   let states = [
-    (
-      COLUMN,
-      "Thinking",
-      line("work-thinks", Does::Thinks, 4, Opens::Nothing),
-    ),
+    (COLUMN, "Thinking", line("work-thinks", Does::Thinks, 4, Opens::Nothing)),
     (
       COLUMN,
       "Thinking, with its thoughts above it",
@@ -720,13 +714,12 @@ fn at_work(ctx: &mut Ctx) -> Shown {
     (
       COLUMN,
       "With a link",
-      after(3, line("work-reads", runs("Reading", link("camera.rs")), 9, below(false))),
+      after(
+        3,
+        line("work-reads", runs("Reading", link("camera.rs")), 9, below(false)),
+      ),
     ),
-    (
-      COLUMN,
-      "Writing",
-      line("work-writes", Does::Writes, 1, Opens::Nothing),
-    ),
+    (COLUMN, "Writing", line("work-writes", Does::Writes, 1, Opens::Nothing)),
     (
       COLUMN,
       "Waiting for a step with a line of its own",

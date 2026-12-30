@@ -9,6 +9,7 @@ use lurq::app::theme::IconSize;
 use lurq::components::{Row, Text};
 use lurq::core::Memo;
 use lurq::layout::Alignment;
+use lurq::layout::layout_kind::ShrinkLimit;
 use lurq::node::{Element, Style};
 use lurq::ui::{Button, ButtonPart};
 use simpleharness_link::changes::Lines;
@@ -134,7 +135,8 @@ impl From<UnderMessage> for Element {
     let when = Element::component_keyed::<When>(format!("{id}-{at}"), when);
     let sum = sum.map(|sum| {
       let id = format!("{id}-sum").into();
-      Element::component_keyed::<Summed>("sum", SummedProps { id, sum })
+      let sum = Element::component_keyed::<Summed>("sum", SummedProps { id, sum });
+      Row::new().flex_shrink(1.0).shrink_limit(ShrinkLimit::Drop).child(sum)
     });
     let has_acts = !acts.is_empty();
     let acts = acts.into_iter().map(|act| match act {
@@ -167,7 +169,10 @@ impl From<UnderMessage> for Element {
       Under::Reply => {
         let left = if has_acts { Space::Xs.px() } else { LEFT_OF_WORDS };
         let when = Row::new().padding_left(left).child(when);
-        row.with_children(acts).child(when).with_children(sum)
+        // Beside a long reason in a narrow window the sum goes, and the buttons stay.
+        let row = row.min_width(0.0).flex_shrink(1.0);
+        let acts = Row::new().flex_shrink(0.0).spacing(Space::Xxs).with_children(acts);
+        row.with_children(has_acts.then_some(acts)).child(when).with_children(sum)
       }
     };
     row.into()

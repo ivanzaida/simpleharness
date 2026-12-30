@@ -45,10 +45,7 @@ pub fn is_unfolded(chat: &OpenChat, helper: Option<u32>, work: &AtWork) -> bool 
 }
 
 pub fn unfolds(chat: &OpenChat, helper: Option<u32>, work: &AtWork, is_open: bool) {
-  set(
-    &unfolded(chat, helper),
-    Unfolded(is_open.then_some(work.behind)),
-  );
+  set(&unfolded(chat, helper), Unfolded(is_open.then_some(work.behind)));
 }
 
 fn step_of(line: &Line) -> Option<&Step> {
@@ -60,6 +57,7 @@ fn step_of(line: &Line) -> Option<&Step> {
 
 #[derive(Default)]
 struct Shown {
+  work: Option<Arc<AtWork>>,
   first: Option<Arc<Line>>,
   steps: Vec<Arc<Line>>,
   /// The one step that there is, if it leads elsewhere.
@@ -94,11 +92,10 @@ impl Component for AtWorkLine {
     };
     let on_press = {
       let (desk, of, shown, element) = (desk.clone(), of.clone(), shown.clone(), element.clone());
-      let work = work.clone();
       Arc::new(move || {
-        let (steps, leads_to) = {
+        let (work, steps, leads_to) = {
           let shown = lock(&shown);
-          (shown.steps.clone(), shown.leads_to.clone())
+          (shown.work.clone(), shown.steps.clone(), shown.leads_to.clone())
         };
         if let Some(step) = leads_to.as_deref().and_then(step_of) {
           if let Opens::Pane(pane) = &step.opens {
@@ -115,7 +112,7 @@ impl Component for AtWorkLine {
           }
           return;
         }
-        let Some(work) = work.get_untracked() else { return };
+        let Some(work) = work else { return };
         let was_open = is_unfolded(&of.chat, of.helper, &work);
         if let Some(reading) = reading.as_ref().filter(|_| !was_open) {
           reading.opens(&element);
@@ -216,6 +213,7 @@ impl Component for AtWorkLine {
       lines.into()
     });
     *lock(&self.shown) = Shown {
+      work: Some(work.clone()),
       leads_to: match opens {
         Marks::Pane { .. } => steps.first().cloned(),
         _ => None,

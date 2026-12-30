@@ -315,9 +315,14 @@ impl Line {
     };
     let result = self.result.as_ref().map(|says| {
       let text = cut(note(says, Shade::Soft));
-      whole_under_the_pointer(ctx, &format!("{}-result", self.id), says, false, text, |text, scrolls| {
-        held(&format!("{}-result", self.id), says, text, scrolls)
-      })
+      whole_under_the_pointer(
+        ctx,
+        &format!("{}-result", self.id),
+        says,
+        false,
+        text,
+        |text, scrolls| held(&format!("{}-result", self.id), says, text, scrolls),
+      )
     });
     let steps = at_work.steps.as_ref().map(|steps| {
       let steps = note(steps, Shade::Soft).id(format!("{}-steps", self.id));

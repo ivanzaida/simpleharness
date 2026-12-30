@@ -67,8 +67,10 @@ impl Pace {
     let (is, until) = self.stays(now, is, next);
     let (says, since) = self.told.insert(is).clone();
     let first = running.first().and_then(|line| self::since(line));
-    let began = (work.made.steps > 0).then_some(work.made.since);
-    let since = began.into_iter().chain(first).min().unwrap_or(since);
+    let since = match work.made.steps {
+      0 => since,
+      _ => first.map_or(work.made.since, |first| first.min(work.made.since)),
+    };
     let counts_at = since + COUNTS_AFTER;
     let counts = now >= counts_at;
     let next = [next, until, (!counts).then_some(counts_at)]
@@ -340,7 +342,11 @@ mod tests {
       ..work(Does::Thinks, 9900, &[])
     };
     let (told, _) = pace.at(9900, &thinks);
-    assert_eq!((told.steps, told.since), (5, 1000), "over, and still named for a moment");
+    assert_eq!(
+      (told.steps, told.since),
+      (5, 1000),
+      "over, and still named for a moment"
+    );
     assert!(told.running.is_empty());
   }
 

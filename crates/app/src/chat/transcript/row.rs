@@ -365,11 +365,11 @@ impl Component for LineRow {
           .with_children(keeps_clear)
           .ref_element(self.element.clone());
       }
-      Item::Under { under } => {
+      Item::Under { above, under } => {
         let row = Column::new()
           .width(ALL)
           .max_width(WIDEST + LEFT_OF_WORDS)
-          .padding_top(Space::Sm)
+          .padding_top(*above)
           .child(ctx.mount_keyed::<UnderRow>("under", under.clone()));
         let row = Column::new()
           .width(ALL)
@@ -426,7 +426,7 @@ impl Component for LineRow {
         .child(ctx.mount_keyed::<UnderRow>("under", under.clone()));
       said = Row::new()
         .width(ALL)
-        .height(under_message::HIGH)
+        .height(height::ROW)
         .spacing(Space::Sm)
         .align_items(Alignment::Center)
         .child(why)
