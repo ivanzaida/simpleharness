@@ -229,7 +229,7 @@ fn to_the_end_has_its_arrow_under_the_pointer_also_while_an_agent_works() {
 }
 
 fn is_coloured(is: [f32; 3], expected: Color) -> bool {
-  let expected = [expected.r(), expected.g(), expected.b()].map(|part| f32::from(part) / 255.0);
+  let expected = expected.to_linear_f32_array();
   is.iter()
     .zip(expected)
     .all(|(is, expected)| (is - expected).abs() < 0.002)
