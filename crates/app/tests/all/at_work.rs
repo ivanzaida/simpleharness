@@ -1067,52 +1067,113 @@ fn at_work_room_below_a_chat_that_got_shorter_goes_as_one_scrolls_or_writes() {
   }
 }
 
+fn top_of_the_plan(screen: &mut Screen<'_>) -> Option<f32> {
+  let mut ids = screen.ids("plan-").into_iter();
+  let id = ids.rfind(|id| id.ends_with("-block"));
+  id.and_then(|id| screen.laid_out(&id)).map(|at| at.y)
+}
+
+fn begun_as_the_first_turn() -> Stage {
+  begun_after(Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0), "Look.")
+}
+
 /// The searches have been above the plan, which has less above it than there was in view once they are below it.
+fn says_yes_in_the_first_turn(
+  stage: &Stage,
+  screen: &mut Screen<'_>,
+  searched: usize,
+  above_the_plan: f32,
+  when: &str,
+) {
+  screen.open(CSV);
+  let mut question = 0;
+  goes_to(stage, 0, |chat| {
+    let steps = json!([{ "step": "Find it", "status": "in_progress" }, { "step": "Mend it", "status": "pending" }]);
+    chat.uses("plan", "update_plan", json!({ "plan": steps }), "Done.");
+    for step in 1..=searched {
+      let id = format!("search {step}");
+      searches(chat, &id);
+      chat.gives(&id, "a.rs:1: a row");
+    }
+    question = asks_to_run(chat, "build");
+  });
+  let grey = done_line(screen, &format!("{searched} searches"));
+  screen.settle();
+  screen.click(&grey);
+  done_line(screen, &format!("search {searched}"));
+  scrolls_to_the_end(screen);
+  let to = top_of_the_plan(screen).unwrap() - screen.bounds("lines").y - above_the_plan;
+  screen.scroll("lines", to);
+  screen.settle();
+  let stood = top_of_the_plan(screen);
+  assert_eq!(stood, Some(screen.bounds("lines").y + above_the_plan), "{when}");
+  assert!(screen.is_there("lines-end"), "{when}: it is not at the end");
+  moves_nothing(stage, screen, when, |chat| {
+    chat.answered(question, Reply::Decision(Decision::Allow { offer: None }));
+    chat.gives("build", "Exit code 0 after 1.0 s.");
+  });
+  assert_eq!(top_of_the_plan(screen), stood, "{when}");
+}
+
+fn above_the_first_message(screen: &mut Screen<'_>) -> f32 {
+  let first = screen
+    .ids("message-")
+    .into_iter()
+    .find(|id| screen.text(id).contains("Look."));
+  screen.bounds(&first.unwrap()).y - screen.bounds("lines").y
+}
+
+#[test]
+fn at_work_the_end_is_reached_past_the_room_above_the_first_line() {
+  for searched in [8, 9, 11, 14] {
+    for by in ["the button", "a key", "a message"] {
+      let stage = begun_as_the_first_turn();
+      let mut screen = Screen::on(&stage);
+      screen.resize(1536, 600);
+      let when = format!("{by} after {searched} searches");
+      says_yes_in_the_first_turn(&stage, &mut screen, searched, 250.0, &when);
+      assert!(above_the_first_message(&mut screen) > 100.0, "{when}: there is room");
+      assert!(screen.is_there("lines-end"), "{when}");
+      match by {
+        "the button" => screen.click("lines-end"),
+        "a key" => {
+          screen.click("lines");
+          screen.key("End");
+        }
+        _ => {
+          screen.click("message-text");
+          screen.write("Go on.");
+          screen.key("Enter");
+        }
+      }
+      screen.settle();
+      screen.wait(Duration::from_secs(1));
+      stays_at_the_end(&stage, &mut screen, &when);
+      let last = done_line(&mut screen, "build");
+      assert!(screen.in_view(&last), "{when}: {}", screen.texts());
+      screen.scroll("lines", -1_000_000.0);
+      screen.settle();
+      assert!(above_the_first_message(&mut screen) < 60.0, "{when}: the room is gone");
+    }
+  }
+}
+
 #[test]
 fn at_work_a_plan_in_the_first_turn_stays_where_it_was_when_the_steps_above_it_go() {
   for (height, above_the_plan) in [(600, 250.0), (900, 600.0), (900, 700.0)] {
-    let stage = begun_after(Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0), "Look.");
+    let stage = begun_as_the_first_turn();
     let mut screen = Screen::on(&stage);
     screen.resize(1536, height);
-    screen.open(CSV);
-    let mut question = 0;
-    goes_to(&stage, 0, |chat| {
-      let steps = json!([{ "step": "Find it", "status": "in_progress" }, { "step": "Mend it", "status": "pending" }]);
-      chat.uses("plan", "update_plan", json!({ "plan": steps }), "Done.");
-      ["first", "second", "third"]
-        .iter()
-        .for_each(|round| searches_through_all(chat, round));
-      question = asks_to_run(chat, "build");
-    });
-    let grey = done_line(&mut screen, "36 searches");
-    screen.settle();
-    screen.click(&grey);
-    done_line(&mut screen, "third 11");
-    scrolls_to_the_end(&mut screen);
-    let plan = |screen: &mut Screen<'_>| {
-      let mut ids = screen.ids("plan-").into_iter();
-      let id = ids.rfind(|id| id.ends_with("-block"));
-      id.and_then(|id| screen.laid_out(&id)).map(|at| at.y)
-    };
-    let to = plan(&mut screen).unwrap() - screen.bounds("lines").y - above_the_plan;
-    screen.scroll("lines", to);
-    screen.settle();
     let when = format!("the yes in the first turn, {above_the_plan} above the plan at {height}");
-    let stood = plan(&mut screen);
-    assert_eq!(stood, Some(screen.bounds("lines").y + above_the_plan), "{when}");
-    moves_nothing(&stage, &mut screen, &when, |chat| {
-      chat.answered(question, Reply::Decision(Decision::Allow { offer: None }));
-      chat.gives("build", "Exit code 0 after 1.0 s.");
-    });
-    assert_eq!(plan(&mut screen), stood, "{when}");
+    says_yes_in_the_first_turn(&stage, &mut screen, 36, above_the_plan, &when);
 
     for by in [40.0; 20] {
-      let before = plan(&mut screen).unwrap();
+      let before = top_of_the_plan(&mut screen).unwrap();
       screen.scroll("lines", by);
       for _ in 0..4 {
         screen.turn();
         assert_eq!(
-          plan(&mut screen),
+          top_of_the_plan(&mut screen),
           Some(before - by),
           "{when}: it goes as far as one scrolls"
         );
@@ -1123,14 +1184,9 @@ fn at_work_a_plan_in_the_first_turn_stays_where_it_was_when_the_steps_above_it_g
     }
     screen.scroll("lines", -1_000_000.0);
     screen.settle();
-    let first = screen
-      .ids("message-")
-      .into_iter()
-      .find(|id| screen.text(id).contains("Look."));
-    let first = screen.bounds(&first.unwrap());
     assert!(
-      first.y - screen.bounds("lines").y < 60.0,
-      "{when}: nothing is left above it: {first:?}"
+      above_the_first_message(&mut screen) < 60.0,
+      "{when}: nothing is left above it"
     );
   }
 }

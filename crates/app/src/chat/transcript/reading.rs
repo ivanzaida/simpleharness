@@ -184,7 +184,15 @@ impl Reading {
   pub fn to_the_end(&self) {
     set(&self.0.room, 0.0);
     set(&self.0.room_above, 0.0);
-    self.scrolled().scroll.scroll_to_bottom_pending();
+    let scroll = &self.scrolled().scroll;
+    let mut kept = self.lock();
+    // Without the room the lines change, and no row that is in view until then may be kept there.
+    kept.stays = None;
+    kept.is_at_end = true;
+    if kept.opened.is_none() {
+      scroll.set_sticks_to_end(true);
+    }
+    scroll.scroll_to_bottom_pending();
   }
 
   pub fn measured(&self, line: Key, height: f32) {
