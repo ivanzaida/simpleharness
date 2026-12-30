@@ -441,6 +441,18 @@ mod tests {
   }
 
   #[test]
+  fn servers_hide_the_rest_of_an_abbreviated_value_that_they_end_with() {
+    for written in ["abc-...1234567a\n", "abc-...1234\n567a\n", "abc-...1234567a"] {
+      for cut in 0..=written.len() {
+        let mut tail = Tail::new(hidden("abc-1234567a"));
+        tail.add(&written.as_bytes()[..cut]);
+        tail.add(&written.as_bytes()[cut..]);
+        assert_eq!(tail.text(), "[hidden]...[hidden]", "{written:?} {cut}");
+      }
+    }
+  }
+
+  #[test]
   fn servers_that_never_end_a_line_do_not_fill_the_memory() {
     let mut tail = Tail::new(hidden("a-secret-of-some-length"));
     for _ in 0..200 {

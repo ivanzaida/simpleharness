@@ -2,7 +2,7 @@
 #[cfg_attr(target_os = "macos", path = "hidden/mac.rs")]
 mod system;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
@@ -609,8 +609,15 @@ impl Hidden {
     (covered, at)
   }
 
-  fn is_much_of_one(&self, bytes: &[u8]) -> bool {
-    let is_much = |form: &Form| form.fits(bytes, 0).so_far.is_some_and(|fits| form.is_much(fits));
+  fn is_much_of_one(&self, before: &[u8], bytes: &[u8], from: usize) -> bool {
+    let is_behind_dots = is_behind_dots(before, &bytes[..from]);
+    let is_much = |form: &Form| {
+      let fits = match is_behind_dots {
+        true => form.fits(bytes, from).or(form.ends(bytes, from)),
+        false => form.fits(bytes, from),
+      };
+      fits.so_far.is_some_and(|fits| form.is_much(fits))
+    };
     self.forms().iter().any(is_much)
   }
 
@@ -646,19 +653,23 @@ enum Reach {
 
 /// Two values can overlap, and then nothing is left of either. If the bytes are all there is, none goes on.
 fn reaches(forms: &[Form], bytes: &[u8], from: usize, is_behind_dots: bool, is_all: bool) -> Reach {
-  let (mut found, mut end, mut at) = (Vec::new(), None, from);
+  // Only those that reach further than all before them, and not those that are over: a long line can be full of them.
+  let mut found = VecDeque::new();
+  let (mut end, mut at) = (None, from);
   loop {
     let whole = forms.iter().map(|form| form.fits(bytes, at));
     let ends = forms.iter().filter(|_| is_behind_dots && at == from);
     let fits = whole
       .chain(ends.map(|form| form.ends(bytes, at)))
       .fold(Fits::default(), Fits::or);
-    found.extend(fits.end.map(|end| (at, end)));
-    if fits.so_far.is_some() && !is_all {
-      let into_it = found.iter().find(|(_, end)| *end > at);
-      return Reach::GoesOnFrom(into_it.map_or(at, |(begin, _)| *begin));
+    if let Some(further) = fits.end.filter(|_| fits.end > end) {
+      found.push_back((at, further));
+      end = fits.end;
     }
-    end = end.max(fits.end);
+    while found.pop_front_if(|(_, end)| *end <= at).is_some() {}
+    if fits.so_far.is_some() && !is_all {
+      return Reach::GoesOnFrom(found.front().map_or(at, |(begin, _)| *begin));
+    }
     at += 1;
     match end {
       None => return Reach::Nowhere,
@@ -749,16 +760,20 @@ impl Covered {
   /// The program can have been ended in the middle of a value.
   pub fn end(&mut self) -> Vec<u8> {
     let mut rest = std::mem::take(&mut self.waiting);
-    let cut = (0..rest.len()).find(|from| self.hidden.is_much_of_one(&rest[*from..]));
+    let cut = (0..rest.len()).find(|from| self.hidden.is_much_of_one(&self.last, &rest, *from));
     // The one that was cut can begin within another.
     let cut = cut.map(|cut| {
       let forms = self.hidden.forms();
-      let reaches_into_it =
-        |from: &usize| matches!(reaches(&forms, &rest, *from, false, true), Reach::To(end) if end > cut);
+      let reaches_into_it = |from: &usize| {
+        let is_behind_dots = is_behind_dots(&self.last, &rest[..*from]);
+        matches!(reaches(&forms, &rest, *from, is_behind_dots, true), Reach::To(end) if end > cut)
+      };
       (0..cut).find(reaches_into_it).unwrap_or(cut)
     });
     rest.truncate(cut.unwrap_or(rest.len()));
-    self.hidden.bytes(&mut rest);
+    if let (Some(covered), _) = self.hidden.cover(&self.last, &rest, true) {
+      rest = covered;
+    }
     rest.extend(cut.iter().flat_map(|_| MARK.bytes()));
     rest
   }
@@ -1142,5 +1157,29 @@ mod tests {
     let mut shown = covered.add(b"It is first-12345678");
     shown.extend(covered.end());
     assert_eq!(String::from_utf8(shown).unwrap(), "It is [hidden]");
+  }
+
+  #[test]
+  fn secrets_that_are_abbreviated_leave_nothing_at_the_end_of_a_stream() {
+    for (secrets, said, shown) in [
+      (vec!["abc-1234567a"], "abc-...1234567a", "[hidden]...[hidden]"),
+      (
+        vec!["abc-1234567a"],
+        "abc-\u{2026}1234567a\n",
+        "[hidden]\u{2026}[hidden]\n",
+      ),
+      (vec!["abc-1234567890"], "abc-...12345678", "[hidden]...[hidden]"),
+      (vec!["abc-1234567890"], "abc-...123", "[hidden]...123"),
+      (
+        vec!["first-12345678", "12345678-second"],
+        "...t-12345678",
+        "...[hidden]",
+      ),
+    ] {
+      let hidden = hidden(&secrets);
+      for size in 1..=said.len() {
+        assert_eq!(in_pieces(&hidden, said.as_bytes(), size), shown, "{said:?} {size}");
+      }
+    }
   }
 }
