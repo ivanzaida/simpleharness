@@ -8,6 +8,7 @@ mod agent_menu;
 mod agents;
 mod apart;
 mod approvals;
+mod around_the_box;
 mod at_work;
 mod browser;
 mod busy;

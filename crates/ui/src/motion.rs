@@ -926,7 +926,7 @@ impl Component for Leaving {
 }
 
 /// For what stood at `from` on the screen a moment ago, on another page. `mark` is what stands in it at the same place as then.
-pub fn glides(id: &str, from: f32, mark: &ElementRef, inside: impl Into<Element>) -> Element {
+pub fn glides(id: &str, from: (f32, f32), mark: &ElementRef, inside: impl Into<Element>) -> Element {
   let glides = Glides {
     from,
     mark: mark.clone(),
@@ -936,7 +936,7 @@ pub fn glides(id: &str, from: f32, mark: &ElementRef, inside: impl Into<Element>
 
 #[derive(Clone)]
 struct Glides {
-  from: f32,
+  from: (f32, f32),
   mark: ElementRef,
 }
 
@@ -947,9 +947,14 @@ impl PartialEq for Glides {
 }
 
 struct Gliding {
-  /// `None` once it goes to where it is laid out.
-  away: Signal<Option<f32>>,
+  away: Signal<(f32, f32)>,
   _watches: RectObserver,
+}
+
+#[derive(Default)]
+struct Glided {
+  from: (f32, f32),
+  passed: Duration,
 }
 
 impl Component for Gliding {
@@ -957,20 +962,29 @@ impl Component for Gliding {
 
   fn create(ctx: &mut Ctx) -> Self {
     let Glides { from, mark } = ctx.props::<Glides>().clone();
-    let away = ctx.signal((!ctx.reduced_motion()).then_some(0.0));
-    let goes = {
-      let away = away.clone();
-      ctx.create_timeout(Duration::ZERO, move || set(&away, None))
-    };
+    let (away, theme) = (ctx.signal((0.0, 0.0)), ctx.app_ref().theme().clone());
+    let glided = Arc::new(Mutex::new(Glided::default()));
     let watches = {
-      let away = away.clone();
+      let (away, glided, theme) = (away.clone(), glided.clone(), theme.clone());
       mark.add_rect_observer_before_paint(move |now| {
-        if away.with_untracked(Option::is_some) {
-          set(&away, Some(from - now.y));
-          goes.restart();
+        let mut glided = glided.lock().unwrap_or_else(PoisonError::into_inner);
+        if glided.passed.is_zero() && !theme.reduced_motion() {
+          glided.from = (from.0 - now.x, from.1 - now.y);
+          set(&away, glided.from);
         }
       })
     };
+    ctx.on_frame({
+      let away = away.clone();
+      move |frame| {
+        let mut glided = glided.lock().unwrap_or_else(PoisonError::into_inner);
+        glided.passed += frame.delta;
+        let goes_on = glided.passed < LONGEST && !theme.reduced_motion();
+        let left = if goes_on { 1.0 - faded(glided.passed, LONGEST) } else { 0.0 };
+        set(&away, (glided.from.0 * left, glided.from.1 * left));
+        goes_on
+      }
+    });
     Self {
       away,
       _watches: watches,
@@ -978,16 +992,12 @@ impl Component for Gliding {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let away = self.away.get();
-    let column = Column::new()
+    let (right, down) = self.away.get();
+    Column::new()
       .width(ALL)
       .flex_shrink(1.0)
-      .transform(Transform2D::translate(0.0, away.unwrap_or_default()));
-    let column = match away {
-      Some(_) => column,
-      None => column.transition(Transition::transform().duration(LONGEST).easing(STANDARD)),
-    };
-    column.with_children(ctx.children().to_vec())
+      .transform(Transform2D::translate(right, down))
+      .with_children(ctx.children().to_vec())
   }
 }
 
@@ -1051,6 +1061,13 @@ impl Component for FadingAway {
   }
 }
 
+/// What the next one that comes in its place on another page goes on from.
+#[derive(Clone, Default)]
+pub(crate) struct Stood {
+  pub may_follow: Arc<AtomicBool>,
+  measured: Arc<Mutex<Option<(ElementRect, f32)>>>,
+}
+
 /// Room below what has just become less high, so that what stands around both follows by and by.
 pub(crate) struct Lowers {
   moved: Arc<Moved>,
@@ -1058,19 +1075,19 @@ pub(crate) struct Lowers {
 }
 
 impl Lowers {
-  /// `may` is asked only when the content gets lower by more than `line`, and is over with that.
-  pub fn of(ctx: &mut Ctx, may: Arc<AtomicBool>, line: f32) -> Self {
+  /// It follows only once after `stood` was told that it may, and only if the content gets lower by more than `line`.
+  pub fn of(ctx: &mut Ctx, stood: Stood, line: f32) -> Self {
     let (moved, content) = (Moved::of(ctx, Side::High), ElementRef::new());
     let frames = {
       let of = moved.clone();
       frames(ctx, &moved, move || Some(of.way().goal))
     };
-    let measured = Mutex::new(None::<(ElementRect, f32)>);
     content.observe_rect_before_paint({
       let moved = moved.clone();
       move |now| {
         let window = moved.most_that_is_seen();
-        let before = measured
+        let before = stood
+          .measured
           .lock()
           .unwrap_or_else(PoisonError::into_inner)
           .replace((now, window));
@@ -1081,7 +1098,7 @@ impl Lowers {
         let less = before.height - now.height;
         let has_moved = moved.moves();
         let left = if has_moved { moved.way().shown + less } else { less };
-        let moves = has_moved || less > line + 0.5 && may.swap(false, Ordering::Relaxed);
+        let moves = has_moved || less > line + 0.5 && stood.may_follow.swap(false, Ordering::Relaxed);
         if less == 0.0 || !moves {
           return;
         }

@@ -27,7 +27,7 @@ pub struct Begins(Arc<Mutex<Option<Stood>>>);
 
 #[derive(Clone)]
 pub struct Stood {
-  pub message_box: f32,
+  pub message_box: (f32, f32),
   /// On the page, with the name of the project.
   pub heading: Option<(String, ElementRect)>,
 }
@@ -80,8 +80,9 @@ impl Component for NewChat {
           ..at
         };
         let project = project.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let stood = message_box.bounds();
         *begins.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Stood {
-          message_box: message_box.bounds().y,
+          message_box: (stood.x, stood.y),
           heading: project.map(|name| (name, at)),
         });
       })

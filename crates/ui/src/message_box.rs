@@ -37,7 +37,7 @@ use crate::file_menu::Names;
 use crate::i18n::Words;
 use crate::keys::{CTRL_ENTER, IS_A_MAC, Keys};
 use crate::menu::Handle;
-use crate::motion::Lowers;
+use crate::motion::{Lowers, Stood};
 use crate::picture::Attached;
 use crate::presses::DOUBLE;
 use crate::send_later::SendLater;
@@ -213,6 +213,10 @@ fn says_something(text: &str) -> bool {
   !text.trim().is_empty()
 }
 
+/// Provided around both, the box of a new chat and the one that its first message makes of it get lower as one.
+#[derive(Clone, Default)]
+pub struct SameBox(Stood);
+
 type Goes = Arc<dyn Fn() + Send + Sync>;
 
 struct Whole {
@@ -241,8 +245,8 @@ impl Component for Whole {
   fn create(ctx: &mut Ctx) -> Self {
     let around = ctx.use_context::<Drops>();
     let naming = Naming::new(ctx);
-    // The box of a new chat is another one as soon as the message has made it a chat.
-    let is_sent = Arc::new(AtomicBool::new(ctx.props::<MessageBox>().is_locked()));
+    let SameBox(stood) = ctx.use_context::<SameBox>().unwrap_or_default();
+    let is_sent = stood.may_follow.clone();
     let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
       let (on_press, is_sent) = (ctx.props::<MessageBox>().on_press.clone(), is_sent.clone());
       Arc::new(move |press| {
@@ -253,7 +257,7 @@ impl Component for Whole {
       })
     };
     let line = ctx.theme().typography_style(Type::Body.wrapped());
-    let lowers = Lowers::of(ctx, is_sent.clone(), line.font_size * line.line_height);
+    let lowers = Lowers::of(ctx, stood, line.font_size * line.line_height);
     let sends_later = on_press.clone();
     Self {
       on_press,

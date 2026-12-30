@@ -46,7 +46,7 @@ use lurq::node::dimension::Dimension;
 use lurq::node::{Element, HitTestBehavior};
 use simpleharness_ui::chat::begins;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::message_box::Drops;
+use simpleharness_ui::message_box::{Drops, SameBox};
 use simpleharness_ui::motion::{comes_behind, fades_away, glides};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Shade, Space};
@@ -92,6 +92,7 @@ impl Component for Chat {
   fn create(ctx: &mut Ctx) -> Self {
     let drops = Drops::default();
     ctx.provide(drops.clone());
+    ctx.provide(SameBox::default());
     let chat = ctx.props::<ChatProps>().chat.clone();
     picture::looks_at_files_again(&chat);
     let reading = reading_of(&TranscriptProps {
@@ -136,8 +137,8 @@ impl Component for Chat {
       .ref_element(self.desk.side.lines().clone())
       .child(ctx.mount_keyed::<Transcript>("lines", lines));
     let lines = match &began {
-      Some(_) => comes_behind(ctx, Column::new().size(ALL, ALL)).child(lines),
-      None => Column::new().size(ALL, ALL).child(lines),
+      Some(_) => comes_behind(ctx, lines),
+      None => lines,
     };
     // A pane that lies over the chat covers this, and nothing below it.
     let in_sight = Column::new()
@@ -188,6 +189,11 @@ impl Component for Chat {
       .padding_horizontal(BESIDE)
       .hit_test(HitTestBehavior::ContentOnly)
       .child(below);
+    let below = match &began {
+      // It is seen above its place while it glides there.
+      Some(_) => below.overflow_visible(),
+      None => below,
+    };
     let over = Column::new()
       .size(ALL, ALL)
       .hit_test(HitTestBehavior::ContentOnly)
