@@ -1,9 +1,9 @@
 use std::env;
-use std::ffi::{CString, OsStr, c_int, c_uint};
+use std::ffi::{CString, OsStr, c_int};
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -15,7 +15,6 @@ use shipmap_sdk::{MacAppBundleAdapter, VerifiedArtifact};
 use shipmap_updater::macos::{Invocation, designated_requirement, staged_bundle};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
-use tempfile::TempDir;
 
 use super::Installer;
 use super::record::Ended;
@@ -35,10 +34,14 @@ const ASIDE: &str = ".simpleharness-update";
 const OPEN: &str = "/usr/bin/open";
 const PATIENCE: Duration = Duration::from_secs(30);
 const PAUSE: Duration = Duration::from_millis(100);
+/// It takes less than a second, but nobody promises that.
+const MACOS_LOOKS: Duration = Duration::from_secs(10);
 
 pub fn installer() -> Option<Arc<dyn Installer>> {
   let app = app_of(&env::current_exe().ok()?.canonicalize().ok()?)?;
-  let is_ours = !is_a_build(&app) && may_be_replaced(&app).is_ok() && is_published();
+  // The app was opened a moment ago, so macOS may still look at it. Whether it can be replaced is asked again before it is.
+  let is_open = may_be_replaced(&app).map_or_else(|error| macos_looks(&error), |()| true);
+  let is_ours = !is_a_build(&app) && is_open && is_published();
   is_ours.then(|| Arc::new(App { app }) as Arc<dyn Installer>)
 }
 
@@ -63,6 +66,22 @@ fn may_be_replaced(app: &Path) -> io::Result<()> {
     }
   }
   Ok(())
+}
+
+/// For a moment after a program of an app has started, macOS lets nobody change the app, not even its developer. What is closed for
+/// another reason fails in another way.
+fn macos_looks(error: &io::Error) -> bool {
+  error.raw_os_error() == Some(libc::EPERM)
+}
+
+fn once_macos_has_looked<T>(does: impl Fn() -> io::Result<T>) -> io::Result<T> {
+  let begun = Instant::now();
+  loop {
+    match does() {
+      Err(error) if macos_looks(&error) && begun.elapsed() < MACOS_LOOKS => thread::sleep(PAUSE),
+      done => return done,
+    }
+  }
 }
 
 fn is_published() -> bool {
@@ -95,7 +114,7 @@ impl Installer for App {
   }
 
   fn prepares(&self) -> Result<(), Told> {
-    may_be_replaced(&self.app).map_err(|error| is_closed(&self.app, &error))
+    once_macos_has_looked(|| may_be_replaced(&self.app)).map_err(|error| is_closed(&self.app, &error))
   }
 
   fn lets_go(&self) -> Result<(), Told> {
@@ -146,11 +165,11 @@ pub fn installs(package: &VerifiedArtifact, _: &Path, app: &Path) -> Ended {
 /// Not the `install` of the SDK: that leaves the exchange to a script and never hears how it ended.
 fn replaces(package: &VerifiedArtifact, app: &Path) -> Result<(), Told> {
   package.reverify().map_err(|_| told!("update.damaged"))?;
-  may_be_replaced(app).map_err(|error| is_closed(app, &error))?;
+  once_macos_has_looked(|| may_be_replaced(app)).map_err(|error| is_closed(app, &error))?;
   let signed = runs(MacAppBundleAdapter::requirement_command(app)).map_err(not_replaced)?;
   let required = designated_requirement(&signed).ok_or_else(|| told!("update.signed_by_another"))?;
-  let aside = aside(app).map_err(not_replaced)?;
-  let new = unpacked(package, aside.path())?;
+  let aside = Aside::of(app).map_err(not_replaced)?;
+  let new = unpacked(package, &aside.0)?;
   runs(MacAppBundleAdapter::verify_command(&new, &required)).map_err(|_| told!("update.signed_by_another"))?;
   // Somebody can have opened it since the runner has ended.
   have_ended(app, PATIENCE)?;
@@ -172,13 +191,28 @@ fn not_replaced(why: io::Error) -> Told {
 }
 
 /// On the same volume, and always of the same name: what was left there when a Mac was switched off goes with the next update.
-fn aside(app: &Path) -> io::Result<TempDir> {
-  let folder = app.parent().ok_or(io::ErrorKind::NotFound)?;
-  match fs::remove_dir_all(folder.join(ASIDE)) {
-    Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-    _ => {}
+struct Aside(PathBuf);
+
+impl Aside {
+  fn of(app: &Path) -> io::Result<Self> {
+    let aside = Self(app.with_file_name(ASIDE));
+    aside.clear()?;
+    fs::DirBuilder::new().mode(0o700).create(&aside.0)?;
+    Ok(aside)
   }
-  tempfile::Builder::new().prefix(ASIDE).rand_bytes(0).tempdir_in(folder)
+
+  fn clear(&self) -> io::Result<()> {
+    once_macos_has_looked(|| match fs::remove_dir_all(&self.0) {
+      Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+      done => done,
+    })
+  }
+}
+
+impl Drop for Aside {
+  fn drop(&mut self) {
+    let _ = self.clear();
+  }
 }
 
 fn unpacked(package: &VerifiedArtifact, folder: &Path) -> Result<PathBuf, Told> {
@@ -192,10 +226,12 @@ fn unpacked(package: &VerifiedArtifact, folder: &Path) -> Result<PathBuf, Told> 
 fn exchange(one: &Path, other: &Path) -> io::Result<()> {
   let (one, other) = (c_path(one)?, c_path(other)?);
   // SAFETY: both paths end with a zero and live until the call is over.
-  match unsafe { libc::renamex_np(one.as_ptr(), other.as_ptr(), libc::RENAME_SWAP as c_uint) } {
-    0 => Ok(()),
-    _ => Err(io::Error::last_os_error()),
-  }
+  once_macos_has_looked(
+    || match unsafe { libc::renamex_np(one.as_ptr(), other.as_ptr(), libc::RENAME_SWAP) } {
+      0 => Ok(()),
+      _ => Err(io::Error::last_os_error()),
+    },
+  )
 }
 
 /// By the system, so that it is an app of its own, with its own permissions, and not a program of ours.
@@ -267,6 +303,7 @@ fn c_path(path: &Path) -> io::Result<CString> {
 
 #[cfg(test)]
 mod tests {
+  use std::cell::Cell;
   use std::os::unix::fs::{PermissionsExt, symlink};
 
   use super::*;
@@ -304,6 +341,25 @@ mod tests {
     assert!(requirement.is_ok(), "macOS reads it");
     assert!(!is_published());
     assert!(installer().is_none());
+  }
+
+  #[test]
+  fn update_waits_only_while_macos_looks_at_the_app() {
+    let tries = Cell::new(0);
+    let fails_twice = |number: i32| {
+      tries.set(tries.get() + 1);
+      match tries.get() {
+        ..=2 => Err(io::Error::from_raw_os_error(number)),
+        _ => Ok(()),
+      }
+    };
+    assert!(once_macos_has_looked(|| fails_twice(libc::EPERM)).is_ok());
+    tries.set(0);
+    let closed = once_macos_has_looked(|| fails_twice(libc::EACCES));
+    assert_eq!(
+      (closed.unwrap_err().raw_os_error(), tries.get()),
+      (Some(libc::EACCES), 1)
+    );
   }
 
   #[test]
@@ -358,8 +414,9 @@ mod tests {
     fs::create_dir(&others).unwrap();
     fs::write(others.join("a"), "").unwrap();
     symlink(&others, folder.path().join(ASIDE)).unwrap();
-    let aside = aside(&folder.path().join("simpleharness.app"));
+    let aside = Aside::of(&folder.path().join("simpleharness.app"));
     assert!(others.join("a").exists());
-    assert!(aside.is_ok_and(|aside| fs::read_dir(aside.path()).unwrap().count() == 0));
+    assert!(aside.is_ok_and(|aside| fs::read_dir(&aside.0).unwrap().count() == 0));
+    assert!(!folder.path().join(ASIDE).exists());
   }
 }

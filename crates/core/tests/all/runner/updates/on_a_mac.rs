@@ -133,6 +133,10 @@ fn begins(handed_over: HandedOver) -> (World, Child) {
   (world, courier)
 }
 
+fn going(world: &World) -> String {
+  fs::read_to_string(world.folder.path().join("updates/going.json")).unwrap()
+}
+
 #[test]
 fn update_takes_the_place_of_an_app_that_has_ended_and_opens() {
   let place = Place::new();
@@ -148,9 +152,10 @@ fn update_takes_the_place_of_an_app_that_has_ended_and_opens() {
   // Left by an update during which the Mac was switched off.
   fs::create_dir_all(place.installed().with_file_name(".simpleharness-update/old.app")).unwrap();
 
-  let (_world, mut courier) = begins(handed_over);
+  let (world, mut courier) = begins(handed_over);
   thread::sleep(Duration::from_secs(1));
-  assert_eq!((&*place.version(), &*place.opened()), ("1.0.0", ""));
+  assert_eq!(place.version(), "1.0.0");
+  assert_eq!(place.opened(), "", "{}", going(&world));
   assert!(courier.try_wait().unwrap().is_none());
   drop(still_runs.stdin.take());
   still_runs.wait().unwrap();
@@ -186,8 +191,7 @@ fn update_that_cannot_take_the_place_of_an_app_opens_the_old_one_and_says_why() 
     }
     let (world, mut courier) = begins(handed_over);
     assert!(courier.wait().unwrap().success(), "{says}");
-    let going = fs::read(world.folder.path().join("updates/going.json")).unwrap();
-    let record: Value = serde_json::from_slice(&going).unwrap();
+    let record: Value = serde_json::from_str(&going(&world)).unwrap();
     assert_eq!(record["why"]["key"], says);
     place.until_opened("1.0.0");
     assert_eq!(place.version(), "1.0.0", "{says}");
@@ -219,7 +223,6 @@ fn update_is_refused_if_a_file_of_the_app_is_not_the_one_that_was_signed() {
   fs::write(about, changed).unwrap();
   let (world, mut courier) = begins(place.hands_over(place.packed(&new)));
   courier.wait().unwrap();
-  let going = fs::read_to_string(world.folder.path().join("updates/going.json")).unwrap();
-  assert!(going.contains("update.signed_by_another"), "{going}");
+  assert!(going(&world).contains("update.signed_by_another"), "{}", going(&world));
   place.until_opened("1.0.0");
 }
