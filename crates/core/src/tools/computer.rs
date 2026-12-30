@@ -247,7 +247,7 @@ impl Tool for UseComputer {
     let (name, kind) = match self.form {
       Form::Script => (
         "code",
-        json!({"type": "string", "description": "The script, in JavaScript."}),
+        json!({"type": "string", "description": prompt!("tools/computer/code")}),
       ),
       Form::List => (
         "actions",
@@ -276,7 +276,7 @@ impl Tool for UseComputer {
             "type": "integer",
             "minimum": 1,
             "maximum": MOST_SECONDS,
-            "description": format!("How many seconds it may take. {SECONDS} if left out."),
+            "description": prompt!("tools/computer/timeout", seconds = SECONDS),
           },
         },
         "required": [name],

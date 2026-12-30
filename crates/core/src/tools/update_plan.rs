@@ -7,6 +7,7 @@ use simpleharness_link::visible::written_out;
 use super::ToolDefinition;
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
+use crate::prompts;
 
 const MOST_STEPS: usize = 50;
 /// In characters.
@@ -40,32 +41,23 @@ pub struct UpdatePlan;
 
 impl Tool for UpdatePlan {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: "update_plan".into(),
-      description: "Shows the user the steps of your work and how far you are. Use it for work of several steps, not for \
-                    something quick. Every call gives the whole list in its order, with the steps that are done. Set a \
-                    step to `in_progress` when you begin it and to `completed` as soon as it is done, with at most one in \
-                    progress. Change the list when the work turns out to be different."
-        .into(),
-      parameters: json!({
+    prompts::told(
+      "update_plan",
+      &prompt!("tools/update_plan", longest_headline = LONGEST_HEADLINE),
+      json!({
         "type": "object",
         "properties": {
           "headline": {
             "type": "string",
-            "description": format!(
-              "What the whole plan does, in one short sentence of at most {LONGEST_HEADLINE} characters. It stands above the \
-               steps. Give it with every call."
-            ),
           },
           "plan": {
             "type": "array",
             "minItems": 1,
             "maxItems": MOST_STEPS,
-            "description": "All steps. This list takes the place of the one before.",
             "items": {
               "type": "object",
               "properties": {
-                "step": {"type": "string", "description": "What is done in it, in one short sentence."},
+                "step": {"type": "string"},
                 "status": {"type": "string", "enum": ["pending", "in_progress", "completed"]},
               },
               "required": ["step", "status"],
@@ -76,7 +68,7 @@ impl Tool for UpdatePlan {
         "required": ["plan"],
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {

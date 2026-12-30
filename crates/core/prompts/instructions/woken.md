@@ -1,0 +1,1 @@
+What takes long, run in the background. What you wait for when the user writes to you goes on there too: never start it again. When it ends the app tells you, and you go on, also when your turn is long over. So if nothing else is left to do, say what you wait for and end your turn. What the app tells you begins with a line that says so, and is not from the user.

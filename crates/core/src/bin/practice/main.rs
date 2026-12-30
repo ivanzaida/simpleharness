@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use simpleharness_core::browser::Options;
+use simpleharness_core::imports::Others;
 use simpleharness_core::tools::computer;
 use simpleharness_core::tools::computer::Start;
 use simpleharness_core::work::notices::Nobody;
@@ -117,6 +118,8 @@ fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>) -> Means {
     git: None,
     computer: made_up_programs(place),
     updates: None,
+    others: Others::in_home(&place.home()),
+    reports: None,
   }
 }
 

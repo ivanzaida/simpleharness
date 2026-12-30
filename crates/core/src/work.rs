@@ -11,6 +11,7 @@ use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome};
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::{self, Check, OfGoal, Run};
+use simpleharness_link::import::Importable;
 use simpleharness_link::later::Times;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, TakenOut, With};
 use simpleharness_link::serve::{Service, Window};
@@ -23,6 +24,7 @@ use simpleharness_link::worktree::WorktreeId;
 
 use tokio::sync::mpsc;
 use tokio::task::{JoinSet, spawn_blocking};
+use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
@@ -31,6 +33,7 @@ use crate::agent::{self, Agent, AgentError, Turns};
 use crate::browser::{self, Browser};
 use crate::clock::{Clock, SystemClock};
 use crate::conversation::{BegunFrom, ChatError, Chats, Reach, ToPlan, title};
+use crate::imports::{Offered, Others};
 use crate::keys::{Keys, SystemKeys};
 use crate::mcp::Servers;
 use crate::scripts::trust::Trust;
@@ -42,6 +45,7 @@ use crate::tools::computer::{self, Computer};
 use crate::tools::web_search::WebSearch;
 use crate::update::{Ready, Updates};
 use crate::worktrees::Worktrees;
+use crashes::{Crashes, Reports};
 use daily::Daily;
 use limits::Limits;
 use notices::{Notices, Notifier};
@@ -70,6 +74,7 @@ pub mod program;
 mod project;
 mod reply_picture;
 pub use reply_picture::decode_picture;
+pub mod crashes;
 mod daily;
 mod gate;
 mod refusal;
@@ -89,6 +94,10 @@ mod worktrees;
 const OF_THE_WINDOW: &str = "window";
 const MOST_OF_THE_WINDOW: usize = 64 * 1024;
 
+const IMPORT_WAS_SHOWN: &str = "import was shown";
+/// The folder of a person can lie on another computer.
+const LOOKS_AT_OTHERS: Duration = Duration::from_secs(10);
+
 /// Tests and `prove` put something else there, so that nothing of the person's is touched.
 pub struct Means {
   pub keys: Arc<dyn Keys>,
@@ -105,6 +114,9 @@ pub struct Means {
   pub computer: computer::Means,
   /// `None` where no other version can be installed.
   pub updates: Option<Updates>,
+  pub others: Others,
+  /// `None` where nothing is known of the program that could break.
+  pub reports: Option<Reports>,
 }
 
 impl Means {
@@ -121,6 +133,8 @@ impl Means {
       git: None,
       computer: computer::Means::default(),
       updates: Updates::of_this_computer(),
+      others: Others::of_this_person(),
+      reports: Reports::of_this_computer(),
     }
   }
 }
@@ -133,10 +147,12 @@ pub struct Work {
   still: Arc<Standstill>,
   timekeeper: Timekeeper,
   updating: Arc<Updating>,
+  crashes: Arc<Crashes>,
   windows: Arc<Windows>,
   notices: Arc<Notices>,
   sign_ins: SignIns,
   pictures: reply_picture::Pictures,
+  others: Others,
   telling: Mutex<()>,
   _finishes: AbortOnDropHandle<()>,
 }
@@ -156,6 +172,8 @@ impl Work {
       git,
       computer,
       updates,
+      others,
+      reports,
     } = means;
     let logs = folder.join("calls");
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
@@ -188,6 +206,7 @@ impl Work {
     let still = Arc::new(still.map_err(|error| error.told().whole())?);
     let updating = Updating::open(updates, folder, store.clone(), settings.clone(), clock.clone()).await;
     let updating = updating.map_err(|error| error.told().whole())?;
+    let crashes = Crashes::new(reports, folder, settings.clone());
     let chats = Chats::open_with(store.clone(), clock.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
@@ -232,7 +251,13 @@ impl Work {
     let stops = move || tokio::spawn(stop_all_who_are_stopped_on_the_screen(stopped, rooms_of_them));
     parts.computer.at_the_first_call(stops);
     let work = Self {
-      windows: Windows::new(parts.clone(), rooms.commands(), notices.clone(), updating.follow()),
+      windows: Windows::new(
+        parts.clone(),
+        rooms.commands(),
+        notices.clone(),
+        updating.follow(),
+        crashes.follow(),
+      ),
       notices,
       timekeeper: Timekeeper::begin(
         parts.clone(),
@@ -241,12 +266,14 @@ impl Work {
         Daily::new(updating.clone()),
       ),
       updating,
+      crashes,
       still,
       rooms,
       parts,
       store,
       sign_ins: SignIns::default(),
       pictures: Default::default(),
+      others,
       telling: Mutex::default(),
       _finishes: AbortOnDropHandle::new(finishes),
     };
@@ -330,7 +357,10 @@ impl Work {
     } = &*self.parts;
     let steer = matches!(ask, Ask::Steer { .. });
     match ask {
-      Ask::Follow => self.windows.follow(window).await?,
+      Ask::Follow => {
+        self.crashes.look().await;
+        self.windows.follow(window).await?;
+      }
 
       Ask::Change(change) => return self.change(change).await.map(Reply::Changed),
       Ask::Standing(account) => {
@@ -857,6 +887,15 @@ impl Work {
       }
       Ask::DoNotUpdate => self.updating.take_back(),
       Ask::SawWhatChanged => self.updating.saw_what_changed().await,
+
+      Ask::Importable { at_start } => {
+        let found = while_there(window, self.importable(at_start)).await?;
+        return Ok(Reply::Importable(found));
+      }
+      Ask::SawImport => remembered::keep(&self.store, IMPORT_WAS_SHOWN, true.to_string()).await?,
+      Ask::Import(ids) => return self.import(&ids).await.map(Reply::Imported),
+      Ask::SendCrash { crash, always } => while_there(window, self.crashes.send(crash, always)).await?,
+      Ask::ForgetCrash(number) => self.crashes.forget(&number).await,
     }
     Ok(Reply::Done)
   }
@@ -935,6 +974,7 @@ impl Work {
       _ => None,
     };
     let suggests_no_more = matches!(change, Change::SuggestNext(false));
+    let reports_otherwise = matches!(change, Change::CrashReports(_));
     let removed = match &change {
       Change::RemoveProject(project) => Some(project.clone()),
       _ => None,
@@ -948,7 +988,12 @@ impl Work {
       Some(false) => self.updating.sends_nothing_more().await,
       None => {}
     }
+    let choosing = match reports_otherwise {
+      true => Some(self.crashes.chooses().await),
+      false => None,
+    };
     let added = self.parts.settings.change(change).await;
+    drop(choosing);
     if looks_for_updates.is_some() {
       self.updating.is_switched().await;
     }
@@ -964,6 +1009,9 @@ impl Work {
       self.parts.limits.renew(&account);
     }
     self.tell_servers();
+    if reports_otherwise {
+      self.crashes.look().await;
+    }
     if suggests_no_more {
       self.parts.chats.forget_suggestions().await?;
     }
@@ -972,6 +1020,56 @@ impl Work {
       self.parts.trust.take_back_all_of(&project).await?;
     }
     Ok(added)
+  }
+
+  async fn importable(&self, at_start: bool) -> Result<Importable, Refusal> {
+    if at_start && remembered::find(&self.store, IMPORT_WAS_SHOWN).await? == Some(true) {
+      return Ok(Importable::default());
+    }
+    match self.offered().await {
+      Ok((offered, unread)) if !at_start => Ok(Offered::list(offered, unread)),
+      Ok((offered, _)) if offered.iter().any(|one| one.found.can_be_imported()) => {
+        Ok(Offered::list(offered, Vec::new()))
+      }
+      Err(refusal) if !at_start => Err(refusal),
+      _ => Ok(Importable::default()),
+    }
+  }
+
+  async fn offered(&self) -> Result<(Vec<Offered>, Vec<Told>), Refusal> {
+    let (others, settings) = (self.others.clone(), self.parts.settings.now());
+    let folders = settings
+      .projects
+      .iter()
+      .map(|project| project.folder.clone())
+      .collect::<Vec<_>>();
+    let parts = self.parts.clone();
+    let look = spawn_blocking(move || {
+      let opened = parts.settings.opened_servers();
+      others.look(&folders).offered(&settings.servers, &opened)
+    });
+    let looked = timeout(LOOKS_AT_OTHERS, look).await.ok().and_then(Result::ok);
+    looked.ok_or_else(|| refused(told!("import.no_answer")))
+  }
+
+  async fn import(&self, ids: &[String]) -> Result<Vec<Told>, Refusal> {
+    let (offered, _) = self.offered().await?;
+    let chosen: Vec<Offered> = offered.into_iter().filter(|one| ids.contains(&one.found.id)).collect();
+    let mut told = Vec::new();
+    if chosen.len() < ids.len() {
+      told.push(told!("import.changed"));
+    }
+    for one in chosen {
+      let name = one.found.name.clone();
+      let Some(form) = one.into_form(&self.parts.settings.now().servers) else {
+        continue;
+      };
+      if let Err(error) = self.parts.settings.change(Change::AddServer(form)).await {
+        told.push(told!("import.not_added", name, why = error.told().whole()));
+      }
+    }
+    self.tell_servers();
+    Ok(told)
   }
 
   fn tell_servers(&self) {
@@ -1187,6 +1285,7 @@ mod tests {
       keys: Arc::new(NoKeys),
       home: None,
       notifier: Arc::new(notices::Nobody),
+      others: Others::default(),
       ..Means::of_this_computer()
     };
     let work = Work::open(folder.path(), means).await.unwrap();

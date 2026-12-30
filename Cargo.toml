@@ -54,6 +54,8 @@ rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"
 # As reqwest has it.
 security-framework = "3.7.0"
 # As shipmap-sdk has it.
+# Only events, for the tags of a file have to be seen.
+saphyr-parser = "0.5.0"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -66,6 +68,7 @@ tempfile = "3.27"
 thiserror = "2"
 tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { version = "0.7.20", features = ["rt"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "preserve_order", "serde", "std"] }
 tracing = "0.1"
 url = { version = "2.5.9", features = ["serde"] }
 # As lurq and wgpu have it. All that is COM or WinRT, which windows-sys has not.

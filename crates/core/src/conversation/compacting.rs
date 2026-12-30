@@ -23,8 +23,7 @@ use crate::tools::{ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 const LONGEST: usize = 64 * 1024;
 /// A model that has been told so often that nothing runs now does not write anything any more.
 const MOST_CALLS: u32 = 8;
-pub(super) const NOTHING_RUNS: &str =
-  "Nothing was done. You are only to write the memory now, and no tool runs for that. Answer with it.";
+pub(super) const NOTHING_RUNS: &str = prompt!("memory/nothing-runs");
 
 pub(super) struct Compacts {
   pub begun: u64,

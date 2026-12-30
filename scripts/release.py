@@ -51,16 +51,20 @@ def environment(root):
     # The C in some dependencies names its files as well.
     named = dict.fromkeys(each for home in homes(root) for each in (home, short(home)))
     in_c = " ".join(shlex.quote(f"/d1trimfile:{each}") for each in named)
-    return {**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags), "CC_SHELL_ESCAPED_FLAGS": "1", "CFLAGS": in_c, "CXXFLAGS": in_c}
+    # The lines go into the PDB beside each program, which nobody gets, and none into the program.
+    return {**os.environ, "CARGO_PROFILE_RELEASE_DEBUG": "line-tables-only", "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags), "CC_SHELL_ESCAPED_FLAGS": "1", "CFLAGS": in_c, "CXXFLAGS": in_c}
 
 
 def subsystem(program):
-    begins = struct.unpack_from("<I", program, 0x3C)[0]
-    return struct.unpack_from("<H", program, begins + 24 + 68)[0]
+    return struct.unpack_from("<H", program, headers(program) + 24 + 68)[0]
 
 
-def dlls(program):
-    head = struct.unpack_from("<I", program, 0x3C)[0]
+def headers(program):
+    return struct.unpack_from("<I", program, 0x3C)[0]
+
+
+def directory(program, number):
+    head = headers(program)
     sections, size = struct.unpack_from("<H", program, head + 6)[0], struct.unpack_from("<H", program, head + 20)[0]
     laid = [struct.unpack_from("<4I", program, head + 24 + size + 40 * number + 8) for number in range(sections)]
 
@@ -70,9 +74,13 @@ def dlls(program):
                 return address - begins + place
         raise ValueError(f"nothing of the file is at {address:#x}")
 
+    return struct.unpack_from("<I", program, head + 24 + 112 + 8 * number)[0], at
+
+
+def dlls(program):
     named = []
     for number, step, name in (IMPORTS, DELAYED_IMPORTS):
-        table = struct.unpack_from("<I", program, head + 24 + 112 + 8 * number)[0]
+        table, at = directory(program, number)
         entry = at(table) if table else None
         while entry is not None and (address := struct.unpack_from("<I", program, entry + name)[0]):
             begins = at(address)
@@ -89,13 +97,21 @@ def holds(program, text):
     return any(text.lower().encode(way) in program for way in ("utf-8", "utf-16-le"))
 
 
+def spellings(home):
+    return {each for name in (home, short(home)) for each in (name, name.replace("\\", "/"))}
+
+
+def names(lower, home):
+    return any(holds(lower, each) for each in spellings(home))
+
+
 def faults(program, root):
     said = [] if subsystem(program) == WINDOWED else ["Windows opens a console for it"]
     said += of_the_c_runtime(program)
     lower = program.lower()  # only the letters of ASCII, so nothing moves
     said += [why for mark, why in FOR_DEVELOPMENT.items() if holds(lower, mark)]
     for home in homes(root):
-        if any(holds(lower, each) for name in (home, short(home)) for each in (name, name.replace("\\", "/"))):
+        if names(lower, home):
             said.append(f"it names {home}")
     return said
 

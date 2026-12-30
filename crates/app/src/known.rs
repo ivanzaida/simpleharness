@@ -29,6 +29,7 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Suggestion, Waiting};
 use simpleharness_link::commands::Command;
+use simpleharness_link::crash::Crash;
 use simpleharness_link::goal::{Goal, OfGoal};
 use simpleharness_link::later::{Planned, When};
 use simpleharness_link::mail::HeldFile;
@@ -76,6 +77,7 @@ struct Inner {
   usage: Signal<Arc<[AccountUsage]>>,
   used_up: Memo<Arc<[UsedUp]>>,
   update: Signal<Arc<Update>>,
+  crash: Signal<Option<Arc<Crash>>>,
   chats: Signal<Arc<[Arc<Shown>]>>,
   shown: Signal<OpenChat>,
   signing_in: Signal<Arc<[SigningIn]>>,
@@ -155,6 +157,7 @@ impl Known {
         limits: Signal::new(Arc::default()),
         used_up: usage::used_up(&usage),
         update: Signal::new(Arc::default()),
+        crash: Signal::new(None),
         usage,
         chats: Signal::new(Arc::default()),
         shown: Signal::new(first.clone()),
@@ -295,6 +298,10 @@ impl Known {
 
   pub fn limits(&self) -> &Signal<Arc<[Limit]>> {
     &self.0.limits
+  }
+
+  pub fn crash(&self) -> &Signal<Option<Arc<Crash>>> {
+    &self.0.crash
   }
 
   pub fn update(&self) -> &Signal<Arc<Update>> {

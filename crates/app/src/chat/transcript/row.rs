@@ -531,6 +531,7 @@ impl LineRow {
         "script",
         StepLineProps {
           nested: false,
+          is_said_above: false,
           chat,
           helper: None,
           line: line.clone(),
@@ -594,6 +595,7 @@ impl LineRow {
             helper,
             line,
             nested: false,
+            is_said_above: false,
           },
         )
       }

@@ -11,10 +11,7 @@ pub const COMPUTER: &str = "Mac";
 /// macOS takes 1,048,576 bytes for all arguments and the environment together.
 pub const LONGEST_COMMAND: usize = 250_000;
 pub const MISSING: &str = "This shell is not on this Mac. Leave out `shell`.";
-pub const ABOUT: &str = "\
-- In zsh a variable without quotes stays one word: for several take an array, or `${=flags}`. The settings of the user are \
-not read.
-- The tools are those of macOS and not of GNU: `sed -i ''`, `stat -f`, `date -v`, and there is no `timeout`.";
+pub const ABOUT: &str = prompt!("tools/shells-mac");
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]

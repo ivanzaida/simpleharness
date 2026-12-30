@@ -19,11 +19,9 @@ const COMMANDS: &str = ".claude/commands";
 const MOST_FILES: usize = 2000;
 const LONGEST_DESCRIPTION: usize = 1000;
 
-const PICKED: &str =
-  "The user has picked this for the message above. So it is loaded already, and you do what it says.";
-const WORDS_ARE_IN_IT: &str = "What the user has written behind the name stands in it where it belongs.";
-const NOT_RUN: &str = "Where it has a command, as in !`git status`, the output of that was to stand there. None of them was \
-                       run. If you need what one of them gives, run it yourself with `run_command`.";
+const PICKED: &str = prompt!("skills/picked");
+const WORDS_ARE_IN_IT: &str = prompt!("skills/words-are-in-it");
+const NOT_RUN: &str = prompt!("skills/not-run");
 
 #[derive(Clone, Debug)]
 pub struct Own {

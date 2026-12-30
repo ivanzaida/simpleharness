@@ -61,29 +61,22 @@ impl Around for () {
 
 pub(super) fn request(keep: &str, is_wanted: bool) -> String {
   let why = match is_wanted {
-    true => "the user wants the memory of this chat written now",
-    false => "your context is nearly full, so the memory of this chat is written now",
+    true => prompt!("memory/why-wanted"),
+    false => prompt!("memory/why-full"),
   };
   let keep = match keep {
     "" => String::new(),
-    keep => format!("This is what the user has said about what to keep:\n\n{keep}\n\n"),
+    keep => format!("{}\n\n", prompt!("memory/keep", keep)),
   };
-  format!(
-    "[This comes from the app that you are in: {why}.]\n\n\
-     You write a part of it, for yourself and for every other agent of this chat. After that all of you go on with nothing but \
-     the memory: what is not in it can only be looked up. It is made of the memory that you were told before, if there was one, \
-     and of all that came since, also of what others have done here. Take over from the old one what still counts.\n\n\
-     The app itself puts into it, word for word, what the user has written, the plan that they have approved, their goal, the \
-     names of the changed files, and what works in the background. So do not repeat these. Only what a skill or another \
-     command has told you besides is not in it, and is told again just as long as its turn goes on: if some of it still counts \
-     after that, write it down.\n\n\
-     Use these four headings, exactly as they stand here, and leave none out:\n\n\
-     ## {DECIDED}\nWhat was decided, by the user or by you, and why.\n\n\
-     ## {DID_NOT_WORK}\nWhat was tried and did not work, and why, so that nobody tries it again.\n\n\
-     ## {FOUND_OUT}\nWhat was found out and is still needed: names, places, numbers, commands, how things hang together.\n\n\
-     ## {STANDS}\nWhat is done, what you were in the middle of, and what comes next.\n\n\
-     {keep}Use {MOST_WORDS} words at most. If something is not certain, say that. Leave out every key and password. Answer with \
-     this alone: do not go on with the work, and do not call a tool, for none runs now."
+  prompt!(
+    "memory/request",
+    why,
+    decided = DECIDED,
+    did_not_work = DID_NOT_WORK,
+    found_out = FOUND_OUT,
+    stands = STANDS,
+    keep,
+    most_words = MOST_WORDS
   )
 }
 

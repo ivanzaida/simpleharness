@@ -14,28 +14,13 @@ use crate::worktrees::committed::Committed;
 
 const MOST_NAMED: usize = 200;
 
-const PLAN: &str = "The user wants to see a plan first. Until they have said yes to one that you show with `present_plan`, you can only \
-                    read, whatever you were told about what runs without asking: a change to a file, a command, the browser and \
-                    the tools of the user's servers are refused, and so they are for a helper. So look at all that the plan \
-                    depends on, show it, and wait for the answer. After the yes you carry it out. None of this counts any more for \
-                    what the user writes after this turn.";
-const APPROVED: &str = "The user wanted to see a plan first, and has said yes to the one that you find in <begun>, or in <memory> if it is not there. So carry it out from \
-                        where it stands, and do not show it again. What you were told about what runs without asking counts again.";
+const PLAN: &str = prompt!("commands/plan");
+const APPROVED: &str = prompt!("commands/plan-approved");
 
-const REVIEW: &str = "The user wants you to review what was changed in this chat, by whichever agent. Read each of these files as \
-                      it is now, and what depends on it. Look for faults first: what does not work, what was forgotten, what \
-                      breaks something else. Then for what can be simpler. Change nothing. Name for each thing the file, the \
-                      line and when it goes wrong, the worst first, and say so if there is nothing.";
-const NOTHING_CHANGED: &str = "The user wants you to review what was changed in this chat, but no file was changed here with the \
-                               tools for that. A command can have changed some. If it is not clear from the chat what is meant, \
-                               ask the user.";
+const REVIEW: &str = prompt!("commands/review");
+const NOTHING_CHANGED: &str = prompt!("commands/review-nothing-changed");
 
-const GOAL: &str = "This is a goal of the user, and you work on by yourself until it holds. After each of your turns the app checks whether it \
-                    does, with a command that the user has chosen or by asking a model that reads this chat. If it does not, you are told what \
-                    the check has said and go on. So do as much as you can in this turn, and end it when you think that the goal is reached: \
-                    say then what shows that it is. You cannot declare it reached, nor change it or how it is checked. Reach what is meant, and \
-                    never by weakening what the check looks at, such as a test. It allows nothing: what needs a yes still does. If you cannot go \
-                    on without the user, ask them.";
+const GOAL: &str = prompt!("commands/goal");
 
 /// As the message is told, which can be long after it was sent: it can be tried again.
 #[derive(Debug, Default)]

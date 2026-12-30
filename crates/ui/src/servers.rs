@@ -348,7 +348,7 @@ pub fn what_it_said(words: &Words, id: &str, printed: Signal<Printed>) -> Output
   Output {
     id: id.into(),
     label: words.t("servers.said"),
-    has_heading: true,
+    heading: Some(words.t("servers.said")),
     printed,
     stands: Stands::InChat,
   }
@@ -410,19 +410,24 @@ fn columns_in(width: f32) -> usize {
   (2..=MOST_COLUMNS).rev().find(|columns| fit(*columns)).unwrap_or(1)
 }
 
-/// The first of each pair is the key of the second: a [`ServerRow`], or what makes one of news that only it reads.
-pub fn card<Line: Into<Element>>(words: &Words, servers: impl IntoIterator<Item = (Arc<str>, Line)>) -> Column {
-  let mut servers = servers.into_iter().peekable();
-  if servers.peek().is_some() {
-    return lined(servers.map(|(key, server)| (key, Column::new().child(server))));
+/// The first of each pair is the key of the second: a [`ServerRow`], or what makes one of news that only it reads. The last
+/// lines are of [`crate::imports::left`].
+pub fn card<Line: Into<Element>>(
+  words: &Words,
+  servers: impl IntoIterator<Item = (Arc<str>, Line)>,
+  last: Option<Column>,
+) -> Column {
+  let mut lines: Vec<_> = servers
+    .into_iter()
+    .map(|(key, server)| (key, Column::new().child(server)))
+    .collect();
+  if lines.is_empty() {
+    let empty = words.t("servers.none_yet");
+    let empty = Text::new(&empty).variant(Type::Label.wrapped()).color(Shade::Soft);
+    lines.push(("none-yet".into(), Column::new().padding(Space::Lg).child(empty)));
   }
-  let empty = words.t("servers.none_yet");
-  Column::new()
-    .width(ALL)
-    .padding(Space::Lg)
-    .rounded(Radius::Xl)
-    .background(Shade::Raised)
-    .child(Text::new(&empty).variant(Type::Label.wrapped()).color(Shade::Soft))
+  lines.extend(last.map(|last| ("last-lines".into(), last)));
+  lined(lines)
 }
 
 pub fn built_in_tools(words: &Words, tools: &[BuiltIn]) -> Column {

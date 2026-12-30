@@ -156,7 +156,8 @@ Theirs that get no tool here:
 
 ## Adding or changing a tool
 
-- Its description and its arguments are written for the model, in `definition()` beside the tool in `crates/core/src/tools/`.
+- Its description and what is said of its arguments are written for the model, in `crates/core/prompts/tools/<name>.md`; `definition()`
+  beside the tool in `crates/core/src/tools/` has their types.
   That text is what an agent sees; these pages are for people.
 - Keep names and arguments close to what Claude Code and Codex know from their own tools. Models use those better.
 - A refusal should say what to do instead, and not repeat a long argument back to the model. A path or a name goes into it through

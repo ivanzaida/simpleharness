@@ -1295,7 +1295,26 @@ fn at_work_says_what_a_command_does_and_opens_the_command_first() {
   let copy = screen.ids("step-").into_iter().find(|id| id.ends_with("-command-copy"));
   screen.click(&copy.expect("the command can be copied"));
   assert_eq!(screen.copied().as_deref(), Some("cargo clippy"));
+  assert_eq!(opened.matches("Checks for warnings").count(), 1, "{opened}");
+  let command = screen.ids("step-").into_iter().find(|id| id.ends_with("-command"));
+  let command = screen.bounds(&command.expect("the command is there"));
+  assert_eq!(command.x, screen.bounds("at-work").x);
   screen.picture("at-work-says");
+  screen.click("at-work");
+  screen.until("it is folded", |screen| !screen.shows("Checking"));
+  screen.wait(Duration::from_secs(1));
+  screen.click("at-work");
+  screen.awaits("Checking");
+
+  goes_to(&stage, 1000, |chat| {
+    is_done(chat, 1);
+    searches(chat, "second");
+  });
+  screen.settle();
+  screen.wait(Duration::from_millis(500));
+  screen.awaits("2 steps");
+  done_line(&mut screen, "Checks for warnings");
+  assert!(screen.shows("Checking"), "what was open stays open");
 }
 
 #[test]

@@ -188,6 +188,7 @@ impl Component for AtWorkLine {
       [only] if steps.len() == 1 => step_of(only).map(|step| (&step.opens, in_page(step))),
       _ => None,
     };
+    let is_said_above = first.is_some() && matches!(&only_running, Some((_, None)));
     let opens = match only_running {
       _ if steps.is_empty() => self.opens_the_thought(&of, first.is_some()),
       Some((_, Some(in_page))) => in_page.opens(),
@@ -202,13 +203,14 @@ impl Component for AtWorkLine {
           helper: of.helper,
           line: line.clone(),
           nested: true,
+          is_said_above,
         };
         ctx.mount_keyed::<StepLine>(&line.key.to_string(), props)
       });
       let lines: Vec<_> = lines.collect();
       let lines = Column::new()
         .width(ALL)
-        .padding_left(Space::Xl)
+        .padding_left(if is_said_above { 0.0 } else { Space::Xl.px() })
         .overflow_visible()
         .spacing(Space::Sm)
         .with_children(lines);

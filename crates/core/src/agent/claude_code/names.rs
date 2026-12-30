@@ -1,7 +1,6 @@
 //! A tool exists for Claude Code only with what it puts in front of the name, and the model takes the name that it has
 //! read. So it has to read the whole name wherever we name a tool.
 
-use std::fmt::Write;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
@@ -24,20 +23,18 @@ pub fn own(name: &str) -> Option<&str> {
 }
 
 pub fn told(tools: &dyn Toolbox) -> String {
-  let mut told = format!(
-    "Where one of your tools is named without `{}` in front, such as in the rules of the project, in a skill or in the \
-     answer of a tool, call it by its whole name all the same: `{}`, not `read_file`.",
-    ToolAccess::IN_FRONT,
-    whole("read_file")
+  let mut told = prompt!(
+    "claude-code/names",
+    in_front = ToolAccess::IN_FRONT,
+    read_file = whole("read_file")
   );
   // Claude Code does not know those, and our server would not find them under a whole name.
   if tools.definitions().iter().any(|tool| tool.name == "find_tools") {
-    let _ = write!(
-      told,
-      " Only a tool that `{}` finds has nothing in front of its name, wherever you read it: give that name to `{}` as \
-       it is.",
-      whole("find_tools"),
-      whole("call_tool")
+    told.push(' ');
+    told += &prompt!(
+      "claude-code/names-of-found",
+      find_tools = whole("find_tools"),
+      call_tool = whole("call_tool")
     );
   }
   told

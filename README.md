@@ -3,6 +3,7 @@
 simpleharness is a Windows desktop app for working on one project with several coding agents.
 It runs Claude Code and Codex, and connects to DeepSeek and other APIs that support OpenAI-style chat completions.
 You can ask one agent to trace a bug, switch to another in the same chat to fix it, and review the changes together.
+Your MCP servers in Claude Code, Codex and dsh can be imported with their keys, so that every agent here can use them.
 When an agent runs out of room, it writes a memory of the chat, from which all its agents go on. You keep the whole chat.
 The agents share tools for reading files, editing them and running commands.
 On Windows they can also [use the programs on your PC](#let-agents-use-programs), once you switch that on.
@@ -95,7 +96,11 @@ a Mac only an app with the same signature as the one that is there takes its pla
 What is sent to `shipmap.lurq.dev` is a random number for this installation, its version, and the kind of system and installer, such as an MSI
 for Windows on x64 or a ZIP for a Mac with Apple silicon. As with every website, it also sees the address you connect from. Nothing is sent about you, your projects, your chats or your
 accounts. With the same look the app reads a public list on GitHub that says which versions of Claude Code and Codex were tried with it.
-Nothing is sent for that but the request itself. To send nothing at all, switch off **Look for updates once a day** in Settings under General.
+Nothing is sent for that but the request itself. To stop that, switch off **Look for updates once a day** in Settings under General.
+
+After a crash, simpleharness asks whether you want to send a report to `errors.lurq.dev`, and shows all that would be in it: the version, the
+kind of Windows, the time, and where in our own code it broke. Nothing in it comes from your chats, projects or files. The server keeps your
+internet address without its end. **Crash reports** in Settings under General has "Always" and "Never" as well.
 
 If an update fails, the old version opens again and says why. If a new version is installed but does not start, go back to the one before.
 First find its package in `%LOCALAPPDATA%\simpleharness\updates\previous`: it has the older version in its name. Only if it is there, remove

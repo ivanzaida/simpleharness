@@ -27,7 +27,8 @@ use crate::support::scene::{self, CSV, FERRY_TIMES, Far, ROUTES};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
-const TEN_LINES: f32 = 196.0;
+const HEADING: f32 = 35.0;
+const TEN_LINES: f32 = HEADING + 10.0 * 18.0 + 8.0;
 const TOLD_OF_AFTER: Duration = Duration::from_millis(500);
 const ROW_AND_REST_BELOW: f32 = 12.0 + 24.0 + 36.0;
 /// The line at work stands where the row under a reply comes, and is as high as a step.
@@ -526,8 +527,8 @@ fn transcript_leaves_a_command_open_that_fails_after_it_was_opened() {
   let stands = screen.bounds(&output);
   assert_eq!(
     (stands.y, stands.height),
-    (stood.y, stood.height),
-    "its line stands where the one at work stood"
+    (stood.y + STEP + BETWEEN_LISTED, stood.height),
+    "only its line has come above it, with what came of it"
   );
   stage.chat(CSV, |chat| chat.ends(Ended::Done));
   screen.until("it has left the line at work", |screen| !screen.shows("the reason"));
@@ -555,7 +556,7 @@ fn transcript_leaves_a_step_that_is_opened_where_it_is() {
   screen.open(CSV);
   let group = step(&mut screen, "Ran 30 commands");
   screen.click(&group);
-  let middle = step(&mut screen, "test 15-");
+  let middle = step(&mut screen, "test 14-");
   screen.settle();
   let stood = screen.bounds(&middle);
   screen.click(&middle);
@@ -1074,7 +1075,7 @@ fn transcript_makes_a_short_output_no_higher_than_it_is() {
   screen.settle();
   let output = below(&mut screen, &running, "output");
   let height = screen.bounds(&output).height;
-  assert_eq!(height, 7.0 * 18.0 + 16.0);
+  assert_eq!(height, HEADING + 7.0 * 18.0 + 8.0);
 }
 
 const FAILED: &str = r"     Running tests\gtfs_import.rs
@@ -2262,7 +2263,7 @@ fn transcript_shows_the_lines_of_a_helper_from_its_task_on() {
   let file = opens(&mut screen, "Writing csv_rows.rs", "file");
   screen.settle();
   let file = screen.bounds(&file);
-  assert_eq!(file.width, 519.0 - 24.0 - 24.0, "it stands in the list of the steps");
+  assert_eq!(file.width, 519.0 - 24.0, "it stands right below the line at work");
   assert_eq!(file.height, 256.0, "twelve lines of it");
   assert!(screen.shows("DeepSeek") && screen.shows("Explored 2 files"));
   let order = screen.texts();

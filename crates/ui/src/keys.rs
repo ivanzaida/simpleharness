@@ -181,9 +181,13 @@ impl Keys {
   /// What comes by itself may take the focus only then, or it gets the rest of a word that is being written, or a key that is
   /// held.
   pub fn are_at_rest(&self) -> bool {
+    self.have_rested(WRITES_ON)
+  }
+
+  pub fn have_rested(&self, time: Duration) -> bool {
     let now = self.0.presses.passed();
     let way = lock(&self.0.way);
-    let has_paused = way.last.is_none_or(|last| now.saturating_sub(last) >= WRITES_ON);
+    let has_paused = way.last.is_none_or(|last| now.saturating_sub(last) >= time);
     way.down.is_empty() && !way.writes_with_a_method && has_paused
   }
 

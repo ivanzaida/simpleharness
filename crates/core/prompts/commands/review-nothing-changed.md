@@ -1,0 +1,1 @@
+The user wants you to review what was changed in this chat, but no file was changed here with the tools for that. A command can have changed some. If it is not clear from the chat what is meant, ask the user.
