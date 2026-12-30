@@ -48,10 +48,14 @@ struct Dot {
 
 impl Shown {
   fn of(says: Says) -> Self {
+    Self::in_theme(Theme::default(), says)
+  }
+
+  fn in_theme(theme: Theme, says: Says) -> Self {
     let says = Signal::new(says);
     let shows = says.clone();
     let on_press: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
-    let mut screen = Screen::of(SIZE, move |_| {
+    let mut screen = Screen::in_theme(theme, SIZE, move |_| {
       let Says { works, has_new_answer } = shows.get();
       let button = ToTheEnd {
         id: END.into(),
@@ -99,6 +103,16 @@ impl Shown {
     arrows
       .map(|glyph| glyph.color[3] * self.opacity(glyph.order))
       .fold(0.0, f32::max)
+  }
+
+  fn arrow_colour(&self) -> [f32; 3] {
+    let list = self.screen.drawn();
+    let seen = list
+      .glyphs
+      .iter()
+      .find(|glyph| glyph.color[3] * self.opacity(glyph.order) > 0.0);
+    let [red, green, blue, _] = seen.expect("an arrow is seen").color;
+    [red, green, blue]
   }
 
   fn has_mark(&mut self) -> bool {
@@ -212,6 +226,53 @@ fn to_the_end_has_its_arrow_under_the_pointer_also_while_an_agent_works() {
   shown.screen.leave();
   shown.screen.after(PASSES_OVER * 2);
   assert!(shown.dots().len() == 3 && shown.arrow() == 0.0);
+}
+
+fn is_coloured(is: [f32; 3], expected: Color) -> bool {
+  let expected = [expected.r(), expected.g(), expected.b()].map(|part| f32::from(part) / 255.0);
+  is.iter()
+    .zip(expected)
+    .all(|(is, expected)| (is - expected).abs() < 0.002)
+}
+
+#[test]
+fn to_the_end_the_arrow_has_the_colour_of_the_agent_at_work() {
+  for theme in [Theme::Dark, Theme::Light] {
+    let text = Shade::Text.value(theme);
+    for agent in ["Claude Code", "Codex", "DeepSeek", "Ollama in the studio"] {
+      let mut shown = Shown::in_theme(theme, works(agent));
+      shown.screen.hold_still();
+      shown.screen.hover(END);
+      shown.screen.after(PASSES_OVER * 2);
+      let (is, of_the_agent) = (shown.arrow_colour(), Colours::of(agent, theme).agent);
+      assert!(is_coloured(is, of_the_agent), "{agent} in {theme:?}: {is:?}");
+
+      shown.tell(Says::default());
+      shown.screen.after(PASSES_OVER * 2);
+      let is = shown.arrow_colour();
+      assert!(is_coloured(is, text), "{agent} is through in {theme:?}: {is:?}");
+    }
+  }
+}
+
+#[test]
+fn to_the_end_the_arrow_under_the_pointer_passes_over_into_its_other_colour() {
+  let theme = Theme::default();
+  let (text, claude) = (Shade::Text.value(theme), Colours::of("Claude Code", theme).agent);
+  let mut shown = Shown::of(works("Claude Code"));
+  shown.screen.hold_still();
+  shown.screen.hover(END);
+  shown.screen.after(PASSES_OVER * 2);
+  for (says, from, to) in [(Says::default(), claude, text), (works("Claude Code"), text, claude)] {
+    shown.tell(says);
+    assert!(is_coloured(shown.arrow_colour(), from), "nothing jumps");
+    shown.screen.after(PASSES_OVER / 2);
+    let between = shown.arrow_colour();
+    assert!(!is_coloured(between, from) && !is_coloured(between, to), "{between:?}");
+    assert_eq!(shown.arrow(), 1.0);
+    shown.screen.after(PASSES_OVER);
+    assert!(is_coloured(shown.arrow_colour(), to));
+  }
 }
 
 #[test]

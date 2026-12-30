@@ -102,12 +102,19 @@ impl Component for Drawn {
       .on_click(Keys::of(ctx).presses().once(&shown.id, move || on_press()))
       .mount(ctx);
     // Whoever is about to press sees where it leads.
-    let works = shown.works.as_deref().filter(|_| !self.is_under_the_pointer.get());
+    let has_dots = shown.works.is_some() && !self.is_under_the_pointer.get();
+    let theme = theme(ctx);
+    let colours = shown.works.as_deref().map(|agent| Colours::of(agent, theme));
+    // The icon names no colour of its own, for only an inherited one fades.
     let arrow = Row::new()
-      .child(icon("arrow-down").color(Shade::Text))
-      .opacity(if works.is_some() { 0.0 } else { 1.0 })
+      .child(icon("arrow-down"))
+      .foreground(colours.map_or(Shade::Text.value(theme), |colours| colours.agent))
+      .opacity(if has_dots { 0.0 } else { 1.0 })
+      .transition(Transition::foreground().duration(PASSES_OVER))
       .transition(Transition::opacity().duration(PASSES_OVER));
-    let dots = works.map(|agent| dots_over_the_button(Colours::of(agent, theme(ctx)), is_still));
+    let dots = colours
+      .filter(|_| has_dots)
+      .map(|colours| dots_over_the_button(colours, is_still));
     let mark = shown.has_new_answer.then(|| {
       Row::new()
         .absolute(SIDE - MARK - MARK_FROM_THE_RIGHT, 0.0, MARK, MARK)
