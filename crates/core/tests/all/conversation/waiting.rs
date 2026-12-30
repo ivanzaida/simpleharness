@@ -294,11 +294,6 @@ async fn conversation_list_names_a_helper_that_goes_on_after_its_turn() {
   sidebar.see(chat.id(), |chat| chat.over_before > begun).await;
   let listed = &sidebar.chats[&chat.id()];
   assert_eq!(listed.still_open, [begun]);
-  assert_eq!(
-    (listed.now, listed.agent_at_work.as_deref()),
-    (Now::Working, Some("Codex")),
-    "and not the helper"
-  );
   assert_eq!((chat.turn_of(&who()), chat.turn_of(helper)), (None, Some(begun)));
   chat.helped().send(ends).await.unwrap();
   sidebar.see(chat.id(), |chat| chat.still_open.is_empty()).await;

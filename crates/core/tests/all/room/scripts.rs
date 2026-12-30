@@ -1,7 +1,7 @@
 use simpleharness_core::agent::AgentError;
 use simpleharness_core::scripts::trust::Owner;
 use simpleharness_link::approval::{FileChange, Part};
-use simpleharness_link::chat::{ChatId, Message};
+use simpleharness_link::chat::{ChatId, Message, Now};
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::scripts::{
@@ -528,6 +528,39 @@ async fn script_shows_the_person_something_and_no_agent_hears_of_it() {
   for given in office.cast.given() {
     assert!(!given.prompt.contains("LIGHTHOUSE"), "{}", given.prompt);
   }
+}
+
+#[tokio::test]
+async fn script_that_works_alone_has_the_chat_name_no_agent() {
+  let office = Office::new(&[]).await;
+  write(
+    &office,
+    "waits",
+    &script("", "show('Here.');\nawait new Promise(() => {});"),
+  );
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  office.cast.plays(CODEX, says("a", "Done."));
+  room
+    .say(message("Work."), &with(CODEX), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  screen.done().await;
+  starts(&office, &room, "/waits").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  let shows = |what: &What| {
+    matches!(
+      what,
+      What::OfScript {
+        what: ScriptNews::Shows(_),
+        ..
+      }
+    )
+  };
+  screen.until(shows).await;
+  let listed = office.parts.chats.all().await.unwrap().remove(0);
+  assert_eq!((listed.now, listed.agent_at_work), (Now::Working, None));
+  in_time(room.stop()).await;
 }
 
 #[tokio::test]

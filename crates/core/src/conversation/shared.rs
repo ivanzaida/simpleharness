@@ -86,7 +86,6 @@ pub(super) struct State {
   stay_until: Instant,
   given_up: bool,
   pub turn: Option<Running>,
-  answered_last: Option<String>,
   helpers: BTreeMap<u32, u64>,
   pub helpers_work_for: BTreeMap<u32, Begun>,
   pub left_by_helpers: BTreeMap<u32, (Begun, OfHelper)>,
@@ -453,7 +452,6 @@ impl Shared {
         stay_until: Instant::now(),
         given_up: false,
         turn: None,
-        answered_last: None,
         helpers: BTreeMap::new(),
         helpers_work_for: BTreeMap::new(),
         left_by_helpers: BTreeMap::new(),
@@ -1429,10 +1427,12 @@ impl State {
   }
 
   fn agent_at_work(&self) -> Option<&str> {
-    match &self.turn {
-      Some(turn) => Some(&turn.by.agent),
-      None => self.answered_last.as_deref(),
-    }
+    let of_the_newest_helper = || {
+      let (helper, _) = self.helpers.iter().max_by_key(|(_, begun)| **begun)?;
+      self.helpers_work_for.get(helper)
+    };
+    let by = self.turn.as_ref().map(|turn| &turn.by).or_else(of_the_newest_helper);
+    by.map(|by| by.agent.as_str())
   }
 
   pub fn works(&self) -> bool {
@@ -1546,7 +1546,6 @@ impl State {
     self.outcome = Some((&ended).into());
     self.ended = self.append(What::Ended(ended).into());
     if let Some(by) = by {
-      self.answered_last = Some(by.agent.clone());
       self.ends_without_an_answer(&by.agent);
       if goes_on {
         self.suggestion_hears_of_reply(by);
