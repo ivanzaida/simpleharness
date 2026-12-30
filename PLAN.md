@@ -1359,6 +1359,10 @@ everywhere: to see on the phone who works on what while they are away from the P
   the other: the relay sees which device is there, when, and how much it says, but no chat, no code and no name of a project.
 - **What that leaves open:** the phone gets its page from the relay, so whoever has taken over the server could give it another page. That is
   accepted for a server of one's own, and only an app would close it.
+- **It keeps no chat.** What was said lies on the computer where the chat works, and is read from there each time: the last entries first,
+  older ones as one scrolls up, the output of a command and pictures only when they are opened. After a break only what is new comes. The
+  relay keeps the devices, their public keys and where their notices go, and whoever loses that only connects the devices anew.
+- **A computer that is off** can't be asked. The phone then shows what it had already loaded, with the time up to which it is true.
 - **Setting it up:** one program or container, started on a server with the name under which it is reached. Its log shows the line
   for the first device.
 - **The address** is typed nowhere twice. A line such as `relay.kim.dev/418206` holds the address and a code. It is pasted on the page
