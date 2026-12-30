@@ -7,6 +7,7 @@ use simpleharness_link::messages::Ask;
 use simpleharness_link::storage::{Stands, Storage, Target};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
+use simpleharness_ui::theme::Type;
 
 use crate::support::scene::{CSV, DUPLICATES, LINKS, PARSER, SEARCH, stands};
 use crate::support::screen::Screen;
@@ -125,6 +126,29 @@ fn storage_shows_the_whole_path_before_anything_happens() {
   let mut screen = chooses(&stage);
   screen.click("move-begin");
   screen.until("it is asked", |_| moves(&stage) == [(TO.to_owned(), false)]);
+}
+
+#[test]
+fn storage_shows_paths_whole_that_differ_only_at_their_end() {
+  let unbroken = "SailingsOfTheLastTenYearsFromEveryHarbourAlongTheCoastWithoutASingleSpaceBetweenThem";
+  let same = format!(r"H:\Backups of the harbour office\{unbroken}\Programs\Timetables");
+  let (from, to) = (format!(r"{same}\before\data"), format!(r"{same}\after\data"));
+  let stage = idle();
+  stage.change(|world| {
+    world.storage.as_mut().unwrap().folder = from.clone();
+    world.room_there.as_mut().unwrap().folder = to.clone();
+  });
+  let mut screen = chooses(&stage);
+  assert!(screen.text("move-from").contains(&from) && screen.text("move-to").contains(&to));
+  let paths = ["move-from", "move-to"].map(|id| screen.bounds(id));
+  let line = Type::Label.wrapped_line();
+  for path in paths {
+    assert!(path.height > 4.0 * line, "{path:?}");
+  }
+  assert!(paths[0].y + paths[0].height <= paths[1].y);
+  assert_eq!(screen.sticks_out_of("move"), [""; 0]);
+  assert!(screen.in_view("move-begin"));
+  screen.picture("storage-move-long-paths");
 }
 
 #[test]

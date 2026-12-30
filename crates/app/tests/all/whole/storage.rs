@@ -45,6 +45,8 @@ fn whole_moves_its_data_and_finds_all_of_it_there() {
     let kept = [
       ("web/Default/Network/Cookies", "a sign-in to a page"),
       ("updates/previous/simpleharness-0.1.0-x64.msi", "the version before"),
+      ("crash.json", "the crash to be asked about"),
+      ("faults.old.txt", "the faults before"),
     ];
     for (file, text) in kept {
       let file = computer.data().join(file);

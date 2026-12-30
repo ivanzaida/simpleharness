@@ -173,6 +173,15 @@ impl Crashes {
     })));
   }
 
+  /// What is being sent holds the settings, and with them the database. The crash stays, and the next runner sends it.
+  pub async fn close(&self) {
+    let sends = self.sends.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some(sends) = sends {
+      sends.abort();
+      let _ = sends.await;
+    }
+  }
+
   pub async fn send(&self, number: &str, always: bool) -> Result<(), Refusal> {
     let _turn = self.in_turn.lock().await;
     let Some(crash) = self.asks_about(number) else {

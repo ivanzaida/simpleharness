@@ -10,9 +10,9 @@ use simpleharness_link::storage::{Stands, Target};
 use simpleharness_link::told::Told;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{main, quiet};
-use simpleharness_ui::dialog::{buttons, progress, question, refused, says};
+use simpleharness_ui::dialog::{buttons, progress, question, refused, says, whole_path};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::rows::{card, folding, row};
+use simpleharness_ui::rows::{card, folding};
 use simpleharness_ui::signals::set;
 
 use crate::closing::{self, ChatThatGoesOn, busy_chats};
@@ -106,10 +106,19 @@ impl Component for MoveData {
     let words = Words::of(ctx);
     let now = self.desk.known.storage();
     let from = now.with(|now| now.as_ref().map(|now| now.folder.clone()).unwrap_or_default());
-    let place = |name: &str, folder: &str| row(&words.t(name)).symbol("folder").value(written_out(folder));
     let free = words.t_args("storage.move.free", [("size", words.size(target.free))]);
-    let from = place("storage.move.from", &from).note(&*words.size(target.size));
-    let to = place("storage.move.to", &target.folder).note(&*free);
+    let from = whole_path(
+      "move-from",
+      &words.t("storage.move.from"),
+      &written_out(&from),
+      &words.size(target.size),
+    );
+    let to = whole_path(
+      "move-to",
+      &words.t("storage.move.to"),
+      &written_out(&target.folder),
+      &free,
+    );
     let presses = self.desk.keys.presses();
     let cancel = {
       let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());

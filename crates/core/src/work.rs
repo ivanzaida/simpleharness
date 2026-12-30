@@ -298,6 +298,7 @@ impl Work {
     self.parts.chats.break_off_goals();
     self.rooms.stop_all().await;
     self.notices.close_once_all_is_told().await;
+    self.crashes.close().await;
     self.parts.browser.close().await;
     self.parts.computer.close().await;
     self.parts.limits.save().await;
