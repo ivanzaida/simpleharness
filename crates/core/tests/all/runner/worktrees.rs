@@ -480,6 +480,48 @@ fn runner_stops_the_making_of_a_worktree_and_keeps_the_message() {
 }
 
 #[test]
+fn runner_begins_what_is_sent_while_a_worktree_is_made_in_that_order() {
+  let folder = tempfile::tempdir().unwrap();
+  let [reached, go] = ["reached", "go"].map(|name| folder.path().join(name));
+  let git = stand_in(folder.path(), "reset", &waits_for_go(&reached, &go), true);
+  let once = git.with_extension("once");
+  near_in(folder.path(), with_git(git), async |near| {
+    let mut set = set(near, ["1", "2", "3", "4"].map(Say::text)).await;
+    for by_key in [false, true] {
+      let chat = set.begin(Mode::Write).await;
+      set.one.say(chat, &set.account, "One").await;
+      set.one.say(chat, &set.account, "Two").await;
+      is_there(&reached).await;
+      set.one.done(Ask::Stop(chat)).await;
+      until_rows(&mut set.one, chat, &[("One", NOT_SENT), ("Two", NOT_SENT)]).await;
+      set.one.until(|one| one.now(chat) == Some(Now::Idle)).await;
+      set.worktree(chat, Stage::Wanted).await;
+      for file in [&reached, &once] {
+        fs::remove_file(file).unwrap();
+      }
+
+      for words in ["One", "Two"] {
+        if by_key {
+          assert_eq!(set.one.ask(Ask::SendFirst { chat }).await, Ok(Reply::SentFirst(true)));
+        } else {
+          let waiting = number(&set.one, chat, words);
+          set.one.done(Ask::SendNow { chat, waiting }).await;
+        }
+      }
+      let line = [("One", Goes::Now), ("Two", Goes::AfterTurn("Scripted".into()))];
+      until_rows(&mut set.one, chat, &line).await;
+      is_there(&reached).await;
+      fs::write(&go, "").unwrap();
+      set.one.until_ended(chat, 2).await;
+      assert_eq!(super::waiting::said(&set.one, chat), ["One", "Two"]);
+      for file in [&reached, &once, &go] {
+        fs::remove_file(file).unwrap();
+      }
+    }
+  });
+}
+
+#[test]
 fn runner_keeps_the_message_if_a_worktree_cannot_be_made() {
   near(Arc::new(OfSettings), async |near| {
     let mut set = set(near, [Say::text("Here.")]).await;
