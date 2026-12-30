@@ -96,6 +96,9 @@ fn leaves(filled: &Filled) -> bool {
   if !is_on_disk(folder, filled.disk) {
     return false;
   }
+  if filled.mark.is_some() && folder.exists() && !is_ours(filled) {
+    return true;
+  }
   if let Some(rights) = filled.rights.as_ref().filter(|_| is_ours(filled))
     && let Err(error) = set_rights(folder, rights)
   {

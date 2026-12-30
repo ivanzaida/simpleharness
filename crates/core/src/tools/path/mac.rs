@@ -182,7 +182,7 @@ mod tests {
 
   use simpleharness_link::project::FolderKind;
 
-  use super::super::{Workspace, is_no_more_than_a_folder, kind_beside, kind_of, open};
+  use super::super::{OwnData, Workspace, is_no_more_than_a_folder, kind_beside, kind_of, open};
   use super::*;
 
   fn real_folder() -> (tempfile::TempDir, PathBuf) {

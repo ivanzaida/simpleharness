@@ -238,7 +238,8 @@ fn data_folder_that_is_there_and_empty_is_closed_to_others() {
   fs::create_dir(&shared).unwrap();
   let before = rights(&shared).unwrap();
   make_private(&shared).unwrap();
-  assert_eq!(rights(&shared).unwrap(), rights(&made).unwrap());
+  // Windows notes by itself that it has passed them on to what is in it.
+  assert_eq!(rights(&shared).unwrap().replace("D:PAI", "D:P"), rights(&made).unwrap());
   assert_ne!(rights(&shared).unwrap(), before);
   set_rights(&shared, &before).unwrap();
   assert_eq!(rights(&shared).unwrap(), before);

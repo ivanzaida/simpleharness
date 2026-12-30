@@ -11,7 +11,6 @@ use simpleharness_link::data_folder::{DATABASE, FILE, Home, rights};
 use tempfile::TempDir;
 
 const LIST: &str = "moved.list";
-/// The head of a database with tables in it.
 const DATA: &str = "SQLite format 3\0............................................\0\0\0\x01 chats";
 
 fn real(folder: &Path) -> PathBuf {
@@ -424,6 +423,9 @@ fn storage_deletes_nothing_in_another_folder_with_the_path_of_a_half_copy() {
   }
   assert!(clears(&filled));
   assert_eq!(fs::read_dir(&pc.new).unwrap().count(), 2);
+  fs::remove_dir_all(&pc.new).unwrap();
+  fs::create_dir(&pc.new).unwrap();
+  assert!(clears(&filled) && pc.new.exists());
 }
 
 #[test]

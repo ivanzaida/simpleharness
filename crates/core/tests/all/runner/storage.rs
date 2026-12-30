@@ -58,11 +58,11 @@ async fn storage_is_not_worked_in_before_that_is_noted() {
 async fn storage_without_a_small_file_is_worked_in_all_the_same() {
   let all = tempfile::tempdir().unwrap();
   let home = all.path().join("home");
-  fs::write(&home, "no folder").unwrap();
+  fs::create_dir(&home).unwrap();
+  fs::write(home.join(FILE), "damaged").unwrap();
   let work = Work::open(&all.path().join("data"), means_in(&home)).await;
   assert!(work.is_err(), "what cannot be read is not guessed");
-  fs::remove_file(&home).unwrap();
-  fs::create_dir(&home).unwrap();
+  fs::remove_file(home.join(FILE)).unwrap();
   fs::create_dir(home.join("data-folder.new")).unwrap();
   let work = Work::open(&all.path().join("data"), means_in(&home)).await.unwrap();
   assert!(!home.join(FILE).exists());

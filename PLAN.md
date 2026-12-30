@@ -882,10 +882,15 @@ Each step is one module or more.
      - A move waits for agents as an update does. All of it is copied and compared, the app opens on the new folder, and only then the
        old one is deleted. Whatever goes wrong before that, or on Cancel, the app goes on with the old one, which is whole.
      - A folder that has something in it gets one of its own inside, `simpleharness\data`, and the whole path is shown first. One on a
-       network drive, in the present folder, with the data of another copy, without room or without the right to write is refused. A new
-       folder is open only to the person, Windows and its administrators, for sign-ins lie in it. An update and a move exclude each other.
+       network drive, in the present folder, with the data of another copy, without room or without the right to write is refused, and
+       so is one on a drive that keeps nobody out, such as a stick with exFAT. The folder is open only to the person, Windows and its
+       administrators, for sign-ins lie in it. An update and a move exclude each other.
+     - Before anything is copied, after the wait, the folder is looked at once more. Only what the move has made itself is ever deleted,
+       and only in the same folder on the same disk: a drive letter can go to another one. What is left of a move on a drive that is
+       away stays closed to agents until it is deleted. Nobody works in the new folder before it is noted that it counts.
      - One small file in `%LOCALAPPDATA%\simpleharness` says where the folder is, so that a new install finds it. If the folder is not
-       there, the app says so and never begins with an empty one instead. Neither an update nor a removal of the app touches it.
+       there, the app says so and never begins with an empty one instead. A folder without a database of the app is taken for none.
+       Neither an update nor a removal of the app touches it.
      - A newer version is said in one quiet place, a line above Settings: "Update to 1.1.0". A press says what is new, with "Later" and
        "Update". Nothing is downloaded before that. If agents work, it names their chats, with "Update when done" and "Stop everything
        and update". The line then says "Downloading", "Updates when all is done" or "1.1.0 wasn't installed".

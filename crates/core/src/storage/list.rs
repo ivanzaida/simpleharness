@@ -102,7 +102,6 @@ pub fn add_to_list(file: &mut File, folder: &Path, all: &[Listed]) -> Result<(),
   written.map_err(|error| failed(folder, &error))
 }
 
-/// In place of the one that is there.
 pub fn write_list(folder: &Path, all: &[Listed]) -> Result<(), Told> {
   let new = folder.join(NEW_LIST);
   let mut file = File::create(&new).map_err(|error| failed(folder, &error))?;

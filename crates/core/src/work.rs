@@ -175,8 +175,7 @@ impl Work {
       let folder = needed.display().to_string();
       made.map_err(|error| told!("settings.folder", folder, why = &error))?;
       let store = Store::open(&file).map_err(|error| error.told())?;
-      // Only now, for in a folder that is not ours nothing may go. No turn has begun, so whatever is there was left by a runner
-      // that was killed.
+      // No turn has begun, so what is there was left by a runner that was killed. In a folder that is not ours nothing may go.
       turns.sweep();
       Ok(store)
     });

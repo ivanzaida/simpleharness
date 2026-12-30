@@ -1,14 +1,15 @@
 use std::fs;
 
-use lurq::app::events::{ClipboardContent, ClipboardImage};
+use lurq::app::events::ClipboardContent;
 use simpleharness_link::data_folder::{Home, holds_data};
 use simpleharness_ui::presses::DOUBLE;
 
 use super::computer::Computer;
 use super::hands::with_both_hands;
+use super::waiting::{has_pictures, pixels};
 use super::window::Window;
 
-const SAYS: &str = "The first word of your message says what I do.";
+const SAYS: &str = "Five seconds after this the empty message box has a suggestion";
 
 const ACCOUNT: &str = "Second harbour";
 const PLANNED: &str = "read what is there";
@@ -54,9 +55,9 @@ fn whole_moves_its_data_and_finds_all_of_it_there() {
     window.press("account-add");
     window.awaits(ACCOUNT);
     window.press("settings-back");
-    let pixels = ClipboardImage::from_rgba(2, 1, vec![255; 8]).unwrap();
-    window.paste(ClipboardContent::image(pixels));
-    window.says("hello");
+    window.paste(ClipboardContent::image(pixels()));
+    has_pictures(&mut window, 1);
+    window.says("next");
     window.awaits(SAYS);
     window.awaits_the_end();
     window.types("message-text", PLANNED);
@@ -65,7 +66,7 @@ fn whole_moves_its_data_and_finds_all_of_it_there() {
     window.picks_in_it("message-later-hour");
     window.last_with_text("waiting-", PLANNED);
     let seen = window.text("lines");
-    assert_eq!(pictures(&window), 1);
+    window.until("the picture is in the chat", |window| pictures(window) == 1);
     moves(&mut window, &disk);
     window.closes_for_the_move();
 
