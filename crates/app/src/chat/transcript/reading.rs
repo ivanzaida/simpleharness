@@ -7,7 +7,7 @@ use lurq::app::events::ScrollEvent;
 use lurq::components::VirtualizedList;
 use lurq::core::{ElementRef, Signal};
 use simpleharness_ui::controls::scrolled::{NEAR, Scrolled, WheelWithin};
-use simpleharness_ui::motion::LONGEST;
+use simpleharness_ui::motion::{LONGEST, Shown};
 use simpleharness_ui::signals::set;
 
 use crate::known::lock;
@@ -41,7 +41,7 @@ struct Kept {
   y: f32,
   is_at_end: bool,
   opened: Option<Opened>,
-  words_come: Option<(u64, f32)>,
+  words_come: Option<(u64, Shown)>,
   folded: Option<Folded>,
 }
 
@@ -58,7 +58,7 @@ struct Opened {
   thought: Option<u64>,
   height: f32,
   /// Until its words are measured, or each part of them that is scrolled into view would open.
-  comes: Option<f32>,
+  comes: Option<Shown>,
 }
 
 struct Row {
@@ -233,16 +233,16 @@ impl Reading {
     self.follows(step, None, None);
   }
 
-  pub fn opens_thought(&self, step: &ElementRef, thought: u64, from: Option<f32>) {
+  pub fn opens_thought(&self, step: &ElementRef, thought: u64, from: Option<Shown>) {
     self.folds_thought(thought);
     self.follows(step, Some(thought), from);
   }
 
-  pub fn words_come_from(&self, thought: u64, from: f32) {
+  pub fn words_come_from(&self, thought: u64, from: Shown) {
     self.lock().words_come = Some((thought, from));
   }
 
-  pub fn words_come(&self, thought: u64) -> Option<f32> {
+  pub fn words_come(&self, thought: u64) -> Option<Shown> {
     let kept = self.lock();
     let is_measured = |key: &Key| matches!(key, Key::Thought(of, _) if *of == thought);
     if let Some((_, from)) = kept.words_come.filter(|(of, _)| *of == thought) {
@@ -262,7 +262,7 @@ impl Reading {
     kept.words_come = None;
   }
 
-  fn follows(&self, step: &ElementRef, thought: Option<u64>, comes: Option<f32>) {
+  fn follows(&self, step: &ElementRef, thought: Option<u64>, comes: Option<Shown>) {
     let scroll = &self.scrolled().scroll;
     scroll.set_sticks_to_end(false);
     // lurq also stays where it was asked to go, until it is asked for something else.
@@ -411,12 +411,14 @@ impl Reading {
     let scroll = &self.scrolled().scroll;
     let y = scroll.scroll_y() + now - self.scrolled().region.y() - stays.below_the_edge;
     if y < 0.0 && stays.tries_left > 0 {
-      self.0.room_above.update(|room| *room -= y);
       scroll.set_scroll_pending(scroll.scroll_x(), 0.0);
       kept.stays = Some(RowInView {
         tries_left: stays.tries_left - 1,
         ..stays
       });
+      // The lines are put together anew at once, and ask for the heights.
+      drop(kept);
+      self.0.room_above.update(|room| *room -= y);
       return false;
     }
     let is_short = y > scroll.content_height() - scroll.viewport_height();

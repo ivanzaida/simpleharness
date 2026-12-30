@@ -273,6 +273,20 @@ impl Screen {
     seen.fold(0.0, f32::max)
   }
 
+  /// In degrees, of the letter or symbol that is turned the most.
+  #[track_caller]
+  pub fn turned(&mut self, id: &str) -> f32 {
+    let (bounds, list) = (self.bounds(id), self.drawn());
+    let glyphs = list.glyphs.iter().filter(|glyph| {
+      // What is turned has its first corner where that is after the turn.
+      let ([a, b, c, d], (across, down)) = (glyph.transform, (glyph.width / 2.0, glyph.height / 2.0));
+      let (x, y) = (glyph.x + a * across + c * down, glyph.y + b * across + d * down);
+      (bounds.x..bounds.x + bounds.width).contains(&x) && (bounds.y..bounds.y + bounds.height).contains(&y)
+    });
+    let angles = glyphs.map(|glyph| glyph.transform[1].atan2(glyph.transform[0]).to_degrees().abs());
+    angles.fold(0.0, f32::max)
+  }
+
   /// For what moves alone. What waits for its time, such as a tip, comes with `wait`.
   #[track_caller]
   pub fn after(&mut self, time: Duration) {

@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -14,6 +15,9 @@ const ENTRIES: usize = 20_000;
 const FRAME: Duration = Duration::from_millis(16);
 const FRAMES: usize = 12;
 const TIMES: usize = 5;
+const CHAT: Range<f32> = 300.0..700.0;
+const BETWEEN_PARTS: f32 = 12.0;
+const A_LINE: f32 = 18.0;
 
 const CODE: &str = "It is this one:\n\n```rust\nfn rows(text: &str) -> impl Iterator<Item = Row> {\n  text\n    .lines()\n    \
                     .filter(|line| !line.is_empty())\n    .map(Row::read)\n}\n```\n\nThe last row is `None`.";
@@ -140,19 +144,22 @@ fn quick_what_opens_by_a_press_goes_there_and_back_and_stands_still() {
   screen.open(CSV);
   screen.hold_still();
   let press = |screen: &mut Screen, line: &str| {
-    screen.click(line);
+    screen.key("Enter");
     screen.after(Duration::ZERO);
+    assert_eq!(screen.focus().as_deref(), Some(line));
   };
   screen.draws_in(SECOND);
   assert_eq!(screen.draws_in(SECOND), 0, "nothing was pressed");
   for line in lowest_that_open(&mut screen) {
     let folded = room_to_the_reply(&mut screen, &line);
-    press(&mut screen, &line);
+    screen.click(&line);
+    screen.after(Duration::ZERO);
     let begins = room_to_the_reply(&mut screen, &line);
     assert!(
       (begins - folded).abs() <= 1.0,
       "{line} begins at {begins}, and was {folded}"
     );
+    assert_eq!(screen.turned(&line), 0.0, "{line}");
     screen.after(OPENS / 2);
     let half = room_to_the_reply(&mut screen, &line);
     screen.after(OPENS / 2);
@@ -161,31 +168,62 @@ fn quick_what_opens_by_a_press_goes_there_and_back_and_stands_still() {
       folded + 1.0 < half && half < open - 1.0,
       "{line}: {folded}, {half}, {open}"
     );
+    assert_eq!(screen.turned(&line), 90.0, "{line}");
     screen.rest();
     assert_eq!(room_to_the_reply(&mut screen, &line), open, "{line}");
     screen.draws_in(SECOND);
     assert_eq!(screen.draws_in(SECOND), 0, "{line} is open");
 
-    press(&mut screen, &line);
-    let begins = room_to_the_reply(&mut screen, &line);
-    assert!(
-      (begins - open).abs() < 1.0,
-      "{line} folds from {begins}, and was {open}"
-    );
-    screen.after(FOLDS / 2);
-    let folding = room_to_the_reply(&mut screen, &line);
-    assert!(
-      folded + 1.0 < folding && folding < open - 1.0,
-      "{line}: {open}, {folding}, {folded}"
-    );
-    screen.wait(DOUBLE);
-    press(&mut screen, &line);
-    screen.rest();
-    assert_eq!(room_to_the_reply(&mut screen, &line), open, "{line} was turned round");
+    for passed in [FOLDS / 8, FOLDS / 2] {
+      press(&mut screen, &line);
+      let begins = room_to_the_reply(&mut screen, &line);
+      assert!(
+        (begins - open).abs() < 1.0,
+        "{line} folds from {begins}, and was {open}"
+      );
+      screen.after(passed);
+      let folding = room_to_the_reply(&mut screen, &line);
+      assert!(
+        folded + 1.0 < folding && folding < open - 1.0,
+        "{line}: {open}, {folding}, {folded}"
+      );
+      let angle = screen.turned(&line);
+      assert!(angle > 1.0 && angle < 89.0, "{line} points to {angle}");
+      let below = screen.bounds(&line);
+      let first_words = (below.y + below.height + 1.0, below.y + folding - BETWEEN_PARTS - A_LINE);
+      let faded = brightest(&screen, first_words);
+      if passed < FOLDS / 2 {
+        assert!(faded > 0.0 && faded < 0.95, "{line}: {faded}");
+      }
+
+      press(&mut screen, &line);
+      let turns = room_to_the_reply(&mut screen, &line);
+      assert!(
+        (turns - folding).abs() <= 1.0,
+        "{line} turns round at {turns}, and was at {folding}"
+      );
+      assert!((screen.turned(&line) - angle).abs() < 1.0, "{line}: its arrow jumps");
+      let now = brightest(&screen, first_words);
+      assert!((now - faded).abs() < 0.05, "{line}: {faded}, then {now}");
+      screen.after(OPENS);
+      screen.after(Duration::ZERO);
+      assert_eq!(
+        (room_to_the_reply(&mut screen, &line), screen.turned(&line)),
+        (open, 90.0),
+        "{line}"
+      );
+      screen.rest();
+    }
+
     press(&mut screen, &line);
     screen.after(FOLDS);
-    screen.rest();
-    assert_eq!(room_to_the_reply(&mut screen, &line), folded, "{line}");
+    screen.after(OPENS - FOLDS);
+    assert_eq!(
+      (room_to_the_reply(&mut screen, &line), screen.turned(&line)),
+      (folded, 0.0),
+      "{line}"
+    );
+    assert!(screen.ids("folds-away").is_empty(), "{line}");
     screen.draws_in(SECOND);
     assert_eq!(screen.draws_in(SECOND), 0, "{line} is folded");
   }
@@ -195,10 +233,133 @@ fn quick_what_opens_by_a_press_goes_there_and_back_and_stands_still() {
     screen.click(&line);
     let open = room_to_the_reply(&mut screen, &line);
     assert!(open > folded, "{line}");
+    assert_eq!(screen.turned(&line), 90.0, "{line}");
     screen.rest();
     assert_eq!(room_to_the_reply(&mut screen, &line), open, "{line}");
     screen.click(&line);
     assert_eq!(room_to_the_reply(&mut screen, &line), folded, "{line}");
+    assert_eq!(screen.turned(&line), 0.0, "{line}");
+    assert!(screen.ids("folds-away").is_empty(), "{line}");
+  }
+}
+
+fn brightest(screen: &Screen, (from, to): (f32, f32)) -> f32 {
+  let list = screen.drawn();
+  let letters = list
+    .glyphs
+    .iter()
+    .filter(|glyph| (from..to).contains(&glyph.y) && CHAT.contains(&glyph.x));
+  let seen = letters.map(|glyph| {
+    let around = list.layers.iter();
+    let around = around.filter(|layer| (layer.start_order..layer.end_order).contains(&glyph.order));
+    glyph.color[3] * around.map(|layer| layer.opacity).product::<f32>()
+  });
+  seen.fold(0.0, f32::max)
+}
+
+fn live(lines: usize) -> Conversation {
+  let mut chat = Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0);
+  for turn in 1..=20 {
+    chat.said(&format!("Question {turn}"));
+    chat.begins(&scene::codex());
+    chat.text(&format!("Answer {turn}."));
+    chat.ends(Ended::Done);
+  }
+  chat.said("And now?");
+  chat.begins(&scene::codex());
+  chat.step(Step::Thought("A clue says that a row is lost.\n".repeat(lines)));
+  chat.wait(14);
+  chat.ends_at(scene::now());
+  chat
+}
+
+fn room_of_the_words(screen: &mut Screen) -> f32 {
+  let line = screen.bounds("at-work").y;
+  let asked = screen.ids("message-").into_iter();
+  let asked: Vec<_> = asked.filter_map(|id| screen.laid_out(&id)).collect();
+  let above = asked.iter().map(|asked| asked.y + asked.height).filter(|y| *y < line);
+  line - above.fold(f32::MIN, f32::max)
+}
+
+#[test]
+fn quick_a_live_thought_opens_and_folds_above_the_line_at_work_which_stands_still() {
+  for (is_away, by_its_words) in [(false, false), (true, false), (false, true), (true, true)] {
+    let when = format!("away: {is_away}, by its words: {by_its_words}");
+    let stage = Stage::with(scene::world_with(live(6)));
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    screen.awaits("A clue says");
+    screen.settle();
+    if is_away {
+      screen.scroll("lines", -60.0);
+    }
+    screen.hold_still();
+    let stood = screen.bounds("at-work").y;
+    let last_words = (stood - BETWEEN_PARTS - A_LINE, stood - BETWEEN_PARTS);
+    let open = room_of_the_words(&mut screen);
+    let folds = |screen: &mut Screen| {
+      match by_its_words {
+        true => {
+          let words = screen.ids("step-").into_iter().find(|id| id.contains("-words-"));
+          screen.click(&words.unwrap());
+        }
+        false => screen.press_without_a_pointer("at-work"),
+      }
+      screen.after(Duration::ZERO);
+    };
+    let steady = |screen: &mut Screen, time: Duration| {
+      let frames = 0..time.as_millis() / 10;
+      let at = frames.map(|_| {
+        screen.after(Duration::from_millis(10));
+        screen.bounds("at-work").y
+      });
+      let at: Vec<_> = at.collect();
+      assert!(at.iter().all(|at| *at == stood), "{when}: {stood}, then {at:?}");
+    };
+
+    folds(&mut screen);
+    let begins = room_of_the_words(&mut screen);
+    assert!((begins - open).abs() <= 1.0, "{when}: {open}, then {begins}");
+    steady(&mut screen, FOLDS / 2);
+    let folding = room_of_the_words(&mut screen);
+    let faded = brightest(&screen, last_words);
+    assert!(folding < open - 1.0 && faded > 0.0 && faded < 0.9, "{when}: {folding}, {faded}");
+    steady(&mut screen, FOLDS / 2);
+    steady(&mut screen, OPENS);
+    let folded = room_of_the_words(&mut screen);
+    assert!(folded < folding - 1.0, "{when}: {folding}, {folded}");
+    assert!(screen.ids("folds-away").is_empty() && screen.ids("step-").iter().all(|id| !id.contains("-words-")));
+
+    screen.press_without_a_pointer("at-work");
+    screen.after(Duration::ZERO);
+    let begins = room_of_the_words(&mut screen);
+    assert!((begins - folded).abs() <= 1.0, "{when}: {folded}, then {begins}");
+    steady(&mut screen, OPENS / 2);
+    let half = room_of_the_words(&mut screen);
+    assert!(folded + 1.0 < half && half < open - 1.0, "{when}: {folded}, {half}, {open}");
+    screen.press_without_a_pointer("at-work");
+    screen.after(Duration::ZERO);
+    let turns = room_of_the_words(&mut screen);
+    assert!((turns - half).abs() <= 1.0, "{when}: {half}, then {turns}");
+    steady(&mut screen, FOLDS / 2);
+    let before = (room_of_the_words(&mut screen), brightest(&screen, last_words));
+    screen.press_without_a_pointer("at-work");
+    screen.after(Duration::ZERO);
+    let after = room_of_the_words(&mut screen);
+    assert!((after - before.0).abs() <= 1.0, "{when}: {before:?}, then {after}");
+    let now = brightest(&screen, last_words);
+    assert!((now - before.1).abs() < 0.05, "{when}: {before:?}, then {now}");
+    steady(&mut screen, OPENS);
+    steady(&mut screen, OPENS);
+    assert_eq!(room_of_the_words(&mut screen), open, "{when}");
+
+    screen.reduce_motion();
+    folds(&mut screen);
+    assert_eq!(room_of_the_words(&mut screen), folded, "{when}: at once");
+    assert_eq!(screen.bounds("at-work").y, stood, "{when}: at once");
+    screen.press_without_a_pointer("at-work");
+    assert_eq!(room_of_the_words(&mut screen), open, "{when}: at once");
+    assert_eq!(screen.bounds("at-work").y, stood, "{when}: at once");
   }
 }
 
@@ -208,50 +369,41 @@ fn took(does: impl FnOnce()) -> Duration {
   began.elapsed()
 }
 
-/// Without a graphics card: a frame is all that is done until it could be handed to one. Each frame of a movement is taken
-/// as long as in the quickest of its repeats, for in the others the computer did something else as well.
+/// Without a graphics card: a frame is all that is done until it could be handed to one. The first one is that of the press.
 #[test]
 #[ignore = "measures the frames as the tests are built, and wants a computer that does nothing else"]
 fn measures_of_the_frames_of_what_opens_in_a_long_chat() {
-  let stage = Stage::with(scene::world_with(with_code_and_pictures(
-    std::env::var("MANY").map_or(ENTRIES, |many| many.parse().unwrap()),
-  )));
+  let stage = Stage::with(scene::world_with(with_code_and_pictures(ENTRIES)));
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.hold_still();
-  let of_its_own = |frames: &[Vec<Duration>]| {
-    let quickest = (0..frames[0].len()).map(|at| frames.iter().map(|all| all[at]).min().unwrap());
-    let mut quickest: Vec<_> = quickest.collect();
-    quickest.sort_unstable();
-    (quickest[quickest.len() / 2], quickest[quickest.len() - 1])
+  let says = |what: &str, frames: Vec<Vec<Duration>>| {
+    let press = frames.iter().map(|all| all[0]).max().unwrap();
+    let mut on_the_way: Vec<_> = frames.iter().flat_map(|all| &all[1..]).copied().collect();
+    on_the_way.sort_unstable();
+    let (half, longest) = (on_the_way[on_the_way.len() / 2], on_the_way[on_the_way.len() - 1]);
+    println!("{what}: half take {half:.1?}, the longest {longest:.1?}, that of the press at most {press:.1?}");
   };
-  let still: Vec<_> = (0..TIMES).map(|_| vec![took(|| screen.after(FRAME))]).collect();
-  println!("nothing moves: {:?}", of_its_own(&still).0);
-  for (what, line) in ["a thought", "a step", "a plan"]
-    .into_iter()
-    .zip(lowest_that_open(&mut screen))
-  {
+  let still = (0..2 * TIMES).map(|_| vec![took(|| screen.after(FRAME)); 2]);
+  let still = still.collect();
+  says("nothing moves", still);
+  for (what, line) in ["a thought", "a step", "a plan"].into_iter().zip(lowest_that_open(&mut screen)) {
     let (mut opens, mut folds) = (Vec::new(), Vec::new());
     for time in 0..2 * TIMES {
-      screen.click(&line);
-      let frames = (0..FRAMES).map(|_| took(|| screen.after(FRAME))).collect();
+      let mut frames = vec![took(|| screen.press_without_a_pointer(&line))];
+      frames.extend((0..FRAMES).map(|_| took(|| screen.after(FRAME))));
       if time % 2 == 0 { &mut opens } else { &mut folds }.push(frames);
       screen.rest();
-      screen.wait(Duration::from_secs(1));
     }
-    for (how, frames) in [("opens", opens), ("folds", folds)] {
-      let (half, longest) = of_its_own(&frames);
-      println!("{what} {how}: half of the frames take {half:?}, the longest {longest:?}");
-    }
+    says(&format!("{what} opens"), opens);
+    says(&format!("{what} folds"), folds);
   }
-  let scrolls: Vec<_> = (0..TIMES)
-    .map(|_| {
-      let up = (0..FRAMES).map(|_| took(|| screen.scroll("lines", -40.0))).collect();
-      screen.scroll("lines", 40.0 * FRAMES as f32);
-      screen.rest();
-      up
-    })
-    .collect();
-  let (half, longest) = of_its_own(&scrolls);
-  println!("one scrolls: half of the frames take {half:?}, the longest {longest:?}");
+  let scrolls = (0..TIMES).map(|_| {
+    let up = (0..FRAMES).map(|_| took(|| screen.scroll("lines", -40.0))).collect();
+    screen.scroll("lines", 40.0 * FRAMES as f32);
+    screen.rest();
+    up
+  });
+  let scrolls = scrolls.collect();
+  says("one scrolls", scrolls);
 }

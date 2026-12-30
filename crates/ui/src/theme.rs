@@ -691,7 +691,8 @@ pub fn install(app: &mut App) {
   for keyframes in [menus::grows()]
     .into_iter()
     .chain(marks::keyframes())
-    .chain([to_the_end::keyframes(), motion::keyframes()])
+    .chain([to_the_end::keyframes()])
+    .chain(motion::keyframes())
   {
     app.theme().set_keyframes(keyframes);
   }

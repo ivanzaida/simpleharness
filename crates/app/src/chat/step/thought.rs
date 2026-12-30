@@ -6,7 +6,7 @@ use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::motion::folds_away;
+use simpleharness_ui::motion::{Left, folds_away};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::step::{Opens, State, Thought, step};
 
@@ -38,7 +38,7 @@ struct Folds(Option<FoldsNow>);
 struct FoldsNow {
   high: f32,
   shows: Shows,
-  room: ElementRef,
+  left: Left,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -53,7 +53,7 @@ impl FoldsNow {
     Self {
       high,
       shows,
-      room: ElementRef::new(),
+      left: Left::default(),
     }
   }
 
@@ -67,9 +67,8 @@ impl FoldsNow {
     };
     let above = if shows_its_end { 0.0 } else { BETWEEN_PARTS };
     let words = Column::new().width(ALL).padding_top(above).child(words);
-    let folds = folds_away("folds", self.high, words, on_gone).shows_its_end(shows_its_end);
-    let room = Column::new().key("folds").width(ALL).ref_element(self.room);
-    room.child(folds).into()
+    let folds = folds_away("folds", self.high, words, on_gone);
+    folds.shows_its_end(shows_its_end).tells(&self.left).into()
   }
 }
 
@@ -163,7 +162,7 @@ pub(super) fn toggle(
       }
     } else {
       let Folds(folding) = folds.get_untracked();
-      let from = folding.map_or(0.0, |folding| folding.room.height());
+      let from = folding.map(|folding| folding.left.get()).unwrap_or_default();
       reading.opens_thought(element, thought.first, moves.then_some(from));
       folds.set(Folds(None));
     }
@@ -184,7 +183,7 @@ pub fn toggle_live(chat: &OpenChat, thought: &Thinking, reading: Option<&Reading
     let Folds(folding) = folds.get_untracked();
     let high = reading.height_of_words(thought.first);
     let high = high.min(reading.scrolled().region.height());
-    let from = folding.map_or(0.0, |folding| folding.room.height());
+    let from = folding.map(|folding| folding.left.get()).unwrap_or_default();
     reading.folds_thought(thought.first);
     folds.set(Folds(
       (was_open && moves && high > 0.0).then(|| FoldsNow::from(high, Shows::EndAboveTheWork)),
