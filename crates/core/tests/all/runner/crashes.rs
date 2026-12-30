@@ -154,6 +154,11 @@ impl World {
     serde_json::from_slice::<Value>(&fate).ok()?["failures"].as_u64()
   }
 
+  /// Windows refuses a file for a moment while somebody removes it.
+  fn is_settled(&self) -> bool {
+    matches!(find(&self.data()), Ok(None))
+  }
+
   fn got(&self) -> Vec<Value> {
     self.heard.got.lock().unwrap().clone()
   }
@@ -286,7 +291,7 @@ fn crash_is_sent_by_itself_with_always_and_never_with_never() {
     let mut other = Screen::following(near).await;
     assert!(other.crash.is_none());
     until(|| world.got().len() == 1).await;
-    until(|| find(&world.data()).unwrap().is_none()).await;
+    until(|| world.is_settled()).await;
 
     other.change(Change::CrashReports(CrashReports::Never)).await;
     world.breaks();
@@ -421,7 +426,7 @@ fn crash_is_sent_once_also_if_its_window_goes_meanwhile() {
     until(|| world.got().len() == 1).await;
     drop((sent, one));
     world.answers(true);
-    until(|| find(&world.data()).unwrap().is_none()).await;
+    until(|| world.is_settled()).await;
     assert!(Screen::following(near).await.crash.is_none());
   });
   assert_eq!(world.got().len(), 1);
@@ -442,7 +447,7 @@ fn crash_on_its_way_by_itself_is_not_asked_about() {
 
     world.says(StatusCode::BAD_GATEWAY);
     world.answers(true);
-    until(|| find(&world.data()).unwrap().is_none()).await;
+    until(|| world.is_settled()).await;
     nothing_comes().await;
     other = Screen::following(near).await;
     assert!(other.crash.is_none());
@@ -460,7 +465,7 @@ fn never_takes_back_a_crash_that_is_on_its_way_by_itself() {
     one.change(Change::CrashReports(CrashReports::Always)).await;
     until(|| world.got().len() == 1).await;
     one.change(Change::CrashReports(CrashReports::Never)).await;
-    until(|| find(&world.data()).unwrap().is_none()).await;
+    until(|| world.is_settled()).await;
     one.change(Change::CrashReports(CrashReports::Always)).await;
     world.breaks();
     Screen::following(near).await;
@@ -488,7 +493,7 @@ fn crash_that_may_have_arrived_is_not_sent_by_itself_again() {
     world.runs(async |near| {
       let one = Screen::following(near).await;
       one.change(Change::CrashReports(CrashReports::Always)).await;
-      until(|| find(&world.data()).unwrap().is_none()).await;
+      until(|| world.is_settled()).await;
     });
     world.runs(async |near| {
       Screen::following(near).await;
@@ -511,7 +516,7 @@ fn crash_is_not_sent_by_itself_again_after_the_runner_has_ended_meanwhile() {
   world.answers(true);
   world.runs(async |near| {
     Screen::following(near).await;
-    until(|| find(&world.data()).unwrap().is_none()).await;
+    until(|| world.is_settled()).await;
   });
   assert_eq!(world.got().len(), 1);
 }
@@ -528,7 +533,7 @@ fn crash_that_may_have_arrived_goes_out_again_only_if_the_person_sends_it() {
     }
     assert_eq!(world.got().len(), 2);
     one.change(Change::CrashReports(CrashReports::Always)).await;
-    until(|| find(&world.data()).unwrap().is_none()).await;
+    until(|| world.is_settled()).await;
   });
   assert_eq!(world.got().len(), 2);
 }
@@ -554,7 +559,7 @@ fn crash_that_may_have_arrived_stays_so_after_a_try_without_a_network() {
     world.says(StatusCode::OK);
     world.network_is_back();
     Screen::following(near).await;
-    until(|| find(&world.data()).unwrap().is_none()).await;
+    until(|| world.is_settled()).await;
     nothing_comes().await;
     assert_eq!(world.got().len(), 1);
 
@@ -607,7 +612,7 @@ fn crash_that_does_not_arrive_is_sent_by_itself_five_times_at_most() {
     world.runs(async |near| {
       Screen::following(near).await;
       until(|| world.failures() == Some(tries)).await;
-      until(|| find(&world.data()).unwrap().is_none() == (tries == 5)).await;
+      until(|| world.is_settled() == (tries == 5)).await;
     });
   }
   assert_eq!(find(&world.data()).unwrap(), None);
