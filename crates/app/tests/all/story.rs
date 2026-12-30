@@ -4425,7 +4425,7 @@ fn thought_ends_on_the_first_word_live_joined_and_read_back() {
     (2000, Step::Thought("Check.".into())),
     (6400, Step::Text("    ".into())),
     (6600, Step::Text("code".into())),
-    (7800, Step::Text(".".into())),
+    (7000, Step::Text(".".into())),
   ] {
     chat.at = at;
     let number = chat.step(step.clone());

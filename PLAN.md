@@ -360,6 +360,7 @@ that fades happen at once. Dialogs always appear at once.
 | `Side Pane` | the details column and its states, the context of each agent, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 | `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
+| `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, its settings, two screens in the light theme, and the page `Phone` in the settings of the computer |
 
 The screens are built from references to `Components`, and those take every colour, size and distance from the variables
 shown on `Foundations`. In the code the variables become one lurq theme, and each component one lurq component of the same
@@ -477,7 +478,7 @@ What the screens share:
     a click beside it close it.
 - Command output and tool calls open inside the chat, under their own line. No step opens by itself: one that failed says so in orange
   and stays folded until you open it. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
-  - The steps between two texts of an agent are one folded line from the first one on, so that nothing jumps when more come. A single
+  - The steps between two texts of an agent are one folded line. While they are the last, they are in the line at work. A single
     step says what it was, two or more what was done, with the lines changed and the time:
     "Edited 2 files, ran 3 commands +41 −8 1 min 12 s". What changed files comes first, then commands, what was read, and the servers
     used; where there is no room, servers are cut first. When the last step failed, the line says so in orange and stays folded.
@@ -630,11 +631,13 @@ What the screens share:
   - The card takes at most half the window. Then the plan scrolls while its title, the line and the button stay in view.
   - Afterwards the chat has "Planned" with the title and "approved", "sent back" or "closed without an answer", and "stopped" if you
     pressed Stop. The approved plan is open while the turn goes on. Opened, one that was sent back has your words under it.
-- Plan of an agent: the last thing in its turn while it works, open, the step at work brighter than the others. Open, it stands in the thin
-  frame of the answers that you have given an agent, so that it is not taken for one more step. Of more than eight steps you see the
+- Plan of an agent: right above the line at work while it works, open, the step at work brighter than the others and those not begun with
+  a dashed circle. Its headline is one sentence of the agent on what it does; without one it says "Plan". Open, it stands in the thin
+  frame of the answers that you have given an agent, so that it is not taken for one more step. Between the parts of a reply are 12
+  pixels, and 16 above and below this frame. Of more than eight steps you see the
   last one done, the one at work and the next three, between "Show earlier" and "Show more", each with the number hidden there. When the
   turn is over, the plan folds where it was last changed, into a line without a frame: "Plan 5 of 5 done", or "Plan 2 of 4 done" if the
-  turn broke off. Opened then, it has its frame again and shows all its steps, and the one at which the agent stopped has a dashed circle.
+  turn broke off. Opened then, it has its frame again and shows all its steps, and the one at which the agent stopped has a circle with a pause in it.
 - A turn that broke off says why at its end, in one orange row with "Try again". Before that button stands what mends the reason:
   "Sign in", "Replace key", "Add key" or "How to install". Only the last turn of a chat has the buttons. What has no room in the row is
   read under the pointer or the focus.
@@ -645,21 +648,28 @@ What the screens share:
     over, it says "Try again".
   - A turn that you stopped has a grey line with "Try again" instead.
 - **Nothing jumps while an agent works.** One line says what it does now, from the message you send to the end of the turn: "Thinking",
-  "Running cargo test", "Reading a.rs", "Writing". It is the last in the chat, right above the plan, which is always lowest. It never goes
-  or moves, only its words change, after three seconds with the time.
-  - A command says what it does in the words that its agent has written for it, "Checks the whole workspace for warnings 7 s", while it runs
+  "Running cargo test", "Reading a.rs", "Writing". It is always the last in the chat, below the plan. It never goes or moves, only its
+  words change. Three dots in the colour of the agent move before it, and stand still for a person who wants less motion.
+  - After its words it says how many steps the agent has made since its last text or your message, from the second on, and how long that
+    has taken, after three seconds: "Checking the whole workspace for warnings 15 steps 1 min 39 s". A click shows the steps below it,
+    as folded steps are shown, and more come there as they begin. Without steps the time is that of what it says.
+  - When a text comes, the steps before it fold into the grey line above that text, and the count begins anew.
+  - A command says what it does in the words that its agent has written for it, "Checking the whole workspace for warnings", while it runs
     and in the line of its step afterwards. The command itself is seen once the step is opened, and in its place where the agent has
     written nothing. In an approval the command comes first, for what an agent says of it is no proof.
-  - Several steps at once are this one line as well, "Running cargo test, 2 more". A click shows them all, and what one of them prints.
+  - Several steps at once are this one line as well. It names the one that has run longest. A click shows them all, and what one of them
+    prints.
   - What takes less than half a second is not told in it, and only counts in the line of those that are done.
   - An agent's commands and edits run one at a time, so the line tells only of the one whose turn it is, and not of those that wait
     behind it. While it needs your yes it does not run and is not told of either. Its time begins with your yes, or with its turn.
   - A script in the browser leads from this line to its page, and has no time while you have that page. When it asks you to do something
     there, its step stands in its own place with what it asks, and the line comes back when you are done.
-  - At the end of the turn what stands under a reply takes its place, as high as it was. A question, an approval, "No answer yet" and the
+  - At the end of the turn what stands under a reply takes its place, as high as it was, and gives the sum of the whole turn: "15 steps
+    +41 −8 1 min 39 s". A question, an approval, "No answer yet" and the
     reason why a turn has ended take its place as well.
-  - From a text on there is room above it for the line of the steps that follow, so that nothing moves when that comes. The room stays
-    when the turn ends, until your next message.
+  - Two seconds after the last of a text it says "Thinking" again, for what an agent calls next can take a minute to write.
+  - It stands close below a text, and nothing is kept free there for the steps that follow. In a chat that fills the window their line
+    pushes the text up, and this one stays where it is; in a shorter one it goes down by one row.
   - Whatever the reason for the end of a turn is, its row is as high as the line was, and what stands under a reply is beside its buttons.
   - Steps that you have opened while they run stay in this list until the last of them is over, and are opened nowhere else until then.
   - Only what an agent writes, and what needs you, moves the text up. What you have opened stays open.
@@ -1241,6 +1251,27 @@ comparing files; clipboard, files dragged into the window, input of other script
 **To be decided then:** whether the app stays when its last window closes; which chips and
 versions of macOS. Until then it is built for the chip of the Mac that builds it, and for macOS 14.4 and later. The system remembers
 permissions by the app's signature and its name `dev.lurq.simpleharness`, so neither changes.
+
+## On an iPhone
+
+Not in the first version, and drawn on the pages `iPhone - Components` and `iPhone - Screens`. The app is one more window onto the
+runner of your computer, built with lurq: agents, files and keys stay on the computer.
+
+- **Only in your own Wi-Fi.** Nothing goes over a server of ours. What is sent is encrypted there as well. The page `Phone` in the
+  settings of the computer turns it on; it is off at first, and then the runner does not listen on the network.
+- **Connecting:** the page shows a QR code that works once and for 5 minutes, and the phone scans it. An address and a short code can
+  be typed instead. Later the phone finds the computer by itself. "Remove" on the computer or "Disconnect" on the phone ends it.
+- **What it can do:** see all chats, with those that need you at the top; read one, with its steps and its plan; write, add photos and
+  dictate; stop an agent; allow or deny a command or a change; answer a question; start a plan or say what should be different; begin
+  a chat in a project that is there. Face ID is asked before something is allowed or a plan started, unless you turn that off.
+- **What it cannot:** large changes, the browser, computer use, accounts, secrets, new projects.
+- **No notices while it is closed**, for those need a server. It shows what has happened as soon as it is opened.
+- **How it looks:** by Apple's Human Interface Guidelines, with our colours. Its text styles at their sizes, growing with the size set
+  on the iPhone; touch targets of at least 44 by 44; glass only for bars, the message box and other controls above the content; sheets
+  from below for approvals, questions, plans and a new chat; words on buttons with capitals, as Apple writes them. lurq has none of
+  Apple's own controls, so glass, sheets and switches are drawn by us.
+- **Before building:** a short trial of lurq on a real iPhone, with the keyboard, scrolling a long chat, dictation and the glass. It
+  needs a Mac and an Apple developer account.
 
 ## Needed from you
 

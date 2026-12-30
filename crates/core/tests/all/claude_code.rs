@@ -564,6 +564,34 @@ async fn claude_code_says_a_long_reply_in_as_many_steps_as_an_api_with_the_same_
 }
 
 #[tokio::test]
+async fn claude_code_gives_the_pictures_that_a_tool_brought() {
+  let text = |text: &str| json!({"type": "text", "text": text});
+  let shown = |media_type: &str, data: &Value| json!({"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}});
+  let data = &serde_json::to_value(picture()).unwrap()["bytes"];
+  let file = "[Image: source: C:\\a\\blob.png, original 1x1, displayed at 1x1.]";
+  let content = json!([
+    text("`a.png` is a PNG image."),
+    shown("image/png", data),
+    text(file),
+    shown("image/tiff", data),
+    shown("image/png", &json!("no base64")),
+    {"type": "image"},
+    text("The end."),
+  ]);
+  let before = r#""content":[{"type":"text","text":"1\treturn line.split(';')"}]}]}"#;
+  assert_eq!(TWO_TOOLS.matches(before).count(), 1);
+  let said = TWO_TOOLS.replace(before, &format!(r#""content":{content}}}]}}"#));
+  let program = replay(&said, 0);
+  let (steps, end) = run(agent(&program), turn(&program)).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let answer = ToolAnswer {
+    images: vec![picture()],
+    ..ToolAnswer::ok("`a.png` is a PNG image.\nThe end.")
+  };
+  assert!(steps.contains(&result("toolu_1", answer)), "{steps:?}");
+}
+
+#[tokio::test]
 async fn claude_code_goes_on_after_a_refused_tool() {
   let (steps, end) = run_replay(REFUSED_TOOLS, 0).await;
   let no_such_tool = "<tool_use_error>Error: No such tool available: Write. Write is disabled for this session, in \

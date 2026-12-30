@@ -23,9 +23,7 @@ use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const AT_REST: f32 = 40.0;
-const STEP: f32 = 20.0;
 const BETWEEN_STEPS: f32 = 8.0;
-const ROOM_FOR_STEPS: f32 = STEP + BETWEEN_STEPS;
 const BELOW_THE_WORK: f32 = 12.0;
 const TEXT: &str = "message-text";
 const LINES: &str = "lines";
@@ -91,9 +89,7 @@ fn block(screen: &mut Screen<'_>, begin: &str, says: &str) -> String {
 fn is_the_last_block_at_rest(screen: &mut Screen<'_>, id: &str) {
   screen.settle();
   let (is, edge) = (bottom(screen.bounds(id)), edge(screen));
-  // The first step after a text needs a line of its own.
-  let room = if id.starts_with("reply-") { ROOM_FOR_STEPS } else { 0.0 };
-  assert_eq!(edge - is, AT_REST + room, "`{id}` ends at {is} above {edge}");
+  assert_eq!(edge - is, AT_REST, "`{id}` ends at {is} above {edge}");
   assert!(!screen.is_there(END));
 }
 
@@ -286,8 +282,7 @@ fn way_to_the_end_a_long_thought_rests_above_the_box_while_it_comes_and_goes_on_
     let parts = screen.ids("step-").into_iter().filter(|id| id.contains("-words-"));
     let last = parts.max_by_key(|id| id.rsplit('-').next().unwrap().parse::<usize>().unwrap());
     let last = bottom(screen.bounds(&last.expect("the thought has a part")));
-    // Between it and the line at work there is room for the line of the steps that come.
-    assert_eq!(edge(screen) - last, AT_REST + STEP + BETWEEN_STEPS);
+    assert_eq!(edge(screen) - last, AT_REST);
     assert!(!screen.is_there(END));
   };
   rests_after(&mut screen, 399);
@@ -752,7 +747,7 @@ fn way_to_the_end_of_a_helper_is_its_own() {
   let id = "lines-of-1";
   let last = block(&mut screen, "reply-", "This is thought number 60.");
   let below = bottom(screen.bounds(id)) - bottom(screen.bounds(&last));
-  assert_eq!(below, AT_REST + ROOM_FOR_STEPS);
+  assert_eq!(below, AT_REST);
   screen.scroll(id, -400.0);
   let end = "lines-of-1-end";
   screen.awaits_id(end);

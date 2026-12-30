@@ -15,7 +15,6 @@ use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const ROW: f32 = 24.0;
-const ROOM_FOR_STEPS: f32 = 28.0;
 const GAP: f32 = 8.0;
 const BETWEEN: f32 = GAP + ROW + GAP;
 const REST: Duration = Duration::from_secs(1);
@@ -210,11 +209,7 @@ fn under_messages_stand_in_the_space_that_is_there_anyway() {
     screen.bounds(&explored).y,
     bottom(&mut screen, &rows[2]) + GAP + 16.0 + 8.0
   );
-  // Until the next message it stands where the line at work was, which had room for steps above it.
-  assert_eq!(
-    screen.bounds(&rows[3]).y,
-    bottom(&mut screen, &last) + ROOM_FOR_STEPS + GAP
-  );
+  assert_eq!(screen.bounds(&rows[3]).y, bottom(&mut screen, &last) + GAP);
   for row in &rows {
     assert_eq!(screen.bounds(row).height, ROW);
   }

@@ -4,8 +4,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
+use serde_json::Value;
 use simpleharness_link::agent::{Quota, UsedLimit};
 use simpleharness_link::settings::AgentKind;
 use simpleharness_link::told;
@@ -74,6 +77,16 @@ impl ModelDefault {
 }
 
 /// `on_windows` is a variable and a folder in what it names. On a Mac both makers' installers use the same one.
+fn picture(media_type: &Value, data: &Value) -> Option<Image> {
+  let media_type = media_type.as_str()?;
+  let can_be_shown = matches!(media_type, "image/png" | "image/jpeg" | "image/gif" | "image/webp");
+  let bytes = BASE64_STANDARD.decode(data.as_str().filter(|_| can_be_shown)?).ok()?;
+  Some(Image {
+    media_type: media_type.into(),
+    bytes: bytes.into(),
+  })
+}
+
 fn installed(program: &str, on_windows: (&str, &str)) -> Result<PathBuf, ProcessError> {
   let (root, folder) = if cfg!(windows) {
     on_windows
