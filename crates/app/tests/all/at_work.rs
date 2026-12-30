@@ -4,6 +4,7 @@ use std::time::Duration;
 use lurq::core::ElementRect;
 use lurq::layout::render_list::{GlyphCmd, RectCmd};
 use serde_json::json;
+use simpleharness::chat::transcript::{TranscriptProps, reading_of};
 use simpleharness::known::OpenChat;
 use simpleharness_link::approval::{Approval, Decision};
 use simpleharness_link::chat::{Begun, Question, Reply};
@@ -1063,6 +1064,52 @@ fn at_work_room_below_a_chat_that_got_shorter_goes_as_one_scrolls_or_writes() {
       let below = view.y + view.height - last.y - last.height;
       assert!(last.y > stood, "{last:?}, before {stood}");
       assert!((0.0..60.0).contains(&below), "{last:?} in {view:?}");
+    }
+  }
+}
+
+#[test]
+fn at_work_the_scrollbar_only_gets_shorter_while_a_text_is_written() {
+  const MOST_AT_ONCE: f32 = 60.0;
+  for above_the_end in [60.0, 1500.0] {
+    let stage = begun("Tell me.");
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    goes_to(&stage, 0, |chat| chat.text("It begins here."));
+    screen.awaits("It begins here.");
+    scrolls_to_the_end(&mut screen);
+    screen.scroll("lines", -above_the_end);
+    screen.settle();
+    assert!(screen.is_there("lines-end"));
+    let of = TranscriptProps {
+      chat: shown(&screen),
+      helper: None,
+    };
+    let scroll = reading_of(&of).scrolled().scroll.clone();
+    let (mut high, stood) = (scroll.content_height(), scroll.scroll_y());
+    let began = high;
+    for piece in 1..=30 {
+      let words = match piece % 6 {
+        0 => format!("\n\nPart {piece} begins."),
+        _ => format!(" And there is more to say about piece {piece} of the timetable, which goes on."),
+      };
+      goes_to(&stage, piece * TICK, |chat| chat.text(&words));
+      for _ in 0..4 {
+        stage.backstage.settle();
+        screen.turn();
+        let now = scroll.content_height();
+        assert!(
+          (high..=high + MOST_AT_ONCE).contains(&now),
+          "piece {piece}, {above_the_end} above the end: {now} after {high}"
+        );
+        assert_eq!(scroll.scroll_y(), stood, "piece {piece}, {above_the_end} above the end");
+        high = now;
+      }
+      screen.wait(Duration::from_millis(TICK));
+    }
+    // Further up the line of the text is not built, and is as high as it was.
+    if above_the_end < 100.0 {
+      assert!(high > began + 100.0, "{high} after {began}");
     }
   }
 }

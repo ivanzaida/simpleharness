@@ -32,7 +32,7 @@ pub use self::row::{BETWEEN_PARTS, OnPress, ROW_OF_A_STEP, leads_there, stands};
 pub use self::under::BETWEEN_BLOCKS;
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
-use crate::story::{AtWork, Helper, Key, Line, Told, last_turn_is_over};
+use crate::story::{AtWork, Helper, Key, Line, Says, Told, last_turn_is_over};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -104,21 +104,46 @@ pub fn reading_of(of: &TranscriptProps) -> Reading {
   of.chat.own::<Reading>(whose).get_untracked()
 }
 
+/// Not for what only grows, such as a text that is being written: the room is painted once before it is taken back, and the
+/// scrollbar would jump with each piece.
 pub fn makes_room(chat: &OpenChat, told: &Told) {
   let lines = chat.lines.get_untracked();
+  let changes = !Arc::ptr_eq(&lines, &told.lines);
+  let stays = || {
+    chat.held.with_untracked(|held| *held == told.held)
+      && chat.work.with_untracked(|work| has_the_same_steps(work, &told.work))
+      && chat.thinking.with_untracked(|thinking| {
+        thinking.as_ref().map(|now| now.first) == told.thinking.as_ref().map(|now| now.first)
+      })
+  };
+  let own = (changes && !(only_grow(&lines, &told.lines) && stays())).then_some(None);
   let helpers = chat.helpers.get_untracked();
-  let changed = helpers
-    .iter()
-    .zip(told.helpers.iter())
-    .filter(|(old, new)| !Arc::ptr_eq(old, new));
+  let changed = helpers.iter().zip(told.helpers.iter()).filter(|(old, new)| {
+    let only_grows = || only_grow(&old.lines, &new.lines) && has_the_same_steps(&old.work, &new.work);
+    !Arc::ptr_eq(old, new) && !only_grows()
+  });
   let changed = changed.map(|(old, _)| Some(old.number));
-  let all = (!Arc::ptr_eq(&lines, &told.lines))
-    .then_some(None)
-    .into_iter()
-    .chain(changed);
-  for helper in all {
+  for helper in own.into_iter().chain(changed) {
     let chat = chat.clone();
     reading_of(&TranscriptProps { chat, helper }).makes_room();
+  }
+}
+
+fn only_grow(old: &[Arc<Line>], new: &[Arc<Line>]) -> bool {
+  let grows = |old: &Arc<Line>, new: &Arc<Line>| {
+    Arc::ptr_eq(old, new)
+      || old == new
+      || old.row() == new.row()
+        && matches!((&old.says, &new.says), (Says::Text(was), Says::Text(is)) if is.starts_with(was.as_str()))
+  };
+  old.len() <= new.len() && old.iter().zip(new).all(|(old, new)| grows(old, new))
+}
+
+fn has_the_same_steps(old: &Option<Arc<AtWork>>, new: &Option<Arc<AtWork>>) -> bool {
+  match (old, new) {
+    (Some(old), Some(new)) => old.made.lines == new.made.lines && old.running == new.running,
+    (None, None) => true,
+    _ => false,
   }
 }
 
