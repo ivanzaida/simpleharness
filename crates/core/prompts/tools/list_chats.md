@@ -1,0 +1,1 @@
+Lists the chats of this project with their numbers: their names, which agent works there, whether it works, what it was last asked, and which files the chat holds. Those that are archived are not on it.

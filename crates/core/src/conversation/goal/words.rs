@@ -3,7 +3,7 @@ use simpleharness_link::goal::{By, Checked};
 use crate::tools::commands::long;
 use crate::tools::web_fetch::from_outside;
 
-const APP: &str = "[This comes from the app that you are in, and not from the user.]";
+const APP: &str = prompt!("from-the-app");
 pub(super) const LONGEST_RETOLD: usize = 300;
 
 pub fn told(checked: &Checked) -> String {
@@ -36,12 +36,9 @@ pub fn told(checked: &Checked) -> String {
   };
   match holds {
     true => {
-      format!("{APP}\n\nThe goal of the user is reached, and nobody works on it any more:\n\n{condition}\n\n{result}")
+      prompt!("goal/reached", app = APP, condition, result)
     }
-    false => format!(
-      "{APP}\n\nThe goal of the user is not reached yet:\n\n{condition}\n\n{result}\n\nGo on working on it, unless the user \
-       has said something else since. If you cannot go on without the user, ask them."
-    ),
+    false => prompt!("goal/not-reached", app = APP, condition, result),
   }
 }
 

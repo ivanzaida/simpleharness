@@ -20,6 +20,8 @@ rule here prevents one of those and says why, so that you can judge a case it do
 - Every agent, whichever way it runs, gives the same events: text, tool call, tool result, usage, done, error. What is
   particular to Claude Code, Codex or an API ends in that agent's module. If the window or a tool asks "is this Codex?",
   the event is missing something.
+- What tells a model who it is, what to do or how to use a tool is a file in `crates/core/prompts/`, taken in by `prompt!`. No such text
+  stands in Rust. `AGENTS.md` says what counts as one.
 - A turn ends exactly once, with done, error or stopped, whatever happened to the process or the connection. The window
   waits for that event to give the message box back.
 

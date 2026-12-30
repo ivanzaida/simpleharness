@@ -8,6 +8,7 @@ use tokio::sync::Mutex;
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
 use super::{Desk, ToolDefinition};
+use crate::prompts;
 use crate::question::{PlanReply, ProposedPlan, Questions};
 
 pub(crate) const NAME: &str = "present_plan";
@@ -20,11 +21,8 @@ pub(crate) mod told {
   use crate::question::{PlanReply, ProposedPlan};
   use crate::tools::approval::Mode;
 
-  const FIRST: &str = "Before you change anything, a file or something else, look at what it depends on, show a plan \
-                       with `present_plan` and wait for the yes. An answer to a question needs no plan, and what the \
-                       user has approved needs no second one.";
-  const IF_ASKED: &str = "If the user asks for a plan, show it with `present_plan`, and change nothing before they say \
-                          yes. Otherwise begin without one.";
+  const FIRST: &str = prompt!("plan/first");
+  const IF_ASKED: &str = prompt!("plan/if-asked");
 
   pub fn advice(mode: Mode) -> &'static str {
     match mode {
@@ -33,18 +31,10 @@ pub(crate) mod told {
     }
   }
 
-  pub const TOOL: &str = "Shows the user a plan and waits for their answer, however long that takes. First look at all \
-                          that it depends on. Then say what will be different afterwards, in which files, and how you \
-                          will check it. Nothing in it is approved before they say yes. If they want something \
-                          different, show the whole changed plan again. To have them decide between several ways, use \
-                          `ask_user`.";
-  pub const TITLE: &str = "What the plan is for, in one line.";
-  pub const PLAN: &str = "The whole plan in Markdown, without its title. The user may not have read what you did.";
-
-  const APPROVED: &str = "The user approved the plan. Carry it out, and show no other one for it.";
-  const EDITS_ASK: &str = "Each change of a file still asks them. That happens by itself when you make the call.";
-  const EDITS_RUN: &str = "You may change the files in the workspace now without asking.";
-  const ALL_RUNS: &str = "Whatever you call runs without asking.";
+  const APPROVED: &str = prompt!("plan/approved");
+  const EDITS_ASK: &str = prompt!("plan/edits-ask");
+  const EDITS_RUN: &str = prompt!("plan/edits-run");
+  const ALL_RUNS: &str = prompt!("plan/all-runs");
 
   pub fn approved(mode: Mode) -> String {
     let may = match mode {
@@ -56,16 +46,11 @@ pub(crate) mod told {
   }
 
   pub fn sent_back(different: &str) -> String {
-    format!(
-      "The user has not approved the plan. This is what should be different:\n\n{different}\n\nChange the plan and show the \
-       whole of it again. Until they say yes, change nothing else."
-    )
+    prompt!("plan/send-back", different)
   }
 
-  pub const CLOSED: &str = "The user closed the plan without an answer. That is no yes: carry out nothing of it, and do \
-                            not show the same plan again. End your turn and leave it to them how to go on.";
-  pub const ANOTHER: &str = "The user has not answered your last plan yet, and sees only one at a time. Wait for that \
-                             answer before you show another one.";
+  pub const CLOSED: &str = prompt!("plan/closed");
+  pub const ANOTHER: &str = prompt!("plan/another");
 
   pub const NO_TITLE: &str = "`title` is empty. Say in one line what the plan is for.";
   pub const NO_PLAN: &str = "`plan` is empty. Say in it what you want to do.";
@@ -119,19 +104,19 @@ impl PresentPlan {
 
 impl Tool for PresentPlan {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: NAME.into(),
-      description: told::TOOL.into(),
-      parameters: json!({
+    prompts::told(
+      NAME,
+      prompt!("tools/present_plan"),
+      json!({
         "type": "object",
         "properties": {
-          "title": {"type": "string", "description": told::TITLE},
-          "plan": {"type": "string", "description": told::PLAN},
+          "title": {"type": "string"},
+          "plan": {"type": "string"},
         },
         "required": ["title", "plan"],
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {

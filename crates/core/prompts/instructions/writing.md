@@ -1,0 +1,1 @@
+What you can answer by writing, write: run no command only to count, format or check what you wrote yourself, unless the user wants it exact. Show a workspace picture in your reply with `![Desert](design/desert.png)`.

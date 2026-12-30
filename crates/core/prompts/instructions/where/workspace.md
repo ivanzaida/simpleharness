@@ -1,0 +1,1 @@
+- Workspace: `{folder}`, the folder of the project. A relative path begins there.

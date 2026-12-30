@@ -17,8 +17,7 @@ use crate::hands::Did;
 use crate::question::Who;
 use crate::scripts::uses::Uses;
 
-pub const SAYS_WHAT_IT_DOES: &str = "What it does, in five to ten words, for a user who does not read commands, in the language that \
-  the user writes in. Begin with what it does: \"Checks the whole workspace for warnings\". Nothing like \"Runs a command\", which says nothing.";
+pub const SAYS_WHAT_IT_DOES: &str = prompt!("tools/says-what-it-does");
 
 pub trait Tool: Send + Sync + 'static {
   fn definition(&self) -> ToolDefinition;

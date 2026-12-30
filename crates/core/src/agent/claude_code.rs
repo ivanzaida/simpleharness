@@ -269,14 +269,10 @@ impl ClaudeCode {
 
   /// Claude Code tells its model where it works, further down than our instructions, and no setting keeps it from that.
   fn folders(&self, workspace: &Path) -> String {
-    format!(
-      "The project that you work on is in `{}`, and a relative path begins there. What you are told elsewhere about your \
-       environment names another folder as your primary working directory, `{}`, and says whether that one is a git \
-       repository. It is an empty folder that has nothing to do with the project. Look for nothing there, and put \
-       nothing into it. The user knows nothing of that folder, so do not mention it: not where you worked, and not where \
-       you did not.",
-      plain(workspace),
-      plain(&self.empty)
+    prompt!(
+      "claude-code/folders",
+      workspace = plain(workspace),
+      empty = plain(&self.empty)
     )
   }
 

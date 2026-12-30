@@ -17,34 +17,25 @@ pub const MOST_COMMITS: usize = 10;
 const MOST_FILES: usize = 20;
 const MOST_RETOLD: usize = 3;
 
-pub const ASK_THE_USER: &str = "Do not give the task away again by yourself; ask the user how to go on.";
-pub const ONLY_THE_USER: &str = "Only the user can put that right.";
+pub const ASK_THE_USER: &str = prompt!("helpers/ask-the-user");
+pub const ONLY_THE_USER: &str = prompt!("helpers/only-the-user");
 
-pub const ALONE: &str = "Nobody can answer you now: your agent has ended its turn. Go on alone, decide as you think best, and say \
-                         in your last message what you have assumed.";
+pub const ALONE: &str = prompt!("helpers/alone");
 
 pub fn asked(question: &Mail) -> String {
   let (number, name) = match &question.from {
     Party::Helper { helper, name } => (*helper, name.as_str()),
     _ => Default::default(),
   };
-  format!(
-    "Helper {number}, `{name}`, is not done. It has a question, and does nothing until it has your answer. Give that with \
-     `{WRITE}` and `helper` {number}; then you wait for the helper again. It asks:\n\n{}",
-    question.text
-  )
+  prompt!("helpers/asked", number, name, write = WRITE, question = question.text)
 }
 
 pub fn let_go(number: u32, name: &str) -> String {
-  format!(
-    "Helper {number}, `{name}`, works on in the background. You were let go before it is done because the user has written to \
-     you: read that first. Do not give the task away again. You are told when the helper is done, also when your turn is over \
-     by then."
-  )
+  prompt!("helpers/let-go", number, name)
 }
 
 pub fn answered(text: &str) -> String {
-  format!("Your agent answers:\n\n{text}")
+  prompt!("helpers/answered", text)
 }
 
 pub(super) fn reason(told: &Told) -> &str {

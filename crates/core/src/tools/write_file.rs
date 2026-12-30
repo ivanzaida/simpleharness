@@ -6,6 +6,7 @@ use super::change::FileChange;
 use super::path::Place;
 use super::text::{BYTE_ORDER_MARK, Text, arguments};
 use super::tool::{Act, Call, Plan, Tool};
+use crate::prompts;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -18,22 +19,19 @@ pub struct WriteFile;
 
 impl Tool for WriteFile {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: "write_file".into(),
-      description: "Writes a whole text file: a new one, with the folders on the way to it, or in place of one that you \
-                    have read. To change a part of a file, edit it instead. A file that is already there keeps its kind \
-                    of line ends."
-        .into(),
-      parameters: json!({
+    prompts::told(
+      "write_file",
+      prompt!("tools/write_file"),
+      json!({
         "type": "object",
         "properties": {
-          "path": {"type": "string", "description": "The file, relative to the workspace or absolute."},
-          "content": {"type": "string", "description": "All that will be in the file."},
+          "path": {"type": "string"},
+          "content": {"type": "string"},
         },
         "required": ["path", "content"],
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn changes_files(&self) -> bool {
