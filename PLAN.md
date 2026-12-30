@@ -214,7 +214,11 @@ You plan one yourself, or an agent does with `schedule`. `docs/tools/later.md` s
 ### Your MCP servers
 
 The runner connects to the servers you add and passes their tools on to every agent through the same tool server, so they
-get the same approval check and log. Each server can be switched on or off. The built-in tools are always on.
+get the same approval check and log. The built-in tools are always on. A server is switched in two places:
+
+- **In a chat**, in the menu under the message box, for this chat alone, with its helpers. It stays so for the chat, also after a restart,
+  and a chat that begins from it takes it along. "74 tools on" counts what is on there.
+- **On the page MCP servers**, for all chats: those there are, also where it was switched otherwise before, and those that come.
 
 - On the web (streamable HTTP): an address and any number of headers. A server that needs a sign-in opens it in your
   browser. Its row waits for you there and can be cancelled; once you are signed in, the opened row has "Sign out". For a server
