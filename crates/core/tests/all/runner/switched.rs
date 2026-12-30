@@ -250,7 +250,9 @@ fn switched_off_a_server_stops_the_calls_of_this_chat_alone() {
     web.hears("tools/call", 2).await;
     set.switches(chats[0], "north", false).await;
     set.one.until_ended(chats[0], 1).await;
-    assert_eq!(set.one.now(chats[1]), Some(Now::Working));
+    // The list of chats is told on its own way and can be behind.
+    set.one.until(|one| one.now(chats[1]) == Some(Now::Working)).await;
+    assert_eq!(set.one.open[&chats[1]].ends(), []);
     // The one that was stopped may still be waiting there.
     web.let_go();
     web.let_go();
