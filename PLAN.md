@@ -91,11 +91,13 @@ without the other.
   Memory that is refused is no panic: Windows ends the program at once. For the window the next start takes that from Windows' own
   record and adds a line with its code. Windows needs some seconds to write that record; after a quicker start it is told of at the
   one after. The runner leaves nothing in that case, for it asks Windows for no record, and on a Mac neither does.
-- **A report of a crash** is sent only if the person wants it. Not built yet; drawn as `Crashed Last Time`, `Crashed What Is Sent` and
-  `Settings General Crash Reports`.
+- **A report of a crash** is sent only if the person wants it. Drawn as `Crashed Last Time`, `Crashed What Is Sent` and
+  `Settings General Crash Reports`. Each program keeps the first crash of a run in `crash.json` in the folder of the data, and the
+  runner looks there whenever a window comes.
   - After a crash a card above the message box asks, in place of the line about `faults.txt`: "Send report" or "Don't send". "What is
     sent" shows all of it: the program with its version and build, the version of Windows, the time, the place in the code, the way
     there as numbers, and a random number, new for each report. Never what the panic says, nor a name of a folder or another program.
+    GlitchTip adds the internet address without its end, `91.0.2.0` for `91.0.2.7`, and that cannot be switched off there. The card says so.
   - "Always send" counts together with "Send report", and from then on nobody is asked. General has "Ask each time", which is how it
     begins, "Always" and "Never".
   - It goes to our GlitchTip, `errors.lurq.dev`, and only from a copy that the installer has put there. The version is the one on

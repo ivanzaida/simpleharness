@@ -91,6 +91,7 @@ Each night `versions.yml` runs the tests of these two with their newest versions
 A release begins with the user's word: `version` in `Cargo.toml` and its notes in `releases/<version>.md`, on `master`, then the tag
 `v<version>`. `release.yml` builds the installer, tries it, puts it on GitHub and hands it to Shipmap. The environment `shipmap` has
 the secrets for that, `SHIPMAP_API_KEY` and, if the user wants it signed there, `SHIPMAP_RELEASE_KEY`; only the user adds them.
+Before both, the PDBs go to GlitchTip on `errors.lurq.dev`, project `desktop`, with `GLITCHTIP_TOKEN`: they are in no installer.
 Without the second one the release is a draft on Shipmap until the user signs it. Who gets it is chosen in its dashboard.
 Started by hand the workflow builds and tries the same and publishes nothing.
 
@@ -138,7 +139,7 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   you build one. A component that stands on no page of it fails the tests.
 - `crates/app`: the desktop app, on `ui`. It fills the components with what a runner says and has no look of its own. It depends on
   `link` and never on `core`: it opens no file, starts no program and asks a runner for everything, for a runner may be on
-  another computer one day. Three exceptions. Its panics go into `faults.txt` in the folder of the data, and at its start it looks
+  another computer one day. Three exceptions. Its panics go into `faults.txt` and `crash.json` in the folder of the data, and at its start it looks
   there, and in what Windows has recorded of its own crashes, for one that nobody has seen. The browser in the side pane, `src/web/`
   with `lurq_browser`, keeps a folder of its own and starts the engine of the system, that of Edge or WebKit. `simpleharness.exe --on-screen`, `src/on_screen/`, is a program of
   its own that draws over the programs of a person: it may ask Windows where their windows are and be told when one changes, never

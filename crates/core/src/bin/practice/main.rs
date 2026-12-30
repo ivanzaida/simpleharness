@@ -123,6 +123,7 @@ fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>) -> Means {
     git: None,
     computer: made_up_programs(place),
     updates: None,
+    reports: None,
   }
 }
 

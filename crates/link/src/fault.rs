@@ -7,6 +7,8 @@ use std::time::SystemTime;
 
 use jiff::Timestamp;
 
+use crate::crash;
+
 pub const FILE: &str = "faults.txt";
 const OLDER: &str = "faults.old.txt";
 const SEEN: &str = "faults.seen";
@@ -19,7 +21,7 @@ pub enum Program {
 }
 
 impl Program {
-  fn name(self) -> &'static str {
+  pub(crate) fn name(self) -> &'static str {
     match self {
       Self::Window => "simpleharness",
       Self::Runner => "simpleharness-runner",
@@ -29,8 +31,10 @@ impl Program {
 
 /// Without what the panic says, for that can quote anything.
 pub fn report(folder: &Path, program: Program, location: Option<&Location>) -> io::Result<()> {
-  let place = location.map_or_else(|| "a place that is not known".into(), place);
-  write(folder, SystemTime::now(), program, &format!("a fault in {place}"))
+  let place = location.map(place);
+  let said = place.as_deref().unwrap_or("a place that is not known");
+  let line = write(folder, SystemTime::now(), program, &format!("a fault in {said}"));
+  line.and(crash::broke_here(folder, program, place))
 }
 
 /// `what` may have no words of the person.

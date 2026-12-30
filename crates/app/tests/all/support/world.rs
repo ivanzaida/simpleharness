@@ -9,13 +9,14 @@ use simpleharness_link::approval::{Decision, Mode, Offer};
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said, Suggestion, SuggestionStage};
 use simpleharness_link::commands::{Command, Offered};
+use simpleharness_link::crash::Crash;
 use simpleharness_link::goal::{OfGoal, State};
 use simpleharness_link::mail::HeldFile;
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, Until, With};
 use simpleharness_link::project::{Folder, FolderKind, Found, Page, Surroundings};
 use simpleharness_link::question::PlanReply;
 use simpleharness_link::server::{Server, ServerState, ServerStatus, ServerTool};
-use simpleharness_link::settings::{Account, AgentKind, Settings, deepseek};
+use simpleharness_link::settings::{Account, AgentKind, CrashReports, Settings, deepseek};
 use simpleharness_link::task::Printed;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Failure, FailureKind, Image};
@@ -47,6 +48,7 @@ pub struct World {
   pub quotas: BTreeMap<String, Quota>,
   pub usage: Vec<AccountUsage>,
   pub update: Update,
+  pub crash: Option<Box<Crash>>,
   pub chats: Vec<Conversation>,
   pub trees: Vec<Tree>,
   /// One that is not in it has what its branch says.
@@ -108,6 +110,7 @@ impl World {
         ],
         ..Settings::default()
       },
+      crash: None,
       update: Update {
         version: "1.0.0".to_owned(),
         is_installed: true,
@@ -467,6 +470,13 @@ impl World {
         };
       }
       Ask::DoNotUpdate => self.update.stands = Stands::AtRest,
+      Ask::SendCrash { always, .. } => {
+        self.crash = None;
+        if *always {
+          self.settings.general.crash_reports = CrashReports::Always;
+        }
+      }
+      Ask::ForgetCrash(_) => self.crash = None,
       Ask::SawWhatChanged => {
         if let Some(changed) = &mut self.update.changed {
           changed.is_seen = true;
