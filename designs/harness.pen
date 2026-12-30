@@ -17330,63 +17330,31 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "A message from the agent of another chat, or from a helper: outlined, on the left, so that it is never taken for one of yours. Without its first line it is what an agent has sent",
+                  "content": "The tag before a message from one agent to another. It leads to that chat or helper",
                   "textGrowth": "fixed-width"
                 },
                 {
                   "type": "frame",
-                  "id": "gV5tf",
-                  "name": "Message from an Agent",
-                  "width": 720,
+                  "id": "J9pEM",
+                  "name": "Mention",
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-sm",
                   "reusable": true,
+                  "padding": [
+                    1,
+                    "$space-xs"
+                  ],
                   "children": [
                     {
-                      "type": "frame",
-                      "id": "wSH1z",
-                      "name": "Other Chat Bubble",
-                      "width": 560,
-                      "stroke": "$line",
-                      "strokeWidth": 1,
-                      "strokeAlignment": "inner",
-                      "cornerRadius": "$radius-2xl",
-                      "layout": "vertical",
-                      "gap": "$space-xs",
-                      "padding": [
-                        "$space-sm",
-                        "$space-md"
-                      ],
-                      "children": [
-                        {
-                          "id": "hWefD",
-                          "type": "ref",
-                          "ref": "Y3pVDj",
-                          "name": "Other Chat Line",
-                          "descendants": {
-                            "ES3tE": {
-                              "icon": "messages-square"
-                            },
-                            "AcR58": {
-                              "content": "From"
-                            },
-                            "floBf": {
-                              "content": "Platform changes"
-                            }
-                          }
-                        },
-                        {
-                          "type": "text",
-                          "id": "x9BKL",
-                          "name": "Other Chat Text",
-                          "width": "fill_container",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$size-body",
-                          "fontWeight": "$weight-regular",
-                          "lineHeight": "$leading",
-                          "content": "I need timetable/row.rs too.",
-                          "textGrowth": "fixed-width"
-                        }
-                      ]
+                      "type": "text",
+                      "id": "BZfe3",
+                      "name": "Mention Name",
+                      "fill": "$link",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-body",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": "$leading",
+                      "content": "@Winter timetable parser"
                     }
                   ]
                 }
@@ -183545,7 +183513,7 @@
                                       }
                                     },
                                     "r6FVh": {
-                                      "content": "Write to"
+                                      "content": "Write"
                                     },
                                     "bP7df": {
                                       "type": "frame",
@@ -183568,7 +183536,7 @@
                                           "fontSize": "$size-label",
                                           "fontWeight": "$weight-regular",
                                           "lineHeight": "$leading",
-                                          "content": "Winter timetable parser"
+                                          "content": "@Winter timetable parser"
                                         },
                                         {
                                           "type": "text",
@@ -184007,43 +183975,58 @@
                                           "content": "Another chat is working on row.rs. I’ll ask it when it is done, and begin with the view meanwhile."
                                         },
                                         {
-                                          "id": "g8Z2r",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Wrote to Step",
-                                          "variant": {
-                                            "state": "open"
-                                          },
-                                          "descendants": {
-                                            "nCu0J": {
-                                              "content": "Wrote to"
-                                            },
-                                            "F5HjS": {
-                                              "content": "Winter timetable parser",
-                                              "fontFamily": "$font-ui",
-                                              "fontSize": "$size-label",
-                                              "fontWeight": "$weight-regular",
-                                              "fill": "$link"
-                                            },
-                                            "rKpNA": {
-                                              "enabled": false
-                                            }
-                                          }
-                                        },
-                                        {
+                                          "type": "frame",
                                           "id": "aj7Wl",
-                                          "type": "ref",
-                                          "ref": "gV5tf",
-                                          "name": "Sent Message",
+                                          "name": "Message to Winter timetable parser",
                                           "width": "fill_container",
-                                          "descendants": {
-                                            "hWefD": {
-                                              "enabled": false
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "Y6fiW",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "id": "mGErj",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
+                                                  "name": "Mention",
+                                                  "descendants": {
+                                                    "BZfe3": {
+                                                      "content": "@Winter timetable parser"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "k5zwA",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "I need timetable/row.rs too, for a second pier in each row. Please tell me"
+                                                }
+                                              ]
                                             },
-                                            "x9BKL": {
-                                              "content": "I need timetable/row.rs too, for a second pier in each row. Please tell me when you are done with it, and whether parse_row still returns one pier."
+                                            {
+                                              "type": "text",
+                                              "id": "g3BZo",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "when you are done with it, and whether parse_row still returns one pier.",
+                                              "textGrowth": "fixed-width"
                                             }
-                                          }
+                                          ]
                                         },
                                         {
                                           "id": "rA0HY",
@@ -184996,19 +184979,88 @@
                                       ]
                                     },
                                     {
+                                      "type": "frame",
                                       "id": "mUZlt",
-                                      "type": "ref",
-                                      "ref": "gV5tf",
-                                      "name": "Message from Platform changes",
+                                      "name": "Claude Code Message",
                                       "width": "fill_container",
-                                      "descendants": {
-                                        "hWefD/floBf": {
-                                          "content": "Platform changes"
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "children": [
+                                        {
+                                          "id": "HiA5X",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Claude Code Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "claude"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Claude Code"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Platform changes",
+                                              "fill": "$link"
+                                            }
+                                          }
                                         },
-                                        "x9BKL": {
-                                          "content": "I need timetable/row.rs too, for a second pier in each row. Please tell me when you are done with it, and whether parse_row still returns one pier."
+                                        {
+                                          "type": "frame",
+                                          "id": "omAtv",
+                                          "name": "Message to Winter timetable parser",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "ltV4U",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "id": "akqfs",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
+                                                  "name": "Mention",
+                                                  "descendants": {
+                                                    "BZfe3": {
+                                                      "content": "@Winter timetable parser"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "YPo5s",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "I need timetable/row.rs too, for a second pier in each row. Please tell me"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "z0gdCZ",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "when you are done with it, and whether parse_row still returns one pier.",
+                                              "textGrowth": "fixed-width"
+                                            }
+                                          ]
                                         }
-                                      }
+                                      ]
                                     },
                                     {
                                       "id": "mMVcI",
@@ -185084,28 +185136,58 @@
                                           }
                                         },
                                         {
+                                          "type": "frame",
                                           "id": "GdfOe",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Wrote to Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Wrote to"
+                                          "name": "Message to Platform changes",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "O5N7ZN",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "id": "c7c07",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
+                                                  "name": "Mention",
+                                                  "descendants": {
+                                                    "BZfe3": {
+                                                      "content": "@Platform changes"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "XCmWN",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "row.rs is done and released. parse_row returns a list of piers now, so take the"
+                                                }
+                                              ]
                                             },
-                                            "nhFzp": {
-                                              "content": "Platform changes",
+                                            {
+                                              "type": "text",
+                                              "id": "vDmzg",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
                                               "fontFamily": "$font-ui",
-                                              "fontSize": "$size-label",
+                                              "fontSize": "$size-body",
                                               "fontWeight": "$weight-regular",
-                                              "fill": "$link"
-                                            },
-                                            "hwRjb": {
-                                              "enabled": false
+                                              "lineHeight": "$leading",
+                                              "content": "last one.",
+                                              "textGrowth": "fixed-width"
                                             }
-                                          }
+                                          ]
                                         },
                                         {
                                           "id": "gzPTM",
@@ -185487,28 +185569,58 @@
                                           "content": "Another chat is working on row.rs. I’ll ask it when it is done, and begin with the view meanwhile."
                                         },
                                         {
+                                          "type": "frame",
                                           "id": "pq7wR",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Wrote to Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Wrote to"
+                                          "name": "Message to Winter timetable parser",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "w67fBH",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "id": "rKPgp",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
+                                                  "name": "Mention",
+                                                  "descendants": {
+                                                    "BZfe3": {
+                                                      "content": "@Winter timetable parser"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "ANBav",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "I need timetable/row.rs too, for a second pier in each row. Please tell me"
+                                                }
+                                              ]
                                             },
-                                            "nhFzp": {
-                                              "content": "Winter timetable parser",
+                                            {
+                                              "type": "text",
+                                              "id": "STNlp",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
                                               "fontFamily": "$font-ui",
-                                              "fontSize": "$size-label",
+                                              "fontSize": "$size-body",
                                               "fontWeight": "$weight-regular",
-                                              "fill": "$link"
-                                            },
-                                            "hwRjb": {
-                                              "enabled": false
+                                              "lineHeight": "$leading",
+                                              "content": "when you are done with it, and whether parse_row still returns one pier.",
+                                              "textGrowth": "fixed-width"
                                             }
-                                          }
+                                          ]
                                         },
                                         {
                                           "id": "RkO3r",
@@ -185553,19 +185665,88 @@
                                       ]
                                     },
                                     {
+                                      "type": "frame",
                                       "id": "vgRCL",
-                                      "type": "ref",
-                                      "ref": "gV5tf",
-                                      "name": "Message from Winter timetable parser",
+                                      "name": "Codex Message",
                                       "width": "fill_container",
-                                      "descendants": {
-                                        "hWefD/floBf": {
-                                          "content": "Winter timetable parser"
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "children": [
+                                        {
+                                          "id": "unbRt",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Winter timetable parser",
+                                              "fill": "$link"
+                                            }
+                                          }
                                         },
-                                        "x9BKL": {
-                                          "content": "row.rs is done and released. parse_row returns a list of piers now, so take the last one as the new pier. The tests in tests/rows.rs show how."
+                                        {
+                                          "type": "frame",
+                                          "id": "UX57Q",
+                                          "name": "Message to Platform changes",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "ukTWy",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "id": "JqqSt",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
+                                                  "name": "Mention",
+                                                  "descendants": {
+                                                    "BZfe3": {
+                                                      "content": "@Platform changes"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "pcxIl",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "row.rs is done and released. parse_row returns a list of piers now, so take the"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "bPnGf",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "last one as the new pier. The tests in tests/rows.rs show how.",
+                                              "textGrowth": "fixed-width"
+                                            }
+                                          ]
                                         }
-                                      }
+                                      ]
                                     },
                                     {
                                       "type": "frame",
@@ -185973,7 +186154,7 @@
                                       }
                                     },
                                     "r6FVh": {
-                                      "content": "Write to"
+                                      "content": "Write"
                                     },
                                     "bP7df": {
                                       "type": "frame",
@@ -185996,7 +186177,7 @@
                                           "fontSize": "$size-label",
                                           "fontWeight": "$weight-regular",
                                           "lineHeight": "$leading",
-                                          "content": "Winter timetable parser"
+                                          "content": "@Winter timetable parser"
                                         },
                                         {
                                           "type": "text",
@@ -186314,45 +186495,131 @@
                                           "content": "The view needs the time at the new pier as well."
                                         },
                                         {
+                                          "type": "frame",
                                           "id": "rMlvy",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Wrote to Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Wrote to"
-                                            },
-                                            "nhFzp": {
-                                              "content": "Winter timetable parser",
-                                              "fontFamily": "$font-ui",
-                                              "fontSize": "$size-label",
-                                              "fontWeight": "$weight-regular",
-                                              "fill": "$link"
-                                            },
-                                            "hwRjb": {
-                                              "enabled": false
+                                          "name": "Message to Winter timetable parser",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "hEFzs",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "id": "G38a0X",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
+                                                  "name": "Mention",
+                                                  "descendants": {
+                                                    "BZfe3": {
+                                                      "content": "@Winter timetable parser"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "PkUVP",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "Can parse_row give me the time at the new pier too?"
+                                                }
+                                              ]
                                             }
-                                          }
+                                          ]
                                         }
                                       ]
                                     },
                                     {
+                                      "type": "frame",
                                       "id": "dEY1t",
-                                      "type": "ref",
-                                      "ref": "gV5tf",
-                                      "name": "Message from Winter timetable parser",
+                                      "name": "Codex Message",
                                       "width": "fill_container",
-                                      "descendants": {
-                                        "hWefD/floBf": {
-                                          "content": "Winter timetable parser"
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "children": [
+                                        {
+                                          "id": "BOYyN",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Winter timetable parser",
+                                              "fill": "$link"
+                                            }
+                                          }
                                         },
-                                        "x9BKL": {
-                                          "content": "parse_row gives the pier without its time, which stands in the next column. Do you need both in one place?"
+                                        {
+                                          "type": "frame",
+                                          "id": "AZGOv",
+                                          "name": "Message to Platform changes",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "E3CxdS",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "id": "k0B0aT",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
+                                                  "name": "Mention",
+                                                  "descendants": {
+                                                    "BZfe3": {
+                                                      "content": "@Platform changes"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "lUPKU",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "parse_row gives the pier without its time, which stands in the next column. Do"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "G1YHex",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "you need both in one place?",
+                                              "textGrowth": "fixed-width"
+                                            }
+                                          ]
                                         }
-                                      }
+                                      ]
                                     },
                                     {
                                       "type": "frame",
@@ -186390,45 +186657,131 @@
                                           "content": "Yes, the view shows them side by side."
                                         },
                                         {
+                                          "type": "frame",
                                           "id": "hICol",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Wrote to Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Wrote to"
-                                            },
-                                            "nhFzp": {
-                                              "content": "Winter timetable parser",
-                                              "fontFamily": "$font-ui",
-                                              "fontSize": "$size-label",
-                                              "fontWeight": "$weight-regular",
-                                              "fill": "$link"
-                                            },
-                                            "hwRjb": {
-                                              "enabled": false
+                                          "name": "Message to Winter timetable parser",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "ZO2tq",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "id": "SDM9y",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
+                                                  "name": "Mention",
+                                                  "descendants": {
+                                                    "BZfe3": {
+                                                      "content": "@Winter timetable parser"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "J7QZq",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "Both, please, in one place."
+                                                }
+                                              ]
                                             }
-                                          }
+                                          ]
                                         }
                                       ]
                                     },
                                     {
+                                      "type": "frame",
                                       "id": "xmtZd",
-                                      "type": "ref",
-                                      "ref": "gV5tf",
-                                      "name": "Message from Winter timetable parser",
+                                      "name": "Codex Message",
                                       "width": "fill_container",
-                                      "descendants": {
-                                        "hWefD/floBf": {
-                                          "content": "Winter timetable parser"
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "children": [
+                                        {
+                                          "id": "fK10K",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Winter timetable parser",
+                                              "fill": "$link"
+                                            }
+                                          }
                                         },
-                                        "x9BKL": {
-                                          "content": "Then parse_row has to return the pier with its time. Shall I change it, or do you?"
+                                        {
+                                          "type": "frame",
+                                          "id": "LT5Hh",
+                                          "name": "Message to Platform changes",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "PDZuB",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "id": "dCAUi",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
+                                                  "name": "Mention",
+                                                  "descendants": {
+                                                    "BZfe3": {
+                                                      "content": "@Platform changes"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "O4MkUr",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "Then parse_row has to return the pier with its time. Shall I change it, or do"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "dzPT7",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "you?",
+                                              "textGrowth": "fixed-width"
+                                            }
+                                          ]
                                         }
-                                      }
+                                      ]
                                     },
                                     {
                                       "type": "frame",
@@ -186466,28 +186819,45 @@
                                           "content": "I’d rather leave parse_row as it is and look the time up in the view."
                                         },
                                         {
+                                          "type": "frame",
                                           "id": "dRV40",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Wrote to Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Wrote to"
-                                            },
-                                            "nhFzp": {
-                                              "content": "Winter timetable parser",
-                                              "fontFamily": "$font-ui",
-                                              "fontSize": "$size-label",
-                                              "fontWeight": "$weight-regular",
-                                              "fill": "$link"
-                                            },
-                                            "hwRjb": {
-                                              "enabled": false
+                                          "name": "Message to Winter timetable parser",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "ICTtN",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "id": "ZsJ1w",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
+                                                  "name": "Mention",
+                                                  "descendants": {
+                                                    "BZfe3": {
+                                                      "content": "@Winter timetable parser"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "z3EEcz",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "Leave parse_row as it is. I look the time up in the view."
+                                                }
+                                              ]
                                             }
-                                          }
+                                          ]
                                         },
                                         {
                                           "id": "W4AEt",
@@ -186859,58 +187229,69 @@
                                           "content": "Another chat is working on row.rs. I’ll ask it when it is done, and begin with the view meanwhile."
                                         },
                                         {
-                                          "id": "VHYZM",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Wrote to Step",
-                                          "variant": {
-                                            "state": "failed"
-                                          },
-                                          "descendants": {
-                                            "wdAR6": {
-                                              "content": "Wrote to"
-                                            },
-                                            "j8qbpk": {
-                                              "content": "Winter timetable parser",
-                                              "fontFamily": "$font-ui",
-                                              "fontSize": "$size-label",
-                                              "fontWeight": "$weight-regular",
-                                              "fill": "$link"
-                                            },
-                                            "VWrdF": {
-                                              "content": "not delivered"
-                                            }
-                                          }
-                                        },
-                                        {
+                                          "type": "frame",
                                           "id": "qkoKN",
-                                          "type": "ref",
-                                          "ref": "gV5tf",
-                                          "name": "Sent Message",
+                                          "name": "Message to Winter timetable parser",
                                           "width": "fill_container",
-                                          "descendants": {
-                                            "hWefD": {
-                                              "enabled": false
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "Sx2Ch",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "id": "o7qaum",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
+                                                  "name": "Mention",
+                                                  "descendants": {
+                                                    "BZfe3": {
+                                                      "content": "@Winter timetable parser"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "po8UZ",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "I need timetable/row.rs too, for a second pier in each row. Please tell me"
+                                                }
+                                              ]
                                             },
-                                            "x9BKL": {
-                                              "content": "I need timetable/row.rs too, for a second pier in each row. Please tell me when you are done with it, and whether parse_row still returns one pier."
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "bMNc6",
-                                          "type": "ref",
-                                          "ref": "UvGjq",
-                                          "name": "Output",
-                                          "width": "fill_container",
-                                          "descendants": {
-                                            "hhuML": {
-                                              "enabled": false
+                                            {
+                                              "type": "text",
+                                              "id": "WdHo2",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "when you are done with it, and whether parse_row still returns one pier.",
+                                              "textGrowth": "fixed-width"
                                             },
-                                            "bLZnb": {
-                                              "content": "The Codex account Work is at its limit until 20:00, so that chat cannot start."
+                                            {
+                                              "type": "text",
+                                              "id": "jgZ1L",
+                                              "name": "State",
+                                              "fill": "$attention",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-caption",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "Not delivered. The Codex account Work is at its limit until 20:00."
                                             }
-                                          }
+                                          ]
                                         },
                                         {
                                           "id": "BHSNX",
@@ -187766,43 +188147,58 @@
                                           "content": "Another chat is working on row.rs. I’ll ask it when it is done, and begin with the view meanwhile."
                                         },
                                         {
-                                          "id": "d6iOJ",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Wrote to Step",
-                                          "variant": {
-                                            "state": "open"
-                                          },
-                                          "descendants": {
-                                            "nCu0J": {
-                                              "content": "Wrote to"
-                                            },
-                                            "F5HjS": {
-                                              "content": "Winter timetable parser",
-                                              "fontFamily": "$font-ui",
-                                              "fontSize": "$size-label",
-                                              "fontWeight": "$weight-regular",
-                                              "fill": "$link"
-                                            },
-                                            "rKpNA": {
-                                              "enabled": false
-                                            }
-                                          }
-                                        },
-                                        {
+                                          "type": "frame",
                                           "id": "OHVIN",
-                                          "type": "ref",
-                                          "ref": "gV5tf",
-                                          "name": "Sent Message",
+                                          "name": "Message to Winter timetable parser",
                                           "width": "fill_container",
-                                          "descendants": {
-                                            "hWefD": {
-                                              "enabled": false
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "IORzJ",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "id": "Am2kt",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
+                                                  "name": "Mention",
+                                                  "descendants": {
+                                                    "BZfe3": {
+                                                      "content": "@Winter timetable parser"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "tcKQT",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "I need timetable/row.rs too, for a second pier in each row. Please tell me"
+                                                }
+                                              ]
                                             },
-                                            "x9BKL": {
-                                              "content": "I need timetable/row.rs too, for a second pier in each row. Please tell me when you are done with it, and whether parse_row still returns one pier."
+                                            {
+                                              "type": "text",
+                                              "id": "yJ50X",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "when you are done with it, and whether parse_row still returns one pier.",
+                                              "textGrowth": "fixed-width"
                                             }
-                                          }
+                                          ]
                                         },
                                         {
                                           "id": "IJv6p",
@@ -189054,19 +189450,88 @@
                                   "gap": 40,
                                   "children": [
                                     {
+                                      "type": "frame",
                                       "id": "yH9Fu",
-                                      "type": "ref",
-                                      "ref": "gV5tf",
-                                      "name": "Message from Speed up route search",
+                                      "name": "Claude Code Message",
                                       "width": "fill_container",
-                                      "descendants": {
-                                        "hWefD/floBf": {
-                                          "content": "Speed up route search"
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "children": [
+                                        {
+                                          "id": "UYj84",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Claude Code Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "claude"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Claude Code"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Speed up route search",
+                                              "fill": "$link"
+                                            }
+                                          }
                                         },
-                                        "x9BKL": {
-                                          "content": "“Kaistraße” and “Kaistrasse” are two piers after the import. Find out where the names come from, use one spelling for each pier, and add a test with both."
+                                        {
+                                          "type": "frame",
+                                          "id": "rzUlX",
+                                          "name": "Message to Piers spelled in two ways",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "IsQWM",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "id": "pLPwV",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
+                                                  "name": "Mention",
+                                                  "descendants": {
+                                                    "BZfe3": {
+                                                      "content": "@Piers spelled in two ways"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "v5hXZh",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "“Kaistraße” and “Kaistrasse” are two piers after the import. Find"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "yO0uj",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "out where the names come from, use one spelling for each pier, and add a test with both.",
+                                              "textGrowth": "fixed-width"
+                                            }
+                                          ]
                                         }
-                                      }
+                                      ]
                                     },
                                     {
                                       "type": "frame",
@@ -189488,28 +189953,15 @@
                                               "alignItems": "center",
                                               "children": [
                                                 {
-                                                  "type": "frame",
                                                   "id": "Ik1Pt",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
                                                   "name": "Mention",
-                                                  "fill": "$raised-2",
-                                                  "cornerRadius": "$radius-sm",
-                                                  "padding": [
-                                                    1,
-                                                    "$space-xs"
-                                                  ],
-                                                  "children": [
-                                                    {
-                                                      "type": "text",
-                                                      "id": "l1yLP",
-                                                      "name": "Mention Name",
-                                                      "fill": "$link",
-                                                      "fontFamily": "$font-ui",
-                                                      "fontSize": "$size-body",
-                                                      "fontWeight": "$weight-regular",
-                                                      "lineHeight": "$leading",
+                                                  "descendants": {
+                                                    "BZfe3": {
                                                       "content": "@Winter timetable parser"
                                                     }
-                                                  ]
+                                                  }
                                                 },
                                                 {
                                                   "type": "text",
@@ -189585,28 +190037,15 @@
                                               "alignItems": "center",
                                               "children": [
                                                 {
-                                                  "type": "frame",
                                                   "id": "J1Ryc",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
                                                   "name": "Mention",
-                                                  "fill": "$raised-2",
-                                                  "cornerRadius": "$radius-sm",
-                                                  "padding": [
-                                                    1,
-                                                    "$space-xs"
-                                                  ],
-                                                  "children": [
-                                                    {
-                                                      "type": "text",
-                                                      "id": "bdOht",
-                                                      "name": "Mention Name",
-                                                      "fill": "$link",
-                                                      "fontFamily": "$font-ui",
-                                                      "fontSize": "$size-body",
-                                                      "fontWeight": "$weight-regular",
-                                                      "lineHeight": "$leading",
+                                                  "descendants": {
+                                                    "BZfe3": {
                                                       "content": "@Platform changes"
                                                     }
-                                                  ]
+                                                  }
                                                 },
                                                 {
                                                   "type": "text",
@@ -189681,28 +190120,15 @@
                                               "alignItems": "center",
                                               "children": [
                                                 {
-                                                  "type": "frame",
                                                   "id": "iI1J3",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
                                                   "name": "Mention",
-                                                  "fill": "$raised-2",
-                                                  "cornerRadius": "$radius-sm",
-                                                  "padding": [
-                                                    1,
-                                                    "$space-xs"
-                                                  ],
-                                                  "children": [
-                                                    {
-                                                      "type": "text",
-                                                      "id": "HntPI",
-                                                      "name": "Mention Name",
-                                                      "fill": "$link",
-                                                      "fontFamily": "$font-ui",
-                                                      "fontSize": "$size-body",
-                                                      "fontWeight": "$weight-regular",
-                                                      "lineHeight": "$leading",
+                                                  "descendants": {
+                                                    "BZfe3": {
                                                       "content": "@Winter timetable parser"
                                                     }
-                                                  ]
+                                                  }
                                                 },
                                                 {
                                                   "type": "text",
@@ -190086,28 +190512,15 @@
                                               "alignItems": "center",
                                               "children": [
                                                 {
-                                                  "type": "frame",
                                                   "id": "Leeia",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
                                                   "name": "Mention",
-                                                  "fill": "$raised-2",
-                                                  "cornerRadius": "$radius-sm",
-                                                  "padding": [
-                                                    1,
-                                                    "$space-xs"
-                                                  ],
-                                                  "children": [
-                                                    {
-                                                      "type": "text",
-                                                      "id": "kJilB",
-                                                      "name": "Mention Name",
-                                                      "fill": "$link",
-                                                      "fontFamily": "$font-ui",
-                                                      "fontSize": "$size-body",
-                                                      "fontWeight": "$weight-regular",
-                                                      "lineHeight": "$leading",
+                                                  "descendants": {
+                                                    "BZfe3": {
                                                       "content": "@Platform changes"
                                                     }
-                                                  ]
+                                                  }
                                                 },
                                                 {
                                                   "type": "text",
@@ -190206,28 +190619,15 @@
                                               "alignItems": "center",
                                               "children": [
                                                 {
-                                                  "type": "frame",
                                                   "id": "LRiQp",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
                                                   "name": "Mention",
-                                                  "fill": "$raised-2",
-                                                  "cornerRadius": "$radius-sm",
-                                                  "padding": [
-                                                    1,
-                                                    "$space-xs"
-                                                  ],
-                                                  "children": [
-                                                    {
-                                                      "type": "text",
-                                                      "id": "qffzW",
-                                                      "name": "Mention Name",
-                                                      "fill": "$link",
-                                                      "fontFamily": "$font-ui",
-                                                      "fontSize": "$size-body",
-                                                      "fontWeight": "$weight-regular",
-                                                      "lineHeight": "$leading",
+                                                  "descendants": {
+                                                    "BZfe3": {
                                                       "content": "@Winter timetable parser"
                                                     }
-                                                  ]
+                                                  }
                                                 },
                                                 {
                                                   "type": "text",
@@ -190284,28 +190684,15 @@
                                               "alignItems": "center",
                                               "children": [
                                                 {
-                                                  "type": "frame",
                                                   "id": "iXaoq",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
                                                   "name": "Mention",
-                                                  "fill": "$raised-2",
-                                                  "cornerRadius": "$radius-sm",
-                                                  "padding": [
-                                                    1,
-                                                    "$space-xs"
-                                                  ],
-                                                  "children": [
-                                                    {
-                                                      "type": "text",
-                                                      "id": "zwR6Z",
-                                                      "name": "Mention Name",
-                                                      "fill": "$link",
-                                                      "fontFamily": "$font-ui",
-                                                      "fontSize": "$size-body",
-                                                      "fontWeight": "$weight-regular",
-                                                      "lineHeight": "$leading",
+                                                  "descendants": {
+                                                    "BZfe3": {
                                                       "content": "@tests"
                                                     }
-                                                  ]
+                                                  }
                                                 },
                                                 {
                                                   "type": "text",
@@ -214141,30 +214528,75 @@
                   ]
                 },
                 {
+                  "type": "frame",
                   "id": "SFW05",
-                  "type": "ref",
-                  "ref": "gV5tf",
-                  "name": "Message from tests",
+                  "name": "DeepSeek Message",
                   "width": "fill_container",
-                  "descendants": {
-                    "hWefD/ES3tE": {
-                      "id": "G5VQOS",
+                  "layout": "vertical",
+                  "gap": "$space-md",
+                  "children": [
+                    {
+                      "id": "zZw0F",
                       "type": "ref",
-                      "ref": "TTkaJ",
-                      "name": "Helper Symbol",
-                      "variant": {
-                        "agent": "deepseek"
-                      },
-                      "width": 14,
-                      "height": 14
+                      "ref": "vpPBn",
+                      "name": "DeepSeek Byline",
+                      "descendants": {
+                        "x7UYnq": {
+                          "variant": {
+                            "agent": "deepseek"
+                          }
+                        },
+                        "fzJ0n": {
+                          "content": "DeepSeek"
+                        },
+                        "uTsgT": {
+                          "content": "tests",
+                          "fill": "$link"
+                        }
+                      }
                     },
-                    "hWefD/floBf": {
-                      "content": "tests"
-                    },
-                    "x9BKL": {
-                      "content": "Is a last line that holds only spaces a row?"
+                    {
+                      "type": "frame",
+                      "id": "B1E0tf",
+                      "name": "Message to Claude Code",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "rpGbz",
+                          "name": "First Line",
+                          "gap": "$space-xs",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "id": "xFMeu",
+                              "type": "ref",
+                              "ref": "J9pEM",
+                              "name": "Mention",
+                              "descendants": {
+                                "BZfe3": {
+                                  "content": "@Claude Code"
+                                }
+                              }
+                            },
+                            {
+                              "type": "text",
+                              "id": "wRvC9",
+                              "name": "Words",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-body",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "Is a last line that holds only spaces a row?"
+                            }
+                          ]
+                        }
+                      ]
                     }
-                  }
+                  ]
                 },
                 {
                   "type": "text",
@@ -215968,30 +216400,88 @@
                                   ]
                                 },
                                 {
+                                  "type": "frame",
                                   "id": "LEdj2",
-                                  "type": "ref",
-                                  "ref": "gV5tf",
-                                  "name": "Message from tests",
+                                  "name": "DeepSeek Message",
                                   "width": "fill_container",
-                                  "descendants": {
-                                    "hWefD/ES3tE": {
-                                      "id": "bK6DE",
+                                  "layout": "vertical",
+                                  "gap": "$space-md",
+                                  "children": [
+                                    {
+                                      "id": "tld9T",
                                       "type": "ref",
-                                      "ref": "TTkaJ",
-                                      "name": "Helper Symbol",
-                                      "variant": {
-                                        "agent": "deepseek"
-                                      },
-                                      "width": 14,
-                                      "height": 14
+                                      "ref": "vpPBn",
+                                      "name": "DeepSeek Byline",
+                                      "descendants": {
+                                        "x7UYnq": {
+                                          "variant": {
+                                            "agent": "deepseek"
+                                          }
+                                        },
+                                        "fzJ0n": {
+                                          "content": "DeepSeek"
+                                        },
+                                        "uTsgT": {
+                                          "content": "tests",
+                                          "fill": "$link"
+                                        }
+                                      }
                                     },
-                                    "hWefD/floBf": {
-                                      "content": "tests"
-                                    },
-                                    "x9BKL": {
-                                      "content": "A file whose last line holds only spaces: is that a row? read_rows gives one empty field for it now, and your task doesn’t say."
+                                    {
+                                      "type": "frame",
+                                      "id": "M4koYl",
+                                      "name": "Message to Claude Code",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-2xs",
+                                      "children": [
+                                        {
+                                          "type": "frame",
+                                          "id": "a29QTx",
+                                          "name": "First Line",
+                                          "gap": "$space-xs",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "id": "zRiJF",
+                                              "type": "ref",
+                                              "ref": "J9pEM",
+                                              "name": "Mention",
+                                              "descendants": {
+                                                "BZfe3": {
+                                                  "content": "@Claude Code"
+                                                }
+                                              }
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "fr5Uw",
+                                              "name": "Words",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "A file whose last line holds only spaces: is that a row? read_rows gives one empty"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "BGinS",
+                                          "name": "More Words",
+                                          "width": "fill_container",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-body",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "field for it now, and your task doesn’t say.",
+                                          "textGrowth": "fixed-width"
+                                        }
+                                      ]
                                     }
-                                  }
+                                  ]
                                 },
                                 {
                                   "type": "frame",
@@ -216310,46 +216800,58 @@
                                       }
                                     },
                                     {
-                                      "id": "o88SSy",
-                                      "type": "ref",
-                                      "ref": "egk6Z",
-                                      "name": "Asked Step",
-                                      "variant": {
-                                        "state": "open"
-                                      },
-                                      "descendants": {
-                                        "nCu0J": {
-                                          "content": "Asked"
-                                        },
-                                        "F5HjS": {
-                                          "content": "Claude Code",
-                                          "fontSize": "$size-label",
-                                          "fontFamily": "$font-ui",
-                                          "fontWeight": "$weight-regular"
-                                        },
-                                        "rKpNA": {
-                                          "enabled": false
-                                        }
-                                      }
-                                    },
-                                    {
+                                      "type": "frame",
                                       "id": "NKrhc",
-                                      "type": "ref",
-                                      "ref": "gV5tf",
-                                      "name": "Sent Message",
+                                      "name": "Message to Claude Code",
                                       "width": "fill_container",
-                                      "descendants": {
-                                        "wSH1z": {
-                                          "width": "fill_container"
+                                      "layout": "vertical",
+                                      "gap": "$space-2xs",
+                                      "children": [
+                                        {
+                                          "type": "frame",
+                                          "id": "jRi5t",
+                                          "name": "First Line",
+                                          "gap": "$space-xs",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "id": "tbsP5",
+                                              "type": "ref",
+                                              "ref": "J9pEM",
+                                              "name": "Mention",
+                                              "descendants": {
+                                                "BZfe3": {
+                                                  "content": "@Claude Code"
+                                                }
+                                              }
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "k3a265",
+                                              "name": "Words",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "A file whose last line holds only spaces: is that"
+                                            }
+                                          ]
                                         },
-                                        "hWefD": {
-                                          "enabled": false
-                                        },
-                                        "x9BKL": {
-                                          "content": "A file whose last line holds only spaces: is that a row? read_rows gives one empty field for it now, and your task doesn’t say.",
-                                          "fontSize": "$size-label"
+                                        {
+                                          "type": "text",
+                                          "id": "STWWL",
+                                          "name": "More Words",
+                                          "width": "fill_container",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-body",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "a row? read_rows gives one empty field for it now, and your task doesn’t say.",
+                                          "textGrowth": "fixed-width"
                                         }
-                                      }
+                                      ]
                                     },
                                     {
                                       "id": "y5O2s",
@@ -216750,46 +217252,58 @@
                                           "content": "last-row gave Time a day of its own. winter needs the same for 24:10, so I’ll tell it before it builds another one."
                                         },
                                         {
-                                          "id": "E56HsF",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Wrote to Step",
-                                          "variant": {
-                                            "state": "open"
-                                          },
-                                          "descendants": {
-                                            "nCu0J": {
-                                              "content": "Wrote to"
-                                            },
-                                            "F5HjS": {
-                                              "content": "winter",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular",
-                                              "fill": "$link"
-                                            },
-                                            "rKpNA": {
-                                              "enabled": false
-                                            }
-                                          }
-                                        },
-                                        {
+                                          "type": "frame",
                                           "id": "j8fkr",
-                                          "type": "ref",
-                                          "ref": "gV5tf",
-                                          "name": "Sent Message",
+                                          "name": "Message to winter",
                                           "width": "fill_container",
-                                          "descendants": {
-                                            "wSH1z": {
-                                              "width": 560
+                                          "layout": "vertical",
+                                          "gap": "$space-2xs",
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "LesPb",
+                                              "name": "First Line",
+                                              "gap": "$space-xs",
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "id": "k8f64",
+                                                  "type": "ref",
+                                                  "ref": "J9pEM",
+                                                  "name": "Mention",
+                                                  "descendants": {
+                                                    "BZfe3": {
+                                                      "content": "@winter"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "audy8",
+                                                  "name": "Words",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-body",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "main has a new Time in time.rs, with a day. Merge main and use it for"
+                                                }
+                                              ]
                                             },
-                                            "hWefD": {
-                                              "enabled": false
-                                            },
-                                            "x9BKL": {
-                                              "content": "main has a new Time in time.rs, with a day. Merge main and use it for times past midnight, not a field of your own."
+                                            {
+                                              "type": "text",
+                                              "id": "nr9U2",
+                                              "name": "More Words",
+                                              "width": "fill_container",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "times past midnight, not a field of your own.",
+                                              "textGrowth": "fixed-width"
                                             }
-                                          }
+                                          ]
                                         },
                                         {
                                           "id": "aWSzX",

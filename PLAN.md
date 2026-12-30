@@ -1059,11 +1059,11 @@ and its helpers is on the page `Worktrees and Helpers`.
   reason, until the chat releases it.
 - Between an agent and its helpers: none of it asks you, for a helper never may do more than its agent, and none of it counts as your
   word. Stop ends both. Helpers write only to their agent, not to each other.
-  - The agent writes to a helper, "Wrote to winter", and a press shows the message. The helper gets it after its step, and until then the
-    line says "not read yet". A helper that is done begins again with it. If it never read it, the line says why: "stopped before it
-    read this", in grey after your Stop and else in orange.
-  - A helper asks its agent and waits, in grey "waits for Claude Code", for you need do nothing. The question stands in the chat as
-    "From tests". If the agent waited for that helper, `delegate` answers it with the question, the step says "has a question", and
+  - The agent writes to a helper, "@winter" and its words. The helper gets it after its step, and until then "Not read yet" stands
+    below. A helper that is done begins again with it. If it never read it, the line says why: "Stopped before it read this", in grey
+    after your Stop and else in orange.
+  - A helper asks its agent and waits, in grey "waits for Claude Code", for you need do nothing. The question stands in the chat under
+    the name of the helper. If the agent waited for that helper, `delegate` answers it with the question, the step says "has a question", and
     after its answer the agent waits for the helper again. If it works on something else, the question waits in a row above the message
     box, "after this step", without a cross.
   - If the agent ends its turn without an answer, a turn begins by itself with the question. If none can begin, the helper is told so and
@@ -1083,8 +1083,12 @@ and its helpers is on the page `Worktrees and Helpers`.
   stopped; a message of yours lets that chat go on too. Stop ends the turn of its chat, and the question in both.
 - A chat that cannot start, because its account is at its limit or signed out, does not get the message. The sender is told why, and
   the app does not try again by itself. An archived chat is not on the list.
-- You see every message: in the chat that sends it as a line, in the other one apart from your own messages, each with a link to the
-  other chat.
+- You see every message, and the two agents as in a group chat. What the agent of this chat writes to another one stands among its own
+  words and begins with "@" and the name of that chat. What comes from there stands under the symbol and the name of its agent with the
+  name of its chat, and begins with "@" and the name of this one. A press on either name leads to the other chat. A long message is cut
+  after eight lines, with "Show more". Below it stands in small letters what became of it, if that is not simply that it was read:
+  "Not read yet", or in orange why it was not delivered. These messages are never folded into the steps around them. Your own stay
+  where they are, in their bubble at the right.
 - A file that a chat holds cannot be changed by another one: the runner refuses it and says who has it, since when and why. For a tool
   of an MCP server it can do so only where the call names the file, and a command is not looked into. A card "Held files" beside the
   chat shows those of all chats of the project, three and then "Show more", with the folder where two have the same name. First come
