@@ -90,6 +90,17 @@ without the other.
   Memory that is refused is no panic: Windows ends the program at once. For the window the next start takes that from Windows' own
   record and adds a line with its code. Windows needs some seconds to write that record; after a quicker start it is told of at the
   one after. The runner leaves nothing in that case, for it asks Windows for no record, and on a Mac neither does.
+- **A report of a crash** is sent only if the person wants it. Not built yet; drawn as `Crashed Last Time`, `Crashed What Is Sent` and
+  `Settings General Crash Reports`.
+  - After a crash a card above the message box asks, in place of the line about `faults.txt`: "Send report" or "Don't send". "What is
+    sent" shows all of it: the program with its version and build, the version of Windows, the time, the place in the code, the way
+    there as numbers, and a random number, new for each report. Never what the panic says, nor a name of a folder or another program.
+  - "Always send" counts together with "Send report", and from then on nobody is asked. General has "Ask each time", which is how it
+    begins, "Always" and "Never".
+  - It goes to our GlitchTip, `errors.lurq.dev`, and only from a copy that the installer has put there. The version is the one on
+    Shipmap. A program has no symbols in it: the PDBs of each release go to GlitchTip before anybody gets it, and turn the numbers
+    into places in the code there.
+  - Where Windows ends the window at once, the report has only the code of that. From a Mac nothing is sent yet.
 - **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window lists the chats that wait for you, then
   those in which an agent works, then those with only a command, then those with planned messages, and asks: close and keep working, or
   stop everything and close. The cross leaves the window open. With no window, nothing left to do and no message planned for later, the

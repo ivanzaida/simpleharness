@@ -28834,6 +28834,464 @@
                   }
                 }
               ]
+            },
+            {
+              "type": "frame",
+              "id": "ckEDB",
+              "name": "Crash report Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "gR6vQ",
+                  "name": "Crash report Caption",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "content": "Crash report: after a crash, above the message box; the same with all that would be sent"
+                },
+                {
+                  "type": "frame",
+                  "id": "J0R2LR",
+                  "name": "Crash Report",
+                  "width": "fill_container",
+                  "stroke": "$line",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "fill": "$raised",
+                  "cornerRadius": "$radius-xl",
+                  "reusable": true,
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "padding": "$space-md",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "Uqt9R",
+                      "name": "Crash Words",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "Vk471",
+                          "name": "Crash Title",
+                          "fill": "$text",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-body",
+                          "fontWeight": "$weight-medium",
+                          "content": "simpleharness crashed last time"
+                        },
+                        {
+                          "type": "text",
+                          "id": "b0YtYT",
+                          "name": "Crash Says",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "A report shows us where in our code it broke. It has nothing from your chats, projects or files.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "emeKc",
+                      "x": 0,
+                      "y": 0,
+                      "name": "Report Facts",
+                      "enabled": false,
+                      "width": "fill_container(0)",
+                      "fill": "$frame",
+                      "cornerRadius": "$radius-lg",
+                      "layout": "vertical",
+                      "gap": "$space-xs",
+                      "padding": "$space-md",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "Y55g2n",
+                          "name": "Program Fact",
+                          "width": "fill_container",
+                          "gap": "$space-md",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "beubC",
+                              "name": "Fact Name",
+                              "width": 96,
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-caption",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "Program",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "text",
+                              "id": "MWgkS",
+                              "name": "Fact",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "simpleharness 1.0.0, x86_64",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "dkx05",
+                          "name": "Build Fact",
+                          "width": "fill_container",
+                          "gap": "$space-md",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "zHXm2",
+                              "name": "Fact Name",
+                              "width": 96,
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-caption",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "Build",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "text",
+                              "id": "DyoZa",
+                              "name": "Fact",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "63899386-2a1c-1dcb-4c4c-44205044422e-1, the same for all who have this version",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "EQQEo",
+                          "name": "System Fact",
+                          "width": "fill_container",
+                          "gap": "$space-md",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "VJzG4",
+                              "name": "Fact Name",
+                              "width": 96,
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-caption",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "System",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "text",
+                              "id": "SeZxp",
+                              "name": "Fact",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "Windows 11, 26300",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "oBYy0",
+                          "name": "When Fact",
+                          "width": "fill_container",
+                          "gap": "$space-md",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "ztu7p",
+                              "name": "Fact Name",
+                              "width": 96,
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-caption",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "When",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "text",
+                              "id": "mmTZX",
+                              "name": "Fact",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "2026-12-30 14:12 UTC",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "TdyDy",
+                          "name": "Broke at Fact",
+                          "width": "fill_container",
+                          "gap": "$space-md",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "xEi20",
+                              "name": "Fact Name",
+                              "width": 96,
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-caption",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "Broke at",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "text",
+                              "id": "T5r2aA",
+                              "name": "Fact",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "app/src/story/lines.rs:240",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "suCIS",
+                          "name": "Way there Fact",
+                          "width": "fill_container",
+                          "gap": "$space-md",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "UUnU8",
+                              "name": "Fact Name",
+                              "width": 96,
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-caption",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "Way there",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "text",
+                              "id": "d0qQt",
+                              "name": "Fact",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "14 places in our own program, as numbers:\n0x1a2f40 0x1a2b11 0x0f9e02 0x0f9c7d 0x0c4410 …",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "oTwbW",
+                          "name": "Number Fact",
+                          "width": "fill_container",
+                          "gap": "$space-md",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "OvWaR",
+                              "name": "Fact Name",
+                              "width": 96,
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-caption",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "Number",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "text",
+                              "id": "E6Kplc",
+                              "name": "Fact",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "a random one, new for each report",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "w2dGrl",
+                      "name": "Crash Row",
+                      "width": "fill_container",
+                      "gap": "$space-sm",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "hVX08",
+                          "name": "What Is Sent",
+                          "height": 28,
+                          "gap": "$space-xs",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "DS6PS",
+                              "name": "What Label",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "content": "What is sent"
+                            },
+                            {
+                              "type": "icon",
+                              "id": "N08N8",
+                              "name": "What Mark",
+                              "width": 14,
+                              "height": 14,
+                              "library": "lucide",
+                              "icon": "chevron-down",
+                              "fill": "$soft"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "MRiWl",
+                          "name": "Room",
+                          "width": "fill_container",
+                          "height": 1
+                        },
+                        {
+                          "type": "frame",
+                          "id": "A6G2S",
+                          "name": "Always Send",
+                          "height": 28,
+                          "gap": "$space-sm",
+                          "padding": [
+                            0,
+                            "$space-sm",
+                            0,
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "z7dpM",
+                              "name": "Always Label",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "content": "Always send"
+                            },
+                            {
+                              "id": "GaXs2",
+                              "type": "ref",
+                              "ref": "WGncF",
+                              "name": "Always Switch",
+                              "variant": {
+                                "state": "off"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "Qw1Ip",
+                          "type": "ref",
+                          "ref": "CBoVA",
+                          "name": "Dont Send",
+                          "variant": {
+                            "kind": "quiet",
+                            "size": "sm"
+                          },
+                          "descendants": {
+                            "Lfd5y": {
+                              "content": "Don’t send"
+                            }
+                          }
+                        },
+                        {
+                          "id": "P3bWpn",
+                          "type": "ref",
+                          "ref": "CBoVA",
+                          "name": "Send Report",
+                          "variant": {
+                            "kind": "main",
+                            "size": "sm"
+                          },
+                          "descendants": {
+                            "ZjhCg": {
+                              "content": "Send report"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "K50Ky",
+                  "type": "ref",
+                  "ref": "J0R2LR",
+                  "name": "Crash Report opened",
+                  "width": "fill_container",
+                  "descendants": {
+                    "emeKc": {
+                      "enabled": true
+                    },
+                    "N08N8": {
+                      "icon": "chevron-up"
+                    }
+                  }
+                }
+              ]
             }
           ]
         },
@@ -85064,6 +85522,406 @@
               ]
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "ScqBF",
+          "x": 0,
+          "y": 21060,
+          "name": "Crashed Last Time",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "G1bzIV",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "tTK7P",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "YiW8U": {
+                      "content": "New chat"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "sXhKb",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "c24hL3",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "VsQKU": {
+                          "fill": "$raised"
+                        },
+                        "cP69y": {
+                          "fill": "$frame"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "o5fCt",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        0,
+                        0,
+                        "$space-sm",
+                        0
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "g410Q",
+                          "name": "New Chat Center",
+                          "width": 680,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-section",
+                            0
+                          ],
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "fRnuW",
+                              "name": "New Chat Heading",
+                              "width": "fill_container",
+                              "justifyContent": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "ozeEa",
+                                  "name": "New Chat Question",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-heading",
+                                  "fontWeight": "$weight-medium",
+                                  "content": "What should we work on in ferry-times?"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "u8G7zS",
+                              "name": "Input Area",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "bvj2B",
+                                  "type": "ref",
+                                  "ref": "J0R2LR",
+                                  "name": "Crash Report",
+                                  "width": "fill_container"
+                                },
+                                {
+                                  "id": "YBXRl",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Describe a task, / for commands, @ for files"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "claude"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "Claude Code"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "Opus 5.6 High"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "dyaHi",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "uYvcO": {
+                                      "enabled": true
+                                    },
+                                    "j5sUc": {
+                                      "enabled": true
+                                    },
+                                    "In1Ev": {
+                                      "content": "In the project"
+                                    },
+                                    "wM5Bt": {
+                                      "enabled": true
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "e3gCB",
+          "x": 1616,
+          "y": 21060,
+          "name": "Crashed What Is Sent",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "thdx5",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "XUeil",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "YiW8U": {
+                      "content": "New chat"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "O6TSS",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "vUYke",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "VsQKU": {
+                          "fill": "$raised"
+                        },
+                        "cP69y": {
+                          "fill": "$frame"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "ZqBEI",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        0,
+                        0,
+                        "$space-sm",
+                        0
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "N0TOO",
+                          "name": "New Chat Center",
+                          "width": 680,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-section",
+                            0
+                          ],
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "MmSfM",
+                              "name": "New Chat Heading",
+                              "width": "fill_container",
+                              "justifyContent": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "ze2vh",
+                                  "name": "New Chat Question",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-heading",
+                                  "fontWeight": "$weight-medium",
+                                  "content": "What should we work on in ferry-times?"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "JvADF",
+                              "name": "Input Area",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "sTZ2s",
+                                  "type": "ref",
+                                  "ref": "J0R2LR",
+                                  "name": "Crash Report",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "emeKc": {
+                                      "enabled": true
+                                    },
+                                    "N08N8": {
+                                      "icon": "chevron-up"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "T8lWy",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Describe a task, / for commands, @ for files"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "claude"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "Claude Code"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "Opus 5.6 High"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "ak0Kk",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "uYvcO": {
+                                      "enabled": true
+                                    },
+                                    "j5sUc": {
+                                      "enabled": true
+                                    },
+                                    "In1Ev": {
+                                      "content": "In the project"
+                                    },
+                                    "wM5Bt": {
+                                      "enabled": true
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -102370,6 +103228,384 @@
                               "ref": "udMCX",
                               "name": "Built-in Card",
                               "width": "fill_container"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "D0nx3H",
+          "x": 19392,
+          "y": 3920,
+          "name": "Settings General Crash Reports",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "d9XWD",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "bX977",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "icon": "settings"
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "Settings"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "bboi3",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "th2MH",
+                      "type": "ref",
+                      "ref": "K1uSh8",
+                      "name": "Settings Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "ZCVKQ": {
+                          "fill": "$raised"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "uGrn4",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        "$space-section",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "K6aKN",
+                          "name": "Page Column",
+                          "width": 800,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "children": [
+                            {
+                              "id": "CgXNE",
+                              "type": "ref",
+                              "ref": "Q2X8mD",
+                              "name": "Page Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "RLhgv": {
+                                  "content": "General"
+                                },
+                                "K1fJWB": {
+                                  "enabled": false
+                                },
+                                "GogO6": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "SZgkq",
+                              "name": "Look Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "IFWip",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Look Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Look"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "o5bpv",
+                                  "name": "Look Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "W2aD6",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Theme Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Theme"
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "Dark"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "T0ZHak",
+                              "name": "Storage Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "SwSBI",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Storage Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Storage"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "hZafI",
+                                  "name": "Storage Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "fGrU3",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "App Data Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "App data"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Chats, settings, sign-ins and cache. 640 MB in D:\\apps\\simpleharness\\data"
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        },
+                                        "aLNkQ/eCKuh": {
+                                          "content": "Move"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "qN9iI",
+                              "name": "Updates Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "D0I1A",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Updates Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Updates"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "MuBgf",
+                                  "name": "Updates Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "tP6VK",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Look for Updates Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Look for updates once a day"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Sends a random number for this installation, its version and the kind of Windows. Nothing about you, your chats or projects."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "Z9pS8": {
+                                          "enabled": true
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "cYsp0",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Version Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "simpleharness 1.0.0"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Looked today at 9:12. This is the newest version."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        },
+                                        "aLNkQ/eCKuh": {
+                                          "content": "Look now"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "VuNqY",
+                              "name": "Crash Reports Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "wLi7B",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Crash Reports Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Crash reports"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "hFxSI",
+                                  "name": "Crash Reports Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "TNcum",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Crash Reports Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Send a report after a crash"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Where in our code it broke, the version and the kind of Windows. Nothing from your chats, projects or files."
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "Ask each time"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
                             }
                           ]
                         }
