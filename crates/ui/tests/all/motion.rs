@@ -108,8 +108,11 @@ fn motion_of_what_unfolds_turns_round_from_where_it_is() {
   turns(&mut screen, &now, true);
   screen.after(OPENS / 4);
   let before = room_between(&mut screen);
+  let seen = screen.seen("inside-text");
   turns(&mut screen, &now, false);
   assert_eq!(room_between(&mut screen), before);
+  let begins = screen.seen("inside-text");
+  assert!((begins - seen).abs() < 0.05, "{seen}, then {begins}");
   screen.after(FOLDS / 2);
   let folding = room_between(&mut screen);
   assert!(is_on_its_way(folding, 0.0, before), "{folding} of {before}");
@@ -284,7 +287,7 @@ fn leaves() -> (Screen, Signal<bool>, Arc<AtomicUsize>) {
       counts.fetch_add(1, Ordering::Relaxed);
     });
     match is_leaving {
-      true => folds_away("it", HIGH, bar("inside", HIGH), on_gone)
+      true => folds_away("it", Shown::whole(HIGH), bar("inside", HIGH), on_gone)
         .shows_its_end(true)
         .into(),
       false => Column::new().into(),

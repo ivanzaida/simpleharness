@@ -44,7 +44,6 @@ impl From<f32> for About {
   }
 }
 
-/// Of the lines as they were the last time: only those that are others by now are read again.
 #[derive(Default)]
 struct Estimates(Vec<(Arc<Line>, f32)>);
 

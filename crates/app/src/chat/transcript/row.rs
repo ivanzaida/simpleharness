@@ -389,12 +389,15 @@ impl Component for LineRow {
         // lurq takes a row without a height for one that it has not measured yet, and moves the view by what it expects of it.
         const LEAST: f32 = 1.0;
         let comes = props.reading.words_come(first);
+        let from = comes.as_ref().and_then(|words| words.from);
         let words = unfolds("words", Some(words.into()))
           .above(above_part(*part))
-          .comes(comes.map(|from| Shown {
+          .comes(from.map(|from| Shown {
             high: if *part == 0 { from.high.max(LEAST) } else { LEAST },
             ..from
-          }));
+          }))
+          .shows_its_end(comes.as_ref().is_some_and(|words| words.are_above_the_work))
+          .tells(comes.map(|words| words.now));
         let row = column(props.of.helper, 0.0).child(words);
         return dims(around(props.of.helper, self.watched(row)))
           .with_children(keeps_clear)

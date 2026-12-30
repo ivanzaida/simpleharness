@@ -174,6 +174,30 @@ fn quick_what_opens_by_a_press_goes_there_and_back_and_stands_still() {
     screen.draws_in(SECOND);
     assert_eq!(screen.draws_in(SECOND), 0, "{line} is open");
 
+    for passed in [OPENS / 4, OPENS / 2] {
+      press(&mut screen, &line);
+      screen.rest();
+      press(&mut screen, &line);
+      screen.after(passed);
+      let opening = room_to_the_reply(&mut screen, &line);
+      let below = screen.bounds(&line);
+      let words = (below.y + below.height + 1.0, below.y + opening - BETWEEN_PARTS);
+      let (before, angle) = (seen_at(&screen, words), screen.turned(&line));
+      press(&mut screen, &line);
+      let turns = room_to_the_reply(&mut screen, &line);
+      assert!(
+        (turns - opening).abs() <= 1.0,
+        "{line} turns round at {turns}, and was at {opening}"
+      );
+      assert!((screen.turned(&line) - angle).abs() < 1.0, "{line}: its arrow jumps");
+      assert_looks_the_same(&before, &seen_at(&screen, words), &line);
+      screen.rest();
+      assert_eq!(room_to_the_reply(&mut screen, &line), folded, "{line}");
+      press(&mut screen, &line);
+      screen.rest();
+      assert_eq!(room_to_the_reply(&mut screen, &line), open, "{line}");
+    }
+
     for passed in [FOLDS / 8, FOLDS / 2] {
       press(&mut screen, &line);
       let begins = room_to_the_reply(&mut screen, &line);
@@ -257,6 +281,35 @@ fn brightest(screen: &Screen, (from, to): (f32, f32)) -> f32 {
   seen.fold(0.0, f32::max)
 }
 
+/// Of each letter where it stands and how bright it is.
+fn seen_at(screen: &Screen, (from, to): (f32, f32)) -> Vec<(f32, f32, f32)> {
+  let list = screen.drawn();
+  let letters = list
+    .glyphs
+    .iter()
+    .filter(|glyph| glyph.y >= from && glyph.y + glyph.height <= to && CHAT.contains(&glyph.x));
+  let seen = letters.map(|glyph| {
+    let around = list.layers.iter();
+    let around = around.filter(|layer| (layer.start_order..layer.end_order).contains(&glyph.order));
+    let seen = glyph.color[3] * around.map(|layer| layer.opacity).product::<f32>();
+    (glyph.x, glyph.y, seen)
+  });
+  let mut seen: Vec<_> = seen.filter(|(_, _, seen)| *seen > 0.05).collect();
+  seen.sort_by(|one, other| one.partial_cmp(other).unwrap());
+  seen
+}
+
+#[track_caller]
+fn assert_looks_the_same(before: &[(f32, f32, f32)], now: &[(f32, f32, f32)], when: &str) {
+  let is_same = |(one, other): (&(f32, f32, f32), &(f32, f32, f32))| {
+    (one.0 - other.0).abs() <= 1.0 && (one.1 - other.1).abs() <= 1.0 && (one.2 - other.2).abs() < 0.06
+  };
+  assert!(
+    before.len() == now.len() && before.iter().zip(now).all(is_same),
+    "{when}: {before:?}, then {now:?}"
+  );
+}
+
 fn live(lines: usize) -> Conversation {
   let mut chat = Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0);
   for turn in 1..=20 {
@@ -267,7 +320,8 @@ fn live(lines: usize) -> Conversation {
   }
   chat.said("And now?");
   chat.begins(&scene::codex());
-  chat.step(Step::Thought("A clue says that a row is lost.\n".repeat(lines)));
+  let words = (1..=lines).map(|line| format!("A clue says that row {line} is lost{}\n", "!".repeat(line)));
+  chat.step(Step::Thought(words.collect()));
   chat.wait(14);
   chat.ends_at(scene::now());
   chat
@@ -337,6 +391,23 @@ fn quick_a_live_thought_opens_and_folds_above_the_line_at_work_which_stands_stil
     screen.after(Duration::ZERO);
     let begins = room_of_the_words(&mut screen);
     assert!((begins - folded).abs() <= 1.0, "{when}: {folded}, then {begins}");
+    for passed in [OPENS / 4, OPENS * 5 / 8] {
+      steady(&mut screen, passed);
+      let before = room_of_the_words(&mut screen);
+      let words = (stood - before + BETWEEN_PARTS, stood);
+      let seen = seen_at(&screen, words);
+      assert_eq!(seen.is_empty(), passed == OPENS / 4, "{when}: {seen:?}");
+      screen.press_without_a_pointer("at-work");
+      screen.after(Duration::ZERO);
+      let after = room_of_the_words(&mut screen);
+      assert!((after - before).abs() <= 1.0, "{when}: {before}, then {after}");
+      assert_looks_the_same(&seen, &seen_at(&screen, words), &when);
+      steady(&mut screen, OPENS);
+      steady(&mut screen, OPENS);
+      assert_eq!(room_of_the_words(&mut screen), folded, "{when}");
+      screen.press_without_a_pointer("at-work");
+      screen.after(Duration::ZERO);
+    }
     steady(&mut screen, OPENS / 2);
     let half = room_of_the_words(&mut screen);
     assert!(

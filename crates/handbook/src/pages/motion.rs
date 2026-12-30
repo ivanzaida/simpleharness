@@ -9,8 +9,8 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::motion::{
-  FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, TAKES_A_PLACE, folds_away, grows, room_above, room_beside,
-  unfolds,
+  self, FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, TAKES_A_PLACE, folds_away, grows, room_above,
+  room_beside, unfolds,
 };
 use simpleharness_ui::step::{Opens, State, step};
 use simpleharness_ui::theme::{Radius, Shade, Space, Type};
@@ -151,7 +151,13 @@ impl Component for Tried {
         .into(),
       Part::Away if is_on => {
         let is_on = self.is_on.clone();
-        folds_away("it", HIGH, sheet("It goes", HIGH), Arc::new(move || is_on.set(false))).into()
+        folds_away(
+          "it",
+          motion::Shown::whole(HIGH),
+          sheet("It goes", HIGH),
+          Arc::new(move || is_on.set(false)),
+        )
+        .into()
       }
       Part::Away => Column::new().into(),
     };

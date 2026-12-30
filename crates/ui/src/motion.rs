@@ -12,7 +12,7 @@ use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::node::transform::Transform2D;
-use lurq::ui::{FADE_IN, FADE_OUT};
+use lurq::ui::FADE_IN;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -45,6 +45,7 @@ pub const EXIT: Easing = Easing::CubicBezier {
 
 const STAYS: KeyframesId = KeyframesId::new(7);
 const COMES_FROM: u16 = 100;
+const GOES_FROM: u16 = 200;
 const STEPS_OF_SEEN: u8 = 20;
 
 pub(crate) fn look(look: &mut ThemeDefinition) {
@@ -57,25 +58,32 @@ pub(crate) fn look(look: &mut ThemeDefinition) {
 
 /// lurq keeps what has gone only as long as an animation of its own lasts, and the room around it fades instead.
 pub(crate) fn keyframes() -> impl Iterator<Item = Keyframes> {
-  let whole_from = |id, seen: f32| {
-    let from = Keyframes::new(id).frame(0.0, move |frame| {
-      frame.opacity(seen);
+  let between = |id, from: f32, to: f32| {
+    let begins = Keyframes::new(id).frame(0.0, move |frame| {
+      frame.opacity(from);
     });
-    from.frame(1.0, |frame| {
-      frame.opacity(1.0);
+    begins.frame(1.0, move |frame| {
+      frame.opacity(to);
     })
   };
-  let comes = (0..=STEPS_OF_SEEN).map(move |step| {
+  let fades = (0..=STEPS_OF_SEEN).flat_map(move |step| {
     let seen = f32::from(step) / f32::from(STEPS_OF_SEEN);
-    whole_from(comes_from(seen), seen)
+    [
+      between(from_seen(COMES_FROM, seen), seen, 1.0),
+      between(from_seen(GOES_FROM, seen), seen, 0.0),
+    ]
   });
-  [whole_from(STAYS, 1.0)].into_iter().chain(comes)
+  [between(STAYS, 1.0, 1.0)].into_iter().chain(fades)
 }
 
 /// lurq begins no transition in the first frame of a row of a list, but an animation.
-fn comes_from(seen: f32) -> KeyframesId {
+fn from_seen(first: u16, seen: f32) -> KeyframesId {
   let step = (seen * f32::from(STEPS_OF_SEEN)).round() as u16;
-  KeyframesId::new(COMES_FROM + step)
+  KeyframesId::new(first + step)
+}
+
+fn faded(passed: Duration, lasts: Duration) -> f32 {
+  STANDARD.evaluate((passed.as_secs_f64() / lasts.as_secs_f64()).min(1.0)) as f32
 }
 
 pub(crate) fn fades() -> Transition {
@@ -317,17 +325,32 @@ pub struct Shown {
   pub seen: f32,
 }
 
-/// How much is left of what folds away, for what comes in its place before it is gone.
-#[derive(Clone, Default)]
-pub struct Left(Arc<Mutex<Shown>>);
+impl Shown {
+  pub fn whole(high: f32) -> Self {
+    Self { high, seen: 1.0 }
+  }
+}
 
-impl Left {
-  pub fn get(&self) -> Shown {
-    *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+#[derive(Clone)]
+pub struct ShownNow(Arc<Mutex<Shown>>);
+
+impl PartialEq for ShownNow {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.0, &other.0)
+  }
+}
+
+impl ShownNow {
+  pub fn from(shown: Shown) -> Self {
+    Self(Arc::new(Mutex::new(shown)))
   }
 
-  fn is(&self, shown: Shown) {
-    *self.0.lock().unwrap_or_else(PoisonError::into_inner) = shown;
+  pub fn get(&self) -> Shown {
+    *self.lock()
+  }
+
+  fn lock(&self) -> MutexGuard<'_, Shown> {
+    self.0.lock().unwrap_or_else(PoisonError::into_inner)
   }
 }
 
@@ -347,11 +370,13 @@ pub struct Unfolds {
   inside: Option<Element>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 struct Unfolded {
   above: f32,
   is_still: bool,
   comes: Option<Shown>,
+  shows_its_end: bool,
+  now: Option<ShownNow>,
 }
 
 impl Unfolds {
@@ -365,9 +390,20 @@ impl Unfolds {
     self
   }
 
-  /// For a row that only now comes into a list, and begins as what it takes the place of.
   pub fn comes(mut self, from: Option<Shown>) -> Self {
     self.shown.comes = from;
+    self
+  }
+
+  /// Heard only where it [`Self::comes`].
+  pub fn shows_its_end(mut self, shows_its_end: bool) -> Self {
+    self.shown.shows_its_end = shows_its_end;
+    self
+  }
+
+  /// Only how bright it is, for several can open side by side and none knows how high all are.
+  pub fn tells(mut self, now: Option<ShownNow>) -> Self {
+    self.shown.now = now;
     self
   }
 }
@@ -385,6 +421,7 @@ struct Unfolding {
   inside: ElementRef,
   is_open: Arc<Mutex<Option<bool>>>,
   comes: Option<Shown>,
+  held_at_its_end: Option<ElementRefMut>,
 }
 
 impl Component for Unfolding {
@@ -393,7 +430,25 @@ impl Component for Unfolding {
   fn create(ctx: &mut Ctx) -> Self {
     let (moved, inside) = (Moved::of(ctx, Side::High), ElementRef::new());
     let is_open = Arc::new(Mutex::new(None));
-    let comes = ctx.props::<Unfolded>().comes.filter(|_| !moved.is_still());
+    let shown = ctx.props::<Unfolded>().clone();
+    let comes = shown.comes.filter(|_| !moved.is_still());
+    let held_at_its_end = (comes.is_some() && shown.shows_its_end).then(ElementRefMut::new);
+    if let Some(held) = held_at_its_end.clone() {
+      // In a room that is less high it would be cut off to that, and end there.
+      inside.observe_rect_before_paint(move |now| held.set_size(None, Some(Dimension::Px(now.height))));
+    }
+    if let Some(now) = shown.now {
+      now.lock().seen = comes.map_or(1.0, |from| from.seen);
+      if let Some(from) = comes {
+        let mut passed = Duration::ZERO;
+        ctx.on_frame(move |frame| {
+          passed += frame.delta;
+          let part = faded(passed.saturating_sub(CONTENT_COMES_AFTER), PASSES_OVER);
+          now.lock().seen = from.seen + (1.0 - from.seen) * part;
+          part < 1.0
+        });
+      }
+    }
     let frames = {
       let (of, inside, is_open) = (moved.clone(), inside.clone(), is_open.clone());
       let wide = Mutex::new(None);
@@ -416,11 +471,12 @@ impl Component for Unfolding {
       inside,
       is_open,
       comes,
+      held_at_its_end,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Unfolded { above, is_still, .. } = *ctx.props::<Unfolded>();
+    let &Unfolded { above, is_still, .. } = ctx.props::<Unfolded>();
     let is_still = is_still || ctx.reduced_motion();
     let inside = ctx.children().to_vec();
     let is_open = !inside.is_empty();
@@ -473,12 +529,21 @@ impl Component for Unfolding {
         held = held.exit_animation(Animation::new(STAYS).duration(FOLDS));
       }
       if let Some(from) = self.comes {
-        let comes = Animation::new(comes_from(from.seen))
+        let comes = Animation::new(from_seen(COMES_FROM, from.seen))
           .duration(PASSES_OVER)
           .easing(STANDARD);
         held = held.animation(comes.delay(CONTENT_COMES_AFTER).fill_mode(AnimationFillMode::Backwards));
       }
-      held
+      match &self.held_at_its_end {
+        Some(at_its_end) => Element::from(
+          Stack::new()
+            .key("at-its-end")
+            .width(ALL)
+            .stack_align(StackAlignment::BottomStart)
+            .child(Column::new().width(ALL).ref_element(at_its_end.clone()).child(held)),
+        ),
+        None => held.into(),
+      }
     });
     room.with_children(inside)
   }
@@ -682,13 +747,18 @@ impl Component for Room {
   }
 }
 
-pub fn folds_away(id: &str, from: f32, inside: impl Into<Element>, on_gone: Arc<dyn Fn() + Send + Sync>) -> FoldsAway {
+pub fn folds_away(
+  id: &str,
+  from: Shown,
+  inside: impl Into<Element>,
+  on_gone: Arc<dyn Fn() + Send + Sync>,
+) -> FoldsAway {
   FoldsAway {
     id: id.into(),
     folds: Folds {
       from,
       shows_its_end: false,
-      left: Left::default(),
+      now: ShownNow::from(from),
       on_gone,
     },
     inside: inside.into(),
@@ -708,8 +778,8 @@ impl FoldsAway {
     self
   }
 
-  pub fn tells(mut self, left: &Left) -> Self {
-    self.folds.left = left.clone();
+  pub fn tells(mut self, now: &ShownNow) -> Self {
+    self.folds.now = now.clone();
     self
   }
 }
@@ -722,9 +792,9 @@ impl From<FoldsAway> for Element {
 
 #[derive(Clone)]
 struct Folds {
-  from: f32,
+  from: Shown,
   shows_its_end: bool,
-  left: Left,
+  now: ShownNow,
   on_gone: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -745,7 +815,7 @@ impl Component for Leaving {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (moved, folds) = (Moved::of(ctx, Side::High), ctx.props::<Folds>().clone());
-    moved.begins(folds.from.min(moved.most_that_is_seen()), 0.0, FOLDS);
+    moved.begins(folds.from.high.min(moved.most_that_is_seen()), 0.0, FOLDS);
     let (held, inside) = (ElementRefMut::new(), ElementRef::new());
     let (of, holds, measured) = (moved.clone(), held.clone(), inside.clone());
     let (mut passed, mut has_folded) = (Duration::ZERO, false);
@@ -754,11 +824,10 @@ impl Component for Leaving {
       holds.set_size(None, Some(Dimension::Px(measured.height())));
       let goes_on = of.passes(frame.delta, Some(0.0));
       passed += frame.delta;
-      let faded = (passed.as_secs_f64() / GOES.as_secs_f64()).min(1.0);
-      folds.left.is(Shown {
+      *folds.now.lock() = Shown {
         high: if goes_on { of.way().shown } else { 0.0 },
-        seen: 1.0 - STANDARD.evaluate(faded) as f32,
-      });
+        seen: folds.from.seen * (1.0 - faded(passed, GOES)),
+      };
       // It stays for one frame without a height. A frame out of which it went would not be laid out once more, see `Moved::of`.
       if !goes_on && (has_folded || of.is_still()) {
         (folds.on_gone)();
@@ -772,7 +841,7 @@ impl Component for Leaving {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (folds, inside) = (ctx.props::<Folds>().clone(), ctx.children().to_vec());
-    let fades = Animation::new(FADE_OUT)
+    let fades = Animation::new(from_seen(GOES_FROM, folds.from.seen))
       .duration(GOES)
       .easing(STANDARD)
       .fill_mode(AnimationFillMode::Forwards);

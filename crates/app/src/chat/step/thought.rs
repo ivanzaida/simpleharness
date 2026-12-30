@@ -6,7 +6,7 @@ use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::motion::{Left, folds_away};
+use simpleharness_ui::motion::{Shown, ShownNow, folds_away};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::step::{Opens, State, Thought, step};
 
@@ -36,9 +36,9 @@ struct Folds(Option<FoldsNow>);
 
 #[derive(Clone)]
 struct FoldsNow {
-  high: f32,
+  from: Shown,
   shows: Shows,
-  left: Left,
+  now: ShownNow,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -49,11 +49,11 @@ enum Shows {
 }
 
 impl FoldsNow {
-  fn from(high: f32, shows: Shows) -> Self {
+  fn from(from: Shown, shows: Shows) -> Self {
     Self {
-      high,
+      from,
       shows,
-      left: Left::default(),
+      now: ShownNow::from(from),
     }
   }
 
@@ -67,8 +67,8 @@ impl FoldsNow {
     };
     let above = if shows_its_end { 0.0 } else { BETWEEN_PARTS };
     let words = Column::new().width(ALL).padding_top(above).child(words);
-    let folds = folds_away("folds", self.high, words, on_gone);
-    folds.shows_its_end(shows_its_end).tells(&self.left).into()
+    let folds = folds_away("folds", self.from, words, on_gone);
+    folds.shows_its_end(shows_its_end).tells(&self.now).into()
   }
 }
 
@@ -76,11 +76,10 @@ fn folds_of(chat: &OpenChat, thought: u64) -> Signal<Folds> {
   chat.own(Key::Entry(thought))
 }
 
-/// How high what is folding above the line at work began.
 pub fn folds_above_the_work(chat: &OpenChat, thought: u64) -> Option<f32> {
   let Folds(folds) = folds_of(chat, thought).get_untracked();
   let folds = folds.filter(|folds| folds.shows == Shows::EndAboveTheWork)?;
-  Some(folds.high)
+  Some(folds.from.high)
 }
 
 pub fn above_the_work(chat: &OpenChat, thought: &Thinking) -> Option<Element> {
@@ -155,14 +154,14 @@ pub(super) fn toggle(
   if let Some(reading) = reading.filter(|_| !is_nested) {
     let folds = folds_of(chat, thought.first);
     if was_open {
-      let high = reading.height_of_words(thought.first);
+      let from = reading.words_shown(thought.first);
       reading.folds_thought(thought.first);
-      if moves && high > 0.0 {
-        folds.set(Folds(Some(FoldsNow::from(high, Shows::Beginning))));
+      if moves && from.high > 0.0 {
+        folds.set(Folds(Some(FoldsNow::from(from, Shows::Beginning))));
       }
     } else {
       let Folds(folding) = folds.get_untracked();
-      let from = folding.map(|folding| folding.left.get()).unwrap_or_default();
+      let from = folding.map(|folding| folding.now.get()).unwrap_or_default();
       reading.opens_thought(element, thought.first, moves.then_some(from));
       folds.set(Folds(None));
     }
@@ -175,21 +174,25 @@ pub(super) fn toggle(
   turns(chat, thought, was_open);
 }
 
+fn cut_to_the_view(reading: &Reading, shown: Shown) -> Shown {
+  let high = shown.high.min(reading.scrolled().region.height());
+  Shown { high, ..shown }
+}
+
 /// The words stand above the line that was pressed, which stays under the pointer.
 pub fn toggle_live(chat: &OpenChat, thought: &Thinking, reading: Option<&Reading>, line: &ElementRef, moves: bool) {
   let was_open = is_open(chat, thought);
   if let Some(reading) = reading {
     let folds = folds_of(chat, thought.first);
     let Folds(folding) = folds.get_untracked();
-    let high = reading.height_of_words(thought.first);
-    let high = high.min(reading.scrolled().region.height());
-    let from = folding.map(|folding| folding.left.get()).unwrap_or_default();
+    let shown = cut_to_the_view(reading, reading.words_shown(thought.first));
+    let from = folding.map(|folding| folding.now.get()).unwrap_or_default();
     reading.folds_thought(thought.first);
     folds.set(Folds(
-      (was_open && moves && high > 0.0).then(|| FoldsNow::from(high, Shows::EndAboveTheWork)),
+      (was_open && moves && shown.high > 0.0).then(|| FoldsNow::from(shown, Shows::EndAboveTheWork)),
     ));
     if !was_open && moves {
-      reading.words_come_from(thought.first, from);
+      reading.words_come_from(thought.first, from, true);
     }
     reading.stays(line, moves);
   }
@@ -223,10 +226,11 @@ pub fn folds_when_over(ctx: &mut Ctx, chat: &OpenChat, reading: &Reading) {
   let folds = {
     let (chat, reading) = (chat.clone(), reading.clone());
     move |thought: &Thinking| {
-      let high = reading.height_of_words(thought.first) - ROW_OF_A_STEP;
-      let high = high.min(reading.scrolled().region.height());
-      if high > 0.0 && !is_still() {
-        folds_of(&chat, thought.first).set(Folds(Some(FoldsNow::from(high, Shows::End))));
+      let shown = reading.words_shown(thought.first);
+      let high = shown.high - ROW_OF_A_STEP;
+      let from = cut_to_the_view(&reading, Shown { high, ..shown });
+      if from.high > 0.0 && !is_still() {
+        folds_of(&chat, thought.first).set(Folds(Some(FoldsNow::from(from, Shows::End))));
       }
     }
   };

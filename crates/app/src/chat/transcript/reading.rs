@@ -7,7 +7,7 @@ use lurq::app::events::ScrollEvent;
 use lurq::components::VirtualizedList;
 use lurq::core::{ElementRef, Signal};
 use simpleharness_ui::controls::scrolled::{NEAR, Scrolled, WheelWithin};
-use simpleharness_ui::motion::{LONGEST, Shown};
+use simpleharness_ui::motion::{LONGEST, Shown, ShownNow};
 use simpleharness_ui::signals::set;
 
 use crate::known::lock;
@@ -41,7 +41,7 @@ struct Kept {
   y: f32,
   is_at_end: bool,
   opened: Option<Opened>,
-  words_come: Option<(u64, Shown)>,
+  words: HashMap<u64, WordsCome>,
   folded: Option<Folded>,
 }
 
@@ -57,8 +57,14 @@ struct Opened {
   step: ElementRef,
   thought: Option<u64>,
   height: f32,
-  /// Until its words are measured, or each part of them that is scrolled into view would open.
-  comes: Option<Shown>,
+}
+
+#[derive(Clone)]
+pub struct WordsCome {
+  /// Until they are measured, or each part of them that is scrolled into view would open.
+  pub from: Option<Shown>,
+  pub now: ShownNow,
+  pub are_above_the_work: bool,
 }
 
 struct Row {
@@ -112,7 +118,7 @@ impl Default for Reading {
         y: 0.0,
         is_at_end: true,
         opened: None,
-        words_come: None,
+        words: HashMap::new(),
         folded: None,
       }),
     }))
@@ -207,7 +213,13 @@ impl Reading {
   }
 
   pub fn measured(&self, line: Key, height: f32) {
-    self.lock().heights.insert(line, height);
+    let mut kept = self.lock();
+    if let Key::Thought(of, _) = &line
+      && let Some(words) = kept.words.get_mut(of)
+    {
+      words.from = None;
+    }
+    kept.heights.insert(line, height);
   }
 
   pub fn heights(&self, tells: impl FnOnce(&HashMap<Key, f32>)) {
@@ -230,39 +242,38 @@ impl Reading {
   /// What is opened at the end would push its own line away from under the pointer. So nothing moves then but what has to,
   /// for it to be seen. An output or a picture can come some time after it was opened, and is seen as well.
   pub fn opens(&self, step: &ElementRef) {
-    self.follows(step, None, None);
+    self.follows(step, None);
   }
 
   pub fn opens_thought(&self, step: &ElementRef, thought: u64, from: Option<Shown>) {
     self.folds_thought(thought);
-    self.follows(step, Some(thought), from);
-  }
-
-  pub fn words_come_from(&self, thought: u64, from: Shown) {
-    self.lock().words_come = Some((thought, from));
-  }
-
-  pub fn words_come(&self, thought: u64) -> Option<Shown> {
-    let kept = self.lock();
-    let is_measured = |key: &Key| matches!(key, Key::Thought(of, _) if *of == thought);
-    if let Some((_, from)) = kept.words_come.filter(|(of, _)| *of == thought) {
-      return (!kept.heights.keys().any(is_measured)).then_some(from);
+    if let Some(from) = from {
+      self.words_come_from(thought, from, false);
     }
-    kept
-      .opened
-      .as_ref()
-      .filter(|opened| opened.thought == Some(thought))?
-      .comes
+    self.follows(step, Some(thought));
+  }
+
+  pub fn words_come_from(&self, thought: u64, from: Shown, are_above_the_work: bool) {
+    let words = WordsCome {
+      from: Some(from),
+      now: ShownNow::from(from),
+      are_above_the_work,
+    };
+    self.lock().words.insert(thought, words);
+  }
+
+  pub fn words_come(&self, thought: u64) -> Option<WordsCome> {
+    self.lock().words.get(&thought).cloned()
   }
 
   pub fn folds_thought(&self, thought: u64) {
     let is_of_it = |key: &Key| matches!(key, Key::Thought(of, _) if *of == thought);
     let mut kept = self.lock();
     kept.heights.retain(|key, _| !is_of_it(key));
-    kept.words_come = None;
+    kept.words.remove(&thought);
   }
 
-  fn follows(&self, step: &ElementRef, thought: Option<u64>, comes: Option<Shown>) {
+  fn follows(&self, step: &ElementRef, thought: Option<u64>) {
     let scroll = &self.scrolled().scroll;
     scroll.set_sticks_to_end(false);
     // lurq also stays where it was asked to go, until it is asked for something else.
@@ -273,7 +284,6 @@ impl Reading {
       step: step.clone(),
       thought,
       height: step.height(),
-      comes,
     });
   }
 
@@ -288,7 +298,6 @@ impl Reading {
     });
   }
 
-  /// For what gets higher or lower above it, at once or on its way.
   pub fn stays(&self, what: &ElementRef, moves: bool) {
     if !what.is_attached() {
       return;
@@ -327,11 +336,19 @@ impl Reading {
     true
   }
 
-  pub fn height_of_words(&self, thought: u64) -> f32 {
+  pub fn words_shown(&self, thought: u64) -> Shown {
     let kept = self.lock();
+    let come = kept.words.get(&thought);
+    let now = come.map(|words| words.now.get());
+    if let Some(now) = now.filter(|_| come.is_some_and(|words| words.from.is_some())) {
+      return now;
+    }
     let heights = kept.heights.iter();
     let own = heights.filter(|(key, _)| matches!(key, Key::Thought(of, _) if *of == thought));
-    own.map(|(_, height)| height).sum()
+    Shown {
+      high: own.map(|(_, height)| height).sum(),
+      seen: now.map_or(1.0, |now| now.seen),
+    }
   }
 
   /// The number is for [`Self::row_leaves`].
@@ -516,7 +533,6 @@ impl Reading {
       step,
       thought,
       height: was,
-      comes,
     }) = kept.opened.clone()
     else {
       return false;
@@ -543,7 +559,6 @@ impl Reading {
       step: step.clone(),
       thought,
       height,
-      comes: comes.filter(|_| words.is_none()),
     });
     // The rows of a thought are measured only after this has run for the layout they came with.
     let is_to_come = thought.is_some() && words.is_none();
