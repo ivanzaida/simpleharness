@@ -354,6 +354,14 @@ impl Lane {
     });
   }
 
+  pub fn turn(&self) -> Option<crate::story::Turn> {
+    let last = self.turns.last()?;
+    Some(crate::story::Turn {
+      number: self.turns.len(),
+      is_over: last.over.is_some(),
+    })
+  }
+
   pub fn ends(&mut self, number: u64, at: u64, how: &Ended, can_be_tried: bool) {
     self.goes_on();
     self.close(Over { at, how: how.clone() });
