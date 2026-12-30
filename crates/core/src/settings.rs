@@ -418,14 +418,13 @@ impl Keeper {
       Some((server, false)) => changed_in_chats(&old, &new, &server),
       None => added_in_chats(&old, &new),
     };
+    moved.mark(&old, &mut new).map_err(SettingsError::Keys)?;
     if new != *old {
       let mut servers = new.servers.iter().map(|server| &server.name);
       if let Some(name) = servers.find(|name| old.server(name).is_none() && self.rows.has_server(name)) {
         return refused(told!("server.of_another_version", name));
       }
       self.put(&old, new, secrets, moved).await?;
-    } else if !moved.is_nothing() {
-      self.store.write(move |change| moved.make(change)).await?;
     }
     Ok(added)
   }

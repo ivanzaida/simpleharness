@@ -6,14 +6,14 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Now, Question, Reply as Answer, What};
 use simpleharness_link::mail::SuggestedChat;
 use simpleharness_link::messages::{Ask, Reply, Until};
-use simpleharness_link::scripts::Allows;
+use simpleharness_link::scripts::{Allows, ForWindow};
 use simpleharness_link::server::{ServerState, Switches};
 use simpleharness_link::settings::{Change, ServerForm};
 use simpleharness_link::turn::Step;
 use tokio_util::sync::CancellationToken;
 
 use super::later::{MORNING, plan};
-use super::near::{Near, near, near_in, state, web};
+use super::near::{Near, near, near_in, state, until, web};
 use super::screen::{Screen, is_a_sentence};
 use super::{means, project, scripts};
 use crate::room::office::{CLAUDE, CODEX, Cast, Scene, Stage, scene};
@@ -522,10 +522,11 @@ fn switched_servers_hold_for_what_a_command_in_javascript_sends() {
     set.adds("north", true, &web).await;
     let chat = set.begin().await;
     set.one.open(chat).await;
+    set.one.done(Ask::LooksAt(Some(chat))).await;
     set.switches(chat, "north", false).await;
-    let text = "import { chat } from 'app';
-      export const manifest = { api: 1, uses: { chat: 'send' } };
-      export default async () => { await chat.send('Look.'); };";
+    let text = "import { chat, chats } from 'app';
+      export const manifest = { api: 1, uses: { chat: 'send', chats: 'open' } };
+      export default async () => { await chats.open('Beside.'); await chat.send('Look.'); };";
     let folder = std::path::Path::new(&set.project).join(".simpleharness/commands");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("look.js"), text).unwrap();
@@ -536,6 +537,12 @@ fn switched_servers_hold_for_what_a_command_in_javascript_sends() {
     scripts::answers(&mut set.one, chat, Answer::ToRun(Allows::Once)).await;
     set.one.until_ended(chat, 1).await;
     assert_eq!(cast.given().len(), 1);
+    set.one.until(|one| !one.from_scripts.is_empty()).await;
+    let (_, _, opened) = &set.one.from_scripts[0];
+    let ForWindow::OpenChat { servers, .. } = opened else {
+      panic!("{opened:?}")
+    };
+    assert_eq!(*servers, switches(&[("north", false)]));
   });
 }
 
@@ -566,6 +573,12 @@ fn switched_off_on_the_page_a_server_is_not_called_although_the_switches_cannot_
     let no_text = "INSERT INTO chat_servers VALUES (?, CAST(x'ff' AS TEXT), 1)";
     database.execute(no_text, [unreadable as i64]).unwrap();
     set.page("north", false).await;
+    let tasks = || tokio::runtime::Handle::current().metrics().num_alive_tasks();
+    let at_first = tasks();
+    for _ in 0..50 {
+      set.page("north", false).await;
+    }
+    until(|| tasks() < at_first + 25).await;
     off.cancel();
     set.one.until_ended(chat, 1).await;
     assert!(web.heard("tools/call").is_empty());
@@ -597,5 +610,44 @@ fn switched_off_a_server_is_named_also_if_it_is_called_as_the_protocol() {
     cast.plays(CLAUDE, scene(remembers));
     set.one.say(chat, CLAUDE, "Begin.").await;
     set.one.until_ended(chat, 1).await;
+  });
+}
+
+#[test]
+fn switched_on_the_page_a_server_has_another_mark_and_keeps_it_under_another_name() {
+  let folder = tempfile::tempdir().unwrap();
+  let mark = |screen: &Screen, name: &str| {
+    let settings = screen.settings.as_ref().unwrap();
+    settings.server(name).map(|_| settings.mark_of_server(name).to_owned())
+  };
+  let mut kept = None;
+  near_in(folder.path(), means(Arc::new(Cast::default())), async |near| {
+    let web = server("north").await;
+    let mut set = Set::new(near).await;
+    set.adds("north", false, &web).await;
+    let mut seen = vec![mark(&set.one, "north")];
+    for on in [true, false, false] {
+      set.page("north", on).await;
+      set.one.until(|one| mark(one, "north") != *seen.last().unwrap()).await;
+      seen.push(mark(&set.one, "north"));
+    }
+    let last = seen.last().unwrap().clone();
+    let rename = Change::ChangeServer {
+      server: "north".into(),
+      form: form("harbour", false, &web),
+    };
+    set.one.change(rename).await;
+    set.one.until(|one| mark(one, "harbour").is_some()).await;
+    assert_eq!(mark(&set.one, "harbour"), last);
+    set.adds("north", false, &web).await;
+    set.one.until(|one| mark(one, "north").is_some()).await;
+    seen.push(mark(&set.one, "north"));
+    let all: std::collections::BTreeSet<_> = seen.iter().collect();
+    assert_eq!(all.len(), seen.len(), "{seen:?}");
+    kept = last;
+  });
+  near_in(folder.path(), means(Arc::new(Cast::default())), async |near| {
+    let screen = Screen::following(near).await;
+    assert_eq!(mark(&screen, "harbour"), kept);
   });
 }

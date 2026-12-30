@@ -1346,6 +1346,21 @@ fn under_box_of_a_chat_before_it_begins_follows_a_switch_for_all() {
   assert_eq!(says(&screen, "under-box-tools"), "48 tools on");
 }
 
+fn renames(stage: &Stage, server: &str, name: &str, on: bool) {
+  let old = stage.world(|world| world.settings.server(server).unwrap().clone());
+  let form = ServerForm {
+    server: Server {
+      name: name.to_owned(),
+      on,
+      ..old
+    },
+    typed: Default::default(),
+  };
+  let server = server.to_owned();
+  let changed = stage.change(|world| world.set(Change::ChangeServer { server, form }));
+  assert_eq!(changed, Ok(None));
+}
+
 fn begins_with(stage: &Stage, screen: &mut Screen<'_>) -> Vec<Vec<(String, bool)>> {
   let chat = screen.desk.known.shown().get_untracked();
   chat.send();
@@ -1368,15 +1383,20 @@ fn under_box_has_the_switches_of_a_draft_again_after_a_restart() {
   screen.settle();
   stage.block_on(screen.desk.known.leave());
   drop((draft, screen));
-  switches_for_all(&stage, "Postgres", false);
-  switches_for_all(&stage, "Playwright", true);
+  // Another window leaves both as they were.
+  for on in [false, true] {
+    switches_for_all(&stage, "Postgres", on);
+    switches_for_all(&stage, "Playwright", on);
+  }
+  switches_for_all(&stage, "Playwright", false);
+  renames(&stage, "GitHub", "Code", true);
 
   let mut screen = page(&stage, NEW);
   screen.until("the draft is there again", |screen| {
     let draft = screen.desk.known.shown().get_untracked();
     draft.draft.text.get_untracked() == "For later"
   });
-  assert_eq!(begins_with(&stage, &mut screen), [[("GitHub".to_owned(), false)]]);
+  assert_eq!(begins_with(&stage, &mut screen), [[("Code".to_owned(), false)]]);
 }
 
 #[test]
@@ -1385,23 +1405,9 @@ fn under_box_keeps_the_switch_of_a_draft_when_its_server_gets_another_name() {
   let mut screen = page(&stage, NEW);
   presses(&mut screen, "GitHub");
   presses(&mut screen, "Postgres");
-  let rename = |server: &str, name: &str, on: bool| {
-    let old = stage.world(|world| world.settings.server(server).unwrap().clone());
-    let form = ServerForm {
-      server: Server {
-        name: name.to_owned(),
-        on,
-        ..old
-      },
-      typed: Default::default(),
-    };
-    let server = server.to_owned();
-    let changed = stage.change(|world| world.set(Change::ChangeServer { server, form }));
-    assert_eq!(changed, Ok(None));
-  };
-  rename("GitHub", "Code", true);
+  renames(&stage, "GitHub", "Code", true);
   screen.settle();
-  rename("Postgres", "Tables", false);
+  renames(&stage, "Postgres", "Tables", false);
   screen.settle();
   switches_for_all(&stage, "Tables", true);
   screen.settle();

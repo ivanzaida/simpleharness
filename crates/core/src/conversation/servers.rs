@@ -1,11 +1,14 @@
 use std::collections::HashMap;
+use std::io;
 
 use rusqlite::{Connection, Transaction, params};
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::server::Switches;
+use simpleharness_link::settings::Settings;
 
 use super::database::sql;
 use super::{ChatError, Chats};
+use crate::keys::unique;
 
 pub(crate) const TABLES: &str = "
   -- A server that is not in it is as the settings have it.
@@ -48,8 +51,21 @@ impl Moved {
     }
   }
 
-  pub fn is_nothing(&self) -> bool {
-    self.forgotten.is_empty() && self.renamed.is_none()
+  /// For the switches that only a window knows.
+  pub fn mark(&self, old: &Settings, new: &mut Settings) -> io::Result<()> {
+    for server in &self.forgotten {
+      new.server_marks.remove(server);
+      if new.server(server).is_some() {
+        new.server_marks.insert(server.clone(), unique()?);
+      }
+    }
+    if let Some((before, now)) = &self.renamed {
+      new.server_marks.remove(before);
+      new
+        .server_marks
+        .insert(now.clone(), old.mark_of_server(before).to_owned());
+    }
+    Ok(())
   }
 
   pub fn make(&self, change: &Transaction) -> rusqlite::Result<Vec<Row>> {

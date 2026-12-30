@@ -421,8 +421,6 @@ enum Tried {
 struct Changed {
   accounts: Vec<String>,
   servers: Vec<String>,
-  switched: Vec<String>,
-  renamed: Vec<(String, String)>,
 }
 
 impl Told {
@@ -445,20 +443,6 @@ impl Told {
     };
     let servers = self.settings.servers.iter().filter(|server| !is_as_before(server));
     let servers = servers.map(|server| server.name.clone()).collect();
-    // The runner puts a server with another name in its old place.
-    let new_name = |(before, now): (&Server, &Server)| {
-      let is_other = settings.server(&before.name).is_none() && self.settings.server(&now.name).is_none();
-      (is_other && before.on == now.on).then(|| (before.name.clone(), now.name.clone()))
-    };
-    let is_as_many = self.settings.servers.len() == settings.servers.len();
-    let both = self.settings.servers.iter().zip(&settings.servers);
-    let renamed: Vec<_> = both.filter(|_| is_as_many).filter_map(new_name).collect();
-    let is_switched = |server: &Server| match settings.server(&server.name) {
-      Some(now) => now.on != server.on,
-      None => !renamed.iter().any(|(before, _)| *before == server.name),
-    };
-    let switched = self.settings.servers.iter().filter(|server| is_switched(server));
-    let switched = switched.map(|server| server.name.clone()).collect();
     let mut accounts = Vec::new();
     let mut unknown = Vec::new();
     for account in &settings.accounts {
@@ -479,12 +463,7 @@ impl Told {
       *how = Tried::Removed;
     }
     self.settings = Arc::new(settings);
-    Changed {
-      accounts,
-      servers,
-      switched,
-      renamed,
-    }
+    Changed { accounts, servers }
   }
 
   fn has_added(&mut self) {
@@ -503,6 +482,10 @@ fn settings(known: &Known) -> &Truth<Told, Arc<Settings>> {
 }
 
 pub fn told(known: &Known, new: Settings) {
+  let chosen = chats::marked(
+    &known.0.settings.get_untracked(),
+    chats::new_chat(known).chosen_servers.get_untracked(),
+  );
   let changed = settings(known).change(|told| told.take_and_find_changed(new));
   for account in changed.accounts {
     ask_again(known, &account);
@@ -510,7 +493,7 @@ pub fn told(known: &Known, new: Settings) {
   if !changed.servers.is_empty() {
     forget_why_not(known, &changed.servers);
   }
-  chats::switched_for_all(known, &changed.switched, &changed.renamed);
+  chats::switched_for_all(known, chosen);
   remembered::changed(known);
 }
 

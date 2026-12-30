@@ -741,6 +741,7 @@ fn script_drafts_remain_unsent_and_preserve_what_is_written() {
   stage.tells(&fill(ForWindow::OpenChat {
     project: FERRY_TIMES.into(),
     text: "another".into(),
+    servers: Switches::new(),
   }));
   screen.until("new draft", |s| s.value("message-text") == "another");
   assert!(
@@ -788,12 +789,17 @@ fn script_approval_says_when_the_mode_will_ask_again() {
 }
 
 fn open_from_script(stage: &Stage, project: &str) {
+  open_with(stage, project, Switches::new());
+}
+
+fn open_with(stage: &Stage, project: &str, servers: Switches) {
   stage.tells(&simpleharness_link::messages::News::FromScript {
     chat: CSV,
     script: script(),
     what: ForWindow::OpenChat {
       project: project.into(),
       text: "another".into(),
+      servers,
     },
   });
 }
@@ -866,7 +872,6 @@ fn script_open_chat_takes_along_what_is_switched_in_the_chat_it_came_from() {
   for is_occupied in [false, true] {
     let stage = stage();
     let switches = Switches::from([("GitHub".to_owned(), false)]);
-    stage.chat(CSV, |chat| chat.listed.servers = switches.clone());
     let mut screen = Screen::on(&stage);
     screen.key("Ctrl+N");
     screen.settle();
@@ -876,7 +881,7 @@ fn script_open_chat_takes_along_what_is_switched_in_the_chat_it_came_from() {
       first.draft.text.set("mine".into());
     }
     screen.open(CSV);
-    open_from_script(&stage, scene::NOTES_SITE);
+    open_with(&stage, scene::NOTES_SITE, switches.clone());
     screen.until("the draft", |s| s.value("message-text") == "another");
     let draft = screen.desk.known.shown().get_untracked();
     screen.until("it is told", |_| draft.switches() == switches);

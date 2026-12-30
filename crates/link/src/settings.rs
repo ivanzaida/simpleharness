@@ -15,6 +15,8 @@ pub struct Settings {
   /// Their order counts: a new chat begins with the first if nothing else is set, a helper with the first of its agent.
   pub accounts: Vec<Account>,
   pub servers: Vec<Server>,
+  /// By the name of the server: see [`Settings::mark_of_server`].
+  pub server_marks: BTreeMap<String, String>,
   pub projects: Vec<Project>,
   pub secrets: Vec<KeptSecret>,
 }
@@ -26,6 +28,12 @@ impl Settings {
 
   pub fn server(&self, name: &str) -> Option<&Server> {
     self.servers.iter().find(|server| server.name == name)
+  }
+
+  /// It goes along to another name of the server, and is a new one after each switch for all chats. So whoever kept it knows
+  /// whether a switch of their own still counts.
+  pub fn mark_of_server<'a>(&'a self, name: &'a str) -> &'a str {
+    self.server_marks.get(name).map_or(name, String::as_str)
   }
 
   pub fn project(&self, folder: &str) -> Option<&Project> {

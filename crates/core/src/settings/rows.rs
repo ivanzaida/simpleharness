@@ -15,6 +15,7 @@ use crate::mcp::Server;
 const GENERAL: &str = "general";
 const ACCOUNT: &str = "account";
 const SERVER: &str = "server";
+const SERVER_MARK: &str = "server_mark";
 const PROJECT: &str = "project";
 const SECRET: &str = "secret";
 
@@ -83,6 +84,7 @@ impl Rows {
         account.id == id && (is_id(id) || !account.agent.has_own_folder())
       }),
       servers: self.read(SERVER, |server: &Server, name| server.name == name),
+      server_marks: self.of(SERVER_MARK).into_iter().collect(),
       projects: projects.collect(),
       secrets: self.read(SECRET, |secret: &KeptSecret, id| secret.id == id),
     }
@@ -99,6 +101,12 @@ impl Rows {
     }
     rows.change(ACCOUNT, &old.accounts, &new.accounts, |account| &account.id);
     rows.change(SERVER, &old.servers, &new.servers, |server| &server.name);
+    rows.0.retain(|(kind, _), _| kind != SERVER_MARK);
+    let marks = new.server_marks.iter().map(|(name, mark)| {
+      let value = mark.clone();
+      ((SERVER_MARK.to_owned(), name.clone()), Row { place: 0, value })
+    });
+    rows.0.extend(marks);
     rows.change(PROJECT, &old.projects, &new.projects, |project| &project.folder);
     rows.change(SECRET, &old.secrets, &new.secrets, |secret| &secret.id);
     rows

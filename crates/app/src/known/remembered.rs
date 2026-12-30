@@ -15,7 +15,7 @@ use tokio::sync::Notify;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::known::changing::Changing;
-use crate::known::chats::{OfNew, Unsent};
+use crate::known::chats::{Marked, Unsent};
 use crate::known::connection::{No, asking};
 use crate::known::{Inner, Known, Seen, WindowPlace, accounts, chats, lock};
 use crate::place::{OpenPane, Page, Place};
@@ -66,7 +66,7 @@ pub struct Kept {
   #[serde(deserialize_with = "or_none")]
   unsent_new_in: Option<String>,
   #[serde(deserialize_with = "or_none")]
-  unsent_new_servers: BTreeMap<String, OfNew>,
+  unsent_new_servers: Marked,
   #[serde(deserialize_with = "or_none")]
   changing: BTreeMap<ChatId, Vec<Changing>>,
   #[serde(deserialize_with = "or_none")]

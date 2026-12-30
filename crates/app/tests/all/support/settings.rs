@@ -69,6 +69,7 @@ impl World {
       Change::AddServer(form) => {
         let server = self.filled_in(form, None)?;
         self.servers.push(status(&server, self.is_signed_in(&server)));
+        self.marks_anew(&server.name);
         self.settings.servers.push(server);
       }
       Change::ChangeServer { server, form } => self.change_server(&server, form)?,
@@ -76,6 +77,7 @@ impl World {
         let at = self.place_of(&server)?;
         self.settings.servers[at].on = on;
         self.takes_switches_back(&server);
+        self.marks_anew(&server);
         self.connects_what_is_on();
       }
       Change::RemoveServer(server) => {
@@ -363,6 +365,11 @@ impl World {
     at.map_or_else(|| refused(&format!("There is no server `{server}` any more.")), Ok)
   }
 
+  fn marks_anew(&mut self, server: &str) {
+    let mark = self.given.mark();
+    self.settings.server_marks.insert(server.to_owned(), mark);
+  }
+
   fn change_server(&mut self, name: &str, form: ServerForm) -> Result<(), Refusal> {
     let at = self.place_of(name)?;
     let old = self.settings.servers[at].clone();
@@ -382,6 +389,13 @@ impl World {
       if let Some(on) = chat.listed.servers.remove(name) {
         chat.listed.servers.insert(server.name.clone(), on);
       }
+    }
+    let mark = self.settings.mark_of_server(name).to_owned();
+    self.settings.server_marks.remove(name);
+    self.settings.server_marks.insert(server.name.clone(), mark);
+    if server.on != old.on {
+      self.takes_switches_back(&server.name);
+      self.marks_anew(&server.name);
     }
     self.settings.servers[at] = server;
     Ok(())

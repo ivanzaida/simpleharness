@@ -21,6 +21,7 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 use self::connection::{Broken, Connection, Means, Trouble, connect, met, never_begun, sentence, spoken};
 pub(super) use self::connection::{Listed, all_pages, short};
@@ -77,7 +78,8 @@ struct Shared {
   shelves: Mutex<HashMap<ChatId, Arc<Vec<Arc<tool::ServerTool>>>>>,
   changes: AtomicU64,
   switches: watch::Sender<()>,
-  telling: tokio::sync::Mutex<()>,
+  /// Within it, whoever tells it again after what was switched could not be read.
+  telling: tokio::sync::Mutex<Option<AbortOnDropHandle<()>>>,
   /// Made anew with every change, while `links` is locked, so that a late one never covers a newer one.
   states: watch::Sender<Vec<ServerStatus>>,
 }
@@ -201,7 +203,7 @@ impl Servers {
   }
 
   /// Whoever looks up what is to be switched holds it from the look on.
-  pub(crate) async fn telling(&self) -> tokio::sync::MutexGuard<'_, ()> {
+  pub(crate) async fn telling(&self) -> tokio::sync::MutexGuard<'_, Option<AbortOnDropHandle<()>>> {
     self.0.telling.lock().await
   }
 
