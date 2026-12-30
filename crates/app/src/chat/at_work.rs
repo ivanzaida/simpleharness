@@ -206,7 +206,7 @@ impl Component for AtWorkLine {
       let lines: Vec<_> = lines.collect();
       let lines = Column::new()
         .width(ALL)
-        .padding_left(Space::Lg)
+        .padding_left(Space::Xl)
         .overflow_visible()
         .spacing(Space::Sm)
         .with_children(lines);

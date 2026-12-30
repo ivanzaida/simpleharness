@@ -2252,7 +2252,7 @@ fn transcript_shows_the_lines_of_a_helper_from_its_task_on() {
   let file = opens(&mut screen, "Writing csv_rows.rs", "file");
   screen.settle();
   let file = screen.bounds(&file);
-  assert_eq!(file.width, 519.0 - 24.0 - 16.0, "it stands in the list of the steps");
+  assert_eq!(file.width, 519.0 - 24.0 - 24.0, "it stands in the list of the steps");
   assert_eq!(file.height, 256.0, "twelve lines of it");
   assert!(screen.shows("DeepSeek") && screen.shows("Explored 2 files"));
   let order = screen.texts();

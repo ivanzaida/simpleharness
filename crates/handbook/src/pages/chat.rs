@@ -667,7 +667,7 @@ fn at_work(ctx: &mut Ctx) -> Shown {
     let edited = Lines { added: 9, removed: 5 };
     let steps = Column::new()
       .width(ALL)
-      .padding_left(Space::Lg)
+      .padding_left(Space::Xl)
       .overflow_visible()
       .spacing(Space::Sm)
       .child(made("read", "Explored", plain("9 files, 3 searches"), 43_000))

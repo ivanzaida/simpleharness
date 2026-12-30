@@ -123,7 +123,7 @@ fn is_over(chat: &mut Conversation, task: u32, seconds: u64, code: i32, printed:
   chat.gives(&format!("run-{task}"), &says);
 }
 
-fn plans(chat: &mut Conversation, steps: &[&str], done: usize) {
+fn plans(chat: &mut Conversation, headline: &str, steps: &[&str], done: usize) {
   let steps = steps.iter().enumerate().map(|(at, step)| {
     let status = match at {
       at if at < done => "completed",
@@ -133,7 +133,7 @@ fn plans(chat: &mut Conversation, steps: &[&str], done: usize) {
     json!({ "step": step, "status": status })
   });
   let call = format!("plan-{done}");
-  let plan = json!({ "plan": steps.collect::<Vec<_>>() });
+  let plan = json!({ "headline": headline, "plan": steps.collect::<Vec<_>>() });
   chat.uses(&call, "update_plan", plan, "The user sees the plan.");
 }
 
@@ -354,6 +354,7 @@ pub fn answered() -> Conversation {
   at_once(chat)
 }
 
+const SKIPS_THEM: &str = "Skipping blank lines and writing them to the log";
 const BLANK_LINES: [&str; 5] = [
   "Skip blank lines",
   "Write each one to import.log with its file and line",
@@ -373,7 +374,7 @@ fn begins_to_fix(chat: Conversation) -> Conversation {
   goes_on(&mut chat, "Yes, go ahead.");
   reads(&mut chat, &["src/import/csv.rs", "src/lib.rs"]);
   edits(&mut chat, "src/import/csv.rs", 9, 1);
-  plans(&mut chat, &BLANK_LINES, 1);
+  plans(&mut chat, SKIPS_THEM, &BLANK_LINES, 1);
   runs(&mut chat, 2, "cargo check --tests", false);
   chat
 }
@@ -395,7 +396,7 @@ fn fixes(chat: Conversation) -> Conversation {
   let passed = "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n";
   is_over(&mut chat, 3, 7, 0, &format!("{COMPILING}\n{passed}"));
   edits(&mut chat, "README.md", 3, 0);
-  plans(&mut chat, &BLANK_LINES, 5);
+  plans(&mut chat, SKIPS_THEM, &BLANK_LINES, 5);
   chat.text(
     "Blank lines are skipped now, and import.log says which line of which file it was. The six tests for CSV files pass; \
      I haven’t run the others.",
@@ -537,7 +538,7 @@ fn loses_the_last_row(by: &Begun) -> Conversation {
     }
   }
   changes_the_loop(&mut chat);
-  plans(&mut chat, &LAST_ROW, 2);
+  plans(&mut chat, "Keeping the last row of every file", &LAST_ROW, 2);
   chat
 }
 

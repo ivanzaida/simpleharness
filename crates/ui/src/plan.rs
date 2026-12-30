@@ -57,7 +57,7 @@ pub fn plan(words: &Words, plan: Plan) -> Element {
   let column = Column::new()
     .width(ALL)
     .overflow_visible()
-    .spacing(Space::Xs)
+    .spacing(Space::Sm)
     .child(head);
   let Some(steps) = plan.steps else {
     return column.id(block).into();
@@ -66,7 +66,11 @@ pub fn plan(words: &Words, plan: Plan) -> Element {
     .width(ALL)
     .describe("a11y_role", "list")
     .with_children(steps);
-  framed(column).child(steps).id(block).into()
+  framed(column)
+    .padding_vertical(Space::Lg)
+    .child(steps)
+    .id(block)
+    .into()
 }
 
 pub fn step(words: &Words, step: &PlanStep) -> Element {

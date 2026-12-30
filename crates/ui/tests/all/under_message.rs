@@ -3,14 +3,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use lurq::app::theme::MotionDuration;
-use lurq::components::{Button, Column};
+use lurq::components::{Button, Column, Row};
 use lurq::core::Signal;
 use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
+use simpleharness_link::changes::Lines;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::screen::{now, time};
 use simpleharness_ui::theme::{NOT_NOW, Shade};
-use simpleharness_ui::under_message::{Act, LEFT_OF_WORDS, Runs, Shows, Under, UnderMessage};
+use simpleharness_ui::under_message::{Act, LEFT_OF_WORDS, Runs, Shows, Sum, Under, UnderMessage};
 
 use crate::drawn::{THEMES, ground, symbols};
 use crate::support::Screen;
@@ -182,6 +183,41 @@ fn under_message_stands_as_drawn() {
     assert_eq!((pointed.color, pointed.corner), (Shade::Raised2.value(theme), 6.0));
     assert_eq!(symbols(&mut screen, "reply-copy")[0].color, Shade::Text.value(theme));
   }
+}
+
+#[test]
+fn under_message_has_the_sum_of_the_turn_beside_the_buttons_as_long_as_there_is_room() {
+  let width = Signal::new(400.0);
+  let wide = width.clone();
+  let mut screen = Screen::of((500, 300), move |_| {
+    let summed = |id: &str, lines| UnderMessage {
+      sum: Some(Sum {
+        steps: 15,
+        lines,
+        after: 99 * SECOND,
+      }),
+      ..under(id, Under::Reply, now(), vec![copies()])
+    };
+    let changed = Lines { added: 41, removed: 8 };
+    Column::new()
+      .width(wide.get())
+      .spacing(16.0)
+      .child(Row::new().child(summed("changed", Some(changed))))
+      .child(Row::new().child(summed("read", None)))
+      .into()
+  });
+  screen.settle();
+  let says = |screen: &Screen, id: &str| screen.text(id).split_whitespace().collect::<Vec<_>>().join(" ");
+  assert_eq!(says(&screen, "changed-sum"), "15 steps +41 −8 1 min 39 s");
+  assert_eq!(says(&screen, "read-sum"), "15 steps 1 min 39 s");
+  let (when, sum) = (screen.bounds("changed-when"), screen.bounds("changed-sum"));
+  assert!(when.x + when.width < sum.x);
+  screen.picture("under-message-sum");
+
+  width.set(150.0);
+  screen.settle();
+  assert_eq!(screen.bounds("changed-sum").width, 0.0);
+  assert_eq!(screen.bounds("changed-copy").width, 24.0);
 }
 
 #[test]
