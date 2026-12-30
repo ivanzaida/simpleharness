@@ -5366,56 +5366,68 @@ fn story_a_plan_has_the_headline_of_its_agent() {
   assert_eq!(headline(Value::Null), None);
 }
 
+fn wants_to_edit(chat: &mut Conversation, who: Who, id: &str, path: &str) -> u64 {
+  let text = |text: &str| Some(Part::Whole(text.to_owned()));
+  let approval = Approval {
+    call: ToolCall {
+      id: id.to_owned(),
+      tool: "edit_file".to_owned(),
+      arguments: json!({ "path": path }),
+    },
+    needs: Vec::new(),
+    changes: vec![FileChange {
+      path: path.to_owned(),
+      before: text("a"),
+      after: text("b"),
+    }],
+    offers: Vec::new(),
+  };
+  chat.asks(who, Question::Approval(approval))
+}
+
+fn has_changed(who: Who, call: &str, path: &str) -> What {
+  What::Changed(Changed {
+    call: call.to_owned(),
+    files: vec![Edited {
+      path: path.to_owned(),
+      from: None,
+      how: How::Changed,
+      lines: None,
+      who,
+    }],
+  })
+}
+
+fn became_of_the_last_change(chat: &Conversation) -> Option<(u64, Edit)> {
+  told(chat).decided.map(|decided| (decided.asked.number, decided.edit))
+}
+
+fn allowed() -> Reply {
+  Reply::Decision(Decision::Allow { offer: None })
+}
+
+fn denied() -> Reply {
+  Reply::Decision(Decision::Deny { why: None })
+}
+
 #[test]
 fn story_says_what_became_of_the_last_change() {
   let path = "src/a.rs";
-  let asks = |chat: &mut Conversation| {
-    let call = ToolCall {
-      id: "e1".to_owned(),
-      tool: "edit_file".to_owned(),
-      arguments: json!({ "path": path }),
-    };
-    chat.step(Step::ToolCall(call.clone()));
-    let text = |text: &str| Some(Part::Whole(text.to_owned()));
-    let approval = Approval {
-      call,
-      needs: Vec::new(),
-      changes: vec![FileChange {
-        path: path.to_owned(),
-        before: text("a"),
-        after: text("b"),
-      }],
-      offers: Vec::new(),
-    };
-    chat.asks(who("Codex"), Question::Approval(approval))
-  };
-  let changed = |call: &str| {
-    What::Changed(Changed {
-      call: call.to_owned(),
-      files: vec![Edited {
-        path: path.to_owned(),
-        from: None,
-        how: How::Changed,
-        lines: None,
-        who: who("Codex"),
-      }],
-    })
-  };
-  let became = |chat: &Conversation| told(chat).decided.map(|decided| (decided.asked.number, decided.edit));
-  let allow = || Reply::Decision(Decision::Allow { offer: None });
+  let changed = |call: &str| has_changed(who("Codex"), call, path);
+  let became = became_of_the_last_change;
 
   let mut chat = begun();
-  let question = asks(&mut chat);
+  chat.calls("e1", "edit_file", json!({ "path": path }));
+  let question = wants_to_edit(&mut chat, who("Codex"), "e1", path);
   assert_eq!(became(&chat), None);
-  let mut denied = chat.clone();
-  denied.answered(question, Reply::Decision(Decision::Deny { why: None }));
-  denied.add(changed("another"));
-  assert_eq!(became(&denied), Some((question, Edit::NotApplied)));
+  let mut refused = chat.clone();
+  refused.answered(question, denied());
+  assert_eq!(became(&refused), Some((question, Edit::NotApplied)));
   let mut withdrawn = chat.clone();
   withdrawn.add(What::Withdrawn { question });
   assert_eq!(became(&withdrawn), Some((question, Edit::NotApplied)));
 
-  chat.answered(question, allow());
+  chat.answered(question, allowed());
   assert_eq!(became(&chat), Some((question, Edit::Allowed)));
   let mut failed = chat.clone();
   failed.fails("e1", "The file has changed since.");
@@ -5429,10 +5441,93 @@ fn story_says_what_became_of_the_last_change() {
     Some((question, Edit::Applied)),
     "its news can come late"
   );
-  for call in ["e1", "a call that nobody knows"] {
-    let mut applied = chat.clone();
-    applied.add(changed(call));
-    applied.ends(Ended::Done);
-    assert_eq!(became(&applied), Some((question, Edit::Applied)), "{call}");
+  let mut another = chat.clone();
+  another.add(changed("e2"));
+  assert_eq!(
+    became(&another),
+    Some((question, Edit::Allowed)),
+    "another call has changed the same file"
+  );
+  chat.add(changed("e1"));
+  chat.ends(Ended::Done);
+  assert_eq!(became(&chat), Some((question, Edit::Applied)));
+}
+
+#[test]
+fn story_keeps_what_became_of_a_change_when_a_later_turn_uses_its_id_again() {
+  enum Was {
+    Denied,
+    Withdrawn,
+    Stopped,
   }
+  for was in [Was::Denied, Was::Withdrawn, Was::Stopped] {
+    for path in ["src/b.rs", "src/a.rs"] {
+      let mut chat = begun();
+      chat.calls("e1", "edit_file", json!({ "path": "src/a.rs" }));
+      let question = wants_to_edit(&mut chat, who("Codex"), "e1", "src/a.rs");
+      match was {
+        Was::Denied => chat.answered(question, denied()),
+        Was::Withdrawn => _ = chat.add(What::Withdrawn { question }),
+        Was::Stopped => chat.answered(question, allowed()),
+      }
+      chat.ends(Ended::Stopped);
+      chat.said("And that one?");
+      chat.begins(&scene::codex());
+      chat.calls("e1", "edit_file", json!({ "path": path }));
+      chat.add(has_changed(who("Codex"), "e1", path));
+      chat.gives("e1", "Done.");
+      assert_eq!(became_of_the_last_change(&chat), Some((question, Edit::NotApplied)));
+    }
+  }
+}
+
+#[test]
+fn story_says_what_became_of_a_change_of_a_script() {
+  use simpleharness_link::scripts::Script;
+
+  let (path, id) = ("src/a.rs", "command_1_0");
+  let mut chat = begun();
+  let run = chat.add(What::Runs {
+    called: None,
+    name: "tidy".into(),
+    whose: Whose::Project,
+    file: "tidy.js".into(),
+    text: "/tidy".into(),
+  });
+  let mut by = who("/tidy");
+  by.script = Some(Script {
+    run,
+    name: "tidy".into(),
+    whose: Whose::Project,
+  });
+  of_script(&mut chat, run, ScriptNews::Starts);
+  let call = ToolCall {
+    id: id.into(),
+    tool: "edit_file".into(),
+    arguments: json!({ "path": path }),
+  };
+  of_script(&mut chat, run, ScriptNews::Step(Step::ToolCall(call)));
+  let question = wants_to_edit(&mut chat, by.clone(), id, path);
+  chat.answered(question, allowed());
+  let gives = |chat: &mut Conversation, id: &str, answer| {
+    let id = id.to_owned();
+    of_script(chat, run, ScriptNews::Step(Step::ToolResult { id, answer }));
+  };
+  gives(&mut chat, "command_1_9", ToolAnswer::failed("That was another call."));
+  chat.add(has_changed(who("Codex"), id, path));
+  chat.ends(Ended::Done);
+  let became = |chat: &Conversation| became_of_the_last_change(chat);
+  assert_eq!(became(&chat), Some((question, Edit::Allowed)), "it was not the script");
+
+  let mut failed = chat.clone();
+  gives(&mut failed, id, ToolAnswer::failed("The file has changed since."));
+  assert_eq!(became(&failed), Some((question, Edit::NotApplied)));
+  let mut stopped = chat.clone();
+  of_script(&mut stopped, run, ScriptNews::Ended(ScriptEnded::Stopped));
+  assert_eq!(became(&stopped), Some((question, Edit::NotApplied)));
+  let mut applied = chat.clone();
+  applied.add(has_changed(by, id, path));
+  gives(&mut applied, id, ToolAnswer::ok("Done."));
+  of_script(&mut applied, run, ScriptNews::Ended(ScriptEnded::Done));
+  assert_eq!(became(&applied), Some((question, Edit::Applied)));
 }

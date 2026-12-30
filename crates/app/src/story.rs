@@ -620,7 +620,7 @@ pub struct Asked {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Turn {
-  pub number: usize,
+  pub number: u64,
   pub is_over: bool,
 }
 

@@ -132,15 +132,13 @@ pub fn follows_what_is_proposed(known: Known, side: Side) -> Effect {
     let chat = known.shown().get();
     let (asked, decided) = (chat.asked.get(), chat.decided.get());
     let next = first(&asked).filter(|asked| can_be_compared(&asked.question));
-    let turn = chat.turn.get();
-    let is_over = turn.is_none_or(|turn| turn.is_over);
     side.follows(&Proposes {
       chat: chat.identity,
       open: asked.iter().map(|asked| asked.number).collect(),
       next: next.map(|asked| asked.number),
       decided: decided.as_ref().map(|decided| decided.asked.number),
-      turn: turn.map(|turn| turn.number),
-      is_over: is_over && !decided.is_some_and(|decided| outlives_the_turn(&chat, &decided.asked.who)),
+      turn: chat.turn.get(),
+      outlives_turn: decided.is_some_and(|decided| outlives_the_turn(&chat, &decided.asked.who)),
     });
   })
 }
@@ -149,7 +147,9 @@ fn outlives_the_turn(chat: &OpenChat, who: &Who) -> bool {
   if let Some(script) = &who.script {
     let is_its_run = |run: &Run| run.script.run == script.run && run.end.is_none();
     let runs = |line: &Arc<Line>| matches!(&line.says, Says::Script(run) if is_its_run(run));
-    return chat.lines.with(|lines| lines.iter().rev().any(runs));
+    if chat.lines.with(|lines| lines.iter().rev().any(runs)) {
+      return true;
+    }
   }
   let Some(number) = who.helper else {
     return false;

@@ -1096,6 +1096,62 @@ fn approvals_show_what_became_of_a_change_after_another_chat() {
 }
 
 #[test]
+fn approvals_give_the_pane_of_the_person_back_when_the_next_turn_has_begun_elsewhere() {
+  let stage = in_a_turn();
+  let mut screen = opened(&stage);
+  screen.desk.side.open(CHANGES);
+  let first = wants_to_edit(&mut screen, "e1", "src/1.rs");
+  answered(&mut screen, first, ONCE);
+  assert!(shows_change(&screen, first));
+  screen.open(PARSER);
+  stage.chat(CSV, |chat| {
+    chat.ends(Ended::Done);
+    begins_a_turn(chat);
+  });
+  screen.open(CSV);
+  screen.settle();
+  assert!(!proposes_something(&screen) && screen.desk.side.is_open(&CHANGES));
+  let second = wants_to_edit(&mut screen, "e2", "src/2.rs");
+  assert!(shows_change(&screen, second));
+}
+
+#[test]
+fn approvals_remember_that_a_change_was_put_away_when_the_window_has_let_go_of_the_chat() {
+  let mut world = world_in_a_turn();
+  let others: Vec<_> = (100..112).collect();
+  for id in &others {
+    let mut other = world.chat(PARSER).expect("it is there").clone();
+    other.listed.id = *id;
+    world.chats.push(other);
+  }
+  let stage = Stage::with(world);
+  let mut screen = opened(&stage);
+  let first = wants_to_edit(&mut screen, "e1", "src/1.rs");
+  screen.click("close-proposed");
+  screen.settle();
+  answered(&mut screen, first, DENIED);
+  let identity = |screen: &Screen<'_>| screen.desk.known.shown().get_untracked().identity;
+  let before = identity(&screen);
+  for id in others {
+    screen.open(id);
+  }
+  let mut approval = edit([file("src/2.rs")]);
+  approval.call.id = "e2".to_owned();
+  let second = stage.chat(CSV, |chat| chat.asks(who("Codex"), Question::Approval(approval)));
+  screen.open(CSV);
+  screen.settle();
+  assert_ne!(identity(&screen), before, "the window has let go of it");
+  screen.awaits_id("approval");
+  assert!(!proposes_something(&screen), "it is still the same turn");
+
+  answered(&mut screen, second, DENIED);
+  turn_ends(&mut screen);
+  screen.stage.chat(CSV, begins_a_turn);
+  let third = wants_to_edit(&mut screen, "e3", "src/3.rs");
+  assert!(shows_change(&screen, third));
+}
+
+#[test]
 fn approvals_keep_the_change_of_a_helper_that_works_on_after_the_turn() {
   let stage = in_a_turn();
   let mut screen = opened(&stage);

@@ -219,7 +219,6 @@ impl Item for OnDisk {
   }
 }
 
-/// It was proposed, and stays as it was.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotApplied(pub File);
 

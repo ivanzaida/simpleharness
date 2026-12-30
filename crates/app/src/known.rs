@@ -54,7 +54,7 @@ use crate::chat::attached::Kept;
 use crate::chat::message_box::through::PlaceAmongSent;
 use crate::known::usage::UsedUp;
 use crate::outside::Outside;
-use crate::place::{Place, Places, Side};
+use crate::place::{ChatHere, Place, Places, Side};
 use crate::story::{Asked, AtWork, Context, Decided, Helper, Key, Line, Queued, Turn};
 use crate::web::agent::Wanted;
 
@@ -992,6 +992,13 @@ impl WhoHelps {
 }
 
 impl OpenChat {
+  pub(crate) fn here(&self) -> ChatHere {
+    ChatHere {
+      identity: self.identity,
+      number: self.number.get_untracked(),
+    }
+  }
+
   fn new(known: Weak<Inner>, number: Option<ChatId>) -> Self {
     let opening = match number {
       Some(_) => Opening::Reading,

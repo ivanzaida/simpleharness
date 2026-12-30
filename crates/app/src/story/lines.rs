@@ -1,3 +1,4 @@
+mod deciding;
 pub mod event;
 pub mod lane;
 mod rows;
@@ -8,7 +9,7 @@ use std::mem;
 use std::sync::Arc;
 
 use serde_json::Value;
-use simpleharness_link::approval::{Decision, FileChange, Need};
+use simpleharness_link::approval::{Decision, Need};
 use simpleharness_link::chat::{Begun, Entry, Next, Picture, Question, Reply};
 use simpleharness_link::commands::Command;
 use simpleharness_link::mail::Mail;
@@ -20,13 +21,12 @@ use simpleharness_link::woken::Untold;
 use crate::chat::approval::can_be_compared;
 use crate::story::context::Contexts;
 use crate::story::helpers::{Helping, Order};
+use crate::story::lines::deciding::Deciding;
 use crate::story::lines::event::{Event, News};
 use crate::story::lines::lane::Lane;
 use crate::story::lines::thinking::Activity;
 use crate::story::steps::mail::Reader;
-use crate::story::{
-  Asked, AtWork, CompactsEnd, Decided, Does, Edit, Key, Line, OwnMessage, Says, Showed, Told, Word, woken,
-};
+use crate::story::{Asked, AtWork, CompactsEnd, Does, Key, Line, OwnMessage, Says, Showed, Told, Word, woken};
 
 #[derive(Default)]
 pub struct SoFar {
@@ -49,7 +49,7 @@ struct Chat {
   scripts: BTreeMap<u64, Running>,
   finished_commands: HashMap<u64, ScriptPlace>,
   asked: BTreeMap<u64, Arc<Asked>>,
-  decided: Option<Decided>,
+  deciding: Option<Deciding>,
   contexts: Contexts,
   commands: HashMap<u32, Word>,
   has_new_command: bool,
@@ -214,8 +214,9 @@ impl SoFar {
       .collect();
     keep(&mut told.helpers, helpers);
     keep(&mut told.asked, chat.asked.values().cloned().collect());
-    if told.decided.as_deref() != chat.decided.as_ref() {
-      told.decided = chat.decided.clone().map(Arc::new);
+    let decided = chat.deciding.as_ref().map(|deciding| &deciding.decided);
+    if told.decided.as_deref() != decided {
+      told.decided = decided.cloned().map(Arc::new);
     }
     told.turn = chat.lane.turn();
     let context = chat.contexts.told();
@@ -311,8 +312,8 @@ impl Chat {
     if let News::Woken { mail, .. } = &event.news {
       mail.iter().for_each(|mail| self.has_mail(mail));
     }
-    if let Some(decided) = &mut self.decided {
-      decided.hears(event);
+    if let Some(deciding) = &mut self.deciding {
+      deciding.hears(event);
     }
     match &event.news {
       News::Begun(by, _) => self.begins(number, at, by),
@@ -570,7 +571,7 @@ impl Chat {
 
   fn begins(&mut self, number: u64, at: u64, by: &Begun) {
     self.contexts.begins(by);
-    self.lane.begins(by, at);
+    self.lane.begins(number, by, at);
     if !self.lane.goes_on_after_check() {
       self.lane.answers(number, Key::Entry(number), by);
     }
@@ -594,13 +595,7 @@ impl Chat {
       return;
     };
     if can_be_compared(&asked.question) {
-      self.decided = Some(Decided {
-        asked: asked.clone(),
-        edit: match reply.map(Arc::as_ref) {
-          Some(Reply::Decision(Decision::Allow { .. })) => Edit::Allowed,
-          _ => Edit::NotApplied,
-        },
-      });
+      self.deciding = Some(Deciding::new(asked.clone(), reply.map(Arc::as_ref)));
     }
     let lane = if let Some(running) = asked
       .who
@@ -652,34 +647,6 @@ impl Chat {
       if let Some(before) = before.helpers.get(helper) {
         helping.remember(before);
       }
-    }
-  }
-}
-
-impl Decided {
-  fn hears(&mut self, event: &Event) {
-    let Question::Approval(approval) = &self.asked.question else {
-      return;
-    };
-    let (is_allowed, own) = (self.edit == Edit::Allowed, &approval.call.id);
-    let is_its_agent = event.helper == self.asked.who.helper;
-    match &event.news {
-      // A change can come after the end of a turn that was stopped, and with a call that nobody knows.
-      News::Changed { call, files } => {
-        let is_among = |change: &FileChange| files.iter().any(|file| file.path == change.path);
-        let has_its_files = || approval.changes.iter().any(is_among);
-        if is_its_agent && (call == own || is_allowed && has_its_files()) {
-          self.edit = Edit::Applied;
-        }
-      }
-      News::CameBack { id, back } if is_allowed && is_its_agent && id == own => {
-        self.edit = match back.answer.failed {
-          true => Edit::NotApplied,
-          false => Edit::Applied,
-        };
-      }
-      News::Ended(_) if is_allowed && is_its_agent => self.edit = Edit::NotApplied,
-      _ => {}
     }
   }
 }
