@@ -76,16 +76,19 @@ class Pdb(unittest.TestCase):
                     self.assertEqual(symbols.faults(held, ID, ROOT), [f"it names {ROOT}"])
 
     def test_folder_of_whoever_builds_is_taken_out_and_nothing_moves(self):
-        for way in ("utf-8", "utf-16-le"):
-            for shown in (str(ROOT).upper(), str(ROOT).replace("\\", "/")):
-                with self.subTest(way=way, shown=shown):
-                    begins, ends = b"." * (BLOCK - 9), b"\\src\\main.rs" * 90
-                    held = pdb(begins + shown.encode(way) + ends)
-                    made = symbols.without_folders(held, ROOT)
-                    self.assertEqual(symbols.faults(made, ID, ROOT), [])
-                    instead = "simpleharness"[:len(shown)].ljust(len(shown), "_").encode(way)
-                    before, after = symbols.streams(held), symbols.streams(made)
-                    self.assertEqual(after, [*before[:4], begins + instead + ends])
+        # No folder is at the second, so only its name can give it away. One byte of its 佁 is an A in UTF-16.
+        for root in (ROOT, Path("Q:\\开发\\Übung 佁\\Acme")):
+            for way in ("utf-8", "utf-16-le"):
+                for shown in (str(root).upper(), str(root).replace("\\", "/")):
+                    with self.subTest(way=way, shown=shown):
+                        begins, ends = b"." * (BLOCK - 9), "\\src\\main.rs".encode(way) * 90
+                        held = pdb(begins + shown.encode(way) + ends)
+                        made = symbols.without_folders(held, root)
+                        self.assertEqual(symbols.faults(made, ID, root), [])
+                        length = len(shown.encode(way)) // len("_".encode(way))
+                        instead = "simpleharness"[:length].ljust(length, "_").encode(way)
+                        before, after = symbols.streams(held), symbols.streams(made)
+                        self.assertEqual(after, [*before[:4], begins + instead + ends])
 
     def test_any_folder_of_whoever_builds_is_found_and_taken_out(self):
         with tempfile.TemporaryDirectory(prefix="Jürgen builds ") as above:

@@ -93,12 +93,17 @@ def folders(held):
                 yield path.start(1), found, way
 
 
+def fitted(name, taken, way):
+    length = len(taken) // len("_".encode(way))
+    return name[:length].ljust(length, "_").encode(way)
+
+
 def in_place_of_homes(held, root):
     lower = held.lower()
     for home, name in release.homes(root).items():
         for shown, way in itertools.product(release.spellings(home), ("utf-8", "utf-16-le")):
-            wanted = shown.lower().encode(way)
-            instead = name[:len(shown)].ljust(len(shown), "_").encode(way)
+            wanted = shown.encode(way).lower()
+            instead = fitted(name, wanted, way)
             begins = lower.find(wanted)
             while begins >= 0:
                 yield begins, instead
@@ -107,8 +112,7 @@ def in_place_of_homes(held, root):
 
 def in_place_of_others(held):
     for begins, folder, way in folders(held):
-        length = len(folder.encode(way)) // len("_".encode(way))
-        yield begins, "computer"[:length].ljust(length, "_").encode(way)
+        yield begins, fitted("computer", folder.encode(way), way)
 
 
 def without_folders(pdb, root):
