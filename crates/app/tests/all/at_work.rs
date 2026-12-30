@@ -12,6 +12,7 @@ use simpleharness_link::question::{Choice, ChoiceOption, ProposedPlan};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Step, SumsUp, ToolCall};
+use simpleharness_ui::motion::PASSES_OVER;
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES};
@@ -1362,6 +1363,70 @@ fn at_work_says_what_a_command_does_and_opens_the_command_first() {
   screen.awaits("2 steps");
   done_line(&mut screen, "Checks for warnings");
   assert!(screen.shows("Checking"), "what was open stays open");
+}
+
+/// The time behind the words is always as bright.
+fn brightest_word(screen: &mut Screen<'_>) -> f32 {
+  const BEGINS: f32 = 60.0;
+  let (at, list) = (screen.bounds("at-work"), screen.drawn());
+  let letters = list
+    .glyphs
+    .iter()
+    .filter(|glyph| (at.x..at.x + BEGINS).contains(&glyph.x) && (at.y..at.y + at.height).contains(&glyph.y));
+  let seen = letters.map(|glyph| {
+    let around = list.layers.iter();
+    let around = around.filter(|layer| (layer.start_order..layer.end_order).contains(&glyph.order));
+    glyph.color[3] * around.map(|layer| layer.opacity).product::<f32>()
+  });
+  seen.fold(0.0, f32::max)
+}
+
+#[test]
+fn at_work_words_of_the_agent_pass_over_after_a_yes_as_ours_do() {
+  let stage = begun("Look.");
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits_id("at-work");
+  let mut question = 0;
+  goes_to(&stage, 0, |chat| {
+    let arguments = json!({ "command": "cargo test", "description": "Runs the tests" });
+    let call = ToolCall {
+      id: "says-1".to_owned(),
+      tool: "run_command".to_owned(),
+      arguments,
+    };
+    chat.step(Step::ToolCall(call.clone()));
+    let approval = Approval {
+      call,
+      needs: Vec::new(),
+      changes: Vec::new(),
+      offers: Vec::new(),
+    };
+    question = chat.asks(who("Codex"), Question::Approval(approval));
+  });
+  screen.settle();
+  screen.wait(Duration::from_millis(500));
+  goes_to(&stage, 500, |chat| {
+    chat.answered(question, Reply::Decision(Decision::Allow { offer: None }));
+  });
+  screen.settle();
+  screen.awaits("Thinking");
+  screen.hold_still();
+  screen.after(PASSES_OVER);
+  let whole = brightest_word(&mut screen);
+  let passes_over = |screen: &mut Screen, words: &str| {
+    screen.settle();
+    screen.wait(Duration::from_millis(500));
+    screen.awaits(words);
+    screen.after(PASSES_OVER / 4);
+    let on_its_way = brightest_word(screen);
+    assert!(on_its_way > 0.0 && on_its_way < whole - 0.05, "{words}: {on_its_way}");
+    screen.after(PASSES_OVER);
+    assert_eq!(brightest_word(screen), whole, "{words}");
+  };
+  passes_over(&mut screen, "Runs the tests");
+  goes_to(&stage, 1500, |chat| chat.gives("says-1", "Exit code 0 after 1.0 s."));
+  passes_over(&mut screen, "Thinking");
 }
 
 #[test]

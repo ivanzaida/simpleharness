@@ -182,7 +182,7 @@ fn quick_what_opens_by_a_press_goes_there_and_back_and_stands_still() {
       let opening = room_to_the_reply(&mut screen, &line);
       let below = screen.bounds(&line);
       let words = (below.y + below.height + 1.0, below.y + opening - BETWEEN_PARTS);
-      let (before, angle) = (seen_at(&screen, words), screen.turned(&line));
+      let (before, angle) = (places_and_brightness_of_letters(&screen, words), screen.turned(&line));
       press(&mut screen, &line);
       let turns = room_to_the_reply(&mut screen, &line);
       assert!(
@@ -190,7 +190,7 @@ fn quick_what_opens_by_a_press_goes_there_and_back_and_stands_still() {
         "{line} turns round at {turns}, and was at {opening}"
       );
       assert!((screen.turned(&line) - angle).abs() < 1.0, "{line}: its arrow jumps");
-      assert_looks_the_same(&before, &seen_at(&screen, words), &line);
+      assert_looks_the_same(&before, &places_and_brightness_of_letters(&screen, words), &line);
       screen.rest();
       assert_eq!(room_to_the_reply(&mut screen, &line), folded, "{line}");
       press(&mut screen, &line);
@@ -281,8 +281,7 @@ fn brightest(screen: &Screen, (from, to): (f32, f32)) -> f32 {
   seen.fold(0.0, f32::max)
 }
 
-/// Of each letter where it stands and how bright it is.
-fn seen_at(screen: &Screen, (from, to): (f32, f32)) -> Vec<(f32, f32, f32)> {
+fn places_and_brightness_of_letters(screen: &Screen, (from, to): (f32, f32)) -> Vec<(f32, f32, f32)> {
   let list = screen.drawn();
   let letters = list
     .glyphs
@@ -371,11 +370,11 @@ fn quick_a_live_thought_opens_and_folds_above_the_line_at_work_which_stands_stil
     };
 
     let words = (stood - BETWEEN_PARTS - 6.0 * A_LINE, stood);
-    let seen = seen_at(&screen, words);
+    let seen = places_and_brightness_of_letters(&screen, words);
     folds(&mut screen);
     let begins = room_of_the_words(&mut screen);
     assert!((begins - open).abs() <= 1.0, "{when}: {open}, then {begins}");
-    assert_looks_the_same(&seen, &seen_at(&screen, words), &when);
+    assert_looks_the_same(&seen, &places_and_brightness_of_letters(&screen, words), &when);
     steady(&mut screen, FOLDS / 2);
     let folding = room_of_the_words(&mut screen);
     let faded = brightest(&screen, last_words);
@@ -397,13 +396,13 @@ fn quick_a_live_thought_opens_and_folds_above_the_line_at_work_which_stands_stil
       steady(&mut screen, passed);
       let before = room_of_the_words(&mut screen);
       let words = (stood - (before - folded), stood);
-      let seen = seen_at(&screen, words);
+      let seen = places_and_brightness_of_letters(&screen, words);
       assert_eq!(seen.is_empty(), passed == OPENS / 4, "{when}: {seen:?}");
       screen.press_without_a_pointer("at-work");
       screen.after(Duration::ZERO);
       let after = room_of_the_words(&mut screen);
       assert!((after - before).abs() <= 1.0, "{when}: {before}, then {after}");
-      assert_looks_the_same(&seen, &seen_at(&screen, words), &when);
+      assert_looks_the_same(&seen, &places_and_brightness_of_letters(&screen, words), &when);
       steady(&mut screen, OPENS);
       steady(&mut screen, OPENS);
       assert_eq!(room_of_the_words(&mut screen), folded, "{when}");
@@ -423,13 +422,13 @@ fn quick_a_live_thought_opens_and_folds_above_the_line_at_work_which_stands_stil
     steady(&mut screen, FOLDS / 4);
     let before = room_of_the_words(&mut screen);
     let words = (stood - (before - folded), stood);
-    let seen = seen_at(&screen, words);
+    let seen = places_and_brightness_of_letters(&screen, words);
     assert!(!seen.is_empty(), "{when}");
     screen.press_without_a_pointer("at-work");
     screen.after(Duration::ZERO);
     let after = room_of_the_words(&mut screen);
     assert!((after - before).abs() <= 1.0, "{when}: {before}, then {after}");
-    assert_looks_the_same(&seen, &seen_at(&screen, words), &when);
+    assert_looks_the_same(&seen, &places_and_brightness_of_letters(&screen, words), &when);
     steady(&mut screen, OPENS);
     steady(&mut screen, OPENS);
     assert_eq!(room_of_the_words(&mut screen), open, "{when}");

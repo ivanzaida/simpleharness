@@ -12,7 +12,6 @@ use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::node::transform::Transform2D;
-use lurq::ui::FADE_IN;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -97,18 +96,63 @@ pub(crate) fn frame_comes(column: Column, moves: bool) -> Column {
   }
 }
 
-/// Not where it comes together with what it stands in, such as a row that is scrolled into view.
-pub(crate) fn passes_over(ctx: &Ctx, text: Text, words: &str, moves: bool) -> Text {
+struct Passing {
+  from: f32,
+  passed: Duration,
+}
+
+impl Passing {
+  fn seen(&self) -> f32 {
+    self.from + (1.0 - self.from) * faded(self.passed, PASSES_OVER)
+  }
+}
+
+pub(crate) struct PassesOver {
+  now: Arc<Mutex<Passing>>,
+  frames: FrameCallback,
+}
+
+impl PassesOver {
+  pub fn of(ctx: &mut Ctx) -> Self {
+    let now = Arc::new(Mutex::new(Passing {
+      from: 1.0,
+      passed: Duration::ZERO,
+    }));
+    let passing = now.clone();
+    let frames = ctx.on_frame(move |frame| {
+      let mut now = passing.lock().unwrap_or_else(PoisonError::into_inner);
+      now.passed += frame.delta;
+      now.passed < PASSES_OVER
+    });
+    frames.cancel();
+    Self { now, frames }
+  }
+
+  /// How bright the next words begin: as those that they come in place of, if these were still on their way.
+  pub fn begins(&self) -> f32 {
+    let mut now = self.now.lock().unwrap_or_else(PoisonError::into_inner);
+    let seen = now.seen();
+    let from = if seen < 1.0 { seen } else { 0.0 };
+    *now = Passing {
+      from,
+      passed: Duration::ZERO,
+    };
+    drop(now);
+    self.frames.start();
+    from
+  }
+}
+
+pub(crate) fn passes_over(ctx: &Ctx, text: Text, words: &str, from: Option<f32>) -> Text {
   let text = text.key(format!("words:{words}"));
   // An animation is drawn once from its beginning also with less motion, and the words would be gone for a frame.
-  if !moves || ctx.reduced_motion() {
+  let Some(from) = from.filter(|_| !ctx.reduced_motion()) else {
     return text;
-  }
+  };
   text.animation(
-    Animation::new(FADE_IN)
+    Animation::new(from_seen(COMES_FROM, from))
       .duration(PASSES_OVER)
-      .easing(STANDARD)
-      .plays_with_parent(false),
+      .easing(STANDARD),
   )
 }
 
@@ -870,5 +914,65 @@ impl Component for Leaving {
             .with_children(inside),
         ),
       )
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::screen::{Backstage, Screen};
+
+  #[derive(Clone)]
+  struct Now(Signal<String>);
+
+  impl PartialEq for Now {
+    fn eq(&self, _: &Self) -> bool {
+      true
+    }
+  }
+
+  struct Says {
+    said: Mutex<String>,
+    passes_over: PassesOver,
+  }
+
+  impl Component for Says {
+    type Props = Now;
+
+    fn create(ctx: &mut Ctx) -> Self {
+      Self {
+        said: Mutex::new(ctx.props::<Now>().0.get_untracked()),
+        passes_over: PassesOver::of(ctx),
+      }
+    }
+
+    fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+      let says = ctx.props::<Now>().0.get();
+      let before = std::mem::replace(&mut *self.said.lock().unwrap(), says.clone());
+      let from = (before != says).then(|| self.passes_over.begins());
+      Row::new().child(passes_over(ctx, Text::new(&says), &says, from))
+    }
+  }
+
+  // In the line at work the dots move for ever, and hide whether the words still ask for frames.
+  #[test]
+  fn motion_of_words_draws_no_frame_once_it_is_over() {
+    const SECOND: Duration = Duration::from_secs(1);
+    let (backstage, now) = (Arc::new(Backstage::new()), Signal::new("Thinking".to_owned()));
+    let mut screen = Screen::new(&backstage, (400, 100));
+    screen.show::<Says>(Now(now.clone()));
+    screen.settle();
+    screen.hold_still();
+    screen.draws_in(SECOND);
+    assert_eq!(screen.draws_in(SECOND), 0, "nothing was said");
+    for (words, is_interrupted) in [("Writing", false), ("Runs the tests", true), ("Thinking", false)] {
+      now.set(words.to_owned());
+      if is_interrupted {
+        assert!(screen.draws_in(PASSES_OVER / 2) > 0, "{words}");
+        continue;
+      }
+      assert!(screen.draws_in(SECOND) > 4, "{words}");
+      assert_eq!(screen.draws_in(SECOND), 0, "{words}");
+    }
   }
 }

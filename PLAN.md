@@ -405,9 +405,9 @@ movement stays where it is.
   higher than the window has the rest below the edge at once. What gets higher by itself is `motion::grows`, a distance that changes with
   either is `room_above` or `room_beside`, and what is no longer there goes with `folds_away`. Steps, thoughts, plans and the lines about
   what woke an agent open and fold with them, and their arrow turns. The line at work stays where it is while its thoughts open and fold
-  above it. What is turned round on its way
-  goes on from how high and how bright it is.
-- Numbers that count have digits of even width, so that no line trembles. The words of the line at work pass over into the next ones.
+  above it. What is turned round on its way goes on from how high and how bright it is.
+- Numbers that count have digits of even width, so that no line trembles. The words of the line at work pass over into the next ones,
+  whether they are ours or those of the agent.
 - Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.
 - An answer to a question or an approval keeps its place for up to 400 ms, so that the next one comes there and the chat does not go
   down and up.

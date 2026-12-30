@@ -1,4 +1,5 @@
 use std::convert::Infallible;
+use std::mem::Discriminant;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use std::{iter, mem};
@@ -22,7 +23,7 @@ use crate::controls::{focus, tip};
 use crate::explained::{self, Explained};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
-use crate::motion::{passes_over, turned, unfolds};
+use crate::motion::{PassesOver, passes_over, turned, unfolds};
 use crate::pane::joined;
 use crate::picture::SMALL_HIGH;
 use crate::rows::changed;
@@ -500,49 +501,59 @@ pub(crate) fn cut(text: Text) -> Text {
 }
 
 /// Whether they pass over is known when they come: an animation that is taken from them later or given to them begins anew.
-#[derive(Default)]
 struct Said {
   words: String,
-  pass_over: bool,
+  of: Option<Discriminant<Word>>,
+  from: Option<f32>,
 }
 
-#[derive(Default)]
 struct StepLine {
   said: Mutex<Vec<Said>>,
+  passes_over: PassesOver,
 }
 
 impl StepLine {
-  fn pass_over(&self, line: &Line) -> Vec<bool> {
+  fn pass_over_from(&self, line: &Line) -> Vec<Option<f32>> {
     let Some(at_work) = &line.at_work else {
-      return vec![false; line.about.len() + 1];
+      return vec![None; line.about.len() + 1];
     };
     let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
-    said.resize_with(line.about.len() + 1, Said::default);
-    let now = [line.did.clone()]
-      .into_iter()
-      .chain(line.about.iter().map(Word::in_one_line));
-    for (said, now) in said.iter_mut().zip(now) {
-      if said.words != now {
-        *said = Said {
-          words: now,
-          pass_over: at_work.words_pass_over,
+    // What comes together with its line, such as a row that is scrolled into view, is there at once.
+    let is_first = said.is_empty();
+    let mut before = mem::take(&mut *said).into_iter();
+    let mut begins = None;
+    let about = line.about.iter();
+    let now =
+      iter::once((line.did.clone(), None)).chain(about.map(|word| (word.in_one_line(), Some(mem::discriminant(word)))));
+    *said = now
+      .map(|(words, of)| {
+        let from = match before.next() {
+          Some(before) if before.words == words && before.of == of => before.from,
+          // The same words of another kind stand in another element, in which they would begin anew.
+          Some(before) if before.words == words => None,
+          _ if is_first || !at_work.words_pass_over => None,
+          _ => Some(*begins.get_or_insert_with(|| self.passes_over.begins())),
         };
-      }
-    }
-    said.iter().map(|said| said.pass_over).collect()
+        Said { words, of, from }
+      })
+      .collect();
+    said.iter().map(|said| said.from).collect()
   }
 }
 
 impl Component for StepLine {
   type Props = Line;
 
-  fn create(_: &mut Ctx) -> Self {
-    Self::default()
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      said: Mutex::default(),
+      passes_over: PassesOver::of(ctx),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let line = ctx.props::<Line>().clone();
-    let pass_over = self.pass_over(&line);
+    let pass_over_from = self.pass_over_from(&line);
     let mut inside: Vec<Element> = Vec::new();
     match (&line.at_work, line.state) {
       (Some(at_work), _) => inside.push(dots(at_work.agent.clone().unwrap_or_default())),
@@ -553,7 +564,7 @@ impl Component for StepLine {
       let did = verb(&line.did);
       inside.push(
         if line.at_work.is_some() {
-          passes_over(ctx, did, &line.did, pass_over[0])
+          passes_over(ctx, did, &line.did, pass_over_from[0])
         } else {
           did
         }
@@ -561,7 +572,7 @@ impl Component for StepLine {
       );
     }
     for (at, word) in line.about.iter().enumerate() {
-      inside.push(told(ctx, &line, at, word, pass_over[at + 1]));
+      inside.push(told(ctx, &line, at, word, pass_over_from[at + 1]));
     }
     inside.extend(line.lines.filter(|lines| lines.added + lines.removed > 0).map(changed));
     inside.extend(line.notes(ctx));
@@ -578,7 +589,7 @@ impl Component for StepLine {
   }
 }
 
-fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word, pass_over: bool) -> Element {
+fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word, passes_over_from: Option<f32>) -> Element {
   let says = word.says();
   let of = match word {
     Word::Code(_) | Word::Command(_) => Type::Code,
@@ -591,7 +602,7 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word, pass_over: bool) -> 
     text = text.text_overflow(TextOverflow::ElipsisMiddle);
   }
   if line.at_work.is_some() {
-    text = passes_over(ctx, text, &shown, pass_over);
+    text = passes_over(ctx, text, &shown, passes_over_from);
   }
   if let Word::Command(explained) | Word::Said(explained) = word {
     // The focus on the line would else have to show it, over what stands below, for each line that it comes by.

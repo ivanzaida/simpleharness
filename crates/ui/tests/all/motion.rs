@@ -8,13 +8,14 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::at_work::{self as drawn, AtWork, Does};
+use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::motion::{
   FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shown, TAKES_A_PLACE, folds_away, grows, room_above,
   room_beside, unfolds,
 };
 use simpleharness_ui::plan::{self, Plan, PlanState, PlanStep};
-use simpleharness_ui::step::{Opens, State, step};
+use simpleharness_ui::step::{Opens, State, Word, step};
 
 use crate::support::Screen;
 
@@ -662,6 +663,114 @@ fn motion_of_the_words_at_work_passes_over() {
   now.set(at_first);
   screen.turn();
   assert_eq!(brightest_left(&mut screen), ends);
+}
+
+fn explained(says: &str) -> Word {
+  Word::Said(Explained {
+    command: format!("cargo test {says}"),
+    agent: "Codex".into(),
+    says: says.into(),
+  })
+}
+
+fn runs(did: &str, about: impl Into<Arc<[Word]>>) -> Does {
+  Does::Runs {
+    did: did.into(),
+    about: about.into(),
+    result: None,
+  }
+}
+
+fn words_at_work(first: Does) -> (Screen, Signal<Does>) {
+  between(SIZE, first, |ctx, does| {
+    let line = AtWork {
+      id: "step".into(),
+      agent: None,
+      does,
+      steps: 0,
+      since: 0,
+      counts: false,
+      opens: Opens::Nothing,
+      link_in_pane: false,
+      on_press: Arc::new(|| {}),
+      on_link: Arc::new(|_| {}),
+      below: None,
+      moves: true,
+      words_pass_over: true,
+    };
+    drawn::at_work(&Words::of(ctx), line)
+  })
+}
+
+#[test]
+fn motion_of_the_words_at_work_is_the_same_whoever_wrote_them() {
+  let all = [
+    Does::Thinks,
+    Does::Writes,
+    runs("", [explained("Runs the tests")]),
+    runs("", [explained("Builds the app")]),
+    runs(
+      "Running",
+      [Word::Command(Explained {
+        command: "cargo test".into(),
+        agent: "Codex".into(),
+        says: String::new(),
+      })],
+    ),
+    runs("Reading", [Word::Code("src/csv.rs".into())]),
+    runs("Searching", [Word::Link("example.com".into())]),
+    Does::Thinks,
+    runs("", [explained("Runs the tests")]),
+    Does::Thinks,
+  ];
+  let (mut screen, now) = words_at_work(all[0].clone());
+  let whole = brightest_left(&mut screen);
+  for does in &all[1..] {
+    turns(&mut screen, &now, does.clone());
+    let begins = brightest_left(&mut screen);
+    screen.after(PASSES_OVER / 4);
+    let on_its_way = brightest_left(&mut screen);
+    screen.after(PASSES_OVER);
+    let ends = brightest_left(&mut screen);
+    assert!(
+      begins < 0.05 && on_its_way > begins + 0.05,
+      "{does:?}: {begins}, {on_its_way}"
+    );
+    assert!(
+      on_its_way < whole - 0.05 && ends == whole,
+      "{does:?}: {on_its_way}, {ends}"
+    );
+  }
+  screen.reduce_motion();
+  for does in &all {
+    now.set(does.clone());
+    screen.turn();
+    assert_eq!(brightest_left(&mut screen), whole, "{does:?}");
+  }
+}
+
+#[test]
+fn motion_of_the_words_at_work_goes_on_from_how_bright_the_ones_before_were() {
+  let agents = || runs("", [explained("Runs the tests")]);
+  let others = || runs("", [explained("Builds the app")]);
+  for (first, second, third) in [
+    (Does::Thinks, agents(), Does::Thinks),
+    (Does::Thinks, agents(), others()),
+    (agents(), Does::Thinks, others()),
+    (agents(), Does::Thinks, Does::Writes),
+  ] {
+    let (mut screen, now) = words_at_work(first);
+    let whole = brightest_left(&mut screen);
+    turns(&mut screen, &now, second);
+    screen.after(PASSES_OVER / 4);
+    let before = brightest_left(&mut screen);
+    assert!(before > 0.05 && before < whole - 0.05, "{third:?}: {before}");
+    turns(&mut screen, &now, third.clone());
+    let begins = brightest_left(&mut screen);
+    assert!((begins - before).abs() < 0.05, "{third:?}: {before}, then {begins}");
+    screen.after(PASSES_OVER);
+    assert_eq!(brightest_left(&mut screen), whole, "{third:?}");
+  }
 }
 
 #[test]
