@@ -58,9 +58,9 @@ pub struct Lane {
 #[derive(Clone, Copy, Default, PartialEq)]
 enum LineAtWork {
   #[default]
-  HoldsNothing,
-  HoldsSteps,
-  HoldsStepsAndSilence,
+  Empty,
+  Steps,
+  StepsAndSilence,
 }
 
 struct Turn {
@@ -995,9 +995,9 @@ impl Lane {
     }
     let goes_on = !self.has_broken_off && self.turns.last().is_some_and(|turn| turn.over.is_none());
     let line_at_work = match at_work(self).filter(|_| goes_on) {
-      None => LineAtWork::HoldsNothing,
-      Some(Does::Unanswered(_) | Does::SumsUp) => LineAtWork::HoldsStepsAndSilence,
-      Some(_) => LineAtWork::HoldsSteps,
+      None => LineAtWork::Empty,
+      Some(Does::Unanswered(_) | Does::SumsUp) => LineAtWork::StepsAndSilence,
+      Some(_) => LineAtWork::Steps,
     };
     if mem::replace(&mut self.line_at_work, line_at_work) != line_at_work || has_changed {
       self.build();
@@ -1014,14 +1014,14 @@ impl Lane {
 
   fn build(&mut self) {
     let keeps = |old: Option<&Arc<Line>>, line| keep(&self.before, old, line);
-    let holds_steps = self.line_at_work != LineAtWork::HoldsNothing;
+    let holds_steps = self.line_at_work != LineAtWork::Empty;
     self.rows.build(&self.items, holds_steps, keeps);
     let plan = self.plan_at_the_end();
     self.plan = plan.map(|line| keep(&self.before, self.plan.as_ref(), line));
     self.before.clear();
     let silence = self
       .waiting
-      .filter(|_| self.line_at_work == LineAtWork::HoldsStepsAndSilence);
+      .filter(|_| self.line_at_work == LineAtWork::StepsAndSilence);
     let silence = silence.map(|at| Key::Entry(self.items[at].number));
     let lines = self.rows.lines().filter(|line| Some(line.key) != silence);
     let lines: Vec<Arc<Line>> = lines.chain(&self.plan).cloned().collect();
