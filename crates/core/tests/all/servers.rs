@@ -1472,6 +1472,18 @@ async fn servers_say_how_a_program_died() {
   assert_eq!(why, "The program has ended with the exit code 3.");
   assert!(output.ends_with("cannot start: the key [hidden] is wrong"), "{output}");
 
+  chat.keys.write("a number", &Secret::new("12345678")).unwrap();
+  let token = Field {
+    name: "SECRET".into(),
+    value: simpleharness_core::mcp::Value::Locked("a number".into()),
+  };
+  chat.servers.set(vec![
+    program("numbered", "dies at once", vec![token]),
+    program("works", "works", vec![locked("SECRET")]),
+  ]);
+  let (_, output) = chat.failed("numbered", false).await;
+  assert!(output.ends_with("cannot start: the key [hidden] is wrong"), "{output}");
+
   chat.ready("works").await;
   let answer = chat.call("works__die", json!({})).await;
   refused(

@@ -178,7 +178,7 @@ impl Web {
     };
     match tokens.token().await {
       Ok(token) => {
-        self.hidden.add(&token);
+        self.hidden.add_credential(&token);
         Ok(Some(token))
       }
       Err(error) => self.no_token(error).map(|()| None),
@@ -194,7 +194,7 @@ impl Web {
   }
 
   fn harmless(&self, told: Told) -> Told {
-    told.each(&|text| short(&self.hidden.text(text.to_owned())))
+    told.each(&|text| short(&self.hidden.in_failures().text(text.to_owned())))
   }
 
   fn refusal(&self, error: StreamableHttpError<reqwest::Error>) -> Refusal {
@@ -238,7 +238,7 @@ impl Web {
       }
       StreamableHttpError::HttpStatus(error) => unanswered(error.status),
       StreamableHttpError::UnexpectedContentType(kind) => {
-        let kind = kind.map(|kind| Told::said(short(&self.hidden.text(kind))));
+        let kind = kind.map(|kind| Told::said(short(&self.hidden.in_failures().text(kind))));
         let kind = kind.unwrap_or_else(|| told!("server.no_content"));
         Fault::Unreadable(told!("server.other_content", kind))
       }
@@ -293,8 +293,8 @@ impl Web {
       return Fault::Refused(what);
     }
     let said = match is_cut {
-      true => self.hidden.cut_text(said),
-      false => self.hidden.text(said.to_owned()),
+      true => self.hidden.in_failures().cut_text(said),
+      false => self.hidden.in_failures().text(said.to_owned()),
     };
     let said = sentence(&short(&said));
     Fault::Refused(told!("server.and_says", what, said))

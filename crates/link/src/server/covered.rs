@@ -40,6 +40,18 @@ const BEGINNINGS: [&str; 15] = [
   "sk_",
   "xox",
 ];
+const SHELLS: [&str; 10] = [
+  "bash",
+  "cmd",
+  "dash",
+  "fish",
+  "ksh",
+  "nu",
+  "powershell",
+  "pwsh",
+  "sh",
+  "zsh",
+];
 /// Words that are written as one are rarely this long, and hardly ever have digits between them.
 const LONG: usize = 20;
 
@@ -55,11 +67,11 @@ impl ServerPlace {
   pub fn secrets(&self) -> Vec<String> {
     let mut secrets = Vec::new();
     self.clone().replace(&mut |secret| {
-      if !has_mark(secret) {
-        secrets.push(secret.to_owned());
-      }
+      secrets.extend(secrets_among_words(secret));
+      secrets.push(secret.to_owned());
       secret.to_owned()
     });
+    secrets.retain(|secret| !has_mark(secret));
     secrets
   }
 
@@ -75,7 +87,7 @@ impl ServerPlace {
           *url = replaced;
         }
       }
-      Self::Program { arguments, .. } => *arguments = all_arguments(arguments, with),
+      Self::Program { command, arguments, .. } => *arguments = all_arguments(arguments, is_shell(command), with),
     }
   }
 
@@ -83,6 +95,11 @@ impl ServerPlace {
     let covered = |_: &str| Ok::<_, ParseError>(COVER.to_owned());
     let _ = self.exchange_marks(covered);
   }
+}
+
+pub fn is_shell(command: &str) -> bool {
+  let name = command.rsplit(['/', '\\']).next().unwrap_or(command).to_lowercase();
+  SHELLS.contains(&name.strip_suffix(".exe").unwrap_or(&name))
 }
 
 type With<'a> = dyn FnMut(&str) -> String + 'a;
@@ -109,9 +126,15 @@ pub fn names_a_secret(name: &str) -> bool {
   WHOLE_NAMES.contains(&&*name) || has_whole() || is_one && !is_harmless()
 }
 
-fn all_arguments(arguments: &[String], with: &mut With) -> Vec<String> {
-  let mut is_next = false;
+fn all_arguments(arguments: &[String], is_of_shell: bool, with: &mut With) -> Vec<String> {
+  let (mut is_next, mut is_of_shell) = (false, is_of_shell);
   let covered = arguments.iter().map(|text| {
+    // A line for a shell, where a password can stand in any place.
+    if is_of_shell && has_words(text) {
+      is_next = false;
+      return with(text);
+    }
+    is_of_shell |= is_shell(text);
     let is_flag = text.starts_with('-');
     if mem::take(&mut is_next) && !is_flag {
       return cover(text, with);
@@ -122,10 +145,47 @@ fn all_arguments(arguments: &[String], with: &mut With) -> Vec<String> {
   covered.collect()
 }
 
+fn has_words(text: &str) -> bool {
+  text.trim().contains(char::is_whitespace)
+}
+
+fn secrets_among_words(text: &str) -> Vec<String> {
+  let mut secrets = Vec::new();
+  if has_words(text) {
+    let plain = text
+      .split_whitespace()
+      .map(|word| word.trim_matches(['"', '\'']).to_owned());
+    // A quote can stand alone as well, as in `don't`, and then only the plain words are right.
+    for words in [plain.collect(), quoted_words(text)] {
+      all_arguments(&words, false, &mut |secret| {
+        secrets.extend(secrets_among_words(secret));
+        secrets.push(secret.to_owned());
+        secret.to_owned()
+      });
+    }
+  }
+  secrets
+}
+
+fn quoted_words(text: &str) -> Vec<String> {
+  let (mut words, mut word, mut quote) = (Vec::new(), String::new(), None);
+  for letter in text.chars() {
+    match quote {
+      Some(open) if open == letter => quote = None,
+      None if matches!(letter, '"' | '\'') => quote = Some(letter),
+      None if letter.is_whitespace() => words.push(mem::take(&mut word)),
+      _ => word.push(letter),
+    }
+  }
+  words.push(word);
+  words.retain(|word| !word.is_empty());
+  words
+}
+
 fn argument(text: &str, with: &mut With) -> String {
-  if text.contains("://") {
+  if text.contains("://") && !has_words(text) {
     // As in `--url=https://…`.
-    let begins = text.find("://").and_then(|at| text[..at].rfind(['=', ' ', '"', '\'']));
+    let begins = text.find("://").and_then(|at| text[..at].rfind(['=', '"', '\'']));
     let begins = begins.map_or(0, |at| at + 1);
     return format!("{}{}", &text[..begins], address(&text[begins..], with));
   }
@@ -137,12 +197,8 @@ fn argument(text: &str, with: &mut With) -> String {
     let named = &text[..text.len() - value.len()];
     return format!("{named}{}", cover(value, with));
   }
-  if is_a_key(text) {
-    return cover(text, with);
-  }
-  if text.contains(' ') {
-    let words: Vec<String> = text.split(' ').map(str::to_owned).collect();
-    return all_arguments(&words, with).join(" ");
+  if is_a_key(text) || !secrets_among_words(text).is_empty() {
+    return with(text);
   }
   match text.split_once('=') {
     Some((name, value)) if is_a_key(value) => format!("{name}={}", cover(value, with)),
@@ -194,8 +250,9 @@ fn pairs(query: &str, with: &mut With) -> String {
 }
 
 fn cover(value: &str, with: &mut With) -> String {
+  let name = value.strip_prefix("${").and_then(|value| value.strip_suffix('}'));
   // The name of a variable is none.
-  if value.is_empty() || value.starts_with("${") && value.ends_with('}') {
+  if value.is_empty() || name.is_some_and(|name| !name.contains('}')) {
     return value.to_owned();
   }
   with(value)
@@ -259,12 +316,42 @@ mod tests {
         &["--url=https://a.example/?key=***&page=2"],
         &["abc"],
       ),
-      (&["/c", "npx x --token abc"], &["/c", "npx x --token ***"], &["abc"]),
+      (&["npx x --token abc"], &["***"], &["abc", "abc", "npx x --token abc"]),
+      (&["sh", "-c", "x hunter"], &["sh", "-c", "***"], &["x hunter"]),
     ] {
       let place = program(arguments);
       assert_eq!(place.covered(), program(expected));
       assert_eq!(place.secrets(), secrets, "{arguments:?}");
     }
+  }
+
+  #[test]
+  fn line_for_a_shell_is_covered_as_a_whole() {
+    for line in [
+      "npx x https://a.example/mcp --token hunter",
+      "npx x --url https://a.example/mcp?a=b --password 'hunter' --port 7",
+      "npx x https://me:hunter@a.example/mcp",
+      "don't --token hunter",
+    ] {
+      let mut place = program(&["/c", line]);
+      assert!(place.secrets().iter().any(|secret| secret == "hunter"), "{line}");
+      assert_eq!(place.covered(), program(&["/c", "***"]));
+      let ServerPlace::Program { command, .. } = &mut place else {
+        unreachable!()
+      };
+      *command = r"C:\Windows\System32\CMD.EXE".into();
+      let ServerPlace::Program { arguments, .. } = place.covered() else {
+        unreachable!()
+      };
+      assert_eq!(arguments, ["/c", "***"]);
+    }
+    assert!(
+      program(&["--password", "two words"])
+        .secrets()
+        .contains(&"two words".to_owned())
+    );
+    let quoted = program(&["x --password \"two words\""]);
+    assert!(quoted.secrets().contains(&"two words".to_owned()));
   }
 
   #[test]

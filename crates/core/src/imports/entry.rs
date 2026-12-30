@@ -47,11 +47,16 @@ impl Marked {
   }
 
   fn opened(&self, text: &str) -> String {
+    self.opened_with(text, str::to_owned)
+  }
+
+  fn opened_with(&self, text: &str, read: impl Fn(&str) -> String) -> String {
     let secret = |name: &str| {
       let number = name
         .rsplit_once('-')
         .and_then(|(_, number)| number.parse::<usize>().ok());
-      Ok::<_, Infallible>(number.and_then(|at| self.0.get(at)).cloned().unwrap_or_default())
+      let secret = number.and_then(|at| self.0.get(at));
+      Ok::<_, Infallible>(secret.map(|secret| read(secret)).unwrap_or_default())
     };
     let Ok(opened) = exchange_marks(text, secret);
     opened
@@ -192,7 +197,7 @@ impl Draft {
         // A variable can hold the host, or all of the address, where no mark can stand.
         let url = Url::parse(address.trim()).or_else(|_| Url::parse(marked.opened(&address).trim()));
         let mut url = url.map_err(|_| Hurdle::Unreadable)?;
-        if let Some(signed_in) = taken_out(&mut url)
+        if let Some(signed_in) = taken_out(&mut url, &marked)
           && !headers
             .iter()
             .any(|(name, _)| name.eq_ignore_ascii_case("authorization"))
@@ -299,15 +304,19 @@ fn is_name(name: &str) -> bool {
 }
 
 /// An address with a password is not taken, for it would stand in the database.
-fn taken_out(url: &mut Url) -> Option<String> {
+fn taken_out(url: &mut Url, marked: &Marked) -> Option<String> {
   if url.username().is_empty() && url.password().is_none() {
     return None;
   }
-  let who = format!(
-    "{}:{}",
-    percent_decoded(url.username()),
-    percent_decoded(url.password().unwrap_or_default())
-  );
+  let mut who = percent_decoded(url.username());
+  if let Some(password) = url.password() {
+    // A mark holds a colon as well, so it can be cut in two here.
+    who = format!("{who}:{}", percent_decoded(password));
+  }
+  let mut who = marked.opened_with(&who, percent_decoded);
+  if !who.contains(':') {
+    who.push(':');
+  }
   let _ = url.set_password(None);
   let _ = url.set_username("");
   Some(format!("Basic {}", STANDARD.encode(who)))
@@ -421,10 +430,28 @@ mod tests {
   #[test]
   fn password_goes_from_the_address_into_a_header() {
     let mut url = Url::parse("https://me:a%20b+c%26@a.example/mcp").unwrap();
-    let header = taken_out(&mut url).unwrap();
+    let nothing = Marked::default();
+    let header = taken_out(&mut url, &nothing).unwrap();
     assert_eq!(url.as_str(), "https://a.example/mcp");
     assert_eq!(header, format!("Basic {}", STANDARD.encode("me:a b+c&")));
-    assert_eq!(taken_out(&mut url), None);
+    assert_eq!(taken_out(&mut url, &nothing), None);
+  }
+
+  #[test]
+  fn password_from_a_variable_is_filled_in_before_it_becomes_a_header() {
+    for (address, expected) in [
+      ("https://me:${A_TOKEN}@a.example/", "me:p@ss 1"),
+      ("https://${A_TOKEN}:x@a.example/", "p@ss 1:x"),
+      ("https://${A_TOKEN}@a.example/", "p@ss 1:"),
+      ("https://me@a.example/", "me:"),
+    ] {
+      let mut marked = Marked::default();
+      let address = marked.expanded(address, |_| Some("p%40ss%201".into())).unwrap();
+      let mut url = Url::parse(&address).unwrap();
+      let header = taken_out(&mut url, &marked).unwrap();
+      assert_eq!(header, format!("Basic {}", STANDARD.encode(expected)), "{address}");
+      assert_eq!(url.as_str(), "https://a.example/");
+    }
   }
 
   fn ready(place: Place, marked: Marked) -> Ready {

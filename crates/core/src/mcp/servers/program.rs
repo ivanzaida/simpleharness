@@ -100,14 +100,14 @@ pub fn start(launch: Launch, hidden: Hidden) -> Result<(Pipe, Guard), Told> {
       Some(too_deep) => too_deep.told().whole(),
       None => {
         let told = told!("server.not_started", program = launch.command, why = &error);
-        told.each(&|text| hidden.text(text.to_owned()))
+        told.each(&|text| hidden.in_failures().text(text.to_owned()))
       }
     })?;
 
   let stdin = child.stdin().take().expect("stdin was piped above");
   let stdout = child.stdout().take().expect("stdout was piped above");
   let stderr = child.stderr().take().expect("stderr was piped above");
-  let written = Arc::new(Mutex::new(Tail::new(hidden.clone())));
+  let written = Arc::new(Mutex::new(Tail::new(hidden.in_failures())));
   let (input, messages) = mpsc::channel(64);
   let (hang_up, hung_up) = oneshot::channel();
   let silent = CancellationToken::new();

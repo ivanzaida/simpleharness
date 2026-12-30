@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use simpleharness_link::server::names_a_secret;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use url::{ParseError, form_urlencoded};
@@ -92,14 +93,20 @@ fn fill_from(
       variable(name).inspect(|value| {
         // It says where something lies, and most errors name a path.
         if !Path::new(value).is_absolute() {
-          hidden.add(&Secret::new(value));
+          hide(
+            hidden,
+            &Secret::new(value),
+            names_a_secret(name) || names_a_secret(&field.name),
+          );
         }
       })
     })
     .map(Secret::new)
     .map_err(|needed| needs(field, needed)),
     Value::Locked(key) => match keys.read(key) {
-      Ok(Some(secret)) => locked(&secret, hidden, &variable).map_err(|needed| needs(field, needed)),
+      Ok(Some(secret)) => {
+        locked(&secret, hidden, names_a_secret(&field.name), &variable).map_err(|needed| needs(field, needed))
+      }
       Ok(None) => Err(match kind {
         Kind::Header => told!("server.header_gone", name = &field.name),
         Kind::Variable => told!("server.variable_gone", name = &field.name),
@@ -122,15 +129,22 @@ pub fn opened(place: &ServerPlace, keys: &dyn Keys, hidden: &Hidden) -> Result<S
   opened
     .exchange_marks(|name| match keys.read(name) {
       Ok(Some(value)) => {
-        hidden.add(&value);
+        hidden.add_credential(&value);
         // In an address it is written with escapes, and a server may repeat it without them.
-        hidden.add(&Secret::new(percent_decoded(value.reveal())));
+        hidden.add_credential(&Secret::new(percent_decoded(value.reveal())));
+        // Of a line for a shell it may repeat one word.
+        for word in value.reveal().split_whitespace().filter(|word| !word.starts_with('-')) {
+          hidden.in_failures().add(&Secret::new(word.trim_matches(['"', '\''])));
+        }
         Ok(value.reveal().to_owned())
       }
       Ok(None) => Err(NotOpened(told!("server.value_gone"))),
       Err(error) => Err(NotOpened(told!("server.value_not_read", why = &error))),
     })
     .map_err(|NotOpened(why)| why)?;
+  for secret in opened.secrets() {
+    hidden.add_credential(&Secret::new(secret));
+  }
   Ok(opened)
 }
 
@@ -149,11 +163,25 @@ pub(crate) fn percent_decoded(text: &str) -> String {
 }
 
 /// A server may repeat what a variable holds without the rest of the value, so that is hidden by itself as well.
-fn locked(secret: &Secret, hidden: &Hidden, variable: impl Fn(&str) -> Option<String>) -> Result<Secret, String> {
-  let read = |name: &str| variable(name).inspect(|value| hidden.add(&Secret::new(value)));
+fn locked(
+  secret: &Secret,
+  hidden: &Hidden,
+  is_credential: bool,
+  variable: impl Fn(&str) -> Option<String>,
+) -> Result<Secret, String> {
+  let read = |name: &str| {
+    variable(name).inspect(|value| hide(hidden, &Secret::new(value), is_credential || names_a_secret(name)))
+  };
   let secret = Secret::new(filled(secret.reveal(), read)?);
-  hidden.add(&secret);
+  hide(hidden, &secret, is_credential);
   Ok(secret)
+}
+
+fn hide(hidden: &Hidden, value: &Secret, is_credential: bool) {
+  match is_credential {
+    true => hidden.add_credential(value),
+    false => hidden.add(value),
+  }
 }
 
 /// The error is only the name of a variable that is not there.
@@ -218,7 +246,7 @@ mod tests {
       _ => None,
     };
     let hidden = Hidden::default();
-    let filled = locked(&Secret::new("key ${TOKEN}@${WORD} for $5 ${"), &hidden, variable).unwrap();
+    let filled = locked(&Secret::new("key ${TOKEN}@${WORD} for $5 ${"), &hidden, false, variable).unwrap();
     assert_eq!(filled.reveal(), "key token-of-the-user@main for $5 ${");
     for (said, expected) in [
       ("It was key token-of-the-user@main for $5 ${.", "It was [hidden]."),
@@ -227,7 +255,7 @@ mod tests {
     ] {
       assert_eq!(hidden.text(said.into()), expected);
     }
-    let missing = locked(&Secret::new("a-secret ${OTHER}"), &hidden, variable);
+    let missing = locked(&Secret::new("a-secret ${OTHER}"), &hidden, false, variable);
     assert_eq!(missing.unwrap_err(), "OTHER");
   }
 
@@ -259,6 +287,27 @@ mod tests {
     assert_eq!(filled[0].1.reveal(), "Bearer token-of-the-user");
     assert_eq!(hidden.text("token-of-the-user?".into()), "[hidden]?");
     assert_eq!(hidden.text(folder.clone()), folder);
+  }
+
+  #[test]
+  fn servers_hide_a_credential_of_any_shape_where_they_fail() {
+    for (name, value, is_hidden) in [
+      ("TOKEN", "12345678", true),
+      ("TOKEN", "1234", true),
+      ("DB_PASSWORD", "postgres", true),
+      ("DATABASE", "12345678", true),
+      ("LEVEL", "debug", false),
+      ("PORT", "3000", false),
+    ] {
+      let hidden = Hidden::default();
+      let text = "a ${IT}";
+      let variable = |_: &str| Some(value.to_owned());
+      locked(&Secret::new(text), &hidden, super::names_a_secret(name), variable).unwrap();
+      let mut tail = Tail::new(hidden.in_failures());
+      tail.add(format!("bad: {value}\n").as_bytes());
+      assert_eq!(tail.text() == "bad: [hidden]", is_hidden, "{name} {}", tail.text());
+      assert_eq!(hidden.text(value.into()), value, "an answer has no holes");
+    }
   }
 
   #[test]

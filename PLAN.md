@@ -264,7 +264,9 @@ get the same approval check and log. The built-in tools are always on. A server 
     line on the page says how many they are, and "Show" opens the window with the reasons.
   - Of an address or a command the window shows no value that looks like a key, but `***`. The page and the question before a server is
     removed do the same. What looks like a key there is locked as it is imported: the address or the argument is saved, sent to the window
-    and shown for editing with `(locked:…)` in its place, and only the runner puts the value back, when it connects.
+    and shown for editing with `(locked:…)` in its place, and only the runner puts the value back, when it connects. A line for a shell,
+    such as what follows `cmd /c`, is locked as a whole, for a password can stand anywhere in it. In why a server failed each value that
+    is known to be a key or a password is hidden, also a short one and a plain word.
   - Keys and tokens come along, locked. A sign-in through the browser does not, and is made again. Nothing is read aloud, connected to or
     started before "Import", and nothing is changed in the other programs.
 

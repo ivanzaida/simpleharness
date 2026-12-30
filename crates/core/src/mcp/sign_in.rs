@@ -396,7 +396,7 @@ impl SignIn {
       }
       other => told!("sign_in.not_possible", server, why = other.to_string()),
     };
-    failed(told.each(&|text| self.hidden.text(text.to_owned())))
+    failed(told.each(&|text| self.hidden.in_failures().text(text.to_owned())))
   }
 }
 

@@ -9,7 +9,7 @@ use url::Url;
 
 use crate::told::Told;
 
-pub use covered::{may_be_secret, names_a_secret};
+pub use covered::{is_shell, may_be_secret, names_a_secret};
 pub use locked::{exchange_marks, has_mark, mark};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

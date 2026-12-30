@@ -402,8 +402,8 @@ impl Link {
     let hidden = Hidden::default();
     // An error can name the address or the arguments.
     for secret in server.place.secrets() {
-      hidden.add(&Secret::new(percent_decoded(&secret)));
-      hidden.add(&Secret::new(secret));
+      hidden.add_credential(&Secret::new(percent_decoded(&secret)));
+      hidden.add_credential(&Secret::new(secret));
     }
     // Until the keys were asked. Whoever only switches a server off is not to see their sign-in go and come back.
     let signed_in = before.is_some_and(|before| match (&before.sign_in, &sign_in) {
@@ -751,7 +751,7 @@ async fn follow(shared: &Shared, link: &Arc<Link>, connection: &Connection) -> E
         None => {}
       },
       Ok(Err(error)) => {
-        let why = short(&error.to_string());
+        let why = short(&link.hidden.in_failures().text(error.to_string()));
         tracing::warn!(
           server = link.server.name,
           why,

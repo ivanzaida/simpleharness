@@ -1,5 +1,5 @@
 use serde_json::Value as Json;
-use simpleharness_link::server::{ServerPlace, may_be_secret};
+use simpleharness_link::server::{ServerPlace, is_shell, may_be_secret};
 
 const STARTERS: [&str; 14] = [
   "bun", "bunx", "deno", "docker", "node", "npm", "npx", "pipx", "pnpm", "python", "python3", "uv", "uvx", "yarn",
@@ -35,7 +35,7 @@ fn site(url: &str) -> Option<String> {
 
 fn program<'a>(command: &'a str, mut arguments: impl Iterator<Item = &'a str>) -> String {
   let mut name = file_name(command);
-  if matches!(&*name.to_lowercase(), "cmd" | "powershell" | "pwsh" | "sh" | "bash") {
+  if is_shell(name) {
     match arguments.next() {
       Some("/c" | "/C") => match arguments.next() {
         Some(inner) if !inner.contains(char::is_whitespace) => name = file_name(inner),

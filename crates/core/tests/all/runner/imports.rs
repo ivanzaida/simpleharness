@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::json;
 use simpleharness_core::imports::Others;
 use simpleharness_core::keys::Keys;
@@ -17,9 +19,11 @@ use simpleharness_link::told::Told;
 use super::near::{Near, near_in};
 use super::screen::Screen;
 use super::{means_with, project};
+use crate::servers::stand_in::Web;
 use crate::support::keys::MemoryKeys;
 
 const KEY: &str = "made-up-key-of-nobody";
+const PASSWORD: &str = "hunterword";
 
 struct Home {
   folder: tempfile::TempDir,
@@ -371,30 +375,55 @@ fn secrets_in_an_address_and_in_arguments_stay_in_the_runner() {
   let entries = json!({
     "web": {"type": "http", "url": format!("http://127.0.0.1:9/mcp?api_key={KEY}")},
     "tool": {"command": "one-that-is-not-there", "args": [format!("--token={KEY}"), "--port", "7"]},
+    "shell": {"command": "sh-that-is-not-there/bash", "args": ["-c", format!("npx x https://a.example/mcp --token {PASSWORD}")]},
   });
   home.claude(&entries);
   home.near(async |near| {
     let mut screen = Screen::following(near).await;
     let found = found(&screen).await;
-    assert!(!format!("{found:?}").contains(KEY));
-    assert_eq!(import(&screen, &[&found[0], &found[1]]).await, []);
-    let servers = servers(&mut screen, 2).await;
+    let tells = |said: String| said.contains(KEY) || said.contains(PASSWORD);
+    assert!(!tells(format!("{found:?}")));
+    assert_eq!(import(&screen, &[&found[0], &found[1], &found[2]]).await, []);
+    let servers = servers(&mut screen, 3).await;
     for server in &servers {
       let [name] = &*server.place.marked() else {
         panic!("{server:?}")
       };
-      assert_eq!(home.keys.read(name).unwrap().unwrap().reveal(), KEY);
+      let value = home.keys.read(name).unwrap().unwrap();
+      match &*server.name {
+        "shell" => assert_eq!(value.reveal(), format!("npx x https://a.example/mcp --token {PASSWORD}")),
+        _ => assert_eq!(value.reveal(), KEY),
+      }
     }
-    assert!(!format!("{:?} {:?}", screen.settings, screen.servers).contains(KEY));
+    assert!(!tells(format!("{:?} {:?}", screen.settings, screen.servers)));
     let is_failed =
       |screen: &Screen| matches!(&screen.servers, Some(all) if all.iter().all(|one| matches!(one.state, ServerState::Failed { .. })));
     screen.until(is_failed).await;
-    assert!(!format!("{:?}", screen.servers).contains(KEY));
+    assert!(!tells(format!("{:?}", screen.servers)));
     let importable = importable(&screen, false).await;
     assert_eq!(importable, Importable::default(), "they are known again");
   });
   assert!(has(home.folder.path(), "(locked:"), "the settings are among the files");
-  assert!(!has(home.folder.path(), KEY));
+  for secret in [KEY, PASSWORD] {
+    assert!(!has(home.folder.path(), secret));
+  }
+}
+
+#[test]
+fn password_of_an_address_that_comes_from_a_variable_reaches_the_server() {
+  let home = Home::new();
+  home.near(async |near| {
+    let web = Web::start(&["search"]).await;
+    let port = web.port;
+    let url = format!("http://me:${{SOME_PASSWORD_OF_NOBODY:-p%40ss-word}}@127.0.0.1:{port}/mcp");
+    home.claude(&json!({"web": {"type": "http", "url": url}}));
+    let screen = Screen::following(near).await;
+    let found = found(&screen).await;
+    assert_eq!(import(&screen, &[&found[0]]).await, []);
+    let heard = web.hears("initialize", 1).await;
+    let expected = format!("Basic {}", STANDARD.encode("me:p@ss-word"));
+    assert_eq!(heard.headers["authorization"], expected);
+  });
 }
 
 #[test]
