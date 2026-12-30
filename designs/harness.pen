@@ -19179,7 +19179,7 @@
                   "cornerRadius": "$radius-lg",
                   "reusable": true,
                   "layout": "vertical",
-                  "gap": "$space-xs",
+                  "gap": "$space-md",
                   "padding": [
                     "$space-sm",
                     "$space-md"
@@ -33282,7 +33282,10 @@
                                           "width": "fill_container",
                                           "descendants": {
                                             "hhuML": {
-                                              "enabled": false
+                                              "enabled": true
+                                            },
+                                            "ekOgD": {
+                                              "content": "Output"
                                             },
                                             "bLZnb": {
                                               "content": "   Compiling ferry-times v0.4.0\n    Finished `test` profile in 3.42s\n     Running tests\\csv_rows.rs\n\nrunning 3 tests\ntest keeps_header_only_file_empty ... ok\ntest keeps_last_row_with_newline ... ok"
@@ -33850,7 +33853,7 @@
                           "type": "frame",
                           "id": "x5bpP",
                           "name": "New Chat Center",
-                          "width": 680,
+                          "width": 760,
                           "layout": "vertical",
                           "gap": "$space-xl",
                           "padding": [
@@ -35100,7 +35103,10 @@
                                           "width": "fill_container",
                                           "descendants": {
                                             "hhuML": {
-                                              "enabled": false
+                                              "enabled": true
+                                            },
+                                            "ekOgD": {
+                                              "content": "Output"
                                             },
                                             "bLZnb": {
                                               "content": "   Compiling ferry-times v0.4.0\n    Finished `test` profile in 3.42s\n     Running tests\\csv_rows.rs\n\nrunning 3 tests\ntest keeps_header_only_file_empty ... ok\ntest keeps_last_row_with_newline ... ok"
@@ -37571,7 +37577,10 @@
                                           "width": "fill_container",
                                           "descendants": {
                                             "hhuML": {
-                                              "enabled": false
+                                              "enabled": true
+                                            },
+                                            "ekOgD": {
+                                              "content": "Output"
                                             },
                                             "bLZnb": {
                                               "content": "     Running tests\\gtfs_import.rs\n\ntest reads_feed_with_bom ... FAILED\n\nthread 'reads_feed_with_bom' panicked at tests\\gtfs_import.rs:31:5:\nassertion `left == right` failed\n  left: 0\n right: 128\n\ntest result: FAILED. 60 passed; 1 failed; finished in 2.14s"
@@ -43271,7 +43280,7 @@
                           "type": "frame",
                           "id": "o5hvD",
                           "name": "New Chat Center",
-                          "width": 680,
+                          "width": 760,
                           "layout": "vertical",
                           "gap": "$space-xl",
                           "padding": [
@@ -44193,7 +44202,7 @@
                           "type": "frame",
                           "id": "Vp5HZ",
                           "name": "New Chat Center",
-                          "width": 680,
+                          "width": 760,
                           "layout": "vertical",
                           "gap": "$space-xl",
                           "padding": [
@@ -49715,7 +49724,7 @@
                           "type": "frame",
                           "id": "DEShD",
                           "name": "New Chat Center",
-                          "width": 680,
+                          "width": 760,
                           "layout": "vertical",
                           "gap": "$space-xl",
                           "padding": [
@@ -56186,7 +56195,8 @@
                               "y": 687,
                               "descendants": {
                                 "AAjfk": {
-                                  "icon": "ellipsis"
+                                  "icon": "ellipsis",
+                                  "fill": "$codex"
                                 }
                               }
                             },
@@ -82829,7 +82839,8 @@
                       "y": 2,
                       "descendants": {
                         "AAjfk": {
-                          "icon": "ellipsis"
+                          "icon": "ellipsis",
+                          "fill": "$claude"
                         }
                       }
                     }
@@ -85619,7 +85630,7 @@
                           "type": "frame",
                           "id": "g410Q",
                           "name": "New Chat Center",
-                          "width": 680,
+                          "width": 760,
                           "layout": "vertical",
                           "gap": "$space-xl",
                           "padding": [
@@ -85815,7 +85826,7 @@
                           "type": "frame",
                           "id": "N0TOO",
                           "name": "New Chat Center",
-                          "width": 680,
+                          "width": 760,
                           "layout": "vertical",
                           "gap": "$space-xl",
                           "padding": [
@@ -102641,7 +102652,7 @@
                           "type": "frame",
                           "id": "qG109",
                           "name": "New Chat Center",
-                          "width": 680,
+                          "width": 760,
                           "layout": "vertical",
                           "gap": "$space-xl",
                           "padding": [
@@ -147976,7 +147987,7 @@
                           "type": "frame",
                           "id": "o8MC5N",
                           "name": "New Chat Center",
-                          "width": 680,
+                          "width": 760,
                           "layout": "vertical",
                           "gap": "$space-xl",
                           "padding": [
@@ -157973,7 +157984,7 @@
                           "type": "frame",
                           "id": "p8672I",
                           "name": "New Chat Center",
-                          "width": 680,
+                          "width": 760,
                           "layout": "vertical",
                           "gap": "$space-xl",
                           "padding": [
@@ -166289,7 +166300,7 @@
                           "type": "frame",
                           "id": "nh7tT",
                           "name": "New Chat Center",
-                          "width": 680,
+                          "width": 760,
                           "layout": "vertical",
                           "gap": "$space-xl",
                           "padding": [
@@ -210388,7 +210399,7 @@
                           "type": "frame",
                           "id": "AL05Y",
                           "name": "New Chat Center",
-                          "width": 680,
+                          "width": 760,
                           "layout": "vertical",
                           "gap": "$space-xl",
                           "padding": [
@@ -211782,7 +211793,10 @@
                                       "width": "fill_container",
                                       "descendants": {
                                         "hhuML": {
-                                          "enabled": false
+                                          "enabled": true
+                                        },
+                                        "ekOgD": {
+                                          "content": "Output"
                                         },
                                         "bLZnb": {
                                           "content": "test last_ferry_is_last ... FAILED\n\n  left: \"00:10\"\n right: \"23:40\"\n\ntest result: FAILED. 11 passed; 1 failed"
@@ -216028,7 +216042,10 @@
                                       "width": "fill_container",
                                       "descendants": {
                                         "hhuML": {
-                                          "enabled": false
+                                          "enabled": true
+                                        },
+                                        "ekOgD": {
+                                          "content": "Output"
                                         },
                                         "bLZnb": {
                                           "content": "test last_ferry_is_last ... FAILED\n\n  left: \"00:10\"\n right: \"23:40\"\n\ntest result: FAILED. 11 passed; 1 failed"
