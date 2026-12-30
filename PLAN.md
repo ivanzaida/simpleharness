@@ -251,7 +251,8 @@ get the same approval check and log. The built-in tools are always on. A server 
   servers, so an agent is never sent any of these values.
 - Adding a server connects to it at once. If that fails, the dialog stays open and says which value was refused. A server
   that fails later says so in its row, with the end of its output and "Reconnect". Its switch stays, so you can also
-  turn it off.
+  turn it off. The app tries such a server again by itself, five times with longer and longer pauses. "Reconnect" tries it once and
+  says at once what came of it.
 - Removing a server asks first. The question says what is deleted from this computer with it: your sign-in to it, its locked
   values, or both.
 - The servers of Claude Code, Codex and dsh can be imported. When the app opens and has never shown this, it looks what they have, and
@@ -444,11 +445,13 @@ What the screens share:
 - First start: without a project there is one thing to do, "Add project". Below it stands a row for each agent, APIs you added
   among them, with what the page Agents says of its first account: its plan, or that it is signed out, with "Sign in". New chat,
   search and the filter are grey until then, and the arrows as long as there is nothing to go back to.
-- Sidebar: new chat, search, then projects with their chats, and Settings at the bottom. A mark shows which chat is
-  working or has finished. An orange dot shows one that waits for you, until you have answered, and one that broke off, until you
-  have looked at it, also if only its helpers were cut off. Of more than ten chats in a project the older ones are behind "Show
-  more". A chat that began with a picture alone is called "New chat" until you say something in it. A small clock stands beside a chat
-  in which messages are planned, and the tip over it says when the next one goes. A message that was missed gives its chat the orange
+- Sidebar: new chat, search, then projects with their chats, and Settings at the bottom. At the end of its line a
+  chat says how long ago you wrote in it, or in place of that what matters more. While an agent works there, that is the symbol of
+  this agent in its colour, in a ring that turns. A blue dot shows a chat that has finished, until you have looked at it. An orange
+  one shows a chat that waits for you, until you have answered, and one that broke off, until you have looked at it, also if only its
+  helpers were cut off. Nothing stands before the name. Of more than ten chats in a project the older ones are behind "Show
+  more". A chat that began with a picture alone is called "New chat" until you say something in it. A small clock stands before that end
+  in a chat in which messages are planned, and the tip over it says when the next one goes. A message that was missed gives its chat the orange
   dot until you have looked at it.
   - A click on a project folds its chats away. Then it shows how many there are and one mark: that a chat needs you, else that one
     is working, else that one has finished. Under the pointer it has a button for a new chat and a menu: new chat, project
@@ -1203,9 +1206,10 @@ and its helpers is on the page `Worktrees and Helpers`.
 **The next message is suggested**, moved into the first version by the user on 2026-12-28, and drawn as `Next Message Suggested` and in
 `Settings General`.
 
-- After a reply the empty message box shows in grey what you may want to write next. Tab takes it as your text, and nothing is sent by
-  itself. If you write it yourself, what is left of it stays behind your text and Tab adds that; it goes as soon as you write
-  something else, and is back once that is deleted. It is the same for every agent.
+- After a reply the empty message box shows in grey what you may want to write next. Tab takes it as your text, and so does
+  the right arrow at the end of what is written; nothing is sent by itself. If you write it yourself, what is left of it stays behind
+  your text and both add that; it goes as soon as you write something else, and is back once that is deleted. It is the same for
+  every agent.
 - It is asked for with a request of its own that stands in no chat, to the model of the chat, once you have written nothing for five
   seconds after the reply, and only while you have that chat before you. Whoever comes back to a chat within ten minutes after its reply
   gets it then, after five seconds as well. Later the model would read the whole chat anew, so it gets only the end of it.
