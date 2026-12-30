@@ -4,6 +4,7 @@ use simpleharness::place::{Dialog, Page, Place};
 use simpleharness_link::import::{Found, Hurdle, Origin, Program};
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::told::Told;
+use simpleharness_ui::presses::DOUBLE;
 
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
@@ -110,7 +111,7 @@ fn import_is_offered_once_when_the_app_starts() {
   assert_eq!(imported(&stage), Vec::<Vec<String>>::new());
 
   let mut again = Screen::on(&stage);
-  again.after(20 * SECOND);
+  again.wait(20 * SECOND);
   again.settle();
   assert!(!is_open(&again));
 }
@@ -119,7 +120,7 @@ fn import_is_offered_once_when_the_app_starts() {
 fn import_is_not_offered_where_nothing_is_found() {
   let stage = stage(Vec::new());
   let mut screen = Screen::on(&stage);
-  screen.after(20 * SECOND);
+  screen.wait(20 * SECOND);
   screen.settle();
   assert!(!is_open(&screen));
   assert!(!stage.world(|world| world.saw_import));
@@ -135,7 +136,7 @@ fn import_waits_until_no_other_dialog_is_open_and_nobody_writes() {
   held.go();
   screen.settle();
   for _ in 0..10 {
-    screen.after(SECOND);
+    screen.wait(SECOND);
     screen.settle();
   }
   assert!(!is_open(&screen));
@@ -145,12 +146,12 @@ fn import_waits_until_no_other_dialog_is_open_and_nobody_writes() {
   for _ in 0..10 {
     screen.write("a");
     screen.key("b");
-    screen.after(SECOND);
+    screen.wait(SECOND);
     screen.settle();
   }
   assert!(!is_open(&screen), "somebody writes");
   for _ in 0..8 {
-    screen.after(SECOND);
+    screen.wait(SECOND);
     screen.settle();
   }
   opens(&mut screen);
@@ -174,6 +175,7 @@ fn servers_that_are_ticked_are_imported() {
   assert_eq!(imported(&stage), [["linear", "maps", "sentry", "tides"]]);
   screen.awaits("1 more in Claude Code and Codex");
   assert!(screen.is_there("server-maps"));
+  screen.wait(DOUBLE);
   screen.settle();
   screen.click("import-servers");
   opens(&mut screen);
@@ -241,7 +243,7 @@ fn page_tells_what_cannot_be_read() {
 fn files_are_read_when_the_page_opens_and_not_all_the_time() {
   let stage = stage(as_drawn());
   let mut screen = page(&stage);
-  screen.after(600 * SECOND);
+  screen.wait(600 * SECOND);
   screen.settle();
   assert_eq!(looks(&stage), 1);
   screen.desk.places.go(Place::Settings(Page::General));

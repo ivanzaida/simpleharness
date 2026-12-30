@@ -358,7 +358,7 @@ fn servers_with_a_name_that_is_taken_get_a_free_one() {
   home.claude(&json!({
     "sentry": {"type": "http", "url": "http://127.0.0.1:9/a"},
     "mail": {"command": "one-that-is-not-there"},
-    "simpleharness": {"command": "another-that-is-not-there"},
+    "Harness": {"command": "another-that-is-not-there"},
   }));
   home.write(
     ".codex/config.toml",
@@ -377,7 +377,7 @@ fn servers_with_a_name_that_is_taken_get_a_free_one() {
     assert_eq!(import(&screen, &all).await, []);
     let servers = servers(&mut screen, 5).await;
     let names: Vec<_> = servers.iter().map(|server| &*server.name).collect();
-    assert_eq!(names, ["Sentry", "sentry 2", "mail", "simpleharness 2", "Mail 2"]);
+    assert_eq!(names, ["Sentry", "sentry 2", "mail", "Harness 2", "Mail 2"]);
     let failed = |screen: &Screen, name: &str| {
       let mut all = screen.servers.iter().flatten();
       all.any(|one| one.name == name && matches!(one.state, ServerState::Failed { .. }))

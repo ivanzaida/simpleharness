@@ -29,6 +29,10 @@ removes all of it first, and begins without a project: that folder is there, unt
 `run` ends the runner of the last window. To see what has happened after "Close and keep working", open the next one with
 `run again`: it takes the runner that is still there, and says so if none is.
 
+For the import of MCP servers put made-up files into `target/practice/data/practice/home`, where the runner looks for those of the other
+programs: `.claude.json`, `.codex/config.toml` and `.dsh/profiles/<name>/cordis.yml`. The window comes with the next `run`, but only as
+long as it was never shown there; the page MCP servers reads them each time it opens.
+
 The first word of a message says what the agent does, in every chat and with every account:
 
 | Word | What there is to see |

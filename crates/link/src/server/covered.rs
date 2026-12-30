@@ -20,7 +20,7 @@ const NAMES: [&str; 13] = [
   "token",
 ];
 const WHOLE_NAMES: [&str; 6] = ["code", "pass", "pat", "pw", "pwd", "sig"];
-const HARMLESS: [&str; 4] = ["author", "keyboard", "keyword", "tokenizer"];
+const HARMLESS: [&str; 3] = ["keyboard", "keyword", "tokenizer"];
 const BEGINNINGS: [&str; 15] = [
   "AIza",
   "AKIA",
@@ -78,7 +78,8 @@ pub fn may_be_secret(text: &str) -> bool {
 
 pub fn names_a_secret(name: &str) -> bool {
   let name = name.trim_start_matches('-').to_lowercase().replace('-', "_");
-  let is_one = NAMES.iter().any(|part| name.contains(part));
+  let name = name.replace("author_", "").replace("authors", "");
+  let is_one = name != "author" && NAMES.iter().any(|part| name.contains(part));
   let is_harmless = || HARMLESS.iter().any(|part| name.contains(part));
   WHOLE_NAMES.contains(&&*name) || is_one && !is_harmless()
 }
@@ -256,6 +257,31 @@ mod tests {
       ),
     ] {
       assert_eq!(web(url).covered(), web(expected));
+    }
+  }
+
+  #[test]
+  fn names_of_secrets_are_known() {
+    for name in [
+      "Authorization",
+      "X-Api-Key",
+      "--github-token",
+      "PGPASSWORD",
+      "sig",
+      "SESSION_COOKIE",
+    ] {
+      assert!(names_a_secret(name), "{name}");
+    }
+    for name in [
+      "Accept",
+      "--author",
+      "author_name",
+      "--port",
+      "signal",
+      "passive",
+      "encoder",
+    ] {
+      assert!(!names_a_secret(name), "{name}");
     }
   }
 

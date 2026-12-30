@@ -61,7 +61,7 @@ tempfile = "3.27"
 thiserror = "2"
 tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { version = "0.7.20", features = ["rt"] }
-toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "preserve_order", "serde", "std"] }
 tracing = "0.1"
 url = { version = "2.5.9", features = ["serde"] }
 # As lurq and wgpu have it. All that is COM or WinRT, which windows-sys has not.

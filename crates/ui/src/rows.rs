@@ -30,6 +30,7 @@ const CROSS: f32 = 14.0;
 const WIDTH_OF_DOT_AND_ELLIPSIS: f32 = 24.0;
 const LEAST_CONTROL: f32 = 72.0;
 const LEAST_BESIDE_A_CONTROL: f32 = 96.0;
+const WIDEST_NOTE: f32 = 280.0;
 
 /// The order counts: the more urgent come first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -205,7 +206,9 @@ impl Entry {
     self.has_a_control_to_cut = true;
     let note = components::Row::new()
       .min_width(LEAST_CONTROL)
+      .max_width(WIDEST_NOTE)
       .flex_shrink(1.0)
+      .justify(Justify::End)
       .child(cut(note, Type::Label).color(shade));
     self.note_drawn(note.into())
   }

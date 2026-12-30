@@ -233,9 +233,17 @@ get the same approval check and log. Each server can be switched on or off. The 
   values, or both.
 - The servers of Claude Code, Codex and dsh can be imported. When the app opens and has never shown this, it looks what they have, and
   if there is a server that simpleharness does not have, a window lists them, ticked. It comes once: that it was shown is kept in the
-  database, whatever the answer was. With nothing found it is not shown, and the next start looks again. Afterwards the last line of the
-  page MCP servers says how many are left there, with "Import", which opens the same window.
-  - The same server in several programs is one line. One whose name another server here already has says so in orange and is not ticked.
+  database, whatever the answer was. With nothing found it is not shown, and the next start looks again. It waits until no other dialog
+  is open and nobody has written for five seconds. Afterwards the last line of the page MCP servers says how many are left there, with
+  "Import", which opens the same window. The files are read again when the page opens. One that cannot be read holds nothing up at the
+  start, and the page says so.
+  - The same server in several programs is one line. One of a single project has the name of its folder behind the program, and works for
+    all projects once it is imported. One that is switched off there comes switched off.
+  - What cannot simply be taken says why in orange and is not ticked. A server whose name is taken, here or by another in the list, can
+    still be ticked and gets a free name, "Sentry 2". A kind that simpleharness does not know, such as `sse`, an entry that cannot be
+    read and one that needs a variable that is not set cannot be ticked.
+  - Of an address or a command the window shows no value that looks like a key, but `***`. The page and the question before a server is
+    removed do the same.
   - Keys and tokens come along, locked. A sign-in through the browser does not, and is made again. Nothing is read aloud, connected to or
     started before "Import", and nothing is changed in the other programs.
 

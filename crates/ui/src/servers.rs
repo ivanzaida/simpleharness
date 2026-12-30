@@ -424,9 +424,9 @@ pub fn card<Line: Into<Element>>(
   if lines.is_empty() {
     let empty = words.t("servers.none_yet");
     let empty = Text::new(&empty).variant(Type::Label.wrapped()).color(Shade::Soft);
-    lines.push(("none yet".into(), Column::new().padding(Space::Lg).child(empty)));
+    lines.push(("none-yet".into(), Column::new().padding(Space::Lg).child(empty)));
   }
-  lines.extend(last.map(|last| ("last lines".into(), last)));
+  lines.extend(last.map(|last| ("last-lines".into(), last)));
   lined(lines)
 }
 

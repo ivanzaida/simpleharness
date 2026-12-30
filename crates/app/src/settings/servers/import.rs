@@ -24,28 +24,20 @@ use crate::known::Known;
 use crate::place::{Dialog, Opened};
 
 const LOOKS_EVERY: Duration = Duration::from_secs(1);
-/// Whoever writes a message stops in it to think.
-const CALM: usize = 5;
+/// Somebody who writes a message.
+const STOPS_TO_THINK: Duration = Duration::from_secs(5);
 
 /// Once in the life of a window. The runner knows whether the person has seen it before.
 pub fn offers_at_start(desk: &Desk) -> AbortOnDropHandle<()> {
-  let desk_of_it = desk.clone();
-  AbortOnDropHandle::new(desk.runtime().spawn(async move {
-    let desk = desk_of_it;
+  let (desk, runtime) = (desk.clone(), desk.runtime().clone());
+  AbortOnDropHandle::new(runtime.spawn(async move {
     until(desk.known.has_begun(), |has_begun| *has_begun).await;
     let found = importable(&desk.known, true).await.unwrap_or_default();
     if found.servers.is_empty() {
       return;
     }
-    let is_free = || !desk.dialogs.is_open() && desk.keys.are_at_rest();
-    let writes = || {
-      let chat = desk.known.shown().get_untracked();
-      chat.in_box_untracked().text.with_untracked(|text| !text.is_empty())
-    };
-    let mut calm = if is_free() && !writes() { CALM } else { 0 };
-    while calm < CALM {
+    while desk.dialogs.is_open() || !desk.keys.have_rested(STOPS_TO_THINK) {
       desk.clock.after(LOOKS_EVERY).await;
-      calm = if is_free() { calm + 1 } else { 0 };
     }
     desk.dialogs.open_over(Dialog::ImportServers { found: found.into() });
   }))
