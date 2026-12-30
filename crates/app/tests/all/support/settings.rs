@@ -82,6 +82,7 @@ impl World {
         let at = self.place_of(&server)?;
         self.settings.servers.remove(at);
         self.servers.retain(|other| other.name != server);
+        self.takes_switches_back(&server);
       }
 
       Change::AddProject(folder) => {

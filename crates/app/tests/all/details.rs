@@ -24,7 +24,8 @@ use simpleharness_ui::theme::{Shade, Space};
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{
-  self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, LINKS, NOTES_SITE, claude, codex, csv_server_runs, deepseek_flash,
+  self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, LINKS, NOTES_SITE, PARSER, claude, codex, csv_server_runs,
+  deepseek_flash,
 };
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
@@ -878,4 +879,22 @@ fn details_stand_where_they_are_drawn() {
   screen.settle();
   let folder = screen.bounds("project-folder");
   assert_eq!((folder.x, folder.y, folder.width), (1232.0, 88.0, 280.0));
+}
+
+#[test]
+fn details_name_the_servers_that_are_on_in_this_chat() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage);
+  assert!(says(&screen, "servers").contains("GitHub"));
+  stage.chat(PARSER, |chat| {
+    _ = chat.listed.servers.insert("GitHub".to_owned(), false)
+  });
+  screen.settle();
+  assert!(says(&screen, "servers").contains("GitHub"));
+  stage.chat(CSV, |chat| _ = chat.listed.servers.insert("GitHub".to_owned(), false));
+  screen.until("it is off here", |screen| !says(screen, "servers").contains("GitHub"));
+  screen.open(PARSER);
+  screen.settle();
+  stage.chat(PARSER, |chat| chat.listed.servers.clear());
+  screen.until("it is on there", |screen| says(screen, "servers").contains("GitHub"));
 }

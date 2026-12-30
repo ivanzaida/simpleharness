@@ -5,6 +5,31 @@ Part of [the built-in tools](../tools.md).
 simpleharness connects to each server once, for all chats and all agents. Their tools pass the same door as the built-in ones:
 the same question before a call, the same log, the same Stop. The agents never see an address, a header or a key.
 
+## In which chats a server is on
+
+| Where you switch it | Holds for |
+|---|---|
+| the page MCP servers | all chats: those there are, also where you had switched this server otherwise before, and those that come |
+| the menu under the message box | this chat alone, with its helpers and with what its commands in JavaScript send |
+
+- The switch of a chat is kept with it, also over a restart. A chat that begins from it, or that an agent suggests there, takes it
+  along. In a new chat it holds for the one that begins with your first message.
+- If you give a server another name, the switches of the chats stay. If you remove it, they are gone, and one that you add is on
+  in all chats.
+- An agent neither finds nor calls a tool of a server that is off in its chat. This is looked at with each call and once more after
+  your yes, and also where the agent remembers a name from before. A call that runs while you switch the server off ends at once; those
+  of other chats go on. The agent reads:
+
+  ```
+  The server `github` is switched off in this chat. Go on without it. Only the user can switch it on, under the message box.
+  ```
+
+- A server that is off on the page and on in a chat is connected for that chat, and its tools are offered nowhere else. It is
+  connected while such a chat is open in a window, is at work, has a command in the background or waits with a planned message, and
+  is disconnected after that. If nobody had such a chat open, its turn waits up to 15 seconds for the server before it begins.
+- What is told of a server, such as how many tools are offered with every request, counts for each chat by what is on there.
+- "Sign in" and "Reconnect" are for all chats, wherever you press them.
+
 ## How the tools are called
 
 A tool is called `<server>__<tool>`, for example `github__create_issue`. Its description and its arguments are the server's own.
@@ -126,7 +151,7 @@ model is told its type and size.
 
 | State | Means |
 |---|---|
-| off | you have switched it off |
+| off | you have switched it off, and no chat that has it on needs it now |
 | connecting | it gets 60 seconds to answer and to tell its tools |
 | ready | with its tools, and how many were left out; when the server says that they are others now, they are asked for again, at most once a second |
 | needs a sign-in | it refused with `401`, also with a new token if you had signed in, and you have not set the header `Authorization` yourself |
