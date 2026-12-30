@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value as Json;
 use simpleharness_link::import::{Hurdle, Origin, Program};
 
-use super::entry::{Draft, Entry, Place, expanded, with_defaults};
+use super::entry::{Draft, Entry, Marked, Place, with_defaults, without_variables};
 use super::{LARGEST, LARGEST_OF_CLAUDE, Seen, folder_name};
 
 const SERVERS: &str = "mcpServers";
@@ -77,6 +77,7 @@ fn is_same_folder(one: &str, other: &str) -> bool {
 
 fn draft(entry: &Entry, folder: Option<&str>, is_on: bool) -> Result<Draft, Hurdle> {
   let kind = entry.text("type")?;
+  let mut marked = Marked::default();
   let variable = |name: &str| std::env::var(name).ok();
   let filled = |pairs: Vec<(String, String)>| {
     let filled = pairs
@@ -85,15 +86,12 @@ fn draft(entry: &Entry, folder: Option<&str>, is_on: bool) -> Result<Draft, Hurd
     filled.collect::<Vec<_>>()
   };
   let place = match (kind.as_deref(), entry.text("command")?) {
-    (None | Some("stdio"), Some(command)) => {
-      let arguments = entry.list("args")?.into_iter().map(|text| expanded(&text, variable));
-      Place::Program {
-        command: expanded(&command, variable)?,
-        arguments: arguments.collect::<Result<_, _>>()?,
-        folder: folder.map(str::to_owned),
-        environment: filled(entry.pairs("env")?),
-      }
-    }
+    (None | Some("stdio"), Some(command)) => Place::Program {
+      command: without_variables(&command, variable)?,
+      arguments: marked.all_expanded(entry.list("args")?, variable)?,
+      folder: folder.map(str::to_owned),
+      environment: filled(entry.pairs("env")?),
+    },
     (Some("http" | "streamable-http"), _) => {
       if entry.has("headersHelper") {
         return Err(Hurdle::Kind);
@@ -107,7 +105,7 @@ fn draft(entry: &Entry, folder: Option<&str>, is_on: bool) -> Result<Draft, Hurd
         None => None,
       };
       Place::Web {
-        address: expanded(&entry.needed("url")?, variable)?,
+        address: marked.expanded(&entry.needed("url")?, variable)?,
         headers: filled(entry.pairs("headers")?),
         client,
       }
@@ -117,6 +115,7 @@ fn draft(entry: &Entry, folder: Option<&str>, is_on: bool) -> Result<Draft, Hurd
   };
   Ok(Draft {
     is_on,
+    marked,
     seconds: entry.number("timeout")?.map(|milliseconds| milliseconds / 1000.0),
     place,
   })

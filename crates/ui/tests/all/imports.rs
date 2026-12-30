@@ -1,4 +1,4 @@
-use simpleharness_link::import::{Found, Importable, Origin, Program};
+use simpleharness_link::import::{Found, Hurdle, Importable, Origin, Program};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::imports::{left, row};
 use simpleharness_ui::rows::card;
@@ -66,6 +66,16 @@ fn line_is_there_only_while_something_is_left() {
   };
   assert_eq!(screen(Vec::new()), "");
   let codex = || vec![of(Program::Codex, None)];
+  let hindered = |name: &str| Found {
+    hurdle: Some(Hurdle::Kind),
+    ..found(name, codex())
+  };
+  assert!(screen(vec![hindered("A"), found("B", codex())]).contains("1 more in Codex"));
+  let only = screen(vec![hindered("A")]);
+  assert!(
+    only.contains("1 server in your other programs can’t be imported") && only.contains("Show"),
+    "{only}"
+  );
   let both = vec![of(Program::ClaudeCode, None), of(Program::ClaudeCode, Some("a"))];
   assert!(screen(vec![found("A", codex())]).contains("1 more in Codex"));
   assert!(screen(vec![found("A", codex()), found("B", both)]).contains("2 more in Claude Code and Codex"));

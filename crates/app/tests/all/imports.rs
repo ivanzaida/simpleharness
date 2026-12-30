@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use simpleharness::place::{Dialog, Page, Place};
@@ -191,16 +192,88 @@ fn servers_that_are_ticked_are_imported() {
 }
 
 #[test]
-fn nothing_is_imported_by_not_now_and_the_cross() {
+fn import_that_was_opened_by_hand_is_not_offered_again() {
+  let stage = stage(as_drawn());
+  let mut screen = Screen::on(&stage);
+  screen.click(BOX);
+  screen.write("a");
+  screen.key("b");
+  screen.settle();
+  let found = Arc::new(stage.world(|world| world.importable.clone()));
+  screen.desk.dialogs.open(Dialog::ImportServers { found });
+  opens(&mut screen);
+  screen.click("not-now");
+  screen.settle();
+  // As if the runner had not heard that it was seen.
+  stage.change(|world| world.saw_import = false);
+  for _ in 0..20 {
+    screen.wait(SECOND);
+    screen.settle();
+  }
+  assert!(!is_open(&screen));
+}
+
+#[test]
+fn import_that_waited_shows_what_is_there_by_then() {
+  let stage = stage(as_drawn());
+  let mut screen = Screen::on(&stage);
+  screen.click(BOX);
+  screen.write("a");
+  screen.key("b");
+  screen.settle();
+  stage.change(|world| world.saw_import = true);
+  for _ in 0..20 {
+    screen.wait(SECOND);
+    screen.settle();
+  }
+  assert!(!is_open(&screen), "another window has shown it");
+}
+
+#[test]
+fn only_the_row_that_is_ticked_is_drawn_again() {
   let stage = stage(as_drawn());
   let mut screen = page(&stage);
   screen.click("import-servers");
   opens(&mut screen);
-  screen.click("not-now");
+  screen.hover("import-tides");
   screen.settle();
-  assert!(!is_open(&screen));
-  assert_eq!(imported(&stage).len(), 0);
-  assert_eq!(stage.world(|world| world.importable.servers.len()), 5);
+  let renders = screen.renders(|screen| {
+    screen.click("import-tides");
+    screen.settle();
+  });
+  let of = |name: &str| {
+    let mut all = renders.iter().filter(|(own, _)| own.ends_with(name));
+    all.next().map_or(0, |(_, many)| *many)
+  };
+  assert_eq!((of("Line"), of("List"), of("Bottom")), (1, 0, 1), "{renders:?}");
+}
+
+#[test]
+fn nothing_is_imported_by_not_now_and_the_cross() {
+  for way in ["not-now", "dialog-close"] {
+    let stage = stage(as_drawn());
+    let mut screen = page(&stage);
+    screen.click("import-servers");
+    opens(&mut screen);
+    screen.click(way);
+    screen.settle();
+    assert!(!is_open(&screen), "{way}");
+    assert_eq!(imported(&stage).len(), 0, "{way}");
+    assert_eq!(stage.world(|world| world.importable.servers.len()), 5);
+  }
+}
+
+#[test]
+fn page_leads_to_the_reason_if_none_can_be_imported() {
+  let mut old = found("Old", "old.example", &[Program::Codex]);
+  old.hurdle = Some(Hurdle::Kind);
+  let stage = stage(vec![old]);
+  let mut screen = page(&stage);
+  assert!(screen.shows("1 server in your other programs can’t be imported"));
+  screen.click("import-servers");
+  opens(&mut screen);
+  assert!(screen.shows("this kind isn’t supported"));
+  assert!(screen.is_dimmed("import"));
 }
 
 #[test]
@@ -261,7 +334,13 @@ fn window_stays_with_the_reason_if_a_server_was_not_imported() {
   let mut screen = page(&stage);
   screen.click("import-servers");
   opens(&mut screen);
-  stage.change(|world| world.importable.servers.truncate(1));
+  screen.click("import-linear");
+  screen.settle();
+  stage.change(|world| {
+    world.importable.servers.truncate(2);
+    let new = found("New", "npx new", &[Program::Codex]);
+    world.importable.servers.push(new);
+  });
   stage.answers(|ask| match ask {
     Ask::Import(_) => Some(Ok(Reply::Imported(vec![Told::said(
       "`Harbours` was not imported: it is so.",
@@ -274,6 +353,13 @@ fn window_stays_with_the_reason_if_a_server_was_not_imported() {
   assert!(is_open(&screen));
   assert!(screen.shows("Import 1"), "the list is read anew");
   assert!(!screen.is_there("import-maps"));
+  assert_eq!(is_ticked(&mut screen, "harbours").as_deref(), Some("true"));
+  assert_eq!(
+    is_ticked(&mut screen, "linear").as_deref(),
+    Some("false"),
+    "it was left out"
+  );
+  assert_eq!(is_ticked(&mut screen, "new").as_deref(), Some("false"));
 }
 
 #[test]

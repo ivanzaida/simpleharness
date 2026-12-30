@@ -1,13 +1,20 @@
 use serde_json::Value as Json;
-use simpleharness_link::server::may_be_secret;
+use simpleharness_link::server::{ServerPlace, may_be_secret};
 
 const STARTERS: [&str; 14] = [
   "bun", "bunx", "deno", "docker", "node", "npm", "npx", "pipx", "pnpm", "python", "python3", "uv", "uvx", "yarn",
 ];
 const SAY_NOTHING: [&str; 6] = ["-y", "--yes", "-q", "--quiet", "-m", "-u"];
 
+pub(super) fn of(place: &ServerPlace) -> String {
+  match place {
+    ServerPlace::Web { url, .. } => site(url.as_str()).unwrap_or_default(),
+    ServerPlace::Program { command, arguments, .. } => program(command, arguments.iter().map(String::as_str)),
+  }
+}
+
 /// So that a person knows it again. Of the arguments only what a known program starts, for a key can be anywhere.
-pub(super) fn place(json: &Json) -> String {
+pub(super) fn of_unusable(json: &Json) -> String {
   let text = |name: &str| json.get(name).and_then(Json::as_str);
   match (text("command"), text("url")) {
     (Some(command), _) => {
@@ -76,7 +83,7 @@ fn plain(what: &str) -> &str {
 mod tests {
   use serde_json::json;
 
-  use super::place;
+  use super::of_unusable;
 
   #[test]
   fn places_are_short_and_hold_no_secret() {
@@ -107,7 +114,7 @@ mod tests {
       (json!({"command": "cmd", "args": ["/c", "npx x --key abc"]}), "cmd"),
       (json!(7), ""),
     ] {
-      assert_eq!(place(&json), expected);
+      assert_eq!(of_unusable(&json), expected);
     }
   }
 }

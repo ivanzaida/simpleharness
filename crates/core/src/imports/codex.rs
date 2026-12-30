@@ -3,7 +3,7 @@ use std::path::Path;
 use serde_json::Value as Json;
 use simpleharness_link::import::{Hurdle, Origin, Program};
 
-use super::entry::{Draft, Entry, Place};
+use super::entry::{Draft, Entry, Marked, Place};
 use super::{LARGEST, Seen};
 
 pub(super) fn look(folder: &Path, seen: &mut Seen) {
@@ -63,6 +63,7 @@ fn draft(entry: &Entry) -> Result<Draft, Hurdle> {
   };
   Ok(Draft {
     is_on: entry.is_so("enabled")?.unwrap_or(true),
+    marked: Marked::default(),
     seconds: entry.number("tool_timeout_sec")?,
     place,
   })

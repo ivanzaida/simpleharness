@@ -32,7 +32,6 @@ impl Found {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Origin {
   pub program: Program,
-  /// The name of its folder, if the server is for one project only.
   #[serde(default)]
   pub project: Option<String>,
 }
@@ -58,7 +57,6 @@ impl Program {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Hurdle {
-  /// It gets another name if it is imported.
   SameName,
   Kind,
   Unreadable,

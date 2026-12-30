@@ -24,7 +24,7 @@ pub(super) use self::connection::{Listed, all_pages, short};
 pub(super) use self::message::Missing;
 pub(super) use self::tool::{LONGEST_ANSWER, Said, cut};
 pub(crate) use self::tool::{behind, meant_in_role};
-pub(crate) use self::values::Hidden;
+pub(crate) use self::values::{Hidden, opened, percent_decoded};
 pub use self::words::ServerWords;
 use super::{Field, Lasts, Server, ServerPlace, ServerState, ServerStatus, ServerTool, SignIn, SignInError};
 use crate::agent::Browser;
@@ -401,8 +401,10 @@ impl Link {
     };
     let hidden = Hidden::default();
     // An error can name the address or the arguments.
-    let secrets = server.place.secrets();
-    secrets.into_iter().for_each(|secret| hidden.add(&Secret::new(secret)));
+    for secret in server.place.secrets() {
+      hidden.add(&Secret::new(percent_decoded(&secret)));
+      hidden.add(&Secret::new(secret));
+    }
     // Until the keys were asked. Whoever only switches a server off is not to see their sign-in go and come back.
     let signed_in = before.is_some_and(|before| match (&before.sign_in, &sign_in) {
       (Some(known), Some(sign_in)) => known.is(sign_in) && locked(&before.now).signed_in,

@@ -75,7 +75,8 @@ pub fn left(
   let programs: Vec<&str> = programs.into_iter().map(Program::name).collect();
   let many = left.len();
   let says = match &*programs {
-    [] => None,
+    [] if found.servers.is_empty() => None,
+    [] => Some(words.t_count("imports.hindered", found.servers.len())),
     [first] => Some(words.t_count_args("imports.left.one_program", many, [("first", *first)])),
     [first, second] => {
       let named = [("first", *first), ("second", *second)];
@@ -89,6 +90,10 @@ pub fn left(
   if says.is_none() && found.unread.is_empty() {
     return None;
   }
+  let opens = match many {
+    0 => words.t("imports.show"),
+    _ => words.t("imports.import"),
+  };
   let line = says.map(|says| {
     Row::new()
       .width(Dimension::Pct(100.0))
@@ -100,12 +105,7 @@ pub fn left(
           .color(Shade::Soft)
           .flex(1.0),
       )
-      .child(
-        quiet(&words.t("imports.import"))
-          .size(ButtonSize::Sm)
-          .id(IMPORT)
-          .on_click(on_import),
-      )
+      .child(quiet(&opens).size(ButtonSize::Sm).id(IMPORT).on_click(on_import))
   });
   let unread = found
     .unread

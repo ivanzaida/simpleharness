@@ -1751,6 +1751,44 @@ async fn servers_repeat_no_secret() {
 }
 
 #[tokio::test]
+async fn servers_get_what_is_locked_in_an_address_and_an_argument_and_nobody_else_does() {
+  let web = Web::start(&["search"]).await;
+  let chat = Chat::new();
+  let mut called = web.server("web");
+  let ServerPlace::Web { url, .. } = &mut called.place else {
+    unreachable!()
+  };
+  url.set_query(Some("page=1&api_key=(locked:0a)"));
+  let mut refuses = program("program", "refuses its last argument", Vec::new());
+  let ServerPlace::Program { arguments, .. } = &mut refuses.place else {
+    unreachable!()
+  };
+  arguments.push("--token=(locked:0b)".into());
+  let without = Server {
+    name: "without".into(),
+    ..refuses.clone()
+  };
+  chat.keys.write("server/0a", &Secret::new("a%20made-up-key")).unwrap();
+  chat.servers.set(vec![called, without]);
+  chat.ready("web").await;
+  assert_eq!(web.heard("initialize")[0].query, "page=1&api_key=a%20made-up-key");
+  let (why, _) = chat.failed("without", false).await;
+  assert_eq!(why, "A locked value is no longer there. Type it in again.");
+
+  chat
+    .keys
+    .write("server/0b", &Secret::new("one-more-made-up-key"))
+    .unwrap();
+  chat.servers.set(vec![refuses]);
+  let (_, output) = chat.failed("program", false).await;
+  let letters = "--token=one-more-made-up-key".len();
+  assert!(
+    output.contains(&format!("{letters} letters are too many in --token=[hidden]")),
+    "{output}"
+  );
+}
+
+#[tokio::test]
 async fn servers_repeat_no_piece_of_a_secret_that_was_cut() {
   let log = Log::default();
   let _second = tracing::Dispatch::new(Log::default());

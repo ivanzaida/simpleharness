@@ -1,4 +1,8 @@
 {
+  "hindered": {
+    "one": "{{count}} server in your other programs can’t be imported",
+    "other": "{{count}} servers in your other programs can’t be imported"
+  },
   "import": "Import",
   "in_project": "{{program}} ({{project}})",
   "left": {
@@ -18,6 +22,7 @@
   "needs": "needs the variable {{name}}",
   "not_supported": "this kind isn’t supported",
   "same_name": "another one has this name",
+  "show": "Show",
   "sign_in_again": "{{programs}}, sign in again",
   "unreadable": "can’t be read"
 }

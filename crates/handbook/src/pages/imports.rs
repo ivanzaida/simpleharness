@@ -120,6 +120,11 @@ fn draw(ctx: &mut Ctx) -> Element {
       .within(COLUMN, "In several", line(five(), &[]))
       .within(
         COLUMN,
+        "None can be imported",
+        line(vec![hindered(Hurdle::Kind, "Old", "old.example")], &[]),
+      )
+      .within(
+        COLUMN,
         "One cannot be read",
         line(
           of(Program::ClaudeCode),

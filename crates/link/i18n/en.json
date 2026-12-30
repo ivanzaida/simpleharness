@@ -571,6 +571,7 @@
     "has_our_name": "The agents know simpleharness's own tools as `{{name}}`, so no server can be called that. Take another name.",
     "is_there": "There is a server `{{name}}` already. Take another name.",
     "value_gone": "A locked value is no longer there. Type it in again.",
+    "value_not_read": "A locked value cannot be read: {{why}}.",
     "values_of_another": "The locked values were typed in for another address or command, and would now go to this one. Type them in again.",
     "no_time": "A call to a server needs some time. Give it a second at least.",
     "too_much_time": "A call to a server can take 24 hours at most.",

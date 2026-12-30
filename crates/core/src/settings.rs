@@ -25,7 +25,7 @@ use url::Url;
 use crate::accounts;
 use crate::agent::{Agent, Browser};
 use crate::keys::Keys;
-use crate::mcp::servers::Hidden;
+use crate::mcp::servers::{self, Hidden};
 use crate::mcp::{Client, ServerPlace, SignIn};
 use crate::secret::Secret;
 use crate::store::{Store, StoreError};
@@ -198,6 +198,16 @@ impl SettingsStore {
       }
     }
     hidden.has_key(text)
+  }
+
+  /// It blocks. One whose locked values cannot be read stays as it is.
+  pub(crate) fn opened_servers(&self) -> Vec<ServerPlace> {
+    let settings = self.now();
+    let opened = |place: &ServerPlace| servers::opened(place, &*self.outside.keys, &Hidden::default());
+    let places = settings.servers.iter().map(|server| &server.place);
+    places
+      .map(|place| opened(place).unwrap_or_else(|_| place.clone()))
+      .collect()
   }
 
   /// Whoever is slow gets the latest.

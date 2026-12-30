@@ -85,7 +85,7 @@ fn locked(server: &Server) -> usize {
   };
   let is_locked = |value: &Value| matches!(value, Value::Locked(_));
   let fields = fields.iter().filter(|field| is_locked(&field.value)).count();
-  fields + usize::from(client.is_some_and(|client| client.secret.is_some()))
+  fields + server.place.marked().len() + usize::from(client.is_some_and(|client| client.secret.is_some()))
 }
 
 #[derive(Clone, PartialEq)]

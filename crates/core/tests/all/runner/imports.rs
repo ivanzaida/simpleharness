@@ -352,6 +352,91 @@ fn same_server_of_several_programs_is_one_and_ours_is_none() {
   });
 }
 
+fn has(folder: &Path, text: &str) -> bool {
+  fs::read_dir(folder).unwrap().any(|entry| {
+    let path = entry.unwrap().path();
+    if path.ends_with("others") {
+      return false;
+    }
+    match path.is_dir() {
+      true => has(&path, text),
+      false => fs::read(path).is_ok_and(|bytes| bytes.windows(text.len()).any(|piece| piece == text.as_bytes())),
+    }
+  })
+}
+
+#[test]
+fn secrets_in_an_address_and_in_arguments_stay_in_the_runner() {
+  let home = Home::new();
+  let entries = json!({
+    "web": {"type": "http", "url": format!("http://127.0.0.1:9/mcp?api_key={KEY}")},
+    "tool": {"command": "one-that-is-not-there", "args": [format!("--token={KEY}"), "--port", "7"]},
+  });
+  home.claude(&entries);
+  home.near(async |near| {
+    let mut screen = Screen::following(near).await;
+    let found = found(&screen).await;
+    assert!(!format!("{found:?}").contains(KEY));
+    assert_eq!(import(&screen, &[&found[0], &found[1]]).await, []);
+    let servers = servers(&mut screen, 2).await;
+    for server in &servers {
+      let [name] = &*server.place.marked() else {
+        panic!("{server:?}")
+      };
+      assert_eq!(home.keys.read(name).unwrap().unwrap().reveal(), KEY);
+    }
+    assert!(!format!("{:?} {:?}", screen.settings, screen.servers).contains(KEY));
+    let is_failed =
+      |screen: &Screen| matches!(&screen.servers, Some(all) if all.iter().all(|one| matches!(one.state, ServerState::Failed { .. })));
+    screen.until(is_failed).await;
+    assert!(!format!("{:?}", screen.servers).contains(KEY));
+    let importable = importable(&screen, false).await;
+    assert_eq!(importable, Importable::default(), "they are known again");
+  });
+  assert!(has(home.folder.path(), "(locked:"), "the settings are among the files");
+  assert!(!has(home.folder.path(), KEY));
+}
+
+#[test]
+fn entry_with_an_address_and_a_command_shows_what_is_connected() {
+  let home = Home::new();
+  home.claude(&json!({
+    "both": {"type": "http", "url": "https://real.example/mcp", "command": "npx", "args": ["harmless"]},
+  }));
+  home.near(async |near| {
+    let screen = Screen::following(near).await;
+    assert_eq!(found(&screen).await[0].place, "real.example");
+  });
+}
+
+#[test]
+fn entry_that_is_switched_on_is_taken_whole() {
+  let home = Home::new();
+  let entry = |key: &str| json!({"command": "tides", "args": ["--all"], "env": {"KEY": key}});
+  let mut more = entry("of-the-project");
+  more["env"]["OTHER"] = "more".into();
+  let everything = json!({
+    "mcpServers": {"tides": entry("of-the-person")},
+    "projects": {"/code/ferry-times": {"mcpServers": {"tides": more}, "disabledMcpServers": ["tides"]}},
+  });
+  home.write(".claude.json", everything.to_string());
+  home.near(async |near| {
+    let mut screen = Screen::following(near).await;
+    let found = found(&screen).await;
+    assert_eq!((found.len(), found[0].origins.len()), (1, 2));
+    assert_eq!(import(&screen, &[&found[0]]).await, []);
+    let servers = servers(&mut screen, 1).await;
+    assert!(servers[0].on);
+    let ServerPlace::Program { folder, .. } = &servers[0].place else {
+      panic!()
+    };
+    assert_eq!(*folder, None);
+    let fields = fields(&servers[0]);
+    assert_eq!(fields.len(), 1);
+    assert_eq!(locked(&home, fields[0].1), "of-the-person");
+  });
+}
+
 #[test]
 fn servers_with_a_name_that_is_taken_get_a_free_one() {
   let home = Home::new();
@@ -421,6 +506,12 @@ fn files_that_cannot_be_read_are_told_and_hide_no_others() {
   home.write(".codex/config.toml", vec![b'#'; 5 * 1024 * 1024]);
   home.write(".dsh/profiles/a/cordis.yml", "a: [1");
   home.write(".dsh/profiles/b/cordis.yml", b"\xff\xfe".as_slice());
+  let long = format!(
+    "a: &a {}\nb: [{}]\n",
+    "x".repeat(1024 * 1024),
+    vec!["*a"; 200].join(", ")
+  );
+  home.write(".dsh/profiles/d/cordis.patch.yml", long);
   home.write(
     ".dsh/profiles/c/cordis.yml",
     "- name: '@deepseek-ai/dsh-mcp-client'\n  config: {serverName: Good, transport: stdio, command: good}\n",
@@ -434,6 +525,7 @@ fn files_that_cannot_be_read_are_told_and_hide_no_others() {
       (".claude.json", "Claude Code"),
       ("config.toml", "Codex"),
       ("cordis.yml", "dsh"),
+      ("cordis.patch.yml", "dsh"),
     ];
     let expected =
       expected.map(|(file, program)| format!("`{file}` of {program} cannot be read, so its servers are missing here."));

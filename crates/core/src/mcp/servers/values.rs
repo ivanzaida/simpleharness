@@ -1,9 +1,12 @@
+use std::path::Path;
+
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
+use url::{ParseError, form_urlencoded};
 
 pub use crate::hidden::{Hidden, MARK};
 use crate::keys::Keys;
-use crate::mcp::{Field, Value};
+use crate::mcp::{Field, ServerPlace, Value};
 use crate::secret::Secret;
 
 /// A line of one pipe must not get into the middle of one of the other: a hidden value that is torn in two would not
@@ -70,17 +73,33 @@ pub enum Kind {
 
 /// It blocks for a moment. The error names the field, never its value.
 pub fn fill(kind: Kind, fields: &[Field], keys: &dyn Keys, hidden: &Hidden) -> Result<Vec<(String, Secret)>, Told> {
-  let variable = |name: &str| std::env::var(name).ok();
+  fill_from(kind, fields, keys, hidden, |name| std::env::var(name).ok())
+}
+
+fn fill_from(
+  kind: Kind,
+  fields: &[Field],
+  keys: &dyn Keys,
+  hidden: &Hidden,
+  variable: impl Fn(&str) -> Option<String>,
+) -> Result<Vec<(String, Secret)>, Told> {
   let needs = |field: &Field, needed: String| match kind {
     Kind::Header => told!("server.header_needs", name = &field.name, needed),
     Kind::Variable => told!("server.variable_needs", name = &field.name, needed),
   };
   let value = |field: &Field| match &field.value {
-    Value::Open(text) => filled(text, variable)
-      .map(Secret::new)
-      .map_err(|needed| needs(field, needed)),
+    Value::Open(text) => filled(text, |name| {
+      variable(name).inspect(|value| {
+        // It says where something lies, and most errors name a path.
+        if !Path::new(value).is_absolute() {
+          hidden.add(&Secret::new(value));
+        }
+      })
+    })
+    .map(Secret::new)
+    .map_err(|needed| needs(field, needed)),
     Value::Locked(key) => match keys.read(key) {
-      Ok(Some(secret)) => locked(&secret, hidden, variable).map_err(|needed| needs(field, needed)),
+      Ok(Some(secret)) => locked(&secret, hidden, &variable).map_err(|needed| needs(field, needed)),
       Ok(None) => Err(match kind {
         Kind::Header => told!("server.header_gone", name = &field.name),
         Kind::Variable => told!("server.variable_gone", name = &field.name),
@@ -95,6 +114,38 @@ pub fn fill(kind: Kind, fields: &[Field], keys: &dyn Keys, hidden: &Hidden) -> R
     .iter()
     .map(|field| Ok((field.name.clone(), value(field)?)))
     .collect()
+}
+
+/// It blocks for a moment. The place with the locked values in its address and its arguments, for nobody but the server.
+pub fn opened(place: &ServerPlace, keys: &dyn Keys, hidden: &Hidden) -> Result<ServerPlace, Told> {
+  let mut opened = place.clone();
+  opened
+    .exchange_marks(|name| match keys.read(name) {
+      Ok(Some(value)) => {
+        hidden.add(&value);
+        // In an address it is written with escapes, and a server may repeat it without them.
+        hidden.add(&Secret::new(percent_decoded(value.reveal())));
+        Ok(value.reveal().to_owned())
+      }
+      Ok(None) => Err(NotOpened(told!("server.value_gone"))),
+      Err(error) => Err(NotOpened(told!("server.value_not_read", why = &error))),
+    })
+    .map_err(|NotOpened(why)| why)?;
+  Ok(opened)
+}
+
+struct NotOpened(Told);
+
+impl From<ParseError> for NotOpened {
+  fn from(_: ParseError) -> Self {
+    Self(told!("server.value_gone"))
+  }
+}
+
+pub(crate) fn percent_decoded(text: &str) -> String {
+  let pair = format!("a={}", text.replace('+', "%2B").replace('&', "%26"));
+  let decoded = form_urlencoded::parse(pair.as_bytes()).next();
+  decoded.map(|(_, text)| text.into_owned()).unwrap_or_default()
 }
 
 /// A server may repeat what a variable holds without the rest of the value, so that is hidden by itself as well.
@@ -134,7 +185,8 @@ fn is_name(name: &str) -> bool {
 mod tests {
   use serde_json::json;
 
-  use super::{Hidden, Tail, filled, locked};
+  use super::{Hidden, Kind, Tail, fill_from, filled, locked};
+  use crate::mcp::{Field, Value};
   use crate::secret::Secret;
 
   fn hidden(secret: &str) -> Hidden {
@@ -177,6 +229,36 @@ mod tests {
     }
     let missing = locked(&Secret::new("a-secret ${OTHER}"), &hidden, variable);
     assert_eq!(missing.unwrap_err(), "OTHER");
+  }
+
+  #[test]
+  fn servers_hide_what_an_open_value_gets_from_a_variable() {
+    struct None;
+    impl crate::keys::Keys for None {
+      fn read(&self, _: &str) -> std::io::Result<Option<Secret>> {
+        unreachable!()
+      }
+      fn write(&self, _: &str, _: &Secret) -> std::io::Result<()> {
+        unreachable!()
+      }
+      fn remove(&self, _: &str) -> std::io::Result<()> {
+        unreachable!()
+      }
+    }
+    let folder = std::env::temp_dir().display().to_string();
+    let variable = |name: &str| match name {
+      "TOKEN" => Some("token-of-the-user".to_owned()),
+      _ => Some(folder.clone()),
+    };
+    let fields = ["Bearer ${TOKEN}", "${FOLDER}"].map(|text| Field {
+      name: "A".into(),
+      value: Value::Open(text.into()),
+    });
+    let hidden = Hidden::default();
+    let filled = fill_from(Kind::Variable, &fields, &None, &hidden, variable).unwrap();
+    assert_eq!(filled[0].1.reveal(), "Bearer token-of-the-user");
+    assert_eq!(hidden.text("token-of-the-user?".into()), "[hidden]?");
+    assert_eq!(hidden.text(folder.clone()), folder);
   }
 
   #[test]

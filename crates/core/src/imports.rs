@@ -22,7 +22,7 @@ use simpleharness_link::told::Told;
 use crate::agent::ToolAccess;
 use crate::mcp::{Server, ServerPlace};
 use crate::settings::edit::is_same_name;
-use entry::{Draft, Entry};
+use entry::{Draft, Entry, Ready};
 
 /// Claude Code keeps there as well what was typed in each project.
 const LARGEST_OF_CLAUDE: u64 = 32 * 1024 * 1024;
@@ -89,7 +89,7 @@ struct Candidate {
   origin: Origin,
   place: String,
   mark: u64,
-  form: Result<ServerForm, Hurdle>,
+  ready: Result<Ready, Hurdle>,
 }
 
 pub struct Offered {
@@ -102,13 +102,17 @@ impl Seen {
     if self.entries.len() == MOST_SERVERS {
       return;
     }
-    let form = Entry::of(json).and_then(|entry| draft(&entry)?.into_form(name));
+    let ready = Entry::of(json).and_then(|entry| draft(&entry)?.into_form(name));
+    let place = match &ready {
+      Ok(ready) => short::of(&ready.form.server.place),
+      Err(_) => short::of_unusable(json),
+    };
     self.entries.push(Candidate {
       name: name.trim().to_owned(),
       mark: MARKS.hash_one((name, json.to_string(), &origin)),
-      place: short::place(json),
+      place,
       origin,
-      form,
+      ready,
     });
   }
 
@@ -149,12 +153,13 @@ impl Seen {
     }
   }
 
-  pub fn offered(self, ours: &[Server]) -> (Vec<Offered>, Vec<Told>) {
+  /// `opened` are the places of `ours` with what is locked in them.
+  pub fn offered(self, ours: &[Server], opened: &[ServerPlace]) -> (Vec<Offered>, Vec<Told>) {
     let mut groups: Vec<(Same, Vec<Candidate>)> = Vec::new();
-    let ours_are: Vec<Same> = ours.iter().map(|server| Same::of(&server.place)).collect();
+    let ours_are: Vec<Same> = opened.iter().map(Same::of).collect();
     for candidate in self.entries {
-      let same = match &candidate.form {
-        Ok(form) => Same::of(&form.server.place),
+      let same = match &candidate.ready {
+        Ok(ready) => Same::of(&ready.as_written),
         Err(hurdle) => Same::Hindered(candidate.name.clone(), candidate.place.clone(), hurdle.clone()),
       };
       if ours_are.contains(&same) {
@@ -230,20 +235,21 @@ fn offer(group: Vec<Candidate>) -> Option<Offered> {
   origins.sort();
   origins.dedup();
   let marks: Vec<u64> = group.iter().map(|one| one.mark).collect();
-  let is_on = group
-    .iter()
-    .any(|one| one.form.as_ref().is_ok_and(|form| form.server.on));
+  // One is taken whole: the keys, the folder and the switch of an entry belong together.
+  let rank = |one: &Candidate| {
+    let server = one.ready.as_ref().ok().map(|ready| &ready.form.server);
+    server.map(|server| (server.on, fields(&server.place)))
+  };
   let name = group.first()?.name.clone();
-  let values = |one: &Candidate| one.form.as_ref().map_or(0, |form| fields(&form.server.place));
-  let mut best = group
+  let best = group
     .into_iter()
-    .reduce(|best, one| if values(&one) > values(&best) { one } else { best })?;
-  if let Ok(form) = &mut best.form {
-    form.server.on = is_on;
+    .reduce(|best, one| if rank(&one) > rank(&best) { one } else { best })?;
+  let hurdle = best.ready.as_ref().err().cloned();
+  let form = best.ready.ok().map(|ready| {
+    let mut form = ready.form;
     form.server.name.clone_from(&name);
-  }
-  let hurdle = best.form.as_ref().err().cloned();
-  let form = best.form.ok();
+    form
+  });
   Some(Offered {
     found: Found {
       id: format!("{:016x}", MARKS.hash_one(marks)),
@@ -269,7 +275,7 @@ fn signs_in_again(place: &ServerPlace) -> bool {
   match place {
     ServerPlace::Web { url, headers, .. } => {
       let has_key = headers.iter().any(|field| names_a_secret(&field.name));
-      !has_key && !crate::here::is_here(url) && place.secrets().is_empty()
+      !has_key && !crate::here::is_here(url) && place.marked().is_empty()
     }
     ServerPlace::Program { .. } => false,
   }

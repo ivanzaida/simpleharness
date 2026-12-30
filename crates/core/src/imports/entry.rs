@@ -1,13 +1,16 @@
 use std::collections::BTreeMap;
+use std::convert::Infallible;
 use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value as Json};
 use simpleharness_link::import::Hurdle;
+use simpleharness_link::server::{exchange_marks, mark, may_be_secret, names_a_secret};
 use simpleharness_link::settings::{ServerForm, Typed};
-use url::Url;
+use url::{ParseError, Url};
 
+use crate::mcp::servers::percent_decoded;
 use crate::mcp::{Client, Field, Server, ServerPlace, Value};
 use crate::settings::edit::is_web;
 
@@ -15,8 +18,55 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 
 pub(super) struct Entry<'a>(&'a Map<String, Json>);
 
+/// The secrets that a text got from variables. In it stands a mark for each.
+#[derive(Default)]
+pub(super) struct Marked(Vec<String>);
+
+impl Marked {
+  pub fn expanded(&mut self, text: &str, variable: impl Fn(&str) -> Option<String>) -> Result<String, Hurdle> {
+    filled_in(text, variable, |name, value| {
+      match !value.is_empty() && (names_a_secret(name) || may_be_secret(&value)) {
+        true => self.mark(value),
+        false => value,
+      }
+    })
+  }
+
+  pub fn all_expanded(
+    &mut self,
+    texts: Vec<String>,
+    variable: impl Fn(&str) -> Option<String> + Copy,
+  ) -> Result<Vec<String>, Hurdle> {
+    let expanded = texts.iter().map(|text| self.expanded(text, variable));
+    expanded.collect()
+  }
+
+  fn mark(&mut self, secret: String) -> String {
+    self.0.push(secret);
+    mark(&format!("expanded-{}", self.0.len() - 1))
+  }
+
+  fn opened(&self, text: &str) -> String {
+    let secret = |name: &str| {
+      let number = name
+        .rsplit_once('-')
+        .and_then(|(_, number)| number.parse::<usize>().ok());
+      Ok::<_, Infallible>(number.and_then(|at| self.0.get(at)).cloned().unwrap_or_default())
+    };
+    let Ok(opened) = exchange_marks(text, secret);
+    opened
+  }
+}
+
+/// It has no `Debug`: both hold keys.
+pub(super) struct Ready {
+  pub form: ServerForm,
+  pub as_written: ServerPlace,
+}
+
 pub(super) struct Draft {
   pub is_on: bool,
+  pub marked: Marked,
   pub seconds: Option<f64>,
   pub place: Place,
 }
@@ -122,23 +172,26 @@ fn written(value: &Json) -> Result<String, Hurdle> {
 }
 
 impl Draft {
-  pub fn into_form(self, name: &str) -> Result<ServerForm, Hurdle> {
+  pub fn into_form(self, name: &str) -> Result<Ready, Hurdle> {
     if name.trim().is_empty() {
       return Err(Hurdle::Unreadable);
     }
+    let marked = self.marked;
     let mut typed = BTreeMap::new();
     let mut lock = |value: String| {
-      let name = format!("imported {}", typed.len());
+      let name = format!("server/imported-{}", typed.len());
       typed.insert(name.clone(), Typed::new(value));
       name
     };
-    let place = match self.place {
+    let mut place = match self.place {
       Place::Web {
         address,
         mut headers,
         client,
       } => {
-        let mut url = Url::parse(address.trim()).map_err(|_| Hurdle::Unreadable)?;
+        // A variable can hold the host, or all of the address, where no mark can stand.
+        let url = Url::parse(address.trim()).or_else(|_| Url::parse(marked.opened(&address).trim()));
+        let mut url = url.map_err(|_| Hurdle::Unreadable)?;
         if let Some(signed_in) = taken_out(&mut url)
           && !headers
             .iter()
@@ -174,6 +227,17 @@ impl Draft {
         }
       }
     };
+    let mut as_written = place.clone();
+    as_written.exchange_marks(|name| Ok::<_, NoAddress>(marked.opened(&mark(name))))?;
+    let mut lock_text = |text: &str| mark(&lock(marked.opened(text)));
+    place.replace_secrets(&mut lock_text);
+    place.exchange_marks(|name| {
+      let name = mark(name);
+      Ok::<_, NoAddress>(match name.contains("(locked:expanded-") {
+        true => lock_text(&name),
+        false => name,
+      })
+    })?;
     let timeout = self.seconds.filter(|seconds| *seconds > 0.0);
     let timeout = timeout.map(|seconds| Duration::try_from_secs_f64(seconds).unwrap_or(Duration::MAX));
     let server = Server {
@@ -184,7 +248,24 @@ impl Draft {
         .unwrap_or(TIMEOUT)
         .clamp(*Server::TIMEOUTS.start(), *Server::TIMEOUTS.end()),
     };
-    Ok(ServerForm { server, typed })
+    Ok(Ready {
+      form: ServerForm { server, typed },
+      as_written,
+    })
+  }
+}
+
+struct NoAddress;
+
+impl From<ParseError> for NoAddress {
+  fn from(_: ParseError) -> Self {
+    Self
+  }
+}
+
+impl From<NoAddress> for Hurdle {
+  fn from(_: NoAddress) -> Self {
+    Self::Unreadable
   }
 }
 
@@ -222,15 +303,10 @@ fn taken_out(url: &mut Url) -> Option<String> {
   if url.username().is_empty() && url.password().is_none() {
     return None;
   }
-  let plain = |text: &str| {
-    let pairs = format!("a={}", text.replace('+', "%2B").replace('&', "%26"));
-    let plain = url::form_urlencoded::parse(pairs.as_bytes()).next();
-    plain.map(|(_, text)| text.into_owned()).unwrap_or_default()
-  };
   let who = format!(
     "{}:{}",
-    plain(url.username()),
-    plain(url.password().unwrap_or_default())
+    percent_decoded(url.username()),
+    percent_decoded(url.password().unwrap_or_default())
   );
   let _ = url.set_password(None);
   let _ = url.set_username("");
@@ -256,18 +332,26 @@ fn next_variable(text: &str) -> (Part<'_>, &str) {
   ((text, None), "")
 }
 
-pub(super) fn expanded(text: &str, variable: impl Fn(&str) -> Option<String>) -> Result<String, Hurdle> {
-  let (mut expanded, mut rest) = (String::new(), text);
+fn filled_in(
+  text: &str,
+  variable: impl Fn(&str) -> Option<String>,
+  mut with: impl FnMut(&str, String) -> String,
+) -> Result<String, Hurdle> {
+  let (mut filled, mut rest) = (String::new(), text);
   loop {
     let ((before, found), after) = next_variable(rest);
-    expanded += before;
+    filled += before;
     let Some((name, otherwise)) = found else {
-      return Ok(expanded);
+      return Ok(filled);
     };
     let value = variable(name).or_else(|| otherwise.map(str::to_owned));
-    expanded += &value.ok_or_else(|| Hurdle::Needs(name.to_owned()))?;
+    filled += &with(name, value.ok_or_else(|| Hurdle::Needs(name.to_owned()))?);
     rest = after;
   }
+}
+
+pub(super) fn without_variables(text: &str, variable: impl Fn(&str) -> Option<String>) -> Result<String, Hurdle> {
+  filled_in(text, variable, |_, value| value)
 }
 
 /// Our own servers know `${NAME}` and nothing for one that is not set.
@@ -303,8 +387,14 @@ mod tests {
       ("${GONE}", Err(Hurdle::Needs("GONE".into()))),
       ("${ ${SET}", Ok("${ here")),
       ("$SET ${", Ok("$SET ${")),
+      ("--x=${SET_TOKEN:-abc}", Ok("--x=(locked:expanded-0)")),
     ] {
-      assert_eq!(expanded(text, variable), expected.map(str::to_owned));
+      let mut marked = Marked::default();
+      assert_eq!(marked.expanded(text, variable), expected.map(str::to_owned));
+      assert_eq!(
+        marked.opened("--x=(locked:expanded-0)") == "--x=abc",
+        !marked.0.is_empty()
+      );
     }
   }
 
@@ -335,5 +425,71 @@ mod tests {
     assert_eq!(url.as_str(), "https://a.example/mcp");
     assert_eq!(header, format!("Basic {}", STANDARD.encode("me:a b+c&")));
     assert_eq!(taken_out(&mut url), None);
+  }
+
+  fn ready(place: Place, marked: Marked) -> Ready {
+    let draft = Draft {
+      is_on: true,
+      marked,
+      seconds: None,
+      place,
+    };
+    draft.into_form("a").ok().unwrap()
+  }
+
+  #[test]
+  fn secrets_of_an_address_and_of_arguments_are_locked() {
+    let mut marked = Marked::default();
+    let mut filled = |text: &str| {
+      let value = |name: &str| Some(format!("value-of-{name}"));
+      marked.expanded(text, value).unwrap()
+    };
+    let arguments = ["--token=abc", "x-${GITHUB_TOKEN}", "--key", "a${MY_TOKEN}b", "${PLAIN}"].map(&mut filled);
+    let place = Place::Program {
+      command: "npx".into(),
+      arguments: arguments.into(),
+      folder: None,
+      environment: Vec::new(),
+    };
+    let Ready { form, as_written } = ready(place, marked);
+    let ServerPlace::Program { arguments, .. } = &as_written else {
+      panic!()
+    };
+    let written = [
+      "--token=abc",
+      "x-value-of-GITHUB_TOKEN",
+      "--key",
+      "avalue-of-MY_TOKENb",
+      "value-of-PLAIN",
+    ];
+    assert_eq!(arguments, &written);
+    let ServerPlace::Program { arguments, .. } = &form.server.place else {
+      panic!()
+    };
+    assert_eq!(arguments[2], "--key");
+    assert_eq!(arguments[4], "value-of-PLAIN");
+    let typed = |name: &str| Ok::<_, Infallible>(form.typed[name].reveal().to_owned());
+    let opened = arguments.iter().map(|text| exchange_marks(text, typed).unwrap());
+    assert_eq!(opened.collect::<Vec<_>>(), written);
+    for secret in ["abc", "TOKEN"] {
+      assert!(!format!("{:?}", form.server).contains(secret));
+    }
+  }
+
+  #[test]
+  fn address_that_comes_from_a_variable_is_locked_where_it_is_secret() {
+    let mut marked = Marked::default();
+    let value = |_: &str| Some("https://a.example/mcp?api_key=abc".to_owned());
+    let address = marked.expanded("${URL}", value).unwrap();
+    let place = Place::Web {
+      address,
+      headers: Vec::new(),
+      client: None,
+    };
+    let Ready { form, .. } = ready(place, marked);
+    let ServerPlace::Web { url, .. } = &form.server.place else {
+      panic!()
+    };
+    assert_eq!(url.as_str(), "https://a.example/mcp?api_key=(locked:imported-0)");
   }
 }

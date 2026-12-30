@@ -1014,12 +1014,15 @@ impl Work {
       .iter()
       .map(|project| project.folder.clone())
       .collect::<Vec<_>>();
-    let look = spawn_blocking(move || others.look(&folders).offered(&settings.servers));
+    let parts = self.parts.clone();
+    let look = spawn_blocking(move || {
+      let opened = parts.settings.opened_servers();
+      others.look(&folders).offered(&settings.servers, &opened)
+    });
     let looked = timeout(LOOKS_AT_OTHERS, look).await.ok().and_then(Result::ok);
     looked.ok_or_else(|| refused(told!("import.no_answer")))
   }
 
-  /// One that cannot be added stops none of the others.
   async fn import(&self, ids: &[String]) -> Result<Vec<Told>, Refusal> {
     let (offered, _) = self.offered().await?;
     let chosen: Vec<Offered> = offered.into_iter().filter(|one| ids.contains(&one.found.id)).collect();

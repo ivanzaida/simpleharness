@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use lurq::app::ctx::FocusHandle;
 use lurq::core::{ElementRef, Signal};
-use simpleharness_link::server::{self, Client, Field, Server, ServerPlace};
+use simpleharness_link::server::{self, Client, Field, Server, ServerPlace, has_mark};
 use simpleharness_link::settings::{ServerForm, Settings, Typed};
 use simpleharness_link::told::Told;
 use simpleharness_ui::i18n::Words;
@@ -300,6 +300,9 @@ impl Form {
       }
       _ => Some(Fault::Gone),
     };
+    if let (Some(moved), true) = (&moved, url.as_ref().is_some_and(|url| has_mark(url.as_str()))) {
+      reading.finds(At::Address, moved.clone());
+    }
     let headers = self.headers.read(reading, moved.as_ref());
     let client = self.read_client(reading, moved.as_ref());
     Some(ServerPlace::Web {
@@ -354,6 +357,10 @@ impl Form {
       }
       _ => Some(Fault::Gone),
     };
+    let is_locked = |(_, arguments): &(_, Vec<String>)| arguments.iter().any(|argument| has_mark(argument));
+    if let (Some(moved), true) = (&moved, command.as_ref().is_some_and(is_locked)) {
+      reading.finds(At::Command, moved.clone());
+    }
     let environment = self.variables.read(reading, moved.as_ref());
     let (command, arguments) = command?;
     Some(ServerPlace::Program {

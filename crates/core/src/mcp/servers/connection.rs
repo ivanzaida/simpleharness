@@ -224,7 +224,7 @@ enum Begun {
 async fn prepare(server: &Arc<Server>, means: &Means, changed: Arc<Notify>, heard: Heard) -> Result<Begun, Told> {
   let (server, keys, hidden) = (server.clone(), means.keys.clone(), means.hidden.clone());
   let tokens = means.sign_in.clone().map(|sign_in| sign_in as Arc<dyn Tokens>);
-  let prepare = move || match &server.place {
+  let prepare = move || match &values::opened(&server.place, &*keys, &hidden)? {
     ServerPlace::Web { url, headers, .. } => {
       let headers = values::fill(Kind::Header, headers, &*keys, &hidden)?;
       web::transport(&server.name, url, headers, tokens, hidden, changed, heard)

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value as Json;
 use simpleharness_link::import::{Hurdle, Origin, Program};
 
-use super::entry::{Draft, Entry, Place};
+use super::entry::{Draft, Entry, Marked, Place, without_variables};
 use super::{LARGEST, Seen, yaml};
 
 const PLUGIN: &str = "@deepseek-ai/dsh-mcp-client";
@@ -12,13 +12,14 @@ const PATCH: &str = "cordis.patch.yml";
 const MOST_FOLDERS: usize = 200;
 
 pub(super) fn look(folder: &Path, seen: &mut Seen) {
+  let mut room = yaml::ROOM;
   for profile in folders_in(&folder.join("profiles")) {
     let packages = folders_in(&profile.join("node_modules").join("@local"));
     let mut files = vec![profile.join("cordis.yml"), profile.join(PATCH)];
     files.extend(packages.into_iter().map(|package| package.join(PATCH)));
     let read = files.into_iter().filter_map(|file| {
       let text = seen.text(Program::Dsh, &file, LARGEST)?;
-      seen.parsed(Program::Dsh, &file, yaml::read(&text))
+      seen.parsed(Program::Dsh, &file, yaml::read(&text, &mut room))
     });
     let read: Vec<Json> = read.collect();
     let (mut servers, mut off) = (Vec::new(), Vec::new());
@@ -78,15 +79,17 @@ fn folders_in(folder: &Path) -> Vec<PathBuf> {
 }
 
 fn draft(entry: &Entry, is_on: bool) -> Result<Draft, Hurdle> {
+  let mut marked = Marked::default();
+  let variable = |name: &str| std::env::var(name).ok();
   let place = match entry.text("transport")?.as_deref() {
     Some("stdio") => Place::Program {
-      command: entry.needed("command")?,
-      arguments: entry.list("args")?,
+      command: without_variables(&entry.needed("command")?, variable)?,
+      arguments: marked.all_expanded(entry.list("args")?, variable)?,
       folder: entry.text("cwd")?,
       environment: entry.pairs("env")?,
     },
     Some("streamable-http") => Place::Web {
-      address: entry.needed("url")?,
+      address: marked.expanded(&entry.needed("url")?, variable)?,
       headers: entry.pairs("headers")?,
       client: None,
     },
@@ -95,6 +98,7 @@ fn draft(entry: &Entry, is_on: bool) -> Result<Draft, Hurdle> {
   };
   Ok(Draft {
     is_on,
+    marked,
     seconds: entry
       .number("toolCallTimeoutMs")?
       .map(|milliseconds| milliseconds / 1000.0),

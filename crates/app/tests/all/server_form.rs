@@ -511,6 +511,38 @@ fn server_form_wants_locked_values_again_for_another_command_or_folder() {
 }
 
 #[test]
+fn server_form_keeps_what_is_locked_in_a_command_and_in_an_address() {
+  let stage = postgres_as_drawn();
+  stage.change(|world| {
+    for server in &mut world.settings.servers {
+      match &mut server.place {
+        ServerPlace::Web { url, .. } => url.set_query(Some("api_key=(locked:0a)")),
+        ServerPlace::Program { arguments, .. } => arguments.push("--token=(locked:0b)".into()),
+      }
+    }
+  });
+  let mut screen = opens(&stage, Some("Postgres"));
+  let before = screen.value("server-command");
+  assert!(before.ends_with("--token=(locked:0b)"), "{before}");
+  types(&mut screen, "server-command", &format!("{before} --more"));
+  assert!(screen.shows("it was saved for another command or folder."));
+  types(&mut screen, "server-command", &before);
+  assert!(!screen.shows("it was saved for"));
+
+  let mut screen = opens(&stage, Some("GitHub"));
+  let before = screen.value("server-address");
+  assert!(before.ends_with("api_key=(locked:0a)"), "{before}");
+  types(
+    &mut screen,
+    "server-address",
+    "https://other.example/?api_key=(locked:0a)",
+  );
+  assert!(screen.shows("it was saved for api.githubcopilot.com."));
+  types(&mut screen, "server-address", &format!("{before}&page=1"));
+  assert!(!screen.shows("it was saved for"));
+}
+
+#[test]
 fn server_form_wants_locked_values_again_after_a_move() {
   let stage = postgres_as_drawn();
   let mut screen = opens(&stage, Some("Postgres"));
