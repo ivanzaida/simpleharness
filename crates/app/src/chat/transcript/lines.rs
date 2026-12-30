@@ -9,7 +9,7 @@ use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use simpleharness_link::chat::{Goes, Waiting};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::step::Thought;
+use simpleharness_ui::step::{PICTURES_REACH, Thought};
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::under_message::HIGH;
 use simpleharness_ui::waiting::Holds;
@@ -65,6 +65,7 @@ pub enum Item {
     line: Arc<Line>,
     at: usize,
     above: f32,
+    below: f32,
     head: Option<Key>,
     beside: Option<Under>,
     about: About,
@@ -76,6 +77,7 @@ pub enum Item {
   Thought {
     first: u64,
     part: usize,
+    above: f32,
     head: Option<Key>,
     about: About,
   },
@@ -156,14 +158,26 @@ impl Item {
 
   fn height(&self, reading: &Reading) -> f32 {
     match self {
-      Self::Line { line, above, about, .. } => {
+      Self::Line {
+        line,
+        above,
+        below,
+        about,
+        ..
+      } => {
         let known = reading.height(line.row());
-        known.unwrap_or(above + about.content)
+        known.unwrap_or(above + about.content + below)
       }
       Self::AtWork { above, .. } => reading.height(Key::AtWork).unwrap_or(above + ROW),
-      Self::Thought { first, part, about, .. } => {
+      Self::Thought {
+        first,
+        part,
+        above,
+        about,
+        ..
+      } => {
         let known = reading.height(Key::Thought(*first, *part));
-        known.unwrap_or(above_part(*part) + about.content)
+        known.unwrap_or(above + about.content)
       }
       Self::FoldsAboveTheWork { high, .. } => *high,
       Self::Under { above, .. } => above + HIGH,
@@ -177,9 +191,22 @@ impl Item {
 
   fn about(&self, reading: &Reading) -> f32 {
     match self {
-      Self::Line { above, about, .. } => about.measured.unwrap_or(above + about.content),
-      Self::Thought { part, about, .. } => about.measured.unwrap_or(above_part(*part) + about.content),
+      Self::Line {
+        above, below, about, ..
+      } => about.measured.unwrap_or(above + about.content + below),
+      Self::Thought { above, about, .. } => about.measured.unwrap_or(above + about.content),
       _ => self.height(reading),
+    }
+  }
+
+  fn room_above(&mut self) -> Option<&mut f32> {
+    match self {
+      Self::Line { above, .. }
+      | Self::AtWork { above, .. }
+      | Self::Thought { above, .. }
+      | Self::Under { above, .. }
+      | Self::Bottom(above) => Some(above),
+      Self::FoldsAboveTheWork { .. } | Self::Unread(..) | Self::RoomBehindTheBox { .. } | Self::RoomAbove(_) => None,
     }
   }
 
@@ -191,8 +218,21 @@ impl Item {
   }
 }
 
-pub fn above_part(part: usize) -> f32 {
+fn above_part(part: usize) -> f32 {
   if part == 0 { BETWEEN_PARTS } else { 0.0 }
+}
+
+/// lurq cuts at the lower edge of a row what reaches below it, as small pictures do. All lines have the room, not only those
+/// with steps: else what follows would move within its own row when such a line comes above it.
+fn has_room_below_the_lines(items: &mut [Item]) {
+  for at in 1..items.len() {
+    let (before, next) = items.split_at_mut(at);
+    let above = next[0].room_above().filter(|above| **above >= PICTURES_REACH);
+    if let (Item::Line { below, .. }, Some(above)) = (&mut before[at - 1], above) {
+      *below = PICTURES_REACH;
+      *above -= PICTURES_REACH;
+    }
+  }
 }
 
 /// A row finds its line by itself, so that a further piece of a text is no other list.
@@ -216,6 +256,7 @@ impl PartialEq for Item {
         Self::Line {
           line,
           above,
+          below,
           head,
           beside,
           ..
@@ -223,11 +264,12 @@ impl PartialEq for Item {
         Self::Line {
           line: other,
           above: other_above,
+          below: other_below,
           head: other_head,
           beside: other_beside,
           ..
         },
-      ) => (line.row(), above, head, beside) == (other.row(), other_above, other_head, other_beside),
+      ) => (line.row(), above, below, head, beside) == (other.row(), other_above, other_below, other_head, other_beside),
       (
         Self::AtWork { above, head },
         Self::AtWork {
@@ -235,9 +277,14 @@ impl PartialEq for Item {
           head: other_head,
         },
       ) => (above, head) == (other_above, other_head),
-      (Self::Thought { head, .. }, Self::Thought { head: other_head, .. }) => {
-        (self.key(), head) == (other.key(), other_head)
-      }
+      (
+        Self::Thought { above, head, .. },
+        Self::Thought {
+          above: other_above,
+          head: other_head,
+          ..
+        },
+      ) => (self.key(), above, head) == (other.key(), other_above, other_head),
       (
         Self::FoldsAboveTheWork { first, head, .. },
         Self::FoldsAboveTheWork {
@@ -263,6 +310,7 @@ fn items_of_helper(lines: &[Arc<Line>], abouts: &[f32], works: bool) -> Vec<Item
       Says::End(_) => BETWEEN_PARTS - ABOVE_A_BUTTON,
       _ => BETWEEN_PARTS,
     },
+    below: 0.0,
     head: None,
     beside: None,
     about: abouts[at].into(),
@@ -314,6 +362,7 @@ fn items(
     let parts = parts.enumerate().map(move |(part, words)| Item::Thought {
       first,
       part,
+      above: above_part(part),
       head,
       about: about_text(words).into(),
     });
@@ -330,6 +379,7 @@ fn items(
         line: line.clone(),
         at: 0,
         above: BETWEEN_PARTS,
+        below: 0.0,
         head,
         beside: None,
         about: about(&line.says).into(),
@@ -412,6 +462,7 @@ fn items(
         line: line.clone(),
         at,
         above,
+        below: 0.0,
         head,
         beside,
         about: abouts[at].into(),
@@ -594,6 +645,7 @@ impl Component for Lines {
           }
           Some(_) => items_of_helper(&lines, &abouts, works),
         };
+        has_room_below_the_lines(&mut items);
         let above = room_above.get();
         if above > 0.0 {
           items.insert(0, Item::RoomAbove(above));

@@ -24,7 +24,7 @@ use simpleharness_ui::words::is_on_this_pc;
 
 use super::acts::Standing;
 use super::goes_on::{GoesOn, GoesOnProps};
-use super::lines::{BELOW_UNREAD, Item, above_part, thought_of};
+use super::lines::{BELOW_UNREAD, Item, thought_of};
 use super::reading::Reading;
 use super::script::{FromScript, FromScriptProps, ScriptLine};
 use super::under::{Part, Pointed, ROW_BELOW, Under, UnderRow};
@@ -363,8 +363,8 @@ impl Component for LineRow {
     };
     let has_what_keeps_clear = props.of.helper.is_none() && has_what_keeps_clear(&props.item, line.as_deref());
     let keeps_clear = has_what_keeps_clear.then(|| behind(ctx, Behind::KeepsClear));
-    let above = match &props.item {
-      Item::Line { above, .. } => *above,
+    let (above, below) = match &props.item {
+      Item::Line { above, below, .. } => (*above, *below),
       Item::AtWork { above, .. } => {
         let line = ctx.mount_keyed::<AtWorkLine>("at-work", props.of.clone());
         let row = column(props.of.helper, *above).child(line);
@@ -372,7 +372,7 @@ impl Component for LineRow {
           .with_children(keeps_clear)
           .ref_element(self.element.clone());
       }
-      Item::Thought { first, part, .. } => {
+      Item::Thought { first, part, above, .. } => {
         let Some(words) = self.words.as_ref().and_then(Memo::get) else {
           return Column::new();
         };
@@ -388,10 +388,13 @@ impl Component for LineRow {
           });
         // lurq takes a row without a height for one that it has not measured yet, and moves the view by what it expects of it.
         const LEAST: f32 = 1.0;
+        if *part == 0 {
+          props.reading.words_lack(first, BETWEEN_PARTS - above);
+        }
         let comes = props.reading.words_come(first);
         let from = comes.as_ref().and_then(|words| words.from);
         let words = unfolds("words", Some(words.into()))
-          .above(above_part(*part))
+          .above(*above)
           .comes(from.map(|from| Shown {
             high: if *part == 0 { from.high.max(LEAST) } else { LEAST },
             ..from
@@ -478,7 +481,7 @@ impl Component for LineRow {
         .child(under)
         .into();
     }
-    let column = column(props.of.helper, above);
+    let column = column(props.of.helper, above).padding_bottom(below);
     let column = match Under::message(&line) {
       Some(under) => {
         let under = self.part.map(|_| ctx.mount_keyed::<UnderRow>("under", under));

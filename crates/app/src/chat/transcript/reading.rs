@@ -42,6 +42,7 @@ struct Kept {
   is_at_end: bool,
   opened: Option<Opened>,
   words: HashMap<u64, WordsCome>,
+  words_lack: HashMap<u64, f32>,
   folded: Option<Folded>,
 }
 
@@ -119,6 +120,7 @@ impl Default for Reading {
         is_at_end: true,
         opened: None,
         words: HashMap::new(),
+        words_lack: HashMap::new(),
         folded: None,
       }),
     }))
@@ -271,6 +273,7 @@ impl Reading {
     let mut kept = self.lock();
     kept.heights.retain(|key, _| !is_of_it(key));
     kept.words.remove(&thought);
+    kept.words_lack.remove(&thought);
   }
 
   fn follows(&self, step: &ElementRef, thought: Option<u64>) {
@@ -336,6 +339,11 @@ impl Reading {
     true
   }
 
+  /// Of the room above them, which the row before them has.
+  pub fn words_lack(&self, thought: u64, room: f32) {
+    self.lock().words_lack.insert(thought, room);
+  }
+
   pub fn words_shown(&self, thought: u64) -> Shown {
     let kept = self.lock();
     let come = kept.words.get(&thought);
@@ -345,8 +353,10 @@ impl Reading {
     }
     let heights = kept.heights.iter();
     let own = heights.filter(|(key, _)| matches!(key, Key::Thought(of, _) if *of == thought));
+    let high: f32 = own.map(|(_, height)| height).sum();
+    let lacks = kept.words_lack.get(&thought).filter(|_| high > 0.0);
     Shown {
-      high: own.map(|(_, height)| height).sum(),
+      high: high + lacks.copied().unwrap_or_default(),
       seen: now.map_or(1.0, |now| now.seen),
     }
   }
