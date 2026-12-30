@@ -182,7 +182,11 @@ fn storage_moves_after_the_window_has_let_go_and_closes_it() {
   stores(&stage, Stands::Begins);
   screen.awaits("Moving app data");
   screen.settle();
-  assert_eq!((stage.web().ends(), asked(&stage, &Ask::LeavesData)), (0, 0), "the pages may still be drawn");
+  assert_eq!(
+    (stage.web().ends(), asked(&stage, &Ask::LeavesData)),
+    (0, 0),
+    "the pages may still be drawn"
+  );
   screen.wait(Duration::from_secs(1));
   screen.until("the browser has ended", |_| asked(&stage, &Ask::LeavesData) == 1);
   assert_eq!(stage.web().ends(), 1);

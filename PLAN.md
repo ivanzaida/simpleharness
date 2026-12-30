@@ -880,6 +880,9 @@ Each step is one module or more.
        `%LOCALAPPDATA%\simpleharness` from before goes on with it there until they move it. On a Mac it stays in Application Support.
      - A move waits for agents as an update does. All of it is copied and compared, the app opens on the new folder, and only then the
        old one is deleted. Whatever goes wrong before that, or on Cancel, the app goes on with the old one, which is whole.
+     - A folder that has something in it gets one of its own inside, `simpleharness\data`, and the whole path is shown first. One on a
+       network drive, in the present folder, with the data of another copy, without room or without the right to write is refused. A new
+       folder is open only to the person, Windows and its administrators, for sign-ins lie in it. An update and a move exclude each other.
      - One small file in `%LOCALAPPDATA%\simpleharness` says where the folder is, so that a new install finds it. If the folder is not
        there, the app says so and never begins with an empty one instead. Neither an update nor a removal of the app touches it.
      - A newer version is said in one quiet place, a line above Settings: "Update to 1.1.0". A press says what is new, with "Later" and
