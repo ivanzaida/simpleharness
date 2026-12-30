@@ -320,7 +320,6 @@ impl Known {
     &self.0.limits
   }
 
-  /// The one that the runner has the person asked about.
   pub fn crash(&self) -> &Signal<Option<Arc<Crash>>> {
     &self.0.crash
   }

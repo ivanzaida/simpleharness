@@ -59,3 +59,21 @@ fn ended_by_windows_is_reported_once_and_only_of_this_program() {
   look();
   assert_eq!(told(), text);
 }
+
+#[test]
+fn each_end_is_told_of_even_if_no_crash_can_be_kept() {
+  let (data, archive) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+  let look = || report(data.path(), archive.path(), Path::new(PROGRAM)).unwrap();
+  look();
+  fs::create_dir(data.path().join("crash.json")).unwrap();
+  sleep(Duration::from_millis(50));
+  let record_of = |name| {
+    let lines = format!("EventType=APPCRASH\nSig[6].Value=c0000005\nAppPath={PROGRAM}\n");
+    record(archive.path(), name, &lines);
+  };
+  record_of("AppCrash_simpleharness.ex_one");
+  record_of("AppCrash_simpleharness.ex_two");
+  look();
+  let text = fs::read_to_string(data.path().join(FILE)).unwrap();
+  assert_eq!(text.lines().count(), 2, "{text}");
+}

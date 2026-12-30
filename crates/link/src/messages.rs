@@ -487,10 +487,10 @@ pub enum Ask {
   SawImport,
   Import(Vec<String>),
 
-  /// Answered once it has arrived. With `always` the next ones are sent without a question. Without effect if the crash with this
-  /// number is not there any more.
+  /// Answered once it has arrived. With `always` the next ones are sent without a question, unless somebody has chosen otherwise
+  /// meanwhile. Without effect if the person is not asked about exactly this crash any more.
   SendCrash {
-    number: String,
+    crash: Box<Crash>,
     always: bool,
   },
   ForgetCrash(String),
@@ -626,7 +626,6 @@ pub enum News {
   Update(Update),
   /// Never comes where the data cannot be moved.
   Storage(Storage),
-  /// The one that the person is to be asked about.
   Crash(Option<Box<Crash>>),
   /// Comes once, after [`Ask::Follow`].
   Chats(Vec<Shown>),

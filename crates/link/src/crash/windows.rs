@@ -1,9 +1,8 @@
 use std::ffi::c_void;
 use std::ptr;
 
-use super::Standing;
+use super::{MOST_PLACES, Standing};
 
-const DEEPEST: usize = 128;
 const DEBUG: usize = 6;
 const CODEVIEW: u32 = 2;
 const FIRST_OF_WINDOWS_11: u32 = 22_000;
@@ -35,9 +34,9 @@ struct Version {
 
 pub fn standing() -> Option<Standing> {
   let own = Own::find()?;
-  let mut frames = [ptr::null_mut(); DEEPEST];
+  let mut frames = [ptr::null_mut(); MOST_PLACES];
   // SAFETY: there is room for as many as are asked for, and the hash may be left out.
-  let count = unsafe { RtlCaptureStackBackTrace(1, DEEPEST as u32, frames.as_mut_ptr(), ptr::null_mut()) };
+  let count = unsafe { RtlCaptureStackBackTrace(1, MOST_PLACES as u32, frames.as_mut_ptr(), ptr::null_mut()) };
   let begins = own.begins as usize;
   let way = frames[..usize::from(count)]
     .iter()
@@ -67,7 +66,6 @@ pub fn name() -> String {
   }
 }
 
-/// Our own program as Windows has laid it into the memory.
 struct Own {
   begins: *const u8,
   size: u32,

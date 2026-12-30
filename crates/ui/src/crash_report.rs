@@ -21,9 +21,9 @@ use crate::theme::{Radius, Shade, Space, Type, height};
 const ALL: Dimension = Dimension::Pct(100.0);
 const NAMES: f32 = 96.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Press {
-  Send { always: bool },
+  Send { crash: Arc<Crash>, always: bool },
   Forget,
 }
 
@@ -128,9 +128,10 @@ impl Card {
         .on_click(presses.once("crash-forget", move || press(Press::Forget)))
     };
     let send = {
-      let (press, always) = (report.on_press.clone(), self.always.clone());
+      let (press, crash, always) = (report.on_press.clone(), report.crash.clone(), self.always.clone());
       let sends = move || {
         press(Press::Send {
+          crash: crash.clone(),
           always: always.get_untracked(),
         });
       };
@@ -157,7 +158,7 @@ fn facts(words: &Words, crash: &Crash) -> Column {
   let program = format!("{} {}, {}", crash.program, crash.version, crash.arch);
   let build = crash.build.as_deref();
   let build = build.map(|build| words.t_args("crash_report.build_is", [("build", build)]));
-  let when = i64::try_from(crash.when / 1000).ok();
+  let when = i64::try_from(crash.second()).ok();
   let when = when.and_then(|when| Timestamp::from_second(when).ok());
   let when = when.map(|when| {
     let when = TimeZone::UTC.to_datetime(when);
