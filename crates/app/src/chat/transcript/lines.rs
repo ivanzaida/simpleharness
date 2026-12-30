@@ -56,6 +56,7 @@ pub enum Item {
   RoomBehindTheBox {
     more: f32,
   },
+  RoomAbove(f32),
 }
 
 impl Item {
@@ -64,7 +65,9 @@ impl Item {
       Self::Line { line, .. } => Some(line.row()),
       Self::AtWork { .. } => Some(Key::AtWork),
       Self::Thought { first, part, .. } => Some(Key::Thought(*first, *part)),
-      Self::Under { .. } | Self::Unread(..) | Self::Bottom(_) | Self::RoomBehindTheBox { .. } => None,
+      Self::Under { .. } | Self::Unread(..) | Self::Bottom(_) | Self::RoomBehindTheBox { .. } | Self::RoomAbove(_) => {
+        None
+      }
     }
   }
 
@@ -77,7 +80,7 @@ impl Item {
         of: under.head.key,
         line: None,
       }),
-      Self::Unread(..) | Self::Bottom(_) | Self::RoomBehindTheBox { .. } => None,
+      Self::Unread(..) | Self::Bottom(_) | Self::RoomBehindTheBox { .. } | Self::RoomAbove(_) => None,
     }
   }
 
@@ -87,7 +90,11 @@ impl Item {
       Self::Line { line, .. } => matches!(line.says, Says::You { .. }).then_some(Space::Sm.px()),
       Self::Under { above, .. } => Some(BETWEEN_BLOCKS - above - HIGH),
       Self::Unread(..) => Some(Space::Sm.px()),
-      Self::AtWork { .. } | Self::Thought { .. } | Self::Bottom(_) | Self::RoomBehindTheBox { .. } => None,
+      Self::AtWork { .. }
+      | Self::Thought { .. }
+      | Self::Bottom(_)
+      | Self::RoomBehindTheBox { .. }
+      | Self::RoomAbove(_) => None,
     }
   }
 
@@ -100,6 +107,7 @@ impl Item {
       Self::Unread(row, ..) => format!("unread-{}", row.number),
       Self::Bottom(_) => "bottom".to_owned(),
       Self::RoomBehindTheBox { .. } => "covered".to_owned(),
+      Self::RoomAbove(_) => "room-above".to_owned(),
     }
   }
 
@@ -116,7 +124,7 @@ impl Item {
       }
       Self::Under { above, .. } => above + HIGH,
       Self::Unread(..) => BETWEEN_BLOCKS + ROW_BELOW,
-      Self::Bottom(height) => *height,
+      Self::Bottom(height) | Self::RoomAbove(height) => *height,
       Self::RoomBehindTheBox { more } => {
         more + reading.covered_below().get_untracked() + reading.laid_out_room().height()
       }
@@ -143,6 +151,7 @@ impl PartialEq for Item {
         (a, asking, held) == (b, other, other_held)
       }
       (Self::Bottom(one), Self::Bottom(two))
+      | (Self::RoomAbove(one), Self::RoomAbove(two))
       | (Self::RoomBehindTheBox { more: one }, Self::RoomBehindTheBox { more: two }) => one == two,
       (
         Self::Line {
@@ -465,9 +474,10 @@ impl Component for Lines {
         let of = of.clone();
         ctx.memo(move || of.work().is_some())
       };
+      let room_above = reading.room_above().clone();
       ctx.memo(move || {
         let (lines, works) = (of.lines(), works.get());
-        Arc::new(match of.helper {
+        let mut items = match of.helper {
           None => {
             thought::hears_changes(&of.chat);
             let (live, held, Beside(beside)) = (of.chat.thinking.get(), held(&of.chat).get(), beside(&of.chat).get());
@@ -501,7 +511,12 @@ impl Component for Lines {
             items
           }
           Some(_) => items_of_helper(&lines, works),
-        })
+        };
+        let above = room_above.get();
+        if above > 0.0 {
+          items.insert(0, Item::RoomAbove(above));
+        }
+        Arc::new(items)
       })
     };
     let growing = {

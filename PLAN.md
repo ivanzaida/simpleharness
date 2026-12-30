@@ -661,7 +661,7 @@ What the screens share:
     a text, an approval, a question, a plan to accept, a summary of the chat or the end of the turn. This goes before "What you have
     opened stays open", which holds for what you open in the grey line itself. The view never follows a step to
     another line: at its end a chat stays at its end, and anywhere else the topmost row in view that is still there stays where it was,
-    if need be with room below the last line until more comes or you scroll.
+    if need be with room above the first line or below the last until more comes or you scroll.
   - A thought that you have opened in a line of its own opens no other line. When it goes into a folded one, that one stays folded,
     and the thought keeps its own line with its words next to it until you open the other.
   - What always stands alone, such as a helper or a command in the background, has its line above this one. It is not counted, and

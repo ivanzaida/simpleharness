@@ -23,6 +23,7 @@ struct Inner {
   last_seen_answer: Signal<Option<u64>>,
   room: Signal<f32>,
   laid_out_room: ElementRef,
+  room_above: Signal<f32>,
   within: WheelWithin,
   turned: Mutex<Option<Turned>>,
   turns: Signal<u64>,
@@ -89,6 +90,7 @@ impl Default for Reading {
       last_seen_answer: Signal::new(None),
       room: Signal::new(0.0),
       laid_out_room: ElementRef::new(),
+      room_above: Signal::new(0.0),
       within: WheelWithin::default(),
       turned: Mutex::default(),
       turns: Signal::new(0),
@@ -131,6 +133,11 @@ impl Reading {
   /// lurq counts it as high as it was laid out last, also while its row is not built.
   pub fn laid_out_room(&self) -> &ElementRef {
     &self.0.laid_out_room
+  }
+
+  /// Above the first line, for a row that had more above it than is there now.
+  pub fn room_above(&self) -> &Signal<f32> {
+    &self.0.room_above
   }
 
   pub fn within(&self) -> &WheelWithin {
@@ -176,6 +183,7 @@ impl Reading {
 
   pub fn to_the_end(&self) {
     set(&self.0.room, 0.0);
+    set(&self.0.room_above, 0.0);
     self.scrolled().scroll.scroll_to_bottom_pending();
   }
 
@@ -269,10 +277,10 @@ impl Reading {
     }
   }
 
-  /// From the topmost one down. None at the end, which has the view stay there, nor while a press says itself what stays.
+  /// From the topmost one down. None at the end, which has the view stay there, nor while something else is put in place.
   pub fn rows_in_view(&self) -> Vec<RowInView> {
     let kept = self.lock();
-    if kept.is_at_end || kept.folded.is_some() {
+    if kept.is_at_end || kept.folded.is_some() || kept.stays.is_some() {
       return Vec::new();
     }
     let view = self.scrolled().region.bounds();
@@ -322,6 +330,15 @@ impl Reading {
     let (now, height) = (row.element.y(), row.element.height());
     let scroll = &self.scrolled().scroll;
     let y = scroll.scroll_y() + now - self.scrolled().region.y() - stays.below_the_edge;
+    if y < 0.0 && stays.tries_left > 0 {
+      self.0.room_above.update(|room| *room -= y);
+      scroll.set_scroll_pending(scroll.scroll_x(), 0.0);
+      kept.stays = Some(RowInView {
+        tries_left: stays.tries_left - 1,
+        ..stays
+      });
+      return false;
+    }
     let is_short = y > scroll.content_height() - scroll.viewport_height();
     // An open line at work can stand so far above the edge that nothing of it is in view once it is folded.
     if is_short && stays.below_the_edge + height <= 0.0 {
@@ -358,6 +375,15 @@ impl Reading {
     }
   }
 
+  /// Once one has scrolled past it. lurq keeps what is in view in its place, but would stop where the wheel still glides.
+  fn takes_room_above_back(&self) {
+    let (scroll, room) = (&self.scrolled().scroll, self.0.room_above.get_untracked());
+    let y = scroll.scroll_y();
+    if room > 0.0 && y >= room && scroll.scroll_target().1 == y {
+      set(&self.0.room_above, 0.0);
+    }
+  }
+
   /// lurq itself does not stay at the end if all has fitted before.
   pub fn settle(&self) {
     let scroll = &self.scrolled().scroll;
@@ -367,6 +393,7 @@ impl Reading {
     let missing = self.missing_below();
     if is_in_place {
       self.takes_room_back(missing);
+      self.takes_room_above_back();
     }
     let (y, goes_to) = (scroll.scroll_y(), scroll.scroll_target().1);
     let left = -missing;

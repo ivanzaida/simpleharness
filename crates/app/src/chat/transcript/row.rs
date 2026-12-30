@@ -246,7 +246,7 @@ fn has_what_keeps_clear(item: &Item, line: Option<&Line>) -> bool {
     Item::Line { at, .. } => at % EACH == 0 || line.is_some_and(is_high),
     // A part of a long thought can fill the view by itself.
     Item::AtWork { .. } | Item::Thought { .. } | Item::Unread(..) => true,
-    Item::Under { .. } | Item::Bottom(_) | Item::RoomBehindTheBox { .. } => false,
+    Item::Under { .. } | Item::Bottom(_) | Item::RoomBehindTheBox { .. } | Item::RoomAbove(_) => false,
   }
 }
 
@@ -282,7 +282,10 @@ impl Component for LineRow {
     } = ctx.props::<RowProps>().clone();
     let key = item.key();
     let element = ElementRef::new();
-    let is_a_row = !matches!(item, Item::Bottom(_) | Item::RoomBehindTheBox { .. });
+    let is_a_row = !matches!(
+      item,
+      Item::Bottom(_) | Item::RoomBehindTheBox { .. } | Item::RoomAbove(_)
+    );
     let placed = is_a_row.then(|| (item.name(), reading.row_comes(item.name(), &element)));
     let desk = Desk::of(ctx);
     if let Some(Key::Entry(entry)) = key {
@@ -394,7 +397,7 @@ impl Component for LineRow {
           .padding_left(BESIDE - LEFT_OF_WORDS)
           .padding_right(BESIDE)
           .child(self.watched(row));
-        return dims(row);
+        return dims(row).ref_element(self.element.clone());
       }
       Item::Unread(row, asking, held) => {
         let chat = props.of.chat.clone();
@@ -413,9 +416,11 @@ impl Component for LineRow {
           .child(message)
           .child(line)
           .padding_bottom(BELOW_UNREAD);
-        return around(None, block).with_children(keeps_clear);
+        return around(None, block)
+          .with_children(keeps_clear)
+          .ref_element(self.element.clone());
       }
-      Item::Bottom(height) => return Column::new().width(ALL).height(*height),
+      Item::Bottom(height) | Item::RoomAbove(height) => return Column::new().width(ALL).height(*height),
       Item::RoomBehindTheBox { more } => {
         return Column::new()
           .width(ALL)
