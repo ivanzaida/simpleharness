@@ -10,6 +10,7 @@ use simpleharness::known::WindowPlace;
 use simpleharness_link::data_folder::{BROWSER, DATABASE, Home, holds_data};
 use simpleharness_link::messages::{Ask, Messages};
 use simpleharness_link::runner::Runner;
+use simpleharness_link::settings::Change;
 use simpleharness_link::storage::Stands;
 use simpleharness_link::window::Link;
 use simpleharness_ui::presses::DOUBLE;
@@ -163,6 +164,45 @@ fn whole_waits_with_the_move_until_the_agents_are_stopped() {
     window.press("chat-1");
     window.last_with_text("try-again-", "Try again");
     window.last_with_text("waiting-", QUEUED);
+  });
+}
+
+#[test]
+fn whole_moves_nothing_into_a_project_not_even_one_that_is_added_while_it_waits() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let inside = computer.project().join("Pictures");
+    let disk = computer.data().with_file_name("disk");
+    fs::create_dir(&inside).unwrap();
+    fs::create_dir(&disk).unwrap();
+    let mut window = Window::open(&computer, hands);
+    window.says("question");
+    window.awaits_id("question");
+    window.outside.picks(&inside);
+    window.press("sidebar-settings");
+    window.press("move-data");
+    window.awaits("can’t be kept in a project");
+    assert!(window.desk.dialogs.all().with_untracked(|open| open.is_empty()));
+
+    window.outside.picks(&disk);
+    window.press("move-data");
+    window.awaits("Move app data?");
+    window.press("move-begin");
+    window.press("move-when-done");
+    window.awaits("when all is done.");
+    let added = Ask::Change(Change::AddProject(disk.display().to_string()));
+    window.desk.known.tells(added);
+    let settings = window.desk.known.settings();
+    window.until("it is a project", |_| settings.get_untracked().projects.len() == 2);
+    window.press("move-data");
+    window.press("move-stop");
+    let mut window = comes_back(&computer, window, || Window::open(&computer, hands));
+    window.awaits("App data wasn’t moved");
+    window.awaits("can’t be kept in a project");
+    window.press("not-moved-close");
+    assert_eq!(computer.folder(), computer.data());
+    assert!(fs::read_dir(&disk).unwrap().next().is_none());
+    assert!(fs::read_dir(&inside).unwrap().next().is_none());
   });
 }
 

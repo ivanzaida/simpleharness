@@ -17,7 +17,7 @@ const TO_SPARE: u64 = 200 * 1000 * 1000;
 const NAMES: u32 = 100;
 
 /// Where the data would lie if somebody chose this folder.
-pub fn look(from: &Path, chosen: &Path, size: u64) -> Result<Target, Told> {
+pub fn look(from: &Path, chosen: &Path, projects: &[PathBuf], size: u64) -> Result<Target, Told> {
   if is_on_the_network(chosen) {
     return Err(told!("storage.network", folder = shown(chosen)));
   }
@@ -35,7 +35,7 @@ pub fn look(from: &Path, chosen: &Path, size: u64) -> Result<Target, Told> {
     true => chosen,
     false => free_below(from, &chosen)?,
   };
-  let free = fits(from, &to, size)?;
+  let free = fits(from, &to, projects, size)?;
   Ok(Target {
     folder: shown(&to),
     free,
@@ -61,7 +61,7 @@ fn free_below(from: &Path, chosen: &Path) -> Result<PathBuf, Told> {
 }
 
 /// Gives how much is free there. The folder itself need not be there.
-pub fn fits(from: &Path, to: &Path, size: u64) -> Result<u64, Told> {
+pub fn fits(from: &Path, to: &Path, projects: &[PathBuf], size: u64) -> Result<u64, Told> {
   if !to.is_absolute() {
     return Err(told!("storage.not_a_folder", folder = shown(to)));
   }
@@ -70,6 +70,7 @@ pub fn fits(from: &Path, to: &Path, size: u64) -> Result<u64, Told> {
   }
   is_itself(to)?;
   is_outside(from, to)?;
+  is_in_no_project(to, projects)?;
   if let Some(other) = to.ancestors().find(|around| holds_data(around)) {
     return Err(told!("storage.other_copy", folder = shown(other)));
   }
@@ -104,6 +105,26 @@ fn is_outside(from: &Path, to: &Path) -> Result<(), Told> {
     Some(_) => Err(told!("storage.inside", folder = shown(to))),
     None => Ok(()),
   }
+}
+
+/// Once the app has gone back from there, what is left would be open to every agent of the project.
+fn is_in_no_project(to: &Path, projects: &[PathBuf]) -> Result<(), Told> {
+  let real_to = real(to);
+  // A server that does not answer would hold this up, and nothing on one can be chosen.
+  let mut near = projects.iter().filter(|project| !is_a_share(project));
+  match near.find(|project| below(&real_to, &real(project)).is_some()) {
+    Some(project) => Err(told!("storage.in_project", project = shown(project))),
+    None => Ok(()),
+  }
+}
+
+/// Also of one that is not there yet: what is there of the way to it can lead elsewhere.
+fn real(folder: &Path) -> PathBuf {
+  let found = folder.ancestors().find_map(|around| {
+    let rest = folder.strip_prefix(around).ok()?;
+    Some(fs::canonicalize(around).ok()?.join(rest))
+  });
+  found.unwrap_or_else(|| folder.into())
 }
 
 /// `Ok(false)` if nothing is there, too. Nothing behind a link is looked at.

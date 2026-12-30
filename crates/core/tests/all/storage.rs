@@ -68,7 +68,7 @@ impl Pc {
   }
 
   fn moves(&self, goes_on: &dyn Fn(Step) -> bool) -> Result<(), Stopped> {
-    moves(&self.home(), &self.old, &self.new, goes_on)
+    moves(&self.home(), &self.old, &self.new, &[], goes_on)
   }
 
   /// As the next start does it.
@@ -342,24 +342,84 @@ fn storage_that_was_put_in_place_is_no_longer_ours_to_delete() {
 }
 
 #[test]
+fn storage_never_goes_into_a_project() {
+  let pc = Pc::new();
+  let all = pc.all.path();
+  let project = all.join("project");
+  let (inside, link) = (project.join("Pictures"), all.join("link"));
+  fs::create_dir(&inside).unwrap();
+  junction(&link, &inside);
+  let project_by_link = all.join("project by link");
+  junction(&project_by_link, &project);
+  let before = (seen(&pc.old), seen(&project));
+  let chosen = [
+    project.clone(),
+    inside.clone(),
+    link.clone(),
+    all.join(r"disk\..\project\Pictures"),
+    all.join(r"PROJECT\pictures"),
+    Path::new(r"\\?\").join(&inside),
+  ];
+  for own in [&project, &project_by_link, &all.join("Project")] {
+    let projects = [all.join("gone"), own.clone()];
+    for chosen in &chosen {
+      let why = look(&pc.old, chosen, &projects, 0).unwrap_err();
+      assert_eq!(why.key, "storage.in_project", "{chosen:?} in {own:?}");
+      assert!(why.sentence.contains(own.to_str().unwrap()), "{}", why.sentence);
+    }
+    for to in [&inside, &project.join(r"simpleharness\data")] {
+      let moved = moves(&pc.home(), &pc.old, to, &projects, &|step| {
+        assert_eq!(step, Step::Waits);
+        true
+      });
+      let Err(Stopped::Failed(why)) = moved else {
+        panic!("it moved to {to:?}")
+      };
+      assert_eq!(why.key, "storage.in_project", "{to:?}");
+    }
+  }
+  assert_eq!((seen(&pc.old), seen(&project)), before);
+  assert_eq!(pc.home().find().unwrap(), pc.old);
+
+  let to_come = all.join(r"disk\simpleharness");
+  fs::write(all.join(r"disk\photo.png"), "photo").unwrap();
+  let why = look(&pc.old, &all.join("disk"), &[to_come], 0).unwrap_err();
+  assert_eq!(why.key, "storage.in_project", "one whose folder is not there now");
+}
+
+#[test]
+fn storage_goes_beside_a_project_also_if_its_name_begins_the_same() {
+  let pc = Pc::new();
+  let all = pc.all.path();
+  let projects = [all.join("project")];
+  let beside = all.join("project 2");
+  fs::create_dir(&beside).unwrap();
+  let to = look(&pc.old, &beside, &projects, 0).unwrap().folder;
+  assert_eq!(Path::new(&to), beside);
+  let before = seen(&pc.old);
+  moves(&pc.home(), &pc.old, &beside, &projects, &|_| true).unwrap();
+  assert_eq!(seen(&beside), before);
+}
+
+#[test]
 fn storage_shows_the_whole_path_before_anything_is_made() {
   let pc = Pc::new();
   let disk = pc.all.path().join("disk");
   let shown = disk.display();
   assert_eq!(
-    look(&pc.old, &disk, 9).unwrap().folder,
+    look(&pc.old, &disk, &[], 9).unwrap().folder,
     shown.to_string(),
     "an empty one is taken as it is"
   );
   fs::write(disk.join("photo.png"), "photo").unwrap();
-  let target = look(&pc.old, &disk, 9).unwrap();
+  let target = look(&pc.old, &disk, &[], 9).unwrap();
   assert_eq!(target.folder, format!(r"{shown}\simpleharness\data"));
   assert!(target.free > 0 && target.size == 9);
   assert_eq!(fs::read_dir(&disk).unwrap().count(), 1);
 
   fs::create_dir_all(&pc.new).unwrap();
   fs::write(pc.new.join("else.txt"), "something else").unwrap();
-  let target = look(&pc.old, &disk, 9).unwrap();
+  let target = look(&pc.old, &disk, &[], 9).unwrap();
   assert_eq!(target.folder, format!(r"{shown}\simpleharness\data 2"));
 }
 
@@ -368,7 +428,7 @@ fn storage_refuses_a_folder_that_will_not_do() {
   let pc = Pc::new();
   let around = pc.all.path();
   let disk = around.join("disk");
-  let why = |chosen: &Path, size: u64| look(&pc.old, chosen, size).unwrap_err().key;
+  let why = |chosen: &Path, size: u64| look(&pc.old, chosen, &[], size).unwrap_err().key;
   assert_eq!(why(Path::new(r"\\harbour\ferries"), 0), "storage.network");
   assert_eq!(why(Path::new(r"\\?\UNC\harbour\ferries"), 0), "storage.network");
   assert_eq!(why(&around.join("nowhere"), 0), "storage.not_a_folder");
@@ -385,7 +445,7 @@ fn storage_refuses_a_folder_that_will_not_do() {
   for chosen in [&disk, &disk.join("simpleharness"), &pc.new] {
     assert_eq!(why(chosen, 0), "storage.other_copy", "{chosen:?}");
   }
-  let other = fits(&pc.old, &pc.new.join("deeper"), 0).unwrap_err();
+  let other = fits(&pc.old, &pc.new.join("deeper"), &[], 0).unwrap_err();
   assert_eq!(other.key, "storage.other_copy");
 
   let locked = around.join("locked");
@@ -408,7 +468,7 @@ fn storage_deletes_nothing_in_another_folder_with_the_path_of_the_old_one() {
   fs::write(old.join(DATABASE), DATA).unwrap();
   let home = Home::new(home, None);
   home.choose(&old).unwrap();
-  moves(&home, &old, &pc.new, &|_| true).unwrap();
+  moves(&home, &old, &pc.new, &[], &|_| true).unwrap();
   let mut place = home.read().unwrap().unwrap();
   place.is_begun = true;
   let mut on_another_disk = place.clone();
@@ -464,7 +524,7 @@ fn storage_deletes_nothing_in_another_folder_with_the_path_of_a_half_copy() {
 fn storage_that_waited_until_the_new_folder_was_filled_touches_nothing_there() {
   let pc = Pc::new();
   let before = seen(&pc.old);
-  look(&pc.old, &pc.all.path().join("disk"), 0).unwrap();
+  look(&pc.old, &pc.all.path().join("disk"), &[], 0).unwrap();
   fs::create_dir_all(pc.new.join("accounts")).unwrap();
   for file in ["large", "accounts/mine.txt"] {
     fs::write(pc.new.join(file), "mine").unwrap();
@@ -530,7 +590,7 @@ fn storage_is_open_only_to_the_person_and_a_folder_gets_its_rights_back() {
   let is_open = |path: &Path| rights(path).unwrap().contains(";;;WD)");
   let before = rights(&shared).unwrap();
   assert!(is_open(&shared));
-  let goes = |goes_on: &dyn Fn(Step) -> bool| moves(&pc.home(), &pc.old, &shared, goes_on);
+  let goes = |goes_on: &dyn Fn(Step) -> bool| moves(&pc.home(), &pc.old, &shared, &[], goes_on);
 
   assert!(goes(&|step| !matches!(step, Step::Compared)).is_err());
   assert_eq!(rights(&shared).unwrap(), before);
@@ -557,8 +617,8 @@ fn storage_goes_through_no_link_below_the_chosen_folder() {
   junction(&disk.join("simpleharness"), &elsewhere);
   for (from, to) in [(&disk, None), (&disk.join("simpleharness"), Some(&elsewhere))] {
     match to {
-      None => assert_eq!(look(&pc.old, from, 0).unwrap_err().key, "storage.leads_elsewhere"),
-      Some(to) => assert_eq!(look(&pc.old, from, 0).unwrap().folder, to.display().to_string()),
+      None => assert_eq!(look(&pc.old, from, &[], 0).unwrap_err().key, "storage.leads_elsewhere"),
+      Some(to) => assert_eq!(look(&pc.old, from, &[], 0).unwrap().folder, to.display().to_string()),
     }
   }
   let Err(Stopped::Failed(why)) = pc.moves(&|_| true) else {

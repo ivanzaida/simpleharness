@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use simpleharness_link::data_folder::{Home, Place, is_same};
 use simpleharness_link::messages::Refusal;
+use simpleharness_link::settings::Settings;
 use simpleharness_link::storage::{Stands, Storage, Target};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
@@ -203,14 +204,20 @@ impl Storing {
     size
   }
 
-  pub async fn looks(&self, chosen: String) -> Result<Target, Refusal> {
+  pub async fn looks(&self, chosen: String, projects: Vec<PathBuf>) -> Result<Target, Refusal> {
     let from = self.of()?.folder.clone();
     let size = self.counted(from.clone()).await;
-    let found = spawn_blocking(move || look(&from, Path::new(&chosen), size)).await;
+    let found = spawn_blocking(move || look(&from, Path::new(&chosen), &projects, size)).await;
     found.unwrap_or_else(|_| Err(told!("storage.fault"))).map_err(refused)
   }
 
-  pub fn moves(self: &Arc<Self>, around: Around, to: String, stops_everything: bool) -> Result<(), Refusal> {
+  pub fn moves(
+    self: &Arc<Self>,
+    around: Around,
+    to: String,
+    projects: Vec<PathBuf>,
+    stops_everything: bool,
+  ) -> Result<(), Refusal> {
     let of = self.of()?.clone();
     let mut task = locked(&self.task);
     let mut is_for_another = false;
@@ -237,7 +244,7 @@ impl Storing {
     self.is_cancelled.store(false, Ordering::Relaxed);
     let storing = self.clone();
     *task = Some(AbortOnDropHandle::new(tokio::spawn(async move {
-      let stands = match storing.goes(of, &around, to.into()).await {
+      let stands = match storing.goes(of, &around, to.into(), projects).await {
         Ok(true) => return,
         Ok(false) => Stands::AtRest,
         Err(why) => {
@@ -259,14 +266,14 @@ impl Storing {
   }
 
   /// `false` if nobody is there any more who would see the window go and come.
-  async fn goes(&self, of: Of, around: &Around, to: PathBuf) -> Result<bool, Told> {
+  async fn goes(&self, of: Of, around: &Around, to: PathBuf, projects: Vec<PathBuf>) -> Result<bool, Told> {
     let size = self.counted(of.folder.clone()).await;
     let (looks, there) = (of.clone(), to.clone());
     let can_go = spawn_blocking(move || {
       if !looks.settles() {
         return Err(told!("storage.left_over"));
       }
-      fits(&looks.folder, &there, size)
+      fits(&looks.folder, &there, &projects, size)
     });
     can_go.await.unwrap_or_else(|_| Err(told!("storage.fault")))?;
     let shut = loop {
@@ -326,6 +333,11 @@ impl Storing {
   pub fn take_ready(&self) -> Option<Ready> {
     locked(&self.ready).take()
   }
+}
+
+pub fn projects_of(settings: &Settings) -> Vec<PathBuf> {
+  let projects = settings.projects.iter();
+  projects.map(|project| PathBuf::from(&project.folder)).collect()
 }
 
 /// With what a move has left, which can be in a project or beside it.

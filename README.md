@@ -93,9 +93,9 @@ Remove **simpleharness** under Installed apps in the settings of Windows. That l
 or stops them. Then the window closes and comes back twice: once to end the app's own browser and show how far the copying is, and once to
 open on the new folder. Everything is compared, and only then is the old folder deleted. If anything goes wrong before that, or you cancel,
 the app goes on with the old folder. If it had already closed to open on the new one, what was left there stays, and the app says where. A
-network drive is refused, and so is a drive that can't keep other people on the computer out, such as a stick with exFAT. If the folder is
-not there later, for its drive is not connected, the app says so and lets you try again or choose the folder. On a Mac the data stay in
-Application Support.
+network drive is refused, and so are a project of the app and a drive that can't keep other people on the computer out, such as a stick
+with exFAT. If the folder is not there later, for its drive is not connected, the app says so and lets you try again or choose the folder.
+On a Mac the data stay in Application Support.
 
 ### Updates
 

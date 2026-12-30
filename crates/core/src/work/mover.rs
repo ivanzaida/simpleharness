@@ -18,7 +18,7 @@ use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep};
 
 use super::refusal::refused;
-use super::storing::Ready;
+use super::storing::{Ready, projects_of};
 use crate::storage::{Step, Stopped, moves, stays};
 
 /// The app is opened again as soon as this begins.
@@ -89,6 +89,8 @@ impl Mover {
       over: Mutex::default(),
     });
     let own = mover.clone();
+    // One can have been added while the agents were waited for. Nobody can add another before this is over.
+    let projects = projects_of(&own.settings);
     tokio::spawn(async move {
       let is_shown = own.is_shown(opens).await;
       let moving = own.clone();
@@ -100,7 +102,9 @@ impl Mover {
           stays(&ready.home, &ready.from, why.clone());
           return Err(Stopped::Failed(why));
         }
-        moves(&ready.home, &ready.from, &ready.to, &|step| moving.hears(step))
+        moves(&ready.home, &ready.from, &ready.to, &projects, &|step| {
+          moving.hears(step)
+        })
       });
       match moved.await {
         Ok(Ok(())) => tracing::info!("the data are moved"),

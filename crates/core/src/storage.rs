@@ -76,12 +76,19 @@ pub enum Step {
 }
 
 /// `goes_on` hears each step and says whether the person still wants it. After [`Step::Written`] nobody can take it back.
-pub fn moves(home: &Home, from: &Path, to: &Path, goes_on: &dyn Fn(Step) -> bool) -> Result<(), Stopped> {
+/// `projects` are the folders in which agents work.
+pub fn moves(
+  home: &Home,
+  from: &Path,
+  to: &Path,
+  projects: &[PathBuf],
+  goes_on: &dyn Fn(Step) -> bool,
+) -> Result<(), Stopped> {
   let mut place = noted(home, from);
   if place.before.is_some() || place.filled.is_some() {
     return Err(told!("storage.left_over").into());
   }
-  match fills(home, &mut place, from, to, goes_on) {
+  match fills(home, &mut place, from, to, projects, goes_on) {
     Ok(()) => {
       goes_on(Step::Written);
       Ok(())
@@ -157,11 +164,12 @@ fn fills(
   place: &mut Place,
   from: &Path,
   to: &Path,
+  projects: &[PathBuf],
   goes_on: &dyn Fn(Step) -> bool,
 ) -> Result<(), Stopped> {
   browsers::are_gone(from, goes_on)?;
   // Once more, for the move can have waited for hours.
-  fits(from, to, size(from))?;
+  fits(from, to, projects, size(from))?;
   let not_writable = |error: io::Error| told!("storage.not_writable", folder = shown(to), why = &error);
   let not_read = |error: io::Error| told!("storage.not_read", file = shown(from), why = &error);
   let mark = Mark::of(from).map_err(not_read)?;
