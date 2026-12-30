@@ -38,28 +38,34 @@ pub(super) fn in_a_ring(
     .child(symbol(agent_symbol(agent)).size(symbol_size))
 }
 
-pub(crate) fn at_work(agent: Arc<str>) -> Element {
-  Element::component_keyed::<AtWork>("at-work", agent)
+pub(crate) fn at_work(id: Arc<str>, agent: Arc<str>) -> Element {
+  Element::component_keyed::<AtWork>("at-work", Shown { id, agent })
+}
+
+#[derive(Clone, PartialEq)]
+struct Shown {
+  id: Arc<str>,
+  agent: Arc<str>,
 }
 
 struct AtWork;
 
 impl Component for AtWork {
-  type Props = Arc<str>;
+  type Props = Shown;
 
   fn create(_: &mut Ctx) -> Self {
     Self
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let (agent, words) = (ctx.props::<Arc<str>>().clone(), Words::of(ctx));
+    let (Shown { id, agent }, words) = (ctx.props::<Shown>().clone(), Words::of(ctx));
     let colour = Colours::of(&agent, theme(ctx)).agent;
     let track = Row::new()
       .size(SIDE, SIDE)
       .rounded(Radius::Full)
       .border(Border::inside(LINE, Shade::Edge));
     let ring = [track.into(), quarter(colour, ctx.reduced_motion()).into()];
-    in_a_ring(&agent, SYMBOL, SIDE, ring).describe(
+    in_a_ring(&agent, SYMBOL, SIDE, ring).id(id).describe(
       "a11y_name",
       words.t_args("rows.agent_works", [("agent", written_out(&agent))]),
     )

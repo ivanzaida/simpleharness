@@ -394,7 +394,11 @@ fn chat_in_the_list_arrives_as_it_was_sent() {
     let sent = serde_json::to_value(&listed).unwrap();
     assert_eq!(sent["mode"], json!("autopilot"));
     assert_eq!(json!([sent["now"], sent["ended"]]), names);
-    assert_eq!(serde_json::from_value::<Listed>(sent).unwrap(), listed);
+    assert_eq!(serde_json::from_value::<Listed>(sent.clone()).unwrap(), listed);
+    let mut of_an_older_runner = sent;
+    of_an_older_runner.as_object_mut().unwrap().remove("agent_at_work");
+    let read: Listed = serde_json::from_value(of_an_older_runner).unwrap();
+    assert_eq!((read.now, read.agent_at_work), (now, None));
   }
 }
 

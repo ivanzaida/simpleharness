@@ -227,7 +227,7 @@ impl Component for SidebarRow {
     });
     let ends_with: Option<Element> = match (shown.sign, shown.mark) {
       (Sign::Folder { .. }, mark) => mark.map(|mark| mark.drawn(&words).into()),
-      (Sign::Chat, Some(mark)) => Some(in_place_of_the_age(mark, shown.agent.clone(), &words).into()),
+      (Sign::Chat, Some(mark)) => Some(in_place_of_the_age(&shown.id, mark, shown.agent.clone(), &words).into()),
       (Sign::Chat, None) => (!shown.age.is_empty()).then(|| age(&shown.age).into()),
     };
     let next_message = shown.next_message.map(|at| {
@@ -335,21 +335,19 @@ fn age(says: &str) -> Text {
     .flex_shrink(0.0)
 }
 
-fn in_place_of_the_age(mark: Mark, agent: Option<Arc<str>>, words: &Words) -> Row {
+fn in_place_of_the_age(chat: &str, mark: Mark, agent: Option<Arc<str>>, words: &Words) -> Row {
+  let id = format!("{chat}-mark");
   let mark = match (mark, agent) {
-    (Mark::Works, Some(agent)) => at_work(agent),
-    (mark, _) => mark.drawn(words).into(),
+    (Mark::Works, Some(agent)) => at_work(id.into(), agent),
+    (mark, _) => mark.drawn(words).id(id).into(),
   };
-  let round = Row::new()
-    .size(SIDE, SIDE)
+  Row::new()
+    .size(AGE, SIDE)
+    .padding_start(AGE - SIDE)
+    .flex_shrink(0.0)
     .align_items(Alignment::Center)
     .justify(Justify::Center)
-    .child(mark);
-  Row::new()
-    .min_width(AGE)
-    .flex_shrink(0.0)
-    .justify(Justify::End)
-    .child(round)
+    .child(mark)
 }
 
 #[derive(PartialEq)]

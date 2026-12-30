@@ -292,7 +292,13 @@ async fn conversation_list_names_a_helper_that_goes_on_after_its_turn() {
 
   go.cancel();
   sidebar.see(chat.id(), |chat| chat.over_before > begun).await;
-  assert_eq!(sidebar.chats[&chat.id()].still_open, [begun]);
+  let listed = &sidebar.chats[&chat.id()];
+  assert_eq!(listed.still_open, [begun]);
+  assert_eq!(
+    (listed.now, listed.agent_at_work.as_deref()),
+    (Now::Working, Some("Codex")),
+    "and not the helper"
+  );
   assert_eq!((chat.turn_of(&who()), chat.turn_of(helper)), (None, Some(begun)));
   chat.helped().send(ends).await.unwrap();
   sidebar.see(chat.id(), |chat| chat.still_open.is_empty()).await;
@@ -762,4 +768,51 @@ async fn conversation_shows_a_slow_window_no_message_twice() {
   }
   assert_eq!(left, [2, 1, 0]);
   shown.until_ended(4).await;
+}
+
+#[tokio::test]
+async fn conversation_list_names_the_agent_whose_turn_runs_and_then_the_next_one() {
+  let runner = Runner::new().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let chat = runner.chat().await;
+  let go = [CancellationToken::new(), CancellationToken::new()];
+  let codex = Script::new([until(&go[0], vec![text("One.")])]);
+  let claude = Script::new([until(&go[1], vec![text("Two.")])]);
+  let names = |chat: &Listed| chat.agent_at_work.clone();
+  sidebar.see_all(&runner).await;
+  assert_eq!(names(&sidebar.chats[&chat.id()]), None);
+
+  chat.say(message("One?"), by("Codex", &codex)).await.unwrap();
+  waits(&chat, "Two?", "Claude Code").await;
+  sidebar.see(chat.id(), |chat| chat.now == Now::Working).await;
+  assert_eq!(
+    names(&sidebar.chats[&chat.id()]).as_deref(),
+    Some("Codex"),
+    "the other one only waits"
+  );
+
+  go[0].cancel();
+  begins_next(&chat, by("Claude Code", &claude)).await;
+  sidebar
+    .see(chat.id(), |chat| chat.agent_at_work.as_deref() == Some("Claude Code"))
+    .await;
+  go[1].cancel();
+  sidebar.see(chat.id(), |chat| chat.now == Now::Idle).await;
+  assert_eq!(names(&sidebar.chats[&chat.id()]), None);
+}
+
+#[tokio::test]
+async fn conversation_list_names_the_agent_that_compacts_a_chat_of_another_one() {
+  let runner = Runner::new().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let mut window = Window::new(runner.chat().await, 0);
+  window.ask("One?", by("Codex", &Script::new([answers("One.")]))).await;
+  let claude = Script::new([hangs(vec![text("1. The")])]);
+  let chat = window.chat.clone();
+  chat.compact(String::new(), by("Claude Code", &claude)).await.unwrap();
+  sidebar
+    .see(chat.id(), |chat| chat.agent_at_work.as_deref() == Some("Claude Code"))
+    .await;
+  in_time(chat.stop()).await;
+  sidebar.see(chat.id(), |chat| chat.agent_at_work.is_none()).await;
 }
