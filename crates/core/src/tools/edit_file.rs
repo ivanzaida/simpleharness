@@ -6,6 +6,7 @@ use super::change::FileChange;
 use super::path::shortened;
 use super::text::{LARGEST_FILE, Text, arguments};
 use super::tool::{Act, Call, Plan, Tool};
+use crate::prompts;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,24 +21,21 @@ pub struct EditFile;
 
 impl Tool for EditFile {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: "edit_file".into(),
-      description: "Replaces text in a file of the workspace that you have read. `old_string` is the text exactly as it \
-                    is in the file, without the line numbers, and with enough around it to be there only once. Line ends \
-                    stay as they are in the file."
-        .into(),
-      parameters: json!({
+    prompts::told(
+      "edit_file",
+      prompt!("tools/edit_file"),
+      json!({
         "type": "object",
         "properties": {
-          "path": {"type": "string", "description": "The file, relative to the workspace or absolute."},
-          "old_string": {"type": "string", "description": "The text to replace."},
-          "new_string": {"type": "string", "description": "What takes its place. Empty to remove it."},
-          "replace_all": {"type": "boolean", "description": "Replace it everywhere in the file, not only once."},
+          "path": {"type": "string"},
+          "old_string": {"type": "string"},
+          "new_string": {"type": "string"},
+          "replace_all": {"type": "boolean"},
         },
         "required": ["path", "old_string", "new_string"],
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn changes_files(&self) -> bool {

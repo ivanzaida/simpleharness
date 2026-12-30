@@ -348,7 +348,7 @@ pub fn what_it_said(words: &Words, id: &str, printed: Signal<Printed>) -> Output
   Output {
     id: id.into(),
     label: words.t("servers.said"),
-    has_heading: true,
+    heading: Some(words.t("servers.said")),
     printed,
     stands: Stands::InChat,
   }

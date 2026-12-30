@@ -125,6 +125,7 @@ fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>) -> Means {
     computer: made_up_programs(place),
     updates: None,
     others: Others::in_home(&place.home()),
+    reports: None,
   }
 }
 

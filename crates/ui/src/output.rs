@@ -51,15 +51,15 @@ impl Printed {
 pub struct Output {
   pub id: Arc<str>,
   pub label: Arc<str>,
-  /// The label stands above it then, beside a button that copies all of it.
-  pub has_heading: bool,
+  /// Stands above it, beside a button that copies all of it.
+  pub heading: Option<Arc<str>>,
   pub printed: Signal<Printed>,
   pub stands: Stands,
 }
 
 impl PartialEq for Output {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.label, self.has_heading, self.stands) == (&other.id, &other.label, other.has_heading, other.stands)
+    (&self.id, &self.label, &self.heading, self.stands) == (&other.id, &other.label, &other.heading, other.stands)
       && self.printed.id() == other.printed.id()
   }
 }
@@ -104,7 +104,7 @@ impl Component for OutputView {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let output = ctx.props::<Output>().clone();
-    let (items, stands) = (self.items.get(), output.stands);
+    let (items, stands, is_below_heading) = (self.items.get(), output.stands, output.heading.is_some());
     let scroll = &self.reading.scroll;
     let end = scroll.content_height() - scroll.viewport_height();
     if end - scroll.scroll_target().1 <= NEAR {
@@ -120,17 +120,17 @@ impl Component for OutputView {
       .mount_keyed::<Lines, _, _, _>(Item::key, move |item| Drawn {
         item: item.clone(),
         stands,
-        is_below_heading: output.has_heading,
+        is_below_heading,
       });
     let words = Words::of(ctx);
     let around = around(stands);
     let mut frame = stands.frame().padding_bottom(around);
-    frame = match output.has_heading {
-      true => {
+    frame = match &output.heading {
+      Some(says) => {
         let copy = copy(&format!("{}-copy", output.id), reader::copied(&words, &items).into());
-        frame.child(heading(&output.label, Some(copy), beside(stands)))
+        frame.child(heading(says, Some(copy), beside(stands)))
       }
-      false => frame.padding_top(around),
+      None => frame.padding_top(around),
     };
     self
       .reading

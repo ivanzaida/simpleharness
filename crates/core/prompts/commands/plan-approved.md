@@ -1,0 +1,1 @@
+The user wanted to see a plan first, and has said yes to the one that you find in <begun>, or in <memory> if it is not there. So carry it out from where it stands, and do not show it again. What you were told about what runs without asking counts again.

@@ -1,0 +1,3 @@
+Your agent answers:
+
+{text}

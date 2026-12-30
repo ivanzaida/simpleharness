@@ -12,21 +12,14 @@ use tokio_util::sync::CancellationToken;
 use crate::agent::{self, Agent, Turn};
 use crate::conversation::{Due, why_of};
 use crate::event::{End, Event, Failure, FailureKind, Step};
+use crate::prompts;
 use crate::tools::web_fetch::from_outside;
 use crate::tools::{ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 
 const TOOL: &str = "judge";
 const LONGEST_WHY: usize = 500;
 
-const INSTRUCTIONS: &str = "\
-You judge whether a goal is reached. An agent works on it for a user, and you get the goal and what stands in their chat since it was \
-given. Go only by what the chat shows, such as what a command has printed. That the agent says it is done is no proof if it has shown \
-nothing. If the chat does not show that the goal holds now, it is not reached. You cannot look at files or run anything, and you do \
-not work on the goal yourself.
-
-Answer with one call of the tool `judge` and nothing else. If you cannot call it, answer with nothing but its arguments as JSON: \
-{\"holds\": false, \"why\": \"...\"}. `why` is one short sentence for the agent and the user: what shows that the goal is reached, or \
-what is still missing.";
+const INSTRUCTIONS: &str = prompt!("goal/judge");
 
 struct Judge {
   model: Option<String>,
@@ -65,19 +58,19 @@ impl Bench {
 
 impl Toolbox for Bench {
   fn definitions(&self) -> Vec<ToolDefinition> {
-    vec![ToolDefinition {
-      name: TOOL.into(),
-      description: "Says whether the goal is reached.".into(),
-      parameters: json!({
+    vec![prompts::told(
+      TOOL,
+      prompt!("goal/judge-tool"),
+      json!({
         "type": "object",
         "properties": {
-          "holds": {"type": "boolean", "description": "Whether the chat shows that the goal is reached."},
-          "why": {"type": "string", "description": "One short sentence."},
+          "holds": {"type": "boolean"},
+          "why": {"type": "string"},
         },
         "required": ["holds", "why"],
         "additionalProperties": false,
       }),
-    }]
+    )]
   }
 
   fn call<'a>(&'a self, _: &'a str, call: ToolCall) -> BoxFuture<'a, ToolAnswer> {

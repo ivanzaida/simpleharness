@@ -1,0 +1,1 @@
+Nothing was done: the user wants to see a plan first, and until they have said yes to it you can only read files, tasks and the web. This holds for every other tool, and for a helper too, so do not try it in another way. If you have the tool `present_plan`, show the plan with it. If you do not, say in your last message what should be done.

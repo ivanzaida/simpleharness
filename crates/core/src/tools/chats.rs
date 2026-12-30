@@ -12,6 +12,7 @@ use super::send_message::checked;
 use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Tool, Work};
 use crate::conversation::ToHold;
+use crate::prompts;
 
 const LONGEST_NAME: usize = 100;
 const LONGEST_REASON: usize = 300;
@@ -40,14 +41,11 @@ pub struct ListChats(pub Arc<dyn Others>);
 
 impl Tool for ListChats {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: "list_chats".into(),
-      description:
-        "Lists the chats of this project with their numbers: their names, which agent works there, whether it works, \
-                    what it was last asked, and which files the chat holds. Those that are archived are not on it."
-          .into(),
-      parameters: json!({"type": "object", "properties": {}, "additionalProperties": false}),
-    }
+    prompts::told(
+      "list_chats",
+      prompt!("tools/list_chats"),
+      json!({"type": "object", "properties": {}, "additionalProperties": false}),
+    )
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
@@ -67,25 +65,21 @@ pub struct StartChat(pub Arc<dyn Others>);
 
 impl Tool for StartChat {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: "start_chat".into(),
-      description: "Suggests a new chat to the user, for work that does not belong into this one. If they start it, an agent like \
-                    you works there beside you, with your account and mode, and has your brief as its task. For a part of your own \
-                    task use a helper."
-        .into(),
-      parameters: json!({
+    prompts::told(
+      "start_chat",
+      prompt!("tools/start_chat"),
+      json!({
         "type": "object",
         "properties": {
-          "name": {"type": "string", "description": "A few words that the user finds it by."},
+          "name": {"type": "string"},
           "brief": {
             "type": "string",
-            "description": "The task, whole: that agent sees nothing of this chat. The user reads it before they say yes.",
           },
         },
         "required": ["name", "brief"],
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
@@ -118,13 +112,10 @@ pub struct HoldFile(pub Arc<dyn Others>);
 
 impl Tool for HoldFile {
   fn definition(&self) -> ToolDefinition {
-    ToolDefinition {
-      name: "hold_file".into(),
-      description: "Keeps files for this chat, so that no other chat of the project can change them until you release them. Only for \
-                    files that you change over a longer time and that others are likely to need as well, and release them as soon \
-                    as you are done. The user sees what is held and can release it too."
-        .into(),
-      parameters: json!({
+    prompts::told(
+      "hold_file",
+      prompt!("tools/hold_file"),
+      json!({
         "type": "object",
         "properties": {
           "files": {
@@ -132,15 +123,14 @@ impl Tool for HoldFile {
             "items": {"type": "string"},
             "minItems": 1,
             "maxItems": MOST_FILES,
-            "description": "Their paths. They can be files that you are going to make.",
           },
-          "reason": {"type": "string", "description": "What you do with them, in a few words that the others are told. Not for `release`."},
-          "release": {"type": "boolean", "description": "`true` to give them free again."},
+          "reason": {"type": "string"},
+          "release": {"type": "boolean"},
         },
         "required": ["files"],
         "additionalProperties": false,
       }),
-    }
+    )
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {

@@ -24,6 +24,7 @@ use simpleharness_core::settings::{
 use simpleharness_core::store::Store;
 use simpleharness_core::tools::Image;
 use simpleharness_core::tools::approval::Mode;
+use simpleharness_link::settings::CrashReports;
 use tempfile::TempDir;
 use tokio::sync::{Notify, mpsc};
 use tokio::task::spawn_blocking;
@@ -404,6 +405,7 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
   desk.change(Change::Notify(Notices::OnlyNeeds)).await;
   desk.change(Change::Programs(true)).await;
   desk.change(Change::LooksForUpdates(false)).await;
+  desk.change(Change::CrashReports(CrashReports::Never)).await;
   let model = Change::AccountModel {
     account: work.clone(),
     model: Some("opus".into()),
@@ -459,6 +461,7 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
     search_with: Some(work.clone()),
     notify: Notices::OnlyNeeds,
     looks_for_updates: false,
+    crash_reports: CrashReports::Never,
     suggest_next: false,
     programs: true,
   };

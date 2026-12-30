@@ -25,13 +25,9 @@ pub const READING: [&str; 18] = [
   "read_mcp_resource",
 ];
 
-pub const REFUSED: &str = "Nothing was done: the user wants to see a plan first, and until they have said yes to it you can only read \
-                           files, tasks and the web. This holds for every other tool, and for a helper too, so do not try it in \
-                           another way. If you have the tool `present_plan`, show the plan with it. If you do not, say in your \
-                           last message what should be done.";
+pub const REFUSED: &str = prompt!("plan/refused");
 
-pub const ONLY_READS: &str = "Nothing was done: you can only read here, files, tasks and the web. This was asked for by the one who gave \
-                              you the task, so do not try it in another way. Say in your last message what should be done.";
+pub const ONLY_READS: &str = prompt!("plan/only-reads");
 pub const REFUSED_FOR_A_SCRIPT: &str =
   "The chat waits for a plan, and until the person has said yes to one, everything in it can only read.";
 

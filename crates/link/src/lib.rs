@@ -7,6 +7,7 @@ pub mod approval;
 pub mod changes;
 pub mod chat;
 pub mod commands;
+pub mod crash;
 pub mod diff;
 pub mod fault;
 pub mod goal;
