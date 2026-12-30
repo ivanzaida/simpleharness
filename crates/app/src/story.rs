@@ -620,16 +620,21 @@ pub struct Asked {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Turn {
-  /// Counted from 1.
   pub number: usize,
   pub is_over: bool,
 }
 
-/// The change to files that was answered last.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Decided {
   pub asked: Arc<Asked>,
   pub edit: Edit,
+}
+
+impl PartialEq for Decided {
+  fn eq(&self, other: &Self) -> bool {
+    // Whole files are in it, and it is compared with each word that comes.
+    self.edit == other.edit && (Arc::ptr_eq(&self.asked, &other.asked) || self.asked == other.asked)
+  }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -312,11 +312,9 @@ pub struct Proposal {
   pub cut: bool,
 }
 
-/// What a chat says of the changes that its agents want to make.
 pub struct Proposes {
   pub chat: u64,
   pub open: Vec<u64>,
-  /// The question above the message box, if it is about a change.
   pub next: Option<u64>,
   pub decided: Option<u64>,
   pub turn: Option<usize>,
@@ -655,7 +653,6 @@ impl Stand {
     }
   }
 
-  /// Says whether it has opened a pane where there was none for a change.
   fn follows(&mut self, proposes: &Proposes) -> bool {
     if proposes.chat != self.chat_in_this_window {
       return false;

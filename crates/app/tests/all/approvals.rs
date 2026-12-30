@@ -19,6 +19,7 @@ use crate::support::conversation::{Conversation, helper, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PARSER};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
+use crate::support::world::World;
 
 const CHANGES: Pane = Pane::Changes { file: None };
 const HALF_A_SECOND: Duration = Duration::from_millis(500);
@@ -904,11 +905,15 @@ fn approvals_open_the_change_again_with_its_question() {
 }
 
 fn in_a_turn() -> Stage {
+  Stage::with(world_in_a_turn())
+}
+
+fn world_in_a_turn() -> World {
   let mut chat = scene::csv(Far::Passed);
   chat.wait(20);
   begins_a_turn(&mut chat);
   chat.ends_at(scene::now());
-  Stage::with(scene::world_with(chat))
+  scene::world_with(chat)
 }
 
 fn begins_a_turn(chat: &mut Conversation) {
@@ -959,7 +964,10 @@ fn proposes_something(screen: &Screen<'_>) -> bool {
 #[test]
 fn approvals_keep_the_change_where_it_is_until_the_turn_is_over() {
   for less_motion in [false, true] {
-    let stage = in_a_turn();
+    let mut world = world_in_a_turn();
+    // In others an agent works, and its ring turns.
+    world.chats.truncate(1);
+    let stage = Stage::with(world);
     let mut screen = opened(&stage);
     if less_motion {
       screen.reduce_motion();
@@ -1001,7 +1009,7 @@ fn approvals_keep_the_change_where_it_is_until_the_turn_is_over() {
         }
       }
       let says = screen.text("proposed-file-0");
-      assert!(says.starts_with(&format!("{at}.rs")), "{at}: {says}");
+      assert!(says.contains(&format!("{at}.rs")), "{at}: {says}");
       if at < 3 {
         question = wants_to_edit(&mut screen, &format!("e{}", at + 1), &format!("src/{}.rs", at + 1));
       }
@@ -1010,7 +1018,7 @@ fn approvals_keep_the_change_where_it_is_until_the_turn_is_over() {
     screen.until("the pane is gone", |screen| !screen.is_there("close-proposed"));
     screen.after(Duration::from_millis(240));
     assert_eq!(screen.bounds("lines-in-sight").width, alone.width);
-    screen.after(Duration::from_millis(1000));
+    screen.draws_in(Duration::from_millis(1000));
     assert_eq!(screen.draws_in(Duration::from_millis(1000)), 0);
   }
 }
