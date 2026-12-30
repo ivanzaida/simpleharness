@@ -12,6 +12,7 @@ use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, SOON_REMOVED, byline, summed_up};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::unfolds;
 use simpleharness_ui::output;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
@@ -380,7 +381,11 @@ impl Component for LineRow {
             part: *part,
             words,
           });
-        let row = column(props.of.helper, above_part(*part)).child(words);
+        let comes = props.reading.words_come(first);
+        let words = unfolds("words", Some(words.into()))
+          .above(above_part(*part))
+          .comes(comes.map(|from| if *part == 0 { from } else { 0.0 }));
+        let row = column(props.of.helper, 0.0).child(words);
         return dims(around(props.of.helper, self.watched(row)))
           .with_children(keeps_clear)
           .ref_element(self.element.clone());

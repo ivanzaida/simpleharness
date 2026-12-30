@@ -10,7 +10,7 @@ use crate::accounts::Said;
 use crate::bar::{self, Bar};
 use crate::i18n::Words;
 use crate::rows::{cut, noted};
-use crate::theme::{Shade, Space, Type, height};
+use crate::theme::{Shade, Space, Type, even_digits, height};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const LIMIT: f32 = 88.0;
@@ -112,7 +112,7 @@ impl Line {
 }
 
 fn sentence(text: &str, shade: Shade) -> Text {
-  Text::new(text)
+  even_digits(Text::new(text))
     .variant(Type::Label.wrapped())
     .color(shade)
     .min_width(0.0)

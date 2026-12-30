@@ -9,6 +9,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Keys;
+use simpleharness_ui::motion::room_above;
 use simpleharness_ui::plan::{self, Fold as Row, PlanState, PlanStep};
 use simpleharness_ui::theme::Space;
 
@@ -56,8 +57,9 @@ impl Component for PlanLine {
     Column::new()
       .width(Dimension::Pct(100.0))
       .overflow_visible()
-      .padding_vertical(around)
+      .child(room_above("above-it", around))
       .child(plan::plan(&words, shown))
+      .child(room_above("below-it", around))
   }
 }
 

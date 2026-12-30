@@ -53,6 +53,8 @@ struct Opened {
   step: ElementRef,
   thought: Option<u64>,
   height: f32,
+  /// Until its words are measured, or each part of them that is scrolled into view would open.
+  comes: Option<f32>,
 }
 
 struct Row {
@@ -215,12 +217,17 @@ impl Reading {
   /// What is opened at the end would push its own line away from under the pointer. So nothing moves then but what has to,
   /// for it to be seen. An output or a picture can come some time after it was opened, and is seen as well.
   pub fn opens(&self, step: &ElementRef) {
-    self.follows(step, None);
+    self.follows(step, None, None);
   }
 
-  pub fn opens_thought(&self, step: &ElementRef, thought: u64) {
+  pub fn opens_thought(&self, step: &ElementRef, thought: u64, from: Option<f32>) {
     self.folds_thought(thought);
-    self.follows(step, Some(thought));
+    self.follows(step, Some(thought), from);
+  }
+
+  pub fn words_come(&self, thought: u64) -> Option<f32> {
+    let kept = self.lock();
+    kept.opened.as_ref().filter(|opened| opened.thought == Some(thought))?.comes
   }
 
   pub fn folds_thought(&self, thought: u64) {
@@ -228,7 +235,7 @@ impl Reading {
     self.lock().heights.retain(|key, _| !is_of_it(key));
   }
 
-  fn follows(&self, step: &ElementRef, thought: Option<u64>) {
+  fn follows(&self, step: &ElementRef, thought: Option<u64>, comes: Option<f32>) {
     let scroll = &self.scrolled().scroll;
     scroll.set_sticks_to_end(false);
     // lurq also stays where it was asked to go, until it is asked for something else.
@@ -239,6 +246,7 @@ impl Reading {
       step: step.clone(),
       thought,
       height: step.height(),
+      comes,
     });
   }
 
@@ -438,6 +446,7 @@ impl Reading {
       step,
       thought,
       height: was,
+      comes,
     }) = kept.opened.clone()
     else {
       return false;
@@ -460,6 +469,7 @@ impl Reading {
       step: step.clone(),
       thought,
       height,
+      comes: comes.filter(|_| words.is_none()),
     });
     // The rows of a thought are measured only after this has run for the layout they came with.
     let is_to_come = thought.is_some() && words.is_none();

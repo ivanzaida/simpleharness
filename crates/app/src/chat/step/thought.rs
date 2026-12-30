@@ -1,24 +1,20 @@
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
-use lurq::animation::Transition;
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, Timeout};
+use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
-use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::folds_away;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::step::{Opens, State, Thought, step};
 
 use super::ALL;
-use crate::chat::transcript::ROW_OF_A_STEP;
+use crate::chat::transcript::{BETWEEN_PARTS, ROW_OF_A_STEP};
 use crate::chat::transcript::reading::Reading;
 use crate::known::{Fold, OpenChat};
 use crate::story::{Key, Line, Thinking, ThoughtEnd, thought_in};
-
-const FOLDS_IN: Duration = Duration::from_millis(160);
 
 #[derive(Default)]
 struct Hidden(bool);
@@ -35,8 +31,16 @@ pub struct Held(pub Arc<[Thinking]>);
 #[derive(Clone, Default, PartialEq)]
 pub struct Beside(pub Arc<[u64]>);
 
-#[derive(Clone, Copy, Default, PartialEq)]
-struct Folds(Option<f32>);
+#[derive(Clone, Default)]
+struct Folds(Option<FoldsNow>);
+
+#[derive(Clone)]
+struct FoldsNow {
+  high: f32,
+  /// Of one that is over the last words were seen, and of one that is pressed the first.
+  is_over: bool,
+  room: ElementRef,
+}
 
 pub fn hears_changes(chat: &OpenChat) {
   chat.own::<Changes>(Key::Entry(0)).with(|_| ());
@@ -92,14 +96,31 @@ pub(super) fn toggle(
   thought: &Thinking,
   reading: Option<&Reading>,
   element: &ElementRef,
-  nested: bool,
+  (is_nested, moves): (bool, bool),
 ) {
   let was_open = is_open(chat, thought);
-  if let Some(reading) = reading {
+  if let Some(reading) = reading.filter(|_| !is_nested) {
+    let folds = chat.own::<Folds>(Key::Entry(thought.first));
+    if was_open {
+      let high = reading.height_of_words(thought.first);
+      reading.folds_thought(thought.first);
+      if moves && high > 0.0 {
+        folds.set(Folds(Some(FoldsNow {
+          high,
+          is_over: false,
+          room: ElementRef::new(),
+        })));
+      }
+    } else {
+      let Folds(folding) = folds.get_untracked();
+      let from = folding.map_or(0.0, |folding| folding.room.height());
+      reading.opens_thought(element, thought.first, moves.then_some(from));
+      folds.set(Folds(None));
+    }
+  } else if let Some(reading) = reading {
     match was_open {
       true => reading.folds_thought(thought.first),
-      false if nested => reading.opens(element),
-      false => reading.opens_thought(element, thought.first),
+      false => reading.opens(element),
     }
   }
   turns(chat, thought, was_open);
@@ -145,7 +166,11 @@ pub fn folds_when_over(ctx: &mut Ctx, chat: &OpenChat, reading: &Reading) {
       let high = reading.height_of_words(thought.first) - ROW_OF_A_STEP;
       let high = high.min(reading.scrolled().region.height());
       if high > 0.0 && !is_still() {
-        set(&chat.own(Key::Entry(thought.first)), Folds(Some(high)));
+        chat.own(Key::Entry(thought.first)).set(Folds(Some(FoldsNow {
+          high,
+          is_over: true,
+          room: ElementRef::new(),
+        })));
       }
     }
   };
@@ -257,74 +282,23 @@ pub(super) fn draw(
     line = line.below(Column::new().width(ALL).with_children(parts));
   }
   let folds = chat.own::<Folds>(Key::Entry(thought.first));
-  let Folds(Some(high)) = folds.get() else {
+  let Folds(Some(FoldsNow { high, is_over, room })) = folds.get() else {
     return line.into();
   };
-  let words = Thought::parts_of(&thought.words).last().unwrap_or_default().into();
-  let folds = FoldsAwayProps { folds, words, high };
+  let mut parts = Thought::parts_of(&thought.words);
+  let words = if is_over { parts.last() } else { parts.next() };
+  let words = Thought {
+    id: "folds-away".into(),
+    words: words.unwrap_or_default().into(),
+  };
+  let above = if is_over { 0.0 } else { BETWEEN_PARTS };
+  let words = Column::new().width(ALL).padding_top(above).child(words);
+  let on_gone = Arc::new(move || folds.set(Folds(None)));
+  let folds = folds_away("folds", high, words, on_gone).shows_its_end(is_over);
   Column::new()
     .width(ALL)
     .overflow_visible()
     .child(line)
-    .child(ctx.mount_keyed::<FoldsAway>("folds", folds))
+    .child(Column::new().width(ALL).ref_element(room).child(folds))
     .into()
-}
-
-#[derive(Clone)]
-struct FoldsAwayProps {
-  folds: Signal<Folds>,
-  words: Arc<str>,
-  high: f32,
-}
-
-impl PartialEq for FoldsAwayProps {
-  fn eq(&self, other: &Self) -> bool {
-    self.high == other.high && self.words == other.words
-  }
-}
-
-struct FoldsAway {
-  is_going: Signal<bool>,
-  goes: Timeout,
-  is_gone: Timeout,
-}
-
-impl Component for FoldsAway {
-  type Props = FoldsAwayProps;
-
-  fn create(ctx: &mut Ctx) -> Self {
-    let (is_going, folds) = (ctx.signal(false), ctx.props::<FoldsAwayProps>().folds.clone());
-    let is_gone = ctx.create_timeout(FOLDS_IN, move || set(&folds, Folds(None)));
-    let goes = {
-      let (is_going, is_gone) = (is_going.clone(), is_gone.clone());
-      ctx.create_timeout(Duration::ZERO, move || {
-        set(&is_going, true);
-        is_gone.start();
-      })
-    };
-    Self {
-      is_going,
-      goes,
-      is_gone,
-    }
-  }
-
-  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let FoldsAwayProps { words, high, .. } = ctx.props::<FoldsAwayProps>().clone();
-    let id = "folds-away".into();
-    Column::new()
-      .width(ALL)
-      .height(if self.is_going.get() { 0.0 } else { high })
-      .transition(Transition::height().duration(FOLDS_IN))
-      .justify(Justify::End)
-      .clip()
-      .pointer_events_none()
-      .child(Column::new().width(ALL).flex_shrink(0.0).child(Thought { id, words }))
-  }
-
-  fn after_layout(&self) {
-    if !self.is_going.get_untracked() && !self.is_gone.is_active() {
-      self.goes.start();
-    }
-  }
 }

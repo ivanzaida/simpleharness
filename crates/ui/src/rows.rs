@@ -24,7 +24,7 @@ use crate::controls::{focus, plain, spinner, symbol};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::sight::InPlace;
-use crate::theme::{Radius, Shade, Space, Type, height, icon, pointed_in_pane};
+use crate::theme::{Radius, Shade, Space, Type, even_digits, height, icon, pointed_in_pane};
 
 const CROSS: f32 = 14.0;
 const WIDTH_OF_DOT_AND_ELLIPSIS: f32 = 24.0;
@@ -494,7 +494,7 @@ impl From<Entry> for Element {
 }
 
 pub(crate) fn noted(says: &str, of: Type, shade: Shade) -> Text {
-  Text::new(says).variant(of).color(shade).nowrap().flex_shrink(0.0)
+  even_digits(Text::new(says).variant(of).color(shade).nowrap().flex_shrink(0.0))
 }
 
 fn named(entry: &Entry, of: Type) -> components::Row {

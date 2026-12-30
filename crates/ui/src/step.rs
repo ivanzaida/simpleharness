@@ -22,10 +22,11 @@ use crate::controls::{focus, tip};
 use crate::explained::{self, Explained};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
+use crate::motion::{passes_over, turned, unfolds};
 use crate::pane::joined;
 use crate::picture::SMALL_HIGH;
 use crate::rows::changed;
-use crate::theme::{Radius, Shade, Space, Type, icon};
+use crate::theme::{Radius, Shade, Space, Type, even_digits, icon};
 use crate::to_the_end::dots;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -215,7 +216,8 @@ impl Step {
 
 impl From<Step> for Element {
   fn from(step: Step) -> Self {
-    let below = step.below.map(|below| Column::new().width(ALL).child(below));
+    let can_open = matches!(step.line.opens, Opens::Below { .. }) || step.below.is_some();
+    let below = can_open.then(|| unfolds(&format!("{}-below", step.line.id), step.below).above(Space::Sm.px()));
     let at_end = step.at_end.map(|at_end| {
       let at_end = Row::new().flex_shrink(0.0).child(at_end);
       match step.keeps_its_height {
@@ -242,7 +244,6 @@ impl From<Step> for Element {
     Column::new()
       .width(ALL)
       .overflow_visible()
-      .spacing(Space::Sm)
       .align_items(Alignment::Start)
       .child(line)
       .with_children(below)
@@ -363,19 +364,20 @@ impl Line {
 }
 
 pub(crate) fn marks(opens: Opens, link_in_pane: bool, is_bright: bool) -> impl Iterator<Item = Element> {
-  let (chevron, in_pane) = match opens {
+  let (points_down, in_pane) = match opens {
     Opens::Nothing => (None, link_in_pane),
     Opens::Pane { is_open: true } => (None, true),
-    Opens::Below { is_open: true } => (Some("chevron-down"), link_in_pane),
-    Opens::Below { is_open: false } | Opens::Pane { is_open: false } => (Some("chevron-right"), link_in_pane),
+    Opens::Below { is_open } => (Some(is_open), link_in_pane),
+    Opens::Pane { is_open: false } => (Some(false), link_in_pane),
   };
-  let chevron = chevron.map(|chevron| {
-    let chevron = icon(chevron).size(IconSize::Xs);
+  let chevron = points_down.map(|points_down| {
+    let chevron = icon("chevron-right").size(IconSize::Xs);
     // Without a colour of its own it gets brighter with its line, while the pointer is on it.
-    if is_bright { chevron.color(Shade::Soft) } else { chevron }
+    let chevron = if is_bright { chevron.color(Shade::Soft) } else { chevron };
+    Element::from(turned(chevron, points_down))
   });
   let pane = in_pane.then(|| icon("panel-right").size(IconSize::Sm).color(Shade::Text));
-  chevron.into_iter().chain(pane).map(Element::from)
+  chevron.into_iter().chain(pane.map(Element::from))
 }
 
 pub(crate) struct Frame {
@@ -463,7 +465,7 @@ fn and_time(words: &Words, result: Option<&str>, after: Option<u64>) -> Arc<str>
 }
 
 fn note(says: &str, shade: Shade) -> Text {
-  Text::new(says).variant(Type::Label).color(shade).nowrap()
+  even_digits(Text::new(says).variant(Type::Label).color(shade).nowrap())
 }
 
 fn verb(did: &str) -> Text {
@@ -503,7 +505,8 @@ impl Component for StepLine {
       _ => {}
     }
     if !line.did.is_empty() {
-      inside.push(verb(&line.did).into());
+      let did = verb(&line.did);
+      inside.push(if line.at_work.is_some() { passes_over(did, &line.did) } else { did }.into());
     }
     for (at, word) in line.about.iter().enumerate() {
       inside.push(told(ctx, &line, at, word));
@@ -534,6 +537,9 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
   let mut text = cut(Text::new(&shown).variant(of).nowrap());
   if word.is_path() {
     text = text.text_overflow(TextOverflow::ElipsisMiddle);
+  }
+  if line.at_work.is_some() {
+    text = passes_over(text, &shown);
   }
   if let Word::Command(explained) | Word::Said(explained) = word {
     // The focus on the line would else have to show it, over what stands below, for each line that it comes by.

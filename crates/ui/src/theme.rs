@@ -13,6 +13,7 @@ use lurq::app::theme::{
   ThemeDefinition, ThemePalette, TypographyStyle,
 };
 use lurq::app::window::Appearance;
+use lurq::components::Text;
 use lurq::layout::text_style::{FontFeature, FontFeatures, FontWeight, GenericFamily, TextStyle};
 use lurq::node::color::Color;
 use lurq::node::padding::Padding;
@@ -21,7 +22,7 @@ use simpleharness_link::settings::Theme;
 
 pub(crate) use self::icon::has_symbol;
 pub use self::icon::{icon, leave_unknown_symbols_empty};
-use crate::{marks, to_the_end};
+use crate::{marks, motion, to_the_end};
 
 const UI: &str = "Inter Variable";
 const CODE: &str = "JetBrains Mono";
@@ -317,6 +318,11 @@ impl Type {
   }
 }
 
+/// For a text that counts: with digits of other widths all behind it would move with each second.
+pub(crate) fn even_digits(text: Text) -> Text {
+  text.font_features([FontFeature::enable(*b"tnum")])
+}
+
 impl From<Type> for TypographyStyle {
   fn from(of: Type) -> Self {
     match of {
@@ -603,6 +609,7 @@ pub fn definition() -> ThemeDefinition {
     look.icons.set_svg(*name, IconSvg::colored(*logo));
   }
   look.icons.set_svg(CODEX, codex(Theme::default()));
+  motion::look(&mut look);
   controls::look(&mut look);
   menus::look(&mut look);
   dialogs::look(&mut look);
@@ -675,7 +682,7 @@ pub fn install(app: &mut App) {
   for keyframes in [menus::grows()]
     .into_iter()
     .chain(marks::keyframes())
-    .chain([to_the_end::keyframes()])
+    .chain([to_the_end::keyframes(), motion::keyframes()])
   {
     app.theme().set_keyframes(keyframes);
   }

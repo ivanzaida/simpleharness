@@ -22,7 +22,7 @@ use crate::menu::{self, Handle, Line as _, Menu, item, menu};
 use crate::pane::in_one_line;
 use crate::rows::{LEAST_OF_A_NAME, cut};
 use crate::signals::set;
-use crate::theme::{Radius, Shade, Space, Type, icon};
+use crate::theme::{Radius, Shade, Space, Type, even_digits, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const HIGH: f32 = 44.0;
@@ -462,7 +462,7 @@ impl Component for Says {
       .flex_shrink(1.0)
       .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_NAME))
       .describe("a11y_role", "status")
-      .child(cut(&says, Type::Label).color(shade));
+      .child(even_digits(cut(&says, Type::Label).color(shade)));
     match &stands {
       Stands::Reached {
         judged: Some(judged), ..

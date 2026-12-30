@@ -174,6 +174,11 @@ impl Screen {
       }
       self.tree.set_animation_clock(Some(self.moving));
       self.pass();
+      while self.pen.is_none() && self.tree.has_frame_callbacks() {
+        self.moving += Duration::from_millis(100);
+        self.tree.set_animation_clock(Some(self.moving));
+        self.pass();
+      }
     }
   }
 
