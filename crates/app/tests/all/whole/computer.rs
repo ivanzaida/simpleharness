@@ -214,15 +214,17 @@ impl Door {
 
   async fn reach(&self) -> Result<Way, RunnerError> {
     let mut running = self.running.lock().await;
-    let folder = self.folder();
-    let local = match cfg!(windows) {
-      true => Local::new(practice(), &folder).arg(HOME).arg(self.home.folder()),
-      false => Local::new(practice(), &folder),
+    let local = |folder: &Path| match cfg!(windows) {
+      true => Local::new(practice(), folder).arg(HOME).arg(self.home.folder()),
+      false => Local::new(practice(), folder),
     };
+    let mut folder = self.folder();
     let mut starts = 1;
     let way = loop {
-      match local.reach().await {
+      match local(&folder).reach().await {
         Err(RunnerError::NotStarted { why, .. }) if why.key == "runner.not_ready" && starts < STARTS => starts += 1,
+        // As `OnThisComputer` does it.
+        Err(RunnerError::NotStarted { .. }) if self.folder() != folder => folder = self.folder(),
         reached => break reached?,
       }
     };

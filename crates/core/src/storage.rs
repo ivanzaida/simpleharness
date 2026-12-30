@@ -122,7 +122,8 @@ pub fn stays(home: &Home, from: &Path, why: Told) {
 
 /// As long as the file that this gives is open nobody can remove or replace it, so what is opened next is the one that was looked at.
 pub fn holds_what_was_moved(home: &Home, folder: &Path) -> Result<Option<File>, Told> {
-  let place = home.read().ok().flatten();
+  let place = home.read();
+  let place = place.map_err(|error| told!("storage.not_begun", folder = shown(folder), why = &error))?;
   let place = place.filter(|place| data_folder::is_same(&place.folder, folder));
   let Some((before, is_begun)) = place.and_then(|place| Some((place.before?, place.is_begun))) else {
     return Ok(None);

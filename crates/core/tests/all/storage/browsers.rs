@@ -137,20 +137,13 @@ fn storage_ends_only_its_own_browser_if_that_does_not_go() {
 fn storage_stays_where_a_browser_of_somebody_else_works_in_it() {
   let is_in_use = |name: &str, profile: &dyn Fn(&Pc) -> PathBuf| {
     let pc = Pc::new();
-    let mut own = Browser::starts(&pc.old.join("web/EBWebView"));
     let mut another = Browser::named(name, &profile(&pc));
-    let Err(Stopped::Failed(why)) = pc.moves(&|_| true) else {
-      panic!("it moved")
-    };
-    assert_eq!(why.key, "storage.in_use");
-    assert!(another.still_runs() && own.still_runs());
-    drop((own, another));
-    assert_eq!(pc.home().read().unwrap().unwrap().not_moved, Some(why));
+    is_said_and_left_alone(&pc, &mut [&mut another]);
+    drop(another);
     pc.only_the_old_one_is_there(&seen(&pc.old));
   };
   scope(|all| {
     all.spawn(|| is_in_use("msedge.exe", &|pc| pc.old.join("profile of a test")));
-    all.spawn(|| is_in_use("msedgewebview2.exe", &|pc| pc.old.join("web/EBWebView/Default")));
     all.spawn(|| is_in_use("chrome.exe", &|pc| pc.old.join("web/EBWebView")));
     all.spawn(|| is_in_use("chrome.exe", &|pc| pc.old.join("to the project/profile")));
     all.spawn(|| {
@@ -161,6 +154,23 @@ fn storage_stays_where_a_browser_of_somebody_else_works_in_it() {
       });
     });
   });
+}
+
+fn is_said_and_left_alone(pc: &Pc, browsers: &mut [&mut Browser]) {
+  let Err(Stopped::Failed(why)) = pc.moves(&|_| true) else {
+    panic!("it moved")
+  };
+  assert_eq!(why.key, "storage.in_use");
+  assert!(browsers.iter_mut().all(|browser| browser.still_runs()));
+  assert_eq!(pc.home().read().unwrap().unwrap().not_moved, Some(why));
+}
+
+#[test]
+fn storage_does_not_even_end_its_own_browser_beside_one_of_somebody_else() {
+  let pc = Pc::new();
+  let mut own = Browser::starts(&pc.old.join("web/EBWebView"));
+  let mut another = Browser::starts(&pc.old.join("web/EBWebView/of a test"));
+  is_said_and_left_alone(&pc, &mut [&mut own, &mut another]);
 }
 
 #[test]

@@ -10,6 +10,7 @@ use simpleharness_link::agent::{Checked, Installed};
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome};
 use simpleharness_link::commands::Command;
+use simpleharness_link::data_folder::Home;
 use simpleharness_link::goal::{self, Check, OfGoal, Run};
 use simpleharness_link::import::Importable;
 use simpleharness_link::later::Times;
@@ -60,7 +61,6 @@ use room::{Agents, OfSettings, Parts, Room, Which, begun, can_be_used, prepare_m
 use rooms::{AtDoor, Rooms};
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
-use simpleharness_link::data_folder::Home;
 use standstill::Standstill;
 use storing::Storing;
 use timekeeper::Timekeeper;

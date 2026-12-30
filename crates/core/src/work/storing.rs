@@ -18,7 +18,7 @@ use tokio_util::task::AbortOnDropHandle;
 use super::gate::Shut;
 use super::refusal::refused;
 use super::updating::Around;
-use crate::storage::{self, Means, fits, look, settles, size};
+use crate::storage::{self, Means, fits, holds_what_was_moved, look, settles, size};
 use crate::tools::path::OwnData;
 
 const LOOKS_AGAIN: Duration = Duration::from_millis(200);
@@ -359,14 +359,28 @@ pub fn is_the_one(means: Option<&storage::Means>, folder: &Path) -> Result<(), T
 }
 
 /// Nobody has worked in the new folder, so the old one is as good as it was.
-pub fn goes_back(means: Option<&storage::Means>, why: &Told) {
-  let Some(means) = means else { return };
+pub fn goes_back(means: Option<&storage::Means>, why: &Told) -> bool {
+  let Some(means) = means else { return false };
   let home = Home::new(&means.home, None);
-  if let Ok(Some(mut place)) = home.read()
-    && place.goes_back(told!("storage.not_opened", why = why.clone()))
-    && let Err(error) = home.write(&place)
-  {
+  let Ok(Some(mut place)) = home.read() else { return false };
+  if !place.goes_back(told!("storage.not_opened", why = why.clone())) {
+    return false;
+  }
+  let written = home.write(&place);
+  if let Err(error) = &written {
     tracing::warn!(%error, "where the data lies is not noted");
+  }
+  written.is_ok()
+}
+
+/// `Err` if the app has gone back to the old folder, for the new one does not begin with what was copied.
+pub fn is_what_was_moved(means: Option<&storage::Means>, folder: &Path) -> Result<(), Told> {
+  let Some(home) = means.map(|means| Home::new(&means.home, None)) else {
+    return Ok(());
+  };
+  match holds_what_was_moved(&home, folder) {
+    Err(why) if goes_back(means, &why) => Err(why),
+    _ => Ok(()),
   }
 }
 

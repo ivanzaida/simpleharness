@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use lurq::app::events::ClipboardContent;
 use simpleharness::data::{Data, OnThisComputer};
 use simpleharness::known::WindowPlace;
-use simpleharness_link::data_folder::{DATABASE, Home, holds_data};
+use simpleharness_link::data_folder::{BROWSER, DATABASE, Home, holds_data};
 use simpleharness_link::runner::Runner;
 use simpleharness_link::storage::Stands;
 use simpleharness_ui::presses::DOUBLE;
@@ -17,7 +17,7 @@ use super::computer::{Computer, practice};
 use super::hands::{Hands, with_both_hands};
 use super::waiting::{has_pictures, pixels};
 use super::window::Window;
-use crate::browser::real::{has_ended, one_at_a_time, processes_in};
+use crate::browser::real::{has_ended, lines_of_processes_in, one_at_a_time, processes_in};
 
 const SAYS: &str = "Five seconds after this the empty message box has a suggestion";
 
@@ -181,7 +181,15 @@ fn whole_moves_its_data_away_from_a_browser_that_has_shown_a_page() {
       window.press("close-browser");
       window.awaits_that_it_is_gone("browser-page");
     }
-    assert!(processes_in(all) > 0);
+    // By this the runner knows them.
+    let profile = computer.data().join(BROWSER).join("EBWebView");
+    let says = [
+      format!("--user-data-dir={}", profile.display()),
+      format!("--user-data-dir=\"{}\"", profile.display()),
+    ];
+    let own = lines_of_processes_in(all);
+    let says_so = |line: &String| says.iter().any(|says| line.contains(says));
+    assert!(!own.is_empty() && own.iter().all(says_so), "{own:?}");
     moves_into(&mut window, &disk, &disk);
     let before = window.closes_before_its_browser();
     computer.awaits_that_the_runner_opens_the_app();
@@ -191,14 +199,9 @@ fn whole_moves_its_data_away_from_a_browser_that_has_shown_a_page() {
     assert!(processes_in(all) > 0);
     assert!(matches!(stands(&window), Stands::Moving { done: 0, .. }));
     assert!(fs::read_dir(&disk).unwrap().next().is_none());
-    if is_open {
-      before.ends();
-    } else {
-      window.until("the runner has ended it", |_| processes_in(all) == 0);
-      before.ends();
-    }
+    before.ends();
     window = comes_back(&computer, window, opens);
-    assert!(!window.shows("App data wasn’t moved"));
+    assert!(!window.shows("App data wasn’t moved"), "{}", window.texts());
     assert!(computer.folder().starts_with(&disk) || computer.folder().starts_with(fs::canonicalize(&disk).unwrap()));
     assert!(computer.folder().join("web/EBWebView/Default").is_dir());
     window.until("the old folder is gone", |_| !computer.data().exists());

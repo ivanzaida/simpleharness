@@ -10,6 +10,7 @@ use simpleharness_core::work::Work;
 use simpleharness_core::work::room::OfSettings;
 use simpleharness_link::data_folder::{Before, CHECKS, DATABASE, FILE, Home, Mark, Place};
 
+use super::near::until;
 use super::{Means, means};
 
 fn means_in(home: &Path) -> Means {
@@ -22,17 +23,21 @@ fn means_in(home: &Path) -> Means {
   }
 }
 
+async fn has_been_worked_in(folders: &[&Path]) {
+  for folder in folders {
+    let work = Work::open(folder, means(Arc::new(OfSettings))).await.unwrap();
+    work.close().await;
+    drop(work);
+    // The last that lets go of the database writes its log into it.
+    until(|| !folder.join(format!("{DATABASE}-wal")).exists()).await;
+  }
+}
+
 #[tokio::test]
 async fn storage_is_not_worked_in_before_that_is_noted() {
   let all = tempfile::tempdir().unwrap();
   let [home, old, new] = ["home", "old", "new"].map(|name| all.path().join(name));
-  for folder in [&old, &new] {
-    Work::open(folder, means(Arc::new(OfSettings)))
-      .await
-      .unwrap()
-      .close()
-      .await;
-  }
+  has_been_worked_in(&[&old, &new]).await;
   let place = Place {
     folder: new.clone(),
     before: Some(Before {
@@ -61,10 +66,7 @@ async fn storage_is_not_worked_in_before_that_is_noted() {
 async fn storage_with_another_database_than_the_copied_one_is_neither_begun_nor_made() {
   let all = tempfile::tempdir().unwrap();
   let [home, old, new] = ["home", "old", "new"].map(|name| all.path().join(name));
-  for folder in [&old, &new] {
-    let work = Work::open(folder, means(Arc::new(OfSettings))).await.unwrap();
-    work.close().await;
-  }
+  has_been_worked_in(&[&old, &new]).await;
   let own = Home::new(&home, None);
   let database = new.join(DATABASE);
   let copied = storage::database_in(&new).unwrap();

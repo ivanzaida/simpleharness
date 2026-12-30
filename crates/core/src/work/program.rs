@@ -29,6 +29,10 @@ pub fn run(folder: &Path, means: Means, path: Result<(), String>) -> ExitCode {
     Ok(runtime) => runtime,
     Err(error) => return failed(format!("The runner cannot begin: {error}")),
   };
+  // The window looks for the folder once more if there is no runner, and not if one has let it in and refuses it.
+  if let Err(why) = storing::is_what_was_moved(means.storage.as_ref(), folder) {
+    return failed(why.sentence);
+  }
   // Before anything in the folder is touched, or two runners could work with the same database.
   let mut pipe = match runtime.block_on(Pipe::claim(folder)) {
     Ok(pipe) => pipe,

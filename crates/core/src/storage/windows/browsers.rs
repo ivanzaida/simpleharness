@@ -63,7 +63,7 @@ pub fn ends_our_browser(folder: &Path) -> io::Result<()> {
 fn all_in(folder: &Path, rights: u32) -> io::Result<Vec<(OwnedHandle, Whose)>> {
   let ours = folder.join(BROWSER).join(ITS_PROFILE);
   let real = fs::canonicalize(folder).unwrap_or_else(|_| folder.into());
-  let mut all = Vec::new();
+  let (mut all, mut room) = (Vec::new(), vec![0_u64; ROOM.div_ceil(8)]);
   for process in processes()? {
     // SAFETY: a handle that is not null is ours to close.
     let handle = unsafe {
@@ -75,7 +75,7 @@ fn all_in(folder: &Path, rights: u32) -> io::Result<Vec<(OwnedHandle, Whose)>> {
     };
     // SAFETY: the handle is open.
     let has_ended = unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) } == WAIT_OBJECT_0;
-    let Some(profile) = profile_of(&handle).filter(|_| !has_ended) else {
+    let Some(profile) = profile_of(&handle, &mut room).filter(|_| !has_ended) else {
       continue;
     };
     let is_exactly = below(&profile, &ours).is_some_and(|rest| rest.as_os_str().is_empty());
@@ -93,17 +93,16 @@ fn is_within(profile: &Path, folder: &Path, real: &Path) -> bool {
   profile.is_absolute() && (below(profile, folder).is_some() || leads_there())
 }
 
-fn profile_of(process: &OwnedHandle) -> Option<PathBuf> {
-  let arguments = arguments_of(process)?;
+fn profile_of(process: &OwnedHandle, room: &mut [u64]) -> Option<PathBuf> {
+  let arguments = arguments_of(process, room)?;
   arguments
     .iter()
     .find_map(|argument| argument.strip_prefix(SAYS_ITS_PROFILE))
     .map(PathBuf::from)
 }
 
-fn arguments_of(process: &OwnedHandle) -> Option<Vec<String>> {
-  let mut given = vec![0_u64; ROOM.div_ceil(8)];
-  let size = size_of_val(&*given) as u32;
+fn arguments_of(process: &OwnedHandle, given: &mut [u64]) -> Option<Vec<String>> {
+  let size = size_of_val(given) as u32;
   let mut got = 0;
   // SAFETY: the handle is open, and Windows writes no more than `size`. It begins with where in `given` the text stands and how
   // long that is.
