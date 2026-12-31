@@ -177,16 +177,19 @@ struct Unsaved {
 pub(super) struct Running {
   pub begun: u64,
   pub by: Begun,
+  /// `None` if it tries again, for then that is as with the turn before it.
+  pub is_begun_by_a_message_of_the_person: Option<bool>,
   pub takes_messages: bool,
   pub stop: CancellationToken,
   pub trouble: Option<told::Told>,
 }
 
 impl Running {
-  pub fn new(begun: u64, by: &Answerer, stop: CancellationToken) -> Self {
+  pub fn new(begun: u64, by: &Answerer, by_a_message_of_the_person: Option<bool>, stop: CancellationToken) -> Self {
     Self {
       begun,
       by: by.begun(),
+      is_begun_by_a_message_of_the_person: by_a_message_of_the_person,
       takes_messages: by.agent.takes_messages(),
       stop,
       trouble: None,
@@ -196,7 +199,7 @@ impl Running {
   pub fn compacting(begun: u64, by: &Answerer, stop: CancellationToken) -> Self {
     Self {
       takes_messages: false,
-      ..Self::new(begun, by, stop)
+      ..Self::new(begun, by, Some(false), stop)
     }
   }
 }
@@ -810,7 +813,7 @@ impl Shared {
           state.goal_begins(condition, begun - 1);
         }
         state.begins(Reason::Person);
-        state.turn = Some(Running::new(begun, &by, stop));
+        state.turn = Some(Running::new(begun, &by, Some(true), stop));
       }
       state.files = Arc::new(put.files);
       self.list.mark(self.chat);
@@ -1233,7 +1236,7 @@ impl State {
     }
     Some(ToldOfQueue {
       at,
-      waiting: self.queue.shown(turn),
+      waiting: self.queue.shown(turn, self.is_enough_by_itself()),
       takes_messages: turn.is_some_and(|turn| turn.takes_messages),
       untold: self.untold(),
       planned: self.later.shown(),
@@ -1537,6 +1540,11 @@ impl State {
 
   pub fn save_mode(&mut self, mode: Option<Mode>) {
     self.unsaved_mode = mode;
+  }
+
+  pub fn has_just_heard_the_person(&self) -> bool {
+    let newest = self.unsaved.last().map(|new| &*new.entry);
+    newest.is_some_and(|entry| entry.planned_by.is_none() && matches!(entry.what, What::Said(_)))
   }
 
   pub fn end(&mut self, ended: Ended) {

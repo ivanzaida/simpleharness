@@ -226,8 +226,10 @@ You plan one yourself, or an agent does with `schedule`. `docs/tools/later.md` s
 - An agent asks before it plans, with all the words, the times and the end, except in Autopilot. What it repeats ends after seven days,
   unless it names another end; what you repeat goes on until you take it out. 20 for a chat at most.
 - What an agent has planned is no word from you, and the agent that gets it is told so. In the chat it is a line with the name of the
-  agent, and which of how many it is, and not a bubble of yours. After 20 turns that began without a word from you the next one is not
-  sent.
+  agent, and which of how many it is, and not a bubble of yours.
+- What an agent has planned with your yes goes at each of its times until its end, however long you say nothing, and does not count
+  among the 20 turns without a word from you. In Autopilot, where nothing asks, that holds for what it plans in a turn that a message of
+  yours began. What it plans there in a turn that began by itself is not sent any more after 20 such turns.
 - While one window changes a planned message, it does not go, and no other window can change it.
 
 ### Your MCP servers
