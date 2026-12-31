@@ -68,8 +68,29 @@ pub async fn pair(scene: &mut Scene<'_>) {
     order(other, "times", "plan how the times are read."),
   ];
   let answers = scene.call_at_once("delegate", both).await;
-  let done = answers.iter().filter(|answer| !answer.failed).count();
-  scene.say(&format!("{done} of 2 are done with it.")).await;
+  let mut done = 0;
+  let mut stands = Vec::new();
+  for (name, answer) in ["import", "times"].into_iter().zip(&answers) {
+    stands.push(if answer.failed {
+      format!("`{name}` did not get it done")
+    } else if still_works(&answer.text) {
+      format!("`{name}` still works")
+    } else {
+      done += 1;
+      format!("`{name}` is done")
+    });
+  }
+  let said = match done {
+    2 => "2 of 2 are done with it.".into(),
+    _ => format!("{done} of 2 are done with it: {}.", stands.join(", ")),
+  };
+  scene.say(&said).await;
+}
+
+/// Only the first line is the app's: what a helper says itself comes below.
+fn still_works(answer: &str) -> bool {
+  let first = answer.lines().next().unwrap_or_default();
+  first.contains("`, works on in the background.")
 }
 
 pub async fn in_worktrees(scene: &mut Scene<'_>) {
