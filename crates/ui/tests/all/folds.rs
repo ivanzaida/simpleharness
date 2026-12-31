@@ -336,6 +336,38 @@ fn folds_hold_the_button_while_they_open_and_when_they_are_turned_round() {
   assert_eq!(screen.ids("helper-").len(), 4);
 }
 
+fn at_the_end_of_a_column(after: Option<f32>) -> (Screen, f32) {
+  let is_open = Signal::new(false);
+  let mut screen = held((300, 400), move || {
+    let cards = [high_block("before", 900.0), helpers(1..=7, &is_open)];
+    let after = after.map(|high| high_block("after", high));
+    column(cards.into_iter().chain(after).map(|card| card_if_any(Some(card))))
+  });
+  screen.scroll("before", 5000.0);
+  screen.rest();
+  let stands = screen.bounds("more-helpers").y;
+  (screen, stands)
+}
+
+#[test]
+fn folds_hold_the_button_where_the_view_is_scrolled_to_its_end() {
+  for after in [None, Some(40.0)] {
+    let (mut screen, stands) = at_the_end_of_a_column(after);
+    for _ in ["more", "less", "more"] {
+      screen.click("more-helpers");
+      for frame in 0..20 {
+        screen.after(FRAME);
+        let now = screen.bounds("more-helpers").y;
+        assert!(
+          (now - stands).abs() < 0.75,
+          "{now} and not {stands} in frame {frame}, {after:?}"
+        );
+      }
+    }
+    assert_eq!(screen.ids("helper-").len(), 7);
+  }
+}
+
 #[test]
 fn folds_let_the_button_go_down_if_not_all_new_rows_have_room_above_it() {
   let mut screen = in_a_scrolled_column(20, false);

@@ -182,8 +182,10 @@ impl Component for HalfBox {
       let turn = move || {
         let before = shows.get_untracked();
         folds_from.store(if rows == ROWS { before } else { 0 }, Ordering::Relaxed);
-        if let Some(holds) = holds.as_ref().filter(|_| rows == ROWS) {
-          holds.folds(&button);
+        match &holds {
+          Some(holds) if rows == ROWS => holds.folds(&button),
+          Some(holds) => holds.reads_on(),
+          None => {}
         }
         turns.update(|turns| *turns += 1);
         shows.set(rows);

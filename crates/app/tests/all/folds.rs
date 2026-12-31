@@ -1,13 +1,16 @@
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use serde_json::json;
 use simpleharness_link::turn::{Ended, Step};
 use simpleharness_ui::motion::OPENS;
 
+use crate::helpers::helps;
 use crate::support::conversation::Conversation;
 use crate::support::scene::{self, CSV, FERRY_TIMES, codex};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
+use crate::support::usage;
 
 const SECOND: Duration = Duration::from_secs(1);
 const FRAME: Duration = Duration::from_millis(16);
@@ -142,7 +145,7 @@ fn folds_at_the_end_of_a_chat_stay_at_the_end() {
   let mut screen = opened(&stage);
   let button = only(&screen, "-more");
   let before = screen.bounds("at-work").y;
-  for _ in ["more", "less"] {
+  for label in ["Show less", "Show more"] {
     screen.click(&button);
     for frame in 0..FRAMES {
       screen.after(FRAME);
@@ -150,6 +153,8 @@ fn folds_at_the_end_of_a_chat_stay_at_the_end() {
       assert!((now - before).abs() < 1.0, "{now} and not {before} in frame {frame}");
       assert!(is_at_the_end(&screen));
     }
+    assert!(screen.text(&button).contains(label));
+    screen.wait(SECOND);
   }
 }
 
@@ -163,7 +168,8 @@ fn folds_a_message_higher_than_the_view_at_the_end_and_stays_at_the_end() {
   let message = button.trim_end_matches("-more").to_owned();
   let folded = screen.bounds(&message).height;
   let before = screen.bounds(&button).y;
-  for _ in ["more", "less", "more"] {
+  let view = screen.bounds("lines-in-sight").height;
+  for is_open in [true, false, true] {
     screen.click(&button);
     for frame in 0..FRAMES {
       screen.after(FRAME);
@@ -171,8 +177,10 @@ fn folds_a_message_higher_than_the_view_at_the_end_and_stays_at_the_end() {
       assert!((now - before).abs() < 1.0, "{now} and not {before} in frame {frame}");
       assert!(is_at_the_end(&screen));
     }
+    let high = screen.bounds(&message).height;
+    assert!(if is_open { high > folded + view } else { high == folded }, "{high}");
+    screen.wait(SECOND);
   }
-  assert!(screen.bounds(&message).height > folded + screen.bounds("lines-in-sight").height);
 }
 
 #[test]
@@ -190,4 +198,109 @@ fn folds_a_card_that_comes_beside_a_chat() {
   screen.after(SECOND);
   let there = screen.bounds("servers").y;
   assert!(below < half && half < there, "{below}, {half}, {there}");
+}
+
+#[test]
+fn folds_hold_the_button_of_a_card_where_the_pane_is_scrolled_to_its_end() {
+  for scale in [1.0, 1.5] {
+    let mut chat = chat_with(1);
+    chat.begins(&codex());
+    for number in 1..=10 {
+      helps(&mut chat, number, "tests", None);
+    }
+    let mut world = usage::all_told();
+    world.chats = scene::world_with(chat).chats;
+    let stage = Stage::with(world);
+    let mut screen = Screen::on(&stage);
+    screen.resize(1536, 640);
+    screen.open(CSV);
+    screen.settle();
+    screen.awaits_id("usage");
+    screen.click("usage");
+    screen.settle();
+    for _ in 0..20 {
+      screen.turn_wheel("helpers", 100.0);
+    }
+    screen.settle();
+    screen.scale(scale);
+    screen.resize((1536.0 * scale) as u32, (640.0 * scale) as u32);
+    screen.settle();
+    screen.hold_still();
+    let before = screen.bounds("more-helpers").y;
+    for many in [10, 3, 10] {
+      let (x, y) = screen.bounds("more-helpers").center();
+      screen.click_at(x * scale, y * scale, MouseButton::Left, 1);
+      for frame in 0..FRAMES {
+        screen.after(FRAME);
+        let now = screen.bounds("more-helpers").y;
+        assert!(
+          (now - before).abs() < 1.0,
+          "{now} and not {before} in frame {frame} at {scale}"
+        );
+      }
+      assert_eq!(screen.ids("helper-").len(), many);
+      screen.wait(SECOND);
+    }
+  }
+}
+
+#[test]
+fn folds_open_a_long_message_away_from_the_end_and_leave_its_text_where_it_is() {
+  for (lines, up) in [(60, -140.0), (60, -40.0), (300, -140.0)] {
+    let mut chat = chat_with(12);
+    with_a_long_message(&mut chat, lines);
+    let stage = stage_with(chat);
+    let mut screen = opened(&stage);
+    let button = only(&screen, "-more");
+    let message = button.trim_end_matches("-more").to_owned();
+    screen.scroll("lines", up);
+    screen.rest();
+    assert!(!is_at_the_end(&screen));
+    let (sight, at) = (screen.bounds("lines-in-sight"), screen.bounds(&button));
+    assert!(at.y + at.height < sight.y + sight.height, "it can be pressed");
+    let before = screen.bounds(&message).y;
+    screen.click(&button);
+    for frame in 0..FRAMES {
+      screen.after(FRAME);
+      let now = screen.bounds(&message).y;
+      assert!(
+        (now - before).abs() < 1.0,
+        "{now} and not {before} in frame {frame}, {lines} lines"
+      );
+    }
+  }
+}
+
+#[test]
+fn folds_open_an_output_in_a_step_that_was_just_opened_and_leave_its_text_where_it_is() {
+  let mut chat = chat_with(12);
+  chat.said("Look for it.");
+  chat.begins(&codex());
+  let lines: Vec<_> = (1..=60).map(|line| format!("line {line}")).collect();
+  chat.uses("look", "search", json!({ "pattern": "row" }), &lines.join("\n"));
+  chat.ends(Ended::Done);
+  (20..=32).for_each(|turn| answers(&mut chat, turn));
+  let stage = stage_with(chat);
+  let mut screen = opened(&stage);
+  while screen.ids("step-").is_empty() {
+    screen.scroll("lines", -300.0);
+    screen.rest();
+  }
+  let step = screen.ids("step-")[0].clone();
+  comes_to_the_middle(&mut screen, &step);
+  screen.click(&step);
+  screen.rest();
+  screen.after(SECOND);
+  let more = screen.ids("").into_iter().find(|id| id.ends_with("-back-more"));
+  let more = more.expect("what it gave back is cut");
+  let (sight, at) = (screen.bounds("lines-in-sight"), screen.bounds(&more));
+  assert!(at.y + at.height < sight.y + sight.height, "it can be pressed");
+  let before = screen.bounds(&step).y;
+  screen.click(&more);
+  for frame in 0..FRAMES {
+    screen.after(FRAME);
+    let now = screen.bounds(&step).y;
+    assert!((now - before).abs() < 1.0, "{now} and not {before} in frame {frame}");
+  }
+  assert!(!screen.in_view(&more), "it went down with its text");
 }

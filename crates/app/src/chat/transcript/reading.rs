@@ -251,14 +251,11 @@ impl Reading {
     self.follows(step, None);
   }
 
-  /// For what is long, and has its button at its end: at the end of a chat one stays there.
-  pub fn opens_below(&self, what: &ElementRef) {
+  /// For what is long, and is read on from where it was cut: at the end of a chat one stays there, and else nothing scrolls.
+  pub fn opens_below(&self) {
     let mut kept = self.lock();
-    if !kept.is_at_end {
-      drop(kept);
-      return self.opens(what);
-    }
     kept.opened = None;
+    kept.folded = None;
     drop(kept);
     self.scrolled().scroll.set_sticks_to_end(true);
   }

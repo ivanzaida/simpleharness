@@ -209,7 +209,7 @@ impl Frame {
   ) -> Element {
     let (id, unfolded) = (opened.part(name), opened.unfolded.clone());
     let control = keys.presses().control(&id);
-    let (holds, folds) = (self.holds.clone().filter(|_| is_unfolded), at.clone());
+    let (holds, folds) = (self.holds.clone(), at.clone());
     let says = written_out(says);
     let line = components::Button::empty()
       .max_width(ALL)
@@ -223,8 +223,10 @@ impl Frame {
       .describe("a11y_expanded", if is_unfolded { "true" } else { "false" })
       .on_click(move |_| {
         if control.hears() {
-          if let Some(holds) = &holds {
-            holds.folds(&folds);
+          match &holds {
+            Some(holds) if is_unfolded => holds.folds(&folds),
+            Some(holds) => holds.reads_on(),
+            None => {}
           }
           unfolded.update(turns);
         }

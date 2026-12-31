@@ -109,11 +109,13 @@ impl PlanLine {
       let (unfolded, id) = (unfolded.clone(), format!("plan-{key}-{name}"));
       let control = keys.presses().control(&id);
       let row = if is_unfolded { Row::Less } else { hidden };
-      let (reading, button) = (self.reading.clone().filter(|_| is_unfolded), at.clone());
+      let (reading, button) = (self.reading.clone(), at.clone());
       let row = plan::fold(words, &id, row, move || {
         if control.hears() {
-          if let Some(reading) = &reading {
-            reading.stays(&button, true);
+          match &reading {
+            Some(reading) if is_unfolded => reading.stays(&button, true),
+            Some(reading) => reading.opens_below(),
+            None => {}
           }
           unfolded.update(turns);
         }

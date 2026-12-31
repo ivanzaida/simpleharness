@@ -639,8 +639,8 @@ impl Component for Lines {
     reading.hears_frames(ctx);
     ctx.provide(reading.clone());
     ctx.provide({
-      let reading = reading.clone();
-      HoldsStill::with(move |button| reading.stays(button, true))
+      let (folds, opens) = (reading.clone(), reading.clone());
+      HoldsStill::with(move |button| folds.stays(button, true), move || opens.opens_below())
     });
     let pointed = Pointed::new(ctx);
     ctx.provide(pointed);

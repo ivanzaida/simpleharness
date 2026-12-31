@@ -9,7 +9,16 @@ use super::LONGEST;
 
 const AS_GOOD_AS_THERE: f32 = 1.0;
 
-type Holds = dyn Fn(&ElementRef, Option<&ElementRef>) + Send + Sync;
+type Holds = dyn Fn(Turns) + Send + Sync;
+
+enum Turns<'t> {
+  Folds(&'t ElementRef),
+  Opens {
+    button: &'t ElementRef,
+    comes_above: &'t ElementRef,
+  },
+  ReadsOn,
+}
 
 #[derive(Clone)]
 pub struct HoldsStill {
@@ -28,12 +37,11 @@ struct Held {
 
 impl HoldsStill {
   /// For a view in which what one reads stays where it is when something opens below it.
-  pub fn with(folds: impl Fn(&ElementRef) + Send + Sync + 'static) -> Self {
+  pub fn with(folds: impl Fn(&ElementRef) + Send + Sync + 'static, opens: impl Fn() + Send + Sync + 'static) -> Self {
     Self {
-      holds: Arc::new(move |what, comes_above| {
-        if comes_above.is_none() {
-          folds(what);
-        }
+      holds: Arc::new(move |turns| match turns {
+        Turns::Folds(button) => folds(button),
+        Turns::Opens { .. } | Turns::ReadsOn => opens(),
       }),
       corrected: Signal::new(0),
     }
@@ -64,7 +72,16 @@ impl HoldsStill {
     frames.cancel();
     let (scroll, corrected) = (scroll.clone(), Signal::new(0_u32));
     let tells = corrected.clone();
-    let holds = move |what: &ElementRef, comes_above: Option<&ElementRef>| {
+    let holds = move |turns: Turns| {
+      let (what, comes_above) = match turns {
+        Turns::Folds(button) => (button, None),
+        Turns::Opens { button, comes_above } => (button, Some(comes_above)),
+        Turns::ReadsOn => {
+          let before = lock(&held).take();
+          drop(before);
+          return;
+        }
+      };
       let watches = what.add_rect_observer_before_paint({
         let (held, scroll, corrected) = (Arc::downgrade(&held), scroll.clone(), tells.clone());
         let view = view.clone();
@@ -99,13 +116,18 @@ impl HoldsStill {
     self.corrected.get();
   }
 
-  pub fn folds(&self, what: &ElementRef) {
-    (self.holds)(what, None);
+  pub fn folds(&self, button: &ElementRef) {
+    (self.holds)(Turns::Folds(button));
   }
 
   /// Only if all that `comes_above` it is in view then, or what one reads would be scrolled away.
-  pub fn opens(&self, what: &ElementRef, comes_above: &ElementRef) {
-    (self.holds)(what, Some(comes_above));
+  pub fn opens(&self, button: &ElementRef, comes_above: &ElementRef) {
+    (self.holds)(Turns::Opens { button, comes_above });
+  }
+
+  /// For a text that was cut above its button, which goes down with it.
+  pub fn reads_on(&self) {
+    (self.holds)(Turns::ReadsOn);
   }
 }
 

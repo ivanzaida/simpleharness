@@ -42,7 +42,7 @@ impl Component for Yours {
         let was_open = fold.get_untracked() == Fold::Open;
         match &reading {
           Some(reading) if was_open => reading.stays(&element, true),
-          Some(reading) => reading.opens_below(&element),
+          Some(reading) => reading.opens_below(),
           None => {}
         }
         fold.set(if was_open { Fold::Folded } else { Fold::Open });

@@ -52,16 +52,17 @@ impl Component for Details {
       chat: ctx.props::<DetailsProps>().chat.clone(),
       on_press: self.on_press.clone(),
     };
+    // Mounted here, they would not know what the column provides.
     column([
-      ctx.mount_keyed::<EnvironmentOfChat>("environment", card.clone()),
-      ctx.mount_keyed::<BrowserOfChat>("browser", card.clone()),
-      ctx.mount_keyed::<ChangesOfChat>("changes", card.clone()),
-      ctx.mount_keyed::<ContextOfChat>("context", card.clone()),
-      ctx.mount_keyed::<UsageOfChat>("usage", card.clone()),
-      ctx.mount_keyed::<HelpersOfChat>("helpers", card.clone()),
-      ctx.mount_keyed::<TasksOfChat>("tasks", card.clone()),
-      ctx.mount_keyed::<HeldOfChat>("held", card.clone()),
-      ctx.mount_keyed::<ServersOfChat>("servers", card),
+      Element::component_keyed::<EnvironmentOfChat>("environment", card.clone()),
+      Element::component_keyed::<BrowserOfChat>("browser", card.clone()),
+      Element::component_keyed::<ChangesOfChat>("changes", card.clone()),
+      Element::component_keyed::<ContextOfChat>("context", card.clone()),
+      Element::component_keyed::<UsageOfChat>("usage", card.clone()),
+      Element::component_keyed::<HelpersOfChat>("helpers", card.clone()),
+      Element::component_keyed::<TasksOfChat>("tasks", card.clone()),
+      Element::component_keyed::<HeldOfChat>("held", card.clone()),
+      Element::component_keyed::<ServersOfChat>("servers", card),
     ])
   }
 }
