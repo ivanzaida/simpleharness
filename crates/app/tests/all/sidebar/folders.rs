@@ -251,7 +251,7 @@ fn sidebar_begins_with_asking_in_a_whole_drive_whatever_was_chosen_before() {
   new.send();
   screen.until("the chat has begun", |_| new.number.get_untracked().is_some());
   let begun = stage.asked(|ask| match ask {
-    Ask::Begin { project, mode } => Some((project.clone(), *mode)),
+    Ask::Begin { project, mode, .. } => Some((project.clone(), *mode)),
     _ => None,
   });
   assert_eq!(begun, [(DRIVE.to_owned(), None)]);

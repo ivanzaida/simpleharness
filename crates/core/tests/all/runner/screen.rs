@@ -225,7 +225,14 @@ impl Screen {
 
   pub async fn begin(&self, project: &str, mode: Option<Mode>) -> ChatId {
     let project = project.into();
-    match self.ask(Ask::Begin { project, mode }).await {
+    match self
+      .ask(Ask::Begin {
+        project,
+        mode,
+        servers: Default::default(),
+      })
+      .await
+    {
       Ok(Reply::Begun(chat)) => chat,
       other => panic!("{other:?}"),
     }
@@ -311,6 +318,7 @@ impl Screen {
       News::Usage(usage) => self.usage = Some(usage),
       News::Held(held) => self.held = held,
       News::Update(update) => self.update = Some(update),
+      News::Storage(_) => {}
       News::Crash(crash) => self.crash = crash,
       News::Chats(chats) => {
         let chats = chats.into_iter().map(|shown| (shown.chat.id, shown)).collect();

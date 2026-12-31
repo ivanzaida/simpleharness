@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{ERROR_TIMEOUT, HWND};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::System::Ole::SafeArrayDestroy;
 use windows::Win32::System::Variant::VARIANT;
@@ -540,7 +540,8 @@ fn own_window(element: &IUIAutomationElement) -> HWND {
 }
 
 fn is_late(error: &Error) -> bool {
-  error.code().0 as u32 == UIA_E_TIMEOUT
+  // On a busy computer UI Automation also passes on the timeout of Windows itself.
+  error.code().0 as u32 == UIA_E_TIMEOUT || error.code() == ERROR_TIMEOUT.to_hresult()
 }
 
 fn is_not_asked() -> Error {
@@ -671,5 +672,19 @@ fn whole_text(element: &IUIAutomationElement) -> Result<Option<String>> {
   match text {
     Err(error) if error.code().is_ok() => Ok(None),
     text => text.map(|text| Some(String::from_utf16_lossy(&text))),
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use windows::Win32::Foundation::E_FAIL;
+
+  use super::*;
+
+  #[test]
+  fn look_takes_each_timeout_for_an_app_that_is_late() {
+    for (code, late) in [(UIA_E_TIMEOUT, true), (0x8007_05b4, true), (E_FAIL.0 as u32, false)] {
+      assert_eq!(is_late(&HRESULT(code as i32).into()), late, "{code:#x}");
+    }
   }
 }

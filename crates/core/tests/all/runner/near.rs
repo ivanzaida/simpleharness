@@ -465,7 +465,7 @@ pub fn web(name: &str, url: &str) -> ServerForm {
   }
 }
 
-fn state<'a>(screen: &'a Screen, name: &str) -> Option<&'a ServerState> {
+pub fn state<'a>(screen: &'a Screen, name: &str) -> Option<&'a ServerState> {
   let mut servers = screen.servers.as_ref().unwrap().iter();
   servers.find(|server| server.name == name).map(|server| &server.state)
 }
@@ -534,6 +534,7 @@ fn runner_keeps_the_list_of_chats_in_every_window() {
     let elsewhere = Ask::Begin {
       project: r"C:\somewhere\else".into(),
       mode: None,
+      servers: Default::default(),
     };
     is_a_sentence(&one.refused(elsewhere).await);
 

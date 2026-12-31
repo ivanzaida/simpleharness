@@ -16,6 +16,7 @@ use simpleharness_link::visible::written_out;
 use crate::clock::Clock;
 use crate::controls::{scroll, tip};
 use crate::i18n::{Part, Words};
+use crate::motion::unfolds;
 use crate::output;
 use crate::pane::in_one_line;
 use crate::signals::set;
@@ -100,11 +101,10 @@ impl Component for Line {
     Column::new()
       .width(ALL)
       .overflow_visible()
-      .spacing(Space::Sm)
       .align_items(Alignment::Start)
       .ref_element(self.room.clone())
       .child(line)
-      .with_children(below)
+      .child(unfolds("below", below.map(Element::from)).above(Space::Sm.px()))
   }
 }
 
@@ -193,6 +193,6 @@ impl Said {
       keeps_the_focus: false,
       on_press: Some(own.on_press.clone()),
     };
-    frame.around(ctx, inside.chain(marks(opens, false, own.is_open)).collect())
+    frame.around(ctx, inside.chain(marks(opens, false, own.is_open, true)).collect())
   }
 }
