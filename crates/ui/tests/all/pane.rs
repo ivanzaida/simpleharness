@@ -8,7 +8,7 @@ use lurq::core::Signal;
 use simpleharness_link::changes::{How, Lines};
 use simpleharness_ui::code;
 use simpleharness_ui::pane::{
-  File, GoesOn, Heading, Helper, Item, List, Pane, Picked, Pin, Press, Stands, Task, halves, nothing, pane,
+  File, GoesOn, Heading, Helper, Item, List, NotApplied, Pane, Picked, Pin, Press, Stands, Task, halves, nothing, pane,
 };
 use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 use simpleharness_ui::screen::now;
@@ -1017,6 +1017,24 @@ fn pane_list_says_what_was_done_to_a_file() {
   }
   screen.wait(REST);
   assert!(screen.shows(deep));
+}
+
+#[test]
+fn pane_says_of_a_file_that_a_refused_change_was_not_applied() {
+  let file = |path: &str, how| {
+    NotApplied(File {
+      path: path.into(),
+      from: None,
+      how,
+      lines: None,
+      applied_by: None,
+      instead_of_folder: None,
+    })
+  };
+  let items = vec![file("src/a.rs", How::Changed), file("src/b.rs", How::Deleted)];
+  let screen = in_a_pane(1000, move || list(items.clone(), None));
+  assert_eq!(says(&screen, "row-src/a.rs"), "a.rs · src, not applied");
+  assert_eq!(says(&screen, "row-src/b.rs"), "b.rs · src, not applied");
 }
 
 /// The texts of a row have tips of their own, which come later than what is around them.

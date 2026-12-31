@@ -160,6 +160,41 @@ fn whole_adds_uses_and_removes_a_server() {
   });
 }
 
+#[test]
+fn whole_switches_a_server_for_one_chat() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.until("GitHub is connected", |own| own.text("under-box-tools").contains("48"));
+    window.says("server");
+    window.awaits_id("approval");
+    window.press("sidebar-new-chat");
+    window.awaits("What should we work on in ferry-times?");
+    window.picks("under-box-tools", "switch-server-GitHub");
+    window.until("it is off here", |own| own.text("under-box-tools").contains("30"));
+    window.key("Esc");
+    window.says("server, please");
+    window.awaits("I have no tools of GitHub here:");
+    window.awaits_the_end();
+
+    window.press("chat-1");
+    window.until("it is on there", |own| own.text("under-box-tools").contains("48"));
+    window.allows();
+    window.awaits("GitHub create_issue");
+    window.allows();
+    window.awaits("I have opened #42 for it.");
+    window.awaits_the_end();
+    drop(window);
+
+    let mut window = Window::open(&computer, hands);
+    window.press("chat-2");
+    window.until("it is still off", |own| own.text("under-box-tools").contains("30"));
+    window.press("sidebar-settings");
+    window.press("settings-servers");
+    window.last_with_text("server-github", "18 tools");
+  });
+}
+
 fn removes_github(window: &mut Window) {
   window.press("server-github");
   window.press("remove-server-github");
