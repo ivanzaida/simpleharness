@@ -433,11 +433,15 @@ movement stays where it is.
 - What stands above the message box, a card, the messages that wait, the goal, a refusal or the runner that is gone, opens and folds
   together with its distance to what is below. A card that gets longer goes to its new height. What a chat has already as it is opened is
   there at once, and so is all of it for whoever has scrolled up.
-- The pane with a proposed change opens by itself once and stays until the turn is over, you close it or open another one. A further
-  change only changes what is in it, and between two it shows what became of the last one: "by Codex" once it is applied, "not
-  applied" if it was denied or failed. Closed or replaced by you it does not come back in this turn, but the approval opens it.
-  Opened by you it also stays after the turn. For a helper that works on after the turn it stays until the helper is done. What
-  stood there before comes back after it, and a page that an agent opens takes its place once nobody has to decide any more.
+- A proposed change opens by itself once, in a tab of its own that comes to the front, and stays until the turn is over or you close it. A
+  further change only changes what is in it, and between two it shows what became of the last one: "by Codex" once it is applied, "not
+  applied" if it was denied or failed. Closed by you, or put behind another tab, it does not come to the front again in this turn, but the
+  approval brings it there. Opened by you it also stays after the turn. For a helper that works on after the turn it stays until the
+  helper is done. Then the tab goes and the one from before is in front again. A page that an agent opens comes to the front once nobody has
+  to decide any more.
+- Nothing that opens by itself takes the keyboard. While you write in the terminal or in a page, and where the side pane would lie over the
+  chat, it stays behind: a dot stands at its tab, or at the arrows if the tab is among those, orange for a change that waits for you and
+  blue for a page.
 - Chats in the sidebar stand in the order in which you last wrote in them, or began them. A message that waits counts from when you sent
   it, a planned one of yours once it goes. What agents, helpers and other chats write changes no order: it shows in the mark and in the time
   beside the chat, which is still that of the last thing that happened there. So a chat can say "now" below one that says "2h".
@@ -460,7 +464,7 @@ movement stays where it is.
 | `Foundations` | colours for both themes with lurq's names for them, type, spacing, corners, sizes, symbols, the logo, one screen in the light theme |
 | `Components` | every shared part, once |
 | `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; messages that wait for the agent; questions of an agent and their answers, its plan, and one that waits for your yes; an agent that thinks, a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses; the window on a Mac, also without the sidebar and in full screen |
-| `Side Pane` | the details column and its states, the context of each agent, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
+| `Side Pane` | the details and their states, the context of each agent; the side pane with its tabs: changes, files, background tasks, helpers, pages of the browser and the terminal, empty, being widened, together with the details and in a narrow window; the rules for both on `Item Sidebar`; the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 | `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
 | `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, the menu of a chat with renaming and deleting, its settings, two screens in the light theme, and the page `Phone` in the settings of the computer |
@@ -479,9 +483,9 @@ and the other sizes of a Mac are made from it.
 What the screens share:
 
 - Title bar: our own, through lurq's window chrome, so dragging, resizing and Windows snap layouts keep working. It holds
-  the sidebar button, back and forward, the project and chat name with the menu of the chat, and two buttons: changes, and the
-  details column.
-  - On a Mac the three lights stand at the left, before the sidebar button, and the bar ends with the details button. macOS draws them
+  the sidebar button, back and forward, the project and chat name with the menu of the chat, and two buttons: the details, and the
+  side pane. Neither closes the other.
+  - On a Mac the three lights stand at the left, before the sidebar button, and the bar ends with the button of the side pane. macOS draws them
     itself, also grey in a window behind others, so its menu of tilings and its full screen work. The app only marks three places for
     lurq, with their middles 22, 45 and 68 from the left edge. In full screen the lights are gone, and the bar begins with the sidebar
     button and is as narrow there as on Windows.
@@ -825,10 +829,13 @@ What the screens share:
     an address, it opens a chat and nothing else. If the chat is no longer there, the window stays as it was.
   - For this the app writes its name, its symbol and the address into the part of the registry that is yours alone, each time that it
     opens from another place. If Windows takes no notice, since you have switched them off there, one line in the log says so.
-- Details: a column to the right of the chat with one card per section. The sections and their plain rows follow Claude
-  Code; there are no switches in it. It shows once a chat has started and while the window is wide enough, and a card
-  appears only when it has something to show. The title bar button hides it; a line above the message box then says how
-  many files changed, unless the changes pane is open.
+- Details: cards in the body of the chat, to the right of its text, one for each section. The sections and their plain rows follow Claude
+  Code; there are no switches in them. They show once a chat has started, also together with the side pane, and a card appears only when it
+  has something to show. Their button in the title bar hides them; a line above the message box then says how many files changed, unless
+  the changes are in front in the side pane.
+  - They stand beside the text as long as 440 is left for it. When the window or the side pane leaves less, they go away and their button
+    turns off, and they come back by themselves when there is room again. Until then the button brings them over the chat for a moment, until
+    you choose something in them or press beside them. They end above the message box and scroll.
 - Instructions: where a project has no `AGENTS.md`, "Add" in the details puts a request for one into the message box, after what
   you have written there, and not a second time while it still stands there. Nothing is sent until you do it.
 - Long cards: Helpers, Background tasks and MCP servers show three entries, then "Show more" with the number hidden, and
@@ -845,22 +852,33 @@ What the screens share:
   its menu.
 - Code wraps instead of scrolling sideways. A diff shows three lines around each change and folds the rest.
 - Code has five quiet colours by its language, in replies, files and changes. What a command prints keeps its own.
-- Panes: only things that need the room open as a full pane, and the pane takes the place of the details. One at a time,
-  unless you pin one; then the next opens below it. The step that opened a pane is marked in the chat.
-- Narrow window: the details column goes first, then the sidebar closes to its button in the title bar, then a pane lies
-  over the chat instead of beside it. The buttons in the title bar bring sidebar and details back for a moment: where one has no
-  place it lies over the page at its side, until you have chosen something in it or press beside it.
+- Side pane: stands beside the chat and holds what needs room, each thing in a tab. Opening something again leads to its tab. The step that
+  opened it is marked in the chat. There is no pin: one tab is in front at a time.
+  - The plus opens a terminal, the changes, a page of the browser, the helpers and the background tasks. It leaves out what is empty; the
+    terminal and the browser are always there. An empty side pane shows the same list, and only its button in the title bar opens an empty
+    one. Closing the last tab closes it.
+  - The tab in front is always in view. The others that do not fit stand in a menu at the arrows, with their number.
+  - Its edge is dragged. At first it is 400 wide, and a double click on the edge brings that back. It is never narrower than 320 and leaves
+    the chat 440. The width is kept for all chats, the tabs for each one.
+  - The cross of the pane and its button in the title bar only put it away: a terminal, a page and what runs in them go on.
+- Terminal: a real one in the side pane, one for each chat, in the folder of the chat. The cross on its tab ends it, and asks first if
+  something still runs. Agents of the chat can read it, which stands above it. Before they type they ask each time, but not in Autopilot. While one
+  types a line says so, and after "Take over" none does until you give it back.
+- Narrow window: the details go first, then the sidebar closes to its button in the title bar. Where 440 for the chat and 320 for the side
+  pane do not fit beside each other, below 784 without the sidebar, the side pane lies over the chat, and a press beside it puts it away. The
+  buttons in the title bar bring sidebar and details back for a moment: where one has no place it lies over the page at its side, until you
+  have chosen something in it or press beside it.
 - Wheel: hold it down and move the pointer away, and what is under it scrolls that way, faster the farther you are, until you let go
   or press Esc. Only dialogs, menus and text fields do not.
 
 | Card | Shows | A click opens |
 |---|---|---|
 | Environment | folder, trusted folders, git branch, instructions (`AGENTS.md`) | the project's settings, or the file |
-| Changes | lines added and removed in this chat | the changes pane |
+| Changes | lines added and removed in this chat | the changes, in the side pane |
 | Context | how full the context is of the agent in the message box, orange when it is nearly full | the numbers for each agent, in the card itself |
 | Usage | how much is used of the account in the message box, or how much money is left, orange when it gets short | all its limits, extra usage, credits and money, in the card itself; a line there leads to Usage in Settings |
-| Helpers | subtasks handed to another agent, with their time | the helpers pane |
-| Background tasks | commands running in the background, with their time | the background tasks pane |
+| Helpers | subtasks handed to another agent, with their time | the helpers, in the side pane |
+| Background tasks | commands running in the background, with their time | the background tasks, in the side pane |
 | MCP servers | the servers that are on, and "Sign in" or "Reconnect" when one needs it | MCP servers in Settings |
 
 Context needs how much an agent's conversation holds, and how much its model takes. All of them tell the first while they work.
@@ -871,14 +889,16 @@ Usage shows in its heading the fullest of the limits that hold for the chosen mo
 orange, once the work goes on with them. If nothing is known of the plan, extra usage stands there in grey. The card is there as long
 as something is known of the account, so not for an API that does not say it.
 
-| Pane | Opened from | Shows |
+| Tab | Opened from | Shows |
 |---|---|---|
-| Changes | an edit, the changes card or line, or the title bar | the files that still differ, who changed them if known, then the chosen file’s changes |
+| Changes | an edit, the changes card or line, or the plus | the files that still differ, who changed them if known, then the chosen file’s changes |
 | File | a file an agent read | the file, read-only |
-| Helpers | the helpers card, or the step that handed work over | the helpers, Stop, then the chosen one's task, steps and answer |
-| Background tasks | its card, or the step that started a task | the commands, Stop, then the chosen one's output |
+| Helpers | the helpers card, the plus, or the step that handed work over | the helpers, Stop, then the chosen one's task, steps and answer |
+| Background tasks | its card, the plus, or the step that started a task | the commands, Stop, then the chosen one's output |
+| Page | an address, the row Browser, the plus, or the step of an agent | the page, below its address and who may work in it |
+| Terminal | the plus | the shell in the folder of the chat |
 
-Every pane with more than one thing in it works the same way: pick on top, see it below.
+Every tab with more than one thing in it works the same way: pick on top, see it below.
 
 ### Web
 
@@ -1091,11 +1111,12 @@ system has: that of Edge on Windows, WebKit on a Mac. It is drawn on the page `S
   such a field, an agent gets no picture of it.
 - A page of yours is open to agents only for the site where you have let them in. They cannot take it elsewhere, and once it goes there
   they are out.
-- A page that an agent opens comes to the front beside the chat. It never takes the focus, stays behind the page or the address in which
-  you have the keyboard, and does not lay itself over the chat in a narrow window: there the step leads to it.
-- Closing the pane or a tab with its cross while an agent is using a page asks first, in the pane: "Close anyway" or "Keep open". If it is
-  closed anyway, the agent is told and goes on without the page. Where no agent is using one, closing the pane only puts it away, and its
-  pages stay on the card `Browser`. So does Esc in a narrow window.
+- Each page has a tab of its own among the others of the side pane, with the sign that says who may be in it.
+- A page that an agent opens comes to the front beside the chat. It never takes the focus, stays behind the page, the address or the terminal
+  in which you have the keyboard, and does not lay itself over the chat in a narrow window: there the step leads to it.
+- Closing the tab of a page with its cross while an agent is using it asks first, in the pane: "Close anyway" or "Keep open". If it is
+  closed anyway, the agent is told and goes on without the page. The cross of the pane only puts it away, and so does Esc in a narrow window:
+  the pages stay, and an agent works on in them.
 - For what is yours to do, such as signing in, it asks you and waits. No script of an agent runs in a page of the pane, for it could read
   a password while you type it.
 - An agent has two kinds of page and says which it wants: hidden ones of its own, as before, for its checks, and those in the pane for what
@@ -1276,7 +1297,7 @@ and its helpers is on the page `Worktrees and Helpers`.
 
 ## Not in the first version
 
-A task list pane (the plan is shown in the chat), a terminal you type in.
+A task list pane (the plan is shown in the chat). The terminal in the side pane, which is drawn already: `SH-28`.
 
 A search in what was said in your chats: it finds them by their name and project only.
 
