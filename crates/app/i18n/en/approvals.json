@@ -78,5 +78,5 @@
   "with_shell": "with {{shell}}",
   "write": "Write {{file}}",
   "write_files": "Write {{files}}",
-  "write_to": "Write to {{chat}}"
+  "write_to": "Write {{chat}}"
 }

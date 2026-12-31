@@ -30,8 +30,6 @@ macro_rules! texts {
 }
 
 texts! {
-  ANSWER: "steps.answer.wants", "steps.answer.does", "steps.answer.did", "steps.answer.helper";
-  ASK_AGENT: "steps.ask_agent.wants", "steps.ask_agent.does", "steps.ask_agent.did", "steps.ask_agent.helper";
   HOLD: "steps.hold.wants", "steps.hold.does", "steps.hold.did", "steps.hold.helper";
   LIST_CHATS: "steps.list_chats.wants", "steps.list_chats.does", "steps.list_chats.did", "steps.list_chats.helper";
   LOOK_AT_PICTURE_OF_CHAT:
@@ -54,7 +52,8 @@ texts! {
   SUGGEST_CHAT:
     "steps.suggest_chat.wants", "steps.suggest_chat.does", "steps.suggest_chat.did", "steps.suggest_chat.helper";
   WAIT: "steps.wait.wants", "steps.wait.does", "steps.wait.did", "steps.wait.helper";
-  WRITE_TO: "steps.write_to.wants", "steps.write_to.does", "steps.write_to.did", "steps.write_to.helper";
+  WRITE_MESSAGE:
+    "steps.write_message.wants", "steps.write_message.does", "steps.write_message.did", "steps.write_message.helper";
   ASK: "steps.ask.wants", "steps.ask.does", "steps.ask.did", "steps.ask.helper";
   ASK_SEVERAL: "steps.ask_several.wants", "steps.ask_several.does", "steps.ask_several.did", "steps.ask_several.helper";
   CLOSE_INPUT: "steps.close_input.wants", "steps.close_input.does", "steps.close_input.did", "steps.close_input.helper";
@@ -291,7 +290,7 @@ fn says(call: &Call, is_done: bool) -> Says {
     )]),
     "skill" => READ_SKILL.with([("skill", code_or_nothing(given("skill")))]),
     "delegate" => handed(call),
-    "send_message" => writes(call),
+    "send_message" => WRITE_MESSAGE.with([]),
     "list_chats" => LIST_CHATS.with([]),
     "start_chat" => match call.started() {
       Some(chat) => START_CHAT.with([("chat", chat)]),
@@ -473,14 +472,6 @@ fn handed(call: &Call) -> Says {
     ("work", or(work, "steps.what.task")),
     ("agent", or(agent, "steps.what.helper")),
   ])
-}
-
-fn writes(call: &Call) -> Says {
-  if let Some(agent) = &call.mail.asks {
-    return ASK_AGENT.with([("who", one_word(agent))]);
-  }
-  let texts = if call.mail.answers() { ANSWER } else { WRITE_TO };
-  texts.with([("who", call.reader())])
 }
 
 fn holds(call: &Call) -> Says {

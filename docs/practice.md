@@ -61,7 +61,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `pair` | gives two tasks to the same agent in one step and waits for both; the first is done after a few seconds, the second after ten. Steer with Ctrl+Enter in between: the agent says which one is done and which still works |
 | `helpers` | gives three tasks away in the background and ends its turn: `importer` and `routes` each commit in a worktree of their own and ask for that command, `docs` writes for half a minute. The agent hears of each and lists them. The project has to be a git repository with a commit |
 | `crowd` | gives ten tasks away in the background: six work, four wait for a place, `question` asks you, `broken` fails, and `limit` is at its limit for five minutes |
-| `tell` | gives a task away in the background and writes to that helper while it works: "not read yet" until its next step, then the message is in its pane |
+| `tell` | gives a task away in the background and writes to that helper while it works: "Not read yet" until its next step, then the message is in its pane |
 | `ask` | gives a task to a helper that has a question. The step says "has a question", the agent answers, and the helper goes on |
 | `ask-later` | the same in the background: the turn ends, and another one begins by itself for the question. Press Stop while the helper asks, and it is told |
 | `doubt` | the word that `ask` gives to its helper: it asks the agent that it works for. In a chat there is nobody to ask |
