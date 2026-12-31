@@ -569,7 +569,7 @@ What the screens share:
     Opened, it has each step as a line of its own, a failed one in orange and folded as well. One tool used several times in a row is
     one line there, "3 times". The only step of the line at work, while it runs, is said by that line already: opened, it has its
     command and output right below it, and no line of its own in between.
-  - Never put together are a question, a plan, a helper, a workflow and a background task: each stands alone and divides the
+  - Never put together are a question, a plan, a helper, a pipeline and a background task: each stands alone and divides the
     steps around it.
 - A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
   with the exit code if that was not 0, and the time; or the line that it has printed. A click opens its output. The agent goes on below
@@ -1096,7 +1096,7 @@ system has: that of Edge on Windows, WebKit on a Mac. It is drawn on the page `S
   still change, and what is not possible now is grey with the reason.
 
 **Commands of your own in JavaScript**, in `.simpleharness/commands` of a project or of your own folder. They are in the same menu. What
-they can do is one API for all scripts of the app, also for workflows and extensions later: `docs/scripts.md`.
+they can do is one API for all scripts of the app, also for pipelines and extensions later: `docs/scripts.md`.
 
 - Each says in a manifest what it reads, changes and runs, and can do nothing else.
 - Before the first run you see that in our words and allow it, also in Autopilot. One of a project asks again when its code has changed,
@@ -1113,7 +1113,7 @@ they can do is one API for all scripts of the app, also for workflows and extens
 - An agent gives work to up to six helpers at once, each in a worktree if it changes files, and is told when one is done. A helper can
   take a role from `.claude/agents`, and one for a review can change nothing.
 - Stop ends them all. A worktree with work that is committed or merged nowhere is not removed without a word.
-- Agents merge with git, as they do today. Scripts that lead many agents are workflows and stay in version 2.
+- Agents merge with git, as they do today. Scripts that lead many agents are pipelines and stay in version 2.
 
 **Messages between agents:** the agent of one chat writes to that of another, for example to hand over a file or to ask what the other
 one is doing, and an agent and its helpers write to each other while they work. Moved into the first version by the user on
@@ -1261,19 +1261,19 @@ another computer".
 Six tools: `edit_notebook`, `code_info`, `generate_image`, `run_script`, `remember` and `goal`, see
 `docs/tools.md`.
 
-Workflows: several agents work on one task as a script tells them, as in Claude Code. They are drawn on the page `V2 - Workflows` of
-`designs/harness.pen` and described in `docs/workflows.md`. Each task is a workflow of its own with its own progress, also when two
+Pipelines: several agents work on one task as a script tells them, like the workflows of Claude Code. They are drawn on the page `V2 - Pipelines` of
+`designs/harness.pen` and described in `docs/pipelines.md`. Each task is a pipeline of its own with its own progress, also when two
 use the same script; agents are grouped only within one task. Their scripts are kept on your PC for every project or in one project.
 
 Skills in the window: a list of those on your PC and in a project, and copying one from one place to the other. It is drawn on the page
-`V2 - Workflows` too. Agents find both kinds already, see `docs/tools/skills.md`.
+`V2 - Pipelines` too. Agents find both kinds already, see `docs/tools/skills.md`.
 
-A folder of our own, `.simpleharness`, for skills and workflows. Then agents use only what is in there. What a project or your PC has in
-`.claude`, `.agents` and `.codex` is imported, and the window asks again when it changes there, see `docs/workflows.md`. Until then
+A folder of our own, `.simpleharness`, for skills and pipelines. Then agents use only what is in there. What a project or your PC has in
+`.claude`, `.agents` and `.codex` is imported, and the window asks again when it changes there, see `docs/pipelines.md`. Until then
 skills are read from those folders directly.
 
 Denser settings: one line for each account, server, mode and switch, and less space between them. They are drawn on the page
-`V2 - Settings v2`, the pages of a project on `V2 - Workflows`. The first version is built as on the page `Settings`. What no longer
+`V2 - Settings v2`, the pages of a project on `V2 - Pipelines`. The first version is built as on the page `Settings`. What no longer
 has a line of its own, the version of an agent and the address of an API, stands at the top of the menu of the account, and there you
 edit the API. The name of an API or an account that is too long is cut, and shown whole while the pointer rests on it. Where a state
 and a model do not both fit, the plan is left out first, then the end of the state is cut, then the model. The time until which an
@@ -1281,12 +1281,12 @@ account is at its limit is never cut.
 
 Usage of every account in a chat, and its tokens. Both are cards beside the chat, drawn on the page `V2 - Usage`.
 
-- Usage has every account that worked in the chat, also for its helpers and workflows. Folded, it names the one nearest its limit, with
+- Usage has every account that worked in the chat, also for its helpers and pipelines. Folded, it names the one nearest its limit, with
   the sign of its agent. Opened, each account is one line with its fullest limit or what is left of its money. The account in the
   message box shows all its limits, the others at a click. What stops work comes first, then what is nearly used up. After four
   accounts stands "Show more". A chat with one account has the card of the first version.
-- Tokens says how many went to this chat, sent and received, with those of helpers and workflows. Opened, it says who used them: each
-  agent of the chat, each helper and each run of a workflow, the most first. A helper and a workflow open their pane. What was read
+- Tokens says how many went to this chat, sent and received, with those of helpers and pipelines. Opened, it says who used them: each
+  agent of the chat, each helper and each run of a pipeline, the most first. A helper and a pipeline open their pane. What was read
   again from the cache is a part of the sum and has a line of its own, "Of these from the cache". Where an agent does not say what it
   used, there stands "not known", and the sum is "over 610k".
 - The settings have a second view beside the limits, "Tokens", of all chats together, drawn as `Tokens Filtered`: what was sent new, what
