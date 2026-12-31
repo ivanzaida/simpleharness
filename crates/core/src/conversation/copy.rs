@@ -12,6 +12,7 @@ use super::database::{self, LONGEST_TITLE, beginning, files, insert, json, liste
 use super::helpers::copy_worktrees;
 use super::kind::{self, Kind, names_pictures};
 use super::{ChatError, pieces, servers, turns};
+use crate::worktrees::of_chats;
 
 #[derive(Debug)]
 pub struct BegunFrom {
@@ -48,6 +49,7 @@ pub(super) fn begin_from(
   servers::put(change, new, &chat.servers)?;
   copied.put_into(change, old, new)?;
   copy_worktrees(change, old, new)?;
+  of_chats::copy(change, old, new)?;
 
   let stopped = copied.open.iter().map(|helper| {
     What::Helped(Helped {

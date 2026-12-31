@@ -383,7 +383,7 @@ impl Free {
   }
 }
 
-fn is_same(one: &ElementRef, other: &ElementRef) -> bool {
+pub(crate) fn is_same(one: &ElementRef, other: &ElementRef) -> bool {
   one.focus_signal().id() == other.focus_signal().id()
 }
 

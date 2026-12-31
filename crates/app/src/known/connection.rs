@@ -497,6 +497,7 @@ async fn together(heard: &mut Heard<Messages>) -> Option<Vec<News>> {
 fn hear(known: &Known, all: Vec<News>) {
   let Known(inner) = known;
   let (mut settings, mut servers, mut held, mut limits) = (None, None, None, None);
+  let mut not_read = None;
   let (mut usage, mut update, mut storage, mut crash) = (None, None, None, None);
   let (mut list, mut in_pages) = (Vec::new(), Vec::new());
   let mut looks: BTreeMap<(ChatId, u64), Vec<OfLook>> = BTreeMap::new();
@@ -506,6 +507,7 @@ fn hear(known: &Known, all: Vec<News>) {
       News::Settings(new) => settings = Some(new),
       News::Servers(new) => servers = Some(new),
       News::Held(new) => held = Some(new),
+      News::NotRead(new) => not_read = Some(new),
       News::Limits(new) => limits = Some(new),
       News::Usage(new) => usage = Some(new),
       News::Update(new) => update = Some(new),
@@ -546,6 +548,9 @@ fn hear(known: &Known, all: Vec<News>) {
   }
   if let Some(held) = held {
     set(&inner.held, held.into());
+  }
+  if let Some(not_read) = not_read {
+    set(&inner.not_read, not_read.into());
   }
   if let Some(limits) = limits {
     set(&inner.limits, limits.into());

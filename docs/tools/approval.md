@@ -154,7 +154,7 @@ beside it has what else fits, for the rest of the chat and for helpers too. Once
 - A file that is likely to hold keys, or one that other programs run, can only be allowed by itself. It also asks in a trusted
   folder.
 - "This command" holds for the same folder. In the worktree of a helper that is the same place in there, or you would be asked once for
-  each of them. "This tool" holds there as well.
+  each of them. "This tool" holds there as well. So it is in a worktree that the [agent has made](../worktrees.md#one-that-an-agent-makes).
 - What you allow a helper in its worktree holds in those of the other helpers too, but not in the folder of the chat: `git reset --hard` in a
   copy is one thing and in your project another. There "this command", and "this tool" for changes to files, ask once more.
 - "This command" allows its text, not what it does. An agent that may write in the project can still change the script that the
@@ -214,6 +214,9 @@ question shows that place too, not what the agent wrote.
   whatever path one comes to it. If you trust it, or a folder in it or around it, from a question there, that holds for the rest of this
   chat and is not kept: every worktree of the project would else lead into it. It holds for the agents of the chat, and
   [not for a command in JavaScript](#a-command-in-javascript).
+- **A worktree that an agent of the chat [has made](../worktrees.md#one-that-an-agent-makes)** with `worktree_add` belongs to the workspace of
+  the chat like the folder it works in, also if that is a worktree itself. Deleting it with `worktree_delete` asks in every mode if something
+  would be lost, and there is no offer beside "Allow".
 - **A helper in a worktree of its own** has that in place of the folder of its agent, in the same way.
 - **A helper that can only read** is never asked about for a change or a command: those are refused. Reading outside the workspace or a file
   with keys, and the web, ask as always.

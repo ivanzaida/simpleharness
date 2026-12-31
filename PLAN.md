@@ -154,9 +154,10 @@ each does, takes and refuses.
   `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`, `web_search`, `web_fetch`, `ask_user`, `update_plan`,
   `skill`, `delegate(agent, task)`, `list_mcp_resources`, `read_mcp_resource`, `find_tools`, `call_tool`. Since step 4 there is
   `present_plan` as well, which a helper does not have, and `helpers`, which lists the helpers of a chat and stops one,
-  and `chat_history`, with which an agent looks up what was said earlier in its chat.
+  and `chat_history`, with which an agent looks up what was said earlier in its chat. An agent makes worktrees beside its chat and deletes
+  them with `worktree_add` and `worktree_delete`, which a helper does not have either.
 - **Step 4, those that need the window or a service of their own:** `edit_notebook`, `code_info`, `browser`, `computer`, `generate_image`,
-  `worktree`, `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
+  `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
   and calls them through `call_tool`, so that not every request carries thirty descriptions. Only `computer` is offered directly, while it is switched on. A helper does not have `schedule` either.
 
 ### Modes and trusted folders
@@ -425,6 +426,18 @@ movement stays where it is.
   scroll: `motion::HoldsStill`, which what scrolls provides, scrolls along with them in each frame until somebody scrolls. If more rows
   come than have room in view above the button, it goes down, and what stands above them stays. So it is in a chat too, and with a text that
   was only cut, for what one reads stays where it is. At the end of a chat both stay at the end.
+- In a chat the text of an agent uncovers its new lines in 120 ms, and never has more than one line still to uncover, however fast the
+  agent writes. A plan opens in 200 ms from nothing (`grows` with `comes`), its content fades in within that. At the end of the turn a
+  copy of its frame closes where it stood while the line "Plan 5 of 5 done" opens at its place, both in 200 ms, and the line at work
+  fades over what takes its room (`fades_in_place`), in 120, also where that says why the turn broke off. Opened steps fold away in 160 when
+  a text comes or the turn ends, and go on folding if it ends meanwhile. The line at work and the message box stand still in all of this.
+- Another chat takes the place of the one before in one frame. Until it is read, the lines of the one before stay for up to 150 ms and
+  take no press, also if one goes on to a third chat meanwhile. Then the page is empty, and a second after it was opened it says that
+  it waits.
+- The sidebar slides out to the left, the details and the panes to the right, and they come in from there, all at their full width. The
+  chat takes or gives the room in the same time and has its new width from the first frame on, so that its text wraps once. What lies
+  over the chat for want of room comes a short way and fades in, and the chat stays. At the start, in another chat, in a window that
+  changes and for a pane made large all is there at once.
 - Numbers that count have digits of even width, so that no line trembles. The words of the line at work pass over into the next ones,
   whether they are ours or those of the agent.
 - Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.
@@ -1112,6 +1125,13 @@ system has: that of Edge on Windows, WebKit on a Mac. It is drawn on the page `S
   such a field, an agent gets no picture of it.
 - A page of yours is open to agents only for the site where you have let them in. They cannot take it elsewhere, and once it goes there
   they are out.
+- Of pages that only you see an agent is told that there are some in this chat, not which or how many. It can ask for one and says why. The
+  question stands above the message box, for the page may be behind another tab, and it comes in every mode, also in Autopilot. With
+  several pages you choose one; none is chosen at first, and until then "Allow" is dimmed. "Allow" does the same as "You and agents". The
+  agent hears of the page only then, and of the others never, and the card says that it does not know yet which page it is. After "Deny" it
+  does not ask again in this turn. If the page is closed or goes to another site before you have answered, the question goes, and the agent
+  is told only that the page is no longer open. With several pages that one leaves the list. The chat keeps a grey line: "Asked for your
+  page" with the site and "allowed", with "denied", or with "closed or at another site by then".
 - Each page has a tab of its own among the others of the side pane, with the sign that says who may be in it.
 - A page that an agent opens comes to the front beside the chat. It never takes the focus, stays behind the page, the address or the terminal
   in which you have the keyboard, and does not lay itself over the chat in a narrow window: there the step leads to it.
@@ -1296,9 +1316,16 @@ and its helpers is on the page `Worktrees and Helpers`.
   value of one of them cannot be read, is gone or is damaged, nothing is asked at all.
 - "Suggest my next message" under General turns it off, and then nothing is asked.
 
+**A side pane with tabs, and a terminal in it**, decided by the user on 2026-12-31, for the first version. Drawn on the page `Side Pane`,
+with its rules on `Item Sidebar`.
+
+- The details stay in the chat while something is open beside it, and the width of the pane is dragged. How both behave is under "Window":
+  "Details", "Side pane", "Terminal" and "Narrow window".
+- It is built in the issues below `SH-323`, and after those the terminal, `SH-28`.
+
 ## Not in the first version
 
-A task list pane (the plan is shown in the chat). The terminal in the side pane, which is drawn already: `SH-28`.
+A task list pane (the plan is shown in the chat).
 
 A search in what was said in your chats: it finds them by their name and project only.
 

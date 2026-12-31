@@ -36,6 +36,45 @@ let list = VirtualizedList::new_shared(ctx, items.get()).estimate_height(move |_
 
 Mend: keep the estimate of a row for as long as its item is the same.
 
+### A text whose first and last line have letters of different sizes gets a wrong height
+
+The height of a rich text is taken from the baseline of its first line to that of its last, plus the height of the last line. This holds
+only if both baselines lie equally deep in their lines, and how deep they lie depends on the font and its size. If the last line has
+only smaller letters the text is too low, and what holds it cuts that line off at the bottom. If the first one has them, there is empty
+room below. 0.90.0 has the same code.
+
+In a message of the person a link is an object in the text, and its span has letters of 1 px, for the sign that lurq puts there comes
+from another font and would move the words beside it. If words stand in the first line and nothing but a link to a page or a file in
+the last, 4.7 of its 21 px are missing.
+
+Where: `last_line_y - first_line_y + last_line_height` in `measure_buffer`, `src/app/glyph_engine.rs:3661`.
+
+```rust
+// Two lines, each 21 high.
+let letters = |size: f32| TextStyle { font_size: size, line_height: 21.0 / size, ..TextStyle::default() };
+Text::rich([RichTextSpan::new("Ferry\n", letters(14.0)), RichTextSpan::new("Ferry", letters(1.0))])
+// It is 36.6 high and not 42. With the two sizes the other way round it is 47.4.
+```
+
+Mend: count from the top of the first line to the bottom of the last, `run.line_top + run.line_height` of the last run.
+
+### A hover card that was moved into the window takes the wrong side for its own
+
+`HoverCard` finds out where it was put by comparing its middle with that of its element. With an element higher than the window, in
+something that scrolls, a card that is only clamped is then taken for one that has turned to the other side, and the room between the
+two, which is the padding of its root, goes to the wrong edge.
+
+Where: `Placed::read` in `src/ui/tip.rs`; the tooltip does the same in `read_placement`, `src/ui/tooltip.rs`.
+
+```rust
+// `tall` is 5000 high in a `ScrollVertical` in the middle of the window, which is scrolled to its end.
+HoverCard::new().placement(Placement::TopStart).collision(CollisionStrategy::Clamp).offset(40.0).mount(ctx, tall)
+// The card stands at the top of the window, and has its 40 above the panel instead of below it.
+```
+
+Mend: ask the overlay for the side, which `Overlay::tells_placement` knows, and give `HoverCard` the `.over(frame)` of a `Tooltip`.
+The card of a command in an approval does not meet it: it is an `Overlay` that is `clear_of` the approval.
+
 ## What `lurq_browser` is missing for agents
 
 Found while agents were let into the pages beside a chat. Paths are those of the crate `lurq_browser`. The first two were tried

@@ -26,7 +26,7 @@ const FIRST_WEEK: u32 = 24;
 const LONG_SUGGESTION: &str = "think about the ferry at 19:05 that is missing on the page, and say in which of the files it gets \
                                lost before you change anything";
 
-pub const WORDS: [(&str, &str); 62] = [
+pub const WORDS: [(&str, &str); 63] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -37,6 +37,10 @@ pub const WORDS: [(&str, &str); 62] = [
   (
     "project",
     "writes into a file of the project's own folder, which asks you if the chat works in a worktree",
+  ),
+  (
+    "worktree",
+    "makes a worktree beside the chat, changes a file in it, and deletes it, which asks you first",
   ),
   ("tally", "finds and uses the /tally command to count lines of code"),
   ("command", "runs a command whose tests pass"),
@@ -180,6 +184,7 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "edit" => files::edit(scene).await,
     "commit" => commands::commit(scene).await,
     "project" => files::of_project(scene).await,
+    "worktree" => files::in_a_worktree(scene).await,
     "command" => commands::passing(scene).await,
     "long" => commands::long(scene).await,
     "secret" => commands::secret(scene).await,
