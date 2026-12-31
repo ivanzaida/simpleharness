@@ -6,6 +6,7 @@ use simpleharness_link::goal::{By, Check, Checked, Run, Why};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::task::Task;
 use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -164,9 +165,11 @@ impl Room {
   async fn asks_judge(&self, due: &Due) -> Result<Checked, Why> {
     let agent = self.kit.agent(&due.by.account).await;
     let agent = agent.map_err(|error| refusal(due, of_settings(error)))?;
-    let transcript = self.chat.told_to_a_judge().await;
+    let cover = self.kit.chat_history.cover().await;
+    let cover = cover.map_err(|why| Why::CannotCheck(Told::said(why)))?;
+    let transcript = self.chat.told_to_a_judge(cover.clone()).await;
     let transcript = transcript.map_err(|error: ChatError| Why::Failed(error.told()))?;
-    judge::asks(agent, due, &transcript, self.kit.folder.as_ref()).await
+    judge::asks(agent, due, &transcript, &cover, self.kit.folder.as_ref()).await
   }
 
   async fn files(&self, known: Option<&Files>) -> Option<Files> {

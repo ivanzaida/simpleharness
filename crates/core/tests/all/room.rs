@@ -49,6 +49,7 @@ mod servers;
 mod slash;
 mod suggesting;
 mod waking;
+mod without_secrets;
 
 const PATCH: &str = "*** Begin Patch\n*** Add File: c.txt\n+three\n*** End Patch";
 const SKILL: &str = "---\nname: greet\ndescription: How to greet.\n---\nSay hello.";

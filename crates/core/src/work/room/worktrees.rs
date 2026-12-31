@@ -5,6 +5,7 @@ use simpleharness_link::worktree::{Contents, Look, Names, Stand, WorktreeId};
 use tokio_util::sync::CancellationToken;
 
 use super::kit::Kit;
+use crate::conversation::cover_or_why;
 use crate::tools::approval::Need;
 use crate::tools::door::Asks;
 use crate::tools::in_worktrees::keep_empty;
@@ -379,6 +380,7 @@ async fn of_somebody_else(kit: &Kit, row: &Row, branch: &str) -> Result<String, 
     .await
     .map(|chat| chat.title)
     .unwrap_or_default();
+  let title = cover_or_why(kit.chat_history.cover().await)(title);
   Ok(match helpers.is_empty() {
     true => format!("The worktree `{branch}` belongs to chat {chat}, {title:?}"),
     false => format!("The worktree `{branch}` belongs to a helper of chat {chat}, {title:?}"),
