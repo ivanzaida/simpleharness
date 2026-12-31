@@ -612,8 +612,9 @@ What the screens share:
     a failed one in orange and folded as well. One tool used several times in a row is one line there, "3 times", and so is the
     output of one background task; of two tasks it is two lines. If nothing was done but to read the output of one task, the
     folded line names it, "Read the output of `npm run dev` 3 times", and opens straight into each reading if nothing came between
-    them. The only step of the line at work, while it runs, is said by that line already: opened, it has its command and output right
-    below it, and no line of its own in between.
+    them. A reading that is open stays where it is when others join it: their common line comes once it is folded, or once the group
+    is opened again. The only step of the line at work, while it runs, is said by that line already: opened, it has its command and
+    output right below it, and no line of its own in between.
   - Never put together are a question, a plan, a helper, a pipeline and a command in the background: each stands alone and
     divides the steps around it. To read the output of that command is a step like any other.
 - A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
