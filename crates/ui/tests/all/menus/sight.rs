@@ -73,11 +73,11 @@ impl Sight {
     let seen = list.glyphs.iter().filter_map(|glyph| {
       // What is turned has its first corner where that is after the turn.
       let ([a, b, c, d], (wide, high)) = (glyph.transform, (glyph.width, glyph.height));
-      let middle = (glyph.x + (a * wide + c * high) / 2.0, glyph.y + (b * wide + d * high) / 2.0);
-      let size = (
-        (a * wide).abs() + (c * high).abs(),
-        (b * wide).abs() + (d * high).abs(),
+      let middle = (
+        glyph.x + (a * wide + c * high) / 2.0,
+        glyph.y + (b * wide + d * high) / 2.0,
       );
+      let size = ((a * wide).abs() + (c * high).abs(), (b * wide).abs() + (d * high).abs());
       let is_seen = glyph.color[3] * seen(&list, glyph.order) > 0.0 && is_in(&bounds, middle);
       is_seen.then(|| Glyph {
         from_left: middle.0 - size.0 / 2.0 - bounds.x,

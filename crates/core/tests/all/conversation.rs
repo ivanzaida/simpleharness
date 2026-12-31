@@ -2738,9 +2738,15 @@ async fn conversation_chats_from_before_know_when_the_person_has_last_written() 
     json!({"text": "Look.", "by": begun, "sent_at": sent_at, "command": command}).to_string()
   };
   let queued = said + 2_000_000;
-  for (number, letter) in [letter(queued, None), letter(queued + 1, Some("compact"))].iter().enumerate() {
+  for (number, letter) in [letter(queued, None), letter(queued + 1, Some("compact"))]
+    .iter()
+    .enumerate()
+  {
     let add = "INSERT INTO chat_waiting VALUES (?1, ?2, ?2, ?3, NULL, 0)";
-    runner.look().execute(add, (waits as i64, number as i64, letter)).unwrap();
+    runner
+      .look()
+      .execute(add, (waits as i64, number as i64, letter))
+      .unwrap();
   }
   let older = "ALTER TABLE chats DROP COLUMN written; PRAGMA user_version = 16;";
   drop(window);
