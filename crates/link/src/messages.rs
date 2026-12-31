@@ -22,6 +22,7 @@ use crate::runner::Talk;
 use crate::scripts::{ForWindow, Script, ScriptFolder};
 use crate::server::{ServerStatus, Switches};
 use crate::settings::{Change, Settings};
+use crate::storage::{Storage, Target};
 use crate::task::{Printed, Task};
 use crate::told::Told;
 use crate::turn::{FailureKind, Image};
@@ -477,6 +478,22 @@ pub enum Ask {
   DoNotUpdate,
   SawWhatChanged,
 
+  /// Answered at once. What comes of it comes to all windows, as [`News::Storage`].
+  CountData,
+  /// Where the data would lie if a person chose this folder. Refused with the reason if they cannot lie there. Nothing is made.
+  LookAtFolder(String),
+  /// Answered at once. `to` is a [`Target::folder`]. They move as soon as nothing works any more, and asked again it can still stop
+  /// everything.
+  MoveData {
+    to: String,
+    stops_everything: bool,
+  },
+  /// Without effect once the app is about to open on the new folder.
+  DoNotMove,
+  /// Said while they move, by a window that opens no browser until they lie there.
+  LeavesData,
+  SawNotMoved,
+
   /// Reads the files of other programs anew. `at_start` nothing is found once [`Ask::SawImport`] was said, or if there is
   /// nothing that can be imported, and what cannot be read is not told.
   Importable {
@@ -591,6 +608,7 @@ pub enum Reply {
   WorktreesOfChat(Vec<WorktreeOfChat>),
   /// The branches that stay, for something is left on them that is nowhere else. If the agent was at none, its commits have got one.
   WorktreeRemoved(Vec<String>),
+  Target(Target),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -621,6 +639,8 @@ pub enum News {
   /// Of all projects, the one that was held first comes first. All of them whenever one has changed.
   Held(Vec<HeldFile>),
   Update(Update),
+  /// Never comes where the data cannot be moved.
+  Storage(Storage),
   Crash(Option<Box<Crash>>),
   /// Comes once, after [`Ask::Follow`].
   Chats(Vec<Shown>),

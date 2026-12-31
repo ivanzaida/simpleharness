@@ -22,6 +22,7 @@ fn shown(now: Now, ended: Option<Outcome>, commands: u32) -> Shown {
       title: String::new(),
       begun: CHANGED,
       changed: CHANGED,
+      written: CHANGED,
       put_away: false,
       mode: Mode::Write,
       now,

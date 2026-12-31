@@ -1,9 +1,12 @@
+use std::sync::Arc;
+
 use lurq::app::theme::BorderSize;
 use lurq::components::{Column, Row, Text};
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::border::Border;
 
+use crate::accounts::lined;
 use crate::rows::card;
 use crate::theme::{Shade, Space, Type, height};
 
@@ -45,6 +48,14 @@ pub fn settings(settings: impl IntoIterator<Item = impl Into<Element>>) -> Colum
     }
   });
   card().padding(0.0).with_children(rows)
+}
+
+pub fn settings_by_name(settings: impl IntoIterator<Item = (Arc<str>, impl Into<Element>)>) -> Column {
+  lined(
+    settings
+      .into_iter()
+      .map(|(name, setting)| (name, Column::new().child(setting))),
+  )
 }
 
 pub fn setting(name: &str, note: &str, control: impl Into<Element>) -> Row {

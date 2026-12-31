@@ -42,6 +42,7 @@ struct Kept {
   is_at_end: bool,
   opened: Option<Opened>,
   words: HashMap<u64, WordsCome>,
+  beside_words: HashMap<Key, f32>,
   folded: Option<Folded>,
 }
 
@@ -67,6 +68,12 @@ pub struct WordsCome {
   pub are_above_the_work: bool,
 }
 
+impl Kept {
+  fn beside(&self, part: &Key) -> f32 {
+    self.beside_words.get(part).copied().unwrap_or_default()
+  }
+}
+
 struct Row {
   element: ElementRef,
   number: u64,
@@ -74,15 +81,13 @@ struct Row {
 
 pub struct RowInView {
   pub name: String,
-  below_the_edge: f32,
+  pub below_the_edge: f32,
   tries_left: u8,
 }
 
 struct Folded {
   what: ElementRef,
   ended_at: f32,
-  /// Else only one that got shorter is moved back.
-  stays: bool,
   left: Duration,
   /// What has scrolled between two frames is a person, and nothing holds them back.
   y: f32,
@@ -119,6 +124,7 @@ impl Default for Reading {
         is_at_end: true,
         opened: None,
         words: HashMap::new(),
+        beside_words: HashMap::new(),
         folded: None,
       }),
     }))
@@ -245,6 +251,15 @@ impl Reading {
     self.follows(step, None);
   }
 
+  /// For what is long, and is read on from where it was cut: at the end of a chat one stays there, and else nothing scrolls.
+  pub fn opens_below(&self) {
+    let mut kept = self.lock();
+    kept.opened = None;
+    kept.folded = None;
+    drop(kept);
+    self.scrolled().scroll.set_sticks_to_end(true);
+  }
+
   pub fn opens_thought(&self, step: &ElementRef, thought: u64, from: Option<Shown>) {
     self.folds_thought(thought);
     if let Some(from) = from {
@@ -271,6 +286,7 @@ impl Reading {
     let mut kept = self.lock();
     kept.heights.retain(|key, _| !is_of_it(key));
     kept.words.remove(&thought);
+    kept.beside_words.retain(|key, _| !is_of_it(key));
   }
 
   fn follows(&self, step: &ElementRef, thought: Option<u64>) {
@@ -288,16 +304,6 @@ impl Reading {
   }
 
   /// For what is folded at its end: that stays where it was pressed, or all of it could be gone above the view.
-  pub fn folds(&self, what: &ElementRef) {
-    self.lock().folded = Some(Folded {
-      what: what.clone(),
-      ended_at: what.y() + what.height(),
-      stays: false,
-      left: Duration::ZERO,
-      y: self.scrolled().scroll.scroll_y(),
-    });
-  }
-
   pub fn stays(&self, what: &ElementRef, moves: bool) {
     if !what.is_attached() {
       return;
@@ -305,7 +311,6 @@ impl Reading {
     self.lock().folded = Some(Folded {
       what: what.clone(),
       ended_at: what.y() + what.height(),
-      stays: true,
       left: if moves { LONGEST } else { Duration::ZERO },
       y: self.scrolled().scroll.scroll_y(),
     });
@@ -336,6 +341,11 @@ impl Reading {
     true
   }
 
+  /// Less than nothing where the row before has a part of the room above them.
+  pub fn has_beside_its_words(&self, part: Key, room: f32) {
+    self.lock().beside_words.insert(part, room);
+  }
+
   pub fn words_shown(&self, thought: u64) -> Shown {
     let kept = self.lock();
     let come = kept.words.get(&thought);
@@ -345,8 +355,9 @@ impl Reading {
     }
     let heights = kept.heights.iter();
     let own = heights.filter(|(key, _)| matches!(key, Key::Thought(of, _) if *of == thought));
+    let own = own.map(|(key, height)| height - kept.beside(key));
     Shown {
-      high: own.map(|(_, height)| height).sum(),
+      high: own.sum(),
       seen: now.map_or(1.0, |now| now.seen),
     }
   }
@@ -366,7 +377,7 @@ impl Reading {
     Some(kept.rows.get(&line.to_string())?.element.clone())
   }
 
-  /// lurq leaves an element that is gone attached for a while, with the bounds that it had. Its place can be taken by then.
+  /// By its number, for a row with the same name can have come by then.
   pub fn row_leaves(&self, name: &str, number: u64) {
     let mut kept = self.lock();
     if kept.rows.get(name).is_some_and(|row| row.number == number) {
@@ -516,7 +527,7 @@ impl Reading {
     };
     let (what, scroll) = (&folded.what, &self.scrolled().scroll);
     let by = what.y() + what.height() - folded.ended_at;
-    if by < 0.0 || folded.stays && by > 0.0 {
+    if by != 0.0 {
       scroll.set_scroll(0.0, scroll.scroll_y() + by);
     }
     if !folded.left.is_zero() && what.is_attached() {
@@ -541,7 +552,8 @@ impl Reading {
       Key::Thought(of, _) if Some(*of) == thought => {
         // While it opens, what was measured is that of the layout before.
         let row = kept.rows.get(&key.to_string()).filter(|row| row.element.is_attached());
-        Some(row.map_or(*height, |row| row.element.height()))
+        let height = row.map_or(*height, |row| row.element.height());
+        Some(height - kept.beside(key))
       }
       _ => None,
     });

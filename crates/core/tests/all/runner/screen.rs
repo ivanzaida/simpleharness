@@ -1,5 +1,8 @@
 use std::collections::{BTreeMap, VecDeque};
-use std::time::Duration;
+use std::io::{Write, stdout};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::thread::{JoinHandle, spawn};
+use std::time::{Duration, Instant};
 
 use simpleharness_link::agent::{AccountUsage, Checked, Limit, Standing};
 use simpleharness_link::approval::{Decision, Mode};
@@ -25,10 +28,51 @@ use tokio::time::timeout;
 use url::Url;
 
 /// Up to three builds run beside the tests.
-const SOON: Duration = Duration::from_secs(60);
+pub const SOON: Duration = Duration::from_secs(60);
+
+/// Not optimized, one ask with 63 MiB takes 40 seconds on a computer that does nothing else.
+pub const FOR_THE_LONGEST: Duration = Duration::from_secs(600);
+/// `scripts/dev.py test` stops a program that says nothing for two minutes.
+const SAYS_SOMETHING: Duration = Duration::from_secs(45);
+const WHOLE_TEST: Duration = Duration::from_secs(3600);
 
 pub async fn soon<T>(what: impl Future<Output = T>) -> T {
   timeout(SOON, what).await.expect("in time")
+}
+
+pub struct SaysItWorks {
+  is_over: Option<Sender<()>>,
+  says: Option<JoinHandle<()>>,
+}
+
+impl SaysItWorks {
+  /// In a thread of its own, for a runtime also waits for its threads after its last task has ended.
+  pub fn begin() -> Self {
+    let (is_over, over) = channel::<()>();
+    let says = spawn(move || {
+      let begun = Instant::now();
+      // It ends as well, so that a test that stands still is stopped.
+      while begun.elapsed() < WHOLE_TEST && over.recv_timeout(SAYS_SOMETHING) == Err(RecvTimeoutError::Timeout) {
+        // Not with `println`, which is kept back until the test is over.
+        let _ = writeln!(
+          stdout().lock(),
+          "A test with the longest message works for {} s",
+          begun.elapsed().as_secs()
+        );
+      }
+    });
+    Self {
+      is_over: Some(is_over),
+      says: Some(says),
+    }
+  }
+}
+
+impl Drop for SaysItWorks {
+  fn drop(&mut self) {
+    self.is_over.take();
+    let _ = self.says.take().map(JoinHandle::join);
+  }
 }
 
 pub struct Screen {
@@ -44,6 +88,7 @@ pub struct Screen {
   pub chats: Option<BTreeMap<ChatId, Shown>>,
   pub open: BTreeMap<ChatId, Opened>,
   looks: u64,
+  pub patience: Duration,
   pub passed_over: usize,
   pub pages: Vec<Url>,
   pub in_page: VecDeque<News>,
@@ -143,6 +188,7 @@ impl Screen {
       chats: None,
       open: BTreeMap::new(),
       looks: 0,
+      patience: SOON,
       passed_over: 0,
       pages: Vec::new(),
       in_page: VecDeque::new(),
@@ -174,7 +220,8 @@ impl Screen {
   }
 
   pub async fn ask(&self, ask: Ask) -> Result<Reply, Refusal> {
-    soon(self.link.ask(ask)).await.unwrap()
+    let answer = timeout(self.patience, self.link.ask(ask)).await;
+    answer.expect("in time").unwrap()
   }
 
   pub async fn done(&self, ask: Ask) {
@@ -282,7 +329,7 @@ impl Screen {
   pub async fn until(&mut self, is_so: impl Fn(&Self) -> bool) {
     while !is_so(self) {
       // For each of the news, because a busy computer can take minutes for a long turn.
-      match timeout(SOON, self.hear()).await {
+      match timeout(self.patience, self.hear()).await {
         Ok(heard) => heard.unwrap(),
         Err(_) => panic!("{:#?}\n{:#?}", self.chats, self.open),
       }
@@ -318,6 +365,7 @@ impl Screen {
       News::Usage(usage) => self.usage = Some(usage),
       News::Held(held) => self.held = held,
       News::Update(update) => self.update = Some(update),
+      News::Storage(_) => {}
       News::Crash(crash) => self.crash = crash,
       News::Chats(chats) => {
         let chats = chats.into_iter().map(|shown| (shown.chat.id, shown)).collect();

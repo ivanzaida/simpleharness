@@ -587,5 +587,5 @@ fn going_back_renders_only_what_the_switch_changes() {
   let stage = with(both_files());
   let mut screen = asks_before(&stage, FIRST);
   let renders = screen.renders(|screen| screen.click("going-back-files"));
-  assert_eq!(renders, BTreeMap::from([("Drawn", 1)]));
+  assert_eq!(renders, BTreeMap::from([("Drawn", 1), ("Unfolding", 1)]));
 }

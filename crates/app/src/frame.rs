@@ -36,6 +36,7 @@ use crate::settings::{Settings, SettingsProps, SettingsSidebar};
 use crate::side::details::{Details, DetailsProps};
 use crate::side::panes::{Panes, PanesProps};
 use crate::sidebar::Sidebar;
+use crate::storage;
 use crate::updates;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -59,6 +60,7 @@ impl Component for Frame {
     let layout = Layout::new(ctx, &desk);
     ctx.provide(layout);
     updates::closes_and_shows_what_changed(ctx, &desk);
+    storage::follows_the_move(ctx, &desk);
     let offers = import::offers_at_start(&desk);
     Self {
       _offers: offers,
@@ -247,7 +249,7 @@ impl Component for LineBelow {
       .padding_horizontal(Space::Xl)
       .child(line);
     match self.is_there.get() {
-      true => below.padding_bottom(Space::Md),
+      true => below.padding_bottom(Space::Md.px() - Space::Sm.px()),
       false => below,
     }
   }

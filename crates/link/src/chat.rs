@@ -34,6 +34,9 @@ pub struct Listed {
   pub begun: u64,
   /// Whoever follows the list is told of it only when a turn begins and when it ends.
   pub changed: u64,
+  /// By the person, or when the chat began. 0 from an older runner.
+  #[serde(default)]
+  pub written: u64,
   pub put_away: bool,
   pub mode: Mode,
   pub now: Now,

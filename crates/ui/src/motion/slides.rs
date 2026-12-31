@@ -4,11 +4,12 @@ use std::time::Duration;
 use lurq::animation::{Animation, Transition};
 use lurq::app::ctx::{Ctx, FrameCallback};
 use lurq::app::theme::Theme;
+use lurq::app::window::WindowHandle;
 use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::transform::Transform2D;
 
-use super::{GOES, OPENS, Pixels, STANDARD, STAYS, TAKES_A_PLACE, Way};
+use super::{GOES, OPENS, STANDARD, STAYS, TAKES_A_PLACE, Way, whole_pixels};
 
 pub struct Slides<const N: usize> {
   sliding: Arc<Sliding<N>>,
@@ -18,7 +19,7 @@ pub struct Slides<const N: usize> {
 struct Sliding<const N: usize> {
   ways: Mutex<[Way; N]>,
   places: Box<dyn Fn(Option<[f32; N]>) + Send + Sync>,
-  pixels: Pixels,
+  window: WindowHandle,
   theme: Theme,
   ends: Signal<u32>,
 }
@@ -29,8 +30,8 @@ impl<const N: usize> Slides<N> {
     let sliding = Arc::new(Sliding {
       ways: Mutex::new(std::array::from_fn(|_| Way::default())),
       places: Box::new(places),
-      pixels: ctx
-        .use_context::<Pixels>()
+      window: ctx
+        .use_context::<WindowHandle>()
         .expect("the outermost component provides what is around the page"),
       theme: ctx.app_ref().theme().clone(),
       ends: Signal::new(0),
@@ -93,7 +94,7 @@ impl<const N: usize> Sliding<N> {
   }
 
   fn takes(&self, ways: MutexGuard<'_, [Way; N]>) {
-    let now = std::array::from_fn(|at| self.pixels.whole(ways[at].shown));
+    let now = std::array::from_fn(|at| whole_pixels(&self.window, ways[at].shown));
     drop(ways);
     (self.places)(Some(now));
   }

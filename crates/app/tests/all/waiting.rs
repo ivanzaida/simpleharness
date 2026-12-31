@@ -1406,7 +1406,7 @@ fn waiting_message_is_waited_for_from_the_press_on() {
   let held = stage.holds(is_take_out);
   let (goes_on, is_busy) = mpsc::channel::<()>();
   stage.runtime().spawn(async move { is_busy.recv() });
-  screen.click_while_all_goes_on(&format!("{row}-change"));
+  screen.click(&format!("{row}-change"));
   stage.wait(PATIENCE);
   drop(goes_on);
   waits(&mut screen, &[(KEEP, ASKING), (REVIEW, AFTER_CLAUDE)]);
@@ -1431,7 +1431,7 @@ fn waiting_message_that_goes_before_its_press_is_drawn_leaves_the_focus_to_the_b
         thread::sleep(Duration::from_millis(1));
       }
     });
-    screen.click_while_all_goes_on(&format!("{row}-{button}"));
+    screen.click(&format!("{row}-{button}"));
     screen.settle();
     waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
     assert_eq!(screen.focus().as_deref(), Some(TEXT), "{button}");
@@ -2031,9 +2031,11 @@ fn waiting_messages_render_nothing_but_themselves() {
     });
     waits(screen, &[(KEEP, AFTER_CLAUDE)]);
   });
-  for name in ["MessageBox", "Transcript", "LineRow", "Chat", "Asking"] {
+  for name in ["MessageBox", "Transcript", "Chat", "Asking"] {
     assert_eq!(renders.get(name), None, "{renders:?}");
   }
+  let comes_into_view = renders.get("LineRow").copied().unwrap_or_default();
+  assert!(comes_into_view <= 4, "{renders:?}");
 }
 
 #[test]
@@ -2374,7 +2376,7 @@ fn waiting_ctrl_enter_belongs_to_the_card_even_with_a_draft() {
     assert_eq!(screen.focus().as_deref(), Some(TEXT));
     assert!(!screen.shows(screen::STEERS));
     screen.key("Ctrl+Enter");
-    screen.until(card, |screen| !screen.is_there(card));
+    screen.until_gone(card);
     assert_eq!(screen.value(TEXT), DRAFT);
     waits(&mut screen, &[]);
     assert!(!screen.shows(UNREAD));
@@ -2460,7 +2462,7 @@ fn waiting_ctrl_enter_belongs_to_the_card_also_while_the_box_is_empty() {
   assert!(!screen.label(&arrow).contains(", "), "the key is not for the arrow now");
   screen.click(TEXT);
   screen.key("Ctrl+Enter");
-  screen.until("it is answered", |screen| !screen.is_there("proposed-plan"));
+  screen.until_gone("proposed-plan");
   assert!(
     stage
       .asked(|ask| matches!(ask, Ask::SendFirst { .. }).then_some(()))

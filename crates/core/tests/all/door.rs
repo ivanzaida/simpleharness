@@ -20,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 use crate::room::notes::Notes;
 use crate::room::office::{CLAUDE, Office, Stage, message, scene, with};
 use crate::support::project::{Project, call, edit, refused, succeeds};
+use crate::web::Site;
 
 #[tokio::test]
 async fn read_and_edit_say_what_is_wrong_with_the_arguments() {
@@ -493,6 +494,7 @@ where
 
 #[tokio::test]
 async fn door_refuses_without_repeating_a_long_name() {
+  let site = Site::of(&[]).await;
   let name = "n".repeat(10_000);
   let long = [
     name.clone(),
@@ -505,7 +507,7 @@ async fn door_refuses_without_repeating_a_long_name() {
     format!(".git/{name}"),
     format!("a.txt/{name}"),
     format!("https://{name}/"),
-    format!("https://example.com/{name}"),
+    site.url(&format!("/{name}")),
     format!("notes__{name}"),
   ];
   let calls = [
@@ -527,7 +529,7 @@ async fn door_refuses_without_repeating_a_long_name() {
     ("list_tasks", json!({})),
     ("stop_task", json!({"task": 1})),
     ("web_search", json!({"query": "ferries", "sites": ["example.com"]})),
-    ("web_fetch", json!({"url": "https://example.com/"})),
+    ("web_fetch", json!({"url": site.url("/")})),
     ("browser", json!({"code": "show(1);"})),
     (
       "ask_user",
@@ -638,6 +640,10 @@ async fn door_refuses_without_repeating_a_long_name() {
     }
   };
   plays(&office, play).await;
+  assert!(
+    site.asked() == [format!("/{name}")],
+    "the long address was not fetched once"
+  );
 }
 
 #[tokio::test]

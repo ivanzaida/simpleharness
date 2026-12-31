@@ -815,17 +815,17 @@ async fn script_may_do_everything_again_once_the_plan_was_closed_and_nobody_wait
   let office = Office::new(&[]).await;
   write(&office, "tidy", &script(TIDY, WRITES));
   let waits = here(
-    "await project.run('cmd', ['/c', 'wait.cmd']);\nconst { args } = app;\n",
+    "await project.run('cmd', ['/c', '.\\\\wait.cmd']);\nconst { args } = app;\n",
     "await project.run('sh', ['wait.cmd']);\nconst { args } = app;\n",
   );
   let uses = here(
-    "project: { write: ['out.txt'], run: ['cmd /c wait.cmd'] }",
+    "project: { write: ['out.txt'], run: ['cmd /c .\\\\wait.cmd'] }",
     "project: { write: ['out.txt'], run: ['sh wait.cmd'] }",
   );
   write(&office, "waits", &script(uses, &(waits.to_owned() + WRITES)));
   let wait = here(
-    ":wait\r\nif exist go.txt exit /b\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n",
-    "until [ -e go.txt ]; do sleep 0.02; done\n",
+    "echo. >runs.txt\r\n:wait\r\nif exist go.txt exit /b\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n",
+    ": > runs.txt\nuntil [ -e go.txt ]; do sleep 0.02; done\n",
   );
   fs::write(office.path("app/wait.cmd"), wait).unwrap();
   let closes = async |stage: Stage| {
@@ -849,17 +849,8 @@ async fn script_may_do_everything_again_once_the_plan_was_closed_and_nobody_wait
   // One that has run since before the plan.
   starts(&office, &room, "/waits a").await.unwrap();
   allows(&room, &mut screen, Allows::Once).await;
-  screen
-    .until(|what| {
-      matches!(
-        what,
-        What::OfScript {
-          what: ScriptNews::Step(_),
-          ..
-        }
-      )
-    })
-    .await;
+  // Its step is in the chat before anybody has looked at whether the program may run, and a plan in between refuses it.
+  until(|| office.path("app/runs.txt").exists()).await;
   office.cast.plays(CODEX, scene(closes));
   says(plan()).await;
   let (number, _) = screen.asked().await;
