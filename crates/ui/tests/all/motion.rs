@@ -120,6 +120,33 @@ fn motion_opens_and_folds_what_unfolds() {
 }
 
 #[test]
+fn motion_of_what_unfolds_takes_the_time_of_what_it_goes_along_with() {
+  let (mut screen, now) = between(SIZE, (false, GOES), |_, (is_open, lasts)| {
+    let inside = is_open.then(|| bar("inside", HIGH));
+    unfolds("it", inside).within(Some(lasts)).into()
+  });
+  for (is_open, lasts) in [
+    (true, GOES),
+    (false, TAKES_A_PLACE),
+    (true, TAKES_A_PLACE),
+    (false, GOES),
+  ] {
+    let (from, to) = if is_open { (0.0, HIGH) } else { (HIGH, 0.0) };
+    turns(&mut screen, &now, (is_open, lasts));
+    assert_eq!(room_between(&mut screen), from, "it only begins");
+    screen.after(lasts / 2);
+    let half = room_between(&mut screen);
+    assert!(is_on_its_way(half, from, to), "{half} after half of {lasts:?}");
+    screen.after(lasts / 2);
+    assert_eq!(room_between(&mut screen), to);
+    if is_open {
+      assert_eq!(screen.seen("inside-text"), 1.0, "all is seen after {lasts:?}");
+    }
+    screen.after(Duration::ZERO);
+  }
+}
+
+#[test]
 fn motion_of_what_unfolds_turns_round_from_where_it_is() {
   let (mut screen, now) = opens(false);
   turns(&mut screen, &now, true);
@@ -148,6 +175,53 @@ fn motion_leaves_nothing_of_what_folds_without_it() {
   turns(&mut screen, &now, (false, false));
   assert_eq!(room_between(&mut screen), 0.0);
   assert!(!screen.shows("inside"));
+}
+
+fn folds_or_not(first: (bool, bool)) -> (Screen, Signal<(bool, bool)>) {
+  between(SIZE, first, |_, (is_open, moves)| {
+    unfolds("it", is_open.then(|| bar("inside", HIGH))).moves(moves).into()
+  })
+}
+
+#[track_caller]
+fn fades_as_it_folds(screen: &mut Screen, now: &Signal<(bool, bool)>) {
+  turns(screen, now, (false, true));
+  screen.after(GOES / 4);
+  let seen = seen_between(screen);
+  assert!(seen > 0.0 && seen < 1.0, "{seen}");
+  screen.after(FOLDS);
+  assert_eq!(seen_between(screen), 0.0);
+}
+
+#[test]
+fn motion_fades_what_folds_though_it_was_there_at_once() {
+  let (mut screen, now) = folds_or_not((true, false));
+  fades_as_it_folds(&mut screen, &now);
+  turns(&mut screen, &now, (true, false));
+  assert_eq!(seen_between(&mut screen), 1.0);
+  fades_as_it_folds(&mut screen, &now);
+}
+
+#[test]
+fn motion_fades_what_folds_though_it_was_cut_short_as_it_opened() {
+  let (mut screen, now) = folds_or_not((false, true));
+  turns(&mut screen, &now, (true, true));
+  screen.after(OPENS / 2);
+  turns(&mut screen, &now, (true, false));
+  assert_eq!((room_between(&mut screen), seen_between(&mut screen)), (HIGH, 1.0));
+  screen.after(SECOND);
+  fades_as_it_folds(&mut screen, &now);
+}
+
+#[test]
+fn motion_of_what_was_there_at_once_turns_round_from_where_it_is() {
+  let (mut screen, now) = folds_or_not((true, false));
+  turns(&mut screen, &now, (false, true));
+  screen.after(GOES / 4);
+  let seen = seen_between(&mut screen);
+  turns(&mut screen, &now, (true, true));
+  let begins = seen_between(&mut screen);
+  assert!((begins - seen).abs() < 0.05, "{seen}, then {begins}");
 }
 
 #[test]

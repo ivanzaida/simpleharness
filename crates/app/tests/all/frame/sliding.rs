@@ -4,11 +4,11 @@ use lurq::app::events::MouseButton;
 use lurq::layout::render_list::RectCmd;
 use lurq::node::color::Color;
 use serde_json::Value;
-use simpleharness::place::{Page, Pane, Place};
+use simpleharness::place::{Page, Pane, Place, Side};
 use simpleharness_link::approval::{Approval, Need};
 use simpleharness_link::chat::Question;
 use simpleharness_link::turn::ToolCall;
-use simpleharness_ui::motion::{GOES, OPENS, TAKES_A_PLACE};
+use simpleharness_ui::motion::{FOLDS, GOES, OPENS, TAKES_A_PLACE};
 use simpleharness_ui::sidebar;
 use url::Url;
 
@@ -415,13 +415,19 @@ fn sliding_wraps_the_text_once_and_keeps_the_line_one_reads() {
     assert!(!before.is_empty());
     presses(&mut screen, "title-bar-changes");
     let first = rows(&mut screen);
-    let mut frames = Vec::new();
+    let ends = end_of_lines(&mut screen);
     for _ in 0..16 {
       screen.after(FRAME);
-      frames.push(rows(&mut screen));
-    }
-    for frame in &frames {
-      assert_eq!(frame, &first, "{from_the_end}: it has wrapped already");
+      let (now, down) = (rows(&mut screen), end_of_lines(&mut screen) - ends);
+      // At the end the text goes along with the line of the changes, which leaves below it.
+      let down = if from_the_end > 0.0 { 0.0 } else { down };
+      for (id, y, width) in &first {
+        let row = (id.clone(), y + down, *width);
+        assert!(
+          now.contains(&row),
+          "{from_the_end}: {row:?} has wrapped already, now {now:?}"
+        );
+      }
     }
     if from_the_end > 0.0 {
       let stays = |(id, y, _): &&(String, f32, f32)| {
@@ -433,6 +439,11 @@ fn sliding_wraps_the_text_once_and_keeps_the_line_one_reads() {
       assert!(!screen.is_there("to-the-end"), "it stays at the end");
     }
   }
+}
+
+fn end_of_lines(screen: &mut Screen<'_>) -> f32 {
+  let lines = screen.bounds("lines-in-sight");
+  lines.y + lines.height
 }
 
 struct Paper {
@@ -627,4 +638,290 @@ fn sliding_takes_a_page_of_the_browser_along() {
   screen.rest();
   assert!(paper_of_page(&screen).is_none(), "it has gone");
   assert_eq!(stage.web().pages().len(), 1, "the page goes on");
+}
+
+const LINE: &str = "changes-line";
+const HIGH: f32 = 28.0;
+
+fn a_file() -> Pane {
+  Pane::File {
+    path: "src/import/csv.rs".to_owned(),
+  }
+}
+
+fn room_of_line(screen: &mut Screen<'_>) -> f32 {
+  let (lines, message) = (screen.bounds("lines-in-sight"), screen.bounds("message"));
+  message.y - lines.y - lines.height
+}
+
+fn does(screen: &mut Screen<'_>, does: impl FnOnce(&Side)) {
+  let side = screen.desk.side.clone();
+  does(&side);
+  screen.turn();
+  screen.after(Duration::ZERO);
+}
+
+#[track_caller]
+fn has_line_at_once(screen: &mut Screen<'_>, high: f32, what: &str) {
+  assert_eq!(room_of_line(screen), high, "{what}");
+  screen.after(FRAME);
+  assert_eq!(room_of_line(screen), high, "{what}, a frame later");
+  screen.rest();
+  assert_eq!(room_of_line(screen), high, "{what}, at the end");
+  assert_eq!(screen.is_there(LINE), high > 0.0, "{what}");
+}
+
+#[test]
+fn sliding_takes_the_line_of_the_changes_along() {
+  let stage = Stage::drawn();
+  let mut screen = held(&stage, SIZE.0);
+  let message = screen.bounds("message-text").y;
+  for (is_open, from, to) in [(true, 0.0, HIGH), (false, HIGH, 0.0)] {
+    let begins = page(&mut screen).1;
+    does(&mut screen, |side| match is_open {
+      true => side.open(a_file()),
+      false => side.close(&a_file()),
+    });
+    assert_eq!(room_of_line(&mut screen), from, "it only begins");
+    assert_eq!(screen.is_there(LINE), is_open, "what leaves takes no press");
+    let ends = if is_open { 1000.0 } else { 1528.0 };
+    for _ in 0..4 {
+      screen.after(TAKES_A_PLACE / 8);
+      let of_line = (room_of_line(&mut screen) - from) / (to - from);
+      let of_pane = (page(&mut screen).1 - begins) / (ends - begins);
+      assert!((of_line - of_pane).abs() < 0.05, "{of_line} beside {of_pane}");
+      assert_eq!(screen.bounds("message-text").y, message);
+      assert!(!screen.is_there("to-the-end"), "it stays at the end");
+    }
+    let half = room_of_line(&mut screen);
+    assert!(is_between(half, 0.0, HIGH), "{half} after half the time");
+    screen.after(TAKES_A_PLACE / 2);
+    assert_eq!(room_of_line(&mut screen), to);
+    screen.after(Duration::ZERO);
+    assert_eq!((room_of_line(&mut screen), page(&mut screen).1), (to, ends));
+  }
+  does(&mut screen, |side| side.open(a_file()));
+  screen.after(LONG_ENOUGH);
+  screen.picture_of_a_moment("sliding-line-of-changes");
+}
+
+#[test]
+fn sliding_ends_with_the_line_of_the_changes_and_draws_no_frame_more() {
+  const SECOND: Duration = Duration::from_secs(1);
+  let stage = Stage::drawn();
+  let mut screen = held(&stage, SIZE.0);
+  // In the sidebar the ring of a chat turns in which an agent works.
+  presses(&mut screen, SIDEBAR);
+  screen.draws_in(SECOND);
+  for (is_open, high) in [(true, HIGH), (false, 0.0)] {
+    does(&mut screen, |side| match is_open {
+      true => side.open(a_file()),
+      false => side.close(&a_file()),
+    });
+    let frames = screen.draws_in(SECOND);
+    assert!(frames > 8, "open: {is_open}: {frames}");
+    assert_eq!(room_of_line(&mut screen), high);
+    assert_eq!(screen.draws_in(SECOND), 0, "open: {is_open}");
+  }
+}
+
+#[test]
+fn sliding_turns_the_line_of_the_changes_round_where_it_is() {
+  let stage = Stage::drawn();
+  let mut screen = held(&stage, SIZE.0);
+  does(&mut screen, |side| side.open(a_file()));
+  screen.after(LONG_ENOUGH);
+  let before = room_of_line(&mut screen);
+  assert!(is_between(before, 0.0, HIGH), "{before}");
+  does(&mut screen, |side| side.close(&a_file()));
+  assert_eq!(room_of_line(&mut screen), before);
+  screen.after(FRAME);
+  let folding = room_of_line(&mut screen);
+  assert!(folding < before, "{folding} from {before}");
+  does(&mut screen, |side| side.open(a_file()));
+  assert_eq!(room_of_line(&mut screen), folding);
+  screen.after(TAKES_A_PLACE);
+  assert_eq!(room_of_line(&mut screen), HIGH);
+}
+
+#[test]
+fn sliding_takes_no_press_on_the_line_of_the_changes_as_it_leaves() {
+  let stage = Stage::drawn();
+  let mut screen = held(&stage, SIZE.0);
+  does(&mut screen, |side| side.open(a_file()));
+  screen.rest();
+  does(&mut screen, |side| side.close(&a_file()));
+  screen.after(FRAME);
+  let (lines, high) = (screen.bounds("lines-in-sight"), room_of_line(&mut screen));
+  assert!(high > 4.0, "{high}");
+  let at = (screen.bounds("message").x + 30.0, lines.y + lines.height + 3.0);
+  screen.click_at(at.0, at.1, MouseButton::Left, 1);
+  screen.rest();
+  assert!(!screen.desk.side.is_open(&CHANGES));
+}
+
+#[test]
+fn sliding_moves_the_line_of_the_changes_only_where_it_comes_or_goes() {
+  let stage = Stage::drawn();
+  let mut screen = held(&stage, SIZE.0);
+  for is_open in [true, false] {
+    does(&mut screen, |side| match is_open {
+      true => side.open(CHANGES),
+      false => side.close(&CHANGES),
+    });
+    for _ in 0..16 {
+      assert_eq!(
+        room_of_line(&mut screen),
+        0.0,
+        "the changes say it, and the cards do, open: {is_open}"
+      );
+      screen.after(FRAME);
+    }
+  }
+  does(&mut screen, |side| side.details().set(false));
+  screen.after(TAKES_A_PLACE / 4);
+  let coming = room_of_line(&mut screen);
+  assert!(is_between(coming, 0.0, HIGH), "{coming}");
+  screen.rest();
+  does(&mut screen, |side| side.open(a_file()));
+  for _ in 0..16 {
+    assert_eq!(room_of_line(&mut screen), HIGH, "no cards were covered");
+    screen.after(FRAME);
+  }
+}
+
+#[test]
+fn sliding_takes_the_line_of_the_changes_along_with_a_pane_over_the_chat() {
+  let stage = Stage::drawn();
+  let mut screen = held(&stage, 800);
+  assert_eq!(room_of_line(&mut screen), HIGH);
+  for (is_open, lasts, to) in [(true, OPENS, 0.0), (false, GOES, HIGH)] {
+    does(&mut screen, |side| match is_open {
+      true => side.open(CHANGES),
+      false => side.close(&CHANGES),
+    });
+    assert_eq!(room_of_line(&mut screen), HIGH - to);
+    screen.after(lasts / 4);
+    let now = room_of_line(&mut screen);
+    assert!(is_between(now, 0.0, HIGH), "{now}");
+    screen.after(lasts * 3 / 4);
+    assert_eq!(room_of_line(&mut screen), to);
+  }
+  assert_eq!(screen.seen(LINE), 1.0, "its words are there with the room");
+}
+
+fn words_of_line(screen: &mut Screen<'_>) -> f32 {
+  let (lines, message) = (screen.bounds("lines-in-sight"), screen.bounds("message"));
+  let list = screen.drawn();
+  let letters = list.glyphs.iter().filter(|glyph| {
+    (message.x..message.x + message.width).contains(&glyph.x) && (lines.y + lines.height..message.y).contains(&glyph.y)
+  });
+  let seen = letters.map(|glyph| {
+    let around = list.layers.iter();
+    let around = around.filter(|layer| (layer.start_order..layer.end_order).contains(&glyph.order));
+    glyph.color[3] * around.map(|layer| layer.opacity).product::<f32>()
+  });
+  seen.fold(0.0, f32::max)
+}
+
+#[test]
+fn sliding_fades_the_line_of_the_changes_that_its_chat_came_with() {
+  let stage = Stage::drawn();
+  for width in [800, 1100] {
+    let mut screen = Screen::on(&stage);
+    screen.resize(width, SIZE.1);
+    screen.settle();
+    screen.hold_still();
+    screen.open(CSV);
+    screen.rest();
+    assert_eq!((room_of_line(&mut screen), words_of_line(&mut screen)), (HIGH, 1.0));
+    presses(&mut screen, "title-bar-changes");
+    let mut before = 1.0;
+    for _ in 0..2 {
+      screen.after(FRAME);
+      let seen = words_of_line(&mut screen);
+      assert!(seen > 0.0 && seen < before, "{width}: {seen} after {before}");
+      before = seen;
+    }
+    screen.rest();
+    assert_eq!((room_of_line(&mut screen), words_of_line(&mut screen)), (0.0, 0.0));
+  }
+}
+
+#[test]
+fn sliding_brings_the_line_of_the_first_change_in_its_own_time() {
+  let stage = Stage::drawn();
+  let mut screen = held(&stage, 800);
+  let files = screen.desk.known.shown().get_untracked().files.clone();
+  let changed = files.get_untracked();
+  for (now, lasts, to) in [(Default::default(), FOLDS, 0.0), (changed, OPENS, HIGH)] {
+    files.set(now);
+    screen.turn();
+    screen.after(Duration::ZERO);
+    assert_eq!(room_of_line(&mut screen), HIGH - to);
+    screen.after(lasts / 4);
+    let now = room_of_line(&mut screen);
+    assert!(is_between(now, 0.0, HIGH), "{now}");
+    screen.after(lasts * 3 / 4);
+    assert_eq!(room_of_line(&mut screen), to);
+  }
+}
+
+#[test]
+fn sliding_leaves_the_lines_that_one_reads_as_the_line_of_the_changes_comes() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.resize(SIZE.0, 500);
+  screen.open(CSV);
+  screen.settle();
+  screen.scroll("lines-in-sight", -300.0);
+  screen.settle();
+  screen.hold_still();
+  for is_open in [true, false] {
+    does(&mut screen, |side| match is_open {
+      true => side.open(a_file()),
+      false => side.close(&a_file()),
+    });
+    let first = rows(&mut screen);
+    assert!(!first.is_empty());
+    let high = if is_open { HIGH } else { 0.0 };
+    assert_eq!(room_of_line(&mut screen), high, "it is there at once");
+    for _ in 0..16 {
+      screen.after(FRAME);
+      assert_eq!(rows(&mut screen), first);
+    }
+  }
+}
+
+#[test]
+fn sliding_has_the_line_of_the_changes_at_once_with_its_chat_and_window() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.hold_still();
+  screen.desk.side.details().set(false);
+  screen.rest();
+  screen.open(CSV);
+  screen.after(Duration::ZERO);
+  has_line_at_once(&mut screen, HIGH, "a chat that is opened");
+  screen.open(PARSER);
+  screen.rest();
+  screen.open(CSV);
+  screen.after(Duration::ZERO);
+  has_line_at_once(&mut screen, HIGH, "another chat");
+
+  does(&mut screen, |side| side.details().set(true));
+  screen.rest();
+  assert_eq!(room_of_line(&mut screen), 0.0);
+  screen.resize(900, SIZE.1);
+  screen.after(Duration::ZERO);
+  has_line_at_once(&mut screen, HIGH, "a window without room for the cards");
+  screen.resize(SIZE.0, SIZE.1);
+  screen.after(Duration::ZERO);
+  has_line_at_once(&mut screen, 0.0, "a window with room for them");
+
+  screen.reduce_motion();
+  does(&mut screen, |side| side.open(a_file()));
+  has_line_at_once(&mut screen, HIGH, "less motion");
+  does(&mut screen, |side| side.close(&a_file()));
+  has_line_at_once(&mut screen, 0.0, "less motion, closed");
 }

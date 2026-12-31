@@ -3,8 +3,9 @@ use std::sync::{Arc, Mutex};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::app::events::{KeyboardEvent, MouseEvent, ScrollEvent};
 use lurq::components::{Column, Stack};
-use lurq::core::Memo;
+use lurq::core::{ElementRef, Memo, RectObserver};
 use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use simpleharness_link::chat::{Goes, Waiting};
@@ -26,7 +27,7 @@ use crate::chat::at_work::is_unfolded;
 use crate::chat::step::thought::{self, Beside, Held, beside, held};
 use crate::desk::Desk;
 use crate::known::{Fold, lock};
-use crate::story::{Does, Key, Line, Says, Showed, Thinking, line_of_thought, thought_in};
+use crate::story::{Does, Key, Line, Says, Showed, Thinking, WokenBy, line_of_thought, thought_in};
 
 pub const BELOW_UNREAD: f32 = Space::Sm.px();
 
@@ -458,7 +459,7 @@ fn items(
   };
   let mut items = Vec::with_capacity(lines.len() + 2);
   let mut reply: Option<Reply> = None;
-  let mut woken_before = false;
+  let (mut woken_before, mut mail_before) = (false, false);
   let mut behind = 0;
   for (at, line) in lines.iter().enumerate() {
     let begins = matches!(line.says, Says::You { .. } | Says::OwnMessage(_) | Says::Agent { .. });
@@ -479,8 +480,9 @@ fn items(
     }
     let above = match items.last() {
       None => Space::Xl.px(),
+      Some(_) if mail_before && is_block => BETWEEN_BLOCKS,
       Some(_) if woken_before && matches!(line.says, Says::Agent { .. }) => Space::Lg.px(),
-      Some(_) if woken_before && is_woken => Space::Sm.px(),
+      Some(_) if woken_before && is_woken && !begins_with_mail(line) => Space::Sm.px(),
       Some(item) if is_block => item.below_its_row().unwrap_or(BETWEEN_BLOCKS),
       Some(_) => BETWEEN_PARTS,
     };
@@ -545,7 +547,7 @@ fn items(
         },
       });
     }
-    woken_before = is_woken;
+    (woken_before, mail_before) = (is_woken, ends_with_mail(line));
   }
   let head = reply.as_ref().map(|reply| reply.byline.key);
   let is_named = reply.is_some();
@@ -581,6 +583,14 @@ fn items(
   };
   items.push(Item::Bottom(below));
   items
+}
+
+fn begins_with_mail(line: &Line) -> bool {
+  matches!(&line.says, Says::Woken(woken) if matches!(woken.by.first(), Some(WokenBy::Mail(_))))
+}
+
+fn ends_with_mail(line: &Line) -> bool {
+  matches!(&line.says, Says::Woken(woken) if matches!(woken.by.last(), Some(WokenBy::Mail(_))))
 }
 
 fn is_in_place_of_the_work(line: &Line) -> bool {
@@ -749,9 +759,10 @@ impl Component for Lines {
     let on_press = leads_there(desk, of.chat.clone(), of.helper);
     let on_end = {
       let (reading, focus) = (reading.clone(), ctx.focus_handle());
+      let theme = ctx.app_ref().theme().clone();
       Arc::new(move || {
-        reading.to_the_end();
-        // The button is gone then.
+        reading.glides_to_the_end(!theme.reduced_motion());
+        // The button goes then.
         focus.focus(&reading.scrolled().region);
       })
     };
@@ -768,7 +779,7 @@ impl Component for Lines {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let estimated = self.reading.clone();
+    let (estimated, scrolls) = (self.reading.clone(), self.reading.clone());
     let row = RowProps {
       of: self.of.clone(),
       item: Item::Bottom(0.0),
@@ -783,6 +794,7 @@ impl Component for Lines {
       .reading
       .list(ctx, &items)
       .estimate_height(move |item| item.about(&estimated))
+      .on_scroll(move |_: ScrollEvent| scrolls.stops_gliding())
       .width(ALL)
       .flex(1.0)
       .mount_keyed::<LineRow, _, _, _>(Item::name, move |item| RowProps {
@@ -800,7 +812,17 @@ impl Component for Lines {
       reading: self.reading.clone(),
       on_press: self.on_end.clone(),
     };
-    let region = self.reading.scrolled().around(Column::new(), &name);
+    let (theme, reading) = (ctx.app_ref().theme().clone(), self.reading.clone());
+    let to_the_end = move |_| reading.glides_to_the_end(!theme.reduced_motion());
+    let (pressed, typed) = (self.reading.clone(), self.reading.clone());
+    let column = Column::new()
+      .on_mouse_down_passive(move |_: MouseEvent| pressed.stops_gliding())
+      .on_key_down(move |event: KeyboardEvent| {
+        if event.key != "End" {
+          typed.stops_gliding();
+        }
+      });
+    let region = self.reading.scrolled().around_with_end(column, &name, to_the_end);
     Stack::new()
       .size(ALL, ALL)
       .stack_align(StackAlignment::BottomCenter)
@@ -845,18 +867,28 @@ impl Lines {
 }
 
 /// By itself, so that a wheel that turns over what covers the lines renders nothing else.
-struct GoesWithTheWheel;
+struct GoesWithTheWheel {
+  mark: ElementRef,
+  _watches: RectObserver,
+}
 
 impl Component for GoesWithTheWheel {
   type Props = Reading;
 
   fn create(_: &mut Ctx) -> Self {
-    Self
+    let mark = ElementRef::new();
+    let watches = mark.add_rect_observer_before_paint(|_| {});
+    Self {
+      mark,
+      _watches: watches,
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let reading = ctx.props::<Reading>().clone();
     reading.goes_with_the_wheel(ctx);
-    Column::new()
+    // lurq lays a frame out again before it paints it only if something that is watched has changed.
+    let wide = if reading.placed().get() % 2 == 1 { 1.0 } else { 2.0 };
+    Column::new().size(wide, 0.0).ref_element(self.mark.clone())
   }
 }

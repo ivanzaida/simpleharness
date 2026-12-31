@@ -149,7 +149,7 @@ impl Chat {
   /// `None` if somebody works now, so that it has to [wait](Self::wait_for_run).
   pub async fn say_for_run(&self, script: Script, message: Message, by: Answerer) -> Result<Option<Sent>, ChatError> {
     let said = New::sent_by(script, message);
-    match self.begin(Some(said), by, Reason::Script).await {
+    match self.begin(Some(said), None, by, Reason::Script).await {
       Ok(begun) => Ok(Some(Sent::Began(begun))),
       Err(ChatError::Working) => Ok(None),
       Err(error) => Err(error),

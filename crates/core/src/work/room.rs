@@ -43,6 +43,7 @@ use crate::tools::schedule::Schedule;
 use crate::tools::send_message::SendMessage;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::web_search::WebSearch;
+use crate::tools::worktree::{AddWorktree, DeleteWorktree, OwnWorktrees};
 use crate::tools::{Door, ToolDefinition, Toolbox};
 use crate::work::limits::Limits;
 use crate::work::pages::Pages;
@@ -52,6 +53,7 @@ use crate::worktrees::Worktrees;
 use kit::Kit;
 use others::OfRoom;
 use refusal::{fault, of_chat, of_settings, refused};
+use worktrees::MadeHere;
 
 mod goal;
 pub(super) mod kit;
@@ -62,6 +64,7 @@ mod scripts;
 mod suggesting;
 mod system;
 mod waking;
+mod worktrees;
 #[cfg(feature = "testing")]
 pub use waking::Gathering;
 
@@ -296,6 +299,7 @@ impl Room {
     let looked_at = join_all(cut_off.map(|helper| kit.looks_at_what_was_cut_off(helper, given_up))).await;
     looked_at.into_iter().for_each(|helper| chat.has_looked_at(helper));
     let others: Arc<dyn Others> = Arc::new(OfRoom::new(kit.parts().clone(), &chat, &kit));
+    let worktrees: Arc<dyn OwnWorktrees> = Arc::new(MadeHere(kit.clone()));
     let not_for_helpers = Arc::new(NotForHelpers {
       chat_history: kit.chat_history.clone(),
       present_plan: Arc::new(PresentPlan::new(chat.questions(), kit.desk.clone())),
@@ -304,6 +308,8 @@ impl Room {
         Arc::new(ListChats(others.clone())),
         Arc::new(StartChat(others.clone())),
         Arc::new(HoldFile(others.clone())),
+        Arc::new(AddWorktree(worktrees.clone())),
+        Arc::new(DeleteWorktree(worktrees)),
       ],
       others,
       for_turn: RwLock::default(),
@@ -402,7 +408,7 @@ impl Room {
           let by = self.answerer(with, given_up).await?;
           begun = by.begun();
           self.wants_plan_for(command).await.map_err(of_chat)?;
-          self.chat.say_at(message.clone(), by, thinking_since).await
+          self.chat.say_at(message.clone(), by, thinking_since, place).await
         }
       };
       match said {

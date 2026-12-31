@@ -753,6 +753,7 @@ fn short(note: &Note) -> String {
     News::Chats(_) => "chats".to_owned(),
     News::Chat(shown) => format!("chat {}", shown.chat.id),
     News::Held(_) => "held".to_owned(),
+    News::NotRead(_) => "not read".to_owned(),
     News::Gone(chat) => format!("chat {chat} is gone"),
     News::Next { look, next, .. } => match next {
       Next::Back(number) => format!("{look}: back to {number}"),
@@ -888,7 +889,7 @@ fn stage_answers_before_it_tells() {
   assert_eq!(
     line.asks(Ask::Follow),
     [
-      "answer", "settings", "servers", "held", "limits", "usage", "update", "crash", "chats"
+      "answer", "settings", "servers", "held", "not read", "limits", "usage", "update", "crash", "chats"
     ]
   );
   assert_eq!(
@@ -1699,6 +1700,7 @@ fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
     waiting: 1,
     message: taken.message,
     with: taken.with,
+    once: Some(1),
   };
   for told in [true, false] {
     let news = told.then(|| "1: 1 waits 2 waits for Codex 3 waits for Claude Code".to_owned());
@@ -1727,6 +1729,7 @@ fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
       command: None,
     },
     with: with("codex"),
+    once: Some(2),
   });
   assert_eq!(line.asks(open(8, 2)).pop().unwrap(), "2: 4 is not sent");
   assert_eq!(line.asks(send_now(4)).pop().unwrap(), "2: 9 10");

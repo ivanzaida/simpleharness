@@ -154,9 +154,10 @@ each does, takes and refuses.
   `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`, `web_search`, `web_fetch`, `ask_user`, `update_plan`,
   `skill`, `delegate(agent, task)`, `list_mcp_resources`, `read_mcp_resource`, `find_tools`, `call_tool`. Since step 4 there is
   `present_plan` as well, which a helper does not have, and `helpers`, which lists the helpers of a chat and stops one,
-  and `chat_history`, with which an agent looks up what was said earlier in its chat.
+  and `chat_history`, with which an agent looks up what was said earlier in its chat. An agent makes worktrees beside its chat and deletes
+  them with `worktree_add` and `worktree_delete`, which a helper does not have either.
 - **Step 4, those that need the window or a service of their own:** `edit_notebook`, `code_info`, `browser`, `computer`, `generate_image`,
-  `worktree`, `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
+  `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
   and calls them through `call_tool`, so that not every request carries thirty descriptions. Only `computer` is offered directly, while it is switched on. A helper does not have `schedule` either.
 
 ### Modes and trusted folders
@@ -405,8 +406,9 @@ when they close, and the mark of a segmented control slides to what was chosen.
 movement stays where it is.
 
 - 100 ms for what goes away, 120 for a line of text that is added, 160 for what opens or folds, 200 for what takes another place or
-  for a large part, 240 at the most. No bounce, no overshoot, nothing one after the other. A new target starts from where a thing is now,
-  and no press is lost to a movement. The lengths and curves stand in `ui/src/motion.rs` and nowhere else.
+  for a large part, 240 at the most, and only the way to the end of a chat takes 300. No bounce, no overshoot, nothing
+  one after the other. A new target starts from where a thing is now, and no press is lost to a movement. The lengths and curves
+  stand in `ui/src/motion.rs` and nowhere else.
 - What opens is `motion::unfolds`: it takes its room in whole pixels of the screen, its content fades in once there is some, and what is
   higher than the window has the rest below the edge at once. What gets higher by itself is `motion::grows`, a distance that changes with
   either is `room_above` or `room_beside`, and what is no longer there goes with `folds_away`. Steps, thoughts, plans and the lines about
@@ -446,6 +448,8 @@ movement stays where it is.
 - What stands above the message box, a card, the messages that wait, the goal, a refusal or the runner that is gone, opens and folds
   together with its distance to what is below. A card that gets longer goes to its new height. What a chat has already as it is opened is
   there at once, and so is all of it for whoever has scrolled up.
+- The line "2 files changed" above the message box comes and goes in the same way. Where a pane or the cards beside the chat come or go
+  with it, it takes as long as they do, so that both begin and end together.
 - A proposed change opens by itself once, in a tab of its own that comes to the front, and stays until the turn is over or you close it. A
   further change only changes what is in it, and between two it shows what became of the last one: "by Codex" once it is applied, "not
   applied" if it was denied or failed. Closed by you, or put behind another tab, it does not come to the front again in this turn, but the
@@ -454,7 +458,7 @@ movement stays where it is.
   to decide any more.
 - Nothing that opens by itself takes the keyboard. While you write in the terminal or in a page, and where the side pane would lie over the
   chat, it stays behind: a dot stands at its tab, or at the arrows if the tab is among those, orange for a change that waits for you and
-  blue for a page.
+  blue for a page. If the side pane is put away, the dot stands at its button in the title bar, orange before blue.
 - Chats in the sidebar stand in the order in which you last wrote in them, or began them. A message that waits counts from when you sent
   it, a planned one of yours once it goes. What agents, helpers and other chats write changes no order: it shows in the mark and in the time
   beside the chat, which is still that of the last thing that happened there. So a chat can say "now" below one that says "2h".
@@ -478,9 +482,9 @@ movement stays where it is.
 | `Components` | every shared part, once |
 | `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; messages that wait for the agent; questions of an agent and their answers, its plan, and one that waits for your yes; an agent that thinks, a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses; the window on a Mac, also without the sidebar and in full screen |
 | `Side Pane` | the details and their states, the context of each agent; the side pane with its tabs: changes, files, background tasks, helpers, pages of the browser and the terminal, empty, being widened, together with the details and in a narrow window; the rules for both on `Item Sidebar`; the servers menu |
-| `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
-| `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
-| `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, the menu of a chat with renaming and deleting, its settings, two screens in the light theme, and the page `Phone` in the settings of the computer |
+| `Settings` | general, agents, MCP servers, worktrees and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
+| `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, a chat that has made some beside it and deleting that, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
+| `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, the menu of a chat with renaming and deleting, its settings, two screens in the light theme; choosing agent, model, effort, mode, project and computer; several questions, an answer of your own, a plan sent back, an approval put away; opened steps, messages that wait, a turn that failed, stopped or met a limit, a computer that is offline, pictures, dictation, code in a reply; the search, no chats yet and chats of two computers |
 | `Relay` | the relay, see "Relay": on the phone who works on what, a chat to look at, a notice, and what comes later; in the settings the page `Devices`, connecting to a relay and setting one up, adding and removing a device |
 | `Another Computer` | working on another computer, see "On another computer": projects of two computers in one list, choosing where a chat works, choosing and cloning a folder there, a chat there and the same one seen at that computer, a computer that is away or has an older version, a relay that doesn't answer, the agents of two computers |
 
@@ -538,18 +542,28 @@ What the screens share:
   - Where a chat or its helpers have worktrees, the question names each with its commits, and every file that is not committed and would
     be lost, three of them and then "Show more". It says that what git ignores there goes too. Commits that are merged nowhere stay on
     their branches. Archiving a chat keeps its worktrees.
+    Drawn, not built: "Its worktree is deleted too", or "Its 3 worktrees are deleted too", stands apart from what was said in the chat,
+    above their names: the one it works in, those that its agents have made beside it, and those of its helpers with the name of the
+    helper. Three are named and then "Show more". Before a file stands its branch if there are several, and a long branch is cut before
+    the name of the file is.
   - If the open chat was archived or deleted, you are back where you were before it.
 - Where the window asks before it deletes, removes or closes something, the white button is one that does no harm, such as "Cancel".
   Removing a project in which nothing runs loses nothing, so there "Remove" is white. A chat in such a question has its state beside
   it: "waits for you", "working" or "1 command". If the runner refuses, the question stays open with the reason in orange. "Stop"
   stops at once, without a question.
-- Settings: takes the place of the chat, with its own sidebar: General, Agents, Usage, MCP servers, then one page per project
+- Settings: takes the place of the chat, with its own sidebar: General, Agents, Usage, MCP servers, Worktrees, then one page per project
   with its trusted folders and what its new chats start with.
   - "Usage" has the agents and accounts in the order of the page "Agents": each limit with a bar and when it resets, extra usage,
     credits and the money left. What keeps an account from telling it stands in its place with the button that helps, as on
     "Agents". Numbers from before stay above it. "Add money" opens the page of DeepSeek or OpenRouter in the browser.
   - "Refresh" asks all of them again. Below the list stands when the oldest of its numbers was said, and which APIs say nothing;
     those are not in the list. Without an account the page leads to "Agents".
+  - "Worktrees", drawn and not built, has those of all projects, for each project six at first and then "Show more". A line has the
+    branch, the chat or the helper that it belongs to, and what is in it and nowhere else: "1 commit, 2 files not committed", or "merged",
+    or "still working". Its menu has "Open chat", "Open folder", "Copy path" and "Remove worktree", which asks and names the files as
+    in the chat, and is grey while somebody works in it. The newest stand first, but those whose folder is gone before them, with
+    "Restore" and with "Remove worktree", which then only takes the line away; one that you have removed is not in the list. One that
+    was made with git says so, and has only its folder and its path.
 - Chat: one reading column. Your messages sit in a bubble, replies are plain text under the agent's name, and tool calls
   and delegated work are single quiet lines that open for details.
   - Under each of your messages, and under each reply once it has ended, a quiet row says when that was: "3 minutes ago", and
@@ -590,6 +604,8 @@ What the screens share:
     colour of that agent as in the chat, and else, and always under the mouse, it has an arrow. While an agent works the arrow has the
     colour of the dots. A blue mark on it says that an answer has come since, until you are at the end.
     The dots hop one after the other, as those in the chat do. They stand still where Windows shows no animations.
+    A press on it, or the End key, glides to the end in 0.3 s, from far up beginning one view before it, and goes to where the end is
+    by then. The wheel, the bar, a key or a press in the chat ends that where it is. The button fades in and out.
   - An agent can show a picture of the project or a trusted folder in a reply or a proposed plan with
     `![Desert](design/desert.png)`: as large as one of a message, in its place, its name below it. Several stand in a row, each
     at most 214 wide. It is the file as it is when the reply comes into view, and is read anew when you come back to the chat.
@@ -606,13 +622,16 @@ What the screens share:
   and stays folded until you open it. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
   - The steps between two texts of an agent are one folded line. While they are the last, they are in the line at work. A single
     step says what it was, two or more what was done, with the lines changed and the time:
-    "Edited 2 files, ran 3 commands +41 −8 1 min 12 s". What changed files comes first, then commands, what was read, and the servers
-    used; where there is no room, servers are cut first. When the last step failed, the line says so in orange and stays folded.
-    Opened, it has each step as a line of its own, a failed one in orange and folded as well. One tool used several times in a row is
-    one line there, "3 times". The only step of the line at work, while it runs, is said by that line already: opened, it has its
-    command and output right below it, and no line of its own in between.
-  - Never put together are a question, a plan, a helper, a pipeline and a background task: each stands alone and divides the
-    steps around it.
+    "Edited 2 files, ran 3 commands +41 −8 1 min 12 s". What changed files comes first, then commands, what was read, how often
+    the output of a background task was read, "read output 8 times", and the servers used; where there is no room, servers are cut
+    first. When the last step failed, the line says so in orange and stays folded. Opened, it has each step as a line of its own,
+    a failed one in orange and folded as well. One tool used several times in a row is one line there, "3 times", and so is the
+    output of one background task; of two tasks it is two lines. If nothing was done but to read the output of one task, the
+    folded line names it, "Read the output of `npm run dev` 3 times", and opens straight into each reading if nothing came between
+    them. The only step of the line at work, while it runs, is said by that line already: opened, it has its command and output right
+    below it, and no line of its own in between.
+  - Never put together are a question, a plan, a helper, a pipeline and a command in the background: each stands alone and
+    divides the steps around it. To read the output of that command is a step like any other.
 - A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
   with the exit code if that was not 0, and the time; or the line that it has printed. A click opens its output. The agent goes on below
   it under its name.
@@ -863,6 +882,10 @@ What the screens share:
   opens a menu with the folder, its path and "Remove worktree", which is grey while somebody works in it. If the folder is gone, the chat
   can still be read, and "Restore" makes it again from its branch. One that you have removed yourself says "removed", and has "Restore" in
   its menu.
+  - Drawn, not built: below that branch stand the worktrees that agents of the chat have made beside it, "csv-crate · worktree", each with
+    the same menu. Three are named, the newest first, but one whose folder is gone before the others, and then "Show more". The first
+    branch is always the one that the chat works on. In the card Helpers one in a worktree says so in place of its agent, which its icon
+    shows: "winter · worktree", or the branch if that has another name than the helper, "tests · quoted-commas".
 - Code wraps instead of scrolling sideways. A diff shows three lines around each change and folds the rest.
 - Code has five quiet colours by its language, in replies, files and changes. What a command prints keeps its own.
 - Side pane: stands beside the chat and holds what needs room, each thing in a tab. Opening something again leads to its tab. The step that
@@ -1470,17 +1493,23 @@ permissions by the app's signature and its name `dev.lurq.simpleharness`, so nei
 Not in the first version, and drawn on the pages `iPhone - Components` and `iPhone - Screens`. The app is one more window onto the
 runner of your computer, built with lurq: agents, files and keys stay on the computer.
 
-The crate `ios` has these screens, in the simulator only and with made-up chats. Whatever does nothing in them yet is listed in
-`docs/ios-stubs.md`.
+The crate `ios` has these screens, in the simulator only and with made-up chats, but those for connecting as they were before the relay.
+Whatever does nothing in them yet is listed in `docs/ios-stubs.md`.
 
-The app connects over the relay, see "Relay". That takes the place of what is said here of the Wi-Fi, of connecting and of notices. It only
-looks at first, and the screens for writing, allowing, answering and planning are what its second step is made from. There is no page in a
-browser beside it.
+The app connects over the relay, see "Relay", which also says how notices come. It only looks at first, and the screens for writing,
+allowing, answering and planning are what its second step is made from. There is no page in a browser beside it.
 
-- **Only in your own Wi-Fi.** Nothing goes over a server of ours. What is sent is encrypted there as well. The page `Phone` in the
-  settings of the computer turns it on; it is off at first, and then the runner does not listen on the network.
-- **Connecting:** the page shows a QR code that works once and for 5 minutes, and the phone scans it. An address and a short code can
-  be typed instead. Later the phone finds the computer by itself. "Remove" on the computer or "Disconnect" on the phone ends it.
+- **Connecting:** "Add device" on the page `Devices` of a computer shows a QR code, and the phone scans it. "Enter by Hand" takes the line
+  that stands there instead, such as `relay.kim.dev/418206`. While the two make their keys the phone says over which relay, and "Cancel"
+  ends that. After it the phone sees all computers of that relay, so none is added on the phone.
+  - A scanned code that no longer works gets a screen of its own, with "Scan Again". A typed one is refused below its field, which stays
+    open with what was typed.
+  - If the relay doesn't answer, a typed line is refused in the same way, for its address may be wrong. After a scanned code "Try Again"
+    uses the same one again, as long as it works.
+  - A QR code that is none of ours changes only the words below the finder. Without access to the camera the phone opens its settings for it,
+    or the line is typed.
+- **Ending it:** "Remove" on a computer, or "Disconnect This iPhone" in the settings of the phone, which asks first: to come back it needs
+  a new code from a computer.
 - **What it can do:** see all chats, with those that need you at the top; read one, with its steps and its plan; write, add photos and
   dictate; stop an agent; allow or deny a command or a change; answer a question; start a plan or say what should be different; begin
   a chat in a project that is there. Face ID is asked before something is allowed or a plan started, unless you turn that off.
@@ -1493,8 +1522,42 @@ browser beside it.
     be lost as there. If they are many, they scroll and the two buttons stay. A long path is cut at its start, so its file can be read,
     and a long name of a branch at its end.
   - After archiving or deleting you are back in the list. An archived chat is found with the search, and its menu has "Bring Back".
+- **Choosing agent and model** is a sheet: a search, what was used last, then all agents, and behind each its account, effort and models.
+  A touch on a model takes it and closes the sheet; another account only changes what stands there. Another effort counts at once for the
+  model that the chat has, and for any other with the touch on it. In a chat the sheet also has its mode; a new chat asks for that itself.
+  An agent that lists no models has a field for the name in their place. The search finds the models of all accounts, and its last row
+  takes the name as it was typed. An account that is signed out says so and has no models; one at its limit says when it is back, and its
+  models are grey. Whatever has only a few choices is a menu at its row: effort, mode, project, computer, edits of a plan, appearance. A
+  long one scrolls, and a long name in it is cut at its end.
+- **A new chat** asks for the computer only if the project is on more than one. If that one is offline, it says so and offers another; if
+  there is no other, it only says so. While you write, the choices fold into one row, in which a long name of the project is cut, and a
+  touch on it brings them back. "Start" is dimmed as long as nothing is written. If it fails, the reason stands above it and the text
+  stays.
+- **Several questions** come one at a time, with "2 of 3" in the title and "Back", "Skip" and "Next". A long one scrolls, and the buttons
+  stay. Where several answers fit, each has a box to tick. "In your own words" opens a field; there it goes on with "Done", what is ticked
+  stays, and your words stand in its row. With words in the field of a plan, "Start" becomes "Send Back". A field grows to six lines.
+- **Put away with the X**, an approval, a question or a plan is not answered: the agent waits, and a card above the message box leads back
+  to it. Only "Stop" ends it for good. If it is answered at a computer meanwhile, the sheet closes and the chat shows the answer.
+- **Steps** open in the chat as on the computer. A command with its output, or the change of a file, comes in a sheet. A long command is
+  cut at its end, its result never.
+- **While an agent works** what you send waits above the message box, and more than three of them scroll. The dots of a message have
+  "Steer", "Change" and "Don't Send"; "Steer" is missing if it is for another agent. A steered one says in the chat that the agent hasn't
+  read it yet, with "Change" and "Don't Send" behind its dots. "Change" takes a message into the box, and the X there leaves it as it was.
+  While you write, the box has "Stop" beside "Send".
+- **A message held down** has "Copy", and one of yours also "Change". Then the box says that all that came after it is removed once it is
+  sent, and what goes is dimmed. While an agent works, "Change" is dimmed with "Stop the agent first", as on the computer.
+- **A turn that broke off** says why in one card at its end, with "Try Again" or what mends the reason. At a limit it offers the next
+  account that is free: "Use Client" goes on with that one at once. A turn that you stopped has the same card in grey.
+- **Pictures** come from the photo library, the camera or a file. In the box each has a cross that takes it away, in the chat they stand
+  above the message and open with a touch. While you dictate, the words appear in the box, and the microphone ends it. If the app may not
+  use the photos or the microphone, it says so and leads to the settings of the iPhone, as with the camera.
+- **A computer that is offline:** its chat says since when and shows what it knew then, without a turning mark. "Try Again" doesn't wait
+  for the next attempt. What is written stays in the box and can't be sent.
+- **The list** fills as each computer answers; before the first one it says that it loads. Without a project it says that one is added at
+  a computer.
+- **The search** opens with the chats used last and finds chats and projects by their names, archived chats as well.
+- **With several computers** each chat names its own. A name or an address without room is cut at its end, never the label before it.
 - **What it cannot:** large changes, the browser, computer use, accounts, secrets, new projects.
-- **No notices while it is closed**, for those need a server. It shows what has happened as soon as it is opened.
 - **How it looks:** by Apple's Human Interface Guidelines, with our colours. Its text styles at their sizes, growing with the size set
   on the iPhone; touch targets of at least 44 by 44; glass only for bars, the message box and other controls above the content; sheets
   from below for approvals, questions, plans and a new chat; words on buttons with capitals, as Apple writes them. lurq has none of
@@ -1522,7 +1585,9 @@ everywhere: to see on the phone who works on what while they are away from the P
   first device, and a new one whenever that has expired, as long as no device is connected. A command on the server makes one at any
   time, for whoever has lost all devices.
 - **The address** is typed nowhere twice. A line such as `relay.kim.dev/418206` holds the address and a code. It is pasted on the page
-  `Devices` of a computer, together with a name for that computer. The app on a phone scans it as a QR code, or it is typed there.
+  `Devices` of a computer, together with a name for that computer. The app on a phone scans it as a QR code, or it is typed there. The phone
+  gets its name on the computer that added it, once it is connected, for iOS tells an app only "iPhone". Its menu on the page `Devices` has
+  "Rename".
 - **A code** works once and for 10 minutes, and the relay lets nobody try many. The two devices make their keys from it in such a way that the
   relay learns neither the code nor the keys, with a known method for short codes and none of our own.
   That method need not be post-quantum: whoever breaks it later learns a code that is used up, and no chat.

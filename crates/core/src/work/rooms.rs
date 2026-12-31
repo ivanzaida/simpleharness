@@ -44,6 +44,13 @@ impl Commands {
   }
 }
 
+fn count_below(tasks: &[Task], folder: &Path) -> u32 {
+  let small = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+  let folder = small(folder);
+  let is_there = |task: &&Task| !task.state.is_over() && small(task.folder.as_ref()).starts_with(&folder);
+  tasks.iter().filter(is_there).count() as u32
+}
+
 fn running(tasks: &[Task]) -> u32 {
   let running = tasks.iter().filter(|task| task.background && !task.state.is_over());
   running.count() as u32
@@ -387,6 +394,27 @@ impl Rooms {
     done
   }
 
+  /// What works in them goes on. Refused if somebody is just about to begin there.
+  pub async fn while_nobody_begins<T>(
+    &self,
+    chats: &[ChatId],
+    work: impl AsyncFnOnce(&CancellationToken) -> Result<T, Refusal>,
+  ) -> Result<T, Refusal> {
+    let places: Vec<_> = chats.iter().map(|chat| (*chat, self.place(*chat))).collect();
+    let given_up = CancellationToken::new();
+    let done = async {
+      let mut nobody = Vec::new();
+      for (_, place) in &places {
+        nobody.push(place.door.try_write().map_err(|_| busy())?);
+        *place.given_up() = given_up.clone();
+      }
+      work(&given_up).await
+    };
+    let done = done.await;
+    places.iter().for_each(|(chat, place)| self.clear(*chat, place));
+    done
+  }
+
   /// `end` is done before anything can begin there again.
   pub async fn close(&self, chat: ChatId, end: impl AsyncFnOnce() -> Result<(), Refusal>) -> Result<(), Refusal> {
     let place = self.place(chat);
@@ -470,7 +498,11 @@ impl Rooms {
       let title = self.parts.chats.listed(chat).await?.title;
       let of = Mail {
         from: mail.to.clone(),
-        to: Party::Chat { chat, title },
+        to: Party::Chat {
+          chat,
+          title,
+          agent: String::new(),
+        },
         unread: Some(why.clone().whole()),
         ..mail.clone()
       };
@@ -527,11 +559,19 @@ impl Rooms {
   }
 
   pub fn running_below(&self, chat: ChatId, folder: &Path) -> u32 {
-    let small = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
-    let folder = small(folder);
-    let is_there = |task: &&Task| !task.state.is_over() && small(task.folder.as_ref()).starts_with(&folder);
-    let tasks = self.commands.borrow().of(chat);
-    tasks.iter().filter(is_there).count() as u32
+    count_below(&self.commands.borrow().of(chat), folder)
+  }
+
+  /// Whichever chat has started them.
+  pub fn all_running_below(&self, folder: &Path) -> u32 {
+    let commands = self.commands.borrow();
+    commands.0.values().map(|tasks| count_below(tasks, folder)).sum()
+  }
+
+  pub fn helper_in(&self, worktree: &Path) -> Option<(ChatId, u32)> {
+    let rooms = self.places().into_iter().filter_map(|place| place.room());
+    let mut found = rooms.filter_map(|room| Some((room.chat().id(), room.helpers().one_that_works_in(worktree)?)));
+    found.next()
   }
 
   pub fn there(&self, chat: ChatId) -> Option<Arc<Room>> {

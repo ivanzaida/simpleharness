@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use crate::tools::log::By;
@@ -9,6 +10,7 @@ use super::Helpers;
 use super::rights::{Allowed, Rights};
 use crate::tools::approval::Need;
 use crate::tools::delegate::NAME;
+use crate::tools::in_worktrees::{around, small};
 use crate::tools::send_message::AskAgent;
 use crate::tools::tool::{Act, Call, Plan, Shelf, Tool};
 use crate::tools::{Desk, Door, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
@@ -39,6 +41,7 @@ struct Did {
   planned: HashMap<String, Vec<Touched>>,
   changed: Vec<Touched>,
   unseen: bool,
+  been_in: BTreeSet<PathBuf>,
 }
 
 struct Touched {
@@ -89,6 +92,10 @@ impl Watched {
 
   pub fn did(&self) -> String {
     lock(&self.shelf.did).told()
+  }
+
+  pub fn has_been_in(&self, worktree: &Path) -> bool {
+    lock(&self.shelf.did).been_in.contains(&small(worktree))
   }
 
   /// Also whether there may be more that nobody can tell.
@@ -167,6 +174,9 @@ impl Tool for WatchedTool {
     }
     let plan = self.tool.plan(call);
     let mut did = lock(&self.did);
+    if let Ok(plan) = &plan {
+      did.been_in.extend(worktrees_of(plan));
+    }
     if let Ok(Plan {
       act: Act::Change { changes, .. },
       ..
@@ -207,6 +217,16 @@ impl Tool for WatchedTool {
     };
     Ok(Plan { needs, act })
   }
+}
+
+fn worktrees_of(plan: &Plan) -> Vec<PathBuf> {
+  let changed = match &plan.act {
+    Act::Change { changes, .. } => &changes[..],
+    _ => &[],
+  };
+  let changed = changed.iter().map(|change| change.place.full.as_path());
+  let named = plan.needs.iter().filter_map(Need::path);
+  named.chain(changed).flat_map(around).collect()
 }
 
 impl Did {

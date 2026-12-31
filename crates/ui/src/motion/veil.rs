@@ -13,14 +13,26 @@ use super::{ALL, GOES, GOES_FROM, LINE_GROWS, faded, from_seen};
 use crate::theme::Shade;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Fade {
+pub(super) struct Fade {
   from: f32,
   goal: f32,
   passed: Duration,
 }
 
 impl Fade {
-  fn goes(&mut self, goal: f32) {
+  pub fn at(seen: f32) -> Self {
+    Self {
+      from: seen,
+      goal: seen,
+      passed: LINE_GROWS,
+    }
+  }
+
+  pub fn passes(&mut self, time: Duration) {
+    self.passed = self.passed.saturating_add(time);
+  }
+
+  pub fn goes(&mut self, goal: f32) {
     if self.goal != goal {
       *self = Self {
         from: self.seen(),
@@ -34,11 +46,11 @@ impl Fade {
     if self.goal > 0.0 { LINE_GROWS } else { GOES }
   }
 
-  fn seen(&self) -> f32 {
+  pub fn seen(&self) -> f32 {
     self.from + (self.goal - self.from) * faded(self.passed, self.lasts())
   }
 
-  fn is_over(&self) -> bool {
+  pub fn is_over(&self) -> bool {
     self.passed >= self.lasts()
   }
 }
@@ -63,11 +75,7 @@ impl Veiled {
       let known = stay.iter().position(|(own, _)| own == number);
       let fade = match known {
         Some(at) => stay.swap_remove(at).1,
-        None => self.leaving.pop().unwrap_or(Fade {
-          from: 0.0,
-          goal: 0.0,
-          passed: Duration::ZERO,
-        }),
+        None => self.leaving.pop().unwrap_or(Fade::at(0.0)),
       };
       self.open.push((*number, fade));
     }
@@ -78,7 +86,7 @@ impl Veiled {
   fn passes(&mut self, time: Duration) -> bool {
     let open = self.open.iter_mut().map(|(_, fade)| fade);
     for fade in open.chain(&mut self.leaving) {
-      fade.passed = fade.passed.saturating_add(time);
+      fade.passes(time);
     }
     self.leaving.retain(|fade| !fade.is_over());
     self.moves()

@@ -20,7 +20,7 @@ use simpleharness_link::visible::written_out;
 
 use crate::clock::Clock;
 use crate::controls::{focus, tip};
-use crate::explained::{self, Explained};
+use crate::explained::{self, Explained, Holder};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::motion::{FoldsWithin, PassesOver, passes_over, turned, unfolds};
@@ -175,6 +175,15 @@ impl Step {
   pub(crate) fn at_work(mut self, at_work: AtWork) -> Self {
     self.line.at_work = Some(at_work);
     self
+  }
+
+  pub fn waits_as(self, agent: impl Into<Arc<str>>) -> Self {
+    self.at_work(AtWork {
+      agent: Some(agent.into()),
+      steps: None,
+      again: None,
+      words_pass_over: false,
+    })
   }
 
   /// Also while there is nothing to open: what cannot be pressed is another element, and with the old one the focus would go.
@@ -615,13 +624,19 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word, passes_over_from: Op
   if line.at_work.is_some() {
     text = passes_over(ctx, text, &shown, passes_over_from);
   }
+  let holder = |is_stop| Holder::Told {
+    shown: shown.as_str().into(),
+    is_stop,
+  };
   if let Word::Command(explained) | Word::Said(explained) = word {
     // The focus on the line would else have to show it, over what stands below, for each line that it comes by.
-    let shown = held(&id, &shown, text, true);
-    return explained.mount(ctx, &id, false, shown);
+    return explained.mount(ctx, &id, holder(true), text);
+  }
+  if of == Type::Code {
+    return explained::whole(ctx, &id, says, holder(explained::scrolls(says)), text);
   }
   let (Word::Link(name), Some(on_link)) = (word, line.on_link.clone()) else {
-    return whole_under_the_pointer(ctx, &id, says, of == Type::Code, text, |text, scrolls| {
+    return whole_under_the_pointer(ctx, &id, says, false, text, |text, scrolls| {
       held(&id, &shown, text, scrolls)
     });
   };
@@ -649,23 +664,30 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word, passes_over_from: Op
 }
 
 fn held(id: &str, says: &str, text: Text, is_stop: bool) -> Element {
+  can_hold_a_card(id, says, holder(says).child(text), is_stop)
+}
+
+pub(crate) fn holder(says: &str) -> Row {
   let (least, order) = gives_way(says);
-  let held = Row::new().flex_shrink(1.0).min_width(least).shrink_order(order);
-  can_hold_a_card(id, says, held.child(text), is_stop)
+  Row::new().flex_shrink(1.0).min_width(least).shrink_order(order)
 }
 
 /// lurq shows a card on something that can hold it, which a text cannot. From the focus on it Tab goes into the card.
-pub(crate) fn can_hold_a_card(id: &str, says: &str, mut held: Row, is_stop: bool) -> Element {
-  if is_stop {
-    held = held
-      .id(id)
-      .rounded(Radius::Sm)
-      .focus_visible(|style| style.outline(focus().offset(0.0)))
-      .tab_index(0)
-      .describe("a11y_role", "group")
-      .describe("a11y_name", says);
+pub(crate) fn can_hold_a_card(id: &str, says: &str, held: Row, is_stop: bool) -> Element {
+  match is_stop {
+    true => stop(id, says, held).into(),
+    false => held.into(),
   }
-  held.into()
+}
+
+pub(crate) fn stop(id: &str, says: &str, held: Row) -> Row {
+  held
+    .id(id)
+    .rounded(Radius::Sm)
+    .focus_visible(|style| style.outline(focus().offset(0.0)))
+    .tab_index(0)
+    .describe("a11y_role", "group")
+    .describe("a11y_name", says)
 }
 
 pub(crate) fn whole_under_the_pointer(
@@ -697,7 +719,7 @@ pub(crate) fn whole_if_one_is_cut(
     }
     .mount(ctx, shown);
   }
-  explained::card(None, says, explained::all(id, says, says, is_code)).mount(ctx, shown)
+  explained::beside(says, explained::all(id, says, says, is_code)).mount(ctx, shown)
 }
 
 fn works() -> Element {

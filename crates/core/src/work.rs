@@ -44,6 +44,7 @@ use crate::store::Store;
 use crate::tasks::Outputs;
 use crate::times::Rule;
 use crate::tools::computer::{self, Computer};
+use crate::tools::in_worktrees::keep_empty;
 use crate::tools::web_search::WebSearch;
 use crate::update::{Ready, Updates};
 use crate::worktrees::Worktrees;
@@ -235,6 +236,9 @@ impl Work {
     let worktrees = Arc::new(Worktrees::new(store.clone(), folder.to_owned(), git));
     let listed = chats.clone();
     worktrees.tell(Box::new(move |chat| listed.mark(chat)));
+    if let Err(error) = worktrees.forget_unmade().await {
+      tracing::warn!(%error, "some worktrees that were never made are still known");
+    }
     let finishes = worktrees.clone();
     let finishes = tokio::spawn(async move { finishes.finish().await });
 
@@ -605,36 +609,40 @@ impl Work {
         waiting,
         mut message,
         with,
+        once,
       } => {
         says_something(&message)?;
         let chat = chats.chat(chat).await?;
+        if chat.went_back(once).await.is_some() {
+          return Ok(Reply::WentBackBefore);
+        }
         prepare_to_wait(&mut message, &CancellationToken::new()).await?;
         let by = match chat.taken_out(waiting) {
           Some(by) => by,
           None => begun(&settings.now(), &with)?,
         };
-        chat.put_back(waiting, message, by).await?;
+        chat.put_back_once(waiting, once, message, by).await?;
       }
       Ask::PutBackChanged {
         chat: id,
         waiting,
         mut message,
         with,
+        once,
       } => {
         let chat = chats.chat(id).await?;
+        if let Some(answer) = chat.went_back(once).await {
+          return answer.map(|()| Reply::WentBackBefore);
+        }
         let ready = async {
           says_something(&message)?;
           self.can_be_used(id, &message).await?;
           prepare_message(&mut message, &CancellationToken::new()).await?;
           begun(&settings.now(), &with)
         };
-        match ready.await {
-          Ok(by) => chat.put_back(waiting, message, by).await?,
-          Err(refusal) => {
-            chat.put_back_as_it_was(waiting, self.windows.number(window)).await?;
-            return Err(refusal);
-          }
-        }
+        let changed = ready.await.map(|by| (message, by));
+        let holder = self.windows.number(window);
+        chat.put_back_changed(waiting, once, holder, changed).await??;
       }
       Ask::SendNow { chat, waiting } => {
         let door = self.rooms.door_to_begin(chat).await?;
@@ -1174,7 +1182,10 @@ impl Work {
     let delete = async || {
       chats.chat(chat).await?.stop().await;
       let go = self.goes_with(chat, &seen).await?;
+      let mut nobody = Vec::new();
       for (worktree, seen) in &go {
+        let row = worktrees.row(*worktree).await?;
+        nobody.push(keep_empty(row.top.as_ref()).ok_or_else(rooms::busy)?);
         worktrees.can_go(*worktree, seen).await?;
       }
       for (worktree, seen) in go {

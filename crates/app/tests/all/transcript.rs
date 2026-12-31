@@ -432,11 +432,6 @@ fn transcript_opens_no_step_that_has_failed() {
     ("edit", "edit_file", json!({"path": "src/a.rs"})),
     ("server", "github__create_issue", json!({"title": "A"})),
     ("own", "use_command", json!({"name": "image"})),
-    (
-      "mail",
-      "send_message",
-      json!({"chat": ROUTES, "message": "the reason why I ask"}),
-    ),
   ];
   for (call, tool, arguments) in calls {
     let mut chat = long(12);
@@ -451,7 +446,7 @@ fn transcript_opens_no_step_that_has_failed() {
     all_are_folded(&mut screen, &[]);
     let (text, work) = (screen.bounds(&read), screen.bounds("at-work"));
     stage.chat(CSV, |chat| chat.fails(call, "the reason"));
-    let result = if call == "mail" { "not delivered" } else { "failed" };
+    let result = "failed";
     screen.wait(Duration::from_secs(2));
     all_are_folded(&mut screen, &[]);
     assert_eq!(screen.bounds("at-work").y, work.y, "{call}");
@@ -1516,6 +1511,7 @@ fn transcript_goes_through_thousands_of_lines_with_the_wheel_held_down() {
       assert!(frames < 500, "{until} does not come: {before:?}");
     }
     assert!(before.contains_key(&until), "{before:?}");
+    screen.rest();
     assert_eq!(screen.is_there("lines-end"), up);
     screen.release_wheel();
   }
@@ -2811,7 +2807,10 @@ fn thought_held_below_a_group_folds_from_where_it_stood() {
   assert_eq!(below.y - held.y - held.height, BETWEEN_PARTS);
   screen.hold_still();
   screen.click("lines-end");
-  screen.until("they fold", |screen| !screen.is_there(&words));
+  screen.until("they fold", |screen| {
+    screen.after(Duration::from_millis(16));
+    !screen.is_there(&words)
+  });
   let apart = screen.bounds(&reply).y - screen.bounds(&group).y;
   let stood = below.y - line.y;
   assert!((apart - stood).abs() < 1.0, "{stood}, then {apart}");
@@ -3375,6 +3374,78 @@ fn transcript_stays_at_its_end_when_visible_output_gains_a_parent() {
     screen.settle();
     assert!(!screen.shows(&report));
   }
+}
+
+#[test]
+fn transcript_keeps_open_readings_of_an_output_in_place_when_more_join_them() {
+  let serve = json!({"command": "serve", "run_in_background": true});
+  let reads = |chat: &mut Conversation, id: usize| {
+    let (id, answer) = (format!("read-{id}"), format!("report {id}"));
+    chat.uses(&id, "task_output", json!({"task": 4}), &answer);
+  };
+  let mut chat = before_group();
+  chat.uses("s", "run_command", serve, "It runs in the background, as task 4.");
+  reads(&mut chat, 1);
+  reads(&mut chat, 2);
+  chat.calls("read-3", "task_output", json!({"task": 4}));
+  chat.text("More to come.");
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let group = step(&mut screen, "2 times");
+  screen.click(&group);
+  screen.settle();
+  let inside = all(&screen, "step-");
+  let second = inside.last().unwrap().clone();
+  assert_ne!(second, group);
+  screen.wait(Duration::from_secs(1));
+  screen.click(&second);
+  screen.awaits("report 2");
+  screen.settle();
+  let y = screen.bounds(&second).y;
+
+  stage.chat(CSV, |chat| chat.gives("read-3", "report 3"));
+  let joined = step(&mut screen, "3 times");
+  screen.settle();
+  assert_eq!(joined, group, "it is the same line");
+  assert_eq!(screen.said(&group, "a11y_expanded").as_deref(), Some("true"));
+  assert!(screen.shows("report 2") && !screen.shows("report 3"));
+  assert_eq!(screen.bounds(&second).y, y);
+}
+
+#[test]
+fn transcript_keeps_a_reading_open_when_a_failed_one_divides_the_run() {
+  let serve = json!({"command": "serve", "run_in_background": true});
+  let mut chat = before_group();
+  chat.uses("s", "run_command", serve, "It runs in the background, as task 4.");
+  for id in ["1", "2"] {
+    chat.uses(id, "task_output", json!({"task": 4}), &format!("report {id}"));
+  }
+  chat.calls("3", "task_output", json!({"task": 4}));
+  chat.text("More to come.");
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let group = step(&mut screen, "2 times");
+  screen.click(&group);
+  screen.settle();
+  let second = all(&screen, "step-").last().unwrap().clone();
+  assert_ne!(second, group);
+  screen.wait(Duration::from_secs(1));
+  screen.click(&second);
+  screen.awaits("report 2");
+  screen.settle();
+
+  stage.chat(CSV, |chat| chat.fails("3", "It did not answer."));
+  screen.awaits("3 times");
+  screen.settle();
+  assert_eq!(screen.said(&group, "a11y_expanded").as_deref(), Some("true"));
+  assert!(
+    screen.shows("report 2") && screen.shows("2 times"),
+    "{}",
+    screen.texts()
+  );
+  assert!(screen.in_view(&second));
 }
 
 #[test]

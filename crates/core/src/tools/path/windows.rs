@@ -290,6 +290,7 @@ mod tests {
       beside: Arc::default(),
       is_beside: false,
       data: None,
+      made: RwLock::default(),
     };
     let look = |workspace: &Workspace, path: &str| {
       let spelled = spelled(path, &workspace.root)?;

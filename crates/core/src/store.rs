@@ -41,6 +41,8 @@ const VERSIONS: &[&[&str]] = &[
   &[conversation::WINDOWS],
   &[conversation::SERVERS],
   &[conversation::WRITTEN],
+  &[worktrees::of_chats::TABLES],
+  &[conversation::ENTERED],
 ];
 /// Another program may look into the file, and that can hold it for a moment.
 const PATIENCE: Duration = Duration::from_secs(10);
