@@ -1,8 +1,11 @@
+use std::cell::Cell;
 use std::env;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Gdi::UpdateWindow;
 use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
@@ -13,9 +16,10 @@ use windows::core::{HSTRING, PCWSTR, w};
 use super::tests::looks_different;
 use super::tree::tests::{raws, tree};
 use super::*;
-use crate::hands::{Action, Button, Call, Did, Largest, Program, Runner, Way, Why, Wish, act};
+use crate::hands::{Action, Button, Call, Control, Did, Largest, Program, Runner, Way, Why, Wish, act};
 
 const MINUTE: Duration = Duration::from_secs(60);
+const PAUSE: Duration = Duration::from_secs(1);
 /// A computer that builds something else beside the tests makes every app slow.
 const PATIENT: Limits = Limits {
   controls: 14,
@@ -139,16 +143,25 @@ struct Looking {
 
 impl Looking {
   fn new(window: Window) -> Self {
+    Self::within(window, PATIENT)
+  }
+
+  fn within(window: Window, limits: Limits) -> Self {
     // SAFETY: it lasts as long as the program.
     unsafe { CoIncrementMTAUsage() }.unwrap();
-    let eyes = Eyes::new(PATIENT).unwrap();
+    let eyes = Eyes::new(limits).unwrap();
     let mut looking = Self { eyes, window };
+    looking.until_it_is_drawn();
+    looking
+  }
+
+  fn until_it_is_drawn(&mut self) {
     let began = Instant::now();
     loop {
-      let mark = looking.mark();
+      let mark = self.mark();
       thread::sleep(Duration::from_millis(100));
-      if !looking.has_changed(mark) {
-        return looking;
+      if !self.has_changed(mark) {
+        return;
       }
       assert!(began.elapsed() < MINUTE, "the window is still drawn");
     }
@@ -159,6 +172,18 @@ impl Looking {
     loop {
       match ask(&mut self.eyes, &self.window) {
         Err(Trouble::Hangs { .. }) if began.elapsed() < MINUTE => {}
+        answer => return answer,
+      }
+    }
+  }
+
+  /// On a busy computer a window can take too long to be drawn for a picture. It still draws the one that nobody waits for any
+  /// more, so to ask at once again would only make it slower.
+  fn until_it_is_captured<T>(&mut self, ask: impl Fn(&mut Eyes, &Window) -> Result<T, Trouble>) -> Result<T, Trouble> {
+    let began = Instant::now();
+    loop {
+      match self.until_it_answers(&ask) {
+        Err(trouble) if trouble == missing_picture() && began.elapsed() < MINUTE => thread::sleep(PAUSE),
         answer => return answer,
       }
     }
@@ -188,10 +213,19 @@ impl Looking {
       side: 4000,
       pixels: 16_000_000,
     };
-    self.see(&Wanted {
+    let wanted = Wanted {
       picture: Some(largest),
       ..Wanted::default()
-    })
+    };
+    let began = Instant::now();
+    loop {
+      let seen = self.see(&wanted);
+      if seen.picture.is_some() {
+        return seen;
+      }
+      assert!(began.elapsed() < MINUTE, "there is never a picture:\n{}", seen.text);
+      thread::sleep(PAUSE);
+    }
   }
 
   /// More than the app takes for the rows of a quick list, and less than for those of a slow one.
@@ -259,11 +293,35 @@ impl Looking {
   }
 
   fn aim(&mut self, target: Target) -> Result<Aim, Trouble> {
-    self.until_it_answers(|eyes, window| eyes.aim(window, target))
+    self.until_it_is_captured(|eyes, window| eyes.aim(window, target))
   }
 
   fn aim_at(&mut self, number: u32) -> Result<Aim, Trouble> {
     self.aim(Target::Control(number))
+  }
+
+  /// `prepare` runs before each try, for what is to happen during one happens only once.
+  fn aim_prepared(&mut self, target: Target, prepare: impl Fn(&mut Eyes)) -> Result<Aim, Trouble> {
+    self.until_it_is_captured(|eyes, window| {
+      prepare(eyes);
+      eyes.aim(window, target)
+    })
+  }
+
+  fn has_read_all(&self) -> bool {
+    self.eyes.read[&self.window.handle].tree.tells(None) != Tells::Part
+  }
+
+  /// What was not read is refused as well, and that says nothing of whether it has changed.
+  fn aim_with_all_read(&mut self, target: Target) -> Result<Aim, Trouble> {
+    let began = Instant::now();
+    loop {
+      let aim = self.aim(target);
+      if self.has_read_all() {
+        return aim;
+      }
+      assert!(began.elapsed() < MINUTE, "it is never read to its end: {:?}", aim.err());
+    }
   }
 }
 
@@ -290,8 +348,11 @@ fn look_rejects_a_canvas_repaint_during_the_control_read() {
   };
   looking.aim(target).unwrap();
   let tree = looking.eyes.read[&canvas].tree.clone();
-  looking.eyes.during_read = Some(Box::new(move || made::colour(canvas, made::GREEN)));
-  assert!(matches!(looking.aim(target), Err(Trouble::LooksDifferent(_))));
+  let aim = looking.aim_prepared(target, |eyes| {
+    made::colour(canvas, made::RED);
+    eyes.during_read = Some(Box::new(move || made::colour(canvas, made::GREEN)));
+  });
+  assert!(matches!(aim, Err(Trouble::LooksDifferent(_))));
   assert!(Rc::ptr_eq(&tree, &looking.eyes.read[&canvas].tree));
 }
 
@@ -317,8 +378,11 @@ fn look_checks_the_button_after_capture_even_when_brought_forward() {
     .unwrap();
   then.is_front = !then.is_front;
   assert_eq!(looking.aim(target).unwrap().control.unwrap().name, "Save");
-  looking.eyes.camera.during_capture = Some(Box::new(move || send(button, WM_SETTEXT, "Delete")));
-  assert!(looking.aim(target).is_err());
+  let aim = looking.aim_prepared(target, |eyes| {
+    send(button, WM_SETTEXT, "Save");
+    eyes.camera.during_capture = Some(Box::new(move || send(button, WM_SETTEXT, "Delete")));
+  });
+  assert!(matches!(aim, Err(Trouble::Changed | Trouble::LooksDifferent(_))));
 }
 
 #[test]
@@ -331,14 +395,19 @@ fn look_never_takes_a_second_picture_after_aiming_at_a_point() {
   let (window, _) = window_with(|_| ());
   let mut looking = Looking::new(window);
   let seen = looking.look_with_a_picture();
-  let before = looking.eyes.camera.pictures;
-  looking
-    .aim(Target::Point {
-      seen: seen.mark,
-      at: Point { x: 100, y: 100 },
-    })
-    .unwrap();
-  assert_eq!(looking.eyes.camera.pictures - before, 1);
+  let target = Target::Point {
+    seen: seen.mark,
+    at: Point { x: 100, y: 100 },
+  };
+  let taken = Cell::new(0);
+  let aim = looking.until_it_is_captured(|eyes, window| {
+    let before = eyes.camera.pictures;
+    let aim = eyes.aim(window, target);
+    taken.set(eyes.camera.pictures - before);
+    aim
+  });
+  assert!(aim.is_ok());
+  assert_eq!(taken.get(), 1);
 }
 
 #[test]
@@ -366,7 +435,7 @@ fn look_never_presses_when_a_mixed_drag_loses_either_frame() {
       let call = Call::new(Stop::after(MINUTE), Rc::new(Granted));
       let mut hand = act::begin_on(&call, Box::new(desk.clone()), act::Pace::default()).unwrap();
       let start = looking.eyes.last_place(&window, from).unwrap().1;
-      let checked = Rc::new(std::cell::Cell::new(false));
+      let checked = Rc::new(Cell::new(false));
       let (at_start, read) = (desk.clone(), checked.clone());
       looking.eyes.before_pair = Some(Box::new(move |eyes| {
         // The message probe may also check both ends before moving the pointer.
@@ -410,7 +479,8 @@ fn look_requires_a_frame_even_when_a_button_comes_to_the_front() {
   let at = Point { x: 60, y: 30 };
   for _ in 0..2 {
     looking.eyes.camera.fail_at = Some(looking.eyes.camera.pictures + 1);
-    assert_eq!(looking.aim(Target::Point { at, seen }).unwrap_err(), missing_picture());
+    let aim = looking.until_it_answers(|eyes, window| eyes.aim(window, Target::Point { at, seen }));
+    assert_eq!(aim.unwrap_err(), missing_picture());
     assert!(looking.eyes.aim_mark(&looking.window).is_none());
     let (_, then) = looking.eyes.marks.iter_mut().find(|(mark, _)| *mark == seen).unwrap();
     then.is_front = !then.is_front;
@@ -984,8 +1054,11 @@ fn look_takes_a_field_for_the_same_that_only_has_another_border_in_front() {
       SetWindowLongPtrW(own.into(), GWL_EXSTYLE, WS_EX_CLIENTEDGE.0 as isize);
       let how = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
       SetWindowPos(own.into(), None, 0, 0, 0, 0, how).unwrap();
+      // A busy thread would draw it only later, between the two pictures that are compared below.
+      let _ = UpdateWindow(own.into());
     }
   }
+  looking.until_it_is_drawn();
   for point in [point, on_the_text, below_the_files] {
     assert_eq!(looking.aim(point).unwrap_err(), looks_different());
   }
@@ -1009,6 +1082,64 @@ fn look_takes_a_field_for_the_same_that_only_has_another_border_in_front() {
   );
   send(field, WM_SETTEXT, "Grace");
   assert_eq!(looking.aim(point).unwrap_err(), looks_different());
+}
+
+#[test]
+fn look_notices_other_rows_in_a_table_whose_names_only_count() {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_notices_other_rows_in_a_table_whose_names_only_count",
+  ) {
+    return;
+  }
+  // SAFETY: this process has asked nothing of Windows yet that would depend on it.
+  unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }.unwrap();
+  let script = made::script(made::OF_FORMS);
+  let limits = Limits {
+    controls: 1000,
+    // Step by step the table takes many times as long, so there has to be time to ask for all at once.
+    at_once: Duration::from_secs(10),
+    one_by_one: Duration::from_secs(10),
+    whole_reading: Duration::from_secs(30),
+    slow_for: Duration::from_secs(1),
+  };
+  let mut looking = Looking::within(whose::window(script.window, &power_shell()), limits);
+  let began = Instant::now();
+  let seen = loop {
+    let seen = looking.look_with_a_picture();
+    if seen.tells != Tells::Part {
+      break seen;
+    }
+    assert!(began.elapsed() < MINUTE, "it is never read to its end:\n{}", seen.text);
+  };
+  let third = seen.controls.iter().filter(|control| control.name == "Row 2");
+  let those: Vec<_> = third.cloned().collect();
+  let kinds: Vec<_> = those.iter().map(|control| &*control.kind).collect();
+  assert_eq!(kinds, ["row", "cell", "cell"], "{}", seen.text);
+  let point = |control: &Control| Target::Point {
+    at: middle(control.place),
+    seen: seen.mark,
+  };
+  for control in &those {
+    let by_number = looking.aim_with_all_read(Target::Control(control.number));
+    assert!(by_number.unwrap().is_in_sight);
+    assert!(looking.aim_with_all_read(point(control)).is_ok());
+  }
+  let sort = looking.number("Sort").unwrap();
+  made::press(&looking.aim_with_all_read(Target::Control(sort)).unwrap());
+  let began = Instant::now();
+  loop {
+    let since = looking.since(&seen);
+    if since.contains("\"Person 9\"") && looking.has_read_all() {
+      break;
+    }
+    assert!(began.elapsed() < MINUTE, "the table is not sorted:\n{since}");
+  }
+  for control in &those {
+    let by_point = looking.aim_with_all_read(point(control));
+    assert_eq!(by_point.unwrap_err(), looks_different());
+    let trouble = looking.aim_with_all_read(Target::Control(control.number)).unwrap_err();
+    assert!(matches!(trouble, Trouble::Renumbered(_)), "{trouble}");
+  }
 }
 
 #[test]
@@ -1255,6 +1386,15 @@ fn look_tells_what_has_come_over_a_place_from_what_has_only_changed_there() {
     [(None, None), (None, Some(2)), (Some(2), None)].map(|(was, is)| is_still_in_front(&before, was, &beside, is)),
     [true, false, false]
   );
+}
+
+fn power_shell() -> App {
+  let system = PathBuf::from(env::var_os("SystemRoot").unwrap()).join("System32");
+  App {
+    name: "Windows PowerShell".into(),
+    program: Program::File(whose::real_path(&system.join(r"WindowsPowerShell\v1.0\powershell.exe"))),
+    signer: None,
+  }
 }
 
 fn test_window(handle: Handle) -> Window {

@@ -413,7 +413,7 @@ $word = New-Object Windows.Forms.TextBox; $word.Left = 250; $word.Top = 70; $wor
 $window.Controls.Add($name); $window.Controls.Add($word)
 $table = New-Object Windows.Forms.DataGridView
 $table.Top = 190; $table.Width = 500; $table.Height = 200; $table.ColumnCount = 2
-1..40 | ForEach-Object { [void]$table.Rows.Add("Person $_", $_) }
+1..12 | ForEach-Object { [void]$table.Rows.Add("Person $_", $_) }
 $window.Controls.Add($table)
 $sort = New-Object Windows.Forms.Button; $sort.Text = 'Sort'; $sort.Top = 120
 $sort.Add_Click({ $table.Sort($table.Columns[0], 'Descending') })
