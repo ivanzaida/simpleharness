@@ -187,9 +187,7 @@ fn sidebar_scrolls_to_the_chat_that_gets_the_focus_only_as_far_as_it_is_out_of_v
 fn sidebar_scrolls_to_a_chat_of_the_next_project_where_the_fold_above_leaves_it() {
   let mut world = of_one_project(60);
   world.settings.projects.insert(0, with_nothing(FERRY_TIMES.to_owned()));
-  world
-    .chats
-    .extend([1, 2].map(|id| done(id, FERRY_TIMES, "Above", id * DAY)));
+  world.chats.push(done(2, FERRY_TIMES, "Above", DAY));
   let stage = Stage::with(world);
   let mut screen = all_of_60(&stage);
   let top = screen.bounds(&project(FERRY_TIMES)).y;
