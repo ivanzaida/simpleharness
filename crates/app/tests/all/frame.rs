@@ -1514,7 +1514,7 @@ fn frame_says_below_the_settings_that_the_runner_is_gone() {
   assert!(line.height > 0.0 && screen.shows("Starting it again"));
   screen.picture("frame-settings-without-a-runner");
   assert_eq!(line.width, 800.0);
-  assert_eq!(line.y + line.height, page.y + page.height - 12.0);
+  assert_eq!(line.y + line.height, page.y + page.height - (12.0 - 8.0));
 
   let stage = Stage::new();
   let mut screen = Screen::on(&stage);

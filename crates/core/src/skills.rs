@@ -9,7 +9,7 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
 use crate::instructions::project::{beginning, folders};
-use crate::tools::path::{Place, Workspace, holds_keys, plain};
+use crate::tools::path::{OwnData, Place, Workspace, holds_keys, plain};
 
 mod front_matter;
 mod offered;
@@ -86,7 +86,7 @@ pub fn kept_in(home: &Path) -> Vec<PathBuf> {
 }
 
 /// Of several with the same name the first one counts, so the project's before the person's own. It blocks.
-pub fn find(project: &Path, trusted: &[PathBuf], data: Option<&Path>, own: &[PathBuf]) -> Found {
+pub fn find(project: &Path, trusted: &[PathBuf], data: Option<&OwnData>, own: &[PathBuf]) -> Found {
   let mut found = Found::default();
   let mut hear = |folder: &Path, file: Reached| {
     let Reached::Here(file) = file else { return false };

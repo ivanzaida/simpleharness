@@ -11,8 +11,8 @@ use lurq::node::Element;
 use lurq::ui::ButtonSize;
 use simpleharness_link::settings::{KeptSecret, Settings};
 use simpleharness_ui::controls::quiet;
-use simpleharness_ui::dialog::says;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::come_and_go;
 use simpleharness_ui::page::{note, section};
 use simpleharness_ui::rows::card;
 use simpleharness_ui::secrets::{Press, SecretRow};
@@ -23,6 +23,7 @@ pub use self::remove::{RemoveSecret, RemoveSecretProps};
 use crate::desk::Desk;
 use crate::place::{Dialog, SecretIs};
 use crate::settings::lines::Lines;
+use crate::settings::or_none;
 
 /// Those that can be used in this project, or with `None` those for every project.
 #[derive(Clone, PartialEq)]
@@ -92,21 +93,19 @@ impl Component for Secrets {
         .on_click(self.desk.keys.presses().once("add-secret", adds))
     };
     let secrets = self.secrets.get();
-    let (rows, below) = match secrets.is_empty() {
-      true => (card().padding(Space::Lg).child(says(&words.t("secrets.none"))), None),
-      false => {
-        let rows = secrets.iter().map(|secret| {
-          let props = LineProps {
-            secret: secret.clone(),
-            of_a_project,
-          };
-          ctx.mount_keyed::<Line>(&secret.id, props)
-        });
-        let rows = card().with_children(rows.collect::<Vec<_>>());
-        (rows, Some(note(&words.t("secrets.says"))))
-      }
-    };
-    section(&words.t("secrets.heading"), Some(add.into()), rows.id("secrets")).with_children(below)
+    let below = (!secrets.is_empty()).then(|| note(&words.t("secrets.says")));
+    let rows = secrets.iter().map(|secret| {
+      let props = LineProps {
+        secret: secret.clone(),
+        of_a_project,
+      };
+      (&*secret.id, Element::component_keyed::<Line>(&*secret.id, props))
+    });
+    let rows = card().child(or_none(rows, &words.t("secrets.none"))).id("secrets");
+    come_and_go("secrets")
+      .gap(Space::Sm)
+      .row("section", section(&words.t("secrets.heading"), Some(add.into()), rows))
+      .row_if("note", below)
   }
 }
 

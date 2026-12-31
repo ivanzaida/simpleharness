@@ -295,7 +295,7 @@ fn mail_to_another_chat_is_asked_about_with_its_words_and_what_that_chat_may_do(
   screen.click("approval-offer-0");
   assert_eq!(answers(&stage), [Reply::Decision(Decision::Allow { offer: Some(1) })]);
 
-  screen.until("the answer is there", |screen| !screen.is_there("approval"));
+  screen.until_gone("approval");
   stage.chat(CSV, |chat| chat.asks(who("Claude Code"), writes(Some(Mode::Autopilot))));
   screen.awaits_id("approval");
   screen.settle();
@@ -322,7 +322,7 @@ fn mail_that_is_allowed_is_allowed_with_its_answer() {
       screen.settle();
       screen.wait(TO_SEE_IT);
       press(&mut screen);
-      screen.until("the answer is there", |screen| !screen.is_there("approval"));
+      screen.until_gone("approval");
       assert_eq!(answers(&stage), [Reply::Decision(Decision::Allow { offer })]);
     }
   }

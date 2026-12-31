@@ -103,11 +103,11 @@ impl Component for EnvironmentOfChat {
       instructions: around.map(|around| around.instructions.as_slice().into()),
       on_press,
     };
-    Column::new()
+    let card = Column::new()
       .width(Dimension::Pct(100.0))
       .child(Element::from(card))
-      .with_children(menu)
-      .into()
+      .with_children(menu);
+    card_if_any(Some(card))
   }
 }
 

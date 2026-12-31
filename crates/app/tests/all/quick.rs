@@ -1,3 +1,4 @@
+mod moving;
 mod under_messages;
 
 use std::time::Duration;
@@ -219,15 +220,15 @@ fn quick_200_chats_are_no_more_to_go_through_than_fit_into_the_sidebar() {
   let sizes = [Size { chats: 0, ..MANY }, MANY];
   let moves = |_: &Stage, screen: &mut Screen| screen.hover("message-text");
   let [none, many] = costs(sizes, &nothing, &moves).map(|cost| cost.nodes_in_tree);
-  // 21 rows of 16.
-  assert!(none > 0 && many <= none + 340, "{none} without them, {many} with them");
+  // 21 rows of 19.
+  assert!(none > 0 && many <= none + 400, "{none} without them, {many} with them");
 }
 
 #[test]
 fn quick_a_piece_of_a_reply_renders_that_reply() {
   let writes = |stage: &Stage, _: &mut Screen| stage.chat(CSV, |chat| chat.text(" and goes on"));
-  // lurq renders a `Markdown` twice for each new text.
-  let renders = [("LineRow", 1), ("ReplyText", 1), ("Markdown", 2)];
+  // lurq renders a `Markdown` twice for each new text, and what it grows in with the row.
+  let renders = [("LineRow", 1), ("Growing", 1), ("ReplyText", 1), ("Markdown", 2)];
   both(costs([FEW, MANY], &nothing, &writes), renders, 3, 6);
 }
 
@@ -264,8 +265,12 @@ fn quick_a_command_that_prints_renders_its_step() {
     ("Lines", 1),
     ("StepLine", 1),
     ("VirtualizedMountList", 3),
+    // What is handed to it is made anew with each piece, the button that copies as well.
+    ("Unfolding", 1),
+    ("CopyButton", 1),
+    ("TooltipHost", 1),
   ];
-  both(costs([FEW, MANY], &opens, &prints), renders, 4, 49);
+  both(costs([FEW, MANY], &opens, &prints), renders, 4, 50);
 }
 
 #[test]
@@ -277,7 +282,8 @@ fn quick_a_step_that_opens_renders_no_more_in_a_long_chat() {
   };
   let costs = costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens);
   let cost = the_same(costs.map(without_the_row_at_the_edge));
-  at_most(&cost, 8, 97);
+  // Its frames on the way are counted as well.
+  at_most(&cost, 8, 174);
   assert!(!cost.renders.contains_key("Lines"), "{cost:?}");
 }
 
@@ -286,10 +292,10 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   let leaves = |_: &Stage, screen: &mut Screen| screen.open(ROUTES);
   let opens = |_: &Stage, screen: &mut Screen| screen.open(CSV);
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &leaves, &opens));
-  at_most(&cost, 3, 852);
+  at_most(&cost, 3, 857);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 353, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 373, "{cost:?}");
 }
 
 #[test]
@@ -315,8 +321,8 @@ fn quick_scrolling_renders_no_more_in_a_long_chat() {
 #[test]
 fn quick_scrolling_the_sidebar_renders_the_rows_that_come() {
   let scrolls = |_: &Stage, screen: &mut Screen| (0..20).for_each(|_| screen.scroll("sidebar", 100.0));
-  let cost = the_same(costs([Size { chats: 100, ..MANY }, MANY], &nothing, &scrolls));
-  at_most(&cost, 25, 1_530);
+  let cost = the_same(costs([Size { chats: 500, ..MANY }, MANY], &nothing, &scrolls));
+  at_most(&cost, 25, 1_765);
   // 2,000 are 63 rows, and it goes on four rows at a time.
   assert!(cost.renders["ListedChat"] <= 64, "{cost:?}");
   assert!(cost.renders["ChatsOfProject"] <= 20, "{cost:?}");
@@ -376,12 +382,17 @@ fn quick_a_new_chat_in_the_sidebar_renders_its_own_row() {
   };
   let renders = [
     ("ChatsOfProject", 1),
+    ("Reaching", 1),
+    ("Placed", 1),
+    // Of the project, whose slot it is in, and of the row.
+    ("Unfolding", 2),
     ("ListedChat", 1),
     ("SidebarRow", 1),
+    ("AtWork", 1),
     ("TooltipHost", 2),
     ("Drawn", 1),
   ];
-  both(costs([FEW, MANY], &nothing, &begins), renders, 3, 45);
+  both(costs([FEW, MANY], &nothing, &begins), renders, 4, 100);
 }
 
 fn all_ends(stage: &Stage, screen: &mut Screen) {
@@ -481,7 +492,7 @@ fn quick_a_menu_renders_alone() {
     ("Begins", 1),
     ("TooltipHost", 1),
   ];
-  both(costs([FEW, MANY], &nothing, &opens), renders, 6, 160);
+  both(costs([FEW, MANY], &nothing, &opens), renders, 7, 160);
   let closes = |_: &Stage, screen: &mut Screen| screen.key("Esc");
   let renders = [("ModeMenu", 1), ("Floats", 1), ("Line", 1), ("TooltipHost", 2)];
   both(costs([FEW, MANY], &opens, &closes), renders, 3, 5);
@@ -503,7 +514,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
   assert_eq!(cost.renders["LineRow"], 6, "{cost:?}");
   // `StepLine` is there twice, in the app and in `ui`, and draws the line at work as well.
   assert_eq!(cost.renders["StepLine"], 3, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 101, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 103, "{cost:?}");
 
   let opens = |_: &Stage, screen: &mut Screen| screen.click("title-bar-changes");
   for cost in costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens) {

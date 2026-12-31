@@ -85,6 +85,7 @@ impl List {
         id: "waiting".into(),
         messages: messages.get().into(),
         ctrl_enter_sends: ctrl_enter.get(),
+        moves: true,
         on_press: on_press.clone(),
         on_link: on_link.clone(),
       };
