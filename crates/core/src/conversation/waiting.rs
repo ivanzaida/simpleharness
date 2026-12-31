@@ -19,6 +19,7 @@ use super::alone::Reason;
 use super::database::{json, raw, sql};
 use super::kind::names_pictures;
 use super::later::{self, Origin, Plan};
+use super::memory::{Around, cover_or_why};
 use super::shared::{New, Running, Shared, State, named, since_1970};
 use super::woken::words;
 use crate::agent::Meanwhile;
@@ -1009,8 +1010,8 @@ impl Shared {
   }
 
   /// Whoever gets them has to know that this is saved. A runner that begins after a crash would else send them again.
-  pub async fn give(&self, begun: u64) -> Vec<Meanwhile> {
-    let mut all: Vec<_> = self.give_news(begun).await.into_iter().collect();
+  pub async fn give(&self, begun: u64, around: &dyn Around) -> Vec<Meanwhile> {
+    let mut all: Vec<_> = self.give_news(begun, around).await.into_iter().collect();
     let given = self.change(|state| {
       let by = state.turn.as_ref().filter(|turn| turn.begun == begun)?.by.clone();
       let is_enough = state.is_enough_by_itself();
@@ -1034,10 +1035,14 @@ impl Shared {
       };
     }
     for (number, letter) in given {
+      let mut text = letter.text.clone();
+      if letter.planned_by().is_some() || letter.script.is_some() {
+        text = cover_or_why(around.cover().await)(text);
+      }
       match self.images(&letter).await {
         Ok(images) => all.push(Meanwhile {
           number,
-          text: later::told(letter.planned_by().as_ref(), letter.text.clone()),
+          text: later::told(letter.planned_by().as_ref(), text),
           images,
           is_from_app: false,
         }),

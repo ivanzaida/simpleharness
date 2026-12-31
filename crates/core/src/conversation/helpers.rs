@@ -11,10 +11,12 @@ use simpleharness_link::worktree::Names;
 use super::database::{json, raw, sql};
 use super::history::History;
 use super::kind::{self, Kind};
+use super::memory::Cover;
 use super::shared::{Shared, State};
 use super::woken::{self, MailOfHelper};
 use super::{Chat, ChatError, Chats};
 use crate::agent::{Mail, Part};
+use crate::helpers::Staff;
 use crate::helpers::models::{Binding, Labels};
 use crate::settings::Settings;
 use crate::worktrees::of_helpers;
@@ -67,6 +69,7 @@ impl Chats {
 }
 
 pub(crate) struct Retold {
+  /// As it was given, for the chat.
   pub task: String,
   pub parts: Vec<Part>,
 }
@@ -79,15 +82,16 @@ pub(crate) struct Again {
   pub has_its_own: bool,
   pub keeps_what_was_cut_off: bool,
   pub message: Option<String>,
+  pub cover: Cover,
 }
 
 #[derive(Clone)]
 pub(crate) struct MailOfHelpers(Weak<Shared>);
 
 impl MailOfHelpers {
-  pub fn of(&self, helper: u32) -> Mail {
+  pub fn of(&self, helper: u32, staff: Weak<dyn Staff>) -> Mail {
     let chat = self.0.clone();
-    Mail::new(MailOfHelper { chat, helper })
+    Mail::new(MailOfHelper { chat, staff, helper })
   }
 
   pub(super) fn chat(&self) -> &Weak<Shared> {
@@ -191,6 +195,7 @@ impl Again {
     let from = if self.has_its_own { last + 1 } else { 0 };
     let known = self.has_its_own.then_some(number);
     let mut history = History::of(&self.agent, &self.account, known, 0, self.keeps_what_was_cut_off);
+    history.covers(self.cover);
     let mut add = |number, at, what| {
       history.add(Entry {
         thinking_since: None,

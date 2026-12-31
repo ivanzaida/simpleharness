@@ -59,6 +59,16 @@ impl Around for () {
   }
 }
 
+/// For what has to be told in any case: if the secrets cannot be hidden, each text says why in place of its words.
+pub(crate) fn cover_or_why(cover: Result<Cover, String>) -> Cover {
+  cover.unwrap_or_else(|why| {
+    Arc::new(move |text| match text.trim() {
+      "" => text,
+      _ => format!("({why})"),
+    })
+  })
+}
+
 pub(super) fn request(keep: &str, is_wanted: bool) -> String {
   let why = match is_wanted {
     true => prompt!("memory/why-wanted"),

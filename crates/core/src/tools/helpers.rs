@@ -61,7 +61,7 @@ impl Tool for ListHelpers {
           .await
           .map(Into::into)
       }),
-      (None, None, None) => Act::look(move |_| Ok(helpers.told_all().into())),
+      (None, None, None) => Act::run(async move { Ok(helpers.list().await) }),
       (Some(_), _, Some(_)) => return Err("Give `models` with `offset`, without `stop`.".into()),
       (Some(_), Some(_), _) => return Err("Give either `models` or `stop`.".into()),
       (None, None, Some(_)) => return Err("Give `models` with `offset`.".into()),

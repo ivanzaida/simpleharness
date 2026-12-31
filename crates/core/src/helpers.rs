@@ -24,7 +24,9 @@ use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent, AgentError, Part, Turn};
-use crate::conversation::{Again, Answered, CutOff, Forgotten, MailOfHelpers, Retold, beginning};
+use crate::conversation::{
+  Again, Answered, Cover, Forgotten, MailOfHelpers, Retold, Unfinished, beginning, cover_or_why,
+};
 use crate::event::{Ended, Event, Failure, FailureKind, Step};
 use crate::process::ProcessError;
 use crate::skills::roles::RoleFile;
@@ -105,6 +107,10 @@ pub trait Staff: Send + Sync + 'static {
     None
   }
 
+  fn cover(&self) -> BoxFuture<'_, Result<Cover, String>> {
+    Box::pin(async { Ok(Arc::new(|text| text) as Cover) })
+  }
+
   fn grounds(&self) -> Option<&dyn Grounds> {
     None
   }
@@ -182,7 +188,7 @@ struct Helper {
   session: Option<String>,
   /// Only from then on an agent has surely kept its last task: a session alone can be that of an earlier one.
   has_begun: bool,
-  cut_off: CutOff,
+  cut_off: Unfinished,
   /// `None` also for one that worked before the runner was started.
   tools: Option<Arc<Watched>>,
   ended: Option<Ended>,
@@ -317,7 +323,9 @@ struct Ready {
   after: Option<u64>,
   seat: Seat,
   wanted: Option<Row>,
+  /// As the chat shows it. The model gets the prompt and the parts, without secrets.
   task: String,
+  name: Option<String>,
   prompt: String,
   parts: Vec<Part>,
   session: Option<String>,
@@ -650,10 +658,27 @@ impl Helpers {
   }
 
   pub(crate) async fn give(self: Arc<Self>, order: Order) -> Result<Answer, String> {
-    self
-      .begin(order, CancellationToken::new())
-      .await
-      .map_err(|why| why.to_agent)
+    let answer = self.clone().begin(order, CancellationToken::new()).await;
+    self.covered(answer.map_err(|why| why.to_agent)).await
+  }
+
+  async fn cover(&self) -> Cover {
+    cover_or_why(self.staff.cover().await)
+  }
+
+  async fn covered(&self, answer: Result<Answer, String>) -> Result<Answer, String> {
+    let cover = self.cover().await;
+    match answer {
+      Ok(answer) => Ok(Answer {
+        text: cover(answer.text),
+        ..answer
+      }),
+      Err(why) => Err(cover(why)),
+    }
+  }
+
+  pub(crate) async fn list(&self) -> Answer {
+    self.cover().await(self.told_all()).into()
   }
 
   /// If it is dropped, the helper is stopped with all that it has started, but for one that works in the background already.
@@ -797,6 +822,11 @@ impl Helpers {
 
   /// If the helper has asked and the agent has waited for it before, it waits again.
   pub(crate) async fn write(self: Arc<Self>, number: u32, text: String, writer: Writer) -> Result<Answer, String> {
+    let answer = self.clone().writes(number, text, writer).await;
+    self.covered(answer).await
+  }
+
+  async fn writes(self: Arc<Self>, number: u32, text: String, writer: Writer) -> Result<Answer, String> {
     let Some(mail) = &self.mail else {
       return Err("This conversation is closed.".into());
     };
@@ -938,7 +968,7 @@ impl Helpers {
     self.tell(number, HelperNews::Stage(Stage::Works)).await;
     match answered {
       Ok(Answered::Word(word)) => {
-        let text = words::answered(&word.text);
+        let text = words::answered(&self.cover().await(word.text.clone()));
         self.tell(number, HelperNews::Read(vec![*word])).await;
         Ok(text.into())
       }
@@ -1064,6 +1094,10 @@ impl Helpers {
     let mut said = Said::default();
     let work = self.run(&entered, &order, ready, place, &stop, &mut said);
     let ended = unbroken(number, work).await;
+    let cover = self.cover().await;
+    // Before it is cut, for half a secret is not found.
+    said.last = cover(mem::take(&mut said.last));
+    said.before = cover(mem::take(&mut said.before));
     let left = self.left(&entered, &stop).await;
     let stopped_by = self
       .known()
@@ -1175,6 +1209,13 @@ impl Helpers {
   }
 
   async fn ready(&self, order: &Order) -> Result<Ready, NotGiven> {
+    let cover = self.staff.cover().await.map_err(|why| NotGiven {
+      to_agent: why.clone(),
+      to_person: Told::said(why),
+    })?;
+    let asked = cover(order.task.clone());
+    let short = |text: &str| beginning(text, LONGEST_NAME);
+    let name = order.name.as_deref().and_then(short).or_else(|| short(&asked));
     let known = order.helper.and_then(|number| {
       let known = self.known();
       let helper = known.get(&number)?;
@@ -1220,14 +1261,15 @@ impl Helpers {
         }
       };
       let prompt = match &order.role_file {
-        Some(RoleFile { role, .. }) => with_role(&role.text, &order.task),
-        None => order.task.clone(),
+        Some(RoleFile { role, .. }) => with_role(&role.text, &asked),
+        None => asked,
       };
       return Ok(Ready {
         after,
         seat,
         wanted,
         task: order.task.clone(),
+        name,
         prompt,
         parts: Vec::new(),
         session: None,
@@ -1236,12 +1278,13 @@ impl Helpers {
     let session = session.filter(|_| last.account == seat.account);
     let told = |prompt: String| match keeps {
       true => prompt,
-      false => cut_off.clone().told_before(prompt),
+      false => cut_off.told_before(&order.agent, prompt, &cover),
     };
     if session.is_some() && !is_from_person {
       return Ok(Ready {
         after,
-        prompt: told(order.task.clone()),
+        prompt: told(asked),
+        name,
         seat,
         wanted: None,
         task: order.task.clone(),
@@ -1259,12 +1302,14 @@ impl Helpers {
       has_its_own: session.is_some(),
       keeps_what_was_cut_off: keeps,
       message: (!is_from_person).then(|| order.task.clone()),
+      cover: cover.clone(),
     };
     let Retold { task, mut parts } = mail.retold(again).await.map_err(|error| error.told())?;
     if session.is_some() && !has_begun {
       return Ok(Ready {
         after,
-        prompt: told(task.clone()),
+        prompt: told(cover(task.clone())),
+        name,
         seat,
         wanted: None,
         task,
@@ -1277,8 +1322,9 @@ impl Helpers {
       && let Some(role) = terms.role
       && let Some(first) = parts.first_mut()
     {
-      first.text = match first.text == task {
-        true => with_role(&role.text, &task),
+      let is_only_the_task = first.text == cover(task.clone());
+      first.text = match is_only_the_task {
+        true => with_role(&role.text, &first.text),
         false => format!("{}\n\n{}", role.text.trim(), first.text),
       };
     }
@@ -1286,6 +1332,7 @@ impl Helpers {
     Ok(Ready {
       after,
       prompt: texts.join("\n\n"),
+      name,
       seat,
       wanted: None,
       task: match is_from_person {
@@ -1322,11 +1369,12 @@ impl Helpers {
     let next = known.last_key_value().map_or(1, |(last, _)| last + 1);
     let number = order.helper.unwrap_or(next);
     if is_new {
-      let short = |text: &str| beginning(text, LONGEST_NAME);
-      let name = order.name.as_deref().and_then(short).or_else(|| short(&order.task));
       let name = no_other_has(
         &known,
-        name.unwrap_or_else(|| models::agent_name(&order.agent, order.agent_alias.as_deref())),
+        ready
+          .name
+          .clone()
+          .unwrap_or_else(|| models::agent_name(&order.agent, order.agent_alias.as_deref())),
       );
       known.insert(number, Helper::new(&order.agent, &name));
     }
@@ -1481,7 +1529,11 @@ impl Helpers {
       in_words: None,
       parts,
     };
-    let mail = self.mail.as_ref().map(|mail| mail.of(number)).unwrap_or_default();
+    let mail = self
+      .mail
+      .as_ref()
+      .map(|mail| mail.of(number, Arc::downgrade(&self.staff)))
+      .unwrap_or_default();
     let events = agent::start_with_mail(seat.agent, turn, mail, stop.clone());
     self.hear(number, events, said).await
   }
@@ -1895,7 +1947,7 @@ impl Helper {
       },
       session: None,
       has_begun: false,
-      cut_off: CutOff::default(),
+      cut_off: Unfinished::default(),
       tools: None,
       ended: None,
       works: None,
@@ -1928,11 +1980,11 @@ impl Helper {
       HelperNews::Step(Step::Session(session)) => self.session = Some(session.clone()),
       HelperNews::Step(step) => {
         self.has_begun |= shows_that_it_has_begun(step);
-        self.cut_off.hear(&self.agent, step, None);
+        self.cut_off.hear(step);
       }
       HelperNews::Ended(ended) => {
         if *ended == Ended::Done {
-          self.cut_off = CutOff::default();
+          self.cut_off = Unfinished::default();
         }
         if let Ended::Failed(failure) = ended
           && failure.kind == FailureKind::SessionLost

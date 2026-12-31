@@ -10,7 +10,7 @@ use simpleharness_link::memory::{self as link, Memory, SaidBefore};
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::scripts::Script;
 use simpleharness_link::told::Told;
-use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall, take_back};
+use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolAnswer, ToolCall, take_back};
 use simpleharness_link::wire::LONGEST_MESSAGE;
 use simpleharness_link::woken::Became;
 
@@ -128,6 +128,8 @@ struct Item {
   said_first: Option<String>,
   is_check: bool,
   goes_alone: bool,
+  /// If it is new to the agent it stays as the person has written it, secrets as well.
+  is_own_word: bool,
 }
 
 pub(super) struct StillToTell {
@@ -183,6 +185,7 @@ impl Item {
       said_first: None,
       is_check: false,
       goes_alone: false,
+      is_own_word: false,
     }
   }
 
@@ -376,10 +379,12 @@ impl History {
       What::Said(text) => {
         self.is_planned = entry.planned_by.is_some();
         let goes_alone = self.is_planned || entry.was_planned || entry.command.is_some();
+        let is_own_word = !self.is_planned;
         let text = later::told(entry.planned_by.as_ref(), text);
         self.is_new_message(Item {
           number: entry.number,
           goes_alone,
+          is_own_word,
           ..Item::of_person(text, entry.pictures).with(entry.command)
         });
       }
@@ -408,8 +413,12 @@ impl History {
         self.app_said_last = Some(Item::of_check(&checked));
       }
       What::SaidMeanwhile(text) => {
+        let is_own_word = entry.planned_by.is_none();
         let text = later::told(entry.planned_by.as_ref(), text);
-        self.since.push(Item::of_person(text, entry.pictures));
+        self.since.push(Item {
+          is_own_word,
+          ..Item::of_person(text, entry.pictures)
+        });
       }
       What::WokenMeanwhile(all) => self.since.push(Item::of_app(&all)),
       What::Begun(begun) => {
@@ -584,29 +593,15 @@ impl History {
   }
 
   fn cover_all(&mut self, cover: &Cover) {
-    let hide = |text: &mut String| *text = cover(mem::take(text));
-    let mut streams: HashMap<String, Vec<&mut String>> = HashMap::new();
     let about = self.about.iter_mut().flat_map(|about| {
       let About { app_said, messages, .. } = about;
       app_said.iter_mut().chain(messages)
     });
     let all = self.cut_off.0.iter_mut().chain(&mut self.before);
-    let all = all.chain(&mut self.app_said).chain(&mut self.messages);
+    let new = self.messages.iter_mut().filter(|message| !message.is_own_word);
+    let all = all.chain(&mut self.app_said).chain(new);
     let all = all.chain(&mut self.since).chain(&mut self.app_said_last);
-    for item in all.chain(about) {
-      if item.kind == Kind::OfAgent {
-        streams.entry(item.who.clone()).or_default().push(&mut item.text);
-      } else {
-        hide(&mut item.text);
-      }
-      hide(&mut item.who);
-      item.retold.iter_mut().chain(&mut item.said_first).for_each(hide);
-    }
-    for stream in streams.into_values() {
-      let mut texts: Vec<_> = stream.iter().map(|text| text.to_string()).collect();
-      cover_stream(&mut texts, cover);
-      stream.into_iter().zip(texts).for_each(|(place, text)| *place = text);
-    }
+    cover_items(all.chain(about), cover);
   }
 
   pub fn turn_goes_on(&mut self) {
@@ -625,7 +620,7 @@ impl History {
     let all = self.before.iter_mut().chain(&mut self.messages).chain(&mut self.since);
     all
       .filter(|item| item.is_of_person())
-      .for_each(|item| item.who = GIVER.into());
+      .for_each(|item| (item.who, item.is_own_word) = (GIVER.into(), false));
   }
 
   pub fn asks_for_summary(&mut self, request: String) {
@@ -1018,10 +1013,10 @@ fn new(text: String, images: Vec<Picture>) -> Part<Picture> {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct CutOff(Vec<Item>);
+struct CutOff(Vec<Item>);
 
 impl CutOff {
-  pub fn hear(&mut self, who: &str, step: &Step, cover: Option<&Cover>) {
+  fn hear(&mut self, who: &str, step: &Step, cover: Option<&Cover>) {
     match step {
       // A message begins, so the one before is over and saved.
       Step::Context(_) => self.0.clear(),
@@ -1042,17 +1037,61 @@ impl CutOff {
       call.text.push_str(&format!("\n<result>\n{text}\n</result>"));
     }
   }
+}
 
-  pub fn told_before(mut self, task: String) -> String {
+/// Whole, for of a call that was shortened already half a secret could be left.
+#[derive(Clone, Default)]
+pub(crate) struct Unfinished(Vec<Step>);
+
+impl Unfinished {
+  pub fn hear(&mut self, step: &Step) {
+    match step {
+      Step::Context(_) => self.0.clear(),
+      Step::Text(piece) => match self.0.last_mut() {
+        Some(Step::Text(last)) => last.push_str(piece),
+        _ => self.0.push(step.clone()),
+      },
+      Step::TakenBack(_) | Step::ToolCall(_) => self.0.push(step.clone()),
+      Step::ToolResult { id, answer } if answer.failed => self.0.push(Step::ToolResult {
+        id: id.clone(),
+        answer: ToolAnswer::failed(""),
+      }),
+      _ => {}
+    }
+  }
+
+  pub fn told_before(&self, who: &str, task: String, cover: &Cover) -> String {
+    let mut items = Vec::new();
+    self.0.iter().for_each(|step| say(&mut items, who, step, Some(cover)));
+    cover_items(items.iter_mut(), cover);
     let mut room = Room {
       full: MOST_TOLD,
       shortened: 0,
     };
-    let cut = fit(&mut self.0, &mut room);
-    match last_of_it(&self.0, cut, "") {
+    let cut = fit(&mut items, &mut room);
+    match last_of_it(&items, cut, "") {
       nothing if nothing.is_empty() => task,
       cut_off => format!("{cut_off}\n\nThis is your new task:\n\n{task}"),
     }
+  }
+}
+
+fn cover_items<'a>(items: impl Iterator<Item = &'a mut Item>, cover: &Cover) {
+  let hide = |text: &mut String| *text = cover(mem::take(text));
+  let mut streams: HashMap<String, Vec<&mut String>> = HashMap::new();
+  for item in items {
+    if item.kind == Kind::OfAgent {
+      streams.entry(item.who.clone()).or_default().push(&mut item.text);
+    } else {
+      hide(&mut item.text);
+    }
+    hide(&mut item.who);
+    item.retold.iter_mut().chain(&mut item.said_first).for_each(hide);
+  }
+  for stream in streams.into_values() {
+    let mut texts: Vec<_> = stream.iter().map(|text| text.to_string()).collect();
+    cover_stream(&mut texts, cover);
+    stream.into_iter().zip(texts).for_each(|(place, text)| *place = text);
   }
 }
 
