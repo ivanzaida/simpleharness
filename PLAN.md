@@ -409,6 +409,10 @@ movement stays where it is.
   either is `room_above` or `room_beside`, and what is no longer there goes with `folds_away`. Steps, thoughts, plans and the lines about
   what woke an agent open and fold with them, and their arrow turns. The line at work stays where it is while its thoughts open and fold
   above it. What is turned round on its way goes on from how high and how bright it is.
+- The sidebar slides out to the left, the details and the panes to the right, and they come in from there, all at their full width. The
+  chat takes or gives the room in the same time and has its new width from the first frame on, so that its text wraps once. What lies
+  over the chat for want of room comes a short way and fades in, and the chat stays. At the start, in another chat, in a window that
+  changes and for a pane made large all is there at once.
 - Numbers that count have digits of even width, so that no line trembles. The words of the line at work pass over into the next ones,
   whether they are ours or those of the agent.
 - Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.

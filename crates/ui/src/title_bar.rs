@@ -214,7 +214,6 @@ impl Title {
   }
 }
 
-/// Where the title stands while the sidebar comes or goes.
 #[derive(Clone, Default)]
 pub struct BeforeTitle(ElementRefMut);
 

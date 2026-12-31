@@ -10,7 +10,6 @@ use lurq::node::transform::Transform2D;
 
 use super::{GOES, OPENS, Pixels, STANDARD, STAYS, TAKES_A_PLACE, Way};
 
-/// Several widths that go to their new ones in one and the same frame, each from where it is.
 pub struct Slides<const N: usize> {
   sliding: Arc<Sliding<N>>,
   frames: FrameCallback,
