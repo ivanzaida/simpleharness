@@ -282,8 +282,8 @@ fn quick_a_step_that_opens_renders_no_more_in_a_long_chat() {
   };
   let costs = costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens);
   let cost = the_same(costs.map(without_the_row_at_the_edge));
-  // Its frames on the way are counted as well.
-  at_most(&cost, 8, 182);
+  // Its frames on the way are counted as well, and those in which the button to the end fades in.
+  at_most(&cost, 8, 187);
   assert!(!cost.renders.contains_key("Lines"), "{cost:?}");
 }
 
@@ -312,7 +312,8 @@ fn quick_scrolling_renders_no_more_in_a_long_chat() {
     some.nodes_laid_out.abs_diff(cost.nodes_laid_out) <= 1,
     "{some:?} and {cost:?}"
   );
-  at_most(&cost, 25, 2_977);
+  // The first turn of the wheel also has the button to the end fade in.
+  at_most(&cost, 25, 2_986);
   assert!(cost.renders["LineRow"] <= 24, "{cost:?}");
   // Each time the pointer comes from one reply to another, and the rows under both of them come and go.
   assert!(cost.renders["UnderRow"] <= 24 + 2 * 20, "{cost:?}");
