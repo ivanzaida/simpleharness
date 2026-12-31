@@ -18,7 +18,7 @@ use crate::support::scene::{
 };
 use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::Stage;
-use crate::{accounts, agents, panes, server_form, servers};
+use crate::{accounts, agents, browser, panes, server_form, servers};
 
 const SIDE_PANE: [&str; 15] = [
   "details",
@@ -240,7 +240,7 @@ fn drawn_rest_the_browser() {
   stage.web().last().is_missing(Missing::NoAnswer);
   looks(&mut screen, "browser-page-not-reached");
   stage.web().last().has_come();
-  click(&mut screen, "add-browser");
+  browser::adds_a_page(&mut screen);
   looks(&mut screen, "browser-new-page");
   for (address, title) in [
     (

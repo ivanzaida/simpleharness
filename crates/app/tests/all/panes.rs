@@ -300,20 +300,20 @@ fn panes_without_a_tab_show_the_list_of_the_plus() {
   let mut screen = page_of(&stage, &[]);
   screen.desk.side.bring_back();
   screen.settle();
-  let rows = ["open-changes", "open-browser", "open-helpers", "open-tasks"];
-  assert_eq!(screen.ids("open-"), rows);
+  let rows = ["choice-changes", "choice-browser", "choice-helpers", "choice-tasks"];
+  assert_eq!(screen.ids("choice-"), rows);
   screen.wait(TO_SEE_IT);
-  screen.click("open-helpers");
+  screen.click("choice-helpers");
   screen.settle();
   assert!(screen.desk.side.is_open(&Pane::Helpers { helper: None }));
-  assert_eq!(screen.ids("open-"), [""; 0]);
+  assert_eq!(screen.ids("choice-"), [""; 0]);
   drop(screen);
 
   let mut screen = Screen::on(&stage);
   screen.desk.new_chat();
   screen.desk.side.bring_back();
   screen.settle();
-  assert_eq!(screen.ids("open-"), ["open-browser"], "all else is empty");
+  assert_eq!(screen.ids("choice-"), ["choice-browser"], "all else is empty");
 }
 
 #[test]
@@ -1050,8 +1050,10 @@ fn panes_say_what_a_file_is_and_how_much_of_it_is_missing() {
   );
   screen.desk.side.open(file("log.txt"));
   screen.settle();
-  assert_eq!(says(&screen, "panes"),
-    "logo.png ferries.sqlite log.txt 1 one … 3.4 MB more");
+  assert_eq!(
+    says(&screen, "panes"),
+    "logo.png ferries.sqlite log.txt 1 one … 3.4 MB more"
+  );
 }
 
 #[test]

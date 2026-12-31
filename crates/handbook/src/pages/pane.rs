@@ -36,7 +36,6 @@ fn draw(ctx: &mut Ctx) -> Element {
     whole(),
     strips(),
     what_can_be_opened(),
-    sums(),
     panes(),
     lists(now),
     halved(),
@@ -46,8 +45,23 @@ fn draw(ctx: &mut Ctx) -> Element {
 
 fn panes() -> Shown {
   let empty = |says| high(240.0, pane(Sum::default()).empty(says));
+  let sum = |note: &str, lines| {
+    let sum = Sum {
+      note: Some(note.into()),
+      lines,
+    };
+    high(120.0, pane(sum).holds(Column::new()))
+  };
+  let lines = Some(Lines {
+    added: 412,
+    removed: 96,
+  });
+  let long = "src/import/operators/scandinavia/north/harbours/of/the/islands/and/of/the/mainland";
   component("pane::pane")
     .on(Shade::Panel)
+    .within(PANE, "With what is below its tab in short", sum("1 running", None))
+    .within(PANE, "With lines", sum("14 files", lines))
+    .within(NARROW, "With little room", sum(long, lines))
     .within(PANE, "In a chat without changes", empty("No changes yet"))
     .within(PANE, "In a chat without tasks", empty("Nothing runs in the background"))
 }
@@ -98,6 +112,7 @@ fn tabs(id: &str, of: &[(&'static str, &str)]) -> PaneTabs {
     tabs,
     adds: can_be_opened(id),
     is_large: false,
+    focus_goes_elsewhere: false,
     on_press: Arc::new(|_| {}),
   }
 }
@@ -166,25 +181,6 @@ fn what_can_be_opened() -> Shown {
     .on(Shade::Panel)
     .within(PANE, "At rest", high(240.0, choices("choices")))
     .within(NARROW, "With little room", high(240.0, choices("choices-little")))
-}
-
-fn sums() -> Shown {
-  let sum = |note: &str, lines| {
-    pane(Sum {
-      note: Some(note.into()),
-      lines,
-    })
-  };
-  let lines = Some(Lines {
-    added: 412,
-    removed: 96,
-  });
-  let long = "src/import/operators/scandinavia/north/harbours/of/the/islands/and/of/the/mainland";
-  component("pane::Sum")
-    .on(Shade::Panel)
-    .within(PANE, "At rest", sum("1 running", None))
-    .within(PANE, "With lines", sum("14 files", lines))
-    .within(NARROW, "With little room", sum(long, lines))
 }
 
 fn list<T: Item>(id: &str, label: &str, items: Vec<T>, chosen: usize) -> List<T> {

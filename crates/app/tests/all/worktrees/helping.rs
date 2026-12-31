@@ -723,7 +723,7 @@ fn helping_files_are_opened_where_the_helper_works() {
   screen.click(&explored);
   screen.settle();
   screen.click_text("3.csv");
-  screen.awaits_id("file-text");
+  screen.until("the file has a tab", |screen| !screen.ids("close-file-").is_empty());
   let files = stage.asked(|ask| match ask {
     Ask::File { project, path } => Some((project.clone(), path.clone())),
     _ => None,

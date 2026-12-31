@@ -76,6 +76,7 @@ impl Frame {
       .into(),
       adds: can_be_opened(title.id),
       is_large,
+      focus_goes_elsewhere: false,
       on_press: self.on_press.clone(),
     };
     let sum = Sum {
@@ -157,6 +158,7 @@ impl Component for TabsToTry {
       front: self.before.get().last().cloned(),
       adds: can_be_opened(id),
       is_large: self.is_large.get(),
+      focus_goes_elsewhere: false,
       on_press: self.on_press.clone(),
     }
   }

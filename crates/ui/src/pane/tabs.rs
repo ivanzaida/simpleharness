@@ -58,6 +58,8 @@ pub struct PaneTabs {
   pub front: Option<Arc<str>>,
   pub adds: Arc<[Choice]>,
   pub is_large: bool,
+  /// Else the tab in front takes it over from one that goes.
+  pub focus_goes_elsewhere: bool,
   /// Made once, in `create`: a new one in each `render` would render the tabs each time.
   pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
@@ -66,6 +68,7 @@ impl PartialEq for PaneTabs {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, &self.tabs, &self.front) == (&other.id, &other.tabs, &other.front)
       && (&self.adds, self.is_large) == (&other.adds, other.is_large)
+      && self.focus_goes_elsewhere == other.focus_goes_elsewhere
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -133,6 +136,7 @@ impl Component for Drawn {
       front,
       adds,
       is_large,
+      focus_goes_elsewhere,
       on_press,
     } = ctx.props::<PaneTabs>().clone();
     let (words, keys) = (Words::of(ctx), Keys::of(ctx));
@@ -157,6 +161,7 @@ impl Component for Drawn {
       key => shown.iter().any(|at| &*tabs[*at].key == key),
     };
     if self.has_lost_the_focus(is_there)
+      && !focus_goes_elsewhere
       && let Some(at) = at
     {
       ctx.focus(&places[&tabs[at].key]);

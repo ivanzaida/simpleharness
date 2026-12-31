@@ -67,6 +67,7 @@ fn of(tabs: &[usize], front: usize, on_press: &OnPress) -> PaneTabs {
     front: tabs.contains(&front).then(|| front.to_string().into()),
     adds: can_be_opened(),
     is_large: false,
+    focus_goes_elsewhere: false,
     on_press: on_press.clone(),
   }
 }
@@ -278,7 +279,7 @@ fn pane_choices_say_what_was_pressed() {
       };
       Column::new().id("pane").size(wide as f32, 400.0).child(choices).into()
     });
-    let rows = ["open-changes", "open-browser", "open-tasks"].map(|id| screen.bounds(id));
+    let rows = ["choice-changes", "choice-browser", "choice-tasks"].map(|id| screen.bounds(id));
     for row in &rows {
       assert_eq!(
         (row.x, row.width, row.height),
@@ -287,7 +288,7 @@ fn pane_choices_say_what_was_pressed() {
     }
     assert_eq!(rows[1].y - rows[0].y, 38.0);
     assert!(screen.sticks_out_of("pane").is_empty());
-    assert!(screen.text("open-changes").contains("+23"));
+    assert!(screen.text("choice-changes").contains("+23"));
     screen.key("Tab");
     screen.key("Tab");
     screen.key("Enter");

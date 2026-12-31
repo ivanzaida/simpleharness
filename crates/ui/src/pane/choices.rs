@@ -75,7 +75,7 @@ impl Component for Drawn {
     let Choices { choices, on_press } = ctx.props::<Choices>().clone();
     let keys = Keys::of(ctx);
     let rows = choices.iter().map(|choice| {
-      let id = format!("open-{}", choice.key);
+      let id = format!("choice-{}", choice.key);
       let (on_press, key) = (on_press.clone(), choice.key.clone());
       let drawn = row(&choice.name)
         .symbol(choice.symbol)

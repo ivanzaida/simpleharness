@@ -9,7 +9,7 @@ use simpleharness_link::settings::Theme;
 use simpleharness_ui::browser::{Choice, Command, Fault, Opens, Picker, Picks, Question, Wish};
 use simpleharness_ui::keys::BACK;
 
-use super::{OFFICE, TIMES, addresses, answers, beside, screen_on, stage, types, waits_for_approval};
+use super::{OFFICE, TIMES, addresses, adds_a_page, answers, beside, screen_on, stage, types, waits_for_approval};
 use crate::support::scene::{CSV, FERRY_TIMES, HEIC, PHOTO_SORTER};
 use crate::support::screen::{Screen, light};
 use crate::support::stage::Stage;
@@ -677,7 +677,7 @@ fn browser_keyboard_is_where_it_was_when_one_comes_back_to_a_tab() {
   let stage = stage();
   let mut screen = screen_on(&stage);
   beside(&mut screen, TIMES);
-  screen.click("add-browser");
+  adds_a_page(&mut screen);
   screen.settle();
   types(&mut screen, "localhost:3000/wide?month=1");
   let wide = stage.web().last();
@@ -762,7 +762,7 @@ fn browser_keyboard_has_one_text_cursor() {
   }
   for address in ["harbour-office.example/a", "localhost:3000/b"] {
     screen.wait(Duration::from_secs(1));
-    screen.click("add-browser");
+    adds_a_page(&mut screen);
     screen.settle();
     assert_eq!(text_cursors(&mut screen), 1, "a new page: {address}");
     screen.write(address);

@@ -50,8 +50,6 @@ fn lines(screen: &mut Screen<'_>) -> ElementRect {
 
 fn is_marked(screen: &mut Screen<'_>, id: &str) -> bool {
   screen.leave();
-  // What the pointer has left fades out.
-  screen.wait(TO_SEE_IT);
   screen.settle();
   let bounds = screen.bounds(id);
   screen.painted().iter().any(|quad| {
@@ -248,6 +246,7 @@ fn frame_marks_the_buttons_of_what_is_on_the_screen() {
   screen.click(panes);
   screen.settle();
   assert!(!is_open(&side));
+  screen.click("message-text");
   assert!(is_marked(&mut screen, details) && !is_marked(&mut screen, panes));
   screen.click(panes);
   screen.settle();
@@ -260,8 +259,8 @@ fn frame_marks_the_buttons_of_what_is_on_the_screen() {
   screen.click(panes);
   screen.settle();
   assert!(is_open(&side) && side.opened().get_untracked().tabs.is_empty());
-  assert!(is_marked(&mut screen, panes) && screen.is_there("open-changes"));
-  screen.click("open-changes");
+  assert!(is_marked(&mut screen, panes) && screen.is_there("choice-changes"));
+  screen.click("choice-changes");
   screen.settle();
   assert!(side.is_open(&CHANGES) && is_marked(&mut screen, panes));
   screen.click(panes);

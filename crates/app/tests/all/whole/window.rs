@@ -227,7 +227,9 @@ impl Window {
 
   #[track_caller]
   pub fn closes_the_file(&mut self) {
-    let cross = self.ids("close-file-").pop().expect("a file has a tab");
+    let crosses = self.ids("close-file-");
+    // What is drawn in it is named after it.
+    let cross = crosses.into_iter().min_by_key(String::len).expect("a file has a tab");
     self.press(&cross);
   }
 

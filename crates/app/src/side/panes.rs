@@ -92,7 +92,7 @@ impl Component for Panes {
     let (side, words) = (&self.desk.side, Words::of(ctx));
     let (opened, is_large, is_led) = (side.opened().get(), side.large().get(), side.led().get().is_some());
     let front = opened.front().cloned();
-    let place = self.stands(ctx, front.as_ref());
+    let (place, focus_goes_elsewhere) = self.stands(ctx, front.as_ref());
     let adds = self.can_open.get().choices(&words);
     let holds = match front.clone() {
       Some(pane) => mount(
@@ -113,6 +113,7 @@ impl Component for Panes {
       front: front.as_ref().map(Pane::key),
       adds,
       is_large,
+      focus_goes_elsewhere,
       on_press: self.on_press.clone(),
     };
     let holds = Column::new().size(ALL, ALL).ref_element(place).child(holds);
@@ -128,18 +129,19 @@ impl Component for Panes {
 }
 
 impl Panes {
-  /// What takes the place of something with the focus takes that over, at its tab.
-  fn stands(&self, ctx: &Ctx, front: Option<&Pane>) -> ElementRef {
+  /// What takes the place of something with the focus takes that over, at its tab, unless the focus is on its way elsewhere.
+  fn stands(&self, ctx: &Ctx, front: Option<&Pane>) -> (ElementRef, bool) {
     let stood = self.stood.get();
     if let Some(before) = stood.as_ref().filter(|before| before.is_still(front)) {
-      return before.place.clone();
+      return (before.place.clone(), false);
     }
     let had_focus = stood.is_some_and(|before| before.place.focus_visible_within_signal().get_untracked());
     let is_leaving = |layout: &Layout| {
       let focus = layout.focus();
       focus.takes_that_it_was_led_back() || focus.is_leaving_for_the_message_box(Part::Panes)
     };
-    if !self.layout.as_ref().is_some_and(is_leaving) && had_focus {
+    let is_leaving = self.layout.as_ref().is_some_and(is_leaving);
+    if had_focus && !is_leaving {
       ctx.focus(&self.way_in);
     }
     let place = ElementRef::new();
@@ -147,7 +149,7 @@ impl Panes {
       pane: front.cloned(),
       place: place.clone(),
     }));
-    place
+    (place, is_leaving)
   }
 }
 

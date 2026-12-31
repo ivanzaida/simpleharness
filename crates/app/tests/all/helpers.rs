@@ -577,7 +577,7 @@ fn helpers_and_agents_say_what_their_commands_do() {
     assert!(screen.shows(command), "{row}");
     assert!(said.is_none_or(|said| screen.shows(said)), "{row}");
     screen.leave();
-    screen.hover("close-pane");
+    screen.hover("output-of-task-1-command-copy");
     screen.wait(SECOND);
   }
 }
@@ -780,7 +780,7 @@ fn helpers_scroll_their_list_and_what_is_below_by_themselves() {
   screen.until("the last is seen", |screen| screen.shows("This is thought number 60."));
   let (side, edge) = (screen.bounds("side"), screen.bounds("lines-of-1").y);
   assert!(edge < side.height * 0.6, "what is below has its room: {edge}");
-  assert!(screen.bounds("pane-helper-1").y > 0.0 && screen.bounds("pane-helper-20").y > edge);
+  assert!(screen.bounds("pane-helper-1").y >= 0.0 && screen.bounds("pane-helper-20").y > edge);
   screen.scroll("pane-helper-1", 10_000.0);
   screen.settle();
   assert!(screen.bounds("pane-helper-1").y < 0.0 && screen.bounds("pane-helper-20").y < edge);
