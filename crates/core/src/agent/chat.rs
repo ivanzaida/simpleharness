@@ -656,6 +656,7 @@ impl ChatApi {
     for calls in calls.chunk_by(is_beside) {
       self.run_at_once(calls, session, tools, steps).await?;
     }
+    message::limit_screenshots(&mut session.messages, false);
     Ok(())
   }
 

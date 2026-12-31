@@ -2071,6 +2071,76 @@ async fn chat_shows_pictures_only_to_a_model_that_can_see() {
   assert_eq!(asked[2][4], user("And now?"));
 }
 
+#[tokio::test]
+async fn chat_keeps_recent_computer_screenshots_in_batches_and_the_whole_current_round() {
+  let kept = Kept::new();
+  let computer = || Say::call("computer", json!({}));
+  let model = Model::start([
+    Say::AtOnce(vec![computer(), Say::call("browser", json!({})), computer()]),
+    computer(),
+    computer(),
+    computer(),
+    Say::text("Done."),
+    Say::text("In words."),
+    Say::AtOnce(vec![computer(), computer()]),
+    Say::text("All seven."),
+    Say::text("Done."),
+  ])
+  .await;
+  let pictures = |text: &str, count| ToolAnswer {
+    images: vec![picture(); count],
+    ..ToolAnswer::ok(text)
+  };
+  let mut second = pictures("Second", 3);
+  second.images[2].bytes = b"abc"[..].into();
+  let desk = Desk::with([
+    pictures("First", 1),
+    pictures("Page", 1),
+    second,
+    pictures("Third", 2),
+    pictures("Fourth", 1),
+    pictures("Fifth", 1),
+    pictures("Sixth", 3),
+    pictures("Seventh", 4),
+  ]);
+  let first = Turn {
+    images: vec![picture()],
+    ..turn("Look.", desk.clone(), None)
+  };
+  let api = || kept.api_of_next_runner(&model.url).with_sight(true);
+  let (steps, end) = finish(api(), first).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let id = session(&steps);
+  for sees in [false, true, true] {
+    let next = turn("Again.", desk.clone(), Some(&id));
+    let (_, end) = finish(api().with_sight(sees), next).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+  }
+
+  let requests = sent(&model);
+  let count = |at: usize| json!(requests[at]).to_string().matches("data:image").count();
+  // The person's picture and the browser's stay throughout.
+  assert_eq!([0, 1, 2, 3, 4, 5, 6, 7, 8].map(count), [1, 6, 8, 6, 7, 0, 7, 9, 6]);
+  let after = &requests[3];
+  assert_eq!(after[0], requests[0][0]);
+  assert_eq!(
+    after[2]["content"],
+    "First\n\n[Picture 1 omitted from this older computer call.]"
+  );
+  assert_eq!(after[3]["content"], "Page");
+  assert_eq!(
+    after[4]["content"],
+    "Second\n\n[First 2 pictures omitted from this older computer call.]"
+  );
+  let parts = after[5]["content"].as_array().unwrap();
+  assert_eq!(parts.len(), 4);
+  assert_eq!(parts[0]["text"], "What the call `call_1_2` gave to look at:");
+  assert_eq!(parts[2]["text"], "What the call `call_1_3` gave to look at:");
+  assert_eq!(parts[3]["image_url"]["url"], "data:image/png;base64,YWJj");
+  assert!(requests[4].starts_with(after));
+  assert!(requests[6].starts_with(&requests[4]));
+}
+
 async fn lists(status: u16, body: &str) -> (String, Arc<Mutex<Vec<(String, String)>>>, AbortOnDropHandle<()>) {
   let asked = Arc::new(Mutex::new(Vec::new()));
   let (log, body) = (asked.clone(), body.to_owned());

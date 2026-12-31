@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::iter;
 
 use super::room::{Room, TokensPerByte, Weight};
-use crate::agent::chat::message::{Message, UNANSWERED};
+use crate::agent::chat::message::{Message, UNANSWERED, shown};
 use crate::tools::Image;
 
 /// What is cut first is worth least to the summary.
@@ -158,10 +158,18 @@ fn part(message: &Message, tools: &HashMap<&str, &str>, of_tools: usize, of_othe
         add(&format!("You called {}", call.tool), &call.arguments, &[], of_tools);
       }
     }
-    Message::Tool { call, text, images } => {
+    Message::Tool {
+      call,
+      text,
+      images,
+      omitted,
+    } => {
       let most = if text == UNANSWERED { usize::MAX } else { of_tools };
       let tool = tools.get(call.as_str()).unwrap_or(&"the call");
-      add(&format!("What {tool} gave"), text, images, most);
+      let (marker, images) = shown(images, *omitted);
+      let mut text = Cow::Borrowed(text.as_str());
+      text += marker;
+      add(&format!("What {tool} gave"), &text, images, most);
     }
   }
   told
@@ -195,6 +203,7 @@ mod tests {
       call: (*id).into(),
       text: format!("What {id} gave. ").repeat(20),
       images: Vec::new(),
+      omitted: 0,
     });
     std::iter::once(model).chain(answers).collect()
   }
@@ -315,6 +324,7 @@ mod tests {
       call: "a".into(),
       text: long("The file"),
       images: Vec::new(),
+      omitted: 0,
     };
     for most in [70_000, 60_000, 40_000, 32_000, 12_000, 6_000, 4_000] {
       let told = told(&older, most, "c0de").unwrap();

@@ -688,6 +688,35 @@ async fn chat_keeps_the_summary_but_not_a_message_the_api_refuses() {
 }
 
 #[tokio::test]
+async fn chat_counts_only_screenshots_in_the_next_request_and_saves_them_all() {
+  let kept = Kept::new();
+  let call = json!({"index": 0, "id": "one", "function": {"name": "computer", "arguments": "{}"}});
+  let look = Says::Piece(json!({"tool_calls": [call]}), Some("tool_calls"));
+  // Six pictures fit. Adding a seventh to either the estimate or the server's count would force a summary.
+  let size = Size {
+    tokens: 12_500,
+    ..LISTED
+  };
+  let small = Small::start(size, [look.clone(), look, said("Done.")]).await;
+  let screenshot = Image {
+    bytes: vec![0; 4_500].into(),
+    ..picture()
+  };
+  let desk = Desk::with([6, 1].map(|count| ToolAnswer {
+    images: vec![screenshot.clone(); count],
+    ..ToolAnswer::ok("Window")
+  }));
+  let (steps, end) = finish(kept.api(&small.url).with_sight(true), turn(WISH, desk, None)).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert!(sums_up(&steps).is_empty());
+  let asked = small.asked();
+  assert_eq!(asked[2].text().matches("data:image").count(), 4);
+  let saved = rows(&kept).join("");
+  assert_eq!(saved.matches("image/png").count(), 7);
+  assert!(!saved.contains("omitted from this older computer call"));
+}
+
+#[tokio::test]
 async fn chat_only_tells_of_the_pictures_that_it_sums_up() {
   let kept = Kept::new();
   let answers = [
