@@ -1520,8 +1520,8 @@ everywhere: to see on the phone who works on what while they are away from the P
   relay keeps the devices, their public keys and where their notices go, and whoever loses that only connects the devices anew.
 - **A computer that is off** can't be asked. The phone then shows what it had already loaded, with the time up to which it is true.
 - **Setting it up:** one program or container, started on a server with the name under which it is reached. Its log shows the line for the
-  first device, and a new one whenever that has expired, as long as no device is connected. A command on the server makes one at any
-  time, for whoever has lost all devices.
+  first device, and a new one whenever that has expired, as long as no device is in its list. The command `start-over` on the server
+  removes all devices, for whoever has lost theirs or finds one among them that keeps the others out.
 - **The address** is typed nowhere twice. A line such as `relay.kim.dev/418206` holds the address and a code. It is pasted on the page
   `Devices` of a computer, together with a name for that computer. The app on a phone scans it as a QR code, or it is typed there.
 - **A code** works once and for 10 minutes. That of a computer has a hundred random bits, so nobody has to count wrong ones, and no stranger

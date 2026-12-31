@@ -336,7 +336,7 @@ impl<'a> Talking<'a> {
       Some((&LISTED, rest)) => {
         let ids = rest.as_chunks::<16>().0;
         self.listed = ids.iter().take(MOST_HERE).copied().collect();
-        Ok(())
+        self.removes_those_that_are_gone().await
       }
       _ => Ok(()),
     }
@@ -381,6 +381,17 @@ impl<'a> Talking<'a> {
     }
     self.strangers.remove(&id);
     self.begins_with_all().await
+  }
+
+  /// One can have been said to be gone before the relay had it in its list, and then nobody would be shown it.
+  async fn removes_those_that_are_gone(&mut self) -> Result<(), LineError> {
+    let Some(said) = self.keeper.kept.said() else {
+      return Ok(());
+    };
+    for id in self.listed.iter().filter(|id| said.gone.contains(&hex(id))) {
+      self.line.say(REMOVE, &[id]).await?;
+    }
+    Ok(())
   }
 
   async fn begins_with_all(&mut self) -> Result<(), LineError> {

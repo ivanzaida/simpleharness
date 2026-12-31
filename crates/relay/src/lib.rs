@@ -14,6 +14,7 @@ use simpleharness_sealed::keys::{Keys, Public};
 use simpleharness_sealed::wire::{GUEST, Id, LISTED, NO, NOT_IN, PASS, THERE, message};
 use tokio::sync::{Semaphore, mpsc};
 
+use connection::TAKES_WITHIN;
 use list::List;
 
 pub const CONNECTIONS: usize = 200;
@@ -38,7 +39,6 @@ pub(crate) struct State {
   pub guests: HashMap<Guest, Waits>,
   pub first: Option<Code>,
   pub offer: Option<Offer>,
-  is_code_wanted: bool,
   added: Vec<Instant>,
   next: u64,
 }
@@ -46,6 +46,8 @@ pub(crate) struct State {
 pub(crate) struct Here {
   pub number: u64,
   pub to: Sender,
+  /// Its queue was full then, and has not been half empty since.
+  full_since: Option<Instant>,
 }
 
 pub(crate) struct Waits {
@@ -83,7 +85,6 @@ impl Relay {
         guests: HashMap::new(),
         first: None,
         offer: None,
-        is_code_wanted: false,
         added: Vec::new(),
         next: 0,
       }),
@@ -101,21 +102,32 @@ impl Relay {
       .with_state(self.clone())
   }
 
-  /// Also while others are in the list: for whoever has lost all devices.
-  pub fn wants_a_code(&self) {
+  /// For whoever has lost all devices, or has one among them that keeps the others out. The next code comes by itself.
+  pub fn starts_over(&self) -> std::io::Result<()> {
     let mut state = self.state();
-    (state.first, state.is_code_wanted) = (None, true);
+    let ids: Vec<Id> = state.list.ids().collect();
+    let mut saved = Ok(());
+    for id in &ids {
+      saved = state.list.remove(id);
+    }
+    for (_, here) in state.here.drain() {
+      let _ = here.to.try_send(message(NO, &[NOT_IN.as_bytes()]));
+    }
+    state.guests.clear();
+    state.added.clear();
+    (state.first, state.offer) = (None, None);
+    println!("all {} devices were removed", ids.len());
+    saved
   }
 
-  /// The line for the log, whenever a new code is due: while nobody is in the list, and once if somebody wants it.
+  /// The line for the log, whenever a new code is due: only while nobody is in the list.
   pub fn new_first_code(&self) -> Option<String> {
     let mut state = self.state();
-    if state.first.as_ref().is_some_and(|code| code.until > Instant::now()) {
+    if !state.list.is_empty() {
+      state.first = None;
       return None;
     }
-    let is_wanted = std::mem::take(&mut state.is_code_wanted);
-    if !state.list.is_empty() && !is_wanted {
-      state.first = None;
+    if state.first.as_ref().is_some_and(|code| code.until > Instant::now()) {
       return None;
     }
     let words = code::for_the_log().ok()?;
@@ -163,8 +175,15 @@ impl Relay {
     saved
   }
 
-  pub(crate) fn let_in(&self, new: &Public) -> std::io::Result<()> {
+  /// `by` is a device, or nobody for the code of the log.
+  pub fn let_in(&self, by: Option<&Id>, new: &Public) -> std::io::Result<()> {
     let mut state = self.state();
+    if by.is_some_and(|by| state.list.get(by).is_none()) {
+      return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    if state.list.get(&new.id()).is_some() {
+      return Ok(());
+    }
     state.added.retain(|added| added.elapsed() < HOUR);
     if state.added.len() >= NEW_IN_AN_HOUR {
       eprintln!("no more devices are added within this hour");
@@ -175,7 +194,7 @@ impl Relay {
       return Err(error);
     }
     state.added.push(Instant::now());
-    (state.first, state.offer, state.is_code_wanted) = (None, None, false);
+    (state.first, state.offer) = (None, None);
     tell_the_list(&state);
     println!("a device was added, {} in all", state.list.len());
     Ok(())
@@ -190,9 +209,29 @@ impl Relay {
     let number = state.next;
     let others: Vec<Id> = state.here.keys().filter(|other| **other != id).copied().collect();
     let _ = to.try_send(listed(&state));
-    state.here.insert(id, Here { number, to });
+    let here = Here {
+      number,
+      to,
+      full_since: None,
+    };
+    state.here.insert(id, here);
     tell_others(&state, &id, 1);
     Some((number, others))
+  }
+
+  /// Whoever talks to one that takes little is held up by it, and so is what they say to others behind that, such as that it was
+  /// removed. So it has only so long in all, and not for each message.
+  pub(crate) fn takes_until(&self, id: &Id) -> Option<(u64, Sender, Instant)> {
+    let mut state = self.state();
+    let here = state.here.get_mut(id)?;
+    if here.to.capacity() > here.to.max_capacity() / 2 {
+      here.full_since = None;
+    }
+    if here.to.capacity() == 0 {
+      here.full_since.get_or_insert_with(Instant::now);
+    }
+    let until = here.full_since.unwrap_or_else(Instant::now) + TAKES_WITHIN;
+    Some((here.number, here.to.clone(), until))
   }
 
   pub(crate) fn goes(&self, id: Id, number: u64) {
@@ -219,5 +258,36 @@ fn tell_others(state: &State, id: &Id, is_there: u8) {
     if other != id {
       let _ = here.to.try_send(message(THERE, &[id, &[is_there]]));
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  #![allow(clippy::unwrap_used)]
+
+  use super::*;
+
+  #[test]
+  fn device_that_takes_a_little_now_and_then_has_no_more_time_for_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = Keys::new().unwrap();
+    let relay = Relay::new("relay.example".into(), List::load(folder.path()).unwrap(), keys);
+    let slow = Keys::new().unwrap().public();
+    relay.let_in(None, &slow).unwrap();
+    let (to, mut queue) = mpsc::channel(8);
+    relay.comes(slow.id(), to.clone()).unwrap();
+    let fills = || while to.try_send(Vec::new()).is_ok() {};
+    let until = || {
+      std::thread::sleep(Duration::from_millis(20));
+      relay.takes_until(&slow.id()).unwrap().2
+    };
+    fills();
+    let first = until();
+    queue.try_recv().unwrap();
+    assert_eq!(until(), first);
+    fills();
+    assert_eq!(until(), first);
+    (0..5).for_each(|_| drop(queue.try_recv().unwrap()));
+    assert!(until() > first, "it has caught up");
   }
 }

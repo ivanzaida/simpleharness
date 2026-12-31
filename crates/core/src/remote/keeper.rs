@@ -289,7 +289,7 @@ fn listed(said: &Said, here: &HashSet<Id>, unknown: &[Id]) -> Vec<devices::Devic
       name: device.name.clone(),
       is_here: here.contains(&id),
       is_known: true,
-      by: device.by.clone(),
+      by: said.name_of_who_brought(device),
       since: device.since,
     })
   });

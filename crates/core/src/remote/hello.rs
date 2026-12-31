@@ -61,7 +61,8 @@ impl Hello {
       if id != own && !is_gone && said.device(&id).is_none() && said.devices.len() < MOST_DEVICES {
         said.devices.push(Device {
           name: short(&device.name),
-          by: short(&self.name),
+          by: hex(&from),
+          by_name: String::new(),
           since: now(),
           key: device.key.clone(),
         });
@@ -134,5 +135,18 @@ mod tests {
     hello("Mini PC", &[&renamed], Vec::new()).goes_into(mini_id, own, &mut said);
     let names = [mini_id, tower_id].map(|id| said.device(&id).unwrap().name.clone());
     assert_eq!(names, ["Mini PC", "Tower"]);
+  }
+
+  #[test]
+  fn device_that_brought_another_one_is_called_as_it_is_now() {
+    let ((bad, bad_id), (helper, helper_id), (_, own)) = (device("Bad"), device("Helper"), device("Desk"));
+    let mut said = said(&[&bad]);
+    let brought_by = |said: &Said| said.name_of_who_brought(said.device(&helper_id).unwrap());
+    hello("Mini", &[&helper], Vec::new()).goes_into(bad_id, own, &mut said);
+    assert_eq!(brought_by(&said), "Mini");
+    hello("Laptop", &[], Vec::new()).goes_into(bad_id, own, &mut said);
+    assert_eq!(brought_by(&said), "Laptop");
+    said.removes(&hex(&bad_id));
+    assert_eq!(brought_by(&said), "Laptop");
   }
 }

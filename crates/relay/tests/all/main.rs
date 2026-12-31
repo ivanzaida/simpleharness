@@ -136,9 +136,10 @@ async fn first(place: &Place) -> (Keys, Public) {
   (keys, relay)
 }
 
-async fn another(place: &Place) -> Keys {
-  place.relay.wants_a_code();
-  first(place).await.0
+fn another(place: &Place) -> Keys {
+  let keys = Keys::new().unwrap();
+  place.relay.let_in(None, &keys.public()).unwrap();
+  keys
 }
 
 /// Its handshake is done, and only the proof is still to come.
@@ -241,7 +242,7 @@ async fn a_device_that_is_removed_while_it_comes_does_not_get_in() {
 async fn a_removed_device_hears_who_did_it_and_then_it_is_out() {
   let place = place().await;
   let (keys, relay) = first(&place).await;
-  let removed = another(&place).await;
+  let removed = another(&place);
   let mut line = known(&place, &keys, &relay).await;
   let mut cut_off = known(&place, &removed, &relay).await;
   let (own, id) = (keys.public().id(), removed.public().id());
@@ -258,7 +259,7 @@ async fn a_removed_device_hears_who_did_it_and_then_it_is_out() {
 async fn a_removed_device_that_goes_on_talking_does_not_keep_its_place() {
   let place = place().await;
   let (keys, relay) = first(&place).await;
-  let removed = another(&place).await;
+  let removed = another(&place);
   let mut line = known(&place, &keys, &relay).await;
   let mut stays = known(&place, &removed, &relay).await;
   line.say(REMOVE, &[&removed.public().id()]).await;
@@ -270,7 +271,7 @@ async fn a_removed_device_that_goes_on_talking_does_not_keep_its_place() {
 async fn a_device_that_reads_nothing_is_cut_off_and_holds_nobody_up() {
   let place = place().await;
   let (keys, relay) = first(&place).await;
-  let deaf = another(&place).await;
+  let deaf = another(&place);
   let id = deaf.public().id();
   let mut line = known(&place, &keys, &relay).await;
   let mut hears_nothing = known(&place, &deaf, &relay).await;
@@ -294,15 +295,35 @@ async fn a_device_that_reads_nothing_is_cut_off_and_holds_nobody_up() {
 #[tokio::test]
 async fn only_so_many_new_devices_come_in_an_hour() {
   let place = place().await;
-  first(&place).await;
+  let (_, relay) = first(&place).await;
   for _ in 1..10 {
-    another(&place).await;
+    another(&place);
   }
-  place.relay.wants_a_code();
-  let (one_more, right) = (Keys::new().unwrap(), code(&place.relay));
-  let error = join(&mut Line::new(&place).await, &one_more, &right).await.unwrap_err();
-  assert_eq!(error, "the relay takes no new device now, and its log says why");
+  assert!(place.relay.let_in(None, &Keys::new().unwrap().public()).is_err());
   assert_eq!(List::load(place.folder.path()).unwrap().len(), 10);
+
+  place.relay.starts_over().unwrap();
+  let known_again = first(&place).await;
+  known(&place, &known_again.0, &relay).await;
+}
+
+#[tokio::test]
+async fn whoever_has_the_server_gets_it_back_from_a_device_that_keeps_all_out() {
+  let place = place().await;
+  let (keys, relay) = first(&place).await;
+  let mut line = known(&place, &keys, &relay).await;
+  line.say(OFFER, &[&[1]]).await;
+  line.say(PASS, &[&[7; 16], b"it has heard of the offer"]).await;
+  line.hear(THERE).await;
+  assert_eq!(place.relay.new_first_code(), None);
+  place.relay.starts_over().unwrap();
+  assert_eq!(line.any().await.unwrap()[0], NO);
+  assert_eq!(line.any().await, None);
+  let helper = Keys::new().unwrap().public();
+  assert!(place.relay.let_in(Some(&keys.public().id()), &helper).is_err());
+  first(&place).await;
+  let kept = List::load(place.folder.path()).unwrap();
+  assert!(kept.len() == 1 && kept.get(&keys.public().id()).is_none());
 }
 
 #[test]

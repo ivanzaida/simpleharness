@@ -37,9 +37,11 @@ pub struct Said {
 pub struct Device {
   pub key: String,
   pub name: String,
-  /// The name that the one had which told this computer of it. Empty if that was a code. Always from here and never as another
-  /// says it, for a device can call itself like one that the person knows.
+  /// The id of the one that has told this computer of it, as this one saw it and never as another says it. Empty if that was a
+  /// code.
   pub by: String,
+  /// How that one was called last, once it is no longer in the list.
+  pub by_name: String,
   /// In milliseconds since 1970.
   pub since: u64,
 }
@@ -117,10 +119,22 @@ impl Said {
     self.devices.iter().find(|device| device.id() == Some(*id))
   }
 
+  pub fn name_of_who_brought(&self, device: &Device) -> String {
+    let by = id_of(&device.by).and_then(|by| self.device(&by));
+    by.map_or(&device.by_name, |by| &by.name).clone()
+  }
+
   pub fn removes(&mut self, id: &str) {
+    let name = id_of(id)
+      .and_then(|id| self.device(&id))
+      .map(|device| device.name.clone());
     self
       .devices
       .retain(|device| device.id().is_none_or(|own| hex(&own) != id));
+    if let Some(name) = name {
+      let brought = self.devices.iter_mut().filter(|device| device.by == id);
+      brought.for_each(|device| device.by_name.clone_from(&name));
+    }
     if !self.gone.iter().any(|gone| gone == id) {
       self.gone.push(id.to_owned());
     }
@@ -133,6 +147,7 @@ impl Device {
       key: STANDARD.encode(public.to_bytes()),
       name: String::new(),
       by: String::new(),
+      by_name: String::new(),
       since: now(),
     }
   }

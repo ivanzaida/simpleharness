@@ -39,10 +39,7 @@ struct AtHome {
 
 impl AtHome {
   async fn new() -> Self {
-    Self::begin(tempfile::tempdir().unwrap()).await
-  }
-
-  async fn begin(folder: TempDir) -> Self {
+    let folder = tempfile::tempdir().unwrap();
     let listens = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let name = listens.local_addr().unwrap().to_string();
     let (list, keys) = (List::load(folder.path()).unwrap(), own_keys(folder.path()).unwrap());
@@ -309,12 +306,10 @@ async fn word_of_the_relay_alone_deletes_nothing() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn device_that_only_the_relay_knows_is_shown_and_can_be_removed() {
-  let folder = tempfile::tempdir().unwrap();
-  let helper = Pair::new().unwrap().public();
-  List::load(folder.path()).unwrap().add(&helper).unwrap();
-  let relay = AtHome::begin(folder).await;
-  relay.relay.wants_a_code();
+  let relay = AtHome::new().await;
   let (mut desk, mini) = two(&relay).await;
+  let helper = Pair::new().unwrap().public();
+  relay.relay.let_in(None, &helper).unwrap();
   desk
     .until(|stands| stands.devices.iter().any(|device| !device.is_known))
     .await;
