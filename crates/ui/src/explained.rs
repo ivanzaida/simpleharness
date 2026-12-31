@@ -28,8 +28,7 @@ use crate::words::in_lines;
 pub(crate) const WIDEST: f32 = 480.0;
 const HIGHEST: f32 = 240.0;
 const ALL: Dimension = Dimension::Pct(100.0);
-/// That of the panel of a `HoverCard`.
-const PADDING: f32 = 16.0;
+const AROUND_A_CARD: f32 = 16.0;
 /// With less room all that is said of a command would leave none for the command.
 const LOW: f32 = 160.0;
 /// What is longer than this has to scroll to be seen whole, which a tooltip cannot.
@@ -106,7 +105,6 @@ impl PartialEq for Explains {
   }
 }
 
-/// What the cards of the commands in it never cover.
 #[derive(Clone)]
 pub(crate) struct KeptClear {
   window: WindowHandle,
@@ -162,8 +160,7 @@ enum Pointer {
 struct Over {
   own: ElementRef,
   inside: ElementRef,
-  /// Of what is inside the card.
-  high: Signal<f32>,
+  high_inside: Signal<f32>,
   pointer: Signal<Pointer>,
   comes: Arc<AtomicBool>,
   moves_again: Timeout,
@@ -213,15 +210,15 @@ impl Component for Over {
         }
       });
     }
-    let (inside, high) = (ElementRef::new(), ctx.signal(0.0));
+    let (inside, high_inside) = (ElementRef::new(), ctx.signal(0.0));
     inside.observe_rect_before_paint({
-      let high = high.clone();
-      move |inside| set(&high, inside.height)
+      let high_inside = high_inside.clone();
+      move |inside| set(&high_inside, inside.height)
     });
     Self {
       own,
       inside,
-      high,
+      high_inside,
       pointer,
       comes: Arc::default(),
       moves_again,
@@ -323,7 +320,7 @@ impl Over {
     let is_low = self.is_low();
     let (padding, between) = match is_low {
       true => (Space::Sm.px(), Space::Xs),
-      false => (PADDING, Space::Md),
+      false => (AROUND_A_CARD, Space::Md),
     };
     let said = said.map(|said| above(said, is_low).flex_shrink(0.0));
     let all = all(id, command, command, true).focusable(focusable);
@@ -360,12 +357,15 @@ impl Over {
       .chain(said.map(|said| (said, &said_style)))
       .map(|(line, style)| ctx.app_ref().measure_text(line, style).width)
       .fold(0.0, f32::max);
-    let width = (widest.ceil() + 1.0 + 2.0 * Space::Sm.px()).min(self.beside.get().widest);
+    let is_low = self.is_low();
+    let bar = if is_low { Space::Md.px() } else { 0.0 };
+    let width = (widest.ceil() + 1.0 + 2.0 * Space::Sm.px() + bar).min(self.beside.get().widest);
     let command_in_mono = Text::rich([RichTextSpan::new(command, mono)]);
     let texts = Column::new()
       .width(ALL)
+      .padding_right(bar)
       .spacing(Space::Xxs)
-      .with_children(said.map(|said| above(said, self.is_low())))
+      .with_children(said.map(|said| above(said, is_low)))
       .child(command_in_mono);
     let inside = Column::new().child(scroll(texts).focusable(false).max_height(ALL));
     self
@@ -382,6 +382,7 @@ impl Over {
           .padding_x(Space::Sm)
           .radius(Radius::Md)
           .background(Shade::Raised)
+          .shadow(Vec::new())
           .border(edge(Shade::Edge))
       })
   }
@@ -419,8 +420,9 @@ impl Over {
     if !is_scrolled {
       return card;
     }
-    // lurq places it by the whole command, which can end far away from what is seen of that. So it takes all the room.
-    let free = (room - self.high.get() - 2.0 * padding - gap).max(gap);
+    // lurq places it by the whole command, which can end far away from what is seen of that, and takes its middle for that of
+    // what it is about, and so the wrong side. So it takes all the room, and says on both sides what is free.
+    let free = (room - self.high_inside.get() - 2.0 * padding - gap).max(gap);
     let (above, below) = if is_above { (free, gap) } else { (gap, free) };
     card.style(HoverCardPart::Root, |style| {
       style.padding_top(above).padding_bottom(below)
