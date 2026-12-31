@@ -5,6 +5,8 @@ use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::ptr;
 use std::slice;
+use std::thread::sleep;
+use std::time::Duration;
 
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
@@ -23,6 +25,9 @@ const ENTRY: usize = CRED_MAX_CREDENTIAL_BLOB_SIZE as usize;
 const SPLIT: &str = "split";
 /// In milliseconds.
 const PATIENCE: u32 = 60_000;
+/// Measured on Windows 11, an entry that comes back does so within 10 ms.
+const COMES_BACK: Duration = Duration::from_millis(50);
+const ATTEMPTS: usize = 20;
 
 pub struct WindowsKeys {
   prefix: String,
@@ -96,8 +101,10 @@ impl Keys for WindowsKeys {
   fn remove(&self, name: &str) -> io::Result<()> {
     let _turn = Turn::take()?;
     let target = self.target(name);
-    remove_entry(&target)?;
-    remove_parts(&target, |_| true)
+    remove_for_good(|| {
+      let first = read_entry(&target)?.map(|_| target.clone());
+      Ok(first.into_iter().chain(parts(&target, |_| true)?).collect())
+    })
   }
 }
 
@@ -141,15 +148,36 @@ fn split(comment: &str) -> Option<(&str, usize)> {
   Some((mark, count.parse().ok()?))
 }
 
-fn remove_parts(target: &str, is_meant: impl Fn(&str) -> bool) -> io::Result<()> {
+fn parts(target: &str, is_meant: impl Fn(&str) -> bool) -> io::Result<Vec<String>> {
   let beginning = format!("{target}#");
-  for name in names(&beginning)? {
+  let mut found = names(&beginning)?;
+  found.retain(|name| {
     let mark = name.strip_prefix(&beginning).and_then(|end| end.split_once('.'));
-    if mark.is_some_and(|(mark, _)| is_meant(mark)) {
+    mark.is_some_and(|(mark, _)| is_meant(mark))
+  });
+  Ok(found)
+}
+
+fn remove_parts(target: &str, is_meant: impl Fn(&str) -> bool) -> io::Result<()> {
+  if parts(target, &is_meant)?.is_empty() {
+    return Ok(());
+  }
+  remove_for_good(|| parts(target, &is_meant))
+}
+
+/// Another program that only reads some entry at the same moment can bring back one that Windows has said is removed,
+/// or hide one that was written just now. So only a look after a pause counts.
+fn remove_for_good(left: impl Fn() -> io::Result<Vec<String>>) -> io::Result<()> {
+  for _ in 0..ATTEMPTS {
+    for name in left()? {
       remove_entry(&name)?;
     }
+    sleep(COMES_BACK);
+    if left()?.is_empty() {
+      return Ok(());
+    }
   }
-  Ok(())
+  Err(io::ErrorKind::TimedOut.into())
 }
 
 struct Entry {
@@ -272,6 +300,8 @@ fn damaged(how: Told) -> io::Error {
 
 #[cfg(test)]
 mod tests {
+  use std::sync::mpsc::{TryRecvError, channel};
+
   use simpleharness_link::told::Value;
 
   use super::*;
@@ -303,9 +333,7 @@ mod tests {
   impl Drop for Place {
     fn drop(&mut self) {
       let _turn = Turn::take();
-      for name in names(&self.0.prefix).unwrap_or_default() {
-        let _ = remove_entry(&name);
-      }
+      let _ = remove_for_good(|| names(&self.0.prefix));
     }
   }
 
@@ -390,7 +418,7 @@ mod tests {
 
     let gone = place.names().into_iter().find(|name| name.ends_with(".3")).unwrap();
     let turn = Turn::take().unwrap();
-    remove_entry(&gone).unwrap();
+    remove_for_good(|| Ok(read_entry(&gone)?.map(|_| gone.clone()).into_iter().collect())).unwrap();
     drop(turn);
     let error = place.0.read("a").unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
@@ -433,6 +461,29 @@ mod tests {
       }
     });
     assert_eq!(place.names(), Vec::<String>::new());
+  }
+
+  #[test]
+  fn settings_keys_stay_removed_while_another_program_reads() {
+    let place = Place::new();
+    place.write("other", "read all the time");
+    let other = place.0.target("other");
+    let (runs, over) = channel::<()>();
+    std::thread::scope(|scope| {
+      let _runs = runs;
+      let other = &other;
+      scope.spawn(move || {
+        while over.try_recv() == Err(TryRecvError::Empty) {
+          let _ = read_entry(other);
+        }
+      });
+      let names: Vec<_> = (0..40).map(|name| name.to_string()).collect();
+      for name in &names {
+        place.write(name, &long(30_000));
+        place.0.remove(name).unwrap();
+      }
+    });
+    assert_eq!(place.names(), [other]);
   }
 
   #[test]
