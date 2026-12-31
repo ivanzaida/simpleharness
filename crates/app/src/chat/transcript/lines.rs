@@ -28,7 +28,7 @@ use crate::story::{Does, Key, Line, Says, Showed, Thinking, line_of_thought, tho
 
 pub const BELOW_UNREAD: f32 = Space::Sm.px();
 
-/// lurq asks for the height of every line of a chat in each frame in which one of them changes its own.
+/// lurq asks about the height of every line that is not measured whenever one of them says something else.
 #[derive(Clone, Copy)]
 pub struct About {
   content: f32,

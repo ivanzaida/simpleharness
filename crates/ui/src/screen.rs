@@ -686,6 +686,8 @@ impl Screen {
   /// the title bar it is to drag the window, at an edge to resize it.
   #[track_caller]
   pub fn click_drags(&mut self, (x, y): (f32, f32)) -> bool {
+    // The first press after a key takes the ring from the focus, and what is drawn anew for that forgets who has asked for it.
+    self.click_at(-1.0, -1.0, MouseButton::Middle, 1);
     self.click_at(x, y, MouseButton::Left, 0);
     // What comes from another thread wakes the window in the same way.
     self.settle();
