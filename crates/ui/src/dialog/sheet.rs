@@ -17,7 +17,7 @@ use lurq::ui::{DialogPart, DialogView, Length};
 
 use crate::controls::{focus, icon_button};
 use crate::keys::Keys;
-use crate::motion::{Pixels, before_the_dark};
+use crate::motion::{before_the_dark, whole_pixels};
 use crate::signals::set;
 use crate::theme::Space;
 
@@ -191,12 +191,12 @@ impl Component for Drawn {
   fn create(ctx: &mut Ctx) -> Self {
     let (content, body, room) = (ElementRef::new(), ElementRef::new(), ElementRef::new());
     let at_the_ends = Signal::new(0.0);
-    let pixels = ctx
-      .use_context::<Pixels>()
+    let window = ctx
+      .use_context::<WindowHandle>()
       .expect("the outermost component provides what is around the page");
     let heights = Arc::new(Mutex::new([0.0, 0.0]));
     for (at, watched) in [&body, &room].into_iter().enumerate() {
-      let (heights, at_the_ends, pixels) = (heights.clone(), at_the_ends.clone(), pixels.clone());
+      let (heights, at_the_ends, window) = (heights.clone(), at_the_ends.clone(), window.clone());
       watched.observe_rect_before_paint(move |element| {
         let [body, room] = {
           let mut heights = heights.lock().unwrap_or_else(PoisonError::into_inner);
@@ -205,7 +205,7 @@ impl Component for Drawn {
         };
         let too_much = body - room;
         let high = match too_much > 0.5 {
-          true => pixels.whole((too_much / 2.0).clamp(1.0, Space::Lg.px())),
+          true => whole_pixels(&window, (too_much / 2.0).clamp(1.0, Space::Lg.px())),
           false => 0.0,
         };
         set(&at_the_ends, high);
