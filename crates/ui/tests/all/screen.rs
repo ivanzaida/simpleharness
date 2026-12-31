@@ -81,6 +81,28 @@ fn screen_loses_no_press_while_something_comes_and_goes_beside_the_button() {
 }
 
 #[test]
+fn screen_presses_what_moved_away_as_the_pointer_came() {
+  let (pressed, moves) = (Signal::new(0), Signal::new(0));
+  let mut screen = Screen::of((400, 300), {
+    let (pressed, moves) = (pressed.clone(), moves.clone());
+    move |_| {
+      let (pressed, comes) = (pressed.clone(), moves.clone());
+      let above = (moves.get() > 1).then(|| Row::new().width(9.0).height(100.0).key("above"));
+      let button = plain("Press").id("press").key("press");
+      Column::new()
+        .on_mouse_move(move |_| comes.update(|moves| *moves += 1))
+        .with_children(above)
+        .child(button.on_click(move |_| pressed.update(|pressed| *pressed += 1)))
+        .into()
+    }
+  });
+  let stood = screen.bounds("press").y;
+  screen.click("press");
+  assert_eq!(pressed.get_untracked(), 1);
+  assert_eq!(screen.bounds("press").y, stood + 100.0);
+}
+
+#[test]
 fn screen_says_what_can_be_pressed_and_what_the_pointer_shows_there() {
   let mut screen = Screen::of((400, 300), |_| {
     let forgets = Row::new().on_click(|_| {}).child(Text::new("Forgets its cursor"));
