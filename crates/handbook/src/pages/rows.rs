@@ -345,10 +345,10 @@ impl Component for WithMenu {
       ..chat("chat-with-menu", "Broken links on mobile", "5d", None, more)
     };
     let menu = menu(&self.handle)
-      .item(item("Rename").id("chat-rename"))
-      .item(item("Archive"))
+      .item(item("Rename").id("chat-rename").icon("pencil"))
+      .item(item("Archive").icon("archive"))
       .separator()
-      .item(item("Delete"))
+      .item(item("Delete").icon("trash-2"))
       .width(200.0);
     Column::new()
       .child(row.with_open_menu(self.handle.is_open()))
