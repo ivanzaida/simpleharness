@@ -85,7 +85,6 @@ pub enum About {
   Words(String),
   Worktree {
     branch: String,
-    /// Why nobody can name what is lost.
     unseen: Option<String>,
     lost: Vec<LostFiles>,
     stays: Option<String>,

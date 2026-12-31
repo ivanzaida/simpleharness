@@ -220,7 +220,7 @@ fn worktrees_a_chat_goes_with_those_of_its_helpers() {
   let shown = says(&screen, "delete-chat");
   let expected = "All that was said in it is gone for good, and its 3 helpers are stopped. Its 3 worktrees are deleted too: \
     winter · still working 2 commits routes · waits for you last-row · helper “last-row” 2 commits \
-    2 files are not committed and will be lost: winter: src/time.rs routes: src/routes.rs \
+    2 files are not committed and will be lost: winter : src/time.rs routes : src/routes.rs \
     What git ignores there goes too, such as .env. Commits that are merged nowhere stay on their branches.";
   assert!(shown.contains(expected), "“{expected}” is not in “{shown}”");
   screen.picture("delete-chat-with-helpers");
@@ -509,7 +509,8 @@ fn worktrees_a_helper_that_ends_while_it_is_asked_changes_nothing_that_was_read(
   });
   screen.click("delete");
   screen.awaits(&refusal.told.sentence);
-  screen.awaits("winter: notes.md");
+  screen.awaits("notes.md");
+  assert!(says(&screen, "delete-chat").contains("winter : notes.md"));
   assert!(stage.world(|world| world.chat(CSV).is_some()));
 }
 
@@ -540,7 +541,7 @@ fn worktrees_a_chat_goes_with_those_that_its_agents_have_made() {
   for expected in [
     "1 command All that was said in it is gone for good. The command in it is stopped. Its 4 worktrees are deleted too: \
      last-csv-row 2 commits own-reader-of-the-timetables-of-both-harbours 1 commit csv-crate merged Show more · 1",
-    "1 file is not committed and will be lost: own-reader-of-the-timeta…: src/reader.rs",
+    "1 file is not committed and will be lost: own-reader-of-the-timeta… : src/reader.rs",
   ] {
     assert!(shown.contains(expected), "“{expected}” is not in “{shown}”");
   }

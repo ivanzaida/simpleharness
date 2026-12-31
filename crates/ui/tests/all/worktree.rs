@@ -433,36 +433,84 @@ fn worktree_names_those_that_go_with_a_chat() {
   assert!(says(&five, "all").ends_with("branch-5 Show less"));
 }
 
+/// How wide each letter is that one sees in the row, without its symbol.
+fn letters(screen: &mut Screen, id: &str) -> Vec<f32> {
+  let row = screen.bounds(id);
+  let list = screen.drawn();
+  let mut letters: Vec<_> = list
+    .glyphs
+    .iter()
+    .map(|glyph| (glyph.x + glyph.width / 2.0, glyph.y + glyph.height / 2.0, glyph.width))
+    .filter(|(x, y, _)| (row.x + 28.0..row.x + row.width).contains(x) && (row.y..row.y + row.height).contains(y))
+    .collect();
+  letters.sort_by(|one, other| one.0.total_cmp(&other.0));
+  letters.into_iter().map(|(.., width)| width).collect()
+}
+
 #[test]
 fn worktree_cuts_a_long_branch_before_the_name_of_a_file() {
   let long = "own-reader-of-the-timetables-of-both-harbours";
-  let shown = |path: &str| {
-    let file = |branch: &str| LostFile {
-      branch: Some(branch.into()),
+  for path in [
+    "src/reader.rs",
+    "tests/fixtures/timetables/two_harbours.rs",
+    "冬季旅客船運航時刻表改訂版港別出発到着予定表.csv",
+  ] {
+    let file = |branch: Option<&str>| LostFile {
+      branch: branch.map(Into::into),
       path: path.into(),
     };
     let lost = LostFiles {
       id: "lost".into(),
       why: Why::NotCommitted,
-      files: Arc::new([file(long), file("winter")]),
-      count: 2,
+      files: Arc::new([file(None), file(Some(long)), file(Some("import-winter-timetables"))]),
+      count: 3,
     };
     let mut screen = Screen::of((432, 700), move |_| Column::new().id("all").child(lost.clone()).into());
     screen.settle();
-    screen
-  };
-  for path in ["src/reader.rs", "tests/fixtures/timetables/two_harbours.rs"] {
-    let mut screen = shown(path);
-    let cut = says(&screen, "lost-0");
-    assert!(
-      cut.starts_with("own-rea") && cut.ends_with(&format!("…: {path}")),
-      "{cut}"
-    );
-    assert_eq!(says(&screen, "lost-1"), format!("winter: {path}"));
+    let alone = letters(&mut screen, "lost-0");
+    assert!(alone.len() > 10, "{path}: {alone:?}");
+    for row in ["lost-1", "lost-2"] {
+      let both = letters(&mut screen, row);
+      let end = &both[both.len() - alone.len()..];
+      let is_whole = end.iter().zip(&alone).all(|(one, other)| (one - other).abs() < 1.5);
+      assert!(
+        is_whole && both.len() > alone.len() + 3,
+        "{path} in {row}: {both:?}, alone {alone:?}"
+      );
+    }
     assert_eq!(screen.sticks_out_of("all"), [""; 0]);
+    assert_eq!(screen.label("lost-2"), format!("import-winter-timetables: {path}"));
     screen.wait(TO_SEE_IT);
-    screen.hover("lost-0");
+    screen.hover("lost-1");
     screen.wait(REST);
     assert!(screen.shows(&format!("{long}: {path}")), "the tip has all of it");
   }
+}
+
+#[test]
+fn worktree_names_what_one_cannot_see_in_the_name_of_a_file() {
+  let files = ["notes.md", "\u{a0}notes.md", " notes.md", "notes.md ", "notes\n.md"];
+  let lost = LostFiles {
+    id: "lost".into(),
+    why: Why::NotCommitted,
+    files: files
+      .map(|path| LostFile {
+        branch: None,
+        path: path.into(),
+      })
+      .into(),
+    count: files.len(),
+  };
+  let mut screen = Screen::of((432, 700), move |_| Column::new().id("all").child(lost.clone()).into());
+  screen.click("lost-more");
+  screen.settle();
+  let shown = [0, 1, 2, 3, 4].map(|at| says(&screen, &format!("lost-{at}")));
+  let expected = [
+    "notes.md",
+    r"\u{A0}notes.md",
+    r"\u{20}notes.md",
+    r"notes.md\u{20}",
+    r"notes\u{A}.md",
+  ];
+  assert_eq!(shown, expected);
 }

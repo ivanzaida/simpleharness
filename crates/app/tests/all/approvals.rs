@@ -345,7 +345,7 @@ fn approvals_name_what_is_lost_with_a_worktree() {
   let asks_with = |stand| {
     let worktree = Worktree {
       id: 1,
-      branch: "winter-feed".to_owned(),
+      branch: "draft".to_owned(),
       stage: Stands::Made,
       folder: format!(r"{FERRY_TIMES}\.simpleharness\worktrees\winter-feed"),
       from: Beginning::default(),

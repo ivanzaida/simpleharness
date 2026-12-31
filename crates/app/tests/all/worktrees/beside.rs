@@ -39,6 +39,14 @@ fn beside_the_branch_of_the_chat_stand_those_that_its_agents_have_made() {
   screen.until("somebody has looked", |screen| rows(screen).len() == 2);
   screen.awaits("2 files");
   assert_eq!(rows(&screen), ["worktree-3", "worktree-2"], "the newest first");
+  screen.settle();
+  let all = stage.asked(|ask| matches!(ask, Ask::WorktreesOfChat(_)).then_some(()));
+  assert_eq!(all.len(), 1);
+  let alone = stage.asked(|ask| match ask {
+    Ask::LookAtWorktree(worktree) => Some(*worktree),
+    _ => None,
+  });
+  assert!(!alone.contains(&2) && !alone.contains(&3), "looked at twice: {alone:?}");
   assert_eq!(says(&screen, "branch"), "last-csv-row 2 commits");
   assert_eq!(says(&screen, "worktree-2"), "csv-crate · worktree merged");
   assert_eq!(says(&screen, "worktree-3"), "own-reader · worktree 2 files");
@@ -74,6 +82,20 @@ fn beside_the_chat_one_comes_and_goes_without_opening_the_chat_anew() {
   stage.change(|world| world.tree(2).worktree.stage = At::Removed);
   tells_the_chat(&stage);
   screen.until("it is gone", |screen| rows(screen).is_empty());
+}
+
+#[test]
+fn beside_the_chat_what_an_agent_does_there_is_seen_while_it_works() {
+  let stage = Stage::with(made_two());
+  let mut screen = opened(&stage);
+  screen.awaits("2 files");
+  stage.change(|world| world.holds(2, contents("csv-crate", 2, 2, &[])));
+  let path = serde_json::json!({"path": "src/import/csv.rs"});
+  stage.chat(CSV, |chat| chat.uses("one-more", "read_file", path, ""));
+  screen.until("it is looked at again", |screen| {
+    screen.wait(SECOND);
+    says(screen, "worktree-2").ends_with("2 commits")
+  });
 }
 
 #[test]

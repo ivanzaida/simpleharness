@@ -2,7 +2,7 @@ use std::fmt::Display;
 use std::sync::Arc;
 
 use simpleharness_link::changes::{How, Lines};
-use simpleharness_link::visible::written_out;
+use simpleharness_link::visible::{name_written_out, written_out};
 
 use crate::explained::said;
 use crate::i18n::Words;
@@ -308,7 +308,7 @@ impl Item for Helper {
     let worktree = self.worktree.as_deref().filter(|_| room == Room::Card);
     let worktree = worktree.map(|branch| match branch.is_empty() || is_called_like(&self.name, branch) {
       true => words.t("details.worktree").to_string(),
-      false => in_one_line(branch),
+      false => name_in_one_line(branch),
     });
     let state = self.stands.read_out(words);
     let read_as = [("helper", &*name), ("agent", &*agent), ("state", &*state)];
@@ -429,6 +429,19 @@ pub(crate) fn begin(line: &str, letters: usize) -> String {
     Some((end, _)) => format!("{}…", written_out(&line[..end])),
     None => written_out(line).into_owned(),
   }
+}
+
+/// Two names that differ only in what one cannot see must not look the same, so nothing of it is left out.
+pub(crate) fn name_in_one_line(name: &str) -> String {
+  let end = name.char_indices().nth(MOST_IN_A_TIP).map(|(end, _)| end);
+  let name = &name[..end.unwrap_or(name.len())];
+  let without_first = name.trim_start_matches(' ');
+  let within = without_first.trim_end_matches(' ');
+  let spaces = |many: usize| r"\u{20}".repeat(many);
+  let shown = name_written_out(within).replace('\n', r"\u{A}").replace('\t', r"\u{9}");
+  let (before, behind) = (name.len() - without_first.len(), without_first.len() - within.len());
+  let cut = if end.is_some() { "…" } else { "" };
+  format!("{}{shown}{}{cut}", spaces(before), spaces(behind))
 }
 
 /// The first letter turns a line: behind a name from right to left "by Claude Code" would stand first.

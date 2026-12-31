@@ -87,7 +87,6 @@ impl World {
     });
   }
 
-  /// With `worktree_add`: the chat works where it did.
   pub fn has_made(&mut self, id: WorktreeId, chat: ChatId, contents: Contents) {
     let own = self.chat(chat).expect("the chat is there").listed.worktree.clone();
     self.has_worktree(id, chat, None, contents);

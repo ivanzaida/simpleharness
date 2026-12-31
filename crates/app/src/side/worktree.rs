@@ -1,6 +1,5 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
-use std::mem;
 use std::sync::{Arc, Mutex};
 
 use lurq::app::component::Component;
@@ -11,7 +10,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::Now;
-use simpleharness_link::messages::{Ask, Refusal};
+use simpleharness_link::messages::{Ask, Refusal, Shown};
 use simpleharness_link::visible::written_out;
 use simpleharness_link::worktree::{
   self as link, Beginning, Busy, Contents, Look, Obstacle, Stage, Stand, Worktree, WorktreeId,
@@ -25,7 +24,7 @@ use simpleharness_ui::worktree::{Branch, Pick, Picks, Stands, branch_menu};
 
 use crate::desk::Desk;
 use crate::errand::Errand;
-use crate::known::{Again, OpenChat, lock};
+use crate::known::{Again, NotDone, OpenChat, lock};
 use crate::place::{Dialog, Pane};
 use crate::side::stops::{Stops, Work};
 
@@ -157,6 +156,23 @@ impl Restoring {
   }
 }
 
+fn looks_when(
+  ctx: &mut Ctx,
+  desk: &Desk,
+  id: &Memo<Option<WorktreeId>>,
+  is: impl Fn() -> bool + Send + Sync + 'static,
+) {
+  let (desk, id, is) = (desk.clone(), id.clone(), ctx.memo(is));
+  let before = Mutex::new(None);
+  ctx.on_effect(move || {
+    let now = is.get();
+    let comes = now && lock(&before).replace(now) == Some(false);
+    if let Some(id) = id.get().filter(|_| comes) {
+      desk.known.looks_at_worktree(id, Again::AtOnce);
+    }
+  });
+}
+
 pub struct OfWorktree {
   desk: Desk,
   chat: OpenChat,
@@ -177,16 +193,8 @@ impl OfWorktree {
     id: impl Fn() -> Option<WorktreeId> + Send + Sync + 'static,
     says_more: impl Fn() -> T + Send + Sync + 'static,
   ) -> Self {
-    let (id, says_more, menu) = (ctx.memo(id), ctx.memo(says_more), Handle::new(ctx));
-    // No memo, for which signal is read depends on `id`.
-    let look = ctx.signal(None);
-    ctx.on_effect({
-      let (known, id, look) = (desk.known.clone(), id.clone(), look.clone());
-      move || {
-        let now = id.get().and_then(|id| known.worktree(id).get());
-        set(&look, now);
-      }
-    });
+    let own = Self::looked_at_with_all(ctx, desk, chat, id);
+    let (id, says_more) = (own.id.clone(), ctx.memo(says_more));
     ctx.on_effect({
       let (desk, id) = (desk.clone(), id.clone());
       move || {
@@ -196,18 +204,30 @@ impl OfWorktree {
         }
       }
     });
+    let in_front = desk.places.in_front().clone();
+    looks_when(ctx, desk, &id, move || in_front.get());
+    own
+  }
+
+  /// Whoever shows it has to call [`follows_all_of`]: by itself it looks only when its menu opens.
+  fn looked_at_with_all(
+    ctx: &mut Ctx,
+    desk: &Desk,
+    chat: &OpenChat,
+    id: impl Fn() -> Option<WorktreeId> + Send + Sync + 'static,
+  ) -> Self {
+    let (id, menu) = (ctx.memo(id), Handle::new(ctx));
+    // No memo, for which signal is read depends on `id`.
+    let look = ctx.signal(None);
     ctx.on_effect({
-      let (desk, id, menu) = (desk.clone(), id.clone(), menu.clone());
-      let before = Mutex::new((false, desk.places.in_front().get_untracked()));
+      let (known, id, look) = (desk.known.clone(), id.clone(), look.clone());
       move || {
-        let now = (menu.is_open(), desk.places.in_front().get());
-        let before = mem::replace(&mut *lock(&before), now);
-        let comes = now.0 && !before.0 || now.1 && !before.1;
-        if let Some(id) = id.get().filter(|_| comes) {
-          desk.known.looks_at_worktree(id, Again::AtOnce);
-        }
+        let now = id.get().and_then(|id| known.worktree(id).get());
+        set(&look, now);
       }
     });
+    let is_open = menu.clone();
+    looks_when(ctx, desk, &id, move || is_open.is_open());
     let restoring = Restoring {
       desk: desk.clone(),
       chat: chat.clone(),
@@ -450,12 +470,8 @@ impl Component for BranchBeside {
       // Its commands can run elsewhere, and only the runner knows where.
       ctx.memo(move || listed.with(|listed| of_chat(listed.as_ref()?.chat.now, 0)))
     };
-    let says_more = {
-      let (busy, lines, refused) = (busy.clone(), chat.lines.clone(), chat.refused.clone());
-      move || (busy.get(), lines.with(|lines| lines.len()), refused.get())
-    };
     Self {
-      of: OfWorktree::new(ctx, &desk, &chat, move || Some(worktree), says_more),
+      of: OfWorktree::looked_at_with_all(ctx, &desk, &chat, move || Some(worktree)),
       busy,
     }
   }
@@ -479,17 +495,51 @@ impl Component for BranchBeside {
   }
 }
 
+#[derive(Clone, PartialEq)]
+struct Reasons {
+  told_anew: u64,
+  is_in_front: bool,
+  listed: Option<Arc<Shown>>,
+  says_more: Option<(usize, Option<NotDone>)>,
+}
+
 pub fn follows_all_of(ctx: &mut Ctx, desk: &Desk, chat: &OpenChat) {
   let (desk, chat) = (desk.clone(), chat.clone());
+  let says_more = ctx.memo({
+    let (desk, chat) = (desk.clone(), chat.clone());
+    move || {
+      let all = desk.known.all_worktrees_of(chat.number.get()?).get()?;
+      let has_made = all.iter().any(|of| of.made_by_chat);
+      has_made.then(|| (chat.lines.with(|lines| lines.len()), chat.refused.get()))
+    }
+  });
   let before = Mutex::new(None);
   ctx.on_effect(move || {
-    let (told_anew, is_in_front) = (chat.told_anew.get(), desk.places.in_front().get());
-    chat.listed.with(|_| ());
+    let now = Reasons {
+      told_anew: chat.told_anew.get(),
+      is_in_front: desk.places.in_front().get(),
+      listed: chat.listed.get(),
+      says_more: says_more.get(),
+    };
     let Some(id) = chat.number.get().filter(|_| desk.known.is_there()) else {
+      lock(&before).take();
       return;
     };
-    let before = lock(&before).replace((told_anew, is_in_front));
-    let hurries = before.is_none_or(|before| before.0 != told_anew || is_in_front && !before.1);
+    let before: Option<Reasons> = lock(&before).replace(now.clone());
+    let has_only_found_the_first = before.as_ref().is_some_and(|before| {
+      let says_more = now.says_more.clone().filter(|_| before.says_more.is_none());
+      says_more.is_some()
+        && now
+          == Reasons {
+            says_more,
+            ..before.clone()
+          }
+    });
+    if has_only_found_the_first {
+      return;
+    }
+    let hurries =
+      before.is_none_or(|before| before.told_anew != now.told_anew || now.is_in_front && !before.is_in_front);
     let again = if hurries { Again::AtOnce } else { Again::AfterARest };
     desk.known.looks_at_all_of(id, again);
   });

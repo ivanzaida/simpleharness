@@ -14,10 +14,10 @@ use crate::accounts::Becomes;
 use crate::clock::Clock;
 use crate::details::helps;
 use crate::dialog::{refused, says};
-use crate::i18n::Words;
+use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::menu::{Handle, Menu, item, menu, note};
-use crate::pane::{Room, begin, from_the_left, in_one_line};
+use crate::pane::{Room, begin, from_the_left, in_one_line, name_in_one_line};
 use crate::rows::{card, folding, folding_away, row};
 use crate::sight::InPlace;
 use crate::signals::set;
@@ -26,8 +26,6 @@ use crate::theme::{Shade, Space, Type};
 const ALL: Dimension = Dimension::Pct(100.0);
 const MENU: f32 = 240.0;
 const FIRST: usize = 3;
-const LETTERS_OF_A_FILE: usize = 50;
-const LEAST_OF_A_BRANCH: usize = 8;
 const MOST_OF_A_BRANCH: usize = 24;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,7 +54,6 @@ pub struct Branch {
   pub files_not_committed: usize,
   pub lines: Option<Lines>,
   pub room: Room,
-  /// Its chat works elsewhere, and has the branch of that above it.
   pub is_beside: bool,
   /// The menu stands beside the row, with whoever shows it.
   pub menu: Option<Handle>,
@@ -148,7 +145,7 @@ impl Component for Line {
     let branch = ctx.props::<Branch>().clone();
     let words = Words::of(ctx);
     let is_menu_open = branch.menu.as_ref().is_some_and(Handle::is_open);
-    let name = in_one_line(&branch.name);
+    let name = name_in_one_line(&branch.name);
     let from = branch.from.as_deref().map(written_out);
     let from = from.map(|from| words.t_args("under_box.from", [("branch", from)]));
     let many = branch.files_not_committed;
@@ -318,7 +315,6 @@ pub enum Why {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LostFile {
-  /// Only if the files of several are named.
   pub branch: Option<Arc<str>>,
   pub path: Arc<str>,
 }
@@ -355,20 +351,25 @@ impl Component for Files {
     let LostFiles { id, why, files, count } = ctx.props::<LostFiles>().clone();
     let words = Words::of(ctx);
     let rows = files.iter().enumerate().map(|(at, LostFile { branch, path })| {
-      let named = |branch: &str| words.t_args("worktree.file_of", [("branch", branch), ("file", path)]);
-      let row = match branch {
-        None => row(&in_one_line(path)),
-        Some(branch) => {
-          let short = begin(branch, letters_of_branch(path));
-          let is_cut = short.ends_with('…') && !branch.ends_with('…');
-          let row = row(&in_one_line(&named(&short)));
-          match is_cut {
-            true => row.whole(in_one_line(&named(branch))),
-            false => row,
-          }
+      let path = name_in_one_line(path);
+      let mut row = row(&path).symbol("file").id(format!("{id}-{at}"));
+      if let Some(branch) = branch {
+        let in_full = name_in_one_line(branch);
+        let both = words.t_args("worktree.file_of", [("branch", &in_full), ("file", &path)]);
+        let between = words
+          .t_parts("worktree.file_of")
+          .into_iter()
+          .find_map(|part| match part {
+            Part::Text(text) => Some(text),
+            _ => None,
+          });
+        row = row.behind(begin(branch, MOST_OF_A_BRANCH), between.unwrap_or_default());
+        row = row.read_as(both.clone());
+        if branch.chars().count() > MOST_OF_A_BRANCH {
+          row = row.whole(both);
         }
-      };
-      Element::from(row.symbol("file").id(format!("{id}-{at}")))
+      }
+      Element::from(row)
     });
     let not_named = count.saturating_sub(files.len());
     let more = (not_named > 0).then(|| {
@@ -392,12 +393,6 @@ impl Component for Files {
       })
       .child(card().child(rows))
   }
-}
-
-/// Counted in a question as wide as it is drawn.
-fn letters_of_branch(path: &str) -> usize {
-  let left = LETTERS_OF_A_FILE.saturating_sub(path.chars().count());
-  left.clamp(LEAST_OF_A_BRANCH, MOST_OF_A_BRANCH)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -435,7 +430,7 @@ impl Component for Worktrees {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let DeletedToo { id, worktrees } = ctx.props::<DeletedToo>().clone();
     let rows = worktrees.iter().enumerate().map(|(at, own)| {
-      let mut row = row(&in_one_line(&own.branch))
+      let mut row = row(&name_in_one_line(&own.branch))
         .symbol("git-branch")
         .id(format!("{id}-{at}"));
       if let Some(detail) = &own.detail {

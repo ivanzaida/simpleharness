@@ -17,7 +17,7 @@ use simpleharness_ui::worktree::{LostFile, LostFiles, Why};
 use crate::chat::mail::title_or_new;
 use crate::chats::losses::commits_stay;
 use crate::place::Proposal;
-use crate::side::worktree::whole;
+use crate::side::worktree::{name, whole};
 
 /// What is too large to be compared stands in the row with all that is known of it.
 pub fn can_be_compared(approval: &Approval) -> bool {
@@ -270,7 +270,7 @@ pub fn wants(
 }
 
 fn lost_with(words: &Words, look: &Look) -> About {
-  let branch = look.worktree.branch.clone();
+  let branch = name(&look.worktree, Some(look)).to_string();
   let Stand::There(contents) = &look.stand else {
     return About::Worktree {
       branch,
