@@ -13,7 +13,7 @@ use simpleharness_link::project::Named;
 use simpleharness_ui::command_menu::{Command, Ends, Group, Heading, Offers, Takes};
 use simpleharness_ui::file_menu::Names;
 use simpleharness_ui::message_box::{Commands, Counts, Edit, Edits, How, MessageBox, Press, Slash, State};
-use simpleharness_ui::screen::REDO;
+use simpleharness_ui::screen::{DELETES_WORD_AFTER, DELETES_WORD_BEFORE, REDO};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::words::slash;
@@ -589,6 +589,48 @@ fn command_menu_tells_what_each_edit_has_touched() {
       "all that was typed at once is one step"
     );
   }
+}
+
+#[test]
+fn command_menu_tells_what_was_deleted_as_a_word() {
+  let writes = Writes::new("/release it now");
+  let mut screen = writes.screen();
+  let how = |in_place_of| How::Writes {
+    in_place_of,
+    goes_on_typing: false,
+  };
+  for (key, after, in_place_of) in [
+    (DELETES_WORD_BEFORE, "/release it ", 12..15),
+    (DELETES_WORD_BEFORE, "/release ", 9..12),
+    (DELETES_WORD_BEFORE, "", 0..9),
+  ] {
+    screen.key(key);
+    assert_eq!(writes.edited(), (after.to_owned(), how(in_place_of)));
+    assert_eq!(writes.written(), after);
+  }
+  screen.key("Ctrl+Z");
+  assert_eq!(writes.edited(), ("/release ".to_owned(), How::BringsBack));
+  screen.key("Ctrl+Home");
+  screen.key(DELETES_WORD_AFTER);
+  assert_eq!(writes.edited(), (String::new(), how(0..9)));
+  assert!(!is_open(&screen));
+}
+
+#[test]
+fn command_menu_goes_with_a_name_that_is_deleted_as_a_word() {
+  let writes = Writes::new("");
+  let mut screen = writes.screen();
+  screen.write("/rel");
+  assert!(is_open(&screen));
+  screen.key("Left");
+  screen.key(DELETES_WORD_AFTER);
+  assert_eq!(writes.written(), "/re");
+  assert!(is_open(&screen), "a part of the name is still there");
+  screen.key(DELETES_WORD_BEFORE);
+  assert_eq!(writes.written(), "");
+  assert!(!is_open(&screen));
+  screen.write("/rel");
+  assert!(is_open(&screen));
 }
 
 #[test]

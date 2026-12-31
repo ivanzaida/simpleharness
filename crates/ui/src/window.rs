@@ -15,7 +15,6 @@ use simpleharness_link::settings::Theme;
 use crate::clock::Clock;
 use crate::dialogs::{Dialog, Dialogs, Host, Opened};
 use crate::keys::{IS_A_MAC, Keys};
-use crate::motion::Pixels;
 use crate::signals::set;
 use crate::theme::{self, Shade, height};
 
@@ -43,7 +42,6 @@ impl<D: Dialog> Around<D> {
     ctx.provide(self.keys.clone());
     ctx.provide(self.dialogs.clone());
     ctx.provide(HasLights(Signal::new(IS_A_MAC)));
-    ctx.provide(Pixels::of(&window.info()));
     ctx.provide(window);
   }
 
@@ -238,7 +236,6 @@ impl<D: Dialog> Component for Dimmed<D> {
 struct Front {
   keys: Keys,
   has_lights: HasLights,
-  pixels: Pixels,
 }
 
 impl Component for Front {
@@ -248,7 +245,6 @@ impl Component for Front {
     Self {
       keys: Keys::of(ctx),
       has_lights: HasLights::of(ctx),
-      pixels: ctx.use_context().expect("`Around::provide` has provided it"),
     }
   }
 
@@ -256,7 +252,6 @@ impl Component for Front {
     let window = ctx.window().info();
     self.keys.window_is_in_front(window.is_focused);
     set(&self.has_lights.0, HasLights::are_over(&window));
-    self.pixels.are(&window);
     Column::new()
   }
 }

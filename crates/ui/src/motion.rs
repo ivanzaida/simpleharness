@@ -5,7 +5,7 @@ use lurq::animation::{Animation, AnimationFillMode, Easing, Keyframes, Keyframes
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FrameCallback};
 use lurq::app::theme::{MotionDuration, MotionEasing, Theme, ThemeDefinition};
-use lurq::app::window::WindowInfo;
+use lurq::app::window::WindowHandle;
 use lurq::components::{Column, Row, Stack, Text};
 use lurq::core::{ElementRect, ElementRef, ElementRefMut, Signal};
 use lurq::layout::StackAlignment;
@@ -169,39 +169,6 @@ pub(crate) fn turned(points_right: impl Into<Element>, is_open: bool, moves: boo
   row.child(points_right)
 }
 
-/// A `WindowHandle` says for ever what was so when it was made.
-#[derive(Clone)]
-pub(crate) struct Pixels(Arc<Mutex<Measures>>);
-
-#[derive(Clone, Copy)]
-struct Measures {
-  scale: f32,
-  high: f32,
-}
-
-impl Pixels {
-  pub(crate) fn of(window: &WindowInfo) -> Self {
-    Self(Arc::new(Mutex::new(Measures::of(window))))
-  }
-
-  pub(crate) fn are(&self, window: &WindowInfo) {
-    *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Measures::of(window);
-  }
-
-  fn get(&self) -> Measures {
-    *self.0.lock().unwrap_or_else(PoisonError::into_inner)
-  }
-}
-
-impl Measures {
-  fn of(window: &WindowInfo) -> Self {
-    Self {
-      scale: window.scale_factor.max(f32::EPSILON),
-      high: window.logical_height(),
-    }
-  }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Leg {
   from: f32,
@@ -249,7 +216,7 @@ enum Side {
 struct Moved {
   room: ElementRefMut,
   side: Side,
-  pixels: Pixels,
+  window: WindowHandle,
   theme: Theme,
   way: Mutex<Way>,
   /// What cuts off what is in it has to be drawn anew at the beginning and at the end, and not in between.
@@ -265,8 +232,8 @@ impl Moved {
     Arc::new(Self {
       room,
       side,
-      pixels: ctx
-        .use_context::<Pixels>()
+      window: ctx
+        .use_context::<WindowHandle>()
         .expect("the outermost component provides what is around the page"),
       theme: ctx.app_ref().theme().clone(),
       way: Mutex::default(),
@@ -287,7 +254,7 @@ impl Moved {
   }
 
   fn most_that_is_seen(&self) -> f32 {
-    self.pixels.get().high
+    self.window.info().logical_height()
   }
 
   fn is_in_view(&self) -> bool {
@@ -297,7 +264,7 @@ impl Moved {
 
   /// A part of a pixel would have all that stands after it tremble.
   fn whole_pixels(&self, long: f32) -> f32 {
-    let scale = self.pixels.get().scale;
+    let scale = self.window.info().scale_factor.max(f32::EPSILON);
     (long * scale).round() / scale
   }
 

@@ -67,6 +67,18 @@ pub const REDO: &str = if cfg!(target_os = "macos") {
   "Ctrl+Y"
 };
 
+pub const DELETES_WORD_BEFORE: &str = if cfg!(target_os = "macos") {
+  "Alt+Backspace"
+} else {
+  "Ctrl+Backspace"
+};
+
+pub const DELETES_WORD_AFTER: &str = if cfg!(target_os = "macos") {
+  "Alt+Delete"
+} else {
+  "Ctrl+Delete"
+};
+
 pub const STEERS: &str = if cfg!(target_os = "macos") {
   "⌘↩ to steer"
 } else {
@@ -608,25 +620,12 @@ impl Screen {
     self.press(id, MouseButton::Right, 1);
   }
 
-  /// For a test that itself stops the runtime, or has something happen during the press: any other press waits for the runtime
-  /// and holds it still.
-  #[track_caller]
-  pub fn click_while_all_goes_on(&mut self, id: &str) {
-    self.hover(id);
-    let (x, y) = self.point(id);
-    self.presses(x, y, MouseButton::Left, 1);
-    self.turn();
-  }
-
   #[track_caller]
   fn press(&mut self, id: &str, button: MouseButton, times: u32) -> (f32, f32) {
     self.hover(id);
-    // lurq 0.90 loses a press during which another thread adds or removes something beside what is pressed.
-    let still = self.backstage.holds_still();
     // Something can have come up under the pointer and moved it.
     let (x, y) = self.point(id);
     self.presses(x, y, button, times);
-    drop(still);
     self.turn();
     (x, y)
   }
@@ -644,9 +643,7 @@ impl Screen {
 
   #[track_caller]
   pub fn click_at(&mut self, x: f32, y: f32, button: MouseButton, times: u32) {
-    let still = (times > 0).then(|| self.backstage.holds_still());
     self.presses(x, y, button, times);
-    drop(still);
     self.turn();
   }
 
@@ -670,11 +667,9 @@ impl Screen {
   pub fn tap_at(&mut self, x: f32, y: f32) {
     self.pressed += Duration::from_secs(2);
     self.tree.set_press_clock(Some(self.pressed));
-    let still = self.backstage.holds_still();
     for phase in [TouchPhase::Start, TouchPhase::End] {
       self.tree.finger(1, phase, x, y, None);
     }
-    drop(still);
     self.turn();
   }
 
