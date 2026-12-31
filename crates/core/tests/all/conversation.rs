@@ -2697,13 +2697,11 @@ async fn conversation_list_knows_when_the_person_has_last_written() {
   let id = window.chat.id();
   sidebar.see(id, |chat| chat.written == chat.begun).await;
   clock_moves_on();
-  let agent = Script::new([
-    part(async |steps: Steps| {
-      clock_moves_on();
-      steps.send(text("Done.")).await;
-      Ok(())
-    }),
-  ]);
+  let agent = Script::new([part(async |steps: Steps| {
+    clock_moves_on();
+    steps.send(text("Done.")).await;
+    Ok(())
+  })]);
   let entries = window.ask("Fix it.", by("Codex", &agent)).await;
   let said = entries[0].at;
   sidebar.see(id, |chat| chat.changed > said).await;
@@ -2730,7 +2728,10 @@ async fn conversation_chats_from_before_know_when_the_person_has_last_written() 
   let add = "INSERT INTO chat_entries VALUES (?, ?, ?)";
   let last = window.last;
   let planned = entry(last + 1, said + 1_000_000, Some("Codex"));
-  runner.look().execute(add, (id as i64, last as i64 + 1, planned)).unwrap();
+  runner
+    .look()
+    .execute(add, (id as i64, last as i64 + 1, planned))
+    .unwrap();
   let older = "ALTER TABLE chats DROP COLUMN written; PRAGMA user_version = 16;";
   drop(window);
   let look = runner.look();

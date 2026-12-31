@@ -9,7 +9,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::motion::{
-  self, FOLDS, Shift, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, TAKES_A_PLACE, folds_away, grows, reaches,
+  self, FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shift, TAKES_A_PLACE, folds_away, grows, reaches,
   room_above, room_beside, takes_a_place, unfolds,
 };
 use simpleharness_ui::step::{Opens, State, step};
@@ -207,7 +207,9 @@ impl Component for Tried {
       }
       Part::Reaches => {
         let lines = if is_on || self.are_all_there.get() { 6 } else { 2 };
-        let list = Column::new().width(ALL).with_children((0..lines).map(|_| line("A line")));
+        let list = Column::new()
+          .width(ALL)
+          .with_children((0..lines).map(|_| line("A line")));
         let high = if is_on { 6.0 } else { 2.0 } * LINE;
         reaches("it", self.times.get(), high, list, self.on_there.clone())
       }

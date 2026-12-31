@@ -325,7 +325,7 @@ impl Component for ChatsOfProject {
         })
     });
     let list = self.near.list(&chats, most.max(self.folds_from.get()), |chat| {
-      ctx.mount_keyed::<ListedChat>(&chat.to_string(), chat)
+      Element::component_keyed::<ListedChat>(chat.to_string(), chat)
     });
     let high = chats.len().min(most) as f32 * height::LINE;
     let list = reaches("list", self.turns.get(), high, list, self.on_there.clone());

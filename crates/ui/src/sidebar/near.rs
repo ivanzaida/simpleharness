@@ -66,7 +66,8 @@ impl Near {
     }
   }
 
-  /// A `row` has to follow by itself what changes in it: it is asked for again, and taken only if it moves. Of `all` that there are, it
+  /// A `row` has to follow by itself what changes in it: it is asked for again, and taken only if it moves. It is an
+  /// `Element::component_keyed`, for what `ctx.mount_keyed` has already rendered would be lost with it. Of `all` that there are, it
   /// shows the first `most`. With another `most` it is at once as it is to be: see [`crate::motion::reaches`].
   pub fn list(&self, all: &[u64], most: usize, mut row: impl FnMut(u64) -> Element) -> Column {
     let rows = all.len().min(most);

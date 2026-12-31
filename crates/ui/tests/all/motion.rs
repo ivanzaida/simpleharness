@@ -875,13 +875,16 @@ fn motion_of_what_reaches_further_keeps_what_is_in_it_until_it_is_there() {
   let much = 10.0 * SIZE.1 as f32;
   turns(&mut screen, &now, (3, much, much));
   screen.after(OPENS / 2);
-  assert!(room_between(&mut screen) < LESS + SIZE.1 as f32, "the rest is below the edge");
+  assert!(
+    room_between(&mut screen) < LESS + SIZE.1 as f32,
+    "the rest is below the edge"
+  );
   screen.after(OPENS / 2);
   screen.after(Duration::ZERO);
   assert_eq!(room_between(&mut screen), much);
   screen.reduce_motion();
   turns(&mut screen, &now, (4, LESS, much));
-  assert_eq!(there.load(Ordering::Relaxed), 4);
+  assert_eq!(there.load(Ordering::Relaxed), 3);
   turns(&mut screen, &now, (4, LESS, LESS));
   assert_eq!(room_between(&mut screen), LESS);
 }

@@ -174,7 +174,7 @@ async fn later_message_begins_a_turn_at_its_time() {
   shown
     .until(|shown| planned(shown) == [("Look at the log.", millis("2026-12-11T09:00"))])
     .await;
-  let said = shown.entries.iter().filter(|entry| matches!(entry.what, What::Said(_)));
+  let mut said = shown.entries.iter().filter(|entry| matches!(entry.what, What::Said(_)));
   assert!(
     said
       .clone()
@@ -182,7 +182,7 @@ async fn later_message_begins_a_turn_at_its_time() {
   );
   assert_eq!(said.clone().count(), 2);
   assert_eq!(last_words(&agent)[1], "Look at the log.");
-  let goes_last = said.last().unwrap().at;
+  let goes_last = said.next_back().unwrap().at;
   runner.is_quiet().await;
   assert_eq!(runner.chats.listed(chat.id()).await.unwrap().written, goes_last);
 }
