@@ -9,6 +9,7 @@ use simpleharness_core::question::Questions;
 use simpleharness_core::skills;
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::log::ToolLog;
+use simpleharness_core::tools::path::OwnData;
 use simpleharness_core::tools::skill::Skill;
 use simpleharness_core::tools::{Desk, Door, ReadFile, Setup, Toolbox};
 use tempfile::TempDir;
@@ -119,13 +120,14 @@ fn instructions_take_nothing_from_the_folder_of_the_runner() {
   junction(&app.join("linked"), &data);
   junction(&app.join(".agents"), &data);
   let of = |folder: &Path, data| rules(&instructions::write(&About { data, ..about(folder) }));
+  let own = OwnData::new(&data, Vec::new());
   let texts = |rules: Vec<(String, String)>| rules.into_iter().map(|(_, text)| text).collect::<Vec<_>>();
   let first = "Rules. @data/more.md @linked/more.md @here.md";
   assert_eq!(texts(of(&app, None)), [first, "The chats.", "Here."]);
-  assert_eq!(texts(of(&app, Some(&data))), [first, "Here."]);
-  assert_eq!(texts(of(&data, Some(&data))), [first]);
+  assert_eq!(texts(of(&app, Some(&own))), [first, "Here."]);
+  assert_eq!(texts(of(&data, Some(&own))), [first]);
   assert_eq!(skills::find(&app, &[], None, &[]).skills.len(), 1);
-  assert_eq!(skills::find(&app, &[], Some(&data), &[]).skills.len(), 0);
+  assert_eq!(skills::find(&app, &[], Some(&own), &[]).skills.len(), 0);
 }
 
 fn pair(path: &str, text: &str) -> (String, String) {

@@ -263,7 +263,7 @@ fn write(screen: &mut Screen<'_>, words: &str) {
 
 #[track_caller]
 fn is_gone(screen: &mut Screen<'_>) {
-  screen.until("the card is gone", |screen| !screen.is_there("question"));
+  screen.until_gone("question");
 }
 
 #[track_caller]

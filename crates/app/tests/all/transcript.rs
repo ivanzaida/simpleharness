@@ -1717,8 +1717,9 @@ fn transcript_renders_only_the_reply_that_grows() {
     stage.chat(CSV, |chat| chat.text(" and goes on"));
     screen.awaits("It begins and goes on");
   });
-  assert_eq!(rendered.len(), 3, "{rendered:?}");
+  assert_eq!(rendered.len(), 4, "{rendered:?}");
   assert_eq!((rendered["LineRow"], rendered["ReplyText"]), (1, 1), "{rendered:?}");
+  assert_eq!(rendered["Growing"], 1, "{rendered:?}");
   assert!(rendered["Markdown"] <= 2, "{rendered:?}");
 }
 
@@ -2777,6 +2778,41 @@ fn thought_being_read_stays_in_view_when_it_joins_a_group() {
     assert!(is_expanded(&mut screen, &own));
     assert!(!screen.shows("0.rs") && !screen.shows("1.rs"), "{}", screen.texts());
   }
+}
+
+#[test]
+fn thought_held_below_a_group_folds_from_where_it_stood() {
+  let mut chat = long(30);
+  chat.said("Check.");
+  chat.begins(&scene::codex());
+  for path in ["0.rs", "1.rs"] {
+    chat.uses(path, "read_file", json!({ "path": path }), "1");
+  }
+  chat.step(Step::Thought(clues(0, 12)));
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("Clue 11 ");
+  screen.settle();
+  screen.scroll("lines", -100.0);
+  screen.awaits_id("lines-end");
+  stage.chat(CSV, |chat| chat.text("Found it."));
+  screen.awaits("Found it.");
+  screen.settle();
+  let group = step(&mut screen, "Explored 2 files");
+  let words = screen.ids("step-").into_iter().find(|id| id.ends_with("-words-0"));
+  let words = words.expect("they are held");
+  let reply = reply(&mut screen, "Found it.");
+  let [line, held, below] = [&group, &words, &reply].map(|id| screen.bounds(id));
+  assert_eq!(held.y - line.y - line.height, BETWEEN_PARTS);
+  assert_eq!(below.y - held.y - held.height, BETWEEN_PARTS);
+  screen.hold_still();
+  screen.click("lines-end");
+  screen.until("they fold", |screen| !screen.is_there(&words));
+  let apart = screen.bounds(&reply).y - screen.bounds(&group).y;
+  let stood = below.y - line.y;
+  assert!((apart - stood).abs() < 1.0, "{stood}, then {apart}");
 }
 
 #[test]

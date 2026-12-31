@@ -5,16 +5,16 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use url::{ParseError, form_urlencoded};
 
+use crate::hidden::Covered;
 pub use crate::hidden::{Hidden, MARK};
 use crate::keys::Keys;
 use crate::mcp::{Field, ServerPlace, Value};
 use crate::secret::Secret;
 
-/// A line of one pipe must not get into the middle of one of the other: a hidden value that is torn in two would not
-/// be known any more.
 pub struct Tail {
   hidden: Hidden,
-  /// Of stderr, where a piece can end in the middle of something hidden.
+  errors: Covered,
+  /// The last line of stderr, which one of the other pipe must not get into.
   waiting: Vec<u8>,
   kept: Vec<u8>,
 }
@@ -24,6 +24,7 @@ impl Tail {
 
   pub fn new(hidden: Hidden) -> Self {
     Self {
+      errors: Covered::new(hidden.clone()),
       hidden,
       waiting: Vec::new(),
       kept: Vec::new(),
@@ -31,13 +32,11 @@ impl Tail {
   }
 
   pub fn add(&mut self, piece: &[u8]) {
-    self.waiting.extend_from_slice(piece);
-    self.hidden.bytes(&mut self.waiting);
-    let safe = self.waiting.len().saturating_sub(self.hidden.longest());
-    let ready = match self.waiting[..safe].iter().rposition(|byte| *byte == b'\n') {
+    self.waiting.extend(self.errors.add(piece));
+    let ready = match self.waiting.iter().rposition(|byte| *byte == b'\n') {
       Some(end) => end + 1,
       // A line without an end does not fill the memory.
-      None if self.waiting.len() > Self::KEPT => safe,
+      None if self.waiting.len() > Self::KEPT => self.waiting.len(),
       None => 0,
     };
     self.kept.extend(self.waiting.drain(..ready));
@@ -58,7 +57,9 @@ impl Tail {
     self.kept.drain(..self.kept.len().saturating_sub(Self::KEPT));
   }
 
-  pub fn text(&self) -> String {
+  /// Nothing is added after it.
+  pub fn text(&mut self) -> String {
+    self.waiting.extend(self.errors.end());
     let all = [self.kept.as_slice(), &self.waiting].concat();
     let text = String::from_utf8_lossy(&all[all.len().saturating_sub(Self::KEPT)..]);
     // The first character may have been cut in two.
@@ -406,5 +407,58 @@ mod tests {
     let text = tail.text();
     assert!(text.ends_with("line \u{fc} [hidden]\nthe end"), "{text}");
     assert!(!text.contains("ss") && text.len() <= 12 * 1024);
+  }
+
+  fn assert_hidden_wherever_it_is_cut(secret: &str, written: &str) {
+    for cut in 0..=written.len() {
+      let mut tail = Tail::new(hidden(secret));
+      tail.add(&[&[b'-'; Tail::KEPT + 1000], &written.as_bytes()[..cut]].concat());
+      tail.add(&[&written.as_bytes()[cut..], b" is wrong"].concat());
+      let text = tail.text();
+      assert_eq!(text.trim_start_matches('-'), "[hidden] is wrong", "{cut}");
+    }
+  }
+
+  #[test]
+  fn servers_hide_escaped_bytes_that_are_cut_in_a_line_without_an_end() {
+    assert_hidden_wherever_it_is_cut(&"\u{fc}".repeat(10), &r"\xc3\xbc".repeat(10));
+  }
+
+  #[test]
+  fn servers_hide_a_value_with_colours_that_is_cut_in_a_line_without_an_end() {
+    let secret = "a-secret-of-some-length";
+    let coloured: String = secret.chars().map(|c| format!("{c}\x1b[38;5;196m\x1b[1m")).collect();
+    assert_hidden_wherever_it_is_cut(secret, coloured.trim_end_matches("\x1b[38;5;196m\x1b[1m"));
+  }
+
+  #[test]
+  fn servers_hide_a_value_with_line_breaks_that_is_cut() {
+    let secret = "a-secret-of-some-length";
+    let broken: Vec<_> = secret.split_inclusive('-').collect();
+    for ends in ["\r\n", "\r\n                    "] {
+      assert_hidden_wherever_it_is_cut(secret, &broken.join(ends));
+    }
+  }
+
+  #[test]
+  fn servers_hide_the_rest_of_an_abbreviated_value_that_they_end_with() {
+    for written in ["abc-...1234567a\n", "abc-...1234\n567a\n", "abc-...1234567a"] {
+      for cut in 0..=written.len() {
+        let mut tail = Tail::new(hidden("abc-1234567a"));
+        tail.add(&written.as_bytes()[..cut]);
+        tail.add(&written.as_bytes()[cut..]);
+        assert_eq!(tail.text(), "[hidden]...[hidden]", "{written:?} {cut}");
+      }
+    }
+  }
+
+  #[test]
+  fn servers_that_never_end_a_line_do_not_fill_the_memory() {
+    let mut tail = Tail::new(hidden("a-secret-of-some-length"));
+    for _ in 0..200 {
+      tail.add(&[b'-'; 1000]);
+      assert!(tail.waiting.len() <= Tail::KEPT && tail.kept.len() <= Tail::KEPT);
+    }
+    assert_eq!(tail.text().len(), Tail::KEPT);
   }
 }

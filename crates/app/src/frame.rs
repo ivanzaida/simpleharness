@@ -19,6 +19,7 @@ use simpleharness_ui::theme::{NOT_NOW, Radius, Shade, Space};
 use simpleharness_ui::window::{Around, chrome, title_bar, with_buttons};
 use tokio_util::task::AbortOnDropHandle;
 
+use crate::chat::transcript::SeenLast;
 use crate::chat::{Chat, ChatProps};
 use crate::desk::Desk;
 use crate::first_start::FirstStart;
@@ -36,6 +37,7 @@ use crate::settings::{Settings, SettingsProps, SettingsSidebar};
 use crate::side::details::{Details, DetailsProps};
 use crate::side::panes::{Panes, PanesProps};
 use crate::sidebar::Sidebar;
+use crate::storage;
 use crate::updates;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -59,6 +61,7 @@ impl Component for Frame {
     let layout = Layout::new(ctx, &desk);
     ctx.provide(layout);
     updates::closes_and_shows_what_changed(ctx, &desk);
+    storage::follows_the_move(ctx, &desk);
     let offers = import::offers_at_start(&desk);
     Self {
       _offers: offers,
@@ -89,22 +92,33 @@ impl Component for Frame {
 struct Middle {
   desk: Desk,
   layout: Layout,
+  seen_last: SeenLast,
 }
 
 impl Component for Middle {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
+    let seen_last = SeenLast::default();
+    ctx.provide(seen_last.clone());
     Self {
       desk: Desk::of(ctx),
       layout: Layout::of(ctx),
+      seen_last,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Self { desk, layout } = self;
+    let Self {
+      desk,
+      layout,
+      seen_last,
+    } = self;
     layout.focus().enters(ctx);
     let (view, laid_over) = (layout.view(), layout.laid_over().get());
+    if view != View::Chat {
+      seen_last.is_nothing();
+    }
     let chat = desk.known.shown().get();
     // Before the runner was ever there the sidebar has nothing that could be pressed, and is dimmed by itself.
     let is_off = desk.known.is_away() && view != View::NothingYet;
@@ -251,7 +265,7 @@ impl Component for LineBelow {
       .padding_horizontal(Space::Xl)
       .child(line);
     match self.is_there.get() {
-      true => below.padding_bottom(Space::Md),
+      true => below.padding_bottom(Space::Md.px() - Space::Sm.px()),
       false => below,
     }
   }
