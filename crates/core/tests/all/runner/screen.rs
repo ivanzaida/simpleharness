@@ -225,7 +225,14 @@ impl Screen {
 
   pub async fn begin(&self, project: &str, mode: Option<Mode>) -> ChatId {
     let project = project.into();
-    match self.ask(Ask::Begin { project, mode }).await {
+    match self
+      .ask(Ask::Begin {
+        project,
+        mode,
+        servers: Default::default(),
+      })
+      .await
+    {
       Ok(Reply::Begun(chat)) => chat,
       other => panic!("{other:?}"),
     }

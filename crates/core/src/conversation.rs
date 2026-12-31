@@ -12,6 +12,7 @@ use simpleharness_link::later::{Planned, Times, When};
 use simpleharness_link::mail::SuggestedChat;
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::question::Who;
+use simpleharness_link::server::Switches;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::tools::OfProgram;
@@ -60,6 +61,7 @@ mod memory;
 mod pieces;
 mod plan_first;
 mod scripts;
+mod servers;
 mod shared;
 mod suggestion;
 mod turns;
@@ -89,6 +91,7 @@ pub(crate) use look_back::{LookBack, Said as SaidBefore, Search as SearchBack, W
 pub use memory::{Around, Cover};
 pub(crate) use scripts::Wrote;
 pub use scripts::{NotAnswered, Sent, TurnReply};
+pub(crate) use servers::{Moved, TABLES as SERVERS};
 pub(crate) use suggestion::TABLES as SUGGESTIONS;
 pub use suggestion::{Spent, SuggestionDue};
 pub(crate) use turns::TABLES as TURNS;
@@ -256,10 +259,16 @@ impl Chats {
   }
 
   pub async fn begin(&self, project: &str, mode: Mode) -> Result<Arc<Chat>, ChatError> {
-    self.begin_in(project, mode, None).await
+    self.begin_in(project, mode, None, Switches::new()).await
   }
 
-  pub async fn begin_in(&self, project: &str, mode: Mode, worktree: Option<Row>) -> Result<Arc<Chat>, ChatError> {
+  pub async fn begin_in(
+    &self,
+    project: &str,
+    mode: Mode,
+    worktree: Option<Row>,
+    servers: Switches,
+  ) -> Result<Arc<Chat>, ChatError> {
     let (project, now) = (project.to_owned(), since_1970());
     let found = Found {
       project: project.clone(),
@@ -267,7 +276,8 @@ impl Chats {
     };
     let begin = move |change: &Transaction| {
       let worktree = worktree.map(|worktree| table::add(change, &worktree)).transpose()?;
-      database::begin(change, &project, mode, worktree, now).map(Some)
+      let chat = database::begin(change, &project, mode, worktree, now)?;
+      servers::put(change, chat, &servers)
     };
     let id = self.list.write(begin).await?;
     Ok(self.enter(id, || Shared::new(id, self.list.clone(), 0, found)))

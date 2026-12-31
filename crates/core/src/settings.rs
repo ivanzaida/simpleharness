@@ -24,6 +24,7 @@ use url::Url;
 
 use crate::accounts;
 use crate::agent::{Agent, Browser};
+use crate::conversation::Moved;
 use crate::keys::Keys;
 use crate::mcp::servers::{self, Hidden};
 use crate::mcp::{Client, ServerPlace, SignIn};
@@ -356,7 +357,7 @@ impl Keeper {
     let meant = new.secrets.iter_mut().filter(|secret| secrets.contains(&secret.id));
     meant.for_each(|secret| secret.used = Some(at));
     if new != *old
-      && let Err(error) = self.put(&old, new, Vec::new()).await
+      && let Err(error) = self.put(&old, new, Vec::new(), Moved::default()).await
     {
       tracing::warn!(%error, "when a secret was used last is not in the settings");
     }
@@ -398,6 +399,11 @@ impl Keeper {
       settings: (*old).clone(),
       secrets: Vec::new(),
     };
+    let server = match &change {
+      Change::SwitchServer { server, .. } | Change::RemoveServer(server) => Some((server.clone(), true)),
+      Change::ChangeServer { server, .. } => Some((server.clone(), false)),
+      _ => None,
+    };
     let added = edit.make(change, kind)?;
     let Edit {
       settings: mut new,
@@ -407,17 +413,29 @@ impl Keeper {
     for project in new.projects.iter_mut().filter(|project| project.start_with_last) {
       project.start_with = new.accounts.first().map(|account| account.id.clone());
     }
+    let moved = match server {
+      Some((server, true)) => Moved::forgets(&server),
+      Some((server, false)) => changed_in_chats(&old, &new, &server),
+      None => added_in_chats(&old, &new),
+    };
+    moved.mark(&old, &mut new).map_err(SettingsError::Keys)?;
     if new != *old {
       let mut servers = new.servers.iter().map(|server| &server.name);
       if let Some(name) = servers.find(|name| old.server(name).is_none() && self.rows.has_server(name)) {
         return refused(told!("server.of_another_version", name));
       }
-      self.put(&old, new, secrets).await?;
+      self.put(&old, new, secrets, moved).await?;
     }
     Ok(added)
   }
 
-  async fn put(&mut self, old: &Settings, new: Settings, secrets: Vec<(String, Secret)>) -> Result<(), SettingsError> {
+  async fn put(
+    &mut self,
+    old: &Settings,
+    new: Settings,
+    secrets: Vec<(String, Secret)>,
+    moved: Moved,
+  ) -> Result<(), SettingsError> {
     // First of all, because it cannot be undone. If the rest fails, the server is still there and wants a sign-in.
     self.sign_out(old, &new).await?;
 
@@ -428,19 +446,31 @@ impl Keeper {
 
     self.save(&self.rows, &self.rows, &coming, &[]).await?;
     let (outside, needed) = (self.outside.clone(), coming.clone());
-    let mut made = blocking(move || outside.make(&needed, &secrets)).await;
-    if made.is_ok() {
-      made = self.save(&self.rows, &rows, &going, &coming).await.map_err(Into::into);
-    }
-    if let Err(error) = made {
-      self.clear().await;
-      return Err(error);
-    }
+    let made = match blocking(move || outside.make(&needed, &secrets)).await {
+      Ok(()) => {
+        let moves = moved.clone();
+        let save = self.save_with(&self.rows, &rows, &going, &coming, move |change| moves.make(change));
+        save.await.map_err(Into::into)
+      }
+      Err(error) => Err(error),
+    };
+    let in_chats = match made {
+      Ok(before) => before,
+      Err(error) => {
+        self.clear().await;
+        return Err(error);
+      }
+    };
 
     let (outside, unused) = (self.outside.clone(), going.clone());
     // Only this error says that all of them are still there.
     if let Err(error @ SettingsError::Keys(_)) = blocking(move || outside.remove_keys(&unused)).await
-      && self.save(&rows, &self.rows, &coming, &going).await.is_ok()
+      && self
+        .save_with(&rows, &self.rows, &coming, &going, move |change| {
+          moved.undo(change, &in_chats)
+        })
+        .await
+        .is_ok()
     {
       self.clear().await;
       return Err(error);
@@ -493,6 +523,17 @@ impl Keeper {
     if from == to && loose.is_empty() && no_longer_loose.is_empty() {
       return Ok(());
     }
+    self.save_with(from, to, loose, no_longer_loose, |_| Ok(())).await
+  }
+
+  async fn save_with<T: Send + 'static>(
+    &self,
+    from: &Rows,
+    to: &Rows,
+    loose: &[Loose],
+    no_longer_loose: &[Loose],
+    with: impl FnOnce(&Transaction) -> rusqlite::Result<T> + Send + 'static,
+  ) -> Result<T, StoreError> {
     let (from, to) = (from.clone(), to.clone());
     let (loose, no_longer_loose) = (loose.to_vec(), no_longer_loose.to_vec());
     let save = self.store.write(move |change| {
@@ -500,7 +541,8 @@ impl Keeper {
       for (kind, name) in loose.iter().map(Loose::row) {
         change.execute("INSERT OR IGNORE INTO setting_loose VALUES (?, ?)", params![kind, name])?;
       }
-      forget(change, &no_longer_loose)
+      forget(change, &no_longer_loose)?;
+      with(change)
     });
     save.await
   }
@@ -533,6 +575,24 @@ impl Keeper {
       tracing::warn!(%error, "what the settings no longer need is still there");
     }
   }
+}
+
+fn changed_in_chats(old: &Settings, new: &Settings, server: &str) -> Moved {
+  let at = old.servers.iter().position(|old| old.name == server);
+  let Some((old, new)) = at.and_then(|at| Some((&old.servers[at], new.servers.get(at)?))) else {
+    return Moved::default();
+  };
+  match (old.on == new.on, old.name == new.name) {
+    (true, true) => Moved::default(),
+    (true, false) => Moved::renames(&old.name, &new.name),
+    (false, _) => Moved::forgets_both(&old.name, &new.name),
+  }
+}
+
+/// Chats can still know a server that had this name and was removed by another version.
+fn added_in_chats(old: &Settings, new: &Settings) -> Moved {
+  let added = new.servers.iter().find(|server| old.server(&server.name).is_none());
+  added.map(|server| Moved::forgets(&server.name)).unwrap_or_default()
 }
 
 fn sign_ins(settings: &Settings) -> Vec<(&str, &Url, Option<&Client>)> {
