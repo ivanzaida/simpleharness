@@ -7,7 +7,9 @@ use lurq::node::Element;
 use simpleharness_link::changes::{Lines, Returning, Returns, Stays};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::{field, growing, input, main, quiet};
-use simpleharness_ui::dialog::{NARROW, WIDTH, buttons, choice, choices, dialog, question, refused, says};
+use simpleharness_ui::dialog::{
+  NARROW, WIDTH, buttons, choice, choices, dialog, progress, question, refused, says, whole_path,
+};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
 use simpleharness_ui::going_back::GoingBack;
 use simpleharness_ui::rows::{Mark, card, folding, row};
@@ -22,6 +24,9 @@ pub const PAGE: Page = Page::of("dialogs", "Dialogs", draw);
 const GONE: &str = "All that was said in it is gone for good. The files it changed stay as they are.";
 const WAITS: &str = "A question waits until you open simpleharness again. Messages are planned in 1 chat. If you stop \
                      everything, they are not sent until you open simpleharness again.";
+const LONG_PATH: &str = r"E:\Backups of the harbour office\Programs\Timetables and sailings\simpleharness\data";
+const UNBROKEN_PATH: &str =
+  r"E:\SailingsOfTheLastTenYearsFromEveryHarbourAlongTheCoastWithoutASingleSpaceBetweenThem\simpleharness\data";
 const MODES: [(&str, &str, &str); 2] = [
   (
     "eye",
@@ -84,6 +89,39 @@ fn draw(ctx: &mut Ctx) -> Element {
       "The main one comes last",
       buttons([quiet("Cancel"), main("Add server")]),
     ),
+    component("dialog::progress")
+      .within(
+        NARROW,
+        "Begins",
+        progress("bar-begins", "Moving app data", 0, "0 of 640 MB"),
+      )
+      .within(
+        NARROW,
+        "Under way",
+        progress("bar-under-way", "Moving app data", 33, "214 of 640 MB"),
+      )
+      .within(
+        NARROW,
+        "Done",
+        progress("bar-done", "Moving app data", 100, "640 of 640 MB"),
+      ),
+    component("dialog::whole_path")
+      .on(Shade::Raised)
+      .within(
+        NARROW,
+        "On one line",
+        whole_path("path-short", "From", r"D:\apps\simpleharness\data", "640 MB"),
+      )
+      .within(
+        NARROW,
+        "Longer than a line",
+        whole_path("path-long", "To", LONG_PATH, "347 GB free"),
+      )
+      .within(
+        NARROW,
+        "With no place to break",
+        whole_path("path-unbroken", "To", UNBROKEN_PATH, "347 GB free"),
+      ),
     component("dialog::says").within(NARROW, "At rest", says(GONE)),
     component("dialog::refused").within(
       WIDTH,

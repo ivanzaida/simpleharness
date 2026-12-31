@@ -268,8 +268,16 @@ impl Looking {
 }
 
 #[test]
+#[should_panic(expected = "0 passed")]
+fn look_fails_when_no_test_has_the_name_it_starts() {
+  apart::on_a_desktop_of_its_own("hands::look::windows_tests::no_test_has_this_name");
+}
+
+#[test]
 fn look_rejects_a_canvas_repaint_during_the_control_read() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_rejects_a_canvas_repaint_during_the_control_read") {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_rejects_a_canvas_repaint_during_the_control_read",
+  ) {
     return;
   }
   let canvas = made::made(|| made::window("canvas", Point { x: 100, y: 100 }, (400, 300), None));
@@ -290,7 +298,7 @@ fn look_rejects_a_canvas_repaint_during_the_control_read() {
 #[test]
 fn look_checks_the_button_after_capture_even_when_brought_forward() {
   if !apart::on_a_desktop_of_its_own(
-    "hands::look::tests::look_checks_the_button_after_capture_even_when_brought_forward",
+    "hands::look::windows_tests::look_checks_the_button_after_capture_even_when_brought_forward",
   ) {
     return;
   }
@@ -315,7 +323,9 @@ fn look_checks_the_button_after_capture_even_when_brought_forward() {
 
 #[test]
 fn look_never_takes_a_second_picture_after_aiming_at_a_point() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_never_takes_a_second_picture_after_aiming_at_a_point") {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_never_takes_a_second_picture_after_aiming_at_a_point",
+  ) {
     return;
   }
   let (window, _) = window_with(|_| ());
@@ -333,7 +343,9 @@ fn look_never_takes_a_second_picture_after_aiming_at_a_point() {
 
 #[test]
 fn look_never_presses_when_a_mixed_drag_loses_either_frame() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_never_presses_when_a_mixed_drag_loses_either_frame") {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_never_presses_when_a_mixed_drag_loses_either_frame",
+  ) {
     return;
   }
   let (window, row) = window_with(|window| child(window, w!("STATIC"), "File A", WINDOW_STYLE(0), [10, 70, 120, 40]));
@@ -387,8 +399,9 @@ fn look_never_presses_when_a_mixed_drag_loses_either_frame() {
 
 #[test]
 fn look_requires_a_frame_even_when_a_button_comes_to_the_front() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_requires_a_frame_even_when_a_button_comes_to_the_front")
-  {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_requires_a_frame_even_when_a_button_comes_to_the_front",
+  ) {
     return;
   }
   let (window, _) = window_with(|window| child(window, w!("BUTTON"), "Save", WINDOW_STYLE(0), [10, 10, 120, 40]));
@@ -407,7 +420,7 @@ fn look_requires_a_frame_even_when_a_button_comes_to_the_front() {
 #[test]
 fn look_reads_controls_at_most_three_times_per_click_even_without_a_reply() {
   if !apart::on_a_desktop_of_its_own(
-    "hands::look::tests::look_reads_controls_at_most_three_times_per_click_even_without_a_reply",
+    "hands::look::windows_tests::look_reads_controls_at_most_three_times_per_click_even_without_a_reply",
   ) {
     return;
   }
@@ -518,7 +531,7 @@ fn look_reads_controls_at_most_three_times_per_click_even_without_a_reply() {
 #[test]
 fn look_does_not_read_again_what_was_read_when_the_window_had_just_settled() {
   if !apart::on_a_desktop_of_its_own(
-    "hands::look::tests::look_does_not_read_again_what_was_read_when_the_window_had_just_settled",
+    "hands::look::windows_tests::look_does_not_read_again_what_was_read_when_the_window_had_just_settled",
   ) {
     return;
   }
@@ -545,7 +558,7 @@ fn look_does_not_read_again_what_was_read_when_the_window_had_just_settled() {
 
 #[test]
 fn look_reads_more_of_a_part_than_of_a_whole_window() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_reads_more_of_a_part_than_of_a_whole_window") {
+  if !apart::on_a_desktop_of_its_own("hands::look::windows_tests::look_reads_more_of_a_part_than_of_a_whole_window") {
     return;
   }
   let (window, _) = window_with_lists(&[("First", 6), ("Second", 6), ("Third", 16)]);
@@ -593,7 +606,9 @@ fn look_reads_more_of_a_part_than_of_a_whole_window() {
 
 #[test]
 fn look_inside_what_is_around_a_part_takes_nothing_of_it_away() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_inside_what_is_around_a_part_takes_nothing_of_it_away") {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_inside_what_is_around_a_part_takes_nothing_of_it_away",
+  ) {
     return;
   }
   let (window, _) = window_with_lists(&[("First", 6), ("Second", 6), ("Third", 16)]);
@@ -617,7 +632,8 @@ fn look_inside_what_is_around_a_part_takes_nothing_of_it_away() {
 
 #[test]
 fn look_says_where_a_control_is_that_is_no_longer_read() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_says_where_a_control_is_that_is_no_longer_read") {
+  if !apart::on_a_desktop_of_its_own("hands::look::windows_tests::look_says_where_a_control_is_that_is_no_longer_read")
+  {
     return;
   }
   let lists = &[("Long", 12), ("First", 6), ("Second", 6), ("Third", 6), ("Fourth", 6)];
@@ -662,7 +678,7 @@ fn look_says_where_a_control_is_that_is_no_longer_read() {
 
 #[test]
 fn look_ends_with_the_call_however_slow_the_app_is() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_ends_with_the_call_however_slow_the_app_is") {
+  if !apart::on_a_desktop_of_its_own("hands::look::windows_tests::look_ends_with_the_call_however_slow_the_app_is") {
     return;
   }
   let (window, lists) = window_with_lists(&[("First", 40)]);
@@ -697,7 +713,7 @@ fn look_ends_with_the_call_however_slow_the_app_is() {
 
 #[test]
 fn look_tells_all_again_once_an_app_is_no_longer_busy() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_tells_all_again_once_an_app_is_no_longer_busy") {
+  if !apart::on_a_desktop_of_its_own("hands::look::windows_tests::look_tells_all_again_once_an_app_is_no_longer_busy") {
     return;
   }
   // Nothing in it has a value, for those are read in the same time as the steps.
@@ -722,7 +738,7 @@ fn look_tells_all_again_once_an_app_is_no_longer_busy() {
 
 #[test]
 fn look_waits_as_long_for_an_app_as_an_action_does() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_waits_as_long_for_an_app_as_an_action_does") {
+  if !apart::on_a_desktop_of_its_own("hands::look::windows_tests::look_waits_as_long_for_an_app_as_an_action_does") {
     return;
   }
   let (window, lists) = window_with_lists(&[("First", 1)]);
@@ -734,7 +750,7 @@ fn look_waits_as_long_for_an_app_as_an_action_does() {
 
 #[test]
 fn look_loses_no_mark_that_somebody_holds() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_loses_no_mark_that_somebody_holds") {
+  if !apart::on_a_desktop_of_its_own("hands::look::windows_tests::look_loses_no_mark_that_somebody_holds") {
     return;
   }
   let window = nowhere();
@@ -768,7 +784,7 @@ fn look_loses_no_mark_that_somebody_holds() {
 
 #[test]
 fn look_ends_in_time_however_much_was_looked_inside() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_ends_in_time_however_much_was_looked_inside") {
+  if !apart::on_a_desktop_of_its_own("hands::look::windows_tests::look_ends_in_time_however_much_was_looked_inside") {
     return;
   }
   let (window, lists) = window_with_lists(&[("First", 6), ("Second", 6), ("Third", 6)]);
@@ -803,7 +819,9 @@ fn look_ends_in_time_however_much_was_looked_inside() {
 
 #[test]
 fn look_comes_to_what_was_asked_for_before_the_time_is_over() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_comes_to_what_was_asked_for_before_the_time_is_over") {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_comes_to_what_was_asked_for_before_the_time_is_over",
+  ) {
     return;
   }
   let (window, lists) = window_with_lists(&[("First", 6), ("Second", 6), ("Third", 6)]);
@@ -852,7 +870,9 @@ fn look_comes_to_what_was_asked_for_before_the_time_is_over() {
 
 #[test]
 fn look_comes_to_a_menu_when_the_window_takes_all_the_time() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_comes_to_a_menu_when_the_window_takes_all_the_time") {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_comes_to_a_menu_when_the_window_takes_all_the_time",
+  ) {
     return;
   }
   let (window, (lists, colours)) = window_with(|window| {
@@ -892,8 +912,9 @@ fn look_comes_to_a_menu_when_the_window_takes_all_the_time() {
 
 #[test]
 fn look_knows_what_has_the_focus_also_where_it_reads_no_further() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_knows_what_has_the_focus_also_where_it_reads_no_further")
-  {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_knows_what_has_the_focus_also_where_it_reads_no_further",
+  ) {
     return;
   }
   let (window, ()) = window_with(|window| {
@@ -925,7 +946,7 @@ fn look_knows_what_has_the_focus_also_where_it_reads_no_further() {
 #[test]
 fn look_takes_a_field_for_the_same_that_only_has_another_border_in_front() {
   if !apart::on_a_desktop_of_its_own(
-    "hands::look::tests::look_takes_a_field_for_the_same_that_only_has_another_border_in_front",
+    "hands::look::windows_tests::look_takes_a_field_for_the_same_that_only_has_another_border_in_front",
   ) {
     return;
   }
@@ -993,7 +1014,7 @@ fn look_takes_a_field_for_the_same_that_only_has_another_border_in_front() {
 #[test]
 fn look_does_not_take_a_button_that_comes_up_in_a_control_for_that_control() {
   if !apart::on_a_desktop_of_its_own(
-    "hands::look::tests::look_does_not_take_a_button_that_comes_up_in_a_control_for_that_control",
+    "hands::look::windows_tests::look_does_not_take_a_button_that_comes_up_in_a_control_for_that_control",
   ) {
     return;
   }
@@ -1039,7 +1060,7 @@ fn look_does_not_take_a_button_that_comes_up_in_a_control_for_that_control() {
 #[test]
 fn look_names_what_has_come_to_the_middle_of_a_control_also_after_a_wait() {
   if !apart::on_a_desktop_of_its_own(
-    "hands::look::tests::look_names_what_has_come_to_the_middle_of_a_control_also_after_a_wait",
+    "hands::look::windows_tests::look_names_what_has_come_to_the_middle_of_a_control_also_after_a_wait",
   ) {
     return;
   }
@@ -1072,7 +1093,9 @@ fn look_names_what_has_come_to_the_middle_of_a_control_also_after_a_wait() {
 
 #[test]
 fn look_gives_a_new_number_to_what_was_not_read_to_its_end() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_gives_a_new_number_to_what_was_not_read_to_its_end") {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_gives_a_new_number_to_what_was_not_read_to_its_end",
+  ) {
     return;
   }
   let (window, ()) = window_with(|window| {
@@ -1100,8 +1123,9 @@ fn look_gives_a_new_number_to_what_was_not_read_to_its_end() {
 
 #[test]
 fn look_blames_no_colours_where_something_unread_can_have_come() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_blames_no_colours_where_something_unread_can_have_come")
-  {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_blames_no_colours_where_something_unread_can_have_come",
+  ) {
     return;
   }
   let (window, lists) = window_with_lists(&[("First", 6), ("Second", 6), ("Third", 16)]);

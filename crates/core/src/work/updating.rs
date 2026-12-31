@@ -203,6 +203,10 @@ impl Updating {
     Timestamp::from_millisecond(looked).ok()
   }
 
+  pub fn is_under_way(&self) -> bool {
+    self.now.borrow().stands.is_under_way()
+  }
+
   pub fn is_installing(&self) -> bool {
     matches!(self.now.borrow().stands, Stands::Installing { .. })
   }

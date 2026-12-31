@@ -11,6 +11,7 @@ pub mod secrets;
 pub mod server_form;
 pub mod servers;
 mod start_with;
+mod storage;
 mod updates;
 pub mod usage;
 

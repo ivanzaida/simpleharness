@@ -81,9 +81,21 @@ programs runs, the installer changes nothing and says so. An older version is re
 
 Remove **simpleharness** under Installed apps in the settings of Windows. That leaves what is yours, and a new install finds it again:
 
-- **Chats and settings** lie in `%LOCALAPPDATA%\simpleharness`. To take them away too, delete this folder.
+- **Chats, settings and sign-ins** lie in one folder. Before you remove the app, look in Settings under General: **Storage** says which.
+  It is `data` beside `simpleharness.exe`, `%LOCALAPPDATA%\simpleharness` if you had an earlier version, or where you moved it. To take
+  them away too, delete this folder and `%LOCALAPPDATA%\simpleharness`, in which `data-folder.json` names it.
 - **Keys and tokens** are in Windows Credential Manager, under Windows Credentials. Their names begin with `simpleharness/`: open each
   and choose Remove.
+
+### Move your data
+
+**Move** in Settings under General, **Storage**, takes chats, settings, sign-ins and cache to another folder or drive. It waits for agents
+or stops them. Then the window closes and comes back twice: once to end the app's own browser and show how far the copying is, and once to
+open on the new folder. Everything is compared, and only then is the old folder deleted. If anything goes wrong before that, or you cancel,
+the app goes on with the old folder. If it had already closed to open on the new one, what was left there stays, and the app says where. A
+network drive is refused, and so are a project of the app and a drive that can't keep other people on the computer out, such as a stick
+with exFAT. If the folder is not there later, for its drive is not connected, the app says so and lets you try again or choose the folder.
+On a Mac the data stay in Application Support.
 
 ### Updates
 
@@ -103,7 +115,8 @@ kind of Windows, the time, and where in our own code it broke. Nothing in it com
 internet address without its end. **Crash reports** in Settings under General has "Always" and "Never" as well.
 
 If an update fails, the old version opens again and says why. If a new version is installed but does not start, go back to the one before.
-First find its package in `%LOCALAPPDATA%\simpleharness\updates\previous`: it has the older version in its name. Only if it is there, remove
+First find its package in `updates\previous` in the folder that **Storage** names, or `data-folder.json` in
+`%LOCALAPPDATA%\simpleharness` if the app does not open: it has the older version in its name. Only if it is there, remove
 **simpleharness** under Installed apps and open the package. On a Mac the package lies in
 `~/Library/Application Support/simpleharness/updates/previous`: open it and move the app to where the new one is. Your chats, keys and settings stay. The app puts the package of each version
 there that it installs, and before the next update looks whether it still is, byte for byte, the one that was signed.

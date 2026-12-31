@@ -4,13 +4,14 @@ use lurq::app::ctx::Ctx;
 use lurq::components::{Row, Text};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::ShrinkLimit;
+use lurq::layout::text_style::TextStyle;
 use lurq::node::dimension::Dimension;
 
 use crate::accounts::Said;
 use crate::bar::{self, Bar};
 use crate::i18n::Words;
 use crate::rows::{cut, noted};
-use crate::theme::{Shade, Space, Type, height};
+use crate::theme::{Shade, Space, Type, height, with_even_digits};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const LIMIT: f32 = 88.0;
@@ -157,7 +158,9 @@ pub(super) struct Widths {
 impl Widths {
   pub fn of(ctx: &Ctx, words: &Words, lines: &[Line]) -> Self {
     let (app, scale) = (ctx.app_ref(), ctx.theme().text_scale());
-    let measured = |text: &str| (app.measure_text(text, &Type::Label.style()).width * scale).ceil() + 1.0;
+    let wide = |text: &str, style: &TextStyle| (app.measure_text(text, style).width * scale).ceil();
+    let measured = |text: &str| wide(text, &Type::Label.style()) + 1.0;
+    let percent = wide(&words.percent_used(Some(100)), &with_even_digits(Type::Label));
     let extra = words.t("usage.extra");
     let names = lines.iter().filter_map(|line| line.of.as_deref()).chain([&*extra]);
     let longest = names.map(measured).fold(LIMIT, f32::max);
@@ -165,7 +168,7 @@ impl Widths {
     Self {
       limit: longest,
       least_limit: longest.min(LEAST_OF_A_LONG_LIMIT * scale),
-      percent: measured(&words.percent_used(Some(100))).max(PERCENT),
+      percent: percent.max(PERCENT),
       more: more.fold(MORE, f32::max),
     }
   }

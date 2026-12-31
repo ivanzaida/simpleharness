@@ -56,6 +56,10 @@ impl Shelf for Allowed {
     }
     tools
   }
+
+  fn why_not(&self, name: &str) -> Option<String> {
+    self.shelf.why_not(name)
+  }
 }
 
 #[cfg(test)]

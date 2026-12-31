@@ -81,14 +81,7 @@ impl Desk {
       let clock = clock.clone();
       runtime.spawn(async move { clock.tick().await })
     };
-    let answered = {
-      let (known, side) = (known.clone(), side.clone());
-      Effect::new(move || {
-        let asked = known.shown().get().asked.get();
-        side.asked(|question| asked.iter().any(|asked| asked.number == question));
-      })
-    };
-    let proposed = asking::opens_what_is_proposed(known.clone(), side.clone());
+    let proposed = asking::follows_what_is_proposed(known.clone(), side.clone());
     known.is_looked_at_in(window.clone());
     let wanted = Signal::new(None);
     let opened = opens_what_is_wanted(known.clone(), places.clone(), wanted.clone());
@@ -108,7 +101,7 @@ impl Desk {
       wanted,
       runtime,
       _ticking: AbortOnDropHandle::new(ticking),
-      _rules: vec![answered, proposed, opened],
+      _rules: vec![proposed, opened],
     }))
   }
 

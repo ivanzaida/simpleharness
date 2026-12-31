@@ -1,0 +1,41 @@
+{
+  "general": {
+    "counting": "Chats, settings, sign-ins and cache in {{folder}}",
+    "move": "Move",
+    "name": "App data",
+    "says": "Chats, settings, sign-ins and cache. {{size}} in {{folder}}",
+    "title": "Storage",
+    "waits": "Moves to {{folder}} when all is done."
+  },
+  "missing": {
+    "choose": "Choose folder",
+    "what_to_do": "{{why}}\nConnect its drive and try again, or choose where the folder is now."
+  },
+  "move": {
+    "free": "{{size}} free",
+    "from": "From",
+    "move": "Move",
+    "says": "Everything is moved, and simpleharness opens again. The old folder is deleted once all of it is in the new one.",
+    "title": "Move app data?",
+    "to": "To"
+  },
+  "moving": {
+    "begins": "simpleharness opens again by itself.",
+    "says": "{{size}}. simpleharness opens again by itself.",
+    "title": "Moving app data"
+  },
+  "not_moved": {
+    "stays": "It is where it was, with nothing missing.",
+    "title": "App data wasn’t moved"
+  },
+  "waits": {
+    "keep": "Keep waiting",
+    "nobody": "No agent works any more. The window closes for a moment and opens again here.",
+    "says": "What you start meanwhile is waited for too.",
+    "stop": "Stop everything and move",
+    "take_back": "Don’t move",
+    "title": "Move when these are done?",
+    "under_way": "Moving app data when these are done",
+    "when_done": "Move when done"
+  }
+}

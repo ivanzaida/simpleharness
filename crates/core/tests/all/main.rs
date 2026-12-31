@@ -43,6 +43,7 @@ mod servers;
 mod settings;
 mod sign_in;
 mod slash;
+mod storage;
 mod times;
 mod together;
 mod turn;

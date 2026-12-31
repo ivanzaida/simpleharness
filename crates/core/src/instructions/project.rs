@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use crate::tools::path::{Place, Workspace, holds_keys, open, plain};
+use crate::tools::path::{OwnData, Place, Workspace, holds_keys, open, plain};
 use crate::tools::text::{BYTE_ORDER_MARK, utf_8};
 
 const MOST: usize = 64 * 1024;
@@ -14,7 +14,7 @@ const MOST_OF_A_LINE: usize = 4 * 1024;
 
 const INTRODUCTION: &str = prompt!("instructions/rules");
 
-pub(super) fn rules(folder: &Path, trusted: &[PathBuf], data: Option<&Path>) -> Option<String> {
+pub(super) fn rules(folder: &Path, trusted: &[PathBuf], data: Option<&OwnData>) -> Option<String> {
   let files = files(&folders(folder, trusted, data));
   let parts: Vec<_> = files.iter().rev().flatten().map(Told::written).collect();
   (!parts.is_empty()).then(|| format!("{INTRODUCTION}\n\n{}", parts.join("\n\n")))
@@ -38,7 +38,7 @@ fn files(folders: &[Workspace]) -> Vec<Vec<Told>> {
 }
 
 /// Each is a workspace of its own, so that a link in it leads no further than into that folder or a trusted one.
-pub(crate) fn folders(project: &Path, trusted: &[PathBuf], data: Option<&Path>) -> Vec<Workspace> {
+pub(crate) fn folders(project: &Path, trusted: &[PathBuf], data: Option<&OwnData>) -> Vec<Workspace> {
   let opened = project.canonicalize().and_then(|project| {
     let above = project.ancestors().position(is_repository).unwrap_or(0);
     let folders = project.ancestors().take(above + 1);
