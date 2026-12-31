@@ -16,6 +16,7 @@ mod closing;
 mod command_line;
 mod crashed;
 mod details;
+mod devices;
 mod drawn_chat;
 mod drawn_rest;
 mod editing;

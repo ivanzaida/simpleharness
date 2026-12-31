@@ -16,6 +16,7 @@ pub use self::remove::{RemoveProject, RemoveProjectProps};
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::Known;
+use crate::known::connection::refusal;
 use crate::place::{Dialog, Opened, Place};
 
 pub fn add(desk: &Desk, errand: &Errand) {
@@ -54,6 +55,9 @@ fn choose(desk: &Desk, errand: &Errand, wanted: Wanted, asked: Option<Opened>) {
   let choosing = {
     let (desk, trusted_by) = (desk.clone(), wanted.trusted_by.clone());
     async move {
+      if let Some(name) = desk.known.elsewhere() {
+        return Err(refusal(told!("device.folder_there", name)));
+      }
       // Without a title Windows gives its own, in the language that the rest of its dialog has.
       let chosen = desk.outside.folder("", &desk.window).await;
       let Some(path) = chosen else {

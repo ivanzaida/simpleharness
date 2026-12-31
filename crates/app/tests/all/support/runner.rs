@@ -894,7 +894,11 @@ impl Service for Served {
   }
 }
 
-pub(super) struct Door(pub Arc<Here>);
+pub(super) struct Door {
+  pub here: Arc<Here>,
+  /// The name of the other computer, if the runner is on one.
+  pub elsewhere: Option<&'static str>,
+}
 
 impl Runner for Door {
   fn works_in(&self, folder: PathBuf) -> BoxFuture<'_, Result<(), Told>> {
@@ -905,7 +909,7 @@ impl Runner for Door {
       }
       is_named
     };
-    let found = match self.0.reach.send_if_modified(is_the_one) {
+    let found = match self.here.reach.send_if_modified(is_the_one) {
       true => Ok(()),
       false => Err(Told::said("No data here.")),
     };
@@ -913,12 +917,16 @@ impl Runner for Door {
   }
 
   fn name(&self) -> &str {
-    "This PC"
+    self.elsewhere.unwrap_or("This PC")
+  }
+
+  fn is_on_this_computer(&self) -> bool {
+    self.elsewhere.is_none()
   }
 
   fn reach(&self) -> BoxFuture<'_, Result<Way, RunnerError>> {
     Box::pin(async move {
-      let mut reach = self.0.reach.subscribe();
+      let mut reach = self.here.reach.subscribe();
       let how = reach.wait_for(|reach| *reach != Reach::Waits).await;
       let name = self.name().to_owned();
       match how.as_deref() {
@@ -935,9 +943,9 @@ impl Runner for Door {
       }
       drop(how);
       let (window, runner) = tokio::io::duplex(1 << 16);
-      let mut inside = self.0.inside();
+      let mut inside = self.here.inside();
       let served = Served {
-        here: self.0.clone(),
+        here: self.here.clone(),
         life: inside.life,
       };
       let serving = tokio::spawn(serve_one(way(runner), Arc::new(served)));
@@ -948,7 +956,7 @@ impl Runner for Door {
   }
 }
 
-fn way(end: tokio::io::DuplexStream) -> Way {
+pub(super) fn way(end: tokio::io::DuplexStream) -> Way {
   let (incoming, outgoing) = tokio::io::split(end);
   Way {
     incoming: Box::new(incoming),
