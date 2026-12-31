@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde_json::{Map, Value};
 
-use crate::hands::{Button, Point, Trouble};
+use crate::hands::{Area, Button, Point, Trouble};
 
 const WAIT: f64 = 10.0;
 const MOST_CLICKS: f64 = 3.0;
@@ -14,11 +14,19 @@ pub enum Spot {
   Point(Point),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum View {
+  Auto,
+  Text,
+  Overview,
+  Detail(Area),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
   Look {
     inside: Option<u32>,
-    picture: bool,
+    picture: View,
   },
   Press(u32),
   Set(u32, String),
@@ -71,13 +79,12 @@ impl Reader<'_> {
         let [options] = self.arguments(given)?;
         let options = self.options(options, &["inside", "picture"])?;
         let picture = match options.get("picture") {
-          None => false,
-          Some(Value::Bool(picture)) => *picture,
-          Some(other) => return Err(self.wrong("`picture` as true or false", other)),
+          None => View::Auto,
+          Some(Value::Bool(false)) => View::Text,
+          Some(Value::Bool(true)) => View::Overview,
+          Some(Value::Array(rect)) => View::Detail(Self::rectangle(rect)?),
+          Some(other) => return Err(self.wrong("`picture` as true, false or [x, y, width, height]", other)),
         };
-        if picture && !self.sees {
-          return Err(self.no_pictures());
-        }
         Step::Look {
           inside: options.get("inside").map(|inside| self.control(inside)).transpose()?,
           picture,
@@ -210,6 +217,23 @@ impl Reader<'_> {
 
   fn control(&self, value: &Value) -> Read<u32> {
     number(value).ok_or_else(|| self.wrong("the number of a control, as a look shows it", value))
+  }
+
+  fn rectangle(rect: &[Value]) -> Read<Area> {
+    let integer = |v: &Value| match v {
+      Value::Number(_) => i32::try_from(number(v)?).ok(),
+      _ => None,
+    };
+    if let [x, y, w, h] = rect
+      && let [Some(x), Some(y), Some(width), Some(height)] = [x, y, w, h].map(integer)
+      && width > 0
+      && height > 0
+    {
+      return Ok(Area { x, y, width, height });
+    }
+    Err(refused(
+      "`picture` takes [x, y, width, height] in whole pixels, with positive width and height.".into(),
+    ))
   }
 
   fn spot(&self, value: &Value) -> Read<Spot> {

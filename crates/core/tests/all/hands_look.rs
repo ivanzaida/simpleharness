@@ -653,6 +653,27 @@ fn look_shows_what_an_app_draws_itself() {
   assert_eq!(aim.handle, handle);
   assert!(matches!(stage.aim(&window, point(width, 0)), Err(Trouble::Refused(_))));
 
+  let area = Area {
+    x: width as i32 / 8,
+    y: height as i32 * 5 / 8,
+    width: width as i32 * 3 / 4,
+    height: height as i32 / 4,
+  };
+  let detail = stage.look_at(&window, &Wanted {
+    picture: Some(LARGEST),
+    detail: Some((seen.mark, area)),
+    ..Wanted::default()
+  });
+  let image = image::load_from_memory(&detail.picture.unwrap().image.bytes).unwrap().into_rgb8();
+  assert!(image.width() > area.width as u32);
+  assert_eq!(colours(&image), [[255, 0, 0], [255, 255, 255]]);
+  let in_detail = Target::Point {
+    at: Point { x: image.width() as i32 / 6, y: image.height() as i32 / 2 },
+    seen: detail.mark,
+  };
+  let aimed = stage.aim(&window, in_detail).unwrap().point;
+  assert!((aimed.x - aim.point.x).abs() <= 3 && (aimed.y - aim.point.y).abs() <= 3);
+
   made::keep_from_pictures(over);
   let over = stage.own(over);
   let wanted = Wanted {
@@ -684,6 +705,7 @@ fn look_shows_what_an_app_draws_itself() {
     "{blind}"
   );
   assert_eq!(stage.aim(&window, drawn).unwrap_err(), looks_different());
+  assert_eq!(stage.aim(&window, in_detail).unwrap_err(), looks_different());
   assert!(stage.aim(&window, white).is_ok());
 }
 

@@ -176,6 +176,8 @@ pub struct Picture {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Wanted {
   pub picture: Option<Largest>,
+  /// In pixels of the last picture delivered to this agent for this window.
+  pub detail: Option<(Mark, Area)>,
   pub inside: Option<u32>,
   /// In any case of its letters, and in the whole window, whatever is looked inside.
   pub sought: Option<String>,

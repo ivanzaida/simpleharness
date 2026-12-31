@@ -63,7 +63,18 @@ does goes through the same check as a call of any other tool.
   you and in the log. It is not blacked out in a picture: whoever allows an app shows the agent what stands in its window.
   The memory of the chat has no picture of a window. In it, and in the end of the chat that is sent for a suggested message, every secret of
   yours is `[hidden]`, also one that you have added after the agent saw it.
-- **A picture** has the size that the model can take without loss, and its points are counted in that picture.
+- **Pictures.** `win.look()` gives text. When a shown look cannot read the whole window, the answer can add an overview.
+  For text alone on a read, use `win.look({ picture: false })`. After a single action the answer can skip the final picture
+  when a complete reading shows the new value or state of the control. A point, several actions, an uncertain result or a new
+  dialog still calls for a picture where available.
+  `show(win.look({ picture: true }))` asks for an overview, at most 768 pixels on its longer side.
+- **A closer look.** In the next call, `show(win.look({ picture: [20, 10, 120, 80] }))` takes a fresh picture of a rectangle
+  starting at (20, 10), 120 pixels wide and 80 high in the last picture shown for this window. The detail keeps the original
+  resolution up to the model's limits. Count points from the top left of the last picture shown, including a detail.
+  Ask for another overview to see the whole window again.
+- **Older pictures.** When simpleharness talks to a chat API directly, it keeps up to six recent pictures from `computer` in
+  the request. Above that it keeps the newest four and always includes the whole current round. The earlier text stays with a
+  note about the pictures left out. The saved chat keeps the pictures. Other clients manage their own history.
 
 ## What you see of it
 

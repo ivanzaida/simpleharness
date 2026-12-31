@@ -338,12 +338,12 @@ async fn computer_goes_from_a_call_to_the_window_and_back() {
     format!(
       "{NOTES}\n[Picture 1: \"a.txt\" of Notes, 400 x 300]\n\n\
        Changed in \"a.txt\" of Notes:\nWith the same number as before: field \"Name\" = \"typed\"\n\n\
-       With the mouse and keyboard of the user: line 3 set 2.\n\n[Picture 2: \"a.txt\" of Notes, 400 x 300]"
+       With the mouse and keyboard of the user: line 3 set 2."
     )
   );
   assert!(!answer.failed);
   let pictures: Vec<_> = answer.images.iter().map(|picture| &*picture.bytes).collect();
-  assert_eq!(pictures, [b"a.txt", b"a.txt"]);
+  assert_eq!(pictures, [b"a.txt"]);
   let app = MadeUp::new().app("Notes");
   assert_eq!(chat.asked(), [Wish::App(app.clone()), Wish::MouseAndKeyboard(app)]);
 

@@ -53,6 +53,36 @@ pub struct Scene {
   pub corner: Point,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Frame {
+  source: Area,
+  pub size: (u32, u32),
+}
+
+impl Frame {
+  fn section(self, area: Area) -> Result<Area, Trouble> {
+    let bounds = |start: i32, length: i32, small: u32, large: i32| {
+      let start = u64::try_from(start).ok()?;
+      let length = u64::try_from(length).ok()?;
+      let (small, large) = (u64::from(small), large as u64);
+      if length == 0 || start + length > small {
+        return None;
+      }
+      let first = start * large / small;
+      let end = ((start + length) * large).div_ceil(small);
+      Some((first as i32, (end - first) as i32))
+    };
+    let (x, width) = bounds(area.x, area.width, self.size.0, self.source.width).ok_or(Trouble::Changed)?;
+    let (y, height) = bounds(area.y, area.height, self.size.1, self.source.height).ok_or(Trouble::Changed)?;
+    Ok(Area {
+      x: self.source.x + x,
+      y: self.source.y + y,
+      width,
+      height,
+    })
+  }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tiles {
   tiles: Vec<u32>,
@@ -206,13 +236,38 @@ impl Scene {
     }
   }
 
-  pub fn picture(self, largest: Largest) -> Result<Picture, Trouble> {
+  pub(super) fn picture(
+    self,
+    largest: Largest,
+    detail: Option<(&Tiles, Frame, Area)>,
+  ) -> Result<(Picture, Frame), Trouble> {
     let failed = |why: &dyn std::fmt::Display| Trouble::Refused(format!("The picture could not be made: {why}."));
-    let (width, height) = (self.width as u32, self.height as u32);
-    let mut bytes = Vec::with_capacity(self.pixels.len() * 3);
-    for pixel in &self.pixels {
-      let [red, green, blue, _] = pixel.to_le_bytes();
-      bytes.extend_from_slice(&[red, green, blue]);
+    let source = match detail {
+      None => Area {
+        x: 0,
+        y: 0,
+        width: self.width as i32,
+        height: self.height as i32,
+      },
+      Some((tiles, frame, area)) => {
+        if tiles.size != (self.width, self.height) || tiles.corner != self.corner {
+          return Err(Trouble::Changed);
+        }
+        frame.section(area)?
+      }
+    };
+    let (width, height) = (source.width as u32, source.height as u32);
+    let mut bytes = Vec::with_capacity(width as usize * height as usize * 3);
+    for row in self
+      .pixels
+      .chunks_exact(self.width)
+      .skip(source.y as usize)
+      .take(height as usize)
+    {
+      for pixel in &row[source.x as usize..][..width as usize] {
+        let [red, green, blue, _] = pixel.to_le_bytes();
+        bytes.extend_from_slice(&[red, green, blue]);
+      }
     }
     let image = RgbImage::from_raw(width, height, bytes).ok_or_else(|| failed(&"its size is wrong"))?;
     let mut image = DynamicImage::from(image);
@@ -221,14 +276,15 @@ impl Scene {
       image = image.resize_exact(fits.0, fits.1, FilterType::Lanczos3);
     }
     let (format, bytes) = pack(image, ImageFormat::Png).map_err(|error| failed(&error))?;
-    Ok(Picture {
+    let picture = Picture {
       image: Image {
         media_type: format.to_mime_type().into(),
         bytes: bytes.into(),
       },
       width: fits.0,
       height: fits.1,
-    })
+    };
+    Ok((picture, Frame { source, size: fits }))
   }
 }
 
@@ -304,12 +360,16 @@ impl Tiles {
     }
   }
 
-  pub fn place_in_the_window(&self, in_the_picture: Point, (width, height): (u32, u32)) -> Option<Point> {
+  pub(super) fn place_in_the_window(&self, in_the_picture: Point, frame: Frame) -> Option<Point> {
+    let Frame {
+      source,
+      size: (width, height),
+    } = frame;
     let is_in = (0..width as i32).contains(&in_the_picture.x) && (0..height as i32).contains(&in_the_picture.y);
-    let back = |at: i32, small: u32, large: usize| ((f64::from(at) + 0.5) * large as f64 / f64::from(small)) as i32;
+    let back = |at: i32, small: u32, large: i32| ((f64::from(at) + 0.5) * f64::from(large) / f64::from(small)) as i32;
     is_in.then(|| Point {
-      x: back(in_the_picture.x, width, self.size.0) + self.corner.x,
-      y: back(in_the_picture.y, height, self.size.1) + self.corner.y,
+      x: back(in_the_picture.x, width, source.width) + source.x + self.corner.x,
+      y: back(in_the_picture.y, height, source.height) + source.y + self.corner.y,
     })
   }
 }
@@ -367,7 +427,7 @@ mod tests {
     let (width, height) = fit(4000, 2000, largest(4000, 80_000));
     assert!(width * height <= 80_000 && width == 400, "{width} x {height}");
     assert_eq!(fit(4000, 1, largest(100, 100)), (100, 1));
-    let picture = scene(plain(RED, 40, 20)).picture(largest(20, 1000)).unwrap();
+    let (picture, _) = scene(plain(RED, 40, 20)).picture(largest(20, 1000), None).unwrap();
     let image = image::load_from_memory(&picture.image.bytes).unwrap().into_rgb8();
     assert_eq!((picture.width, picture.height), (20, 10));
     assert_eq!((image.dimensions(), image.get_pixel(5, 5).0), ((20, 10), [255, 0, 0]));
@@ -407,15 +467,39 @@ mod tests {
       (window, plain(RED, 400, 300)),
       (area(0, 100, 100, 100), plain(RED, 100, 100)),
     ];
-    let tiles = put_together(window, &shots).tiles();
+    let scene = || put_together(window, &shots);
+    let tiles = scene().tiles();
+    let limit = Largest {
+      side: 250,
+      pixels: 100_000,
+    };
+    let (_, frame) = scene().picture(limit, None).unwrap();
     let place = |x, y| {
       tiles
-        .place_in_the_window(Point { x, y }, (250, 150))
+        .place_in_the_window(Point { x, y }, frame)
         .map(|place| (place.x, place.y))
     };
     assert_eq!(place(50, 0), Some((1, 1)));
     assert_eq!(place(249, 149), Some((399, 299)));
     assert_eq!(place(0, 0), Some((-99, 1)));
     assert_eq!([place(250, 0), place(0, 150), place(-1, 0)], [None; 3]);
+    let detail = Some((&tiles, frame, area(40, 10, 30, 40)));
+    let (image, crop) = scene().picture(limit, detail).unwrap();
+    assert_eq!((image.width, image.height), (60, 80));
+    assert_eq!(
+      tiles.place_in_the_window(Point::default(), crop),
+      Some(Point { x: -20, y: 20 })
+    );
+    let (_, nested) = scene()
+      .picture(limit, Some((&tiles, crop, area(55, 70, 5, 10))))
+      .unwrap();
+    assert_eq!(
+      tiles.place_in_the_window(Point { x: 4, y: 9 }, nested),
+      Some(Point { x: 39, y: 99 })
+    );
+    assert!(matches!(
+      put_together(window, &shots[..1]).picture(limit, detail),
+      Err(Trouble::Changed)
+    ));
   }
 }

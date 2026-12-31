@@ -178,6 +178,10 @@ impl Node {
     }
   }
 
+  pub(in crate::hands) fn shows_whole_value(&self) -> bool {
+    !self.value_goes_on && !self.is_unread && self.value.as_ref().is_none_or(|value| value.len() <= LONGEST_VALUE)
+  }
+
   pub fn line(&self) -> String {
     let number = self.number;
     let how = |what| match what {

@@ -177,7 +177,7 @@ struct Moment {
   popups: Vec<(Handle, Area)>,
   tree: Rc<Tree>,
   tiles: Option<Rc<Tiles>>,
-  picture_size: Option<(u32, u32)>,
+  frame: Option<picture::Frame>,
   is_front: bool,
 }
 
@@ -301,8 +301,21 @@ impl Look for Eyes {
     match scene {
       Some(Ok(scene)) => {
         moment.tiles = Some(Rc::new(scene.tiles()));
-        picture = wanted.picture.map(|largest| scene.picture(largest)).transpose()?;
-        moment.picture_size = picture.as_ref().map(|picture| (picture.width, picture.height));
+        if let Some(largest) = wanted.picture {
+          let previous = wanted.detail.map(|(mark, _)| self.then(window, mark)).transpose()?;
+          let detail = match (&previous, wanted.detail) {
+            (Some(then), Some((_, area))) if then.popups == moment.popups => Some((
+              then.tiles.as_deref().ok_or(Trouble::Changed)?,
+              then.frame.ok_or(Trouble::Changed)?,
+              area,
+            )),
+            (None, None) => None,
+            _ => return Err(Trouble::Changed),
+          };
+          let (image, frame) = scene.picture(largest, detail)?;
+          moment.frame = Some(frame);
+          picture = Some(image);
+        }
       }
       Some(Err(why)) if wanted.picture.is_some() => {
         let why = match why {
@@ -1100,7 +1113,7 @@ impl Eyes {
       && last.popups == moment.popups
       && last.is_front == moment.is_front
       && last.tiles == moment.tiles
-      && moment.picture_size.is_none()
+      && moment.frame.is_none()
     {
       return *mark;
     }
@@ -1131,13 +1144,13 @@ impl Eyes {
   }
 
   fn aim_at_point(&mut self, then: &Moment, now: &Now, point: Point, check: &mut PointCheck) -> Result<Aim, Trouble> {
-    let (Some(tiles), Some(size)) = (&then.tiles, then.picture_size) else {
+    let (Some(tiles), Some(frame)) = (&then.tiles, then.frame) else {
       return Err(Trouble::Refused(
         "A point is counted in the last picture, and there was none. Look with a picture first.".into(),
       ));
     };
     let Some(place) = then.place(point) else {
-      let (width, height) = size;
+      let (width, height) = frame.size;
       return Err(Trouble::Refused(format!(
         "[{}, {}] is outside of the picture, which has {width} x {height} pixels.",
         point.x, point.y
@@ -1274,7 +1287,7 @@ impl Moment {
       popups: popup_places(&now.attached),
       tree: now.tree.clone(),
       tiles: None,
-      picture_size: None,
+      frame: None,
       is_front: now.is_front(),
     }
   }
@@ -1284,10 +1297,7 @@ impl Moment {
   }
 
   fn place(&self, in_the_picture: Point) -> Option<Point> {
-    self
-      .tiles
-      .as_ref()?
-      .place_in_the_window(in_the_picture, self.picture_size?)
+    self.tiles.as_ref()?.place_in_the_window(in_the_picture, self.frame?)
   }
 }
 

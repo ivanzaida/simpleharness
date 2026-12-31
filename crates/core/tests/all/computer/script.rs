@@ -166,7 +166,20 @@ fn computer_says_what_is_wrong_with_an_argument() {
     ),
     (
       "win.look({ picture: 1 })",
-      "`look` takes `picture` as true or false, not 1.",
+      "`look` takes `picture` as true, false or [x, y, width, height], not 1.",
+    ),
+    (
+      "win.look({ picture: [0, 2, 0, 5] })",
+      "`picture` takes [x, y, width, height]",
+    ),
+    (
+      "win.look({ picture: [0, 2.1, 4, 5] })",
+      "`picture` takes [x, y, width, height]",
+    ),
+    ("win.look({ picture: [399, 2, 2, 5] })", "The detail must fit"),
+    (
+      "win.look({ picture: [0, -1, 4, 5] })",
+      "`picture` takes [x, y, width, height]",
     ),
     (
       "win.set(2, {})",
@@ -486,11 +499,19 @@ fn computer_lets_no_agent_click_by_what_another_has_seen() {
 fn computer_counts_a_point_in_the_last_picture_that_was_in_an_answer() {
   let (world, _) = notes();
   let mut hands = Hands::seeing(&world);
+  let detail = format!("{WINDOW} show(win.look({{ picture: [2, 3, 30, 20] }}))");
+  assert!(hands.fails(&detail).contains("Show a picture of this window first"));
   // The model has not seen it when it writes the click.
   let said = hands.fails(&format!(
     "{WINDOW} show(win.look({{ picture: true }})); win.click([10, 10])"
   ));
   assert!(said.contains("You have seen no picture of this window yet"), "{said}");
+  assert!(hands.says(&detail).contains("30 x 20"));
+  assert!(
+    hands
+      .fails(&format!("{WINDOW} win.click([30, 10])"))
+      .contains("outside")
+  );
   hands.says(&format!("{WINDOW} win.click([10, 10])"));
 
   let mut hands = Hands::seeing(&world);
@@ -507,6 +528,7 @@ fn computer_counts_a_point_in_the_last_picture_that_was_in_an_answer() {
     "win.click([10, 10])",
     "win.click('Save')",
     "win.look({ picture: true })",
+    "win.look({ picture: [1, 2, 3, 4] })",
     "win.look({ deep: 1 })",
   ] {
     let said = blind.fails(&format!("{WINDOW} {code}"));
@@ -514,6 +536,35 @@ fn computer_counts_a_point_in_the_last_picture_that_was_in_an_answer() {
   }
   let end = blind.run(&format!("{WINDOW} win.look(); win.press(3)"));
   assert!(end.pictures.is_empty() && !end.failed, "{end:?}");
+}
+
+#[test]
+fn computer_sends_an_overview_unless_the_controls_confirm_the_result() {
+  let world = MadeUp::new();
+  let mut window = world.window(&world.app("Notes"), "wide", []);
+  world.closes(&window);
+  window.place.width = 1600;
+  world.has_window(window, [field("Name", "old"), button("Save")]);
+  let mut hands = Hands::seeing(&world);
+  let shown = hands.says(&format!("{WINDOW} show(win.look({{ picture: true }}))"));
+  assert!(shown.contains("768 x"), "{shown}");
+  let changed = hands.run(&format!("{WINDOW} win.set(2, 'new')"));
+  assert!(
+    changed.text.contains("\"Name\" = \"new\"") && changed.pictures.is_empty() && !changed.failed,
+    "{changed:?}"
+  );
+  let stale = hands.fails(&format!("{WINDOW} win.click([10, 10])"));
+  assert!(stale.contains("The window has changed"), "{stale}");
+  hands.says(&format!("{WINDOW} show(win.look({{ picture: true }}))"));
+  let mixed = hands.run(&format!("{WINDOW} win.click([10, 10]); win.set(2, 'again')"));
+  assert!(!mixed.failed && mixed.pictures.len() == 1, "{mixed:?}");
+  let unclear = hands.run(&format!("{WINDOW} win.set(2, 'more'); win.press(3)"));
+  assert!(
+    !unclear.failed && unclear.text.contains("768 x") && unclear.pictures.len() == 1,
+    "{unclear:?}"
+  );
+  let failed = hands.run(&format!("{WINDOW} win.set(2, 'other'); throw Error('oops')"));
+  assert!(failed.failed && failed.pictures.len() == 1, "{failed:?}");
 }
 
 #[test]
@@ -787,9 +838,15 @@ fn computer_says_once_that_there_is_no_picture_and_only_to_whoever_sees_them() {
     format!("{nothing} You cannot see it, so ask the user.\n{drawing}")
   );
   let mut seeing = Hands::seeing(&world);
+  let hidden = seeing.run(&format!("{WINDOW} win.look()"));
+  assert!(hidden.pictures.is_empty());
+  let text = seeing.run(&format!("{WINDOW} show(win.look({{picture:false}}))"));
+  assert!(text.pictures.is_empty());
+  let hidden = seeing.run(&format!("{WINDOW} show(win.look({{picture:false}})); win.look()"));
+  assert!(hidden.pictures.is_empty());
   assert_eq!(
     seeing.says(LOOK),
-    format!("{nothing} Only a picture shows it.\n{drawing}")
+    format!("{nothing} Only a picture shows it.\n{drawing}\n\n[Picture 1: \"drawing\" of Notes, 400 x 300]")
   );
   world.is_kept_from_pictures(&window);
   let said = seeing.says(&format!("{WINDOW} show(win.look({{ picture: true }}))"));

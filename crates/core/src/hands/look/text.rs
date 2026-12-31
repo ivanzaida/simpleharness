@@ -348,6 +348,15 @@ pub fn with_their_cards(tree: &Tree, those: &[usize], room: usize) -> (String, u
 }
 
 pub fn changes(then: &Tree, now: &Tree, in_this_answer: &HashMap<u32, String>, room: usize) -> String {
+  report(then, now, in_this_answer, room).0
+}
+
+pub(in crate::hands) fn report(
+  then: &Tree,
+  now: &Tree,
+  in_this_answer: &HashMap<u32, String>,
+  room: usize,
+) -> (String, bool) {
   let [was_shown, is_shown] = [then, now].map(|tree| shown(tree, None));
   let before = then.nodes.iter().zip(&was_shown).filter(|(_, was_shown)| **was_shown);
   let mut before: HashMap<u32, String> = before.map(|(node, _)| (node.number, node.line())).collect();
@@ -382,11 +391,11 @@ pub fn changes(then: &Tree, now: &Tree, in_this_answer: &HashMap<u32, String>, r
     }
     let line = format!("With the same number as before: {}\n", node.line_without_its_number());
     if text.len() + line.len() > room {
-      return text + "... and more that has the same number as before.\n";
+      return (text + "... and more that has the same number as before.\n", false);
     }
     text += &line;
   }
-  text
+  (text, left_out == 0)
 }
 
 fn but_for_the_focus(line: &str) -> String {

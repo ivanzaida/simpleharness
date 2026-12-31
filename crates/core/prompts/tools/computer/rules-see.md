@@ -1,1 +1,1 @@
-- A control is better than a point.
+- Prefer a control to a point. Expect an overview for incomplete controls or uncertain results, text alone for a confirmed change. Ask for a detail for small targets. Use each picture only in a later call.
