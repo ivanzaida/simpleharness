@@ -230,7 +230,7 @@ async fn wrong_codes_use_a_code_up_and_in_the_end_there_is_none() {
 }
 
 #[tokio::test]
-async fn a_page_of_another_site_and_too_long_a_message_are_refused() {
+async fn a_browser_and_too_long_a_message_are_refused() {
   let place = place("site").await;
   let mut request = place.address.clone().into_client_request().unwrap();
   request.headers_mut().insert("origin", "https://evil.example".parse().unwrap());

@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::http::header::{HOST, ORIGIN};
+use axum::http::header::ORIGIN;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
@@ -28,12 +28,9 @@ const TAKES_WITHIN: Duration = Duration::from_secs(10);
 type Ends = Result<(), &'static str>;
 
 pub async fn connect(State(relay): State<Arc<Relay>>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
-  if let Some(origin) = headers.get(ORIGIN).and_then(|origin| origin.to_str().ok()) {
-    let host = headers.get(HOST).and_then(|host| host.to_str().ok());
-    let from = origin.split_once("://").map(|(_, from)| from);
-    if from != host {
-      return StatusCode::FORBIDDEN.into_response();
-    }
+  // Only a browser says where it comes from, and none of ours is one.
+  if headers.contains_key(ORIGIN) {
+    return StatusCode::FORBIDDEN.into_response();
   }
   let Ok(place) = relay.room.clone().try_acquire_owned() else {
     return StatusCode::SERVICE_UNAVAILABLE.into_response();

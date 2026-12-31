@@ -1,4 +1,4 @@
-//! What goes inside a web push, whose own encryption rests on P-256 alone. The key came over a session.
+//! What goes inside a notice, so that neither the relay nor the service that delivers it can read it. The key came over a session.
 
 use chacha20poly1305::aead::{Aead, AeadCore, KeyInit, OsRng};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};

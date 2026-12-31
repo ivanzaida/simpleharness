@@ -2,7 +2,6 @@
 
 mod connection;
 pub mod list;
-mod page;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -96,7 +95,6 @@ impl Relay {
     Router::new()
       .route("/connect", get(connection::connect))
       .route("/health", get(|| async { "ok" }))
-      .fallback(page::page)
       .with_state(self.clone())
   }
 
