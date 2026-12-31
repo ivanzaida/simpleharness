@@ -1304,9 +1304,16 @@ and its helpers is on the page `Worktrees and Helpers`.
   value of one of them cannot be read, is gone or is damaged, nothing is asked at all.
 - "Suggest my next message" under General turns it off, and then nothing is asked.
 
+**A side pane with tabs, and a terminal in it**, decided by the user on 2026-12-31, for the first version. Drawn on the page `Side Pane`,
+with its rules on `Item Sidebar`.
+
+- The details stay in the chat while something is open beside it, and the width of the pane is dragged. How both behave is under "Window":
+  "Details", "Side pane", "Terminal" and "Narrow window".
+- It is built in the issues below `SH-323`, and after those the terminal, `SH-28`.
+
 ## Not in the first version
 
-A task list pane (the plan is shown in the chat). The terminal in the side pane, which is drawn already: `SH-28`.
+A task list pane (the plan is shown in the chat).
 
 A search in what was said in your chats: it finds them by their name and project only.
 
