@@ -809,7 +809,8 @@ impl Lines {
     let was_at = before.iter().position(|item| item.name() == row.name);
     let lent = was_at.map_or(0.0, |was_at| lent_above(items, at) - lent_above(&before, was_at));
     row.below_the_edge += lent;
-    if number > 0 {
+    // Unless lurq is asked to go there, it puts the edge back.
+    if number > 0 || lent != 0.0 {
       let top = items[..at].iter().map(|item| item.height(&self.reading)).sum();
       self.reading.goes_to(&row, top);
     }

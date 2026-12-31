@@ -612,7 +612,7 @@ fn small_pictures_that_join_a_line_do_not_move_the_words_one_reads_below_it() {
   chat.begins(&scene::codex());
   reads(&mut chat, [1, 2]);
   let thought: String = (0..60).map(|number| format!("Clue {number} is a line.\n\n")).collect();
-  chat.step(Step::Thought(thought.into()));
+  chat.step(Step::Thought(thought));
   chat.ends_at(scene::now());
   let stage = with(chat);
   let mut screen = opened(&stage);
@@ -625,11 +625,24 @@ fn small_pictures_that_join_a_line_do_not_move_the_words_one_reads_below_it() {
   screen.settle();
   let (view, stood) = (screen.bounds("lines"), screen.bounds(&words));
   assert!(stood.y < view.y && stood.y + stood.height > view.y);
+  screen.hold_still();
+  // The bounds are those after the frame, and it can have been drawn elsewhere.
+  let letters = |screen: &Screen<'_>| {
+    let list = screen.drawn();
+    let all = list.glyphs.iter().map(|glyph| (glyph.x, glyph.y));
+    let is_read = |(x, y): &(f32, f32)| {
+      (stood.x..stood.x + stood.width).contains(x) && (view.y..view.y + view.height / 2.0).contains(y)
+    };
+    all.filter(is_read).collect::<Vec<_>>()
+  };
+  let read = letters(&screen);
+  assert!(!read.is_empty());
   stage.chat(CSV, |chat| chat.text("Found it."));
   for _ in 0..3 {
     stage.backstage.settle();
     screen.turn();
     assert_eq!(screen.bounds(&words).y, stood.y);
+    assert_eq!(letters(&screen), read);
   }
   screen.settle();
   assert_eq!(screen.bounds(&words).y, stood.y);
