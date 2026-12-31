@@ -9,7 +9,7 @@ use lurq::node::color::Color;
 use serde_json::json;
 use simpleharness::chat::attached::{Attaching, Read};
 use simpleharness::known::{Attached, OpenChat, Opening, Said};
-use simpleharness::place::{Dialog, Page, Pane, Place, Room, Seen};
+use simpleharness::place::{Dialog, Page, Pane, Place, Seen};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{ChatId, Message, Question};
 use simpleharness_link::messages::{Ask, With};
@@ -26,7 +26,7 @@ use crate::support::scene::{
   self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, Far, NOTES_SITE, OLLAMA, OPENROUTER, PARSER, PHOTO_SORTER, ROUTES,
   codex, csv, now,
 };
-use crate::support::screen::Screen;
+use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::{Reach, Stage};
 use crate::support::world::{World, refusal};
 
@@ -1281,13 +1281,10 @@ fn message_box_has_the_line_of_the_changes_while_nothing_else_shows_them() {
   side.details().set(true);
   screen.settle();
   assert!(!screen.is_there(CHANGES));
-  side.room().set(Room {
-    details: false,
-    ..Room::default()
-  });
+  screen.resize(900, SIZE.1);
   screen.settle();
   assert!(screen.is_there(CHANGES), "there is no room for the details");
-  side.room().set(Room::default());
+  screen.resize(SIZE.0, SIZE.1);
   let file = Pane::File {
     path: "src/import/csv.rs".to_owned(),
   };

@@ -489,6 +489,7 @@ pub struct Unfolds {
 struct Unfolded {
   first: usize,
   above: f32,
+  lasts: Option<Duration>,
   is_still: bool,
   comes: Option<Shown>,
   shows_its_end: bool,
@@ -514,6 +515,11 @@ impl Unfolds {
 
   pub fn above(mut self, above: f32) -> Self {
     self.shown.above = above;
+    self
+  }
+
+  pub fn within(mut self, lasts: Option<Duration>) -> Self {
+    self.shown.lasts = lasts;
     self
   }
 
@@ -708,6 +714,7 @@ impl Component for Unfolding {
     let &Unfolded {
       first,
       above,
+      lasts: within,
       is_still,
       moves_unseen,
       ..
@@ -740,8 +747,8 @@ impl Component for Unfolding {
         let seen = self.comes.and(self.now.as_ref()).map(|now| now.get().seen);
         *self.folds_from() = seen.filter(|seen| *seen < 1.0);
       }
-      let folds = folds_within.unwrap_or(FOLDS);
-      let lasts = if is_open { OPENS } else { folds };
+      let folds = folds_within.or(within).unwrap_or(FOLDS);
+      let lasts = if is_open { within.unwrap_or(OPENS) } else { folds };
       self.moved.begins(from.min(self.moved.most_that_is_seen()), 0.0, lasts);
       self.frames.start();
       if let Some(tells) = &self.tells {
@@ -764,7 +771,10 @@ impl Component for Unfolding {
       false => room.clip(),
     };
     let fades = match is_open {
-      true => fades().duration(PASSES_OVER).delay(CONTENT_COMES_AFTER),
+      true => {
+        let left = within.unwrap_or(OPENS).saturating_sub(CONTENT_COMES_AFTER);
+        fades().duration(PASSES_OVER.min(left)).delay(CONTENT_COMES_AFTER)
+      }
       false => fades().duration(GOES),
     };
     let room = if is_still || is_out_of_view {
