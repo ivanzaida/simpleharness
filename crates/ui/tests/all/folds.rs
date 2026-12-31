@@ -337,19 +337,16 @@ fn folds_hold_the_button_while_they_open_and_when_they_are_turned_round() {
 }
 
 #[test]
-fn folds_let_the_button_go_down_before_the_first_new_row_leaves_the_view() {
+fn folds_let_the_button_go_down_if_not_all_new_rows_have_room_above_it() {
   let mut screen = in_a_scrolled_column(20, false);
+  let stood = screen.bounds("before").y;
   screen.click("more-helpers");
-  let mut button = 90.0;
   for frame in 0..20 {
     screen.after(FRAME);
-    let now = screen.bounds("more-helpers").y;
-    assert!(now >= button - 0.75, "{now} after {button} in frame {frame}");
-    button = now;
-    assert!(screen.bounds("helper-4").y >= -0.75, "frame {frame}");
+    assert_eq!(screen.bounds("before").y, stood, "frame {frame}");
   }
-  assert!(screen.bounds("helper-4").y.abs() < 1.0);
-  assert!(button > 200.0, "{button}");
+  assert_eq!(screen.bounds("helper-4").y, 90.0);
+  assert!(screen.bounds("more-helpers").y > 200.0);
 }
 
 #[test]

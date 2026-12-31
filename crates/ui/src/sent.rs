@@ -161,15 +161,14 @@ impl Component for HalfBox {
         true => Fold::of(&text, drawn).shown,
         false => fold.shown,
       };
+      let measured = (rows.max(drawn) > ROWS).then(|| self.measured(&Fold::of(&text, ROWS).shown));
       let all = Column::new()
         .width(ALL)
         .align_items(Alignment::Start)
-        .with_children(lines(&shown));
+        .with_children(lines(&shown))
+        .with_children(measured);
       let high = (rows == ROWS).then(|| self.folded.height());
-      let all = reaches("lines", self.turns.get(), high, all, self.on_there.clone());
-      let measured = (rows.max(drawn) > ROWS).then(|| self.measured(&Fold::of(&text, ROWS).shown));
-      let all = Column::new().width(ALL).overflow_visible().child(all);
-      body.push(all.with_children(measured).into());
+      body.push(reaches("lines", self.turns.get(), high, all, self.on_there.clone()));
     }
     match pictures {
       0 if text.is_empty() => body.push(quiet(&words.t("sent.nothing")).into()),

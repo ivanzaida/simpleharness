@@ -9,7 +9,7 @@ use super::LONGEST;
 
 const AS_GOOD_AS_THERE: f32 = 1.0;
 
-type Holds = dyn Fn(&ElementRef, Turns) + Send + Sync;
+type Holds = dyn Fn(&ElementRef, Option<&ElementRef>) + Send + Sync;
 
 #[derive(Clone)]
 pub struct HoldsStill {
@@ -17,17 +17,11 @@ pub struct HoldsStill {
   corrected: Signal<u32>,
 }
 
-#[derive(Clone, Copy)]
-enum Turns {
-  Folds,
-  Opens { first_new_at: f32 },
-}
-
 struct Held {
   what: ElementRef,
   at: f32,
   y: f32,
-  farthest: f32,
+  comes_above: Option<ElementRef>,
   left: Duration,
   _watches: Option<RectObserver>,
 }
@@ -36,8 +30,8 @@ impl HoldsStill {
   /// For a view in which what one reads stays where it is when something opens below it.
   pub fn with(folds: impl Fn(&ElementRef) + Send + Sync + 'static) -> Self {
     Self {
-      holds: Arc::new(move |what, turns| {
-        if matches!(turns, Turns::Folds) {
+      holds: Arc::new(move |what, comes_above| {
+        if comes_above.is_none() {
           folds(what);
         }
       }),
@@ -70,27 +64,24 @@ impl HoldsStill {
     frames.cancel();
     let (scroll, corrected) = (scroll.clone(), Signal::new(0_u32));
     let tells = corrected.clone();
-    let holds = move |what: &ElementRef, turns: Turns| {
+    let holds = move |what: &ElementRef, comes_above: Option<&ElementRef>| {
       let watches = what.add_rect_observer_before_paint({
         let (held, scroll, corrected) = (Arc::downgrade(&held), scroll.clone(), tells.clone());
+        let view = view.clone();
         move |now| {
           let has_scrolled = held
             .upgrade()
-            .is_some_and(|held| goes_along(&mut lock(&held), &scroll, now));
+            .is_some_and(|held| goes_along(&mut lock(&held), &scroll, &view, now));
           if has_scrolled {
             corrected.update(|times| *times = times.wrapping_add(1));
           }
         }
       });
-      let y = scroll.scroll_y();
       let before = lock(&held).replace(Held {
         what: what.clone(),
         at: what.y(),
-        y,
-        farthest: match turns {
-          Turns::Folds => f32::INFINITY,
-          Turns::Opens { first_new_at } => y + (first_new_at - view.y()).max(0.0),
-        },
+        y: scroll.scroll_y(),
+        comes_above: comes_above.cloned(),
         left: LONGEST,
         _watches: Some(watches),
       });
@@ -109,16 +100,16 @@ impl HoldsStill {
   }
 
   pub fn folds(&self, what: &ElementRef) {
-    (self.holds)(what, Turns::Folds);
+    (self.holds)(what, None);
   }
 
-  /// Not farther than to where the first of the new rows, now at `first_new_at` in the window, would leave the view.
-  pub fn opens(&self, what: &ElementRef, first_new_at: f32) {
-    (self.holds)(what, Turns::Opens { first_new_at });
+  /// Only if all that `comes_above` it is in view then, or what one reads would be scrolled away.
+  pub fn opens(&self, what: &ElementRef, comes_above: &ElementRef) {
+    (self.holds)(what, Some(comes_above));
   }
 }
 
-fn goes_along(held: &mut Option<Held>, scroll: &ScrollState, now: ElementRect) -> bool {
+fn goes_along(held: &mut Option<Held>, scroll: &ScrollState, view: &ElementRef, now: ElementRect) -> bool {
   let Some(held) = held.as_mut().filter(|held| !held.left.is_zero()) else {
     return false;
   };
@@ -128,12 +119,16 @@ fn goes_along(held: &mut Option<Held>, scroll: &ScrollState, now: ElementRect) -
   let is_at_end = y >= scroll.content_height() - scroll.viewport_height() - AS_GOOD_AS_THERE;
   let was_scrolled = (y - held.y).abs() > AS_GOOD_AS_THERE && by.abs() > AS_GOOD_AS_THERE && !is_at_end;
   let glides = (scroll.scroll_target().1 - y).abs() > AS_GOOD_AS_THERE;
-  if was_scrolled || glides || !held.what.is_attached() {
+  let has_no_room = held
+    .comes_above
+    .as_ref()
+    .is_some_and(|above| held.at - above.height() < view.y());
+  if was_scrolled || glides || has_no_room || !held.what.is_attached() {
     held.left = Duration::ZERO;
     return false;
   }
   if by != 0.0 {
-    scroll.set_scroll(scroll.scroll_x(), (y + by).min(held.farthest));
+    scroll.set_scroll(scroll.scroll_x(), y + by);
   }
   held.y = scroll.scroll_y();
   held.y != y

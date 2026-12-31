@@ -672,18 +672,12 @@ pub(crate) fn folding_away(
   let is_open = open.get();
   let rest = rows.split_off(first.min(rows.len()));
   // Also where nothing is behind it yet: only a press opens it, and what comes later is there at once.
-  let rest = is_open.then(|| Column::new().with_children(rest).into());
-  let first_hidden = ctx.element_ref();
-  rows.push(
-    Column::new()
-      .key("first-hidden")
-      .ref_element(first_hidden.clone())
-      .into(),
-  );
+  let behind = ctx.element_ref();
+  let rest = is_open.then(|| Column::new().ref_element(behind.clone()).with_children(rest).into());
   let folds = (hidden > 0).then(|| {
     let folds = Folds {
       id: id.into(),
-      first_hidden,
+      behind,
       hidden: (!is_open).then_some(hidden),
       open: open.clone(),
     };
@@ -697,7 +691,7 @@ pub(crate) fn folding_away(
 #[derive(Clone)]
 struct Folds {
   id: Arc<str>,
-  first_hidden: ElementRef,
+  behind: ElementRef,
   hidden: Option<usize>,
   open: Signal<bool>,
 }
@@ -722,7 +716,7 @@ impl Component for FoldsRows {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Folds {
       id,
-      first_hidden,
+      behind,
       hidden,
       open,
     } = ctx.props::<Folds>().clone();
@@ -738,7 +732,7 @@ impl Component for FoldsRows {
       let is_open = hidden.is_none();
       match &holds {
         Some(holds) if is_open => holds.folds(&at),
-        Some(holds) => holds.opens(&at, first_hidden.y()),
+        Some(holds) => holds.opens(&at, &behind),
         None => {}
       }
       open.set(!is_open);

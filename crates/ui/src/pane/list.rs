@@ -105,7 +105,7 @@ struct ListView<T: Item> {
   choice: Ref<Choice<T::Key>>,
   places: Places<T::Key>,
   folds: ElementRef,
-  first: ElementRef,
+  behind: ElementRef,
   holds: HoldsStill,
   /// Whether it is open, and whether somebody has pressed for that. What a choice opens is scrolled to, and is there at once.
   turned: Ref<(bool, bool)>,
@@ -176,7 +176,7 @@ impl<T: Item> Component for ListView<T> {
       left,
       is_open,
       folds: ElementRef::new(),
-      first: ElementRef::new(),
+      behind: ElementRef::new(),
       holds,
       turned: Ref::new((false, false)),
       was_pressed: Ref::new(false),
@@ -233,15 +233,18 @@ impl<T: Item> Component for ListView<T> {
       let rows = rows.iter().map(row).collect::<Vec<_>>();
       Column::new().width(ALL).spacing(Space::Xxs).with_children(rows)
     };
-    let rows = unfolds("rows", is_open.then(|| spaced(rest).into()))
-      .below(vec![spaced(first).ref_element(self.first.clone()).into()])
-      .above(Space::Xxs.px())
-      .moves(self.turned.get().1);
+    let rows = unfolds(
+      "rows",
+      is_open.then(|| spaced(rest).ref_element(self.behind.clone()).into()),
+    )
+    .below(vec![spaced(first).into()])
+    .above(Space::Xxs.px())
+    .moves(self.turned.get().1);
     let more = (hidden > 0).then(|| {
       let (left, id) = (self.left.clone(), format!("more-{}", list.id));
       let control = Keys::of(ctx).presses().control(&id);
       let (holds, was_pressed) = (self.holds.clone(), self.was_pressed.clone());
-      let (folds, first) = (self.folds.clone(), self.first.clone());
+      let (folds, behind) = (self.folds.clone(), self.behind.clone());
       let more = show_more(&Words::of(ctx), &id, (!is_open).then_some(hidden), move || {
         let next = match is_open {
           true => Left::Folded { choice },
@@ -250,7 +253,7 @@ impl<T: Item> Component for ListView<T> {
         if control.hears() {
           match is_open {
             true => holds.folds(&folds),
-            false => holds.opens(&folds, first.y() + first.height()),
+            false => holds.opens(&folds, &behind),
           }
           was_pressed.set(true);
           left.set(Some(next));
