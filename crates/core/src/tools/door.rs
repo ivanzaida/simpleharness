@@ -496,6 +496,9 @@ impl Inner {
     if let Some(tool) = tools.iter().find(|tool| tool.definition().name == name) {
       return Ok(tool.clone());
     }
+    if let Some(why) = self.shelves.iter().find_map(|shelf| shelf.why_not(name)) {
+      return Err(why);
+    }
     let offered = tools.iter().filter(|tool| !tool.on_demand());
     let names: Vec<_> = offered.map(|tool| format!("`{}`", tool.definition().name)).collect();
     Err(format!(

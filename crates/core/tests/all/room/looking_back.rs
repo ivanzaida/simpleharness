@@ -4,9 +4,12 @@ use simpleharness_core::tools::{ToolAnswer, ToolCall};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{Begun, ChatId, Compacted, Entry, Message, Picture};
 use simpleharness_link::commands::Command;
+use simpleharness_link::helper::OfHelper;
 use simpleharness_link::later::PlannedBy;
 use simpleharness_link::mail::{Mail, Party};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::SumsUp;
+use simpleharness_link::woken::{Became, OfTask, TaskEnd};
 
 use super::*;
 
@@ -710,6 +713,100 @@ async fn chat_history_hides_secrets_that_were_said_before_they_were_known() {
   assert!(answers[1].text.starts_with("1 place "), "{answers:?}");
   for searched in &answers[2..] {
     assert!(searched.text.starts_with("0 places "), "{searched:?}");
+  }
+}
+
+#[tokio::test]
+async fn chat_history_hides_a_secret_where_a_long_text_is_cut() {
+  let office = Office::new(&[]).await;
+  let value = "made-up/Value.4711";
+  let (begins, ends) = value.split_at(8);
+  let cut_at = |begin: usize, end: usize| {
+    let before = "a".repeat(begin - begins.len());
+    let after = "z".repeat(end - ends.len());
+    format!("{before}{value}{}{value}{after}", "-".repeat(4000))
+  };
+  let task = |command: String, printed: String| OfTask {
+    task: 1,
+    who: Who {
+      agent: "Codex".into(),
+      helper_of: None,
+      helper: None,
+      script: None,
+    },
+    call: "a".into(),
+    command,
+    begun: 0,
+    ended: Some(TaskEnd {
+      code: 0,
+      at: 1000,
+      left_running: false,
+    }),
+    lines: Vec::new(),
+    more_lines: 0,
+    printed,
+  };
+  // Each of 64 is told with 1024 bytes at the most.
+  let others = || vec![task("ls".into(), String::new()); 62];
+  let long_task = || task(cut_at(200, 200), cut_at(512, 512));
+  let What::Begun(by) = begun("Codex") else {
+    unreachable!()
+  };
+  let helper = OfHelper {
+    account_name: None,
+    agent_alias: None,
+    accounts: Vec::new(),
+    helper: 1,
+    name: "part 1".into(),
+    by,
+    call: "b".into(),
+    begun: 0,
+    at: 1000,
+    worked: None,
+    ended: Ended::Done,
+    stopped_by: None,
+    left: None,
+    changed: Default::default(),
+    may_have_changed_more: false,
+    said: cut_at(512, 512),
+  };
+  let unread = Mail {
+    from: Party::Agent("Codex".into()),
+    to: Party::Agent("Codex".into()),
+    written_by: "m".into(),
+    at: 0,
+    text: cut_at(256, 256),
+    waits: false,
+    is_task: false,
+    unread: Some(Told::said("It was gone.")),
+  };
+  let mut woken: Vec<Became> = others().into_iter().map(Became::from).collect();
+  woken.extend([long_task().into(), helper.into()]);
+  let mut of_helper = others();
+  of_helper.extend([long_task(), task("ls".into(), String::new())]);
+  let all = [
+    begun("Codex"),
+    What::Woken(woken),
+    What::Woken(vec![unread.clone().into()]),
+    helper_begins(1, "Look."),
+    helped(1, HelperNews::Woken(of_helper)),
+    helped(1, HelperNews::Read(vec![unread])),
+  ];
+  let room = room_with(&office, Mode::Write, all).await;
+  let secret = Change::AddSecret(NewSecret {
+    name: "TOKEN".into(),
+    value: Typed::new(value),
+    purpose: String::new(),
+    project: None,
+  });
+  office.change(secret).await;
+  let calls = (1..=5).map(|message| json!({"from": message, "to": message}));
+  let answers = asks(&office, &room, calls).await;
+  for (answer, cuts) in answers.iter().zip([2, 1, 0, 1, 1]) {
+    let read = &answer.text;
+    assert_eq!(read.matches(" left out here").count(), cuts, "{read}");
+    assert!(!read.contains("made-up") && !read.contains("4711"), "{read}");
+    assert_eq!(read.contains("[hidden]"), cuts > 0, "{read}");
   }
 }
 

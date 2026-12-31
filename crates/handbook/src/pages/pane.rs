@@ -13,7 +13,7 @@ use simpleharness_ui::pane::{File, GoesOn, Heading, Helper, Item, List, Pin, Sta
 use simpleharness_ui::step::State;
 use simpleharness_ui::theme::{Shade, Space};
 
-use self::texts::{changed_by_somebody_else, fourteen, with_strange_names};
+use self::texts::{changed_by_somebody_else, denied_files, fourteen, proposed_files, with_strange_names};
 use self::to_try::{ChangesPane, FilePane, HelpersPane, ProposedPane, TasksPane};
 use crate::pages::Page;
 use crate::show::{Shown, all, component};
@@ -95,7 +95,7 @@ fn headings() -> Shown {
     )
     .within(
       PANE,
-      "It goes with its question, so it cannot be pinned",
+      "It goes with the turn, so it cannot be pinned",
       Heading {
         id: "proposed".into(),
         note: Some("not applied yet".to_owned()),
@@ -255,6 +255,21 @@ fn lists(now: u64) -> Shown {
       PANE,
       "Deleted, and changed, by somebody outside of the chat",
       list("on-disk", "Changed files", changed_by_somebody_else(), 0),
+    )
+    .within(
+      PANE,
+      "Proposed, and waits for a yes",
+      list("proposed", "Files that would change", proposed_files(None), 0),
+    )
+    .within(
+      PANE,
+      "The same once it is applied",
+      list("applied", "Files that would change", proposed_files(Some("Codex")), 0),
+    )
+    .within(
+      PANE,
+      "The same when it was denied",
+      list("not-applied", "Files that would change", denied_files(), 0),
     )
     .within(
       PANE,

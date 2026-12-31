@@ -36,7 +36,7 @@ use simpleharness_link::mail::HeldFile;
 use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, TakenOut, Until, With};
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::runner::Runner;
-use simpleharness_link::server::ServerStatus;
+use simpleharness_link::server::{ServerStatus, Switches};
 use simpleharness_link::settings::{Account, AgentKind, NewAccount, Settings, deepseek};
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
@@ -54,8 +54,8 @@ use crate::chat::attached::Kept;
 use crate::chat::message_box::through::PlaceAmongSent;
 use crate::known::usage::UsedUp;
 use crate::outside::Outside;
-use crate::place::{Place, Places, Side};
-use crate::story::{Asked, AtWork, Context, Helper, Key, Line, Queued};
+use crate::place::{ChatHere, Place, Places, Side};
+use crate::story::{Asked, AtWork, Context, Decided, Helper, Key, Line, Queued, Turn};
 use crate::web::agent::Wanted;
 
 #[derive(Clone)]
@@ -702,6 +702,8 @@ pub struct OpenParts {
   pub held: Signal<Option<Holds>>,
   pub thinking: Signal<Option<crate::story::Thinking>>,
   pub asked: Signal<Arc<[Arc<Asked>]>>,
+  pub decided: Signal<Option<Arc<Decided>>>,
+  pub turn: Signal<Option<Turn>>,
   pub helpers: Signal<Arc<[Arc<Helper>]>>,
   pub tasks: Signal<Arc<[Arc<Task>]>>,
   pub files: Signal<Arc<[Arc<Edited>]>>,
@@ -729,6 +731,8 @@ pub struct OpenParts {
   /// Both are `None` until the person chooses: what the next message goes with, `goes_with` and `mode` say.
   pub chosen: Signal<Option<With>>,
   pub chosen_mode: Signal<Option<Mode>>,
+  /// It counts only until the chat has begun: `switches`.
+  pub chosen_servers: Signal<Switches>,
   /// `None` as well until the person chooses, and then `begins_in_worktree` says where it begins.
   pub in_worktree: Signal<Option<bool>>,
   /// What stands in the box is `in_box`: while a message is edited, this is what stood there before.
@@ -990,6 +994,13 @@ impl WhoHelps {
 }
 
 impl OpenChat {
+  pub(crate) fn here(&self) -> ChatHere {
+    ChatHere {
+      identity: self.identity,
+      number: self.number.get_untracked(),
+    }
+  }
+
   fn new(known: Weak<Inner>, number: Option<ChatId>) -> Self {
     let opening = match number {
       Some(_) => Opening::Reading,
@@ -1009,6 +1020,8 @@ impl OpenChat {
       held: Signal::new(None),
       thinking: Signal::new(None),
       asked: Signal::new(Arc::default()),
+      decided: Signal::new(None),
+      turn: Signal::new(None),
       helpers: Signal::new(Arc::default()),
       tasks: Signal::new(Arc::default()),
       files: Signal::new(Arc::default()),
@@ -1025,6 +1038,7 @@ impl OpenChat {
       surroundings: Signal::new(None),
       chosen: Signal::new(None),
       chosen_mode: Signal::new(None),
+      chosen_servers: Signal::new(Switches::new()),
       in_worktree: Signal::new(None),
       draft: Draft::new(String::new(), Arc::default()),
       editing: Signal::new(None),
@@ -1186,6 +1200,11 @@ impl OpenChat {
     let is_there = self.opening.get() == Opening::There;
     let (is_chosen, has_answered) = (self.chosen.with(Option::is_some), self.answers.with(Option::is_some));
     is_there || is_chosen || has_answered
+  }
+
+  pub fn switches(&self) -> Switches {
+    let (listed, chosen) = (self.listed.get(), self.chosen_servers.get());
+    listed.map_or(chosen, |listed| listed.chat.servers.clone())
   }
 
   pub fn mode(&self) -> Mode {

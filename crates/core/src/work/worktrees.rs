@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures_util::future::join_all;
 use simpleharness_link::approval::Mode;
@@ -7,10 +8,12 @@ use simpleharness_link::chat::{ChatId, Listed, Message, Now};
 use simpleharness_link::commands::Command;
 use simpleharness_link::helper::WorktreeOfChat;
 use simpleharness_link::messages::{Refusal, With};
+use simpleharness_link::server::Switches;
 use simpleharness_link::settings::Change;
 use simpleharness_link::told;
 use simpleharness_link::worktree::{Busy, Look, Stage, WorktreeId};
 use tokio::task::spawn_blocking;
+use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 
 use super::refusal::refused;
@@ -20,6 +23,9 @@ use super::rooms::{AtDoor, Rooms, busy};
 use super::{Parts, Work};
 use crate::worktrees::of_helpers::OfHelper;
 use crate::worktrees::table::Row;
+
+/// The window that has begun a chat opens it a moment later. Without this its servers would be connected twice.
+const UNTIL_IT_IS_OPEN: Duration = Duration::from_secs(5);
 
 pub fn is_to_be_made(chat: &Listed) -> bool {
   let worktree = chat.worktree.as_deref();
@@ -56,6 +62,7 @@ impl Work {
     mode: Option<Mode>,
     in_worktree: bool,
     from: Option<&str>,
+    servers: Switches,
   ) -> Result<ChatId, Refusal> {
     let mode = self.mode_of_new(project, mode)?;
     let worktree = if in_worktree {
@@ -64,7 +71,17 @@ impl Work {
     } else {
       None
     };
-    Ok(self.parts.chats.begin_in(project, mode, worktree).await?.id())
+    let switches_one = !servers.is_empty();
+    let chat = self.parts.chats.begin_in(project, mode, worktree, servers).await?.id();
+    if switches_one {
+      self.told_servers().await;
+      let hold = self.parts.servers.hold(chat);
+      tokio::spawn(async move {
+        sleep(UNTIL_IT_IS_OPEN).await;
+        drop(hold);
+      });
+    }
+    Ok(chat)
   }
 
   fn mode_of_new(&self, project: &str, mode: Option<Mode>) -> Result<Mode, Refusal> {
