@@ -36,6 +36,28 @@ let list = VirtualizedList::new_shared(ctx, items.get()).estimate_height(move |_
 
 Mend: keep the estimate of a row for as long as its item is the same.
 
+### A text whose first and last line have letters of different sizes gets a wrong height
+
+The height of a rich text is taken from the baseline of its first line to that of its last, plus the height of the last line. This holds
+only if both baselines lie equally deep in their lines, and how deep they lie depends on the font and its size. If the last line has
+only smaller letters the text is too low, and what holds it cuts that line off at the bottom. If the first one has them, there is empty
+room below. 0.90.0 has the same code.
+
+In a message of the person a link is an object in the text, and its span has letters of 1 px, for the sign that lurq puts there comes
+from another font and would move the words beside it. If words stand in the first line and nothing but a link to a page or a file in
+the last, 4.7 of its 21 px are missing.
+
+Where: `last_line_y - first_line_y + last_line_height` in `measure_buffer`, `src/app/glyph_engine.rs:3661`.
+
+```rust
+// Two lines, each 21 high.
+let letters = |size: f32| TextStyle { font_size: size, line_height: 21.0 / size, ..TextStyle::default() };
+Text::rich([RichTextSpan::new("Ferry\n", letters(14.0)), RichTextSpan::new("Ferry", letters(1.0))])
+// It is 36.6 high and not 42. With the two sizes the other way round it is 47.4.
+```
+
+Mend: count from the top of the first line to the bottom of the last, `run.line_top + run.line_height` of the last run.
+
 ## What `lurq_browser` is missing for agents
 
 Found while agents were let into the pages beside a chat. Paths are those of the crate `lurq_browser`. The first two were tried
