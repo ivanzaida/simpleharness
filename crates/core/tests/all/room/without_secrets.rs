@@ -465,5 +465,5 @@ async fn no_secret_that_is_added_while_a_helper_waits_names_its_worktree() {
   let names: std::collections::BTreeSet<_> = names.collect();
   let cut = format!("{}-hidden", "w".repeat(30));
   let last = format!("helper-{}", MOST_AT_WORK + 3);
-  assert_eq!(names, ["hidden".to_owned(), cut, last].into());
+  assert_eq!(names, ["remove-hidden-from-a-txt".to_owned(), cut, last].into());
 }
