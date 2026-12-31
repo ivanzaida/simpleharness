@@ -292,10 +292,10 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   let leaves = |_: &Stage, screen: &mut Screen| screen.open(ROUTES);
   let opens = |_: &Stage, screen: &mut Screen| screen.open(CSV);
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &leaves, &opens));
-  at_most(&cost, 3, 861);
+  at_most(&cost, 3, 862);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 373, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 374, "{cost:?}");
 }
 
 #[test]
@@ -508,13 +508,13 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
   };
   let opens = |_: &Stage, screen: &mut Screen| screen.desk.side.open(Pane::Helpers { helper: Some(1) });
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &knows, &opens));
-  at_most(&cost, 4, 743);
+  at_most(&cost, 5, 803);
   // One is that of the step in the chat, and five are in the pane: the task, the name of the helper, its line at work, the
   // space below it and the room for lines that get shorter.
   assert_eq!(cost.renders["LineRow"], 6, "{cost:?}");
   // `StepLine` is there twice, in the app and in `ui`, and draws the line at work as well.
   assert_eq!(cost.renders["StepLine"], 3, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 105, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 120, "{cost:?}");
 
   let opens = |_: &Stage, screen: &mut Screen| screen.click("title-bar-changes");
   for cost in costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens) {
@@ -544,8 +544,8 @@ fn quick_a_narrower_window_renders_only_what_the_room_changes() {
     renders
   };
   assert_eq!(but_what_each_third_row_has(&few), but_what_each_third_row_has(&many));
-  assert!(many.renders.values().sum::<usize>() <= 34, "{many:?}");
-  at_most(&many, 3, 452);
+  assert!(many.renders.values().sum::<usize>() <= 35, "{many:?}");
+  at_most(&many, 3, 455);
 }
 
 #[test]

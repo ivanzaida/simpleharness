@@ -494,6 +494,7 @@ pub struct Unfolds {
 struct Unfolded {
   first: usize,
   above: f32,
+  lasts: Option<Duration>,
   is_still: bool,
   comes: Option<Shown>,
   shows_its_end: bool,
@@ -519,6 +520,11 @@ impl Unfolds {
 
   pub fn above(mut self, above: f32) -> Self {
     self.shown.above = above;
+    self
+  }
+
+  pub fn within(mut self, lasts: Option<Duration>) -> Self {
+    self.shown.lasts = lasts;
     self
   }
 
@@ -634,6 +640,7 @@ struct Unfolding {
   now: Option<ShownNow>,
   folds_from: Mutex<Option<f32>>,
   has_folded: AtomicBool,
+  can_fade: AtomicBool,
   is_out_of_view: Arc<AtomicBool>,
   held_at_its_end: Option<ElementRefMut>,
   tells: Option<Turns>,
@@ -703,6 +710,7 @@ impl Component for Unfolding {
       now,
       folds_from: Mutex::default(),
       has_folded: AtomicBool::new(false),
+      can_fade: AtomicBool::new(true),
       is_out_of_view,
       held_at_its_end,
       tells: shown.folds.map(|folds| Turns::of(ctx, folds.now)),
@@ -713,6 +721,7 @@ impl Component for Unfolding {
     let &Unfolded {
       first,
       above,
+      lasts: within,
       is_still,
       moves_unseen,
       ..
@@ -735,6 +744,8 @@ impl Component for Unfolding {
       self.is_out_of_view.store(!turns, Ordering::Relaxed);
     }
     let is_out_of_view = self.is_out_of_view.load(Ordering::Relaxed);
+    let is_cut_short = is_open && was_open == Some(true) && is_still && self.moved.moves();
+    let could_fade = self.can_fade.swap(!is_cut_short, Ordering::Relaxed);
     if turns {
       let from = match (is_open, was_open) {
         (true, None) => self.comes.unwrap_or_default().high,
@@ -745,8 +756,11 @@ impl Component for Unfolding {
         let seen = self.comes.and(self.now.as_ref()).map(|now| now.get().seen);
         *self.folds_from() = seen.filter(|seen| *seen < 1.0);
       }
-      let folds = folds_within.unwrap_or(FOLDS);
-      let lasts = if is_open { OPENS } else { folds };
+      if !is_open && !could_fade {
+        *self.folds_from() = Some(1.0);
+      }
+      let folds = folds_within.or(within).unwrap_or(FOLDS);
+      let lasts = if is_open { within.unwrap_or(OPENS) } else { folds };
       self.moved.begins(from.min(self.moved.most_that_is_seen()), 0.0, lasts);
       self.frames.start();
       if let Some(tells) = &self.tells {
@@ -769,11 +783,17 @@ impl Component for Unfolding {
       false => room.clip(),
     };
     let fades = match is_open {
-      true => fades().duration(PASSES_OVER).delay(CONTENT_COMES_AFTER),
+      true => {
+        let left = within.unwrap_or(OPENS).saturating_sub(CONTENT_COMES_AFTER);
+        fades().duration(PASSES_OVER.min(left)).delay(CONTENT_COMES_AFTER)
+      }
       false => fades().duration(GOES),
     };
-    let room = if is_still || is_out_of_view {
+    // lurq fades only from what a transition was there for before, but ends one on its way only without any.
+    let room = if is_cut_short {
       room
+    } else if is_still || is_out_of_view {
+      room.transition(fades.duration(Duration::ZERO).delay(Duration::ZERO))
     } else {
       room.presence().transition(fades)
     };
@@ -801,7 +821,8 @@ impl Component for Unfolding {
         .padding_top(above)
         .ref_element(self.inside.clone())
         .with_children(inside);
-      if !is_still {
+      // One that is there at once can still fold later, and lurq asks what was drawn before how that leaves.
+      if !ctx.reduced_motion() {
         let stays = if folds_within.is_some() { OPENS } else { FOLDS };
         held = held.exit_animation(Animation::new(STAYS).duration(stays));
       }
