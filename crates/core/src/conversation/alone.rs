@@ -11,6 +11,8 @@ pub enum Reason {
   Task,
   /// Only for a message that an agent has planned. What the person has planned is their own word.
   Plan,
+  /// As [`Self::Plan`], but the person has said yes to it. It counts for nothing, and is still no word of theirs.
+  AllowedPlan,
   Script,
   Goal,
 }

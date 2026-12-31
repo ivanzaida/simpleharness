@@ -19,6 +19,7 @@ use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::iter::successors;
 use std::ops::Deref;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use lurq::app::window::WindowHandle;
@@ -32,12 +33,13 @@ use simpleharness_link::commands::Command;
 use simpleharness_link::crash::Crash;
 use simpleharness_link::goal::{Goal, OfGoal};
 use simpleharness_link::later::{Planned, When};
-use simpleharness_link::mail::HeldFile;
+use simpleharness_link::mail::{HeldFile, NotRead};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, TakenOut, Until, With};
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::runner::Runner;
-use simpleharness_link::server::ServerStatus;
+use simpleharness_link::server::{ServerStatus, Switches};
 use simpleharness_link::settings::{Account, AgentKind, NewAccount, Settings, deepseek};
+use simpleharness_link::storage::Storage;
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{FailureKind, Image};
@@ -54,8 +56,8 @@ use crate::chat::attached::Kept;
 use crate::chat::message_box::through::PlaceAmongSent;
 use crate::known::usage::UsedUp;
 use crate::outside::Outside;
-use crate::place::{Place, Places, Side};
-use crate::story::{Asked, AtWork, Context, Helper, Key, Line, Queued};
+use crate::place::{ChatHere, Place, Places, Side};
+use crate::story::{Asked, AtWork, Context, Decided, Helper, Key, Line, Queued, Turn};
 use crate::web::agent::Wanted;
 
 #[derive(Clone)]
@@ -73,10 +75,13 @@ struct Inner {
   settings: Signal<Arc<Settings>>,
   servers: Signal<Arc<[ServerStatus]>>,
   held: Signal<Arc<[HeldFile]>>,
+  not_read: Signal<Arc<[NotRead]>>,
   limits: Signal<Arc<[Limit]>>,
   usage: Signal<Arc<[AccountUsage]>>,
   used_up: Memo<Arc<[UsedUp]>>,
   update: Signal<Arc<Update>>,
+  storage: Signal<Option<Arc<Storage>>>,
+  runner: Arc<dyn Runner>,
   crash: Signal<Option<Arc<Crash>>>,
   chats: Signal<Arc<[Arc<Shown>]>>,
   shown: Signal<OpenChat>,
@@ -154,9 +159,12 @@ impl Known {
         settings,
         servers: Signal::new(Arc::default()),
         held: Signal::new(Arc::default()),
+        not_read: Signal::new(Arc::default()),
         limits: Signal::new(Arc::default()),
         used_up: usage::used_up(&usage),
         update: Signal::new(Arc::default()),
+        storage: Signal::new(None),
+        runner: runner.clone(),
         crash: Signal::new(None),
         usage,
         chats: Signal::new(Arc::default()),
@@ -224,6 +232,13 @@ impl Known {
     connection::try_again(self);
   }
 
+  pub(crate) async fn works_in(&self, folder: PathBuf) -> Result<(), Refusal> {
+    let works_in = self.0.runner.works_in(folder).await;
+    works_in.map_err(connection::refusal)?;
+    self.try_again();
+    Ok(())
+  }
+
   pub async fn ask(&self, ask: Ask) -> Result<Reply, Refusal> {
     connection::ask(self, ask).await
   }
@@ -261,6 +276,12 @@ impl Known {
     remembered::changed(self);
   }
 
+  /// As [`Self::leave`], but the window goes on. What it is doing is not waited for, for this is a part of it.
+  pub(crate) async fn leaves_for_a_moment(&self) {
+    chats::put_back_all(self);
+    remembered::save(self).await;
+  }
+
   pub async fn leave(&self) {
     chats::put_back_all(self);
     remembered::save(self).await;
@@ -296,6 +317,12 @@ impl Known {
     })
   }
 
+  /// An archived chat is still known by its title, and nothing leads there.
+  pub fn leads_to(&self, chat: ChatId) -> bool {
+    let is_it = |shown: &Arc<Shown>| shown.chat.id == chat && !shown.chat.put_away;
+    self.0.chats.with(|chats| chats.iter().any(is_it))
+  }
+
   pub fn limits(&self) -> &Signal<Arc<[Limit]>> {
     &self.0.limits
   }
@@ -306,6 +333,11 @@ impl Known {
 
   pub fn update(&self) -> &Signal<Arc<Update>> {
     &self.0.update
+  }
+
+  /// `None` where the data cannot be moved.
+  pub fn storage(&self) -> &Signal<Option<Arc<Storage>>> {
+    &self.0.storage
   }
 
   /// Also those that are put away and those of a project that is not in the list any more, the one last used first.
@@ -702,6 +734,8 @@ pub struct OpenParts {
   pub held: Signal<Option<Holds>>,
   pub thinking: Signal<Option<crate::story::Thinking>>,
   pub asked: Signal<Arc<[Arc<Asked>]>>,
+  pub decided: Signal<Option<Arc<Decided>>>,
+  pub turn: Signal<Option<Turn>>,
   pub helpers: Signal<Arc<[Arc<Helper>]>>,
   pub tasks: Signal<Arc<[Arc<Task>]>>,
   pub files: Signal<Arc<[Arc<Edited>]>>,
@@ -729,6 +763,8 @@ pub struct OpenParts {
   /// Both are `None` until the person chooses: what the next message goes with, `goes_with` and `mode` say.
   pub chosen: Signal<Option<With>>,
   pub chosen_mode: Signal<Option<Mode>>,
+  /// It counts only until the chat has begun: `switches`.
+  pub chosen_servers: Signal<Switches>,
   /// `None` as well until the person chooses, and then `begins_in_worktree` says where it begins.
   pub in_worktree: Signal<Option<bool>>,
   /// What stands in the box is `in_box`: while a message is edited, this is what stood there before.
@@ -736,6 +772,8 @@ pub struct OpenParts {
   pub editing: Signal<Option<Arc<Editing>>>,
   pub caret: Signal<Option<usize>>,
   pub sending: Signal<bool>,
+  /// It goes up with each message, and each edit of one, that the runner has taken.
+  pub taken: Signal<u64>,
   pub refused: Signal<Option<NotDone>>,
 
   known: Weak<Inner>,
@@ -990,6 +1028,13 @@ impl WhoHelps {
 }
 
 impl OpenChat {
+  pub(crate) fn here(&self) -> ChatHere {
+    ChatHere {
+      identity: self.identity,
+      number: self.number.get_untracked(),
+    }
+  }
+
   fn new(known: Weak<Inner>, number: Option<ChatId>) -> Self {
     let opening = match number {
       Some(_) => Opening::Reading,
@@ -1009,6 +1054,8 @@ impl OpenChat {
       held: Signal::new(None),
       thinking: Signal::new(None),
       asked: Signal::new(Arc::default()),
+      decided: Signal::new(None),
+      turn: Signal::new(None),
       helpers: Signal::new(Arc::default()),
       tasks: Signal::new(Arc::default()),
       files: Signal::new(Arc::default()),
@@ -1025,11 +1072,13 @@ impl OpenChat {
       surroundings: Signal::new(None),
       chosen: Signal::new(None),
       chosen_mode: Signal::new(None),
+      chosen_servers: Signal::new(Switches::new()),
       in_worktree: Signal::new(None),
       draft: Draft::new(String::new(), Arc::default()),
       editing: Signal::new(None),
       caret: Signal::new(None),
       sending: Signal::new(false),
+      taken: Signal::new(0),
       refused: Signal::new(None),
       known,
       kept_open: Arc::default(),
@@ -1188,6 +1237,11 @@ impl OpenChat {
     is_there || is_chosen || has_answered
   }
 
+  pub fn switches(&self) -> Switches {
+    let (listed, chosen) = (self.listed.get(), self.chosen_servers.get());
+    listed.map_or(chosen, |listed| listed.chat.servers.clone())
+  }
+
   pub fn mode(&self) -> Mode {
     if let Some(listed) = self.listed.get() {
       return listed.chat.mode;
@@ -1235,6 +1289,10 @@ impl OpenChat {
     let editing = successors(self.editing.get(), |editing| editing.stood_there_before.clone());
     let planned = editing.filter_map(|editing| editing.planned());
     planned.collect()
+  }
+
+  pub fn shows_what_waited(&self) {
+    chats::show_what_waited(self);
   }
 
   pub fn waits_no_more(&self) {

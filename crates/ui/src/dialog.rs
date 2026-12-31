@@ -6,11 +6,13 @@ use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, Text};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
+use lurq::node::color::Color;
 use lurq::node::{CursorIcon, Element, FocusGroup};
 use lurq::ui::{Dialog, DialogPart};
 
 pub(crate) use self::message::draw_message;
 pub(crate) use self::sheet::{QUESTION, asks, draw_dialog};
+use crate::bar::Bar;
 use crate::controls::{focus, symbol};
 use crate::dialogs::{self, Dialogs, Opened};
 use crate::i18n::Words;
@@ -34,13 +36,12 @@ pub fn dialog<D: dialogs::Dialog>(ctx: &mut Ctx, opened: &Opened<D>, title: &str
   let window = ctx.window();
   let bar = window.title_bar_inset();
   let high = window.logical_height();
-  // As much is left free below as the bar takes above, so that it stands in the middle of the window.
   let room = high - 2.0 * (bar + Space::Section.px());
   let highest = room.min(HIGH.max(high - 2.0 * FROM_EDGE));
   Dialog::new(opened.open().clone())
     .title(title)
     .width(WIDTH)
-    .style(DialogPart::Veil, |style| style.padding_bottom(bar))
+    .style(DialogPart::Veil, |style| style.background(Color::new(0, 0, 0, 0)))
     .style(DialogPart::Panel, |style| style.max_height(highest))
     .scrollable(true)
     .close_button(true)
@@ -73,6 +74,48 @@ pub fn says(text: &str) -> Text {
 
 pub fn refused(why: &str) -> Text {
   Text::new(why).variant(Type::Label.wrapped()).color(Shade::Attention)
+}
+
+pub fn progress(id: &str, of: &str, percent: u64, says: &str) -> Row {
+  let bar = Bar {
+    id: id.to_owned(),
+    of: of.into(),
+    percent,
+    says: says.into(),
+    is_short: false,
+  };
+  Row::new().child(bar.filling_the_room())
+}
+
+/// The path takes as many lines as it needs: two of them can differ only at their ends.
+pub fn whole_path(id: &str, name: &str, path: &str, note: &str) -> Row {
+  let text = |says: &str| Text::new(says).variant(Type::Label.wrapped());
+  Row::new()
+    .id(id)
+    .describe("a11y_role", "listitem")
+    .describe("a11y_name", name)
+    .spacing(Space::Sm)
+    .align_items(Alignment::Start)
+    .padding_start(Space::Sm)
+    .padding_end(Space::Sm)
+    .padding_top(Space::Xs)
+    .padding_bottom(Space::Xs)
+    .child(
+      Row::new()
+        .flex_shrink(0.0)
+        .padding_top(Space::Xxs)
+        .child(symbol("folder")),
+    )
+    .child(
+      Row::new()
+        .flex(1.0)
+        .min_width(0.0)
+        .spacing(Space::Xs)
+        .align_items(Alignment::Start)
+        .child(text(name).nowrap().flex_shrink(0.0))
+        .child(text(path).color(Shade::Soft).flex(1.0).min_width(0.0)),
+    )
+    .child(text(note).color(Shade::Soft).nowrap().flex_shrink(0.0))
 }
 
 pub fn choices(label: &str, choices: impl IntoIterator<Item = Element>) -> Column {

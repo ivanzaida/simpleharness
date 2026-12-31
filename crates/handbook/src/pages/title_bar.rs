@@ -266,16 +266,21 @@ impl Component for Chats {
       })
     });
     let (renames, archives) = (self.is_renaming.clone(), self.is_archived.clone());
+    let archive = match is_archived {
+      true => item("Bring back").icon("archive-restore"),
+      false => item("Archive").icon("archive"),
+    };
     let menu = menu(&self.handle)
       .width(200.0)
       .item(
         item("Rename")
           .id(format!("{id}-rename"))
+          .icon("pencil")
           .on_select(move || set(&renames, true)),
       )
-      .item(item(if is_archived { "Bring back" } else { "Archive" }).on_select(move || set(&archives, !is_archived)))
+      .item(archive.on_select(move || set(&archives, !is_archived)))
       .separator()
-      .item(item("Delete"));
+      .item(item("Delete").icon("trash-2"));
     let bar = TitleBar::<Own>::new(id, self.on_press.clone())
       .beside_sidebar(self.has_sidebar.get())
       .button(Button::Back, leads(open + 1 < chats.len()))

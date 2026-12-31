@@ -19,7 +19,7 @@ use simpleharness_ui::step::State;
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::worktree::{self, Branch};
 
-use self::to_try::ToTry;
+use self::to_try::{Comes, ToTry};
 use crate::pages::Page;
 use crate::show::{Shown, all, component};
 
@@ -37,6 +37,7 @@ fn draw(ctx: &mut Ctx) -> Element {
   let now = Clock::of(ctx).now();
   all([
     component("details::column").within(COLUMN, "All cards, to be tried", ToTry::shown()),
+    component("details::card_if_any").within(COLUMN, "It opens and folds with its distance", Comes::shown()),
     environments(),
     changes(),
     contexts(),

@@ -134,6 +134,6 @@ fn usage_of_other_accounts_draws_nothing_under_the_message_box() {
     says(screen.stage, CLAUDE, limits([week(72, "2026-03-16 09:00")]));
     screen.settle();
   });
-  let expected = BTreeMap::from([("UsageOfChat", 1), ("UsageCard", 1)]);
+  let expected = BTreeMap::from([("UsageOfChat", 1), ("UsageCard", 1), ("Unfolding", 2)]);
   assert_eq!(renders, expected);
 }

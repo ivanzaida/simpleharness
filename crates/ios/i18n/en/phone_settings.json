@@ -1,0 +1,14 @@
+{
+  "title": "Settings",
+  "connected": "Connected",
+  "another": "Connect Another",
+  "network": "Works in the same Wi-Fi. What is sent is encrypted, and nothing goes over a server.",
+  "face": "Face ID to allow",
+  "face_text": "Asked before a command is allowed or a plan accepted.",
+  "appearance": "Appearance",
+  "automatic": "Automatic",
+  "light": "Light",
+  "dark": "Dark",
+  "size": "Size of text comes from Settings of the iPhone.",
+  "disconnect": "Disconnect"
+}

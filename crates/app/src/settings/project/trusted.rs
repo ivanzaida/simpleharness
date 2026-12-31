@@ -4,14 +4,13 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row};
 use lurq::core::{ElementRef, Memo};
-use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::ui::{ButtonSize, Styled};
 use simpleharness_link::settings::Change;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{icon_button_in_list, quiet, working};
-use simpleharness_ui::dialog::says;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::{come_and_go, unfolds};
 use simpleharness_ui::page::{note, section};
 use simpleharness_ui::rows::{card, row};
 use simpleharness_ui::theme::Space;
@@ -19,9 +18,9 @@ use simpleharness_ui::theme::Space;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::projects;
-use crate::settings::ALL;
 use crate::settings::choice::{Choice, refused};
 use crate::settings::lines::Lines;
+use crate::settings::or_none;
 
 #[derive(Clone, PartialEq)]
 pub struct TrustedProps {
@@ -74,30 +73,26 @@ impl Component for Trusted {
         .on_click(self.desk.keys.presses().once("add-folder", adds))
     };
     let folders = self.folders.get();
-    let (folders, below) = match folders.is_empty() {
-      true => {
-        let nothing = card().padding(Space::Lg).child(says(&words.t("general.no_trusted")));
-        (nothing, None)
-      }
-      false => {
-        let folders = folders.iter().map(|folder| {
-          let props = FolderProps {
-            project: project.clone(),
-            folder: folder.clone(),
-          };
-          ctx.mount_keyed::<Folder>(folder, props)
-        });
-        let folders = card().with_children(folders.collect::<Vec<_>>());
-        (folders, Some(note(&words.t("general.trusted_says"))))
-      }
-    };
-    let folders = Column::new()
-      .width(ALL)
-      .spacing(Space::Sm)
-      .align_items(Alignment::Stretch)
-      .with_children(refused(&words, self.adding.refused()))
-      .child(folders.id("trusted-folders"));
-    section(&words.t("general.trusted"), Some(add.into()), folders).with_children(below)
+    let below = (!folders.is_empty()).then(|| note(&words.t("general.trusted_says")));
+    let rows = folders.iter().map(|folder| {
+      let props = FolderProps {
+        project: project.clone(),
+        folder: folder.clone(),
+      };
+      (&**folder, Element::component_keyed::<Folder>(&**folder, props))
+    });
+    let folders = card().child(or_none(rows, &words.t("general.no_trusted")));
+    let folders = come_and_go("folders")
+      .gap(Space::Sm)
+      .row_if("refused", refused(&words, self.adding.refused()))
+      .row("folders", folders.id("trusted-folders"));
+    come_and_go("trusted")
+      .gap(Space::Sm)
+      .row(
+        "section",
+        section(&words.t("general.trusted"), Some(add.into()), folders),
+      )
+      .row_if("note", below)
   }
 }
 
@@ -130,9 +125,6 @@ impl Component for Folder {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    if self.is_left_out.or(false) {
-      return Column::new();
-    }
     let words = Words::of(ctx);
     let FolderProps { project, folder } = ctx.props::<FolderProps>().clone();
     let name = written_out(&folder).into_owned();
@@ -168,6 +160,10 @@ impl Component for Folder {
         .padding_bottom(Space::Sm)
         .child(why)
     });
-    Column::new().child(shown.cross(ctx, cross)).with_children(why)
+    let folder = Column::new()
+      .child(shown.cross(ctx, cross))
+      .child(unfolds("refused", why.map(Element::from)));
+    let is_there = !self.is_left_out.or(false);
+    unfolds("folder", is_there.then(|| folder.into()))
   }
 }

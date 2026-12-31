@@ -8,6 +8,8 @@ pub mod changes;
 pub mod chat;
 pub mod commands;
 pub mod crash;
+#[cfg(any(windows, target_os = "macos"))]
+pub mod data_folder;
 pub mod diff;
 pub mod fault;
 pub mod goal;
@@ -15,6 +17,7 @@ pub mod helper;
 pub mod import;
 pub mod later;
 mod load;
+#[cfg(any(windows, target_os = "macos"))]
 pub mod local;
 pub mod mail;
 pub mod memory;
@@ -28,6 +31,7 @@ pub mod scripts;
 pub mod serve;
 pub mod server;
 pub mod settings;
+pub mod storage;
 pub mod task;
 pub mod told;
 pub mod tools;

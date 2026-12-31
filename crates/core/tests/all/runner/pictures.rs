@@ -642,6 +642,7 @@ fn runner_shows_no_picture_from_the_folder_of_a_chat_that_has_lost_its_worktree(
       project,
       mode: Some(Mode::Autopilot),
       from: None,
+      servers: Default::default(),
     };
     let Ok(Reply::Begun(chat)) = screen.ask(ask).await else {
       panic!("it does not begin")

@@ -126,7 +126,7 @@ fn hands_over(chat: &mut Conversation, number: u32, name: &str) {
   );
 }
 
-fn helps(chat: &mut Conversation, number: u32, name: &str, ended: Option<Ended>) {
+pub fn helps(chat: &mut Conversation, number: u32, name: &str, ended: Option<Ended>) {
   hands_over(chat, number, name);
   chat.wait(75);
   if let Some(ended) = ended {

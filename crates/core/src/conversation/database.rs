@@ -21,7 +21,7 @@ use super::pieces;
 use super::scripts;
 use super::suggestion;
 use super::turns::{self, Turn};
-use super::waiting::{self, Slot, ToSave};
+use super::waiting::{self, Entered, Slot, ToSave, WentBack};
 use super::woken;
 use crate::tools::Image;
 use crate::tools::change::Meant;
@@ -103,6 +103,24 @@ pub(crate) const TABLES: &str = "
   INSERT INTO chat_starts VALUES (0);
 ";
 
+/// An entry is read as JSON only once its beginning says that it can be of the person: to read all of them takes seconds.
+pub(crate) const WRITTEN: &str = r#"
+  -- When the person has last written in it, in milliseconds since 1970, or when it began.
+  ALTER TABLE chats ADD COLUMN written INTEGER NOT NULL DEFAULT 0;
+  UPDATE chats SET written = max(begun, coalesce((
+    SELECT max(
+      CASE WHEN substr(entry, instr(entry, '"what":{"') + 9, 15) GLOB 'said":*'
+        OR substr(entry, instr(entry, '"what":{"') + 9, 15) GLOB 'said_meanwhile"*'
+        OR substr(entry, instr(entry, '"what":{"') + 9, 15) GLOB 'runs":*'
+      THEN iif(entry ->> '$.planned_by' IS NULL AND entry ->> '$.what.runs.called' IS NULL, entry ->> '$.at', NULL)
+      END
+    ) FROM chat_entries WHERE chat = chats.id
+  ), 0), coalesce((
+    SELECT max(message ->> '$.sent_at') FROM chat_waiting
+    WHERE chat = chats.id AND message ->> '$.script' IS NULL AND message ->> '$.command' IS NOT 'compact'
+  ), 0));
+"#;
+
 /// A window may have seen entries that a crash took before they were saved, and their numbers must not come again. So
 /// each start of the runner has its own, more than any chat gets until the next one.
 const NUMBERS: u64 = 1 << 32;
@@ -133,6 +151,7 @@ pub(super) struct Batch {
   pub pictures: Vec<(Picture, Image)>,
   pub session: Option<Session>,
   pub open: Option<u64>,
+  pub written: Option<u64>,
   pub files: Option<Arc<Files>>,
   pub texts: Texts,
   pub turns: Vec<Turn>,
@@ -152,7 +171,8 @@ pub(super) fn begin(
   worktree: Option<WorktreeId>,
   now: u64,
 ) -> rusqlite::Result<ChatId> {
-  let begin = "INSERT INTO chats (project, title, begun, changed, mode, worktree) VALUES (?1, '', ?2, ?2, ?3, ?4)";
+  let begin =
+    "INSERT INTO chats (project, title, begun, changed, written, mode, worktree) VALUES (?1, '', ?2, ?2, ?2, ?3, ?4)";
   change.execute(begin, params![project, sql(now), name(mode), worktree.map(sql)])?;
   Ok(change.last_insert_rowid() as u64)
 }
@@ -190,7 +210,9 @@ static LISTED: LazyLock<String> = LazyLock::new(|| {
     "SELECT chats.id, chats.project, title, begun, changed, put_away, mode, ended, (
       SELECT max(message ->> '$.planned.was_for') FROM chat_waiting
       WHERE chat = chats.id AND (message ->> '$.planned.is_missed' OR why IS NOT NULL)
-    ), {WORKTREE} FROM chats LEFT JOIN worktrees ON worktrees.id = chats.worktree"
+    ), (
+      SELECT json_group_object(server, json(iif(is_on, 'true', 'false'))) FROM chat_servers WHERE chat = chats.id
+    ), written, {WORKTREE} FROM chats LEFT JOIN worktrees ON worktrees.id = chats.worktree"
   )
 });
 
@@ -201,6 +223,7 @@ fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
     title: row.get(2)?,
     begun: number(row, 3)?,
     changed: number(row, 4)?,
+    written: number(row, 10)?,
     put_away: row.get(5)?,
     mode: match row.get_ref(6)?.as_str()? {
       "autopilot" => Mode::Autopilot,
@@ -208,15 +231,17 @@ fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
       // Also for anything that we did not write there: it must not allow more than it says.
       _ => Mode::Read,
     },
-    // The database does not know these five, so `List` adds them.
+    // The database does not know these six, so `List` adds them.
     now: Now::Idle,
+    agent_at_work: None,
     over_before: 0,
     still_open: Vec::new(),
     next_planned: None,
     agent_has_planned: false,
     ended: outcome(row, 7)?,
     missed: row.get::<_, Option<i64>>(8)?.map(i64::unsigned_abs),
-    worktree: table::listed(row, 9)?.map(Box::new),
+    servers: serde_json::from_str(row.get_ref(9)?.as_str()?).unwrap_or_default(),
+    worktree: table::listed(row, 11)?.map(Box::new),
   })
 }
 
@@ -285,6 +310,10 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
   if let Some(newest) = batch.entries.iter().map(|entry| entry.at).max() {
     let mut touch = change.prepare_cached("UPDATE chats SET changed = ?, open = ? WHERE id = ?")?;
     touch.execute(params![sql(newest), batch.open.map(sql), chat])?;
+  }
+  if let Some(written) = batch.written {
+    let mut write = change.prepare_cached("UPDATE chats SET written = max(written, ?) WHERE id = ?")?;
+    write.execute(params![sql(written), chat])?;
   }
   if let Some(files) = &batch.files {
     save_files(change, batch.chat, files, &batch.texts)?;
@@ -607,6 +636,8 @@ pub(super) struct Found {
   pub outcome: Option<Outcome>,
   pub files: Files,
   pub waiting: Vec<Slot>,
+  pub entered: Vec<Entered>,
+  pub went_back: Vec<WentBack>,
   pub untold: Vec<woken::Slot>,
   pub later: Vec<Plan>,
   pub goal: Option<Kept>,
@@ -625,6 +656,8 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<F
     outcome,
     files: files(look, chat)?,
     waiting: waiting::find(look, chat)?,
+    entered: waiting::find_entered(look, chat)?,
+    went_back: waiting::find_went_back(look, chat)?,
     untold: woken::find(look, chat)?,
     later: later::find(look, chat)?,
     goal: goal::find(look, chat)?,
@@ -735,19 +768,26 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
       run,
       what: ScriptNews::Ended(ScriptEnded::Interrupted),
     });
-    let given = given.into_iter().map(|letter| {
+    let given = given.into_iter().map(|(number, letter)| {
       let of_plan = (letter.planned_by(), letter.planned.is_some());
+      let waited_as = letter.waited_as(number).collect();
       let what = What::SaidMeanwhile(letter.text);
-      (letter.sent_at.unwrap_or(heard), what, letter.pictures, of_plan)
+      (
+        letter.sent_at.unwrap_or(heard),
+        what,
+        letter.pictures,
+        of_plan,
+        waited_as,
+      )
     });
-    let alone = |(at, what)| (at, what, Vec::new(), (None, false));
-    let with_time = |what| (heard, what, Vec::new(), (None, false));
+    let alone = |(at, what)| (at, what, Vec::new(), (None, false), Vec::new());
+    let with_time = |what| (heard, what, Vec::new(), (None, false), Vec::new());
     let before_helpers = calls.chain(questions).chain(woken).map(with_time).chain(given);
     let ends = before_helpers
       .chain(ended.into_iter().map(alone))
       .chain(turn.map(with_time))
       .chain(runs.map(with_time));
-    for ((at, what, pictures, (planned_by, was_planned)), number) in ends.zip(first..) {
+    for ((at, what, pictures, (planned_by, was_planned), waited_as), number) in ends.zip(first..) {
       let entry = Entry {
         thinking_since: None,
         number,
@@ -759,6 +799,10 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
         command: None,
       };
       insert(change, chat, &entry)?;
+      for waited_as in waited_as {
+        let entry = number;
+        waiting::save_entered(change, chat, &Entered { waited_as, entry })?;
+      }
     }
   }
   change.execute("UPDATE chats SET open = NULL", [])?;
