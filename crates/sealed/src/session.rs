@@ -61,7 +61,10 @@ impl Opening {
       return Err(Refused::TooLong);
     }
     let mut nothing = [];
-    let length = self.0.read_message(message, &mut nothing).map_err(|_| Refused::Message)?;
+    let length = self
+      .0
+      .read_message(message, &mut nothing)
+      .map_err(|_| Refused::Message)?;
     if let Some(short_lived) = self.0.get_remote_ephemeral() {
       Public {
         dh: *short_lived.dh(),

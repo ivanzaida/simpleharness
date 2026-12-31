@@ -1,0 +1,96 @@
+//! What a window and the program that keeps the connection to the relay say to each other.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::runner::Talk;
+use crate::told::Told;
+
+/// Beside `data-folder.json`, so it stays where it is when the data move.
+pub const FOLDER: &str = "remote";
+/// Before the program that it starts as the runner of this computer.
+pub const RUNNER: &str = "--runner";
+
+pub struct Devices;
+
+impl Talk for Devices {
+  const VERSION: &'static str = env!("CARGO_PKG_VERSION");
+  type Ask = Ask;
+  type Reply = Result<Reply, Told>;
+  type News = Stands;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ask {
+  /// How it stands comes at once, and again whenever it has changed.
+  Follow,
+  Connect {
+    /// The address of the relay and a code, such as `relay.example/7hk2m9x4pqrs3tvw8yza`.
+    line: String,
+    name: String,
+  },
+  /// The code that it makes takes the place of the one before.
+  Offer,
+  TakeBack,
+  /// By [`Device::id`].
+  Remove(String),
+  Disconnect,
+  /// Whether the other computers may work with the runner of this one.
+  LetsUse(bool),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reply {
+  Done,
+  Offered(Offered),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Offered {
+  pub line: String,
+  /// In milliseconds since 1970.
+  pub until: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stands {
+  /// `None` if this computer is connected to none.
+  pub relay: Option<Relay>,
+  /// Of this computer. Until it is connected it is the one that the system has for it.
+  pub name: String,
+  pub lets_use: bool,
+  pub devices: Vec<Device>,
+  /// Another device has taken this one out of the list of that relay.
+  pub removed_from: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Relay {
+  pub address: String,
+  pub line: Line,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Line {
+  Connecting,
+  Connected,
+  /// It tries again by itself.
+  NotReached,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Device {
+  pub id: String,
+  /// Empty until it was here for the first time.
+  pub name: String,
+  pub is_here: bool,
+}
+
+/// Where a window here meets the runner of that computer.
+pub fn door_to(own: &Path, id: &str) -> PathBuf {
+  own.join("computers").join(id)
+}

@@ -8,6 +8,7 @@ pub(crate) mod person;
 mod pipe;
 #[cfg_attr(target_os = "macos", path = "local/mac/start.rs")]
 mod start;
+mod through;
 
 use std::ffi::OsString;
 use std::io;
@@ -28,6 +29,7 @@ use crate::told::Told;
 use pipe::{Came, Reached, cut, reach};
 pub use pipe::{Pipe, address};
 use start::{Started, start};
+pub use through::Through;
 
 const PATIENCE: Duration = Duration::from_secs(30);
 /// The system does not tell when a pipe appears or goes.

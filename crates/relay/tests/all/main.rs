@@ -1,17 +1,19 @@
-use std::path::PathBuf;
+#![allow(clippy::unwrap_used)]
+
 use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use futures_util::{SinkExt, StreamExt};
-use relay::Relay;
-use relay::list::{List, own_keys};
-use secret::keys::{Keys, Public};
-use secret::session::Opening;
-use secret::wire::comes_in::{ComesIn, Then};
-use secret::wire::lets_in::{self, LetsIn};
-use secret::wire::{GUEST_SAYS, JOIN, KNOWN, LET_IN, NO, OFFER, PASS, THERE, message, split};
+use simpleharness_relay::Relay;
+use simpleharness_relay::list::{List, own_keys};
+use simpleharness_sealed::keys::{Keys, Public};
+use simpleharness_sealed::session::Opening;
+use simpleharness_sealed::wire::comes_in::{ComesIn, Then};
+use simpleharness_sealed::wire::lets_in::{self, LetsIn};
+use simpleharness_sealed::wire::{GUEST_SAYS, JOIN, KNOWN, LET_IN, NO, OFFER, PASS, REMOVE, THERE, message, split};
+use tempfile::TempDir;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
@@ -21,20 +23,13 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 struct Place {
   relay: Arc<Relay>,
   address: String,
-  folder: PathBuf,
+  folder: TempDir,
 }
 
-impl Drop for Place {
-  fn drop(&mut self) {
-    let _ = std::fs::remove_dir_all(&self.folder);
-  }
-}
-
-async fn place(name: &str) -> Place {
-  let folder = std::env::temp_dir().join(format!("relay-trial-{name}-{}", std::process::id()));
-  let _ = std::fs::remove_dir_all(&folder);
-  std::fs::create_dir_all(&folder).unwrap();
-  let relay = Relay::new("relay.example".into(), List::load(&folder).unwrap(), own_keys(&folder).unwrap());
+async fn place() -> Place {
+  let folder = tempfile::tempdir().unwrap();
+  let (list, keys) = (List::load(folder.path()).unwrap(), own_keys(folder.path()).unwrap());
+  let relay = Relay::new("relay.example".into(), list, keys);
   let listens = TcpListener::bind("127.0.0.1:0").await.unwrap();
   let address = format!("ws://{}/connect", listens.local_addr().unwrap());
   let router = relay.router();
@@ -55,7 +50,10 @@ impl Line {
 
   async fn any(&mut self) -> Option<Vec<u8>> {
     loop {
-      match timeout(Duration::from_secs(5), self.0.next()).await.expect("nothing came")? {
+      match timeout(Duration::from_secs(5), self.0.next())
+        .await
+        .expect("nothing came")?
+      {
         Ok(Message::Binary(bytes)) => return Some(bytes.into()),
         Ok(Message::Close(_)) | Err(_) => return None,
         Ok(_) => {}
@@ -111,7 +109,9 @@ async fn known(place: &Place, keys: &Keys, relay: &Public) -> Line {
 
 async fn first(place: &Place) -> (Keys, Public) {
   let keys = Keys::new().unwrap();
-  let (said, there) = join(&mut Line::new(place).await, &keys, &code(&place.relay)).await.unwrap();
+  let (said, there) = join(&mut Line::new(place).await, &keys, &code(&place.relay))
+    .await
+    .unwrap();
   let relay = Public::from_bytes(&STANDARD.decode(said["relay"].as_str().unwrap()).unwrap()).unwrap();
   assert_eq!(relay, there);
   (keys, relay)
@@ -119,7 +119,7 @@ async fn first(place: &Place) -> (Keys, Public) {
 
 #[tokio::test]
 async fn a_computer_comes_in_by_the_log_and_a_phone_by_the_computer() {
-  let place = place("whole").await;
+  let place = place().await;
   let (computer, relay) = first(&place).await;
   assert_eq!(place.relay.new_first_code(), None);
   let mut at_computer = known(&place, &computer, &relay).await;
@@ -165,14 +165,31 @@ async fn a_computer_comes_in_by_the_log_and_a_phone_by_the_computer() {
   at_computer.say(PASS, &[&phones.id(), b"sealed"]).await;
   assert_eq!(at_computer.hear(THERE).await, [&phones.id()[..], &[0]].concat());
 
-  let kept = List::load(&place.folder).unwrap();
+  let kept = List::load(place.folder.path()).unwrap();
   assert_eq!(kept.len(), 2);
-  assert_eq!(own_keys(&place.folder).unwrap().public(), relay);
+  assert_eq!(own_keys(place.folder.path()).unwrap().public(), relay);
+}
+
+#[tokio::test]
+async fn a_removed_device_is_cut_off_and_does_not_get_in_again() {
+  let place = place().await;
+  let (keys, relay) = first(&place).await;
+  let mut line = known(&place, &keys, &relay).await;
+  line.say(REMOVE, &[&keys.public().id()]).await;
+  assert_eq!(line.any().await.unwrap()[0], NO);
+  assert_eq!(line.any().await, None);
+  assert!(List::load(place.folder.path()).unwrap().is_empty());
+
+  let mut line = Line::new(&place).await;
+  let hello = Opening::again(&keys, &relay, true).unwrap().says().unwrap();
+  line.say(KNOWN, &[&keys.public().id(), &hello]).await;
+  assert_eq!(line.any().await.unwrap()[0], NO);
+  assert!(place.relay.new_first_code().is_some());
 }
 
 #[tokio::test]
 async fn a_newer_connection_of_a_device_ends_the_older_one() {
-  let place = place("newer").await;
+  let place = place().await;
   let (keys, relay) = first(&place).await;
   let mut old = known(&place, &keys, &relay).await;
   let _new = known(&place, &keys, &relay).await;
@@ -182,7 +199,7 @@ async fn a_newer_connection_of_a_device_ends_the_older_one() {
 
 #[tokio::test]
 async fn a_stranger_is_refused_also_with_the_id_of_a_device() {
-  let place = place("stranger").await;
+  let place = place().await;
   let (keys, relay) = first(&place).await;
   let stranger = Keys::new().unwrap();
   for id in [stranger.public().id(), keys.public().id()] {
@@ -197,7 +214,7 @@ async fn a_stranger_is_refused_also_with_the_id_of_a_device() {
 /// Without its proof it would be enough to send again what a device once sent.
 #[tokio::test]
 async fn what_a_device_once_sent_lets_nobody_in() {
-  let place = place("again").await;
+  let place = place().await;
   let (keys, relay) = first(&place).await;
   let hello = Opening::again(&keys, &relay, true).unwrap().says().unwrap();
   let mut line = Line::new(&place).await;
@@ -209,13 +226,12 @@ async fn what_a_device_once_sent_lets_nobody_in() {
 
 #[tokio::test]
 async fn wrong_codes_use_a_code_up_and_in_the_end_there_is_none() {
-  let place = place("wrong").await;
+  let place = place().await;
   let keys = Keys::new().unwrap();
   for _ in 0..4 {
     let right = code(&place.relay);
-    let wrong = if right == "000000" { "000001" } else { "000000" };
     for _ in 0..5 {
-      assert!(join(&mut Line::new(&place).await, &keys, wrong).await.is_err());
+      assert!(join(&mut Line::new(&place).await, &keys, "000000").await.is_err());
     }
     let error = join(&mut Line::new(&place).await, &keys, &right).await.unwrap_err();
     assert_eq!(error, "no code holds at the moment");
@@ -231,9 +247,11 @@ async fn wrong_codes_use_a_code_up_and_in_the_end_there_is_none() {
 
 #[tokio::test]
 async fn a_browser_and_too_long_a_message_are_refused() {
-  let place = place("site").await;
+  let place = place().await;
   let mut request = place.address.clone().into_client_request().unwrap();
-  request.headers_mut().insert("origin", "https://evil.example".parse().unwrap());
+  request
+    .headers_mut()
+    .insert("origin", "https://evil.example".parse().unwrap());
   assert!(connect_async(request).await.is_err());
 
   let mut line = Line::new(&place).await;

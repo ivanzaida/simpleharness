@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 use std::{env, io};
 
-use relay::Relay;
-use relay::list::{List, own_keys};
+use simpleharness_relay::Relay;
+use simpleharness_relay::list::{List, own_keys};
 use tokio::net::TcpListener;
 use tokio::time::sleep;
 

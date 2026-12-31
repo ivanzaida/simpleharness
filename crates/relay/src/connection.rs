@@ -10,10 +10,12 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
-use secret::keys::Public;
-use secret::session::Opening;
-use secret::wire::lets_in::{LetsIn, Then};
-use secret::wire::{GUEST_SAYS, Id, JOIN, KNOWN, LET_IN, LONGEST, NO, OFFER, PASS, THERE, message, split};
+use simpleharness_sealed::keys::Public;
+use simpleharness_sealed::session::Opening;
+use simpleharness_sealed::wire::lets_in::{LetsIn, Then};
+use simpleharness_sealed::wire::{
+  GUEST_SAYS, Id, JOIN, KNOWN, LET_IN, LONGEST, NO, NOT_IN, OFFER, PASS, REMOVE, THERE, message, split,
+};
 use tokio::sync::mpsc;
 use tokio::time::{MissedTickBehavior, interval, timeout};
 
@@ -98,7 +100,6 @@ async fn write(mut outgoing: SplitSink<WebSocket, Message>, mut queue: mpsc::Rec
 }
 
 async fn known(relay: &Arc<Relay>, hears: &mut Hears, to: Sender, first: &[u8]) -> Ends {
-  const NOT_IN: &str = "this device is not in the list";
   let (id, first) = split::<16>(first).ok_or(NOT_IN)?;
   let device = relay.state().list.get(&id).cloned().ok_or(NOT_IN)?;
   let mut opening = Opening::again(&relay.keys, &device, false).map_err(|_| NOT_IN)?;
@@ -137,7 +138,9 @@ async fn known(relay: &Arc<Relay>, hears: &mut Hears, to: Sender, first: &[u8]) 
 }
 
 async fn of_a_device(relay: &Arc<Relay>, id: Id, to: &Sender, heard: &[u8]) {
-  let Some((kind, rest)) = heard.split_first() else { return };
+  let Some((kind, rest)) = heard.split_first() else {
+    return;
+  };
   match *kind {
     PASS => {
       let Some((other, rest)) = split::<16>(rest) else { return };
@@ -167,6 +170,12 @@ async fn of_a_device(relay: &Arc<Relay>, id: Id, to: &Sender, heard: &[u8]) {
         say(to, message(LET_IN, &[&guest])).await;
       }
     }
+    REMOVE => {
+      let Some((gone, _)) = split::<16>(rest) else { return };
+      if relay.remove(&gone).is_ok() && gone != id {
+        say(to, message(REMOVE, &[&gone])).await;
+      }
+    }
     _ => {}
   }
 }
@@ -184,11 +193,19 @@ async fn joins(relay: &Arc<Relay>, hears: &mut Hears, to: &Sender, first: &[u8])
     Answers::Device(answers, there) => {
       let mut guest = Guest::default();
       getrandom::fill(&mut guest).map_err(|_| NO_CODE)?;
-      relay.state().guests.insert(guest, Waits { to: to.clone(), answers });
+      relay.state().guests.insert(
+        guest,
+        Waits {
+          to: to.clone(),
+          answers,
+        },
+      );
       say(&there, message(GUEST_SAYS, &[&guest, first])).await;
       // A new device has three messages to say.
       for _ in 0..4 {
-        let Ok(Some(heard)) = timeout(BEGINS_WITHIN, hears.next()).await else { break };
+        let Ok(Some(heard)) = timeout(BEGINS_WITHIN, hears.next()).await else {
+          break;
+        };
         let Some(rest) = heard.strip_prefix(&[JOIN]) else { break };
         say(&there, message(GUEST_SAYS, &[&guest, rest])).await;
       }

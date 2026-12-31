@@ -760,5 +760,19 @@
     "not_opened": "simpleharness could not open on the new folder: {{why}}",
     "went_back": "What was left in {{folder}} stays there: simpleharness deletes nothing in it. {{why}}",
     "fault": "A fault in simpleharness kept the app data from being moved."
+  },
+  "devices": {
+    "over": "The program that keeps the connection to the relay is ending. Try again.",
+    "no_door": "The way to the other computer is not open yet. Try again.",
+    "no_line": "This is no relay and code. It looks like relay.example.com/418206.",
+    "not_reached": "{{relay}} doesn’t answer. Is the address right, and does the relay run?",
+    "code_refused": "This code was used already or is older than 10 minutes. Take a new one from “Add device” on a connected device, or from the log of the relay.",
+    "connected_already": "This computer is connected to a relay already.",
+    "not_connected": "This computer is not connected to a relay.",
+    "relay_away": "The relay doesn’t answer.",
+    "offline": "The other computer is offline.",
+    "not_let": "The other computer doesn’t let your devices use it. That is turned on there, in Settings, Devices.",
+    "not_there": "This device is no longer in the list.",
+    "not_kept": "What this computer knows of the relay can’t be saved: {{why}}"
   }
 }

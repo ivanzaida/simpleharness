@@ -20,8 +20,13 @@ pub const PASS: u8 = 4;
 pub const THERE: u8 = 5;
 /// From a device in the list: its code holds from now on. Empty takes it back.
 pub const OFFER: u8 = 6;
+/// From a device in the list: the one with this id is no longer in it. It can be its own.
+pub const REMOVE: u8 = 7;
 /// Why the relay ends the connection, in words.
 pub const NO: u8 = 9;
+
+/// What the relay says with [`NO`] to a device that is not in its list, or not any more.
+pub const NOT_IN: &str = "this device is not in the list";
 
 pub type Id = [u8; ID];
 
@@ -58,13 +63,17 @@ pub mod lets_in {
   pub enum LetsIn {
     Waits,
     Proves(Proves),
-    Opens(Opening),
+    Opens(Box<Opening>),
     Over,
   }
 
   pub enum Then {
     Say(Vec<u8>),
-    In { last: Vec<u8>, session: Box<Session>, new: Public },
+    In {
+      last: Vec<u8>,
+      session: Box<Session>,
+      new: Public,
+    },
   }
 
   impl LetsIn {
@@ -82,7 +91,7 @@ pub mod lets_in {
           let mut opening = Opening::first(keys, &key, false)?;
           opening.hears(first)?;
           let says = opening.says()?;
-          *self = Self::Opens(opening);
+          *self = Self::Opens(Box::new(opening));
           Ok(Then::Say(says))
         }
         Self::Opens(mut opening) => {
@@ -110,7 +119,7 @@ pub mod comes_in {
 
   pub enum ComesIn {
     Asked(Asks),
-    Opens(Opening),
+    Opens(Box<Opening>),
     Over,
   }
 
@@ -132,7 +141,7 @@ pub mod comes_in {
           let (proves, ours) = asks.hears(second)?;
           let mut opening = Opening::first(keys, &proves.accepts(tag)?, true)?;
           let first = opening.says()?;
-          *self = Self::Opens(opening);
+          *self = Self::Opens(Box::new(opening));
           Ok(Then::Say([&ours[..], &first].concat()))
         }
         Self::Opens(mut opening) => {

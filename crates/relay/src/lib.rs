@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::routing::get;
-use secret::code;
-use secret::keys::{Keys, Public};
-use secret::wire::{GUEST, Id, THERE, message};
+use simpleharness_sealed::code;
+use simpleharness_sealed::keys::{Keys, Public};
+use simpleharness_sealed::wire::{GUEST, Id, NO, NOT_IN, THERE, message};
 use tokio::sync::{Semaphore, mpsc};
 
 use list::List;
@@ -106,7 +106,11 @@ impl Relay {
       state.first = None;
       return None;
     }
-    if state.first.as_ref().is_some_and(|code| code.until > Instant::now() && code.tries > 0) {
+    if state
+      .first
+      .as_ref()
+      .is_some_and(|code| code.until > Instant::now() && code.tries > 0)
+    {
       return None;
     }
     let words = code::to_paste().ok()?;
@@ -135,6 +139,19 @@ impl Relay {
 
   pub(crate) fn wrong_code(&self) {
     self.state().wrong += 1;
+  }
+
+  /// Its connection ends with the last sender of its queue, which is the one in here.
+  pub(crate) fn remove(&self, id: &Id) -> std::io::Result<()> {
+    let mut state = self.state();
+    state.list.remove(id)?;
+    state.offer.take_if(|offer| offer.by == *id);
+    if let Some(here) = state.here.remove(id) {
+      let _ = here.to.try_send(message(NO, &[NOT_IN.as_bytes()]));
+      tell_others(&state, id, 0);
+    }
+    println!("a device was removed, {} are left", state.list.len());
+    Ok(())
   }
 
   pub(crate) fn let_in(&self, new: &Public) -> std::io::Result<()> {

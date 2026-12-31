@@ -32,6 +32,7 @@ mod practice;
 mod process;
 mod prove;
 mod read_file;
+mod remote;
 mod room;
 mod runner;
 mod scripts;

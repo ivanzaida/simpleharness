@@ -1,6 +1,8 @@
-use secret::keys::{Keys, PUBLIC, Public};
-use secret::session::{Opening, Session};
-use secret::{Refused, code, notice};
+#![allow(clippy::unwrap_used)]
+
+use simpleharness_sealed::keys::{Keys, PUBLIC, Public};
+use simpleharness_sealed::session::{Opening, Session};
+use simpleharness_sealed::{Refused, code, notice};
 
 const ID: [u8; 16] = [7; 16];
 
@@ -70,7 +72,11 @@ fn a_code_leads_to_lasting_keys_and_these_to_new_sessions() {
 fn codes_look_as_they_are_meant_and_differ() {
   let (one, other) = (code::to_paste().unwrap(), code::to_paste().unwrap());
   assert_eq!((one.len(), one == other), (20, false));
-  assert!(one.bytes().all(|letter| letter.is_ascii_alphanumeric() && !b"lo01".contains(&letter)));
+  assert!(
+    one
+      .bytes()
+      .all(|letter| letter.is_ascii_alphanumeric() && !b"lo01".contains(&letter))
+  );
   let typed = code::to_type().unwrap();
   assert!(typed.len() == 6 && typed.bytes().all(|digit| digit.is_ascii_digit()));
 }
@@ -116,7 +122,10 @@ fn a_device_with_other_keys_is_refused() {
 fn half_of_the_right_keys_is_not_enough() {
   let (phone, computer, stranger) = (Keys::new().unwrap(), Keys::new().unwrap(), Keys::new().unwrap());
   let (own, strange) = (phone.to_bytes(), stranger.to_bytes());
-  for half in [[&own[..32], &strange[32..]].concat(), [&strange[..32], &own[32..]].concat()] {
+  for half in [
+    [&own[..32], &strange[32..]].concat(),
+    [&strange[..32], &own[32..]].concat(),
+  ] {
     let mixed = Keys::from_bytes(&half).unwrap();
     let there = Opening::again(&computer, &phone.public(), false).unwrap();
     let comes = Opening::again(&mixed, &computer.public(), true).unwrap();
@@ -161,15 +170,54 @@ fn a_handshake_that_is_sent_again_opens_nothing() {
 fn changed_repeated_left_out_and_swapped_messages_end_a_session() {
   type Does = fn(Vec<Vec<u8>>) -> Vec<Vec<u8>>;
   let does: [(&str, Does, usize); 5] = [
-    ("changed", |mut all| { all[1][20] ^= 1; all }, 1),
-    ("cut", |mut all| { all[1].pop(); all }, 1),
-    ("repeated", |mut all| { all[1] = all[0].clone(); all }, 1),
-    ("left out", |mut all| { all.remove(1); all }, 1),
-    ("swapped", |mut all| { all.swap(0, 1); all }, 0),
+    (
+      "changed",
+      |mut all| {
+        all[1][20] ^= 1;
+        all
+      },
+      1,
+    ),
+    (
+      "cut",
+      |mut all| {
+        all[1].pop();
+        all
+      },
+      1,
+    ),
+    (
+      "repeated",
+      |mut all| {
+        all[1] = all[0].clone();
+        all
+      },
+      1,
+    ),
+    (
+      "left out",
+      |mut all| {
+        all.remove(1);
+        all
+      },
+      1,
+    ),
+    (
+      "swapped",
+      |mut all| {
+        all.swap(0, 1);
+        all
+      },
+      0,
+    ),
   ];
   for (what, does, good) in does {
     let (mut a, mut b) = sessions();
-    let all = does((0..3).map(|n| one(&mut a, format!("message number {n}").as_bytes())).collect());
+    let all = does(
+      (0..3)
+        .map(|n| one(&mut a, format!("message number {n}").as_bytes()))
+        .collect(),
+    );
     for (at, message) in all.iter().enumerate() {
       assert_eq!(b.open(message).is_ok(), at < good, "{what}, {at}");
     }

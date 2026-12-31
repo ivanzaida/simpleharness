@@ -18,7 +18,9 @@ pub fn key() -> Key {
 
 pub fn seal(key: &[u8; 32], text: &[u8]) -> Result<Vec<u8>, Refused> {
   let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
-  let sealed = XChaCha20Poly1305::new(key.into()).encrypt(&nonce, text).map_err(|_| Refused::TooLong)?;
+  let sealed = XChaCha20Poly1305::new(key.into())
+    .encrypt(&nonce, text)
+    .map_err(|_| Refused::TooLong)?;
   Ok([nonce.as_slice(), &sealed].concat())
 }
 

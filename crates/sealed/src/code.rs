@@ -16,7 +16,12 @@ const LETTERS: &[u8; 32] = b"abcdefghijkmnpqrstuvwxyz23456789";
 pub fn to_paste() -> Result<String, Refused> {
   let mut bytes = [0; 20];
   getrandom::fill(&mut bytes).map_err(|_| Refused::Random)?;
-  Ok(bytes.iter().map(|byte| char::from(LETTERS[usize::from(byte % 32)])).collect())
+  Ok(
+    bytes
+      .iter()
+      .map(|byte| char::from(LETTERS[usize::from(byte % 32)]))
+      .collect(),
+  )
 }
 
 /// For a phone, where it is typed. It needs its few tries and its ten minutes to be safe.
@@ -45,7 +50,10 @@ impl Asks {
 
   /// Gives our proof as well, which goes to the other side.
   pub fn hears(self, second: &[u8]) -> Result<(Proves, [u8; 64]), Refused> {
-    let (made, NoAD {}) = self.0.initiator_process_message(second.to_vec()).map_err(|_| Refused::Code)?;
+    let (made, NoAD {}) = self
+      .0
+      .initiator_process_message(second.to_vec())
+      .map_err(|_| Refused::Code)?;
     let tag = made.tag();
     Ok((Proves(made), tag))
   }

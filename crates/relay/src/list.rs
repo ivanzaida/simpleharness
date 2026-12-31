@@ -3,8 +3,8 @@ use std::{fs, io};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use secret::keys::{Keys, Public};
-use secret::wire::Id;
+use simpleharness_sealed::keys::{Keys, Public};
+use simpleharness_sealed::wire::Id;
 
 pub struct List {
   file: PathBuf,
@@ -35,7 +35,19 @@ impl List {
     }
     let mut devices = self.devices.clone();
     devices.push(new.clone());
-    let texts: Vec<String> = devices.iter().map(|device| STANDARD.encode(device.to_bytes())).collect();
+    self.keep(devices)
+  }
+
+  pub fn remove(&mut self, id: &Id) -> io::Result<()> {
+    let left = self.devices.iter().filter(|device| device.id() != *id);
+    self.keep(left.cloned().collect())
+  }
+
+  fn keep(&mut self, devices: Vec<Public>) -> io::Result<()> {
+    let texts: Vec<String> = devices
+      .iter()
+      .map(|device| STANDARD.encode(device.to_bytes()))
+      .collect();
     replace(&self.file, &serde_json::to_vec(&texts)?)?;
     self.devices = devices;
     Ok(())
