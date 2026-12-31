@@ -1,11 +1,12 @@
 use std::time::Duration;
 
 use lurq::app::events::MouseButton;
+use lurq::layout::render_list::RectCmd;
 use lurq::node::color::Color;
 use serde_json::Value;
 use simpleharness::place::{Page, Pane, Place};
 use simpleharness_link::approval::{Approval, Need};
-use simpleharness_link::chat::{Question, What};
+use simpleharness_link::chat::Question;
 use simpleharness_link::turn::ToolCall;
 use simpleharness_ui::motion::{GOES, OPENS, TAKES_A_PLACE};
 use simpleharness_ui::sidebar;
@@ -434,89 +435,110 @@ fn sliding_wraps_the_text_once_and_keeps_the_line_one_reads() {
   }
 }
 
-type Sheet = (f32, f32, (f32, f32));
+struct Paper {
+  begins: f32,
+  width: f32,
+  seen_from: f32,
+}
 
-/// Where the paper of the played page begins and ends, and what is left of that in the window.
-fn sheet(screen: &Screen<'_>) -> Option<Sheet> {
+fn paper_of_page(screen: &Screen<'_>) -> Option<Paper> {
   let paper = Color::new(252, 252, 250, 255);
   let list = screen.drawn();
-  let page = list
-    .rects
-    .iter()
-    .find(|rect| rect.color == paper && rect.height > 100.0)?;
-  let (begins, ends) = (page.x, page.x + page.width);
+  let is_page = |rect: &&RectCmd| rect.color == paper && rect.height > 100.0;
+  let page = list.rects.iter().find(is_page)?;
   let (from, to) = match page.clip.active {
     true => (page.clip.x, page.clip.x + page.clip.width),
     false => (0.0, f32::INFINITY),
   };
-  let seen = (begins.max(from).max(0.0), ends.min(to).min(SIZE.0 as f32));
-  (seen.1 > seen.0).then_some((begins, ends, seen))
+  let seen_from = page.x.max(from).max(0.0);
+  let seen_to = (page.x + page.width).min(to).min(SIZE.0 as f32);
+  (seen_to > seen_from).then_some(Paper {
+    begins: page.x,
+    width: page.width,
+    seen_from,
+  })
 }
 
 #[track_caller]
 fn is_drawn_whole(
-  page: Option<Sheet>,
+  paper: Option<Paper>,
   chat_ends: f32,
   wide: f32,
   before: Option<f32>,
   goes_on: impl Fn(f32, f32) -> bool,
 ) -> f32 {
-  let (begins, ends, seen) = page.expect("the page is drawn in each frame");
-  assert_eq!(ends - begins, wide, "it is not drawn anew for another size");
-  assert!(seen.0 >= chat_ends, "it lies over the chat");
+  let paper = paper.expect("the page is drawn in each frame");
+  assert_eq!(paper.width, wide, "it is not drawn anew for another size");
+  assert!(paper.seen_from >= chat_ends, "it lies over the chat");
   assert!(
-    before.is_none_or(|before| goes_on(begins, before)),
-    "{before:?}, then {begins}"
+    before.is_none_or(|before| goes_on(paper.begins, before)),
+    "{before:?}, then {}",
+    paper.begins
   );
-  begins
+  paper.begins
+}
+
+type Stands = ((f32, f32), [Option<(f32, f32)>; 2], (f32, f32));
+
+fn stands(screen: &mut Screen<'_>) -> Stands {
+  let sides = ["place-of-sidebar", "place-of-details"].map(|side| at(screen, side));
+  let lines = super::lines(screen);
+  (page(screen), sides, (lines.x, lines.width))
+}
+
+#[track_caller]
+fn stays(screen: &mut Screen<'_>, before: Stands, what: &str) {
+  for _ in 0..16 {
+    assert_eq!(stands(screen), before, "{what}");
+    screen.after(FRAME);
+  }
+  screen.rest();
+  assert_eq!(stands(screen), before, "{what}");
+}
+
+fn wants_to_edit(stage: &Stage) -> Pane {
+  let call = ToolCall {
+    id: "e1".to_owned(),
+    tool: "edit_file".to_owned(),
+    arguments: Value::Null,
+  };
+  let change = Need::Change {
+    path: "src/import/csv.rs".to_owned(),
+    outside: false,
+    special: None,
+  };
+  let edit = Approval {
+    call,
+    needs: vec![change],
+    changes: vec![scene::loop_change()],
+    offers: Vec::new(),
+  };
+  let question = stage.chat(CSV, |chat| chat.asks(who("Codex"), Question::Approval(edit)));
+  Pane::Proposed { question }
+}
+
+fn held_at_900(stage: &Stage, has_sidebar: bool) -> Screen<'_> {
+  let mut screen = Screen::on(stage);
+  screen.resize(900, 760);
+  screen.open(CSV);
+  screen.desk.side.sidebar().set(has_sidebar);
+  screen.settle();
+  screen.hold_still();
+  screen
 }
 
 #[test]
 fn sliding_moves_nothing_for_a_change_that_opens_by_itself_over_the_chat() {
-  let stage = Stage::drawn();
   for (has_sidebar, has_details) in [(true, false), (false, true)] {
-    let mut screen = Screen::on(&stage);
-    screen.resize(900, 760);
-    screen.open(CSV);
-    screen.desk.side.sidebar().set(has_sidebar);
-    screen.settle();
-    screen.hold_still();
-    let stands = |screen: &mut Screen<'_>| {
-      let sides = ["place-of-sidebar", "place-of-details"].map(|side| at(screen, side));
-      let lines = super::lines(screen);
-      (page(screen), sides, (lines.x, lines.width))
-    };
+    let stage = Stage::drawn();
+    let mut screen = held_at_900(&stage, has_sidebar);
     let before = stands(&mut screen);
     assert_eq!(before.1.map(|side| side.is_some()), [has_sidebar, has_details]);
 
-    let question = stage.chat(CSV, |chat| {
-      let call = ToolCall {
-        id: "e1".to_owned(),
-        tool: "edit_file".to_owned(),
-        arguments: Value::Null,
-      };
-      let change = Need::Change {
-        path: "src/import/csv.rs".to_owned(),
-        outside: false,
-        special: None,
-      };
-      let edit = Approval {
-        call,
-        needs: vec![change],
-        changes: vec![scene::loop_change()],
-        offers: Vec::new(),
-      };
-      chat.asks(who("Codex"), Question::Approval(edit))
-    });
-    let change = Pane::Proposed { question };
+    let change = wants_to_edit(&stage);
     screen.until("the change is there", |screen| screen.desk.side.is_open(&change));
-    for _ in 0..12 {
-      assert_eq!(stands(&mut screen), before);
-      screen.after(FRAME);
-    }
-    screen.rest();
+    stays(&mut screen, before, "it opens");
     assert!(screen.is_there("place-of-panes"));
-    assert_eq!(stands(&mut screen), before);
     let beside = if has_sidebar { "sidebar" } else { "details" };
     screen.picture_of_a_moment(&format!("sliding-change-beside-{beside}"));
     if has_details {
@@ -527,15 +549,49 @@ fn sliding_moves_nothing_for_a_change_that_opens_by_itself_over_the_chat() {
       presses(&mut screen, DETAILS);
       screen.rest();
     }
-    stage.chat(CSV, |chat| chat.add(What::Withdrawn { question }));
     screen.desk.side.close(&change);
-    for _ in 0..12 {
-      screen.after(FRAME);
-      assert_eq!(stands(&mut screen), before);
-    }
-    screen.rest();
+    screen.after(Duration::ZERO);
+    stays(&mut screen, before, "it closes");
     assert!(!screen.is_there("place-of-panes"));
-    assert_eq!(stands(&mut screen), before);
+  }
+}
+
+#[test]
+fn sliding_moves_nothing_for_a_pane_that_takes_the_place_of_another_over_the_chat() {
+  let helpers = Pane::Helpers { helper: None };
+  for has_sidebar in [true, false] {
+    let stage = Stage::drawn();
+    let mut screen = held_at_900(&stage, has_sidebar);
+    let before = stands(&mut screen);
+    let change = wants_to_edit(&stage);
+    screen.until("the change is there", |screen| screen.desk.side.is_open(&change));
+    screen.rest();
+    presses(&mut screen, DETAILS);
+    screen.rest();
+    presses(&mut screen, "helpers");
+    assert!(screen.desk.side.is_open(&helpers) && !screen.desk.side.is_open(&change));
+    stays(&mut screen, before, "chosen in the details");
+    screen.desk.side.open(CHANGES);
+    screen.after(Duration::ZERO);
+    stays(&mut screen, before, "one more");
+    screen.desk.side.close(&CHANGES);
+    screen.after(Duration::ZERO);
+    stays(&mut screen, before, "the last one closes");
+    assert!(!screen.is_there("place-of-panes"));
+
+    let stage = Stage::drawn();
+    let mut screen = held_at_900(&stage, has_sidebar);
+    screen.desk.side.open(CHANGES);
+    screen.rest();
+    let opened = stands(&mut screen);
+    assert_eq!(opened.1, [None, None], "the person has opened it");
+    let change = wants_to_edit(&stage);
+    screen.until("the next is there", |screen| screen.desk.side.is_open(&change));
+    stays(&mut screen, opened, "a change takes its place");
+    screen.desk.side.close(&CHANGES);
+    screen.after(Duration::ZERO);
+    assert!(screen.desk.side.is_open(&change));
+    stays(&mut screen, opened, "what was there before is closed");
   }
 }
 
@@ -551,12 +607,12 @@ fn sliding_takes_a_page_of_the_browser_along() {
   let mut before = None;
   for _ in 0..8 {
     screen.after(FRAME);
-    let (page, seen) = (sheet(&screen), page(&mut screen));
+    let (page, seen) = (paper_of_page(&screen), page(&mut screen));
     before = Some(is_drawn_whole(page, seen.1, wide, before, |now, before| now <= before));
   }
   screen.rest();
-  let there = sheet(&screen).expect("the page is drawn");
-  assert_eq!(there.1 - there.0, wide, "all of it is in the window");
+  let there = paper_of_page(&screen).expect("the page is drawn");
+  assert!(there.begins + wide <= SIZE.0 as f32, "all of it is in the window");
   screen.click("title-bar-details");
   screen.rest();
   screen.key("Esc");
@@ -565,10 +621,10 @@ fn sliding_takes_a_page_of_the_browser_along() {
   let mut before = None;
   for _ in 0..8 {
     screen.after(FRAME);
-    let (page, seen) = (sheet(&screen), page(&mut screen));
+    let (page, seen) = (paper_of_page(&screen), page(&mut screen));
     before = Some(is_drawn_whole(page, seen.1, wide, before, |now, before| now >= before));
   }
   screen.rest();
-  assert_eq!(sheet(&screen), None, "it has gone");
+  assert!(paper_of_page(&screen).is_none(), "it has gone");
   assert_eq!(stage.web().pages().len(), 1, "the page goes on");
 }

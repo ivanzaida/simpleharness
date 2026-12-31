@@ -374,6 +374,7 @@ struct Stand {
   own: Vec<OpenPane>,
   change: Change,
   is_large: bool,
+  opened_by_itself: bool,
   of_chats: HashMap<u64, Vec<OpenPane>>,
   changes_of_chats: HashMap<ChatId, Change>,
   project: Option<String>,
@@ -462,6 +463,19 @@ impl Default for Side {
 }
 
 impl Side {
+  fn change<R>(&self, change: impl FnOnce(&mut Stand) -> R) -> R {
+    self.0.stand.change(|stand| {
+      let before = (stand.chat_in_this_window, !stand.panes().is_empty());
+      let answer = change(stand);
+      let goes_on = before == (stand.chat_in_this_window, true);
+      stand.opened_by_itself = match goes_on {
+        true => stand.opened_by_itself && !stand.panes().is_empty(),
+        false => stand.has_only_what_opened_by_itself(),
+      };
+      answer
+    })
+  }
+
   /// What the person wants, as for the details. Whether it fits says `room`.
   pub fn sidebar(&self) -> &Signal<bool> {
     &self.0.sidebar
@@ -479,13 +493,13 @@ impl Side {
     &self.0.large
   }
 
-  /// Not so for a change that takes the place of a pane which the person has opened.
+  /// Holds for the first pane. What takes its place leaves this as it is until the last one is closed, so that nothing moves.
   pub fn opened_by_itself(&self) -> &Signal<bool> {
     &self.0.opened_by_itself
   }
 
   pub fn enlarge(&self, is_large: bool) {
-    self.0.stand.change(|stand| stand.is_large = is_large);
+    self.change(|stand| stand.is_large = is_large);
   }
 
   pub fn lines(&self) -> &ElementRef {
@@ -510,7 +524,7 @@ impl Side {
   }
 
   pub fn open(&self, pane: Pane) {
-    self.0.stand.change(|stand| stand.open(pane));
+    self.change(|stand| stand.open(pane));
     self.0.asks.update(|asks| *asks += 1);
   }
 
@@ -522,7 +536,7 @@ impl Side {
   /// is there when they come.
   pub(crate) fn opens_by_itself(&self, chat: ChatHere, pane: Pane) {
     let has_room = self.0.has_room_beside.get_untracked();
-    self.0.stand.change(|stand| stand.opens_by_itself(chat, pane, has_room));
+    self.change(|stand| stand.opens_by_itself(chat, pane, has_room));
   }
 
   /// `from` may go while the pane is open, and come again.
@@ -548,7 +562,7 @@ impl Side {
   }
 
   pub fn close(&self, pane: &Pane) {
-    self.0.stand.change(|stand| match pane {
+    self.change(|stand| match pane {
       Pane::Proposed { .. } => stand.change.is_put_away(),
       _ => stand.own.retain(|open| !open.pane.is_like(pane)),
     });
@@ -556,7 +570,7 @@ impl Side {
 
   /// Not a proposed change: that goes with its question.
   pub fn pin(&self, pane: &Pane, pinned: bool) {
-    self.0.stand.change(|stand| {
+    self.change(|stand| {
       for open in stand.own.iter_mut().filter(|open| open.pane.is_like(pane)) {
         open.pinned = pinned;
       }
@@ -577,7 +591,7 @@ impl Side {
 
   /// By the window's own numbers, for a new chat has none of the runner. A new chat can also go into another project.
   pub(crate) fn turn(&self, from: ChatHere, to: ChatHere, project: Option<String>) {
-    self.0.stand.change(|stand| {
+    self.change(|stand| {
       stand.chat_in_this_window = to.identity;
       if from.identity != to.identity || stand.project != project {
         stand.turn(from, to, project);
@@ -589,7 +603,7 @@ impl Side {
   }
 
   pub(crate) fn follows(&self, proposes: &Proposes) {
-    let (has_opened, is_decided) = self.0.stand.change(|stand| {
+    let (has_opened, is_decided) = self.change(|stand| {
       let has_opened = stand.follows(proposes);
       (has_opened, stand.change.shown.is_some_and(|shown| !shown.waits))
     });
@@ -608,7 +622,7 @@ impl Side {
   }
 
   pub fn put(&self, panes: Vec<OpenPane>) {
-    self.0.stand.change(|stand| {
+    self.change(|stand| {
       stand.own = panes;
       stand.change.shown = None;
     });
@@ -725,6 +739,10 @@ impl Stand {
     panes
   }
 
+  fn has_only_what_opened_by_itself(&self) -> bool {
+    self.own.is_empty() && self.change.shown.is_some_and(|shown| shown.opened_by_itself)
+  }
+
   fn everywhere(&self) -> Vec<OpenPane> {
     let pinned = self.own.iter().filter(|open| open.pinned);
     let everywhere = pinned.filter_map(|open| open.pane.elsewhere());
@@ -736,7 +754,7 @@ impl Stand {
     OnScreen {
       pinned: self.everywhere(),
       is_large: self.is_large && !panes.is_empty(),
-      opened_by_itself: self.own.is_empty() && self.change.shown.is_some_and(|shown| shown.opened_by_itself),
+      opened_by_itself: self.opened_by_itself,
       panes,
     }
   }

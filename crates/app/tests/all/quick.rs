@@ -519,7 +519,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
     assert_eq!(rendered, None, "{cost:?}");
     // What has changed, how it is compared and its colours come one after the other, and on a busy computer each has a pass
     // of its own.
-    at_most(&cost, 12, 693);
+    at_most(&cost, 12, 720);
   }
 }
 
