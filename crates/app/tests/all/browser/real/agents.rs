@@ -399,14 +399,15 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
   let all = is_hidden(&mut real, "one that the page has made readable");
   assert!(all.contains(r#"text field \"Password\" filled"#), "{all}");
 
-  // By an input method, of which the window hears nothing.
+  // Around the page the window hears nothing of an input method, and gives no heed to the wheel.
   real.presses(word.0, word.1);
   real.own.screen.wait(REST);
   real.rests();
   let allowed = real.site.clone();
   let composes = |screen: &mut Screen<'_>, event| screen.compose(event);
   type Touch<'t> = (&'t str, &'t dyn Fn(&mut Screen<'_>));
-  let touches: [Touch<'_>; 3] = [
+  let touches: [Touch<'_>; 4] = [
+    ("the wheel is turned", &|screen| screen.scroll("browser-page", 1.0)),
     ("the letters are chosen", &|screen| {
       composes(
         screen,
@@ -640,14 +641,14 @@ fn browser_real_agent_gets_no_password_from_a_page_that_could_not_start_at_first
 fn browser_real_agent_is_not_who_you_were_in_the_page_of_the_one_before() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
-  let mut real = Real::shows(&stage, &folder, &site.page("/fares"));
+  // An address that you type opens a page of yours, so you go there by the link in that of the agent.
+  let way = site.page(&format!("/way?{}/staff", site.address()));
+  let mut real = Real::shows(&stage, &folder, &way);
   let asks = format!("{} wants a name and a password", site.address());
   let goes_to_staff = |real: &mut Real<'_>| {
-    real.own.screen.click("browser-address");
-    real.own.screen.key("Ctrl+A");
-    real.own.screen.write(&site.page("/staff"));
-    real.own.screen.key("Enter");
+    real.presses(18.0, 18.0);
     real.until("it asks who one is", |real| real.own.screen.shows(&asks));
+    assert_eq!(real.own.tabs(), 1);
   };
   goes_to_staff(&mut real);
   real.own.screen.click("browser-asks-name");
@@ -667,7 +668,7 @@ fn browser_real_agent_is_not_who_you_were_in_the_page_of_the_one_before() {
     before.strong_count() == 0
   });
 
-  let shows = Does::Show(Url::parse(&site.page("/fares")).unwrap());
+  let shows = Does::Show(Url::parse(&way).unwrap());
   let call = real.own.asks(&who("Codex"), None, shows);
   real.own.answers(call).unwrap();
   real.rests();
