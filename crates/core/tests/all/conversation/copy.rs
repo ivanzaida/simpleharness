@@ -84,6 +84,7 @@ async fn conversation_begins_from_another_one_through_a_reply() {
     title: "One? 2".into(),
     begun: new.begun,
     changed: new.begun,
+    written: new.begun,
     put_away: false,
     agent_at_work: None,
     over_before: 0,

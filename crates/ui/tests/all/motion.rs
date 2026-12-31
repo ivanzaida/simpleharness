@@ -11,8 +11,8 @@ use simpleharness_ui::at_work::{self as drawn, AtWork, Does};
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::motion::{
-  FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shown, TAKES_A_PLACE, comes_behind, fades_away, folds_away,
-  glides, grows, room_above, room_beside, unfolds,
+  FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shift, Shown, TAKES_A_PLACE, comes_behind, fades_away,
+  folds_away, glides, grows, reaches, room_above, room_beside, takes_a_place, unfolds,
 };
 use simpleharness_ui::plan::{self, Plan, PlanState, PlanStep};
 use simpleharness_ui::step::{Opens, State, Word, step};
@@ -812,6 +812,81 @@ fn motion_is_none_in_a_line_whose_time_goes_on() {
   for time in ["10 s", "44 s", "47 s", "88 s"] {
     assert!((ends(time) - before).abs() < 0.01, "{time}");
   }
+}
+
+fn placed() -> (Screen, Signal<Shift>) {
+  between(SIZE, Shift::default(), |_, shift| {
+    takes_a_place("it", shift, 0, &ElementRef::new(), bar("inside", BAR))
+  })
+}
+
+#[test]
+fn motion_of_what_takes_another_place_ends_there_and_begins_anew_where_it_is() {
+  let (mut screen, now) = placed();
+  let place = |screen: &mut Screen| screen.bounds("inside").y - BAR;
+  for by in [HIGH, -HIGH] {
+    let times = now.get_untracked().times + 1;
+    turns(&mut screen, &now, Shift { times, by });
+    assert_eq!(place(&mut screen), by, "it only begins");
+    assert_eq!(room_between(&mut screen), BAR, "its room is there already");
+    screen.after(TAKES_A_PLACE / 2);
+    let half = place(&mut screen);
+    assert!(is_on_its_way(half, by, 0.0), "{half}");
+    turns(&mut screen, &now, Shift { times: times + 1, by });
+    assert_eq!(place(&mut screen), half + by);
+    screen.after(TAKES_A_PLACE);
+    assert_eq!(place(&mut screen), 0.0);
+    screen.draws_in(SECOND);
+    assert_eq!(screen.draws_in(SECOND), 0);
+  }
+  screen.reduce_motion();
+  let times = now.get_untracked().times + 1;
+  turns(&mut screen, &now, Shift { times, by: HIGH });
+  assert_eq!(place(&mut screen), 0.0);
+}
+
+#[test]
+fn motion_of_what_reaches_further_keeps_what_is_in_it_until_it_is_there() {
+  let there = Arc::new(AtomicUsize::new(0));
+  let counts: Arc<dyn Fn() + Send + Sync> = {
+    let there = there.clone();
+    Arc::new(move || _ = there.fetch_add(1, Ordering::Relaxed))
+  };
+  let (mut screen, now) = between(SIZE, (0, LESS, LESS), move |_, (times, high, inside)| {
+    reaches("it", times, high, bar("inside", inside), counts.clone())
+  });
+  turns(&mut screen, &now, (1, HIGH, HIGH));
+  assert_eq!(room_between(&mut screen), LESS, "it only begins");
+  screen.after(OPENS / 2);
+  let half = room_between(&mut screen);
+  assert!(is_on_its_way(half, LESS, HIGH), "{half}");
+  turns(&mut screen, &now, (2, LESS, HIGH));
+  assert_eq!(room_between(&mut screen), half);
+  assert_eq!(there.load(Ordering::Relaxed), 0);
+  screen.after(FOLDS / 2);
+  assert!(is_on_its_way(room_between(&mut screen), LESS, half));
+  screen.after(FOLDS / 2);
+  assert_eq!(there.load(Ordering::Relaxed), 1);
+  turns(&mut screen, &now, (2, LESS, LESS));
+  assert_eq!(room_between(&mut screen), LESS);
+  screen.draws_in(SECOND);
+  assert_eq!(screen.draws_in(SECOND), 0);
+
+  let much = 10.0 * SIZE.1 as f32;
+  turns(&mut screen, &now, (3, much, much));
+  screen.after(OPENS / 2);
+  assert!(
+    room_between(&mut screen) < LESS + SIZE.1 as f32,
+    "the rest is below the edge"
+  );
+  screen.after(OPENS / 2);
+  screen.after(Duration::ZERO);
+  assert_eq!(room_between(&mut screen), much);
+  screen.reduce_motion();
+  turns(&mut screen, &now, (4, LESS, much));
+  assert_eq!(there.load(Ordering::Relaxed), 3);
+  turns(&mut screen, &now, (4, LESS, LESS));
+  assert_eq!(room_between(&mut screen), LESS);
 }
 
 #[test]

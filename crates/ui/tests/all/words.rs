@@ -451,6 +451,7 @@ fn words_what_is_called_by_a_name() {
       title: title.to_owned(),
       begun: 0,
       changed: 0,
+      written: 0,
       put_away: false,
       mode: Mode::Read,
       now: Now::Idle,

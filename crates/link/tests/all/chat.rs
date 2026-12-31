@@ -379,6 +379,7 @@ fn chat_in_the_list_arrives_as_it_was_sent() {
       title: "Fix it".into(),
       begun: 1,
       changed: 2,
+      written: 2,
       put_away: false,
       mode: Mode::Autopilot,
       now,

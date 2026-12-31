@@ -830,7 +830,9 @@ impl Component for Long {
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
-    self.0.list(LONG, |place| {
+    let all: Vec<u64> = (0..LONG as u64).collect();
+    self.0.list(&all, LONG, |place| {
+      let place = place as usize;
       let row = chat(place, &format!("Chat {place}"));
       match place {
         KEPT => Column::new().height(LINE + REFUSAL_BELOW_THE_NAME).child(row).into(),

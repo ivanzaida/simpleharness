@@ -40,6 +40,7 @@ const VERSIONS: &[&[&str]] = &[
   &[conversation::SUGGESTIONS],
   &[conversation::WINDOWS],
   &[conversation::SERVERS],
+  &[conversation::WRITTEN],
 ];
 /// Another program may look into the file, and that can hold it for a moment.
 const PATIENCE: Duration = Duration::from_secs(10);
