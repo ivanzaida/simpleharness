@@ -1015,17 +1015,17 @@ fn parts_a_command_that_comes_under_a_pointer_at_rest_shows_no_card() {
       let ran = step("ran", DONE, "Ran").about([word.clone()]);
       Column::new().padding_top(moved.get()).child(ran).into()
     });
-    let place = screen.bounds("ran-0");
+    let place = screen.bounds("ran");
     let before = screen.texts();
-    screen.hover_at(place.x + 10.0, 10.0);
+    screen.hover_at(place.x + 60.0, 10.0);
     above.set(0.0);
     screen.settle();
     for _ in 0..3 {
       screen.wait(REST);
     }
-    assert_eq!(screen.bounds("ran-0").y, place.y - 100.0);
+    assert_eq!(screen.bounds("ran").y, place.y - 100.0);
     assert_eq!(screen.texts(), before);
-    screen.hover_at(place.x + 11.0, 10.0);
+    screen.hover_at(place.x + 61.0, 10.0);
     screen.wait(REST);
     assert_ne!(screen.texts(), before);
   }
