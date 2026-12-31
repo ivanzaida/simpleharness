@@ -45,6 +45,7 @@ mod suggesting;
 mod together;
 mod told;
 mod waiting;
+mod without_secrets;
 mod woken;
 
 const PROJECT: &str = r"C:\code\app";

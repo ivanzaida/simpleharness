@@ -164,7 +164,7 @@ impl ToldBefore<'_> {
       let in_words = history.without_earlier_pictures().map(loaded).transpose()?;
       let parts = loaded(history)?;
       if let Some(why) = missed.why() {
-        return Ok(Err(Told::said(why)));
+        return Ok(Err(Told::said(why.trim_end_matches('.'))));
       }
       Ok(Ok(Known {
         session,

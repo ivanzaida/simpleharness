@@ -21,6 +21,7 @@ use crate::support::project::{refused, succeeds};
 
 mod begun;
 mod held;
+mod without_secrets;
 
 /// Each chat has an account of its own, so that a scene is played in the chat that it is for.
 struct Two {

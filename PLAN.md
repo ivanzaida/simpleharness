@@ -1240,6 +1240,10 @@ and its helpers is on the page `Worktrees and Helpers`.
 - A value that turns up in what comes back is blacked out for the agent, the chat, the log and everything that is saved. That is no
   lock: a command that has a secret could change it or send it away. So the first use of each secret in a chat asks, in Autopilot
   too, and the question names it. "Allow in this chat" holds for this secret, not for others.
+- What the app tells a model of a chat has no secret in it, neither one of the project nor one for all, also if it was said before the
+  secret was added: when an agent joins or has lost its session, for the judge of a goal, for a helper and back from it, for another
+  chat, and for a command of one's own that reads the answer to its message. If the secrets cannot be read, that is not sent, and it
+  says why. What the person writes goes to the agent that they write to as it is, and the chat shows and keeps its text as before.
 - A secret of the project goes before one of the same name for every project.
 - A command of one's own names its secrets in its manifest, `uses: { secrets: { GITHUB_TOKEN: "publishes releases" } }`, and gives them to
   a program with `project.run(program, args, { secrets: ["GITHUB_TOKEN"] })`. It never gets the value itself. The question before its first run
