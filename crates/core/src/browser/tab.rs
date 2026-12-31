@@ -154,7 +154,6 @@ pub struct Now {
 #[derive(Deserialize)]
 struct Looked {
   text: String,
-  names: Vec<(u64, String, String)>,
   next: u64,
   #[serde(rename = "isCut")]
   is_cut: bool,
@@ -464,10 +463,8 @@ impl Tab {
       Fault { fault: Fault },
       Good(T),
     }
-    let said = self.ran(call).await?.ok_or_else(|| self.on_its_way())?;
-    if let Some(next) = said["next"].as_u64() {
-      self.next_number = self.next_number.max(next);
-    }
+    let mut said = self.ran(call).await?.ok_or_else(|| self.on_its_way())?;
+    self.keeps_numbers(&mut said);
     match Said::<T>::deserialize(said) {
       Ok(Said::Good(good)) => Ok(good),
       Ok(Said::Fault { fault }) => Err(fault),
@@ -475,6 +472,19 @@ impl Tab {
         tracing::warn!(error = begin(&error.to_string()), "a page was not understood");
         Err(not_understood())
       }
+    }
+  }
+
+  fn keeps_numbers(&mut self, said: &mut Value) {
+    if let Some(next) = said["next"].as_u64() {
+      self.next_number = self.next_number.max(next);
+    }
+    if let Some(Ok(names)) = said.get_mut("names").map(|names| Vec::deserialize(names.take())) {
+      if self.kinds_and_names.len() > 20_000 {
+        self.kinds_and_names.clear();
+      }
+      let named = |(number, kind, name): (u64, String, String)| (number, (kind, name));
+      self.kinds_and_names.extend(names.into_iter().map(named));
     }
   }
 
@@ -628,13 +638,6 @@ impl Tab {
     let target = target.map_or("null, null".into(), |target| self.meant(target));
     let looked: Looked = self.patiently(host, until, &format!("look({target})")).await?;
     self.next_number = looked.next;
-    if self.kinds_and_names.len() > 20_000 {
-      self.kinds_and_names.clear();
-    }
-    let names = looked.names.into_iter();
-    self
-      .kinds_and_names
-      .extend(names.map(|(number, kind, name)| (number, (kind, name))));
     Ok(Look {
       text: looked.text,
       is_cut: looked.is_cut,
@@ -760,4 +763,23 @@ fn no_page(kind: &str) -> Fault {
 
 fn short(url: &Url) -> &str {
   begin(url.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn browser_page_keeps_the_numbers_of_an_error_that_a_press_ends_with() {
+    let mut tab = Tab::new(Browser::new(), 1);
+    let mut said = json!({
+      "fault": {"ours": "Something else lies over it.", "theirs": "[6 button \"Agree\"]", "again": true},
+      "names": [[6, "button", "Agree"]],
+      "next": 7,
+    });
+    tab.keeps_numbers(&mut said);
+    assert_eq!(tab.next_number, 7);
+    assert!(tab.meant(&Target::Number(6)).contains("Agree"));
+    assert_eq!(said["fault"]["again"], true);
+  }
 }
