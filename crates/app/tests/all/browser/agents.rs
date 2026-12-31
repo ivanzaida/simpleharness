@@ -686,14 +686,27 @@ fn browser_agent_does_nothing_at_another_site_than_the_allowed_one() {
   let now = done(window.does((number, other), click(3)));
   assert_eq!((&*now.title, &*now.by_way_of), ("Admin", &[][..]));
   window.screen.click("played-page");
+  page.is_led_by_the_person_to("https://far.example/");
+  page.is_led_by_the_person_to(IMPORT);
+  let is_at_the_import = |by_way_of: &[&str]| WhyNot::Elsewhere {
+    address: url(IMPORT),
+    by_way_of: by_way_of.iter().map(|site| (*site).to_owned()).collect(),
+  };
+  assert_eq!(
+    window.does((number, other), look()),
+    Err(is_at_the_import(&[])),
+    "a link that they have pressed"
+  );
+
+  page.goes_by_itself_to(other);
+  window.does((number, other), look()).unwrap();
+  window.screen.click("played-page");
   page.goes_by_itself_to("https://far.example/");
   page.goes_by_itself_to(IMPORT);
   assert_eq!(
     window.does((number, other), look()),
-    Err(WhyNot::Elsewhere {
-      address: url(IMPORT),
-      by_way_of: Vec::new()
-    })
+    Err(is_at_the_import(&["https://far.example"])),
+    "a press that leads nowhere"
   );
 
   let gone = window.asks(&who("Codex"), Some((number, IMPORT)), click(4));

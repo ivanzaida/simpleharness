@@ -659,10 +659,13 @@ fn browser_real_agent_is_not_who_you_were_in_the_page_of_the_one_before() {
     real.page().title().get_untracked() == "Staff"
   });
   let before = std::sync::Arc::downgrade(&real.page());
-  real.own.screen.click("browser-more");
-  real.own.screen.settle();
-  real.own.screen.click("browser-close-page");
-  real.until("the page is gone", |_| before.strong_count() == 0);
+  real.own.screen.wait(REST);
+  real.rests();
+  real.does(Does::Close).unwrap();
+  real.until("the page is gone", |real| {
+    real.own.screen.wait(Duration::from_millis(20));
+    before.strong_count() == 0
+  });
 
   let shows = Does::Show(Url::parse(&site.page("/fares")).unwrap());
   let call = real.own.asks(&who("Codex"), None, shows);

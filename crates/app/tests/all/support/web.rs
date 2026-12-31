@@ -215,6 +215,12 @@ impl PlayedPage {
     }
   }
 
+  pub fn is_led_by_the_person_to(&self, address: &str) {
+    if self.hands.may_go_to(address, true) {
+      set(&self.address, address.to_owned());
+    }
+  }
+
   /// The page is still there where it was.
   pub fn is_on_its_way_to(&self, address: &str) {
     set(&self.address, address.to_owned());
@@ -452,9 +458,7 @@ impl Page for PlayedPage {
 
   fn go(&self, address: &Url) {
     self.is_sent(format!("go {address}"));
-    if self.hands.may_go_to(address.as_str(), true) {
-      set(&self.address, address.to_string());
-    }
+    self.is_led_by_the_person_to(address.as_str());
   }
 
   fn back(&self) {
