@@ -415,13 +415,19 @@ fn sliding_wraps_the_text_once_and_keeps_the_line_one_reads() {
     assert!(!before.is_empty());
     presses(&mut screen, "title-bar-changes");
     let first = rows(&mut screen);
-    let mut frames = Vec::new();
+    let ends = end_of_lines(&mut screen);
     for _ in 0..16 {
       screen.after(FRAME);
-      frames.push(rows(&mut screen));
-    }
-    for frame in &frames {
-      assert_eq!(frame, &first, "{from_the_end}: it has wrapped already");
+      let (now, down) = (rows(&mut screen), end_of_lines(&mut screen) - ends);
+      // At the end the text goes along with the line of the changes, which leaves below it.
+      let down = if from_the_end > 0.0 { 0.0 } else { down };
+      for (id, y, width) in &first {
+        let row = (id.clone(), y + down, *width);
+        assert!(
+          now.contains(&row),
+          "{from_the_end}: {row:?} has wrapped already, now {now:?}"
+        );
+      }
     }
     if from_the_end > 0.0 {
       let stays = |(id, y, _): &&(String, f32, f32)| {
@@ -433,6 +439,11 @@ fn sliding_wraps_the_text_once_and_keeps_the_line_one_reads() {
       assert!(!screen.is_there("to-the-end"), "it stays at the end");
     }
   }
+}
+
+fn end_of_lines(screen: &mut Screen<'_>) -> f32 {
+  let lines = screen.bounds("lines-in-sight");
+  lines.y + lines.height
 }
 
 struct Paper {
@@ -634,7 +645,7 @@ const HIGH: f32 = 28.0;
 
 fn a_file() -> Pane {
   Pane::File {
-    path: "src/error.rs".to_owned(),
+    path: "src/import/csv.rs".to_owned(),
   }
 }
 
@@ -646,6 +657,7 @@ fn room_of_line(screen: &mut Screen<'_>) -> f32 {
 fn does(screen: &mut Screen<'_>, does: impl FnOnce(&Side)) {
   let side = screen.desk.side.clone();
   does(&side);
+  screen.turn();
   screen.after(Duration::ZERO);
 }
 
@@ -687,12 +699,30 @@ fn sliding_takes_the_line_of_the_changes_along() {
     assert_eq!(room_of_line(&mut screen), to);
     screen.after(Duration::ZERO);
     assert_eq!((room_of_line(&mut screen), page(&mut screen).1), (to, ends));
-    screen.draws_in(Duration::from_secs(1));
-    assert_eq!(screen.draws_in(Duration::from_secs(1)), 0);
   }
   does(&mut screen, |side| side.open(a_file()));
   screen.after(LONG_ENOUGH);
   screen.picture_of_a_moment("sliding-line-of-changes");
+}
+
+#[test]
+fn sliding_ends_with_the_line_of_the_changes_and_draws_no_frame_more() {
+  const SECOND: Duration = Duration::from_secs(1);
+  let stage = Stage::drawn();
+  let mut screen = held(&stage, SIZE.0);
+  // In the sidebar the ring of a chat turns in which an agent works.
+  presses(&mut screen, SIDEBAR);
+  screen.draws_in(SECOND);
+  for (is_open, high) in [(true, HIGH), (false, 0.0)] {
+    does(&mut screen, |side| match is_open {
+      true => side.open(a_file()),
+      false => side.close(&a_file()),
+    });
+    let frames = screen.draws_in(SECOND);
+    assert!(frames > 8, "open: {is_open}: {frames}");
+    assert_eq!(room_of_line(&mut screen), high);
+    assert_eq!(screen.draws_in(SECOND), 0, "open: {is_open}");
+  }
 }
 
 #[test]
@@ -740,7 +770,11 @@ fn sliding_moves_the_line_of_the_changes_only_where_it_comes_or_goes() {
       false => side.close(&CHANGES),
     });
     for _ in 0..16 {
-      assert_eq!(room_of_line(&mut screen), 0.0, "the changes say it, and the cards do, open: {is_open}");
+      assert_eq!(
+        room_of_line(&mut screen),
+        0.0,
+        "the changes say it, and the cards do, open: {is_open}"
+      );
       screen.after(FRAME);
     }
   }
@@ -784,6 +818,7 @@ fn sliding_brings_the_line_of_the_first_change_in_its_own_time() {
   let changed = files.get_untracked();
   for (now, lasts, to) in [(Default::default(), FOLDS, 0.0), (changed, OPENS, HIGH)] {
     files.set(now);
+    screen.turn();
     screen.after(Duration::ZERO);
     assert_eq!(room_of_line(&mut screen), HIGH - to);
     screen.after(lasts / 4);
