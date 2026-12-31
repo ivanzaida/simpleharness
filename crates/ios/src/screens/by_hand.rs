@@ -57,7 +57,9 @@ impl Component for Takes {
     let button = round_strong("connect", name, "check", TOUCH, move || {
       if !is_empty {
         connection.takes_typed();
-        connects();
+        if connection.refused.with_untracked(Option::is_none) {
+          connects();
+        }
       }
     });
     Row::new().opacity(if is_empty { NOT_NOW } else { 1.0 }).child(button)
@@ -81,11 +83,13 @@ impl Component for Entry {
     let connection = ctx.props::<Connection>().clone();
     let words = Words::of(ctx);
     let line = connection.line.get();
-    let is_the_tried = connection.tries.with(|tries| tries.is_of(&line));
+    let is_the_tried = connection.tries.with(|tries| tries.is_typed && tries.line == line.trim());
     let refused = connection.refused.get().filter(|_| is_the_tried);
     let says = refused.map(|refusal| match refusal {
+      Refusal::NoLine => words.t("connect.no_line"),
       Refusal::Code => words.t("connect.wrong_code"),
       Refusal::Relay(relay) => words.t_args("connect.no_relay", [("relay", &*relay)]),
+      Refusal::Other(why) => words.told(&why),
     });
     let hint = words.t("connect.line_hint");
     let field = field(ctx, "code", connection.line.clone(), &hint, Size::Body)

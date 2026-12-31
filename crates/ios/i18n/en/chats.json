@@ -28,5 +28,13 @@
   "has_question": "Has a question",
   "has_plan": "Has a plan",
   "new_answer": "New answer",
-  "stopped": "Stopped"
+  "stopped": "Stopped",
+  "from_yours": "From your computers.",
+  "loads": "The chats of {{computer}} are loading.",
+  "all_offline": "No Computer Is Online",
+  "all_offline_text": "They connect by themselves once they’re back.",
+  "relay_is_silent": "{{relay}} doesn’t answer. This iPhone tries again by itself.",
+  "not_in_the_relay": "{{relay}} no longer knows this iPhone. Disconnect it in Settings, and connect it anew.",
+  "wants": "Wants your permission",
+  "failed": "Gave up"
 }

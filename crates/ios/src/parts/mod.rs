@@ -5,6 +5,7 @@ pub mod card;
 pub mod code;
 pub mod menu;
 pub mod message_box;
+pub mod reply;
 pub mod rows;
 pub mod sheet;
 pub mod steps;
@@ -20,10 +21,11 @@ use lurq::layout::text_style::TextStyle;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::{Picture, PictureFit};
+use simpleharness_link::phone::Agent;
 use simpleharness_ui::theme::Shade;
 
 use crate::look::{glass, is_dark, symbol};
-use crate::made_up::Photo;
+use crate::live::Shot;
 
 pub const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -72,35 +74,24 @@ pub fn field(ctx: &Ctx, id: &str, text: Signal<String>, hint: &str, size: impl I
     .id(id)
 }
 
-pub fn photo(of: Photo, width: f32, height: f32) -> Picture {
-  let bytes: &'static [u8] = match of {
-    Photo::Printed => include_bytes!("../../made_up/printed.jpg"),
-    Photo::Page => include_bytes!("../../made_up/page.jpg"),
-  };
-  Picture::from_bytes(bytes)
+pub fn photo(of: &Shot, width: f32, height: f32) -> Picture {
+  Picture::from_bytes(of.image.bytes.clone())
     .bare(true)
     .decorative(true)
     .fit(PictureFit::Cover)
     .size_px(width, height)
 }
 
-/// Wide and high, in points.
-pub fn size_of(of: Photo) -> (f32, f32) {
-  match of {
-    Photo::Printed => (804.0, 1072.0),
-    Photo::Page => (696.0, 1000.0),
-  }
-}
-
-pub fn agent_mark(ctx: &Ctx, agent: &str, size: f32) -> Element {
-  let name = match agent {
-    "claude" => "claude",
-    "deepseek" => "deepseek",
-    "codex" if is_dark(ctx) => "codex-on-dark",
-    "codex" => "codex-on-light",
-    _ => return symbol("globe").size(size).color(Shade::Soft).into(),
+/// `name` is the one of the agent, for the wire knows only two of them.
+pub fn agent_mark(ctx: &Ctx, agent: Agent, name: &str, size: f32) -> Element {
+  let mark = match agent {
+    Agent::Claude => "claude",
+    Agent::Codex if is_dark(ctx) => "codex-on-dark",
+    Agent::Codex => "codex-on-light",
+    Agent::Other if name == "DeepSeek" => "deepseek",
+    Agent::Other => return symbol("globe").size(size).color(Shade::Soft).into(),
   };
-  symbol(name).size(size).color(Shade::Text).into()
+  symbol(mark).size(size).color(Shade::Text).into()
 }
 
 pub fn divider(shade: Shade, left: f32, right: f32) -> Element {

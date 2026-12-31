@@ -24,5 +24,8 @@
   "another_code": "Scan Another Code",
   "no_camera": "No Access to the Camera",
   "no_camera_text": "To scan the code, allow the camera for simpleharness in Settings of the iPhone.",
-  "open_settings": "Open Settings"
+  "open_settings": "Open Settings",
+  "was_removed": "This iPhone was removed from {{relay}} on another device. To come back it needs a new code.",
+  "no_line": "The line has the address of the relay and the code, such as relay.example.com/418206.",
+  "not_connected": "Not Connected"
 }

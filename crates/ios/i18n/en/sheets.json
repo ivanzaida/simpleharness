@@ -35,10 +35,18 @@
     "works_with_commits": {
       "one": "still working · {{count}} commit",
       "other": "still working · {{count}} commits"
-    }
+    },
+    "and_more": {
+      "one": "and {{count}} more",
+      "other": "and {{count}} more"
+    },
+    "no_branch": "no branch"
   },
   "command": "Run a Command?",
-  "change": "Change a File?",
+  "change": {
+    "one": "Change a File?",
+    "other": "Change {{count}} Files?"
+  },
   "asks": "{{agent}} Asks",
   "says": "{{agent}} says: {{why}}",
   "allow_once": "Allow Once",
@@ -71,7 +79,6 @@
   "computer": "Computer",
   "and": "{{first}} and {{second}}",
   "is_offline": "{{computer}}, offline",
-  "offline_since": "Offline since {{time}}",
   "project_on": "{{project}} on {{computer}}",
   "cannot_begin_there": "{{computer}} is offline, so no chat can begin there.",
   "cannot_begin_anywhere": "{{computer}} is offline, so no chat can begin there. It connects by itself once it’s back.",
@@ -85,11 +92,32 @@
   "model": "Model",
   "model_name": "Name of the model",
   "take_model": "Take this model",
-  "usual_model": "default",
+  "usual_model": "Default model",
   "more_models": {
     "one": "Show {{count}} More",
     "other": "Show {{count}} More"
   },
   "signed_out": "Signed out. Sign in on the computer.",
-  "at_its_limit": "Reached its limit, back at {{time}}. Another account can go on."
+  "at_its_limit": "Reached its limit, {{back}}. Another account can go on.",
+  "allow": "Allow {{agent}} This?",
+  "in_folder": "In {{folder}}",
+  "left_out": "The rest is too large to be shown here, or is no text.",
+  "only_there": "This can only be answered on {{computer}}.",
+  "lasts": {
+    "command": "In this chat means exactly this command in this folder.",
+    "file": "In this chat means this file.",
+    "edits": "In this chat means every change of a file.",
+    "site": "In this chat means this site.",
+    "tool": "In this chat means this tool."
+  },
+  "recognises": "Say yes to what the agent wants to do.",
+  "not_recognised": "This was not recognized as you, so nothing was allowed.",
+  "locked_out": "There were too many tries. Unlock the iPhone with its passcode first.",
+  "cannot_recognise": "This iPhone can’t tell whether it’s you. Set a passcode on it, or turn “Face ID to allow” off in Settings here.",
+  "usual": "Default",
+  "model_and_effort": "{{model}} {{effort}}",
+  "no_model": "No model has this in its name.",
+  "at_its_limit_for_now": "Reached its limit. Another account can go on.",
+  "offline": "Offline",
+  "on_branch": "On {{branch}}"
 }

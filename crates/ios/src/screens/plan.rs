@@ -6,57 +6,69 @@ use lurq::components::{Column, Row, ScrollVertical};
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::approval::Mode;
+use simpleharness_link::phone::Answer;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
 
 use super::asks::Answers;
 use crate::look::{GROUP, MARGIN, Size, wrapped};
-use crate::made_up::Entry;
 use crate::parts::buttons::prominent;
 use crate::parts::menu::{Choosing, ChoosingRow, Offer};
+use crate::parts::reply::{Reply, ReplyText};
 use crate::parts::rows::{INSET, divided};
 use crate::parts::sheet::Inside;
 use crate::parts::{ALL, field};
-use crate::stubs::Stub;
 
 const MENU: f32 = 280.0;
 const ROWS: usize = 6;
 
 #[derive(Clone)]
-pub struct Planned {
+pub struct Planning {
   asks_before_each: Signal<bool>,
   different: Signal<String>,
+  picks: Arc<dyn Fn(usize) + Send + Sync>,
 }
 
-impl Default for Planned {
+impl Default for Planning {
   fn default() -> Self {
+    let asks_before_each = Signal::new(false);
+    let picks = asks_before_each.clone();
     Self {
-      asks_before_each: Signal::new(false),
+      asks_before_each,
       different: Signal::new(String::new()),
+      picks: Arc::new(move |number| picks.set(number == 1)),
     }
   }
 }
 
-impl Planned {
-  pub fn draw(
-    &self,
-    ctx: &mut Ctx,
-    words: &Words,
-    (name, why, steps): (&str, &str, &[String]),
-    answers: &Answers,
-  ) -> Inside {
+impl Planning {
+  pub fn begins(&self) {
+    set(&self.asks_before_each, false);
+    set(&self.different, String::new());
+  }
+
+  pub fn draw(&self, ctx: &mut Ctx, words: &Words, title: &str, plan: &str, answers: &Answers) -> Inside {
     let is_writing = ctx.window().safe_area.keyboard > 0.0;
-    let mut parts: Vec<Element> = vec![wrapped(name, Size::Title3, Shade::Text).width(ALL).into()];
-    if !is_writing {
-      parts.push(wrapped(why, Size::Body, Shade::Soft).width(ALL).into());
-    }
-    let steps = ScrollVertical::new(numbered(steps))
+    let title = (!title.is_empty()).then(|| wrapped(title, Size::Title3, Shade::Text).width(ALL).into());
+    let mut parts: Vec<Element> = title.into_iter().collect();
+    let plan = Reply {
+      id: "plan-text".into(),
+      text: plan.into(),
+      grows: false,
+    };
+    let plan = Column::new()
+      .width(ALL)
+      .padding(MARGIN)
+      .background(Shade::Raised2)
+      .child(ctx.mount_keyed::<ReplyText>("plan", plan));
+    let plan = ScrollVertical::new(plan)
       .id("plan-steps")
       .width(ALL)
       .rounded(GROUP)
       .min_height(0.0)
       .flex_shrink(1.0);
-    parts.push(steps.into());
+    parts.push(plan.into());
     if !is_writing {
       parts.push(self.edits(ctx, words));
     }
@@ -78,8 +90,7 @@ impl Planned {
   fn edits(&self, ctx: &mut Ctx, words: &Words) -> Element {
     let names = [words.t("sheets.edits_allowed"), words.t("sheets.edits_ask")];
     let asks = usize::from(self.asks_before_each.get());
-    let picks = self.asks_before_each.clone();
-    let mode = words.t("words.mode.write");
+    let mode = words.mode(Mode::Write);
     let note = words.t_args("sheets.sets_the_mode", [("mode", &*mode)]);
     let row = Choosing {
       id: "edits",
@@ -90,31 +101,10 @@ impl Planned {
       width: MENU,
       offers: vec![Offer::with(names[0].clone(), note), Offer::plain(names[1].clone())],
       chosen: Some(asks),
-      picks: Arc::new(move |number| {
-        Stub::PlanEdits.stands_in();
-        picks.set(number == 1);
-      }),
+      picks: self.picks.clone(),
     };
     divided(Shade::Raised2, INSET, [ctx.mount_keyed::<ChoosingRow>("edits", row)])
   }
-}
-
-fn numbered(steps: &[String]) -> Element {
-  let rows = steps.iter().enumerate().map(|(number, step)| {
-    Row::new()
-      .width(ALL)
-      .spacing(12.0)
-      .child(wrapped(&(number + 1).to_string(), Size::Body, Shade::Soft).min_width(12.0))
-      .child(wrapped(step, Size::Body, Shade::Text).flex(1.0).min_width(0.0))
-  });
-  Column::new()
-    .width(ALL)
-    .padding(MARGIN)
-    .spacing(14.0)
-    .rounded(GROUP)
-    .background(Shade::Raised2)
-    .with_children(rows)
-    .into()
 }
 
 #[derive(Clone)]
@@ -165,7 +155,7 @@ impl Component for DifferentField {
 
 #[derive(Clone)]
 struct Starts {
-  planned: Planned,
+  planned: Planning,
   answers: Answers,
 }
 
@@ -190,25 +180,13 @@ impl Component for StartButton {
     let words = Words::of(ctx);
     if planned.different.with(|text| text.trim().is_empty()) {
       return prominent("start", &words.t("sheets.start"), move || {
-        let asks = planned.asks_before_each.get_untracked();
-        let shown = &answers.shown;
-        let mode = if asks { Mode::Read } else { Mode::Write };
-        shown.phone.live(&shown.id).mode.set(mode);
-        answers.gives(Stub::PlanStart, None);
+        let allow_edits = !planned.asks_before_each.get_untracked();
+        answers.gives_if_recognised(&words, Answer::StartPlan { allow_edits });
       });
     }
     prominent("send-back", &words.t("sheets.send_back"), move || {
-      let shown = &answers.shown;
-      let yours = planned.different.get_untracked().trim().to_owned();
-      shown.phone.live(&shown.id).talk.update(|talk| {
-        talk.push(Entry::Yours {
-          yours,
-          pictures: Vec::new(),
-          is_unread: false,
-        });
-      });
-      planned.different.set(String::new());
-      answers.gives(Stub::PlanDifferent, None);
+      let different = planned.different.get_untracked().trim().to_owned();
+      answers.gives(Answer::SendPlanBack { different });
     })
   }
 }

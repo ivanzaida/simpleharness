@@ -7,13 +7,14 @@ use lurq::node::Element;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::theme::{Radius, Shade};
 
-use super::chats::{ChatRow, Names, Of, by_last_used, rows};
+use super::chats::{Names, all_chats, row, rows};
 use super::connect::goes_back;
 use crate::look::{BAR, MARGIN, Size, TOUCH, symbol, wrapped};
 use crate::parts::bar::{over, screen};
 use crate::parts::buttons::round_glass;
 use crate::parts::{ALL, field};
 use crate::phone::Phone;
+use crate::says;
 
 pub struct Search {
   query: Signal<String>,
@@ -126,34 +127,25 @@ impl Component for Found {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Asked { phone, query } = ctx.props::<Asked>().clone();
     let query = query.get().trim().to_lowercase();
-    let mut found = Vec::new();
-    for project in &phone.world.projects {
-      let is_of_it = project.name.to_lowercase().contains(&query);
-      for chat in &project.chats {
-        let live = phone.live(&chat.id);
-        let has_the_name = is_of_it || live.title.with(|title| title.to_lowercase().contains(&query));
-        let is_hidden = query.is_empty() && live.is_archived.get();
-        if live.is_listed.get() && has_the_name && !is_hidden {
-          found.push(chat);
-        }
+    let words = Words::of(ctx);
+    let mut found = all_chats(&phone);
+    found.retain(|known| {
+      let has = |name: &str| name.to_lowercase().contains(&query);
+      match query.is_empty() {
+        true => !known.chat.put_away,
+        false => has(&known.project) || has(&says::title(&words, &known.chat)),
       }
-    }
-    by_last_used(&mut found);
+    });
     if found.is_empty() {
-      let nothing = Words::of(ctx).t("chats.nothing");
+      let nothing = words.t("chats.nothing");
       let nothing = wrapped(&nothing, Size::Body, Shade::Soft)
         .id("nothing-found")
         .width(ALL);
       return Element::from(Row::new().width(ALL).padding(MARGIN).child(nothing));
     }
-    let found = found.into_iter().map(|chat| {
-      let of = Of {
-        phone: phone.clone(),
-        chat: chat.id.clone(),
-        names: Names::ProjectAsWords,
-      };
-      ctx.mount_keyed::<ChatRow>(&chat.id, of)
-    });
+    let found = found
+      .into_iter()
+      .map(|known| row(ctx, &phone, known, Names::ProjectAsWords));
     rows(found.collect())
   }
 }

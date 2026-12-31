@@ -1,12 +1,13 @@
 use lurq::app::App;
 use lurq::app::ctx::Ctx;
-use lurq::app::theme::{IconGlyph, IconSvg, TypographyStyle};
+use lurq::app::theme::{IconGlyph, IconSvg, Theme, ThemeDefinition, TypographyStyle};
 use lurq::app::window::Appearance;
 use lurq::components::Text;
 use lurq::layout::glass::Glass;
 use lurq::layout::text_style::{FontWeight, TextStyle};
 use lurq::node::color::Color;
-use lurq::ui::Icon;
+use lurq::ui::{Icon, RichTextEditor, RichTextEditorPart as Part};
+use simpleharness_link::settings;
 use simpleharness_ui::theme::{Shade, Type, icon};
 
 pub const MARGIN: f32 = 16.0;
@@ -172,7 +173,39 @@ pub fn install(app: &App) {
   for (name, logo) in LOGO {
     look.icons.set_svg(*name, IconSvg::colored(*logo));
   }
+  replies(&mut look);
   app.theme().apply(look);
+}
+
+fn replies(look: &mut ThemeDefinition) {
+  const APART: f32 = 12.0;
+  look.ui.patch::<RichTextEditor>(|rules| {
+    let headings = [
+      (Part::Heading1, Size::Title2),
+      (Part::Heading2, Size::Title3),
+      (Part::Heading3, Size::BodyStrong),
+      (Part::Heading4, Size::BodyStrong),
+      (Part::Heading5, Size::BodyStrong),
+      (Part::Heading6, Size::BodyStrong),
+    ];
+    let rules = rules
+      .base(Part::Content, |part| part.typography(Size::Body.wrapped()).gap(APART))
+      .base(Part::TableHeader, |part| part.typography(Size::SubheadMedium.wrapped()))
+      .base(Part::TableCell, |part| part.typography(Size::Subhead.wrapped()));
+    headings.into_iter().fold(rules, |rules, (heading, size)| {
+      rules.base(heading, move |part| part.typography(size.wrapped()))
+    })
+  });
+  let code = Size::Command.px() / Size::Body.px();
+  look.text_marks.code.font_size_scale = Some(code);
+}
+
+/// `None` follows the iPhone.
+pub fn shows_in(look: &Theme, theme: Option<settings::Theme>) {
+  look.set_preferred_appearance(theme.map(|theme| match theme {
+    settings::Theme::Light => Appearance::Light,
+    settings::Theme::Dark => Appearance::Dark,
+  }));
 }
 
 pub fn line(text: &str, size: Size, shade: Shade) -> Text {

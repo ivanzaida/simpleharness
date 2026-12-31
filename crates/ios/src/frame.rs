@@ -1,26 +1,53 @@
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::app::window::AppEvent;
 use lurq::components::{Router, StackOutlet, StackOutletProps};
+use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::router::{RouterHandle, Routes};
+use simpleharness_ui::dialogs::{Dialog, Dialogs, Opened};
+use simpleharness_ui::keys::Keys;
+use simpleharness_ui::reply::NoPagesBeside;
 use simpleharness_ui::theme::Shade;
 
 use crate::phone::{Connection, Phone};
 use crate::screens::by_hand::ByHand;
-use crate::screens::chat::{ChatScreen, Shown};
+use crate::screens::chat::ChatScreen;
 use crate::screens::chats::Chats;
 use crate::screens::connect::Connect;
-use crate::screens::connecting::{CodeFailed, ConnectingScreen, NoCamera, RelayFailed};
+use crate::screens::connecting::{Failed, ConnectingScreen, NoCamera};
 use crate::screens::scan::Scan;
 use crate::screens::search::Search;
 use crate::screens::settings::Settings;
+
+/// The parts of the desktop ask which one of these is in front. A sheet of the phone is none.
+#[derive(Clone, PartialEq)]
+enum NoDialog {}
+
+impl Dialog for NoDialog {
+  fn draw(_: &mut Ctx, _: Opened<Self>) -> Element {
+    Element::new()
+  }
+}
 
 pub struct Frame;
 
 impl Component for Frame {
   type Props = Connection;
 
-  fn create(_ctx: &mut Ctx) -> Self {
+  fn create(ctx: &mut Ctx) -> Self {
+    let connection = ctx.props::<Connection>().clone();
+    ctx.provide(connection.around.clock.clone());
+    ctx.provide(Keys::new(Dialogs::<NoDialog>::default(), Signal::new(true)));
+    ctx.provide(NoPagesBeside);
+    ctx.window().on_app_event(move |event| {
+      // While the app was away the system has closed its connections without a word.
+      if matches!(event, AppEvent::Foreground)
+        && let Some(phone) = connection.phone.get_untracked()
+      {
+        phone.tries_again();
+      }
+    });
     Self
   }
 
@@ -40,18 +67,17 @@ impl Component for Before {
 
   fn create(ctx: &mut Ctx) -> Self {
     let connection = ctx.props::<Connection>().clone();
-    let [scan, by_hand, connecting, failed] = std::array::from_fn(|_| connection.clone());
+    let [first_of_all, scan, no_camera, by_hand, connecting, failed] = std::array::from_fn(|_| connection.clone());
     let routes = Routes::new().layout("/", outlet, move |inside| {
       inside
-        .route("/", |ctx| ctx.mount::<Connect>(()))
+        .route("/", move |ctx| ctx.mount::<Connect>(first_of_all.clone()))
         .route("/scan", move |ctx| ctx.mount::<Scan>(scan.clone()))
-        .route("/no-camera", |ctx| ctx.mount::<NoCamera>(()))
+        .route("/no-camera", move |ctx| ctx.mount::<NoCamera>(no_camera.clone()))
         .route("/by-hand", move |ctx| ctx.mount::<ByHand>(by_hand.clone()))
         .route("/connecting", move |ctx| {
           ctx.mount::<ConnectingScreen>(connecting.clone())
         })
-        .route("/failed/code", |ctx| ctx.mount::<CodeFailed>(()))
-        .route("/failed/relay", move |ctx| ctx.mount::<RelayFailed>(failed.clone()))
+        .route("/failed", move |ctx| ctx.mount::<Failed>(failed.clone()))
     });
     Self(first(ctx, routes))
   }
@@ -73,14 +99,7 @@ impl Component for Connected {
       inside
         .route("/", move |ctx| ctx.mount::<Chats>(chats.clone()))
         .route("/search", move |ctx| ctx.mount::<Search>(search.clone()))
-        .route("/chat/:id", move |ctx| {
-          let id = ctx.route_params().get("id").unwrap_or_default().to_owned();
-          let shown = Shown {
-            phone: chat.clone(),
-            id: id.clone(),
-          };
-          ctx.mount_keyed::<ChatScreen>(&id, shown)
-        })
+        .route("/chat/:computer/:id", move |ctx| shown(ctx, &chat))
         .route("/settings", move |ctx| ctx.mount::<Settings>(settings.clone()))
     });
     Self(first(ctx, routes))
@@ -89,6 +108,20 @@ impl Component for Connected {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     Router::mount(ctx, self.0.clone())
   }
+}
+
+pub fn path_of(computer: &str, chat: u64) -> String {
+  format!("/chat/{computer}/{chat}")
+}
+
+fn shown(ctx: &mut Ctx, phone: &Phone) -> Element {
+  let params = ctx.route_params();
+  let id = params.get("id").and_then(|id| id.parse().ok());
+  let computer = params.get("computer").and_then(|id| phone.computer(id));
+  let (Some(id), Some(computer)) = (id, computer) else {
+    return Element::new();
+  };
+  ctx.mount_keyed::<ChatScreen>(&path_of(&computer.id, id), phone.here(&computer, id))
 }
 
 fn first(ctx: &mut Ctx, routes: Routes) -> RouterHandle {

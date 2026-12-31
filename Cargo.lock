@@ -5050,14 +5050,23 @@ dependencies = [
 name = "simpleharness-ios"
 version = "0.9.0"
 dependencies = [
+ "block2 0.6.2",
+ "futures-util",
+ "image",
+ "jiff",
  "lurq",
  "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "security-framework",
  "serde",
  "serde_json",
+ "simpleharness-devices",
  "simpleharness-link",
  "simpleharness-ui",
  "tokio",
+ "tokio-util",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]

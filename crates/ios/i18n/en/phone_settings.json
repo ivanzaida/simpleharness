@@ -2,12 +2,7 @@
   "title": "Settings",
   "connected": "Connected",
   "offline": "Offline",
-  "notices": "Notices",
-  "notices_text": "When an agent needs you or is done.",
   "relay": "Relay",
-  "this_iphone": "This iPhone",
-  "may_look_and_act": "May look and act",
-  "chosen_on_a_computer": "What this iPhone may do is chosen on a computer, in Settings, Devices.",
   "face": "Face ID to allow",
   "face_text": "Asked before a command is allowed or a plan accepted.",
   "appearance": "Appearance",
@@ -19,5 +14,8 @@
   "leaves": "Disconnect This iPhone?",
   "leaves_text": "It no longer sees your computers, and what it has loaded is deleted here. The agents go on. To come back it needs a new code from a computer.",
   "cancel": "Cancel",
-  "leave": "Disconnect"
+  "leave": "Disconnect",
+  "connecting": "Connecting",
+  "refused": "Not connected",
+  "not_in_the_relay": "{{relay}} no longer knows this iPhone. Disconnect it here, and connect it anew with a new code."
 }

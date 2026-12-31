@@ -4,16 +4,15 @@ use lurq::components::{Column, Popup, Row, ScrollVertical};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::node::Element;
+use simpleharness_link::phone::{Ask, Waiting, WhenItGoes};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::theme::Shade;
 
 use super::buttons::round_plain;
 use super::menu::{Does, WIDTH, line_between, panel};
 use super::{ALL, agent_mark};
+use crate::live::{Here, works};
 use crate::look::{GROUP, MARGIN, Size, line};
-use crate::phone::{Changes, Waiting};
-use crate::screens::chat::Shown;
-use crate::stubs::Stub;
 
 const ROW: f32 = 60.0;
 const IN_VIEW: f32 = 3.0;
@@ -22,25 +21,25 @@ const IN_VIEW: f32 = 3.0;
 pub struct WaitingMessages;
 
 impl Component for WaitingMessages {
-  type Props = Shown;
+  type Props = Here;
 
   fn create(_ctx: &mut Ctx) -> Self {
     Self
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let shown = ctx.props::<Shown>().clone();
-    let waiting = shown.phone.live(&shown.id).waiting.get();
+    let here = ctx.props::<Here>().clone();
+    let stands = here.live.stands.get();
+    let waiting: Vec<_> = stands.waiting.iter().filter(|of| of.goes == WhenItGoes::Later).collect();
     if waiting.is_empty() {
       return Element::new();
     }
-    let rows = waiting.into_iter().enumerate().map(|(number, waiting)| {
+    let rows = waiting.into_iter().map(|waiting| {
       let row = One {
-        shown: shown.clone(),
-        number,
-        waiting,
+        here: here.clone(),
+        waiting: waiting.clone(),
       };
-      ctx.mount_keyed::<WaitingRow>(&number.to_string(), row)
+      ctx.mount_keyed::<WaitingRow>(&waiting.number.to_string(), row)
     });
     let rows = Column::new().width(ALL).with_children(rows.collect::<Vec<_>>());
     Column::new()
@@ -57,8 +56,7 @@ impl Component for WaitingMessages {
 
 #[derive(Clone, PartialEq)]
 struct One {
-  shown: Shown,
-  number: usize,
+  here: Here,
   waiting: Waiting,
 }
 
@@ -78,34 +76,34 @@ impl Component for WaitingRow {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let One { shown, number, waiting } = ctx.props::<One>().clone();
+    let One { here, waiting } = ctx.props::<One>().clone();
     let words = Words::of(ctx);
-    let (_, chat) = shown.chat();
-    let agent = &shown.phone.world.agent(&chat.agent).name;
+    let number = waiting.number;
+    let working = here.live.chat.with(|chat| {
+      let chat = chat.as_ref().filter(|chat| works(chat.now));
+      chat.map(|chat| chat.agent_name.clone())
+    });
     let opens = self.is_open.clone();
-    let dots = round_plain(
-      &format!("waiting-{number}"),
-      words.t("talk.more"),
-      "ellipsis",
-      20.0,
-      Shade::Soft,
-      move || opens.set(true),
-    );
-    let text = if waiting.text.is_empty() {
+    let id = format!("waiting-{number}");
+    let dots = round_plain(&id, words.t("talk.more"), "ellipsis", 20.0, Shade::Soft, move || {
+      opens.set(true);
+    });
+    let text = if waiting.words.is_empty() {
       words.t_count("talk.pictures", waiting.pictures.len())
     } else {
-      waiting.text.as_str().into()
+      waiting.words.as_str().into()
+    };
+    let when = match &working {
+      Some(agent) => words.t_args("talk.when_done", [("agent", &**agent)]),
+      None => words.t("talk.waits"),
     };
     let both = Column::new()
       .flex(1.0)
       .min_width(0.0)
       .spacing(2.0)
       .child(line(&text, Size::Subhead, Shade::Text).max_lines(1))
-      .child(line(
-        &words.t_args("talk.when_done", [("agent", &**agent)]),
-        Size::Footnote,
-        Shade::Soft,
-      ));
+      .child(line(&when, Size::Footnote, Shade::Soft).max_lines(1));
+    let agent = here.computer.agent_named(&waiting.agent);
     let row = Row::new()
       .ref_element(self.row.clone())
       .width(ALL)
@@ -113,7 +111,7 @@ impl Component for WaitingRow {
       .padding_left(MARGIN)
       .spacing(12.0)
       .align_items(Alignment::Center)
-      .child(agent_mark(ctx, &waiting.agent, 18.0))
+      .child(agent_mark(ctx, agent, &waiting.agent, 18.0))
       .child(both)
       .child(dots);
     let row = if self.is_open.get() {
@@ -121,33 +119,31 @@ impl Component for WaitingRow {
     } else {
       row
     };
-    let does = |then: fn(&Shown, usize)| {
-      let (shown, is_open) = (shown.clone(), self.is_open.clone());
+    let closes = |then: fn(&Here, u64)| {
+      let (here, is_open) = (here.clone(), self.is_open.clone());
       move || {
-        Stub::Waiting.stands_in();
         is_open.set(false);
-        then(&shown, number);
+        then(&here, number);
       }
     };
-    let gets_it = words.t_args("talk.gets_it", [("agent", &**agent)]);
-    let steer = Does {
-      id: "waiting-steer",
-      symbol: "corner-up-left",
-      says: &words.t("talk.steer"),
-      note: Some(&gets_it),
-      shade: Shade::Text,
-    };
     // Only the one that works can be steered.
-    let steer = (waiting.agent == chat.agent).then(|| {
-      steer.does(does(|shown, number| {
-        shown.phone.live(&shown.id).steers(number);
+    let steer = working.filter(|agent| *agent == waiting.agent).map(|agent| {
+      let steer = Does {
+        id: "waiting-steer",
+        symbol: "corner-up-left",
+        says: &words.t("talk.steer"),
+        note: Some(&words.t_args("talk.gets_it", [("agent", &*agent)])),
+        shade: Shade::Text,
+      };
+      steer.does(closes(|here, waiting| {
+        let chat = here.live.id;
+        here.does(Ask::Steer { chat, waiting });
       }))
     });
-    let change = does(|shown, number| {
-      shown.phone.live(&shown.id).begins_to_change(Changes::Waiting(number));
-    });
-    let away = does(|shown, number| {
-      shown.phone.live(&shown.id).leaves_out(number);
+    let change = closes(Here::begins_to_change_what_waits);
+    let away = closes(|here, waiting| {
+      let chat = here.live.id;
+      here.does(Ask::DoNotSend { chat, waiting });
     });
     let rows = steer.into_iter().chain(change_or_not_send(&words, change, away));
     let menu = Popup::new(self.row.clone(), panel("waiting-menu", WIDTH, rows))

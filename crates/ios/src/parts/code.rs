@@ -1,11 +1,13 @@
 use std::sync::Arc;
 
 use lurq::app::ctx::Ctx;
-use lurq::components::{Column, Row, ScrollHorizontal, ScrollVertical, Text};
+use lurq::components::{Column, Row, ScrollHorizontal, ScrollVertical, Text, TextOverflow};
 use lurq::layout::Alignment;
 use lurq::layout::quad::RichTextSpan;
 use lurq::layout::text_style::TextStyle;
 use lurq::node::Element;
+use simpleharness_link::changes::Lines;
+use simpleharness_link::phone::{Changed, Kind};
 use simpleharness_ui::code::coloured_lines;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::theme::Shade;
@@ -13,7 +15,6 @@ use simpleharness_ui::theme::Shade;
 use super::ALL;
 use super::buttons::round_plain;
 use crate::look::{BUBBLE, Size, TOUCH, line, wrapped};
-use crate::made_up::{Change, Kind};
 
 const BESIDE: f32 = 14.0;
 
@@ -79,21 +80,20 @@ pub fn command_card(command: &str, output: Option<(&str, f32)>) -> Element {
     .into()
 }
 
-pub fn change_card(change: &Change) -> Element {
+pub fn change_card(words: &Words, change: &Changed) -> Element {
   let head = Row::new()
     .width(ALL)
     .padding_horizontal(BESIDE)
     .padding_vertical(12.0)
     .spacing(8.0)
     .child(
-      line(&change.file, Size::Subhead, Shade::Text)
-        .max_lines(1)
+      line(&change.path, Size::Subhead, Shade::Text)
+        .text_overflow(TextOverflow::ElipsisStart)
         .flex(1.0)
         .min_width(0.0),
     )
-    .child(line(&format!("+{}", change.added), Size::Subhead, Shade::Added))
-    .child(line(&format!("−{}", change.removed), Size::Subhead, Shade::Removed));
-  let rows = change.lines.iter().map(|of| {
+    .with_children(counts(change.lines));
+  let rows = change.shows.iter().map(|of| {
     let (sign, ground, shade) = match of.kind {
       Kind::Same => (' ', Shade::Frame, Shade::Text),
       Kind::Added => ('+', Shade::AddedGround, Shade::Added),
@@ -105,9 +105,13 @@ pub fn change_card(change: &Change) -> Element {
       .spacing(12.0)
       .background(ground)
       .child(wrapped(&of.number.to_string(), Size::Code, Shade::Soft).max_lines(1))
-      .child(wrapped(&format!("{sign}{}", of.code), Size::Code, shade).max_lines(1))
+      .child(wrapped(&format!("{sign}{}", of.text), Size::Code, shade).max_lines(1))
   });
   let rows = Column::new().align_items(Alignment::Stretch).with_children(rows);
+  let left_out = change.left_out.then(|| {
+    let says = wrapped(&words.t("sheets.left_out"), Size::Footnote, Shade::Soft).width(ALL);
+    Row::new().width(ALL).padding_horizontal(BESIDE).child(says)
+  });
   Column::new()
     .width(ALL)
     .padding_bottom(10.0)
@@ -116,5 +120,13 @@ pub fn change_card(change: &Change) -> Element {
     .clip()
     .child(head)
     .child(ScrollHorizontal::new(rows).fill_width(true).id("diff").width(ALL))
+    .with_children(left_out)
     .into()
+}
+
+pub fn counts(of: Lines) -> [Text; 2] {
+  [
+    line(&format!("+{}", of.added), Size::Subhead, Shade::Added).flex_shrink(0.0),
+    line(&format!("−{}", of.removed), Size::Subhead, Shade::Removed).flex_shrink(0.0),
+  ]
 }

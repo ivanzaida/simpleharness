@@ -1,21 +1,16 @@
-use std::time::Duration;
-
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, Timeout};
+use lurq::app::ctx::Ctx;
 use lurq::node::Element;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::theme::Shade;
 
 use super::connect::{Says, alone, goes_back, goes_instead};
-use crate::made_up::USUAL;
 use crate::parts::buttons::{prominent, quiet};
 use crate::phone::{Connection, Refusal};
-use crate::stubs::Stub;
-
-const A_MOMENT: Duration = Duration::from_millis(1500);
 
 pub struct ConnectingScreen {
-  ends: Timeout,
+  connection: Connection,
+  attempt: u64,
 }
 
 impl Component for ConnectingScreen {
@@ -23,66 +18,48 @@ impl Component for ConnectingScreen {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (connection, navigator) = (ctx.props::<Connection>().clone(), ctx.navigator());
-    let ends = ctx.create_timeout(A_MOMENT, move || {
-      let (Err(refusal), Some(navigator)) = (connection.finishes(), &navigator) else {
-        return;
-      };
-      if connection.tries.with_untracked(|tries| tries.is_typed) {
-        connection.refused.set(Some(refusal));
-        navigator.back();
-        return;
+    let of = connection.clone();
+    ctx.on_effect(move || {
+      if let (Some(_), Some(navigator)) = (of.refused.get(), &navigator) {
+        match of.tries.with_untracked(|tries| tries.is_typed) {
+          true => drop(navigator.back()),
+          false => navigator.replace("/failed"),
+        }
       }
-      navigator.replace(match refusal {
-        Refusal::Code => "/failed/code",
-        Refusal::Relay(_) => "/failed/relay",
-      });
     });
-    ends.restart();
-    Self { ends }
+    let attempt = connection.attempt();
+    Self { connection, attempt }
+  }
+
+  /// It may also have been swiped away.
+  fn on_unmounted(&self) {
+    let is_over = self.connection.phone.with_untracked(Option::is_some);
+    if !is_over {
+      self.connection.gives_up(self.attempt);
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
-    let relay = ctx.props::<Connection>().tries.with(|tries| tries.relay.clone());
+    let relay = self.connection.tries.with(|tries| tries.relay.clone());
     let says = Says {
       symbol: "loader",
       title: words.t("connect.connecting"),
       text: words.t_args("connect.over_relay", [("relay", &*relay)]),
     };
-    let (ends, back) = (self.ends.clone(), goes_back(ctx));
+    let (connection, attempt, back) = (self.connection.clone(), self.attempt, goes_back(ctx));
     let cancel = quiet("cancel", &words.t("connect.cancel"), Shade::Text, move || {
-      ends.cancel();
+      connection.gives_up(attempt);
       back();
     });
     alone(ctx, &says, vec![cancel])
   }
 }
 
-pub struct CodeFailed;
+/// After a code was scanned.
+pub struct Failed;
 
-impl Component for CodeFailed {
-  type Props = ();
-
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
-  }
-
-  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let words = Words::of(ctx);
-    let says = Says {
-      symbol: "qr-code",
-      title: words.t("connect.code_is_over"),
-      text: words.t("connect.code_is_over_text"),
-    };
-    let scan = prominent("scan-again", &words.t("connect.scan_again"), goes_instead(ctx, "/scan"));
-    let buttons = vec![scan, by_hand(ctx, &words)];
-    alone(ctx, &says, buttons)
-  }
-}
-
-pub struct RelayFailed;
-
-impl Component for RelayFailed {
+impl Component for Failed {
   type Props = Connection;
 
   fn create(_ctx: &mut Ctx) -> Self {
@@ -91,16 +68,32 @@ impl Component for RelayFailed {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (words, connection) = (Words::of(ctx), ctx.props::<Connection>().clone());
-    let relay = connection.tries.with(|tries| tries.relay.clone());
-    let says = Says {
-      symbol: "server-off",
-      title: words.t("connect.relay_is_silent"),
-      text: words.t_args("connect.relay_is_silent_text", [("relay", &*relay)]),
+    let says = match connection.refused.get() {
+      None | Some(Refusal::Code | Refusal::NoLine) => {
+        let says = Says {
+          symbol: "qr-code",
+          title: words.t("connect.code_is_over"),
+          text: words.t("connect.code_is_over_text"),
+        };
+        let scan = prominent("scan-again", &words.t("connect.scan_again"), goes_instead(ctx, "/scan"));
+        let buttons = vec![scan, by_hand(ctx, &words)];
+        return alone(ctx, &says, buttons);
+      }
+      Some(Refusal::Relay(relay)) => Says {
+        symbol: "server-off",
+        title: words.t("connect.relay_is_silent"),
+        text: words.t_args("connect.relay_is_silent_text", [("relay", &*relay)]),
+      },
+      Some(Refusal::Other(why)) => Says {
+        symbol: "server-off",
+        title: words.t("connect.not_connected"),
+        text: words.told(&why),
+      },
     };
     let tries = goes_instead(ctx, "/connecting");
     let buttons = vec![
       prominent("again", &words.t("connect.again"), move || {
-        connection.takes_scanned(USUAL);
+        connection.takes_the_same_again();
         tries();
       }),
       quiet(
@@ -117,7 +110,7 @@ impl Component for RelayFailed {
 pub struct NoCamera;
 
 impl Component for NoCamera {
-  type Props = ();
+  type Props = Connection;
 
   fn create(_ctx: &mut Ctx) -> Self {
     Self
@@ -130,8 +123,9 @@ impl Component for NoCamera {
       title: words.t("connect.no_camera"),
       text: words.t("connect.no_camera_text"),
     };
-    let settings = prominent("open-settings", &words.t("connect.open_settings"), || {
-      Stub::OpenSettings.stands_in();
+    let system = ctx.props::<Connection>().around.system.clone();
+    let settings = prominent("open-settings", &words.t("connect.open_settings"), move || {
+      system.opens_its_settings();
     });
     let buttons = vec![settings, by_hand(ctx, &words)];
     alone(ctx, &says, buttons)

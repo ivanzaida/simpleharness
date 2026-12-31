@@ -9,12 +9,11 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::theme::Shade;
 
 use super::chat::Opened;
+use crate::live::{Shown, works};
 use crate::look::MARGIN;
 use crate::parts::ALL;
 use crate::parts::menu::{Does, WIDTH, panel};
 use crate::parts::talk::{Message, said_by};
-use crate::phone::Changes;
-use crate::stubs::Stub;
 
 const APART: f32 = 12.0;
 const HIGHEST: f32 = 116.0;
@@ -36,12 +35,11 @@ impl Component for HeldMessage {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Opened { shown, held, .. } = ctx.props::<Opened>().clone();
+    let Opened { here, held, .. } = ctx.props::<Opened>().clone();
     let Some(Held { message, at }) = held.get() else {
       return Element::new();
     };
     let words = Words::of(ctx);
-    let live = shown.phone.live(&shown.id);
     let window = ctx.window();
     let (copied, closes) = (message.text.clone(), held.clone());
     let copy = Does {
@@ -55,9 +53,9 @@ impl Component for HeldMessage {
       window.copy_to_clipboard(&*copied);
       closes.set(None);
     });
-    let is_at_work = live.works.get();
+    let is_at_work = works(here.live.now());
     let stop_first = words.t("talk.stop_first");
-    let change = message.is_own.then(|| {
+    let change = message.changes.map(|number| {
       let row = Does {
         id: "held-change",
         symbol: "pencil",
@@ -68,11 +66,17 @@ impl Component for HeldMessage {
       if is_at_work {
         return row.cannot();
       }
-      let (shown, closes, number) = (shown.clone(), held.clone(), message.number);
+      let (here, closes, of) = (here.clone(), held.clone(), message.clone());
       row.does(move || {
-        Stub::ChangeMessage.stands_in();
         closes.set(None);
-        shown.phone.live(&shown.id).begins_to_change(Changes::Read(number));
+        let pictures = of.pictures.iter().filter_map(|picture| {
+          let shown = here.picture(picture).get_untracked();
+          match shown {
+            Shown::There(shot) => Some(shot),
+            Shown::Loading | Shown::Gone => None,
+          }
+        });
+        here.begins_to_change_what_was_read(number, &of.text, pictures.collect());
       })
     });
     let name: Arc<str> = words.t("talk.menu.close");
@@ -92,7 +96,7 @@ impl Component for HeldMessage {
     let said = Column::new()
       .absolute_position(at.x, at.y)
       .width(at.width)
-      .child(said_by(&message.text, message.is_own));
+      .child(said_by(ctx, &message));
     let menu = Column::new()
       .absolute_position(left, below)
       .overflow_visible()

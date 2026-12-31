@@ -7,19 +7,22 @@ use lurq::core::Signal;
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use simpleharness_link::approval::Mode;
+use simpleharness_link::phone::{Account, Model, With};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Radius, Shade};
 
+use super::step::loads;
+use crate::computer::{Computer, Models};
+use crate::live::model_name;
 use crate::look::{GROUP, MARGIN, NOT_NOW, ROW, Size, TOUCH, symbol};
-use crate::made_up::{Account, Agent, Choice};
 use crate::parts::buttons::small;
 use crate::parts::card::Card;
 use crate::parts::menu::{Choosing, ChoosingRow, Offer};
 use crate::parts::rows::{INSET, ListRow, divided, small_head};
-use crate::parts::sheet::{Inside, most, sheet_with};
+use crate::parts::sheet::{Inside, most, sheet};
 use crate::parts::{ALL, field};
-use crate::phone::Phone;
-use crate::stubs::Stub;
+use crate::says;
 
 const AT_FIRST: usize = 5;
 const NARROW: f32 = 220.0;
@@ -27,18 +30,25 @@ const MODES_WIDE: f32 = 300.0;
 const AROUND: f32 = 180.0;
 const MODES: [Mode; 3] = [Mode::Read, Mode::Write, Mode::Autopilot];
 
-/// `mode` is asked for as well if there is one.
+/// Of a chat, or of one that is about to begin.
 #[derive(Clone)]
 pub struct Chosen {
-  pub phone: Phone,
   pub open: Signal<bool>,
-  pub choice: Signal<Choice>,
-  pub mode: Option<Signal<Mode>>,
+  pub computer: Arc<dyn Fn() -> Option<Computer> + Send + Sync>,
+  pub now: Arc<dyn Fn() -> Option<With> + Send + Sync>,
+  pub takes: Arc<dyn Fn(With) + Send + Sync>,
+  pub mode: Option<Moded>,
+}
+
+#[derive(Clone)]
+pub struct Moded {
+  pub now: Arc<dyn Fn() -> Mode + Send + Sync>,
+  pub takes: Arc<dyn Fn(Mode) + Send + Sync>,
 }
 
 impl PartialEq for Chosen {
   fn eq(&self, other: &Self) -> bool {
-    self.phone == other.phone && self.open.id() == other.open.id() && self.choice.id() == other.choice.id()
+    self.open.id() == other.open.id()
   }
 }
 
@@ -67,14 +77,29 @@ impl Component for AgentSheet {
       page: Signal::new(None),
       shows_all: Signal::new(false),
     };
-    let open = ctx.props::<Chosen>().open.clone();
+    let chosen = ctx.props::<Chosen>().clone();
     let (query, typed, page, shows_all) = own.signals();
+    let open = chosen.open.clone();
     ctx.on_effect(move || {
       if open.get() {
-        query.set(String::new());
-        typed.set(String::new());
-        page.set(None);
-        shows_all.set(false);
+        set(&query, String::new());
+        set(&typed, String::new());
+        set(&page, None);
+        set(&shows_all, false);
+      }
+    });
+    let (query, _, page, _) = own.signals();
+    ctx.on_effect(move || {
+      let (is_open, page) = (chosen.open.get(), page.get());
+      let searches = query.with(|query| !query.trim().is_empty());
+      let Some(computer) = (chosen.computer)().filter(|_| is_open) else { return };
+      let accounts = computer.accounts.get();
+      let wanted = accounts.iter().filter(|account| match &page {
+        Some(page) => page.account == account.id && !account.signed_out,
+        None => searches && goes(account),
+      });
+      for account in wanted {
+        computer.wants_models(&account.id);
       }
     });
     own
@@ -83,26 +108,30 @@ impl Component for AgentSheet {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let chosen = ctx.props::<Chosen>().clone();
     let (query, typed, page, shows_all) = self.signals();
-    let inside = Sheet {
-      chosen: chosen.clone(),
-      query,
-      typed,
-      page,
-      shows_all,
-    };
-    sheet_with(
-      ctx,
-      chosen.open,
-      false,
-      || {},
-      move |ctx| {
-        let words = Words::of(ctx);
-        match inside.page.get() {
-          Some(page) => inside.page_of(ctx, &words, &page),
-          None => inside.first(ctx, &words),
-        }
-      },
-    )
+    let open = chosen.open.clone();
+    sheet(ctx, open, false, move |ctx| {
+      let words = Words::of(ctx);
+      let Some(computer) = (chosen.computer)() else {
+        return Inside {
+          title: words.t("sheets.agent"),
+          back: None,
+          parts: Vec::new(),
+          last: Element::new(),
+        };
+      };
+      let inside = Sheet {
+        chosen: chosen.clone(),
+        computer,
+        query: query.clone(),
+        typed: typed.clone(),
+        page: page.clone(),
+        shows_all: shows_all.clone(),
+      };
+      match inside.page.get() {
+        Some(page) => inside.page_of(ctx, &words, &page),
+        None => inside.first(ctx, &words),
+      }
+    })
   }
 }
 
@@ -119,6 +148,7 @@ impl AgentSheet {
 
 struct Sheet {
   chosen: Chosen,
+  computer: Computer,
   query: Signal<String>,
   typed: Signal<String>,
   page: Signal<Option<Page>>,
@@ -135,25 +165,23 @@ fn scrolls(ctx: &Ctx, parts: Vec<Element>) -> Element {
 }
 
 impl Sheet {
-  fn takes(&self, choice: Choice) -> impl Fn() + Send + Sync + 'static {
-    let (now, open) = (self.chosen.choice.clone(), self.chosen.open.clone());
+  fn takes(&self, with: With) -> impl Fn() + Send + Sync + 'static {
+    let (takes, open) = (self.chosen.takes.clone(), self.chosen.open.clone());
     move || {
-      Stub::AgentChoice.stands_in();
-      now.set(choice.clone());
+      takes(with.clone());
       open.set(false);
     }
-  }
-
-  fn agents(&self) -> &[Agent] {
-    &self.chosen.phone.world.agents
   }
 
   fn first(&self, ctx: &mut Ctx, words: &Words) -> Inside {
     let query = self.query.get().trim().to_lowercase();
     let mut parts = vec![ctx.mount_keyed::<SearchModels>("search", Query(self.query.clone()))];
     if query.is_empty() {
-      parts.push(small_head(&words.t("sheets.used_last")));
-      parts.push(self.used_last(ctx));
+      let used = self.used_last(ctx, words);
+      if !used.is_empty() {
+        parts.push(small_head(&words.t("sheets.used_last")));
+        parts.push(divided(Shade::Raised2, INSET, used));
+      }
       parts.push(small_head(&words.t("sheets.all_agents")));
       parts.push(self.all_agents(ctx));
       if let Some(mode) = &self.chosen.mode {
@@ -172,271 +200,353 @@ impl Sheet {
     }
   }
 
-  fn used_last(&self, ctx: &Ctx) -> Element {
-    let now = self.chosen.choice.get();
-    let used = &self.chosen.phone.world.used_last;
-    let rows = used.iter().enumerate().map(|(number, choice)| {
-      let says = match &choice.effort {
-        Some(effort) => format!("{} {effort}", choice.model),
-        None => choice.model.clone(),
-      };
+  fn used_last(&self, ctx: &Ctx, words: &Words) -> Vec<Element> {
+    let now = (self.chosen.now)();
+    let used = self.computer.last.get();
+    let used = used.iter().filter_map(|with| Some((with, self.computer.account(&with.account)?)));
+    let rows = used.enumerate().map(|(number, (with, account))| {
+      let model = model_name(&self.computer, with);
       let row = ListRow {
         id: &format!("used-{number}"),
         symbol: None,
-        says: &says,
-        value: Some(&choice.account),
-        ends_with: (*choice == now).then_some("check"),
+        says: &says::model_and_effort(words, model.as_deref(), with),
+        value: Some(&account.name),
+        ends_with: (now.as_ref() == Some(with)).then_some("check"),
         shade: Shade::Text,
       };
-      row.of_an_agent(ctx, &choice.agent, self.takes(choice.clone()))
+      row.of_an_agent(ctx, (account.agent, &account.agent_name), self.takes(with.clone()))
     });
-    divided(Shade::Raised2, INSET, rows.collect::<Vec<_>>())
+    rows.collect()
   }
 
   fn all_agents(&self, ctx: &Ctx) -> Element {
-    let rows = self.agents().iter().map(|agent| {
+    let accounts = self.computer.accounts.get();
+    let firsts = accounts.iter().enumerate().filter(|(at, account)| {
+      let is_same = |of: &Account| of.agent_name == account.agent_name;
+      !accounts[..*at].iter().any(is_same)
+    });
+    let rows = firsts.map(|(_, account)| {
       let row = ListRow {
-        id: &format!("agent-{}", agent.id),
+        id: &format!("agent-{}", account.agent_name),
         symbol: None,
-        says: &agent.name,
+        says: &account.agent_name,
         value: None,
         ends_with: Some("chevron-right"),
         shade: Shade::Text,
       };
-      let (page, now, first) = (self.page.clone(), self.chosen.choice.clone(), Choice::first_of(agent));
-      row.of_an_agent(ctx, &agent.id, move || {
-        let now = now.get_untracked();
-        let of = if now.agent == first.agent { now } else { first.clone() };
-        page.set(Some(Page {
-          agent: of.agent,
-          account: of.account,
-          effort: of.effort,
-        }));
+      let (page, now) = (self.page.clone(), self.chosen.now.clone());
+      let (computer, name) = (self.computer.clone(), account.agent_name.clone());
+      row.of_an_agent(ctx, (account.agent, &account.agent_name), move || {
+        computer.forgets_what_was_refused();
+        let with = now().and_then(|now| of_agent(&computer, &name, now));
+        if let Some(with) = with.or_else(|| first_of(&computer, &name)) {
+          page.set(Some(Page {
+            agent: name.clone(),
+            account: with.account,
+            effort: with.effort,
+          }));
+        }
       })
     });
     divided(Shade::Raised2, INSET, rows.collect::<Vec<_>>())
   }
 
   fn found(&self, ctx: &Ctx, words: &Words, query: &str) -> Vec<Element> {
+    let typed = self.query.get().trim().to_owned();
+    let (accounts, models) = (self.computer.accounts.get(), self.computer.models.get());
     let mut rows: Vec<Element> = Vec::new();
     let mut as_typed: Vec<Element> = Vec::new();
-    let typed = self.query.get().trim().to_owned();
-    for agent in self.agents() {
-      let accounts = agent.accounts.iter().filter(|account| goes(account));
-      let row = |rows: &mut Vec<Element>, says: &str, model: &str, account: &str| {
-        let id = format!("found-{}-{account}-{model}", agent.id);
-        let choice = Choice {
-          account: account.to_owned(),
-          model: model.to_owned(),
-          ..Choice::first_of(agent)
-        };
+    let mut loading = false;
+    for account in accounts.iter().filter(|account| goes(account)) {
+      let row = |says: &str, model: &str| {
         let row = ListRow {
-          id: &id,
+          id: &format!("found-{}-{model}", account.id),
           symbol: None,
           says,
-          value: Some(account),
+          value: Some(&account.name),
           ends_with: None,
           shade: Shade::Text,
         };
-        rows.push(row.of_an_agent(ctx, &agent.id, self.takes(choice)));
+        let with = With {
+          account: account.id.clone(),
+          model: Some(model.to_owned()),
+          effort: None,
+        };
+        row.of_an_agent(ctx, (account.agent, &account.agent_name), self.takes(with))
       };
-      let models = agent.models.iter().filter(|model| model.to_lowercase().contains(query));
-      for model in models {
-        for account in accounts.clone() {
-          row(&mut rows, model, model, &account.name);
+      match models.get(&account.id) {
+        Some(Models::There(all)) if all.is_empty() => {
+          as_typed.push(row(&words.t_args("sheets.as_typed", [("name", &*typed)]), &typed));
         }
-      }
-      if agent.takes_any_name {
-        let says = words.t_args("sheets.as_typed", [("name", &*typed)]);
-        row(&mut as_typed, &says, &typed, &agent.accounts[0].name);
+        Some(Models::There(all)) => {
+          let fits = |text: &str| text.to_lowercase().contains(query);
+          let fit = all.iter().filter(|model| fits(&model.name) || fits(&model.id));
+          rows.extend(fit.map(|model| row(&model.name, &model.id)));
+        }
+        Some(Models::Refused(_)) => {}
+        Some(Models::Loading) | None => loading = true,
       }
     }
+    let is_empty = rows.is_empty() && as_typed.is_empty();
     let groups = [rows, as_typed].into_iter().filter(|rows| !rows.is_empty());
-    groups.map(|rows| divided(Shade::Raised2, INSET, rows)).collect()
+    let mut drawn: Vec<Element> = groups.map(|rows| divided(Shade::Raised2, INSET, rows)).collect();
+    if loading {
+      drawn.push(loads());
+    } else if is_empty {
+      drawn.push(small_head(&words.t("sheets.no_model")));
+    }
+    drawn
   }
 
   fn page_of(&self, ctx: &mut Ctx, words: &Words, page: &Page) -> Inside {
-    let agent = self.chosen.phone.world.agent(&page.agent);
-    let account = agent.accounts.iter().find(|account| account.name == page.account);
-    let account = account.unwrap_or(&agent.accounts[0]);
-    let mut choices = vec![self.account_row(ctx, words, agent, page)];
-    if !agent.efforts.is_empty() && !account.is_signed_out {
-      choices.push(self.effort_row(ctx, words, agent, page));
-    }
-    let mut parts = vec![divided(Shade::Raised2, INSET, choices)];
-    let card = |says: &str| {
-      let card = Card {
-        id: "account-says",
-        says,
-        shade: Shade::Attention,
-        is_in_a_sheet: true,
-      };
-      card.only_says()
-    };
-    if account.is_signed_out {
-      parts.push(card(&words.t("sheets.signed_out")));
-    } else {
-      if let Some(back) = &account.back_at {
-        parts.push(card(&words.t_args("sheets.at_its_limit", [("time", &**back)])));
-      }
-      parts.push(small_head(&words.t("sheets.model")));
-      parts.push(match agent.models.is_empty() {
-        true => ctx.mount_keyed::<NameOfModel>(
-          "name",
-          Typed {
-            text: self.typed.clone(),
-            chosen: self.chosen.clone(),
-            page: page.clone(),
-          },
-        ),
-        false => self.models(words, agent, page, goes(account)),
-      });
+    let mut parts = Vec::new();
+    if let Some(account) = self.computer.account(&page.account) {
+      parts = self.of_account(ctx, words, page, &account);
     }
     let back = self.page.clone();
     let middle = scrolls(ctx, parts);
     Inside {
-      title: Arc::from(&*agent.name),
+      title: page.agent.as_str().into(),
       back: Some(Box::new(move || back.set(None))),
       parts: vec![middle],
       last: Row::new().into(),
     }
   }
 
-  fn account_row(&self, ctx: &mut Ctx, words: &Words, agent: &Agent, page: &Page) -> Element {
-    let names: Vec<String> = agent.accounts.iter().map(|account| account.name.clone()).collect();
-    let (own, of, all) = (self.page.clone(), page.clone(), names.clone());
-    ctx.mount_keyed::<ChoosingRow>(
-      "account",
-      Choosing {
-        id: "account",
-        symbol: "circle-user",
-        says: words.t("sheets.account"),
-        value: Arc::from(&*page.account),
-        is_wrong: false,
-        width: NARROW,
-        chosen: names.iter().position(|name| *name == page.account),
-        offers: names.into_iter().map(Offer::plain).collect(),
-        picks: Arc::new(move |number| {
-          own.set(Some(Page {
-            account: all[number].clone(),
-            ..of.clone()
-          }));
-        }),
-      },
-    )
+  fn of_account(&self, ctx: &mut Ctx, words: &Words, page: &Page, account: &Account) -> Vec<Element> {
+    let models = self.computer.models.with(|models| models.get(&account.id).cloned());
+    let models = models.unwrap_or(Models::Loading);
+    let mut choices = vec![self.account_row(ctx, words, page)];
+    if let Models::There(all) = &models {
+      let mut efforts: Vec<String> = Vec::new();
+      for effort in all.iter().flat_map(|model| &model.efforts) {
+        if !efforts.contains(effort) {
+          efforts.push(effort.clone());
+        }
+      }
+      if !efforts.is_empty() && !account.signed_out {
+        choices.push(self.effort_row(ctx, words, efforts, page));
+      }
+    }
+    let mut parts = vec![divided(Shade::Raised2, INSET, choices)];
+    let card = |says: &str| Card {
+      id: "account-says",
+      says,
+      shade: Shade::Attention,
+      is_in_a_sheet: true,
+    }
+    .only_says();
+    if account.signed_out {
+      parts.push(card(&words.t("sheets.signed_out")));
+      return parts;
+    }
+    if account.at_limit {
+      let clock = &self.computer.around.clock;
+      parts.push(card(&match account.back_at {
+        Some(back) => {
+          let back = words.back(back, clock.by_the_minute(), &clock.zone());
+          words.t_args("sheets.at_its_limit", [("back", &*back)])
+        }
+        None => words.t("sheets.at_its_limit_for_now"),
+      }));
+    }
+    parts.push(small_head(&words.t("sheets.model")));
+    parts.push(match models {
+      Models::Loading => loads(),
+      Models::Refused(why) => {
+        let card = Card {
+          id: "models-refused",
+          says: &words.told(&why),
+          shade: Shade::Attention,
+          is_in_a_sheet: true,
+        };
+        let (computer, account) = (self.computer.clone(), account.id.clone());
+        card.offers("models-again", &words.t("talk.again"), move || {
+          computer.forgets_what_was_refused();
+          computer.wants_models(&account);
+        })
+      }
+      Models::There(all) if all.is_empty() => {
+        let typed = Typed {
+          text: self.typed.clone(),
+          chosen: self.chosen.clone(),
+          page: page.clone(),
+        };
+        ctx.mount_keyed::<NameOfModel>("name", typed)
+      }
+      Models::There(all) => self.models(words, &all, page, goes(account)),
+    });
+    parts
   }
 
-  fn effort_row(&self, ctx: &mut Ctx, words: &Words, agent: &Agent, page: &Page) -> Element {
-    let now = page.effort.clone().unwrap_or_else(|| agent.efforts[0].clone());
-    let (own, of, all) = (self.page.clone(), page.clone(), agent.efforts.clone());
-    let choice = self.chosen.choice.clone();
-    ctx.mount_keyed::<ChoosingRow>(
-      "effort",
-      Choosing {
-        id: "effort",
-        symbol: "gauge",
-        says: words.t("sheets.effort"),
-        chosen: all.iter().position(|effort| *effort == now),
-        value: Arc::from(now),
-        is_wrong: false,
-        width: NARROW,
-        offers: all.iter().cloned().map(Offer::plain).collect(),
-        picks: Arc::new(move |number| {
-          let effort = Some(all[number].clone());
-          own.set(Some(Page {
-            effort: effort.clone(),
-            ..of.clone()
-          }));
-          let is_this = |now: &Choice| now.agent == of.agent && now.account == of.account;
-          if choice.with_untracked(is_this) {
-            choice.update(|choice| choice.effort = effort);
+  fn account_row(&self, ctx: &mut Ctx, words: &Words, page: &Page) -> Element {
+    let accounts = self.computer.accounts.get();
+    let accounts: Vec<Account> = accounts
+      .iter()
+      .filter(|account| account.agent_name == page.agent)
+      .cloned()
+      .collect();
+    let chosen = accounts.iter().position(|account| account.id == page.account);
+    let value = chosen.map(|at| accounts[at].name.as_str().into()).unwrap_or_default();
+    let offers = accounts.iter().map(|account| Offer::plain(account.name.as_str()));
+    let offers = offers.collect();
+    let (own, of) = (self.page.clone(), page.clone());
+    let row = Choosing {
+      id: "account",
+      symbol: "circle-user",
+      says: words.t("sheets.account"),
+      value,
+      is_wrong: false,
+      width: NARROW,
+      chosen,
+      offers,
+      picks: Arc::new(move |number| {
+        own.set(Some(Page {
+          account: accounts[number].id.clone(),
+          ..of.clone()
+        }));
+      }),
+    };
+    ctx.mount_keyed::<ChoosingRow>("account", row)
+  }
+
+  fn effort_row(&self, ctx: &mut Ctx, words: &Words, efforts: Vec<String>, page: &Page) -> Element {
+    let all: Vec<Option<String>> = std::iter::once(None).chain(efforts.into_iter().map(Some)).collect();
+    let offers = all.iter().map(|effort| Offer::plain(says::effort(words, effort.as_deref())));
+    let offers = offers.collect();
+    let chosen = all.iter().position(|effort| *effort == page.effort);
+    let (own, of) = (self.page.clone(), page.clone());
+    let (now, takes, computer) = (self.chosen.now.clone(), self.chosen.takes.clone(), self.computer.clone());
+    let row = Choosing {
+      id: "effort",
+      symbol: "gauge",
+      says: words.t("sheets.effort"),
+      value: says::effort(words, page.effort.as_deref()),
+      is_wrong: false,
+      width: NARROW,
+      offers,
+      chosen,
+      picks: Arc::new(move |number| {
+        let effort = all[number].clone();
+        own.set(Some(Page {
+          effort: effort.clone(),
+          ..of.clone()
+        }));
+        if let Some(now) = now().filter(|now| now.account == of.account) {
+          let with = With { effort, ..now };
+          if knows_its_effort(&computer, &with) {
+            takes(with);
           }
-        }),
-      },
-    )
+        }
+      }),
+    };
+    ctx.mount_keyed::<ChoosingRow>("effort", row)
   }
 
-  fn models(&self, words: &Words, agent: &Agent, page: &Page, goes: bool) -> Element {
-    let now = self.chosen.choice.get();
-    let is_this = now.agent == page.agent && now.account == page.account;
-    let shows_all = self.shows_all.get() || agent.models.len() <= AT_FIRST + 1;
-    let shown = if shows_all { agent.models.len() } else { AT_FIRST };
-    let usual = words.t("sheets.usual_model");
+  fn models(&self, words: &Words, all: &[Model], page: &Page, goes: bool) -> Element {
+    let now = (self.chosen.now)().filter(|now| now.account == page.account);
+    let shows_all = self.shows_all.get() || all.len() <= AT_FIRST + 1;
+    let shown = if shows_all { all.len() } else { AT_FIRST };
     let shade = if goes { Shade::Text } else { Shade::Soft };
-    let rows = agent.models[..shown].iter().enumerate().map(|(number, model)| {
+    let row = |id: &str, says: &str, model: Option<&Model>| {
+      let id_of_model = model.map(|model| model.id.clone());
       let row = ListRow {
-        id: &format!("model-{number}"),
+        id,
         symbol: None,
-        says: model,
-        value: (number == 0).then_some(&*usual),
-        ends_with: (is_this && now.model == *model).then_some("check"),
+        says,
+        value: None,
+        ends_with: now.as_ref().is_some_and(|now| now.model == id_of_model).then_some("check"),
         shade,
       };
       if !goes {
         return row.row(|| {});
       }
-      row.row(self.takes(Choice {
-        agent: page.agent.clone(),
+      let knows = |effort: &String| model.is_none_or(|model| model.efforts.contains(effort));
+      row.row(self.takes(With {
         account: page.account.clone(),
-        model: model.clone(),
-        effort: page.effort.clone(),
+        model: id_of_model,
+        effort: page.effort.clone().filter(knows),
       }))
-    });
+    };
+    let usual = row("model-default", &words.t("sheets.usual"), None);
+    let rows = all[..shown].iter().enumerate();
+    let rows = rows.map(|(number, model)| row(&format!("model-{number}"), &model.name, Some(model)));
     let more = (!shows_all).then(|| {
       let more = self.shows_all.clone();
       let row = ListRow {
         id: "more-models",
         symbol: None,
-        says: &words.t_count("sheets.more_models", agent.models.len() - shown),
+        says: &words.t_count("sheets.more_models", all.len() - shown),
         value: None,
         ends_with: Some("chevron-down"),
         shade,
       };
       row.row(move || more.set(true))
     });
-    divided(Shade::Raised2, MARGIN, rows.chain(more).collect::<Vec<_>>())
+    let rows = std::iter::once(usual).chain(rows).chain(more);
+    divided(Shade::Raised2, MARGIN, rows.collect::<Vec<_>>())
   }
 }
 
-fn goes(account: &Account) -> bool {
-  !account.is_signed_out && account.back_at.is_none()
+/// A model that is not listed may know any.
+fn knows_its_effort(computer: &Computer, with: &With) -> bool {
+  let (Some(model), Some(effort)) = (&with.model, &with.effort) else { return true };
+  computer.models.with_untracked(|models| match models.get(&with.account) {
+    Some(Models::There(all)) => {
+      let model = all.iter().find(|of| of.id == *model);
+      model.is_none_or(|model| model.efforts.contains(effort))
+    }
+    _ => true,
+  })
 }
 
-pub fn mode_name(words: &Words, mode: Mode) -> Arc<str> {
-  match mode {
-    Mode::Read => words.t("words.mode.read"),
-    Mode::Write => words.t("words.mode.write"),
-    Mode::Autopilot => words.t("words.mode.autopilot"),
+fn of_agent(computer: &Computer, agent: &str, with: With) -> Option<With> {
+  let account = computer.account(&with.account)?;
+  (account.agent_name == agent).then_some(with)
+}
+
+/// What was used last of this agent, or its first account that can answer.
+fn first_of(computer: &Computer, agent: &str) -> Option<With> {
+  let last = computer.last.get_untracked();
+  let mut last = last.iter().filter_map(|with| of_agent(computer, agent, with.clone()));
+  last.next().or_else(|| {
+    computer.accounts.with_untracked(|all| {
+      let own = || all.iter().filter(|account| account.agent_name == agent);
+      let account = own().find(|account| goes(account)).or_else(|| own().next())?;
+      Some(usual(account))
+    })
+  })
+}
+
+pub fn usual(account: &Account) -> With {
+  With {
+    account: account.id.clone(),
+    model: None,
+    effort: None,
   }
 }
 
-pub fn mode_row(ctx: &mut Ctx, words: &Words, id: &'static str, mode: &Signal<Mode>) -> Element {
-  let now = mode.get();
-  let says = |mode| match mode {
-    Mode::Read => words.t("words.mode_says.read"),
-    Mode::Write => words.t("words.mode_says.write"),
-    Mode::Autopilot => words.t("words.mode_says.autopilot"),
-  };
-  let picks = mode.clone();
-  ctx.mount_keyed::<ChoosingRow>(
+pub fn goes(account: &Account) -> bool {
+  !account.signed_out && !account.at_limit
+}
+
+pub fn mode_row(ctx: &mut Ctx, words: &Words, id: &'static str, mode: &Moded) -> Element {
+  let now = (mode.now)();
+  let takes = mode.takes.clone();
+  let row = Choosing {
     id,
-    Choosing {
-      id,
-      symbol: "shield",
-      says: words.t("sheets.mode"),
-      value: mode_name(words, now),
-      is_wrong: false,
-      width: MODES_WIDE,
-      offers: MODES
-        .map(|mode| Offer::with(mode_name(words, mode), says(mode)))
-        .to_vec(),
-      chosen: MODES.iter().position(|mode| *mode == now),
-      picks: Arc::new(move |number| {
-        Stub::ChatMode.stands_in();
-        picks.set(MODES[number]);
-      }),
-    },
-  )
+    symbol: "shield",
+    says: words.t("sheets.mode"),
+    value: words.mode(now),
+    is_wrong: false,
+    width: MODES_WIDE,
+    offers: MODES
+      .map(|mode| Offer::with(words.mode(mode), words.mode_says(mode)))
+      .to_vec(),
+    chosen: MODES.iter().position(|mode| *mode == now),
+    picks: Arc::new(move |number| takes(MODES[number])),
+  };
+  ctx.mount_keyed::<ChoosingRow>(id, row)
 }
 
 #[derive(Clone)]
@@ -526,11 +636,9 @@ impl Component for NameOfModel {
       if model.is_empty() {
         return;
       }
-      Stub::AgentChoice.stands_in();
-      chosen.choice.set(Choice {
-        agent: page.agent.clone(),
+      (chosen.takes)(With {
         account: page.account.clone(),
-        model,
+        model: Some(model),
         effort: page.effort.clone(),
       });
       chosen.open.set(false);

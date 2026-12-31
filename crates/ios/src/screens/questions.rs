@@ -6,17 +6,17 @@ use lurq::components::{Button, Column, Row, ScrollVertical, TextInputController}
 use lurq::core::Signal;
 use lurq::layout::Alignment;
 use lurq::node::Element;
+use simpleharness_link::phone::{Answer, Choice, Picked as Given};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
 
 use super::asks::Answers;
 use crate::look::{BUBBLE, MARGIN, PRESSED, Size, symbol, wrapped};
-use crate::made_up::{Answered, Question};
 use crate::parts::buttons::{prominent_if, quiet};
 use crate::parts::rows::{INSET, divided};
 use crate::parts::sheet::{Inside, most};
 use crate::parts::{ALL, field};
-use crate::stubs::Stub;
 
 const ROWS: usize = 6;
 const AROUND: f32 = 300.0;
@@ -28,14 +28,14 @@ struct Picked {
 }
 
 #[derive(Clone)]
-pub struct Asked {
+pub struct Answering {
   at: Signal<usize>,
   picked: Signal<Vec<Picked>>,
   writes: Signal<bool>,
   own: Signal<String>,
 }
 
-impl Default for Asked {
+impl Default for Answering {
   fn default() -> Self {
     Self {
       at: Signal::new(0),
@@ -46,14 +46,21 @@ impl Default for Asked {
   }
 }
 
-impl PartialEq for Asked {
+impl PartialEq for Answering {
   fn eq(&self, other: &Self) -> bool {
     self.at.id() == other.at.id()
   }
 }
 
-impl Asked {
-  pub fn draw(&self, ctx: &mut Ctx, words: &Words, agent: &str, questions: &[Question], answers: &Answers) -> Inside {
+impl Answering {
+  pub fn begins(&self) {
+    set(&self.at, 0);
+    set(&self.picked, Vec::new());
+    set(&self.writes, false);
+    set(&self.own, String::new());
+  }
+
+  pub fn draw(&self, ctx: &mut Ctx, words: &Words, agent: &str, questions: &[Choice], answers: &Answers) -> Inside {
     let at = self.at.get().min(questions.len() - 1);
     let question = &questions[at];
     let picked = self.of(at);
@@ -102,7 +109,7 @@ impl Asked {
     });
   }
 
-  fn buttons(&self, words: &Words, at: usize, questions: &[Question], answers: &Answers, picked: &Picked) -> Element {
+  fn buttons(&self, words: &Words, at: usize, questions: &[Choice], answers: &Answers, picked: &Picked) -> Element {
     let is_last = at + 1 == questions.len();
     let back = (at > 0).then(|| {
       let own = self.at.clone();
@@ -129,28 +136,28 @@ impl Asked {
       .into()
   }
 
-  fn goes_on(&self, at: usize, questions: &[Question], answers: &Answers) {
+  fn goes_on(&self, at: usize, questions: &[Choice], answers: &Answers) {
     if at + 1 < questions.len() {
       self.at.set(at + 1);
       return;
     }
     let picked = self.picked.get_untracked();
-    let all = questions.iter().enumerate().map(|(at, question)| Answered {
-      asked: question.question.clone(),
-      said: said(question, &picked.get(at).cloned().unwrap_or_default()),
+    let all = questions.iter().enumerate().map(|(at, question)| match picked.get(at) {
+      Some(picked) => given(question, picked),
+      None => Given::default(),
     });
-    answers.gives(Stub::Answer, Some(all.collect()));
+    answers.gives(Answer::Picked { all: all.collect() });
   }
 
-  fn choices(&self, words: &Words, question: &Question, at: usize, picked: &Picked) -> Element {
-    let own_words = question.choices.len();
+  fn choices(&self, words: &Words, question: &Choice, at: usize, picked: &Picked) -> Element {
+    let own_words = question.options.len();
     let own_note = match &*picked.own {
       "" => words.t("sheets.write_your_answer"),
       own => own.into(),
     };
-    let offered = question.choices.iter().map(|choice| {
-      let note = choice.note.as_deref().map(Into::into);
-      (choice.says.as_str().into(), note)
+    let offered = question.options.iter().map(|choice| {
+      let note = (!choice.note.is_empty()).then(|| choice.note.as_str().into());
+      (choice.label.as_str().into(), note)
     });
     let offered = offered.chain([(words.t("sheets.own_words"), Some(own_note))]);
     let rows = offered.enumerate().map(|(number, (says, note))| {
@@ -208,7 +215,7 @@ impl Asked {
     agent: &str,
     asked: Element,
     at: usize,
-    questions: &[Question],
+    questions: &[Choice],
     answers: &Answers,
   ) -> Inside {
     let (own, all, gives) = (self.clone(), questions.to_vec(), answers.clone());
@@ -219,7 +226,7 @@ impl Asked {
       label,
       does: Arc::new(move || {
         let question = &all[at];
-        let (last, text) = (question.choices.len(), own.own.get_untracked().trim().to_owned());
+        let (last, text) = (question.options.len(), own.own.get_untracked().trim().to_owned());
         own.changes(at, |picked| {
           if question.several {
             picked.ticked.retain(|ticked| *ticked != last);
@@ -245,20 +252,14 @@ impl Asked {
   }
 }
 
-fn said(question: &Question, picked: &Picked) -> Option<String> {
+fn given(question: &Choice, picked: &Picked) -> Given {
   let mut ticked = picked.ticked.clone();
   ticked.sort_unstable();
-  let said = ticked.iter().map(|number| {
-    question
-      .choices
-      .get(*number)
-      .map_or(&*picked.own, |choice| &*choice.says)
-  });
-  let said: Vec<&str> = said.map(|said| said.trim_end_matches('.')).collect();
-  match &said[..] {
-    [] => None,
-    [only] => Some((*only).to_owned()),
-    all => Some(format!("{}.", all.join(". "))),
+  let labels = ticked.iter().filter_map(|number| question.options.get(*number));
+  let has_own_words = ticked.contains(&question.options.len());
+  Given {
+    labels: labels.map(|offered| offered.label.clone()).collect(),
+    words: has_own_words.then(|| picked.own.clone()),
   }
 }
 

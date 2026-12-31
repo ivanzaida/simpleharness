@@ -8,17 +8,20 @@ use lurq::components::{Button, Column, ReturnKey, Row, Stack, TextInputControlle
 use lurq::core::Signal;
 use lurq::layout::Alignment;
 use lurq::node::{Element, HitTestBehavior};
+use simpleharness_link::phone::Ask;
+use simpleharness_link::told::Told;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Radius, Shade};
 
-use super::chat::{Opened, Shown};
+use super::chat::Opened;
+use crate::live::{Here, needs_the_person, works};
 use crate::look::{BAR, BUBBLE, MARGIN, Size, TOUCH, wrapped};
 use crate::parts::bar::{over, with_title};
 use crate::parts::buttons::{round_glass, round_strong};
 use crate::parts::menu::{Does, WIDTH, line_between, panel};
 use crate::parts::{ALL, field};
-use crate::phone::Now;
-use crate::stubs::Stub;
+use crate::says;
 
 const UNDER_THE_BUTTON: f32 = 3.0;
 const BESIDE: f32 = 12.0;
@@ -34,20 +37,24 @@ impl Component for Bar {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Opened {
-      shown, menu, renames, ..
+      here, menu, renames, ..
     } = ctx.props::<Opened>().clone();
     if renames.get() {
       return Element::new();
     }
-    let more = Words::of(ctx).t("talk.more");
-    let more = round_glass(ctx, "more", more, "ellipsis", move || menu.set(true));
-    let title = shown.phone.live(&shown.id).title.get();
-    let (project, chat) = shown.chat();
-    let below = match shown.phone.world.computers.len() {
-      1 => project.name.clone(),
-      _ => format!("{} · {}", project.name, chat.computer),
+    let words = Words::of(ctx);
+    let chat = here.live.chat.get();
+    let more = chat.as_ref().map(|_| {
+      round_glass(ctx, "more", words.t("talk.more"), "ellipsis", move || menu.set(true))
+    });
+    let title = chat.as_ref().map(|chat| says::title(&words, chat)).unwrap_or_default();
+    let project = chat.and_then(|chat| here.computer.project(&chat.project));
+    let project = project.map(|project| project.name).unwrap_or_default();
+    let below = match here.phone.computers.with(|all| all.len()) {
+      1 => project,
+      _ => format!("{project} · {}", here.computer.name.get()),
     };
-    with_title(ctx, Shade::Panel, &title, Some(&below), Some(more))
+    with_title(ctx, Shade::Panel, &title, Some(&below), more)
   }
 }
 
@@ -106,45 +113,48 @@ fn row<'a>(id: &'a str, symbol: &'static str, says: &'a str, note: Option<&'a st
 
 fn opened(ctx: &mut Ctx, of: &Opened) -> Element {
   let words = Words::of(ctx);
-  let live = of.shown.phone.live(&of.shown.id);
-  let is_archived = live.is_archived.get();
-  let keeps = match of.shown.phone.now(of.shown.chat().1) {
-    Now::AtWork => Some(words.t("talk.menu.still_working")),
-    now if now.needs_the_person() => Some(words.t("talk.menu.waits_for_you")),
-    _ => None,
+  let here = &of.here;
+  let chat = here.live.chat.get();
+  let (is_put_away, commands) = chat.map_or((false, 0), |chat| (chat.put_away, chat.commands));
+  let now = here.live.now();
+  let keeps = if needs_the_person(now) {
+    Some(words.t("talk.menu.waits_for_you"))
+  } else if works(now) || commands > 0 {
+    Some(words.t("talk.menu.still_working"))
+  } else {
+    None
   };
-  let does = |stub: Stub, then: &Signal<bool>| {
-    let (menu, then) = (of.menu.clone(), then.clone());
-    move || {
-      stub.stands_in();
-      menu.set(false);
-      then.set(true);
-    }
-  };
+  let (menu, renames) = (of.menu.clone(), of.renames.clone());
   let says = words.t("talk.menu.rename");
-  let rename = row("menu-rename", "pencil", &says, None, Shade::Text).does(does(Stub::RenameChat, &of.renames));
-  let says = words.t("talk.menu.archive");
-  let archive = match keeps {
-    _ if is_archived => {
-      let (menu, archived) = (of.menu.clone(), live.is_archived.clone());
-      let says = words.t("talk.menu.bring_back");
-      row("menu-bring-back", "archive-restore", &says, None, Shade::Text).does(move || {
-        Stub::ArchiveChat.stands_in();
-        menu.set(false);
-        archived.set(false);
-      })
-    }
-    Some(why) => row("menu-archive", "archive", &says, Some(&why), Shade::Text).cannot(),
-    None => {
-      let archives = does(Stub::ArchiveChat, &live.is_archived);
-      let navigator = ctx.navigator();
-      row("menu-archive", "archive", &says, None, Shade::Text).does(move || {
-        archives();
-        if let Some(navigator) = &navigator {
+  let rename = row("menu-rename", "pencil", &says, None, Shade::Text).does(move || {
+    menu.set(false);
+    renames.set(true);
+  });
+  let navigator = ctx.navigator();
+  let puts = |away: bool| {
+    let (menu, here, navigator) = (of.menu.clone(), here.clone(), navigator.clone());
+    move || {
+      menu.set(false);
+      let ask = Ask::PutAway {
+        chat: here.live.id,
+        away,
+      };
+      let (own, navigator) = (here.clone(), navigator.clone());
+      here.does_then(ask, move |is_done| {
+        if let Some(navigator) = navigator.filter(|_| away && is_done && own.is_open()) {
           navigator.back();
         }
-      })
+      });
     }
+  };
+  let says = words.t("talk.menu.archive");
+  let archive = match keeps {
+    _ if is_put_away => {
+      let says = words.t("talk.menu.bring_back");
+      row("menu-bring-back", "archive-restore", &says, None, Shade::Text).does(puts(false))
+    }
+    Some(why) => row("menu-archive", "archive", &says, Some(&why), Shade::Text).cannot(),
+    None => row("menu-archive", "archive", &says, None, Shade::Text).does(puts(true)),
   };
   let (menu, deletes) = (of.menu.clone(), of.deletes.clone());
   let says = words.t("talk.menu.delete");
@@ -170,19 +180,30 @@ struct Rename {
 
 #[derive(Clone)]
 struct Names {
-  shown: Shown,
+  here: Here,
+  before: Arc<str>,
   text: Signal<String>,
-  refused: Signal<Option<String>>,
+  refused: Signal<Option<Told>>,
   renames: Signal<bool>,
 }
 
 impl Names {
   fn save(&self) {
-    let name = self.text.get_untracked();
-    match self.shown.phone.rename(&self.shown.id, &name) {
-      Ok(()) => self.renames.set(false),
-      Err(why) => self.refused.set(Some(why)),
+    let title = self.text.with_untracked(|text| text.trim().to_owned());
+    if title.is_empty() || title == *self.before {
+      self.renames.set(false);
+      return;
     }
+    set(&self.refused, None);
+    let (renames, refused) = (self.renames.clone(), self.refused.clone());
+    let ask = Ask::Rename {
+      chat: self.here.live.id,
+      title,
+    };
+    self.here.asks_then(ask, move |asked| match asked {
+      Ok(_) => renames.set(false),
+      Err(why) => refused.set(Some(why)),
+    });
   }
 
   fn saves(&self) -> impl Fn() + Send + Sync + 'static {
@@ -195,14 +216,16 @@ impl Component for Rename {
   type Props = Opened;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let Opened { shown, renames, .. } = ctx.props::<Opened>().clone();
-    let title = shown.phone.live(&shown.id).title.get_untracked();
+    let Opened { here, renames, .. } = ctx.props::<Opened>().clone();
+    let chat = here.live.chat.get_untracked();
+    let title = chat.map(|chat| chat.title.clone()).unwrap_or_default();
     let field = TextInputController::new();
     field.focus(ctx);
     Self {
       field,
       names: Names {
-        shown,
+        here,
+        before: title.as_str().into(),
         text: Signal::new(title),
         refused: ctx.signal(None),
         renames,
@@ -271,7 +294,7 @@ impl Component for Rename {
         .background(Shade::Raised)
         .border_inside(1.0, Shade::Line)
         .box_shadow(ShadowStyle::Md)
-        .child(wrapped(&why, Size::Subhead, Shade::Attention).width(ALL));
+        .child(wrapped(&words.told(&why), Size::Subhead, Shade::Attention).width(ALL));
       below_the_bar(ctx, MARGIN + TOUCH + BESIDE, why)
     });
     Stack::new()

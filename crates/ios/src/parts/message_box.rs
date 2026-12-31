@@ -10,9 +10,10 @@ use simpleharness_ui::theme::Shade;
 use super::attach::{Attach, To, attached};
 use super::buttons::{round_plain, round_strong, stop};
 use super::{ALL, agent_mark, field, on_glass};
+use crate::live::{Changes, Here, needs_the_person, works};
 use crate::look::{GROUP, NOT_NOW, PRESSED, Size, TOUCH, line, symbol, wrapped};
-use crate::phone::Changes;
-use crate::screens::chat::{Opened, Shown};
+use crate::says;
+use crate::screens::chat::Opened;
 
 pub const AT_REST: f32 = 52.0;
 const ROWS: usize = 6;
@@ -31,13 +32,14 @@ impl Component for MessageBox {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Opened { shown, agents, .. } = ctx.props::<Opened>().clone();
+    let Opened { here, agents, .. } = ctx.props::<Opened>().clone();
     let words = Words::of(ctx);
-    let (_, chat) = shown.chat();
-    let live = shown.phone.live(&shown.id);
+    let live = &here.live;
     let draft = live.draft.clone();
-    let is_offline = shown.phone.offline_since(&chat.computer).is_some();
-    let works = live.works.get();
+    let is_offline = here.computer.is_away();
+    let now = live.now();
+    let works = works(now);
+    let sends = live.sends.get();
     let has_text = draft.text.with(|text| !text.trim().is_empty());
     let has_pictures = draft.pictures.with(|pictures| !pictures.is_empty());
     let changes = draft.changes.get();
@@ -47,30 +49,30 @@ impl Component for MessageBox {
     let attach = ctx.mount_keyed::<Attach>(
       "attach",
       To {
-        pictures: draft.pictures.clone(),
+        around: here.phone.around().clone(),
+        draft: draft.clone(),
         can_be_sent: !is_offline,
       },
     );
     let nothing_to_send = !has_text && !has_pictures;
     let stops = |is_strong| {
-      let shown = shown.clone();
-      stop(words.t("talk.stop"), is_strong, move || {
-        shown.phone.stops(shown.chat().1);
-      })
+      let here = here.clone();
+      stop(words.t("talk.stop"), is_strong, move || here.stops())
     };
     let mut ends = Vec::new();
     if works && !is_offline {
       ends.push(stops(nothing_to_send));
     }
     if !works || is_offline || !nothing_to_send {
-      ends.push(send(&shown, &words, is_offline));
+      ends.push(send(&here, &words, is_offline || sends));
     }
 
-    let needs_you = shown.phone.now(chat).needs_the_person();
-    let agent = &*shown.phone.world.agent(&chat.agent).name;
+    let agent = live.chat.with(|chat| chat.as_ref().map(|chat| chat.agent_name.clone()));
+    let agent = agent.unwrap_or_default();
+    let needs_you = needs_the_person(now) && !is_offline;
     let hint = match (is_writing, needs_you) {
       (true, _) => words.t("talk.message"),
-      (false, true) => words.t_args("talk.waits_for_your_answer", [("agent", agent)]),
+      (false, true) => words.t_args("talk.waits_for_your_answer", [("agent", &*agent)]),
       (false, false) => words.t("talk.hint"),
     };
     let (over, beside) = if is_writing { (10.0, 12.0) } else { (0.0, 0.0) };
@@ -94,7 +96,7 @@ impl Component for MessageBox {
         .width(ALL)
         .align_items(Alignment::Center)
         .child(attach)
-        .child(agent_choice(ctx, &shown, &words, &agents))
+        .with_children(agent_choice(ctx, &here, &words, &agents))
         .child(Row::new().flex(1.0))
         .child(Row::new().spacing(2.0).with_children(ends));
       (Row::new().child(field), Some(tools))
@@ -107,41 +109,41 @@ impl Component for MessageBox {
       .min_height(AT_REST)
       .padding(4.0)
       .rounded(GROUP)
-      .with_children(changes.map(|changes| note(&shown, &words, changes)))
-      .with_children(attached(&words, &draft.pictures))
+      .with_children(changes.map(|changes| note(&here, &words, changes)))
+      .with_children(attached(&words, &draft))
       .child(first)
       .with_children(tools);
     on_glass(ctx, whole)
   }
 }
 
-fn send(shown: &Shown, words: &Words, is_offline: bool) -> Element {
-  let shown = shown.clone();
+fn send(here: &Here, words: &Words, not_now: bool) -> Element {
+  let here = here.clone();
   let send = round_strong("send", words.t("talk.send"), "arrow-up", TOUCH, move || {
-    if !is_offline {
-      shown.phone.live(&shown.id).sends();
+    if !not_now {
+      here.sends();
     }
   });
   Row::new()
     .key("send")
-    .opacity(if is_offline { NOT_NOW } else { 1.0 })
+    .opacity(if not_now { NOT_NOW } else { 1.0 })
     .child(send)
     .into()
 }
 
-fn note(shown: &Shown, words: &Words, changes: Changes) -> Element {
+fn note(here: &Here, words: &Words, changes: Changes) -> Element {
   let says = match changes {
     Changes::Read(_) => words.t("talk.all_after_goes"),
-    Changes::Waiting(_) | Changes::Unread(_) => words.t("talk.takes_its_place"),
+    Changes::Waiting(_) => words.t("talk.takes_its_place"),
   };
-  let shown = shown.clone();
+  let draft = here.live.draft.clone();
   let away = round_plain(
     "change-away",
     words.t("talk.keep_it"),
     "x",
     18.0,
     Shade::Soft,
-    move || shown.phone.live(&shown.id).stops_changing(),
+    move || draft.clears(),
   );
   Row::new()
     .key("note")
@@ -155,10 +157,13 @@ fn note(shown: &Shown, words: &Words, changes: Changes) -> Element {
     .into()
 }
 
-fn agent_choice(ctx: &Ctx, shown: &Shown, words: &Words, agents: &Signal<bool>) -> Element {
-  let choice = shown.phone.live(&shown.id).choice.get();
+fn agent_choice(ctx: &Ctx, here: &Here, words: &Words, agents: &Signal<bool>) -> Option<Element> {
+  let with = here.live.with()?;
+  let account = here.computer.account(&with.account);
+  let mark = account.map(|account| agent_mark(ctx, account.agent, &account.agent_name, 18.0));
+  let says = says::model_and_effort(words, here.model_name(&with).as_deref(), &with);
   let opens = agents.clone();
-  Button::empty()
+  let button = Button::empty()
     .id("agent-choice")
     .name(words.t("talk.agent"))
     .height(TOUCH)
@@ -167,9 +172,9 @@ fn agent_choice(ctx: &Ctx, shown: &Shown, words: &Words, agents: &Signal<bool>) 
     .spacing(6.0)
     .align_items(Alignment::Center)
     .active(|style| style.opacity(PRESSED))
-    .child(agent_mark(ctx, &choice.agent, 18.0))
-    .child(line(&choice.model, Size::Subhead, Shade::Text).max_lines(1))
+    .with_children(mark)
+    .child(line(&says, Size::Subhead, Shade::Text).max_lines(1).min_width(0.0))
     .child(symbol("chevron-down").size(14.0).color(Shade::Soft))
-    .on_click(move |_| opens.set(true))
-    .into()
+    .on_click(move |_| opens.set(true));
+  Some(button.into())
 }

@@ -4,6 +4,7 @@ use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::layout::text_style::TextAlign;
 use lurq::node::Element;
+use simpleharness_link::phone::Agent;
 use simpleharness_ui::theme::{Radius, Shade};
 
 use super::{ALL, agent_mark, divider};
@@ -125,8 +126,8 @@ impl ListRow<'_> {
     self.button(Shade::Soft).on_click(move |_| on_click()).into()
   }
 
-  pub fn of_an_agent(self, ctx: &Ctx, agent: &str, on_click: impl Fn() + Send + Sync + 'static) -> Element {
-    let begins = self.begins_with(Some(agent_mark(ctx, agent, 20.0)));
+  pub fn of_an_agent(self, ctx: &Ctx, (agent, name): (Agent, &str), on_click: impl Fn() + Send + Sync + 'static) -> Element {
+    let begins = self.begins_with(Some(agent_mark(ctx, agent, name, 20.0)));
     self.ends(begins, Shade::Soft).on_click(move |_| on_click()).into()
   }
 

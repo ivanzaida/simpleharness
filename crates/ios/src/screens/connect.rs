@@ -13,6 +13,8 @@ use simpleharness_ui::theme::Shade;
 use crate::look::{Size, symbol, wrapped};
 use crate::parts::ALL;
 use crate::parts::buttons::{prominent, quiet};
+use crate::parts::card::Card;
+use crate::phone::Connection;
 
 pub const SIDE: f32 = 32.0;
 const SYMBOL: f32 = 56.0;
@@ -23,7 +25,7 @@ const UNDER: f32 = 6.0;
 pub struct Connect;
 
 impl Component for Connect {
-  type Props = ();
+  type Props = Connection;
 
   fn create(_ctx: &mut Ctx) -> Self {
     Self
@@ -31,7 +33,17 @@ impl Component for Connect {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
-    let buttons = vec![
+    let removed_from = ctx.props::<Connection>().removed_from.get();
+    let removed = removed_from.map(|relay| {
+      let card = Card {
+        id: "was-removed",
+        says: &words.t_args("connect.was_removed", [("relay", &*relay)]),
+        shade: Shade::Attention,
+        is_in_a_sheet: false,
+      };
+      card.only_says()
+    });
+    let buttons = [
       prominent("scan", &words.t("connect.scan"), goes(ctx, "/scan")),
       quiet(
         "by-hand",
@@ -40,6 +52,7 @@ impl Component for Connect {
         goes(ctx, "/by-hand"),
       ),
     ];
+    let buttons = removed.into_iter().chain(buttons).collect();
     let says = Says {
       symbol: "monitor-smartphone",
       title: words.t("connect.title"),
