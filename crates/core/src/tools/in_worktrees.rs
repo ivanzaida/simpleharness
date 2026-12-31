@@ -73,7 +73,7 @@ pub fn keep_empty(top: &Path) -> Option<NobodyIn> {
   }
   let mut all = worktrees();
   let is_free = !all.calls.contains_key(&top) && all.emptied.insert(top.clone());
-  is_free.then_some(NobodyIn(top))
+  is_free.then(|| NobodyIn(top))
 }
 
 impl Drop for NobodyIn {

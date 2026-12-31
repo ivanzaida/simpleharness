@@ -406,7 +406,7 @@ fn names_worktree(task: &str, folder: &Path, worktree: &Path) -> bool {
   task.match_indices(place).any(|(at, _)| {
     let is_before = |c: char| c.is_whitespace() || "`'\"“‘([<=:,;".contains(c);
     let above = task[..at].rsplit(is_before).next().unwrap_or_default();
-    let mut parts: Vec<_> = folder.split('/').collect();
+    let mut parts: Vec<_> = folder.trim_end_matches('/').split('/').collect();
     for part in above.split('/') {
       match part {
         "" | "." => {}
