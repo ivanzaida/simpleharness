@@ -139,6 +139,7 @@ pub fn about(says: &Says) -> f32 {
           Showed::Markdown(text) => reply(text),
           Showed::Pictures(all) => all.len().div_ceil(REPLY_PICTURES_IN_A_ROW) as f32 * PICTURES,
           Showed::Notice { title, text } => rows(title) + rows(text),
+          Showed::Reason(why) => rows(&why.sentence),
         }
     }
     Says::Script(_) => ROW,

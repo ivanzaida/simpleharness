@@ -546,7 +546,7 @@ fn script_that_the_person_starts_is_their_message_with_one_folded_line_below() {
     file: Some("lib/tidy.js".into()),
     line: Some(12),
     kind: FaultKind::Threw,
-    words: "timetable.png cannot be read.".into(),
+    words: "`timetable.png` cannot be read.".into(),
   };
   tells(&stage, run, ScriptNews::Ended(ScriptEnded::Failed(fault)));
   let picture = format!("script-{picture}-picture-1");
@@ -565,8 +565,8 @@ fn script_that_the_person_starts_is_their_message_with_one_folded_line_below() {
     assert!(!all.contains(hidden), "{hidden}: {all}");
   }
   let link = format!("script-{file}-file");
-  let mut last = screen.bounds(&reason);
-  for id in [&picture, &link, &format!("script-{markdown}-reply")] {
+  let mut last = below;
+  for id in [&picture, &link, &format!("script-{markdown}-reply"), &reason] {
     let now = screen.bounds(id);
     assert!(
       now.y >= last.y + last.height && now.x == below.x,
@@ -597,6 +597,44 @@ fn script_that_the_person_starts_is_their_message_with_one_folded_line_below() {
   assert!(screen.desk.side.shows(&pane));
   screen.click(&picture);
   screen.awaits_id("picture-over");
+}
+
+#[test]
+fn script_that_never_began_does_not_say_that_it_ran() {
+  for (began, how, says, never) in [
+    (false, ScriptEnded::Stopped, "not started", "Ran"),
+    (false, ScriptEnded::Interrupted, "interrupted", "Ran"),
+    (true, ScriptEnded::Stopped, "stopped", "not started"),
+    (true, ScriptEnded::Interrupted, "interrupted", "not started"),
+  ] {
+    let stage = stage();
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    let run = starts(&stage, "/tidy");
+    if began {
+      tells(&stage, run, ScriptNews::Starts);
+    }
+    tells(&stage, run, ScriptNews::Ended(how));
+    let line = format!("script-{run}");
+    screen.until("it is over", |s| s.is_there(&line) && s.text(&line).contains(says));
+    let text = screen.text(&line);
+    let verb = if began { "Ran" } else { "Run" };
+    assert!(text.contains(verb) && !text.contains(never), "{text}");
+  }
+}
+
+#[test]
+fn script_that_cannot_be_used_says_why_without_backticks() {
+  let stage = stage();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let run = starts(&stage, "/tidy");
+  let why = simpleharness_link::told::Told::said("`lib/tidy.js` was removed.");
+  tells(&stage, run, ScriptNews::Ended(ScriptEnded::Unusable(why)));
+  let reason = format!("script-{run}-reason");
+  screen.awaits_id(&reason);
+  assert_eq!(screen.text(&reason), "lib/tidy.js was removed.");
+  assert!(screen.text(&format!("script-{run}")).contains("failed"));
 }
 
 #[test]

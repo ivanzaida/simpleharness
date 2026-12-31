@@ -13,8 +13,9 @@ use simpleharness_link::approval::{Decision, Need};
 use simpleharness_link::chat::{Begun, Entry, Next, Picture, Question, Reply};
 use simpleharness_link::commands::Command;
 use simpleharness_link::mail::{Mail, NotRead};
-use simpleharness_link::scripts::ScriptNews;
+use simpleharness_link::scripts::{ScriptEnded, ScriptNews};
 use simpleharness_link::task::Task;
+use simpleharness_link::told;
 use simpleharness_link::turn::ToolAnswer;
 use simpleharness_link::woken::Untold;
 
@@ -684,6 +685,14 @@ enum ScriptPlace {
   InCall(simpleharness_link::scripts::Called),
 }
 
+fn reason(end: &ScriptEnded) -> Option<told::Told> {
+  match end {
+    ScriptEnded::Unusable(why) => Some(why.clone()),
+    ScriptEnded::Failed(fault) if !fault.words.trim().is_empty() => Some(told::Told::said(fault.words.as_str())),
+    _ => None,
+  }
+}
+
 struct Running {
   place: ScriptPlace,
   run: crate::story::Run,
@@ -722,6 +731,7 @@ impl Running {
   }
 
   fn hears(&mut self, lane: &mut Lane, number: u64, at: u64, what: &ScriptNews, pictures: &Arc<[Picture]>) -> bool {
+    let is_of_the_person = matches!(self.place, ScriptPlace::InChat(_));
     let showed = match what {
       ScriptNews::Step(_) if !pictures.is_empty() => Some(Showed::Pictures(pictures.clone())),
       ScriptNews::Shows(text) => Some(Showed::Text(text.clone())),
@@ -731,10 +741,11 @@ impl Running {
         title: title.clone(),
         text: text.clone(),
       }),
+      // An agent has it in the answer of its call.
+      ScriptNews::Ended(end) if is_of_the_person => reason(end).map(Showed::Reason),
       _ => None,
     };
     if let Some(showed) = showed {
-      let is_of_the_person = matches!(self.place, ScriptPlace::InChat(_));
       lane.shows(number, &self.run.script, showed, is_of_the_person);
     }
     match what {
