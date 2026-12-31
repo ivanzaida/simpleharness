@@ -8,6 +8,7 @@ use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::menu::{Handle, item, menu};
+use simpleharness_ui::motion::unfolds;
 use simpleharness_ui::rows::{ChatRow, Mark, ProjectRow, button, sidebar_link};
 use simpleharness_ui::sidebar::{Pressed, Shows, Sidebar, WIDTH};
 use simpleharness_ui::signals::set;
@@ -395,10 +396,9 @@ impl Component for OfProject {
       buttons,
       on_click: Arc::new(move || set(&folds, !is_folded)),
     };
-    let many = match (is_folded, has_all) {
-      (true, _) => 0,
-      (false, true) => project.chats.len(),
-      (false, false) => project.chats.len().min(FIRST),
+    let many = match has_all {
+      true => project.chats.len(),
+      false => project.chats.len().min(FIRST),
     };
     let chats: Vec<Element> = project.chats[..many]
       .iter()
@@ -421,17 +421,17 @@ impl Component for OfProject {
       })
       .collect();
     let hidden = project.chats.len() - many;
-    let more = (hidden > 0 && !is_folded).then(|| {
+    let more = (hidden > 0).then(|| {
       let opens = self.has_all.clone();
       sidebar_link("chevron-down", "Show more")
         .detail(hidden.to_string())
         .id(format!("{list}-{}-more", project.name))
         .on_click(move |_| set(&opens, true))
     });
+    let inside = Column::new().width(ALL).with_children(chats).with_children(more);
     Column::new()
       .width(ALL)
       .child(heading)
-      .with_children(chats)
-      .with_children(more)
+      .child(unfolds("unfolds", (!is_folded).then(|| inside.into())))
   }
 }

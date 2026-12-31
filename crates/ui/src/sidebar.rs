@@ -112,6 +112,7 @@ struct Drawn {
   beside: Beside,
   filter: ElementRef,
   view: ElementRef,
+  around: View,
   chats: ScrollState,
   archived: ScrollState,
 }
@@ -121,11 +122,13 @@ impl Component for Drawn {
 
   fn create(ctx: &mut Ctx) -> Self {
     let view = ElementRef::new();
-    ctx.provide(View(view.clone()));
+    let around = View::of(view.clone());
+    ctx.provide(around.clone());
     Self {
       beside: Beside::provide(ctx),
       filter: ElementRef::new(),
       view,
+      around,
       chats: ScrollState::new(),
       archived: ScrollState::new(),
     }
@@ -180,7 +183,7 @@ impl Component for Drawn {
       Shows::Archived { .. } => &self.archived,
       _ => &self.chats,
     };
-    let below = scroll(below).scroll_state(scrolled.clone());
+    let below = scroll(self.around.around(below)).scroll_state(scrolled.clone());
     column(&shown.id)
       .ref_element(self.beside.frame())
       .child(new_chat)

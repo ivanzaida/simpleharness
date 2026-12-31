@@ -423,8 +423,15 @@ movement stays where it is.
   applied" if it was denied or failed. Closed or replaced by you it does not come back in this turn, but the approval opens it.
   Opened by you it also stays after the turn. For a helper that works on after the turn it stays until the helper is done. What
   stood there before comes back after it, and a page that an agent opens takes its place once nobody has to decide any more.
-- Chats in the sidebar stand in the order in which you last wrote in them, or began them. What an agent does shows in the mark alone,
-  and under the pointer no row changes its place.
+- Chats in the sidebar stand in the order in which you last wrote in them, or began them. A message that waits counts from when you sent
+  it, a planned one of yours once it goes. What agents, helpers and other chats write changes no order: it shows in the mark and in the time
+  beside the chat, which is still that of the last thing that happened there. So a chat can say "now" below one that says "2h".
+- While the pointer is over the list, no chat of any project changes its place, and a chat that has just begun elsewhere comes into the
+  list only once the pointer leaves it. Only one that you open yourself, or that goes, moves the rows then.
+- A chat that takes another place there glides to it with `motion::takes_a_place`, a new one opens its line and one that is gone folds it.
+  A project folds with `motion::unfolds`, and "Show more" and "Show less" go up and down with `motion::reaches`, while the rows that come
+  or go fade with `motion::Fades`. What stands below the view moves at once. What opens or folds above it glides, for it moves what is in
+  view. A project that opens, or shows more, for a chat that you open from elsewhere does so at once: the list scrolls to it.
 - The message box of a new chat is as wide as that of any other, and glides to its place below as the first message goes. The heading
   fades out, and the message and the line at work fade in behind it. Until then only the box itself says that the message goes.
 - The message box grows at once while one types. Only when a message was sent and it gets lower by more than a line does that take a moment.

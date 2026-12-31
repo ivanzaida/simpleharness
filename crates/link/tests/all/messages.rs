@@ -113,6 +113,7 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
     title: "Last CSV row missing 2".into(),
     begun: 1,
     changed: 2,
+    written: 2,
     put_away: false,
     mode: Mode::Write,
     now: Now::Idle,

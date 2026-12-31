@@ -260,6 +260,7 @@ mod tests {
       title: title.into(),
       begun: 0,
       changed: 0,
+      written: 0,
       put_away: false,
       mode: Mode::Write,
       now: Now::Idle,

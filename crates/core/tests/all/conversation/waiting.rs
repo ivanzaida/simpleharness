@@ -228,6 +228,29 @@ async fn conversation_message_waits_until_the_turn_is_done() {
 }
 
 #[tokio::test]
+async fn conversation_list_hears_at_once_of_a_message_that_has_to_wait() {
+  let runner = Runner::new().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let chat = runner.chat().await;
+  let go = CancellationToken::new();
+  let agent = Script::new([until(&go, vec![text("One.")]), answers("Two.")]);
+  chat.say(message("One?"), by("Codex", &agent)).await.unwrap();
+  let id = chat.id();
+  sidebar
+    .see(id, |chat| chat.now == Now::Working && chat.title == "One?")
+    .await;
+  let first = sidebar.chats[&id].written;
+  clock_moves_on();
+  waits(&chat, "Two?", "Codex").await;
+  sidebar.see(id, |chat| chat.written > first).await;
+  let second = sidebar.chats[&id].written;
+  go.cancel();
+  begins_next(&chat, by("Codex", &agent)).await;
+  sidebar.see(id, |chat| chat.now == Now::Idle).await;
+  assert_eq!(sidebar.chats[&id].written, second);
+}
+
+#[tokio::test]
 async fn conversation_list_says_that_a_turn_is_over_also_if_the_next_one_follows_at_once() {
   let runner = Runner::new().await;
   let mut sidebar = Sidebar::new(&runner.chats).await;

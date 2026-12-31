@@ -103,6 +103,24 @@ pub(crate) const TABLES: &str = "
   INSERT INTO chat_starts VALUES (0);
 ";
 
+/// An entry is read as JSON only once its beginning says that it can be of the person: to read all of them takes seconds.
+pub(crate) const WRITTEN: &str = r#"
+  -- When the person has last written in it, in milliseconds since 1970, or when it began.
+  ALTER TABLE chats ADD COLUMN written INTEGER NOT NULL DEFAULT 0;
+  UPDATE chats SET written = max(begun, coalesce((
+    SELECT max(
+      CASE WHEN substr(entry, instr(entry, '"what":{"') + 9, 15) GLOB 'said":*'
+        OR substr(entry, instr(entry, '"what":{"') + 9, 15) GLOB 'said_meanwhile"*'
+        OR substr(entry, instr(entry, '"what":{"') + 9, 15) GLOB 'runs":*'
+      THEN iif(entry ->> '$.planned_by' IS NULL AND entry ->> '$.what.runs.called' IS NULL, entry ->> '$.at', NULL)
+      END
+    ) FROM chat_entries WHERE chat = chats.id
+  ), 0), coalesce((
+    SELECT max(message ->> '$.sent_at') FROM chat_waiting
+    WHERE chat = chats.id AND message ->> '$.script' IS NULL AND message ->> '$.command' IS NOT 'compact'
+  ), 0));
+"#;
+
 /// A window may have seen entries that a crash took before they were saved, and their numbers must not come again. So
 /// each start of the runner has its own, more than any chat gets until the next one.
 const NUMBERS: u64 = 1 << 32;
@@ -133,6 +151,7 @@ pub(super) struct Batch {
   pub pictures: Vec<(Picture, Image)>,
   pub session: Option<Session>,
   pub open: Option<u64>,
+  pub written: Option<u64>,
   pub files: Option<Arc<Files>>,
   pub texts: Texts,
   pub turns: Vec<Turn>,
@@ -152,7 +171,8 @@ pub(super) fn begin(
   worktree: Option<WorktreeId>,
   now: u64,
 ) -> rusqlite::Result<ChatId> {
-  let begin = "INSERT INTO chats (project, title, begun, changed, mode, worktree) VALUES (?1, '', ?2, ?2, ?3, ?4)";
+  let begin =
+    "INSERT INTO chats (project, title, begun, changed, written, mode, worktree) VALUES (?1, '', ?2, ?2, ?2, ?3, ?4)";
   change.execute(begin, params![project, sql(now), name(mode), worktree.map(sql)])?;
   Ok(change.last_insert_rowid() as u64)
 }
@@ -192,7 +212,7 @@ static LISTED: LazyLock<String> = LazyLock::new(|| {
       WHERE chat = chats.id AND (message ->> '$.planned.is_missed' OR why IS NOT NULL)
     ), (
       SELECT json_group_object(server, json(iif(is_on, 'true', 'false'))) FROM chat_servers WHERE chat = chats.id
-    ), {WORKTREE} FROM chats LEFT JOIN worktrees ON worktrees.id = chats.worktree"
+    ), written, {WORKTREE} FROM chats LEFT JOIN worktrees ON worktrees.id = chats.worktree"
   )
 });
 
@@ -203,6 +223,7 @@ fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
     title: row.get(2)?,
     begun: number(row, 3)?,
     changed: number(row, 4)?,
+    written: number(row, 10)?,
     put_away: row.get(5)?,
     mode: match row.get_ref(6)?.as_str()? {
       "autopilot" => Mode::Autopilot,
@@ -220,7 +241,7 @@ fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
     ended: outcome(row, 7)?,
     missed: row.get::<_, Option<i64>>(8)?.map(i64::unsigned_abs),
     servers: serde_json::from_str(row.get_ref(9)?.as_str()?).unwrap_or_default(),
-    worktree: table::listed(row, 10)?.map(Box::new),
+    worktree: table::listed(row, 11)?.map(Box::new),
   })
 }
 
@@ -289,6 +310,10 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
   if let Some(newest) = batch.entries.iter().map(|entry| entry.at).max() {
     let mut touch = change.prepare_cached("UPDATE chats SET changed = ?, open = ? WHERE id = ?")?;
     touch.execute(params![sql(newest), batch.open.map(sql), chat])?;
+  }
+  if let Some(written) = batch.written {
+    let mut write = change.prepare_cached("UPDATE chats SET written = max(written, ?) WHERE id = ?")?;
+    write.execute(params![sql(written), chat])?;
   }
   if let Some(files) = &batch.files {
     save_files(change, batch.chat, files, &batch.texts)?;
