@@ -15,7 +15,7 @@ use tokio::runtime::{Builder, Runtime};
 use url::Url;
 
 use super::system::{WAYS_TO_BE_MADE_ANEW, has_to_be_made_anew};
-use super::{Folder, PATIENCE, front, has_ended, one_at_a_time};
+use super::{Folder, PATIENCE, browser_in, front, has_ended, one_at_a_time};
 use crate::browser::agents::Beside;
 use crate::browser::keyboard::TEXT;
 use crate::browser::site::Site;
@@ -52,24 +52,28 @@ impl<'s> Real<'s> {
     Self::shows_in(Screen::browsing(stage, folder.browser(stage)), address)
   }
 
-  fn shows_in(mut screen: Screen<'s>, address: &str) -> Self {
+  fn of(mut screen: Screen<'s>) -> Self {
     screen.stage.chat(CSV, |chat| {
       chat.said("Look at it yourself.");
       chat.begins(&codex());
     });
     screen.open(CSV);
     screen.settle();
-    let mut own = Beside::of(screen);
+    Self {
+      own: Beside::of(screen),
+      number: 0,
+      site: String::new(),
+    }
+  }
+
+  fn shows_in(screen: Screen<'s>, address: &str) -> Self {
+    let mut real = Self::of(screen);
+    let own = &mut real.own;
     let call = own.asks(&who("Codex"), None, Does::Show(Url::parse(address).unwrap()));
     let Ok(Said::Done(now)) = own.answers(call) else {
       panic!("{:?}", own.answer(call));
     };
-    let site = now.address.origin().ascii_serialization();
-    let mut real = Self {
-      own,
-      number: now.number,
-      site,
-    };
+    (real.number, real.site) = (now.number, now.address.origin().ascii_serialization());
     real.rests();
     real
   }
@@ -598,6 +602,74 @@ fn browser_real_agent_gets_no_password_from_a_page_that_the_browser_has_made_ane
     drop((page, real));
     has_ended(folder.path());
   }
+}
+
+#[test]
+fn browser_real_agent_gets_no_password_from_a_page_that_could_not_start_at_first() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let file = folder.path().join("file");
+  std::fs::write(&file, "").unwrap();
+  let mut real = Real::of(Screen::browsing(&stage, browser_in(&file, &stage)));
+  real.own.screen.click("open-browser");
+  real.own.screen.write(&site.page("/import"));
+  real.own.screen.key("Enter");
+  real.until("it says so", |real| real.own.screen.shows("The browser did not start"));
+  std::fs::remove_file(&file).unwrap();
+  real.own.screen.wait(Duration::from_secs(1));
+  real.own.screen.click("browser-load-again");
+  real.until("it is there", |real| {
+    real.page().title().get_untracked() == "Import" && !real.page().loads().get_untracked()
+  });
+  real.own.screen.click("browser-who");
+  real.own.screen.click("browser-you-and-agents");
+  let listed = real.own.asks(&who("Codex"), None, Does::List);
+  let Ok(Said::Pages(pages)) = real.own.answers(listed) else {
+    panic!("{:?}", real.own.answer(listed));
+  };
+  (real.number, real.site) = (pages[0].number, pages[0].address.origin().ascii_serialization());
+  real.presses(60.0, 86.0);
+  real.types(SECRET);
+  let all = real.asks_for_all();
+  assert!(all.contains("You typed ***"), "{all}");
+  assert!(!all.contains("7731") && !all.contains("Picture {"), "{all}");
+  drop(real);
+}
+
+#[test]
+fn browser_real_agent_is_not_who_you_were_in_the_page_of_the_one_before() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/fares"));
+  let asks = format!("{} wants a name and a password", site.address());
+  let goes_to_staff = |real: &mut Real<'_>| {
+    real.own.screen.click("browser-address");
+    real.own.screen.key("Ctrl+A");
+    real.own.screen.write(&site.page("/staff"));
+    real.own.screen.key("Enter");
+    real.until("it asks who one is", |real| real.own.screen.shows(&asks));
+  };
+  goes_to_staff(&mut real);
+  real.own.screen.click("browser-asks-name");
+  real.own.screen.write("kim");
+  real.own.screen.key("Tab");
+  real.own.screen.write("ferry");
+  real.own.screen.key("Enter");
+  real.until("one is signed in", |real| {
+    real.page().title().get_untracked() == "Staff"
+  });
+  let before = std::sync::Arc::downgrade(&real.page());
+  real.own.screen.click("browser-more");
+  real.own.screen.settle();
+  real.own.screen.click("browser-close-page");
+  real.until("the page is gone", |_| before.strong_count() == 0);
+
+  let shows = Does::Show(Url::parse(&site.page("/fares")).unwrap());
+  let call = real.own.asks(&who("Codex"), None, shows);
+  real.own.answers(call).unwrap();
+  real.rests();
+  goes_to_staff(&mut real);
+  drop(real);
 }
 
 #[test]
