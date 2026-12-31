@@ -130,20 +130,24 @@ async fn looks_up(office: &Office, room: &Arc<Room>, arguments: Value) -> String
 }
 
 fn headings(answer: &str) -> Vec<String> {
-  answer.lines().filter_map(behind_code).map(str::to_owned).collect()
+  let lines = answer
+    .lines()
+    .filter_map(|line| line.strip_prefix('[')?.split_once("] "));
+  let headings = lines.filter(|(code, _)| is_code(code));
+  headings.map(|(_, heading)| heading.to_owned()).collect()
 }
 
-fn behind_code(line: &str) -> Option<&str> {
-  let (code, behind) = line.strip_prefix('[')?.split_once("] ")?;
-  let is_code = code.len() == 12 && code.chars().all(|letter| letter.is_ascii_hexdigit());
-  is_code.then_some(behind)
+fn is_code(word: &str) -> bool {
+  word.len() == 12 && word.chars().all(|letter| letter.is_ascii_hexdigit())
 }
 
 fn assert_shows_no_piece_of(secret: &str, answer: &str) {
   const PIECE: usize = 4;
-  // The random code of a heading can hold the digits of the secret.
-  let lines = answer.lines().map(|line| behind_code(line).unwrap_or(line));
-  let shown = lines.collect::<Vec<_>>().join("\n");
+  // A code is random, so it can hold the digits of the secret.
+  let words = answer.split_inclusive(|letter: char| !letter.is_ascii_alphanumeric());
+  let shown: String = words
+    .filter(|word| !is_code(word.trim_end_matches(|letter: char| !letter.is_ascii_alphanumeric())))
+    .collect();
   for begin in 0..=secret.len() - PIECE {
     let piece = &secret[begin..begin + PIECE];
     assert!(!shown.contains(piece), "{piece}\n\n{answer}");
