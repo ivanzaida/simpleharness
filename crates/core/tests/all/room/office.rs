@@ -157,6 +157,7 @@ impl Stage {
 #[derive(Clone, Debug)]
 pub struct Given {
   pub account: String,
+  pub workspace: PathBuf,
   pub prompt: String,
   pub instructions: String,
   pub model: Option<String>,
@@ -324,6 +325,7 @@ impl Agent for Player {
     let mut script = self.cast.0.lock().unwrap();
     script.given.push(Given {
       account: self.account.clone(),
+      workspace: turn.workspace.clone(),
       prompt: turn.prompt.clone(),
       instructions: turn.instructions.clone(),
       model: turn.model.clone(),

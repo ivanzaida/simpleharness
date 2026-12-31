@@ -7,6 +7,7 @@ use simpleharness_link::woken::Became;
 
 use super::super::database::sql;
 use super::super::kind::Kind;
+use super::super::memory::Cover;
 use super::super::{Chat, ChatError, Chats};
 use super::{News, Note, Slot};
 
@@ -106,10 +107,14 @@ impl Chat {
 }
 
 impl Chats {
-  pub(crate) async fn last_of(&self, chats: Vec<ChatId>) -> Result<HashMap<ChatId, LastOf>, ChatError> {
+  pub(crate) async fn last_of(&self, chats: Vec<ChatId>, cover: Cover) -> Result<HashMap<ChatId, LastOf>, ChatError> {
     let find = move |look: &Connection| {
       let last = chats.iter().map(|chat| Ok((*chat, last_of(look, *chat)?)));
-      last.collect::<rusqlite::Result<HashMap<_, _>>>()
+      let mut last = last.collect::<rusqlite::Result<HashMap<_, _>>>()?;
+      for of in last.values_mut() {
+        of.asked = of.asked.take().map(|asked| cover(asked));
+      }
+      Ok(last)
     };
     Ok(self.store.read(find).await?)
   }

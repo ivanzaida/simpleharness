@@ -14,6 +14,7 @@ use tokio::sync::watch;
 
 use super::ChatError;
 use super::database::{json, sql, title};
+use super::memory::Cover;
 use super::shared::{Shared, State, named};
 use super::waiting::{Comes, Letter, Queue, SHOWN};
 use crate::times::{LATE, Looked, Rule, Time, Wrong};
@@ -480,11 +481,14 @@ impl Shared {
     self.until(kept).await
   }
 
-  pub fn planned(&self) -> Vec<Planned> {
-    let state = self.state();
-    let mut plans: Vec<_> = state.later.plans.iter().collect();
+  fn plans_by_time(&self) -> Vec<Plan> {
+    let mut plans = self.state().later.plans.clone();
     plans.sort_by_key(|plan| (plan.next.at, plan.number));
-    plans.into_iter().map(Plan::shown).collect()
+    plans
+  }
+
+  pub fn planned(&self) -> Vec<Planned> {
+    self.plans_by_time().iter().map(Plan::shown).collect()
   }
 
   /// `None` if it is no longer planned, or if another one holds it.
@@ -687,6 +691,16 @@ impl Plans {
 
   pub fn all(&self) -> Vec<Planned> {
     self.0.upgrade().map(|chat| chat.planned()).unwrap_or_default()
+  }
+
+  pub fn covered(&self, cover: &Cover) -> Vec<Planned> {
+    let plans = self.0.upgrade().map(|chat| chat.plans_by_time()).unwrap_or_default();
+    let covered = plans.iter().map(|plan| Planned {
+      // Before it is cut, for half a secret is not found.
+      words: cover(plan.letter.text.clone()).chars().take(SHOWN).collect(),
+      ..plan.shown()
+    });
+    covered.collect()
   }
 
   /// What the person has planned stays: a file or a page that an agent reads could ask for it.
