@@ -1000,6 +1000,36 @@ fn parts_what_an_agent_says_of_its_command_stands_with_the_whole_command() {
 }
 
 #[test]
+fn parts_a_command_that_comes_under_a_pointer_at_rest_shows_no_card() {
+  let long = "cargo test --test csv_rows\n".repeat(30);
+  for word in [
+    code(long.trim_end()),
+    explained(&long, "Runs the tests"),
+    explained("cargo test", "Runs the tests"),
+  ] {
+    let above = Signal::new(100.0);
+    let moved = above.clone();
+    let mut screen = Screen::of((600, 700), move |_| {
+      let ran = step("ran", DONE, "Ran").about([word.clone()]);
+      Column::new().padding_top(moved.get()).child(ran).into()
+    });
+    let place = screen.bounds("ran-0");
+    let before = screen.texts();
+    screen.hover_at(place.x + 10.0, 10.0);
+    above.set(0.0);
+    screen.settle();
+    for _ in 0..3 {
+      screen.wait(REST);
+    }
+    assert_eq!(screen.bounds("ran-0").y, place.y - 100.0);
+    assert_eq!(screen.texts(), before);
+    screen.hover_at(place.x + 11.0, 10.0);
+    screen.wait(REST);
+    assert_ne!(screen.texts(), before);
+  }
+}
+
+#[test]
 fn parts_the_words_of_an_agent_stand_in_place_of_its_command() {
   let said = |command: &str, says: &str| {
     Word::Said(Explained {
