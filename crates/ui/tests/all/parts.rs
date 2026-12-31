@@ -1004,6 +1004,8 @@ fn parts_a_command_that_comes_under_a_pointer_at_rest_shows_no_card() {
   let long = "cargo test --test csv_rows\n".repeat(30);
   for word in [
     code(long.trim_end()),
+    code("cd src\ncargo test"),
+    code(&"cargo test ".repeat(20)),
     explained(&long, "Runs the tests"),
     explained("cargo test", "Runs the tests"),
   ] {

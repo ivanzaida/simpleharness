@@ -25,7 +25,7 @@ use simpleharness_link::visible::written_out;
 use crate::clock::Clock;
 use crate::controls::scrolled::WheelWithin;
 use crate::controls::{dimmed_if, focus, plain, split_button, tip};
-use crate::explained::{Explained, KeptClear};
+use crate::explained::{Explained, Holder, KeptClear};
 use crate::i18n::Words;
 use crate::keys::{CTRL_ENTER, Keys, Listening, on_page};
 use crate::menu::{self, Handle, Line, Menu, item, note};
@@ -460,6 +460,18 @@ impl Component for Asking {
   }
 }
 
+pub(crate) fn holder(id: &str, name: &str) -> Row {
+  Row::new()
+    .flex_full(1.0, 0.0, Some(LEAST_BESIDE_THE_VERB))
+    .align_items(Alignment::Start)
+    .id(id)
+    .rounded(Radius::Sm)
+    .focus_visible(|style| style.outline(focus()))
+    .tab_index(0)
+    .describe("a11y_role", "group")
+    .describe("a11y_name", name)
+}
+
 impl Asking {
   fn verb_if_below(&self, ctx: &mut Ctx, approval: &Approval) -> Option<Row> {
     let [want] = &*approval.wants else {
@@ -728,19 +740,8 @@ impl Asking {
     let about = match &want.explained {
       Some(explained) => {
         let id = approval.part(&format!("command-{at}"));
-        let (own, name) = (id.clone(), written_out(&explained.command).into_owned());
-        let holds = move || {
-          Row::new()
-            .flex_full(1.0, 0.0, Some(LEAST_BESIDE_THE_VERB))
-            .align_items(Alignment::Start)
-            .id(&*own)
-            .rounded(Radius::Sm)
-            .focus_visible(|style| style.outline(focus()))
-            .tab_index(0)
-            .describe("a11y_role", "group")
-            .describe("a11y_name", &*name)
-        };
-        explained.mount(texts.ctx, &id, true, holds, about)
+        let name = written_out(&explained.command).into();
+        explained.mount(texts.ctx, &id, Holder::Asked { name }, about)
       }
       None => about.into(),
     };

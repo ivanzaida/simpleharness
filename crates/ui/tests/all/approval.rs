@@ -645,6 +645,45 @@ fn approval_keeps_the_card_while_the_pointer_goes_into_it_and_back() {
 }
 
 #[test]
+fn approval_lets_the_pointer_read_the_card_of_a_command_that_is_scrolled() {
+  const WHOLE: &str = "whole-asks-command-0";
+  for above in [0.0, 400.0] {
+    for down in [0.0, 60.0, 100_000.0] {
+      let case = format!("{above} below the top, scrolled {down}");
+      let mut shown = row_below(above, (720, 700), [explained(&numbered(300))]);
+      shown.screen.click("asks-more-0");
+      shown.screen.settle();
+      shown.screen.scroll("asks-body", down);
+      shown.screen.settle();
+      let body = shown.screen.bounds("asks-body");
+      for x in [90.0, 91.0] {
+        shown.screen.hover_at(body.x + x, body.y + body.height / 2.0);
+      }
+      waits_long(&mut shown);
+      let (x, y) = shown.screen.bounds(WHOLE).center();
+      shown.screen.hover_at(x, y);
+      waits_long(&mut shown);
+      assert!(shown.screen.is_there(CARD), "{case}");
+      let top = shown.screen.bounds("whole-asks-command-0-says").y;
+      shown.screen.turn_wheel(WHOLE, 100.0);
+      waits_long(&mut shown);
+      let now = shown.screen.bounds("whole-asks-command-0-says").y;
+      assert!(now < top - 50.0, "{case}: {top} to {now}");
+      shown.screen.key("Escape");
+      waits_long(&mut shown);
+      assert!(!shown.screen.is_there(CARD), "{case}");
+      shown.screen.hover("other");
+      shown.screen.hover_at(body.x + 90.0, body.y + body.height / 2.0);
+      waits_long(&mut shown);
+      assert!(shown.screen.is_there(CARD), "{case}");
+      shown.screen.hover("other");
+      waits_long(&mut shown);
+      assert!(!shown.screen.is_there(CARD), "{case}");
+    }
+  }
+}
+
+#[test]
 fn approval_is_never_covered_by_the_card_of_its_command() {
   is_never_covered((1100, 800));
 }

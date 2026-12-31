@@ -73,7 +73,7 @@ HoverCard::new().placement(Placement::TopStart).collision(CollisionStrategy::Cla
 ```
 
 Mend: ask the overlay for the side, which `Overlay::tells_placement` knows, and give `HoverCard` the `.over(frame)` of a `Tooltip`.
-Until then `explained.rs` gives the root both paddings itself.
+The card of a command in an approval does not meet it: it is an `Overlay` that is `clear_of` the approval.
 
 ## What `lurq_browser` is missing for agents
 

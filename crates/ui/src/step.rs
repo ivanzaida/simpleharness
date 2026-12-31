@@ -20,7 +20,7 @@ use simpleharness_link::visible::written_out;
 
 use crate::clock::Clock;
 use crate::controls::{focus, tip};
-use crate::explained::{self, Explained};
+use crate::explained::{self, Explained, Holder};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::motion::{FoldsWithin, PassesOver, passes_over, turned, unfolds};
@@ -615,19 +615,19 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word, passes_over_from: Op
   if line.at_work.is_some() {
     text = passes_over(ctx, text, &shown, passes_over_from);
   }
-  let holds = || {
-    let (id, shown) = (id.clone(), shown.clone());
-    move || stop(&id, &shown, holder(&shown))
+  let holder = |is_stop| Holder::Told {
+    shown: shown.as_str().into(),
+    is_stop,
   };
   if let Word::Command(explained) | Word::Said(explained) = word {
     // The focus on the line would else have to show it, over what stands below, for each line that it comes by.
-    return explained.mount(ctx, &id, false, holds(), text);
+    return explained.mount(ctx, &id, holder(true), text);
   }
-  if of == Type::Code && explained::scrolls(says) {
-    return explained::whole(ctx, &id, says, holds(), text);
+  if of == Type::Code {
+    return explained::whole(ctx, &id, says, holder(explained::scrolls(says)), text);
   }
   let (Word::Link(name), Some(on_link)) = (word, line.on_link.clone()) else {
-    return whole_under_the_pointer(ctx, &id, says, of == Type::Code, text, |text, scrolls| {
+    return whole_under_the_pointer(ctx, &id, says, false, text, |text, scrolls| {
       held(&id, &shown, text, scrolls)
     });
   };
@@ -658,7 +658,7 @@ fn held(id: &str, says: &str, text: Text, is_stop: bool) -> Element {
   can_hold_a_card(id, says, holder(says).child(text), is_stop)
 }
 
-fn holder(says: &str) -> Row {
+pub(crate) fn holder(says: &str) -> Row {
   let (least, order) = gives_way(says);
   Row::new().flex_shrink(1.0).min_width(least).shrink_order(order)
 }
@@ -671,7 +671,7 @@ pub(crate) fn can_hold_a_card(id: &str, says: &str, held: Row, is_stop: bool) ->
   }
 }
 
-fn stop(id: &str, says: &str, held: Row) -> Row {
+pub(crate) fn stop(id: &str, says: &str, held: Row) -> Row {
   held
     .id(id)
     .rounded(Radius::Sm)
@@ -710,7 +710,7 @@ pub(crate) fn whole_if_one_is_cut(
     }
     .mount(ctx, shown);
   }
-  explained::card(says, explained::all(id, says, says, is_code)).mount(ctx, shown)
+  explained::beside(says, explained::all(id, says, says, is_code)).mount(ctx, shown)
 }
 
 fn works() -> Element {
