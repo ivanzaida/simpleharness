@@ -4896,7 +4896,11 @@ fn story_reading_an_output_again_and_again_is_one_line_with_the_steps_around_it(
   for path in ["a.rs", "b.rs"] {
     chat.uses(path, "read_file", json!({"path": path}), "1\tx");
   }
-  chat.calls("h", "task_output", json!({"task": 4, "wait_seconds": 60}));
+  chat.calls(
+    "h",
+    "task_output",
+    json!({"task": 4, "wait_for": "end", "timeout": 60000}),
+  );
   chat.wait(5);
 
   let works = told(&chat);
@@ -4984,6 +4988,49 @@ fn story_only_readings_name_their_task_or_count_the_output() {
     ],
     "the same words are another task"
   );
+}
+
+#[test]
+fn story_readings_of_one_task_that_something_divides_are_a_line_for_each_run() {
+  let one = "Read the output of `serve` (1 s)";
+  let failed = "failed: Read the output of `serve` (failed, 1 s)";
+  for (divides, between) in [("thought", "Not yet."), ("failure", failed)] {
+    let mut chat = begun();
+    serves(&mut chat, 4, "serve");
+    chat.text("Now I look.");
+    for id in ["a", "b", "c"] {
+      reads_output(&mut chat, id, 4);
+    }
+    let unbroken = inside(&last_step(&chat));
+    assert_eq!(read(&unbroken), [one, one, one]);
+
+    let times = if divides == "thought" {
+      chat.step(Step::Thought("Not yet.".into()));
+      "4 times, 4 s"
+    } else {
+      chat.calls("x", "task_output", json!({"task": 4}));
+      chat.wait(1);
+      chat.fails("x", "It did not answer.");
+      "5 times, 5 s"
+    };
+    reads_output(&mut chat, "d", 4);
+    chat.text("It runs.");
+    let lines = told(&chat).lines;
+    let folded = step_of(&lines[lines.len() - 2]);
+    assert_eq!(step_says(folded), format!("Read the output of `serve` ({times})"));
+    let runs = inside(folded);
+    assert_eq!(read(&runs), ["Read the output of `serve` (3 times, 3 s)", between, one]);
+    for (line, id) in inside(step_of(&runs[0]))
+      .iter()
+      .chain([&runs[2]])
+      .zip(["a", "b", "c", "d"])
+    {
+      let Opens::Sent(sent) = &step_of(line).opens else {
+        panic!("{line:?}")
+      };
+      assert_eq!(sent.back.as_ref().unwrap().text, format!("Printed for {id}."));
+    }
+  }
 }
 
 #[test]

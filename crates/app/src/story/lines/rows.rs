@@ -334,11 +334,11 @@ fn folded(group: &Summary, places: &[usize], items: &[Item]) -> Line {
       .iter()
       .filter_map(|at| items[*at].step())
       .all(|(call, _)| call.same_tool(only.0));
-  let inside = match reads_one_task {
-    // The folded line says "3 times" already, and a line below it would only say so again.
-    true => places.iter().filter_map(|at| items[*at].line.clone()).collect(),
-    false => each(group, places, items),
-  };
+  let mut inside = each(group, places, items);
+  // The folded line says "3 times" already, and one line below it would only say so again.
+  if reads_one_task && inside.len() == 1 {
+    inside = places.iter().filter_map(|at| items[*at].line.clone()).collect();
+  }
   let step = match group.len() {
     1 => Step {
       opens: Opens::Steps(inside),
