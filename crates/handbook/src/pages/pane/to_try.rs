@@ -15,7 +15,7 @@ use simpleharness_ui::controls::scroll;
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::helper_task::HelperTask;
 use simpleharness_ui::output::{Output, Printed};
-use simpleharness_ui::pane::{GoesOn, Helper, Item, List, Picked, Pin, Stands as HelperStands, Task, halves};
+use simpleharness_ui::pane::{GoesOn, Helper, Item, List, Picked, Stands as HelperStands, Task, halves};
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::step::{State, Word, step};
 use simpleharness_ui::theme::Space;
@@ -37,7 +37,7 @@ struct Files {
 }
 
 impl Files {
-  fn new(ctx: &mut Ctx, files: Vec<Edited>, pin: Pin) -> Self {
+  fn new(ctx: &mut Ctx, files: Vec<Edited>) -> Self {
     let chosen = ctx.signal(Arc::from(files[0].path.as_str()));
     let on_press: Picks<Arc<str>> = {
       let chosen = chosen.clone();
@@ -48,7 +48,7 @@ impl Files {
       })
     };
     Self {
-      frame: Frame::new(ctx, pin),
+      frame: Frame::new(ctx),
       files: files.into_iter().map(|file| (file, Shown::default())).collect(),
       chosen,
       on_press,
@@ -69,6 +69,7 @@ impl Files {
     });
     let title = Title {
       id,
+      symbol: if is_applied { "file-diff" } else { "pencil" },
       title: "Changes".to_owned(),
       note: format!("{} files", rows.len()),
       lines: Some(all_lines(&rows)),
@@ -100,7 +101,7 @@ impl Component for ChangesPane {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    Self(Files::new(ctx, fourteen(), Pin::Off))
+    Self(Files::new(ctx, fourteen()))
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
@@ -121,7 +122,7 @@ impl Component for ProposedPane {
 
   fn create(ctx: &mut Ctx) -> Self {
     let files = fourteen();
-    Self(Files::new(ctx, files.into_iter().take(8).collect(), Pin::NotNow))
+    Self(Files::new(ctx, files.into_iter().take(8).collect()))
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
@@ -204,7 +205,7 @@ impl<T: CanStop> Works<T> {
       })
     };
     Self {
-      frame: Frame::new(ctx, Pin::Off),
+      frame: Frame::new(ctx),
       items,
       chosen,
       on_press,
@@ -212,7 +213,12 @@ impl<T: CanStop> Works<T> {
     }
   }
 
-  fn draws(&self, id: &'static str, title: &str, below: impl FnOnce(&T) -> Element) -> Element {
+  fn draws(
+    &self,
+    (id, symbol): (&'static str, &'static str),
+    title: &str,
+    below: impl FnOnce(&T) -> Element,
+  ) -> Element {
     let items = self.items.get();
     let running = items.iter().filter(|item| item.runs()).count();
     let note = match running {
@@ -221,6 +227,7 @@ impl<T: CanStop> Works<T> {
     };
     let title = Title {
       id,
+      symbol,
       title: title.to_owned(),
       note,
       lines: None,
@@ -279,7 +286,7 @@ impl Component for HelpersPane {
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
-    self.works.draws("helpers", "Helpers", |helper| {
+    self.works.draws(("helpers", "bot"), "Helpers", |helper| {
       let done = |seconds| State::Done {
         after: Some(seconds * SECOND),
       };
@@ -355,17 +362,19 @@ impl Component for TasksPane {
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
-    self.works.draws("tasks", "Background tasks", |task| {
-      let [serves, builds] = &self.printed;
-      Output {
-        id: format!("output-of-{}", task.id).into(),
-        label: task.command.clone(),
-        heading: None,
-        printed: if task.id == 1 { serves } else { builds }.clone(),
-        stands: Stands::InPane,
-      }
-      .into()
-    })
+    self
+      .works
+      .draws(("tasks", "square-terminal"), "Background tasks", |task| {
+        let [serves, builds] = &self.printed;
+        Output {
+          id: format!("output-of-{}", task.id).into(),
+          label: task.command.clone(),
+          heading: None,
+          printed: if task.id == 1 { serves } else { builds }.clone(),
+          stands: Stands::InPane,
+        }
+        .into()
+      })
   }
 }
 
@@ -386,7 +395,7 @@ impl Component for FilePane {
   fn create(ctx: &mut Ctx) -> Self {
     let files = fourteen();
     Self {
-      frame: Frame::new(ctx, Pin::Off),
+      frame: Frame::new(ctx),
       text: files[0].text().into(),
     }
   }
@@ -394,6 +403,7 @@ impl Component for FilePane {
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
     let title = Title {
       id: "file",
+      symbol: "file-code",
       title: "csv.rs".to_owned(),
       note: "src/import".to_owned(),
       lines: None,

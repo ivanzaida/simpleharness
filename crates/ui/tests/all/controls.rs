@@ -379,12 +379,12 @@ fn controls_write_in_the_type_of_the_drawing() {
 #[test]
 fn controls_symbols_have_the_measures_of_the_drawing() {
   for (size, symbol) in [(ButtonSize::Sm, 16.0), (ButtonSize::Xs, 14.0)] {
-    let mut screen = alone(move || icon_button("pin", "Keep open").size(size).id("button"));
+    let mut screen = alone(move || icon_button("plus", "Add").size(size).id("button"));
     let (button, icon) = (screen.bounds("button"), screen.bounds("button-icon"));
     assert_eq!((button.width, button.height), (28.0, 28.0));
     assert_eq!((icon.width, icon.height), (symbol, symbol));
     assert_eq!(icon.center(), button.center());
-    assert_eq!(screen.label("button"), "Keep open");
+    assert_eq!(screen.label("button"), "Add");
   }
   let mut screen = alone(|| menu_button("Opus 5.6 High").id("menu"));
   let (menu, label, chevron) = (

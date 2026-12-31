@@ -57,7 +57,12 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       "URL Protocol",
     ],
   ),
+  (
+    "app/src/place.rs",
+    &["changes", "proposed", "helpers", "tasks", "browser"],
+  ),
   ("app/src/side/browser.rs", &["Ctrl+Enter"]),
+  ("app/src/side/panes.rs", &["panes"]),
   ("app/src/sidebar/project.rs", &["N", "S"]),
   (
     "app/src/start.rs",
