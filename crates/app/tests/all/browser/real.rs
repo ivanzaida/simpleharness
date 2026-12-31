@@ -16,6 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lurq::app::events::MouseButton;
+use simpleharness::place::Pane;
 use simpleharness::web::pages::OfChat;
 use simpleharness::web::system::Browser;
 use simpleharness::web::{Page, Web};
@@ -24,6 +25,7 @@ use simpleharness_ui::screen::until_within;
 use tempfile::TempDir;
 use url::Url;
 
+use super::adds_a_page;
 use super::site::Site;
 use crate::support::scene::CSV;
 use crate::support::screen::Screen;
@@ -92,7 +94,10 @@ impl<'s> Window<'s> {
   fn on(stage: &'s Stage, browser: &Arc<Browser>) -> Self {
     let mut screen = Screen::browsing(stage, browser.clone());
     screen.open(CSV);
-    screen.click("open-browser");
+    // After a window with the same stage its tab is still open.
+    if !screen.desk.side.is_open(&Pane::Browser) {
+      screen.click("open-browser");
+    }
     Self { screen }
   }
 
@@ -466,7 +471,7 @@ fn browser_real_page_goes_on_until_its_tab_is_closed() {
   let mut window = Window::on(&stage, &browser);
   window.goes_to(&format!("{}/ticks", site.address()), "Ticks");
   let ticks = || site.asked().iter().filter(|asked| asked.contains("/tick?")).count();
-  window.screen.click("add-browser");
+  adds_a_page(&mut window.screen);
   window.screen.settle();
   window.goes_to(&format!("{}/fares", site.address()), "Fares");
   window.screen.click("close-browser");

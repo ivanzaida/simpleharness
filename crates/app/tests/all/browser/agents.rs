@@ -23,6 +23,7 @@ use simpleharness_ui::marks;
 use simpleharness_ui::presses::DOUBLE;
 use url::Url;
 
+use super::adds_a_page;
 use crate::support::conversation::{helper, who};
 use crate::support::scene::{self, CSV, HEIC, csv_server_runs};
 use crate::support::screen::Screen;
@@ -1312,7 +1313,7 @@ fn browser_agent_page_takes_the_place_of_a_change_that_nobody_has_to_decide_abou
   window.screen.settle();
   assert!(window.screen.is_there("close-proposed"));
   window.shows(IMPORT, &who("Codex"));
-  assert!(window.screen.is_there("browser-page") && !window.screen.is_there("close-proposed"));
+  assert!(window.screen.is_there("browser-page") && !window.screen.is_there("proposed-file-0"));
 }
 
 #[test]
@@ -1524,7 +1525,7 @@ fn browser_agent_box_stays_over_its_page_when_an_agent_opens_another_one() {
 fn browser_agent_box_goes_when_the_person_turns_to_another_page() {
   type Turns = fn(&mut Beside<'_>);
   let ways: [(Turns, &str); 2] = [
-    (|window| window.screen.click("add-browser"), "browser-address"),
+    (|window| adds_a_page(&mut window.screen), "browser-address"),
     (
       |window| super::beside(&mut window.screen, "http://localhost:3000/"),
       "message-text",

@@ -78,7 +78,8 @@ is offered. That is so for a helper, which has no `schedule`, and `chat_history`
   Of [`chat_history`](tools/history.md) neither the words nor the answer are logged.
   An edit is logged with the file's hash (SHA-256) before and after.
 - **No answer holds a secret.** What a command was given as one of your [secrets](tools/commands.md#secrets) is `[hidden]` in every answer
-  to an agent of that chat, and so in the log.
+  to an agent of that chat, and so in the log. What it is told of a chat, of a helper or of another chat has none of them at all, also
+  none that no command was given yet.
 - **One change at a time in a folder.** Two calls that can change files there never work at the same moment, whether they are of two
   chats, of an agent and its helper or of two helpers. Reading goes on beside them, and so do commands in the background. Whoever has a
   [worktree](worktrees.md) waits for none of those outside of it. And no agent changes a file that somebody has changed since it read it,

@@ -46,7 +46,7 @@ fn page(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::of(stage, SIZE, |ctx| {
     let desk = Desk::of(ctx);
     let chat = desk.known.shown().get();
-    let has_panes = !desk.side.panes().get().is_empty();
+    let has_panes = desk.side.opened().get().is_open;
     let details = (!has_panes).then(|| {
       let key = format!("details-{}", chat.identity);
       ctx.mount_keyed::<Details>(&key, DetailsProps { chat })
@@ -243,8 +243,8 @@ fn details_open_what_stands_in_them() {
   ] {
     screen.wait(TO_SEE_IT);
     screen.click(id);
-    let panes = screen.desk.side.panes().get_untracked();
-    assert!(panes.len() == 1 && panes[0].pane == pane, "{id}");
+    let opened = screen.desk.side.opened().get_untracked();
+    assert_eq!((&*opened.tabs, opened.is_open), (&[pane.clone()][..], true), "{id}");
     screen.desk.side.close(&pane);
     screen.settle();
   }
@@ -264,7 +264,7 @@ fn details_open_what_stands_in_them() {
   screen.click("branch");
   screen.settle();
   assert_eq!(screen.desk.places.now().get_untracked(), Place::Chat(CSV));
-  assert!(screen.desk.side.panes().get_untracked().is_empty());
+  assert!(!screen.desk.side.opened().get_untracked().is_open);
 }
 
 #[test]
