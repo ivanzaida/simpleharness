@@ -44,6 +44,10 @@ pub struct Mail {
   pub to: Party,
   /// The [`ToolCall::id`](crate::turn::ToolCall::id) with which it was written.
   pub written_by: String,
+  /// The number of the entry with that call, for agents use the ID of a call more than once. `None` in older chats, for a message to
+  /// or from another chat, and if the call came before its entry: then its ID is the only one of its kind.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub entry: Option<u64>,
   /// In milliseconds since 1970.
   pub at: u64,
   pub text: String,
