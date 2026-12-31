@@ -200,6 +200,15 @@ async fn room_has_every_tool() {
     }
     let script = json!({"code": "show(1);"});
     refused(stage.uses("browser", script).await, "There is no browser");
+    let winter = json!({"branch_name": "winter"});
+    refused(
+      stage.uses("worktree_add", winter.clone()).await,
+      "No worktree was made: ",
+    );
+    refused(
+      stage.uses("worktree_delete", winter).await,
+      "There is no worktree with the branch `winter`",
+    );
     let suggests = json!({"name": "Harbour", "brief": "Look at the harbour."});
     refused(
       stage.uses("start_chat", suggests).await,
