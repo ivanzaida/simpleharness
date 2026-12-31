@@ -468,7 +468,7 @@ movement stays where it is.
 | `Side Pane` | the details and their states, the context of each agent; the side pane with its tabs: changes, files, background tasks, helpers, pages of the browser and the terminal, empty, being widened, together with the details and in a narrow window; the rules for both on `Item Sidebar`; the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 | `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
-| `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, the menu of a chat with renaming and deleting, its settings, two screens in the light theme, and the page `Phone` in the settings of the computer |
+| `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, the menu of a chat with renaming and deleting, its settings, two screens in the light theme |
 | `Relay` | the relay, see "Relay": on the phone who works on what, a chat to look at, a notice, and what comes later; in the settings the page `Devices`, connecting to a relay and setting one up, adding and removing a device |
 | `Another Computer` | working on another computer, see "On another computer": projects of two computers in one list, choosing where a chat works, choosing and cloning a folder there, a chat there and the same one seen at that computer, a computer that is away or has an older version, a relay that doesn't answer, the agents of two computers |
 
@@ -1444,17 +1444,23 @@ permissions by the app's signature and its name `dev.lurq.simpleharness`, so nei
 Not in the first version, and drawn on the pages `iPhone - Components` and `iPhone - Screens`. The app is one more window onto the
 runner of your computer, built with lurq: agents, files and keys stay on the computer.
 
-The crate `ios` has these screens, in the simulator only and with made-up chats. Whatever does nothing in them yet is listed in
-`docs/ios-stubs.md`.
+The crate `ios` has these screens, in the simulator only and with made-up chats, but those for connecting as they were before the relay.
+Whatever does nothing in them yet is listed in `docs/ios-stubs.md`.
 
-The app connects over the relay, see "Relay". That takes the place of what is said here of the Wi-Fi, of connecting and of notices. It only
-looks at first, and the screens for writing, allowing, answering and planning are what its second step is made from. There is no page in a
-browser beside it.
+The app connects over the relay, see "Relay", which also says how notices come. It only looks at first, and the screens for writing,
+allowing, answering and planning are what its second step is made from. There is no page in a browser beside it.
 
-- **Only in your own Wi-Fi.** Nothing goes over a server of ours. What is sent is encrypted there as well. The page `Phone` in the
-  settings of the computer turns it on; it is off at first, and then the runner does not listen on the network.
-- **Connecting:** the page shows a QR code that works once and for 5 minutes, and the phone scans it. An address and a short code can
-  be typed instead. Later the phone finds the computer by itself. "Remove" on the computer or "Disconnect" on the phone ends it.
+- **Connecting:** "Add device" on the page `Devices` of a computer shows a QR code, and the phone scans it. "Enter by Hand" takes the line
+  that stands there instead, such as `relay.kim.dev/418206`. While the two make their keys the phone says over which relay, and "Cancel"
+  ends that. After it the phone sees all computers of that relay, so none is added on the phone.
+  - A scanned code that no longer works gets a screen of its own, with "Scan Again". A typed one is refused below its field, which stays
+    open with what was typed.
+  - If the relay doesn't answer, a typed line is refused in the same way, for its address may be wrong. After a scanned code "Try Again"
+    uses the same one again, as long as it works.
+  - A QR code that is none of ours changes only the words below the finder. Without access to the camera the phone opens its settings for it,
+    or the line is typed.
+- **Ending it:** "Remove" on a computer, or "Disconnect This iPhone" in the settings of the phone, which asks first: to come back it needs
+  a new code from a computer.
 - **What it can do:** see all chats, with those that need you at the top; read one, with its steps and its plan; write, add photos and
   dictate; stop an agent; allow or deny a command or a change; answer a question; start a plan or say what should be different; begin
   a chat in a project that is there. Face ID is asked before something is allowed or a plan started, unless you turn that off.
@@ -1468,7 +1474,6 @@ browser beside it.
     and a long name of a branch at its end.
   - After archiving or deleting you are back in the list. An archived chat is found with the search, and its menu has "Bring Back".
 - **What it cannot:** large changes, the browser, computer use, accounts, secrets, new projects.
-- **No notices while it is closed**, for those need a server. It shows what has happened as soon as it is opened.
 - **How it looks:** by Apple's Human Interface Guidelines, with our colours. Its text styles at their sizes, growing with the size set
   on the iPhone; touch targets of at least 44 by 44; glass only for bars, the message box and other controls above the content; sheets
   from below for approvals, questions, plans and a new chat; words on buttons with capitals, as Apple writes them. lurq has none of

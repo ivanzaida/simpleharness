@@ -236270,7 +236270,7 @@
               "type": "frame",
               "id": "c2BMsY",
               "x": 32,
-              "y": 212,
+              "y": 230,
               "name": "Connect Words",
               "width": 338,
               "layout": "vertical",
@@ -236281,8 +236281,8 @@
                   "type": "icon",
                   "id": "F4bGX1",
                   "name": "Connect Symbol",
-                  "width": 64,
-                  "height": 64,
+                  "width": 56,
+                  "height": 56,
                   "library": "lucide",
                   "icon": "monitor-smartphone",
                   "fill": "$soft"
@@ -236292,7 +236292,7 @@
                   "id": "P7MIK",
                   "name": "Air",
                   "width": 1,
-                  "height": 12
+                  "height": 8
                 },
                 {
                   "type": "text",
@@ -236305,7 +236305,7 @@
                   "fontWeight": "$weight-semibold",
                   "lineHeight": 1.3,
                   "textAlign": "center",
-                  "content": "Connect to Your Computer",
+                  "content": "Connect to Your Computers",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -236319,7 +236319,7 @@
                   "fontWeight": "$weight-regular",
                   "lineHeight": 1.3,
                   "textAlign": "center",
-                  "content": "On the computer open Settings, then Phone, and scan the code that it shows. Both have to be in the same Wi-Fi.",
+                  "content": "In simpleharness on a computer, open Settings, Devices, choose “Add device”, and scan the code that it shows.",
                   "textGrowth": "fixed-width"
                 }
               ]
@@ -236339,29 +236339,6 @@
               }
             },
             {
-              "type": "frame",
-              "id": "fUr4J",
-              "x": 32,
-              "y": 784,
-              "name": "By Hand",
-              "width": 338,
-              "height": 44,
-              "justifyContent": "center",
-              "alignItems": "center",
-              "children": [
-                {
-                  "type": "text",
-                  "id": "uCefL",
-                  "name": "By Hand Label",
-                  "fill": "$text",
-                  "fontFamily": "$font-ui",
-                  "fontSize": "$phone-body",
-                  "fontWeight": "$weight-regular",
-                  "content": "Enter an Address"
-                }
-              ]
-            },
-            {
               "id": "HR2em",
               "type": "ref",
               "ref": "djfFD",
@@ -236379,6 +236356,20 @@
               "x": 0,
               "y": 840,
               "name": "Home Indicator"
+            },
+            {
+              "id": "gyudA",
+              "type": "ref",
+              "ref": "e9dFDP",
+              "name": "By Hand",
+              "x": 32,
+              "y": 784,
+              "width": 338,
+              "descendants": {
+                "KPnXY": {
+                  "content": "Enter by Hand"
+                }
+              }
             }
           ]
         },
@@ -236488,7 +236479,7 @@
                   "fontWeight": "$weight-regular",
                   "lineHeight": 1.3,
                   "textAlign": "center",
-                  "content": "Hold the camera on the code in Settings of your computer.",
+                  "content": "Hold the camera on the code that the computer shows.",
                   "textGrowth": "fixed-width"
                 }
               ]
@@ -239491,9 +239482,9 @@
         {
           "type": "frame",
           "id": "BxbSH",
-          "x": 964,
-          "y": 1000,
-          "name": "Computer not Found",
+          "x": 2410,
+          "y": 2000,
+          "name": "Relay not Reached",
           "theme": {
             "mode": "dark"
           },
@@ -239508,8 +239499,8 @@
               "type": "frame",
               "id": "Xt7NA",
               "x": 32,
-              "y": 262,
-              "name": "Not Found Words",
+              "y": 230,
+              "name": "Not Reached Words",
               "width": 338,
               "layout": "vertical",
               "gap": "$space-md",
@@ -239518,11 +239509,11 @@
                 {
                   "type": "icon",
                   "id": "Z4T2Mf",
-                  "name": "Not Found Symbol",
+                  "name": "Not Reached Symbol",
                   "width": 56,
                   "height": 56,
                   "library": "lucide",
-                  "icon": "wifi-off",
+                  "icon": "server-off",
                   "fill": "$soft"
                 },
                 {
@@ -239535,7 +239526,7 @@
                 {
                   "type": "text",
                   "id": "sCkTT",
-                  "name": "Not Found Title",
+                  "name": "Not Reached Title",
                   "width": "fill_container",
                   "fill": "$text",
                   "fontFamily": "$font-ui",
@@ -239543,13 +239534,13 @@
                   "fontWeight": "$weight-semibold",
                   "lineHeight": 1.3,
                   "textAlign": "center",
-                  "content": "STUDIO Isn’t Here",
+                  "content": "The Relay Doesn’t Answer",
                   "textGrowth": "fixed-width"
                 },
                 {
                   "type": "text",
                   "id": "qyQFe",
-                  "name": "Not Found Text",
+                  "name": "Not Reached Text",
                   "width": "fill_container",
                   "fill": "$soft",
                   "fontFamily": "$font-ui",
@@ -239557,7 +239548,7 @@
                   "fontWeight": "$weight-regular",
                   "lineHeight": 1.3,
                   "textAlign": "center",
-                  "content": "See that the computer is on, that simpleharness runs there, and that this iPhone is in the same Wi-Fi. It connects by itself as soon as it finds it.",
+                  "content": "Check that this iPhone is online and that relay.kim.dev is running.",
                   "textGrowth": "fixed-width"
                 }
               ]
@@ -239577,29 +239568,6 @@
               }
             },
             {
-              "type": "frame",
-              "id": "kGAnY",
-              "x": 32,
-              "y": 784,
-              "name": "Another",
-              "width": 338,
-              "height": 44,
-              "justifyContent": "center",
-              "alignItems": "center",
-              "children": [
-                {
-                  "type": "text",
-                  "id": "vdgVL",
-                  "name": "Another Label",
-                  "fill": "$text",
-                  "fontFamily": "$font-ui",
-                  "fontSize": "$phone-body",
-                  "fontWeight": "$weight-regular",
-                  "content": "Connect to Another Computer"
-                }
-              ]
-            },
-            {
               "id": "eGGmY",
               "type": "ref",
               "ref": "djfFD",
@@ -239617,13 +239585,27 @@
               "x": 0,
               "y": 840,
               "name": "Home Indicator"
+            },
+            {
+              "id": "srfri",
+              "type": "ref",
+              "ref": "e9dFDP",
+              "name": "Another Code",
+              "x": 32,
+              "y": 784,
+              "width": 338,
+              "descendants": {
+                "KPnXY": {
+                  "content": "Scan Another Code"
+                }
+              }
             }
           ]
         },
         {
           "type": "frame",
           "id": "QrnTO",
-          "x": 1446,
+          "x": 964,
           "y": 1000,
           "name": "Settings on the iPhone",
           "theme": {
@@ -239644,7 +239626,7 @@
               "name": "Settings List",
               "width": 370,
               "layout": "vertical",
-              "gap": "$space-sm",
+              "gap": "$space-xl",
               "children": [
                 {
                   "type": "frame",
@@ -239677,229 +239659,303 @@
                           "enabled": false
                         }
                       }
-                    },
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "KVxcH",
+                  "name": "Notices Group",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "children": [
                     {
                       "type": "frame",
-                      "id": "jPft3",
-                      "name": "Divider Row",
+                      "id": "h0J8ce",
+                      "name": "Notices Group Rows",
                       "width": "fill_container",
-                      "padding": [
-                        0,
-                        16,
-                        0,
-                        48
-                      ],
+                      "fill": "$panel",
+                      "cornerRadius": "$phone-radius-group",
+                      "layout": "vertical",
+                      "clip": true,
                       "children": [
                         {
-                          "type": "rectangle",
-                          "id": "OkX98",
-                          "name": "Divider",
+                          "id": "C72Au",
+                          "type": "ref",
+                          "ref": "RypuQ",
+                          "name": "Notices Row",
                           "width": "fill_container",
-                          "height": 1,
-                          "fill": "$edge"
+                          "descendants": {
+                            "VGGKt": {
+                              "icon": "bell"
+                            },
+                            "TSQM4": {
+                              "content": "Notices"
+                            }
+                          }
                         }
                       ]
                     },
                     {
-                      "id": "j7TaxG",
-                      "type": "ref",
-                      "ref": "MHxdv",
-                      "name": "Connect Another",
+                      "type": "frame",
+                      "id": "U8eYFo",
+                      "name": "Notices Group Note",
                       "width": "fill_container",
-                      "descendants": {
-                        "WYpCc": {
-                          "icon": "scan-line"
-                        },
-                        "cTvGu": {
-                          "content": "Connect Another"
-                        },
-                        "vDTwt": {
-                          "content": ""
-                        },
-                        "Nv9WC": {
-                          "icon": "chevron-right",
-                          "enabled": true
+                      "padding": [
+                        0,
+                        "$phone-margin"
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "gZQbN",
+                          "name": "Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-footnote",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": 1.3,
+                          "content": "When an agent needs you or is done.",
+                          "textGrowth": "fixed-width"
                         }
-                      }
+                      ]
                     }
                   ]
                 },
                 {
                   "type": "frame",
-                  "id": "YTxts",
-                  "name": "Foot",
+                  "id": "ARWEL",
+                  "name": "Relay Group",
                   "width": "fill_container",
-                  "padding": [
-                    0,
-                    "$phone-margin",
-                    14,
-                    "$phone-margin"
-                  ],
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "hOcQu",
-                      "name": "Foot Text",
-                      "width": "fill_container",
-                      "fill": "$soft",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-footnote",
-                      "fontWeight": "$weight-regular",
-                      "lineHeight": 1.3,
-                      "content": "Works in the same Wi-Fi. What is sent is encrypted, and nothing goes over a server.",
-                      "textGrowth": "fixed-width"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "K3R5Jo",
-                  "name": "Face ID Group",
-                  "width": "fill_container",
-                  "fill": "$panel",
-                  "cornerRadius": "$phone-radius-group",
                   "layout": "vertical",
-                  "clip": true,
+                  "gap": "$space-sm",
                   "children": [
                     {
-                      "id": "dnIQB",
-                      "type": "ref",
-                      "ref": "RypuQ",
-                      "name": "Face ID to allow",
+                      "type": "frame",
+                      "id": "dCEbL",
+                      "name": "Relay Group Rows",
                       "width": "fill_container",
-                      "descendants": {
-                        "VGGKt": {
-                          "icon": "scan-face"
+                      "fill": "$panel",
+                      "cornerRadius": "$phone-radius-group",
+                      "layout": "vertical",
+                      "clip": true,
+                      "children": [
+                        {
+                          "id": "MG9TO",
+                          "type": "ref",
+                          "ref": "MHxdv",
+                          "name": "Relay Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "WYpCc": {
+                              "icon": "server"
+                            },
+                            "cTvGu": {
+                              "content": "Relay"
+                            },
+                            "vDTwt": {
+                              "content": "relay.kim.dev"
+                            },
+                            "Nv9WC": {
+                              "enabled": false
+                            }
+                          }
                         },
-                        "TSQM4": {
-                          "content": "Face ID to allow"
+                        {
+                          "id": "AzgGZ",
+                          "type": "ref",
+                          "ref": "MHxdv",
+                          "name": "This iPhone Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "WYpCc": {
+                              "icon": "hand"
+                            },
+                            "cTvGu": {
+                              "content": "This iPhone"
+                            },
+                            "vDTwt": {
+                              "content": "May look and act"
+                            },
+                            "Nv9WC": {
+                              "enabled": false
+                            }
+                          }
                         }
-                      }
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "Zio05",
-                  "name": "Foot",
-                  "width": "fill_container",
-                  "padding": [
-                    0,
-                    "$phone-margin",
-                    14,
-                    "$phone-margin"
-                  ],
-                  "children": [
+                      ]
+                    },
                     {
-                      "type": "text",
-                      "id": "AWFMj",
-                      "name": "Foot Text",
+                      "type": "frame",
+                      "id": "NZXEa",
+                      "name": "Relay Group Note",
                       "width": "fill_container",
-                      "fill": "$soft",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-footnote",
-                      "fontWeight": "$weight-regular",
-                      "lineHeight": 1.3,
-                      "content": "Asked before a command is allowed or a plan accepted.",
-                      "textGrowth": "fixed-width"
+                      "padding": [
+                        0,
+                        "$phone-margin"
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "SON8Z",
+                          "name": "Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-footnote",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": 1.3,
+                          "content": "What this iPhone may do is chosen on a computer, in Settings, Devices.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
                     }
                   ]
                 },
                 {
                   "type": "frame",
-                  "id": "SH7se",
-                  "name": "Look Group",
+                  "id": "nWY9E",
+                  "name": "Face ID",
                   "width": "fill_container",
-                  "fill": "$panel",
-                  "cornerRadius": "$phone-radius-group",
                   "layout": "vertical",
-                  "clip": true,
+                  "gap": "$space-sm",
                   "children": [
                     {
-                      "id": "N8OKS",
-                      "type": "ref",
-                      "ref": "MHxdv",
-                      "name": "Appearance",
+                      "type": "frame",
+                      "id": "K3R5Jo",
+                      "name": "Face ID Group",
                       "width": "fill_container",
-                      "descendants": {
-                        "WYpCc": {
-                          "icon": "moon"
-                        },
-                        "cTvGu": {
-                          "content": "Appearance"
-                        },
-                        "vDTwt": {
-                          "content": "Automatic"
-                        },
-                        "Nv9WC": {
-                          "icon": "chevrons-up-down",
-                          "enabled": true
+                      "fill": "$panel",
+                      "cornerRadius": "$phone-radius-group",
+                      "layout": "vertical",
+                      "clip": true,
+                      "children": [
+                        {
+                          "id": "dnIQB",
+                          "type": "ref",
+                          "ref": "RypuQ",
+                          "name": "Face ID to allow",
+                          "width": "fill_container",
+                          "descendants": {
+                            "VGGKt": {
+                              "icon": "scan-face"
+                            },
+                            "TSQM4": {
+                              "content": "Face ID to allow"
+                            }
+                          }
                         }
-                      }
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "Jjtki",
-                  "name": "Foot",
-                  "width": "fill_container",
-                  "padding": [
-                    0,
-                    "$phone-margin",
-                    14,
-                    "$phone-margin"
-                  ],
-                  "children": [
+                      ]
+                    },
                     {
-                      "type": "text",
-                      "id": "dtBRr",
-                      "name": "Foot Text",
+                      "type": "frame",
+                      "id": "Zio05",
+                      "name": "Foot",
                       "width": "fill_container",
-                      "fill": "$soft",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-footnote",
-                      "fontWeight": "$weight-regular",
-                      "lineHeight": 1.3,
-                      "content": "Size of text comes from Settings of the iPhone.",
-                      "textGrowth": "fixed-width"
+                      "padding": [
+                        0,
+                        "$phone-margin"
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "AWFMj",
+                          "name": "Foot Text",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-footnote",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": 1.3,
+                          "content": "Asked before a command is allowed or a plan accepted.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
                     }
                   ]
                 },
                 {
                   "type": "frame",
-                  "id": "l9tQ6",
-                  "name": "Leave Group",
+                  "id": "N3Unx",
+                  "name": "Look",
                   "width": "fill_container",
-                  "fill": "$panel",
-                  "cornerRadius": "$phone-radius-group",
                   "layout": "vertical",
-                  "clip": true,
+                  "gap": "$space-sm",
                   "children": [
                     {
-                      "id": "xfpSN",
-                      "type": "ref",
-                      "ref": "MHxdv",
-                      "name": "Disconnect",
+                      "type": "frame",
+                      "id": "SH7se",
+                      "name": "Look Group",
                       "width": "fill_container",
-                      "descendants": {
-                        "WYpCc": {
-                          "icon": "unplug"
-                        },
-                        "cTvGu": {
-                          "content": "Disconnect",
-                          "fill": "$removed"
-                        },
-                        "vDTwt": {
-                          "content": ""
-                        },
-                        "Nv9WC": {
-                          "icon": "chevron-right",
-                          "enabled": false
+                      "fill": "$panel",
+                      "cornerRadius": "$phone-radius-group",
+                      "layout": "vertical",
+                      "clip": true,
+                      "children": [
+                        {
+                          "id": "N8OKS",
+                          "type": "ref",
+                          "ref": "MHxdv",
+                          "name": "Appearance",
+                          "width": "fill_container",
+                          "descendants": {
+                            "WYpCc": {
+                              "icon": "moon"
+                            },
+                            "cTvGu": {
+                              "content": "Appearance"
+                            },
+                            "vDTwt": {
+                              "content": "Automatic"
+                            },
+                            "Nv9WC": {
+                              "icon": "chevrons-up-down",
+                              "enabled": true
+                            }
+                          }
                         }
-                      }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "Jjtki",
+                      "name": "Foot",
+                      "width": "fill_container",
+                      "padding": [
+                        0,
+                        "$phone-margin"
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "dtBRr",
+                          "name": "Foot Text",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-footnote",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": 1.3,
+                          "content": "Size of text comes from Settings of the iPhone.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
                     }
                   ]
+                },
+                {
+                  "id": "nqFyn",
+                  "type": "ref",
+                  "ref": "e9dFDP",
+                  "name": "Disconnect",
+                  "width": "fill_container",
+                  "descendants": {
+                    "KPnXY": {
+                      "fill": "$removed",
+                      "content": "Disconnect This iPhone"
+                    }
+                  }
                 }
               ]
             },
@@ -239949,7 +240005,7 @@
         {
           "type": "frame",
           "id": "S43Dd",
-          "x": 1928,
+          "x": 1446,
           "y": 1000,
           "name": "Chats, light",
           "theme": {
@@ -240508,7 +240564,7 @@
         {
           "type": "frame",
           "id": "qmXbY",
-          "x": 2410,
+          "x": 1928,
           "y": 1000,
           "name": "Chat at Work, light",
           "theme": {
@@ -240841,385 +240897,6 @@
               "name": "Home Indicator",
               "x": 0,
               "y": 840
-            }
-          ]
-        },
-        {
-          "type": "frame",
-          "id": "QwzSK",
-          "x": 0,
-          "y": 2000,
-          "name": "Settings of the Computer, Phone",
-          "width": 1536,
-          "height": 900,
-          "fill": "$frame",
-          "cornerRadius": "$radius-xl",
-          "layout": "none",
-          "clip": true,
-          "children": [
-            {
-              "type": "frame",
-              "id": "l01Ok",
-              "x": 0,
-              "y": 0,
-              "name": "Window Content",
-              "width": 1536,
-              "height": 900,
-              "layout": "vertical",
-              "children": [
-                {
-                  "id": "kuuYR",
-                  "type": "ref",
-                  "ref": "z1OUR1",
-                  "name": "Title Bar",
-                  "width": "fill_container",
-                  "descendants": {
-                    "DeEc2": {
-                      "icon": "settings"
-                    },
-                    "z7aOlm": {
-                      "enabled": false
-                    },
-                    "YiW8U": {
-                      "content": "Settings"
-                    },
-                    "Zyx6x": {
-                      "enabled": false
-                    },
-                    "W7jJC": {
-                      "enabled": false
-                    },
-                    "DzBhS": {
-                      "enabled": false
-                    }
-                  }
-                },
-                {
-                  "type": "frame",
-                  "id": "DCO7d",
-                  "name": "Body",
-                  "width": "fill_container",
-                  "height": "fill_container",
-                  "gap": "$space-sm",
-                  "padding": [
-                    0,
-                    "$space-sm",
-                    "$space-sm",
-                    0
-                  ],
-                  "children": [
-                    {
-                      "id": "uEG99",
-                      "type": "ref",
-                      "ref": "K1uSh8",
-                      "name": "Settings Sidebar",
-                      "height": "fill_container",
-                      "descendants": {
-                        "ZCVKQ": {
-                          "fill": "$frame"
-                        },
-                        "Eoduc": {
-                          "enabled": true,
-                          "fill": "$raised"
-                        }
-                      }
-                    },
-                    {
-                      "type": "frame",
-                      "id": "D5XAE",
-                      "name": "Main Panel",
-                      "width": "fill_container",
-                      "height": "fill_container",
-                      "fill": "$panel",
-                      "cornerRadius": "$radius-xl",
-                      "layout": "vertical",
-                      "padding": [
-                        "$space-section",
-                        0
-                      ],
-                      "alignItems": "center",
-                      "clip": true,
-                      "children": [
-                        {
-                          "type": "frame",
-                          "id": "SL4C5",
-                          "name": "Page Column",
-                          "width": 800,
-                          "layout": "vertical",
-                          "gap": "$space-xl",
-                          "children": [
-                            {
-                              "id": "rD7MO",
-                              "type": "ref",
-                              "ref": "Q2X8mD",
-                              "name": "Page Heading",
-                              "width": "fill_container",
-                              "descendants": {
-                                "RLhgv": {
-                                  "content": "Phone"
-                                },
-                                "K1fJWB": {
-                                  "enabled": false
-                                },
-                                "GogO6": {
-                                  "enabled": false
-                                }
-                              }
-                            },
-                            {
-                              "type": "frame",
-                              "id": "sj2kA",
-                              "name": "Use Section",
-                              "width": "fill_container",
-                              "layout": "vertical",
-                              "gap": "$space-sm",
-                              "children": [
-                                {
-                                  "type": "frame",
-                                  "id": "tl0GH",
-                                  "name": "Use Card",
-                                  "width": "fill_container",
-                                  "fill": "$raised",
-                                  "cornerRadius": "$radius-xl",
-                                  "layout": "vertical",
-                                  "children": [
-                                    {
-                                      "id": "SinO0",
-                                      "type": "ref",
-                                      "ref": "v0ENv1",
-                                      "name": "Use simpleharness from your phone Row",
-                                      "width": "fill_container",
-                                      "descendants": {
-                                        "h3KqLy": {
-                                          "content": "Use simpleharness from your phone"
-                                        },
-                                        "pzVEJ": {
-                                          "enabled": true,
-                                          "content": "The phone reaches this computer only in your own Wi-Fi. Agents, files and keys stay here. Windows asks once whether to let it through."
-                                        },
-                                        "MTGop": {
-                                          "enabled": false
-                                        },
-                                        "Z9pS8": {
-                                          "enabled": true
-                                        }
-                                      }
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "VaRg7",
-                              "name": "Connect Section",
-                              "width": "fill_container",
-                              "layout": "vertical",
-                              "gap": "$space-sm",
-                              "children": [
-                                {
-                                  "id": "G5lIT",
-                                  "type": "ref",
-                                  "ref": "lI8qU",
-                                  "name": "Connect Heading",
-                                  "width": "fill_container",
-                                  "descendants": {
-                                    "d15lTV": {
-                                      "content": "Connect a phone"
-                                    },
-                                    "G8ZfLZ": {
-                                      "enabled": false
-                                    }
-                                  }
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "vE4uf",
-                                  "name": "Connect Card",
-                                  "width": "fill_container",
-                                  "fill": "$raised",
-                                  "cornerRadius": "$radius-xl",
-                                  "layout": "vertical",
-                                  "children": [
-                                    {
-                                      "type": "frame",
-                                      "id": "ZG13Q",
-                                      "name": "Connect Row",
-                                      "width": "fill_container",
-                                      "gap": "$space-xl",
-                                      "padding": "$space-lg",
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "frame",
-                                          "id": "Q6g9R2",
-                                          "name": "Code Ground",
-                                          "width": 172,
-                                          "height": 172,
-                                          "fill": "#FCFCFA",
-                                          "cornerRadius": "$radius-lg",
-                                          "justifyContent": "center",
-                                          "alignItems": "center",
-                                          "children": [
-                                            {
-                                              "type": "path",
-                                              "id": "o6liP",
-                                              "name": "QR Code",
-                                              "width": 148,
-                                              "height": 148,
-                                              "fill": "#141413",
-                                              "geometry": "M9 0h1v1h-1z m7 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-11 1h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m5 0h1v1h-1z m3 0h1v1h-1z m-11 1h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m7 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m-11 1h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-10 1h1v1h-1z m3 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m-12 1h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m5 0h1v1h-1z m2 0h1v1h-1z m-10 1h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m-12 1h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-19 1h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m6 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m-22 1h1v1h-1z m4 0h1v1h-1z m1 0h1v1h-1z m4 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-24 1h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m4 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-26 1h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m4 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-28 1h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m5 0h1v1h-1z m1 0h1v1h-1z m4 0h1v1h-1z m-26 1h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m8 0h1v1h-1z m9 0h1v1h-1z m-21 1h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m4 0h1v1h-1z m4 0h1v1h-1z m3 0h1v1h-1z m-28 1h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m11 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m5 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m-26 1h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m-17 1h1v1h-1z m2 0h1v1h-1z m5 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m3 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m-25 1h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m6 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m-25 1h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m5 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m-28 1h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m7 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m-18 1h1v1h-1z m6 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m4 0h1v1h-1z m1 0h1v1h-1z m-15 1h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m-20 1h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m5 0h1v1h-1z m4 0h1v1h-1z m1 0h1v1h-1z m-15 1h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-15 1h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m4 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-19 1h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m4 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-20 1h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m4 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m4 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m-17 1h1v1h-1z m2 0h1v1h-1z m5 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m-27-28h7v1h-7z m0 6h7v1h-7z m0-5h1v5h-1z m6 0h1v5h-1z m-4 1h3v3h-3z m20-2h7v1h-7z m0 6h7v1h-7z m0-5h1v5h-1z m6 0h1v5h-1z m-4 1h3v3h-3z m-24 20h7v1h-7z m0 6h7v1h-7z m0-5h1v5h-1z m6 0h1v5h-1z m-4 1h3v3h-3z",
-                                              "viewBox": [
-                                                0,
-                                                0,
-                                                29,
-                                                29
-                                              ]
-                                            }
-                                          ]
-                                        },
-                                        {
-                                          "type": "frame",
-                                          "id": "a6bWpD",
-                                          "name": "Connect Words",
-                                          "width": "fill_container",
-                                          "layout": "vertical",
-                                          "gap": "$space-sm",
-                                          "children": [
-                                            {
-                                              "type": "text",
-                                              "id": "jCZzx",
-                                              "name": "Connect Says",
-                                              "width": "fill_container",
-                                              "fill": "$text",
-                                              "fontFamily": "$font-ui",
-                                              "fontSize": "$size-body",
-                                              "fontWeight": "$weight-regular",
-                                              "lineHeight": "$leading",
-                                              "content": "Open simpleharness on the phone and scan this code.",
-                                              "textGrowth": "fixed-width"
-                                            },
-                                            {
-                                              "type": "text",
-                                              "id": "xw8I1",
-                                              "name": "Connect Note",
-                                              "width": "fill_container",
-                                              "fill": "$soft",
-                                              "fontFamily": "$font-ui",
-                                              "fontSize": "$size-label",
-                                              "fontWeight": "$weight-regular",
-                                              "lineHeight": "$leading",
-                                              "content": "It works once and for 5 minutes. Whoever scans it can write to your agents and allow what they ask, so show it to nobody.",
-                                              "textGrowth": "fixed-width"
-                                            },
-                                            {
-                                              "type": "text",
-                                              "id": "xNThU",
-                                              "name": "Connect Address",
-                                              "width": "fill_container",
-                                              "fill": "$soft",
-                                              "fontFamily": "$font-ui",
-                                              "fontSize": "$size-label",
-                                              "fontWeight": "$weight-regular",
-                                              "lineHeight": "$leading",
-                                              "content": "Address by hand: 192.168.0.24, code 418 206",
-                                              "textGrowth": "fixed-width"
-                                            }
-                                          ]
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "LnR3L",
-                              "name": "Phones Section",
-                              "width": "fill_container",
-                              "layout": "vertical",
-                              "gap": "$space-sm",
-                              "children": [
-                                {
-                                  "id": "C0pUpN",
-                                  "type": "ref",
-                                  "ref": "lI8qU",
-                                  "name": "Phones Heading",
-                                  "width": "fill_container",
-                                  "descendants": {
-                                    "d15lTV": {
-                                      "content": "Connected phones"
-                                    },
-                                    "G8ZfLZ": {
-                                      "enabled": false
-                                    }
-                                  }
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "My5qE",
-                                  "name": "Phones Card",
-                                  "width": "fill_container",
-                                  "fill": "$raised",
-                                  "cornerRadius": "$radius-xl",
-                                  "layout": "vertical",
-                                  "children": [
-                                    {
-                                      "id": "y9bUn",
-                                      "type": "ref",
-                                      "ref": "v0ENv1",
-                                      "name": "iPhone 17 Row",
-                                      "width": "fill_container",
-                                      "descendants": {
-                                        "h3KqLy": {
-                                          "content": "iPhone 17"
-                                        },
-                                        "pzVEJ": {
-                                          "enabled": true,
-                                          "content": "Connected now"
-                                        },
-                                        "MTGop": {
-                                          "enabled": false
-                                        },
-                                        "aLNkQ": {
-                                          "enabled": true
-                                        }
-                                      }
-                                    },
-                                    {
-                                      "id": "k8UrWp",
-                                      "type": "ref",
-                                      "ref": "v0ENv1",
-                                      "name": "Old iPhone Row",
-                                      "width": "fill_container",
-                                      "descendants": {
-                                        "h3KqLy": {
-                                          "content": "Old iPhone"
-                                        },
-                                        "pzVEJ": {
-                                          "enabled": true,
-                                          "content": "Last here on 12 December"
-                                        },
-                                        "MTGop": {
-                                          "enabled": false
-                                        },
-                                        "aLNkQ": {
-                                          "enabled": true
-                                        }
-                                      }
-                                    }
-                                  ]
-                                }
-                              ]
-                            }
-                          ]
-                        }
-                      ]
-                    }
-                  ]
-                }
-              ]
             }
           ]
         },
@@ -244389,6 +244066,1535 @@
             },
             {
               "id": "nCvKz",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "KzcJ9",
+          "x": 0,
+          "y": 2000,
+          "name": "Enter the Code",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$frame",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "SQYwL",
+              "x": 16,
+              "y": 140,
+              "name": "Code Entry",
+              "width": 370,
+              "layout": "vertical",
+              "gap": "$space-lg",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "slsqM",
+                  "name": "Where It Is",
+                  "width": "fill_container",
+                  "padding": [
+                    0,
+                    "$phone-margin"
+                  ],
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "SoCgb",
+                      "name": "Where It Is Text",
+                      "width": "fill_container",
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-body",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "In simpleharness on a computer, open Settings, Devices, “Add device”, and type the line under “Relay and code”.",
+                      "textGrowth": "fixed-width"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "U2Utlc",
+                  "name": "Code Field",
+                  "width": "fill_container",
+                  "height": 52,
+                  "stroke": "$focus",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "fill": "$panel",
+                  "cornerRadius": "$phone-radius-group",
+                  "gap": 1,
+                  "padding": [
+                    0,
+                    "$phone-margin"
+                  ],
+                  "alignItems": "center",
+                  "clip": true,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "gQksB",
+                      "name": "Code Text",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-body",
+                      "fontWeight": "$weight-regular",
+                      "content": "relay.kim.dev/418206"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "dqEUj",
+                      "name": "Code Cursor",
+                      "width": 2,
+                      "height": 22,
+                      "fill": "$link",
+                      "cornerRadius": "$radius-full"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "GbpP9",
+              "type": "ref",
+              "ref": "T3JX7",
+              "name": "Navigation Bar",
+              "x": 0,
+              "y": 62,
+              "descendants": {
+                "Xt5wa/Cv1LV": {
+                  "icon": "chevron-left"
+                },
+                "LMlV2": {
+                  "content": "Enter the Code"
+                },
+                "fPIKt": {
+                  "enabled": false
+                },
+                "snNhu": {
+                  "id": "mVzAJ",
+                  "type": "ref",
+                  "ref": "lrt5u",
+                  "name": "Connect",
+                  "descendants": {
+                    "yYsyE": {
+                      "icon": "check"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "LQCla",
+              "type": "ref",
+              "ref": "n7GkiZ",
+              "name": "Keyboard",
+              "x": 0,
+              "y": 542
+            },
+            {
+              "id": "H78Br",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "MBlt9",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "vbq2R",
+          "x": 482,
+          "y": 2000,
+          "name": "Code Refused",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$frame",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "HOzhA",
+              "x": 16,
+              "y": 140,
+              "name": "Code Entry",
+              "width": 370,
+              "layout": "vertical",
+              "gap": "$space-lg",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "ldrFR",
+                  "name": "Where It Is",
+                  "width": "fill_container",
+                  "padding": [
+                    0,
+                    "$phone-margin"
+                  ],
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "YGXyj",
+                      "name": "Where It Is Text",
+                      "width": "fill_container",
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-body",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "In simpleharness on a computer, open Settings, Devices, “Add device”, and type the line under “Relay and code”.",
+                      "textGrowth": "fixed-width"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "YFBpd",
+                  "name": "Code Field",
+                  "width": "fill_container",
+                  "height": 52,
+                  "stroke": "$attention",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "fill": "$panel",
+                  "cornerRadius": "$phone-radius-group",
+                  "gap": 1,
+                  "padding": [
+                    0,
+                    "$phone-margin"
+                  ],
+                  "alignItems": "center",
+                  "clip": true,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "A1Cso",
+                      "name": "Code Text",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-body",
+                      "fontWeight": "$weight-regular",
+                      "content": "relay.kim.dev/418260"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "G3C64",
+                      "name": "Code Cursor",
+                      "width": 2,
+                      "height": 22,
+                      "fill": "$link",
+                      "cornerRadius": "$radius-full"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "EFPKS",
+                  "name": "Refusal",
+                  "width": "fill_container",
+                  "padding": [
+                    0,
+                    "$phone-margin"
+                  ],
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "A3Pwq",
+                      "name": "Refusal Text",
+                      "width": "fill_container",
+                      "fill": "$attention",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-subhead",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "This code is wrong or used up. If the computer no longer shows it, choose “New code” there.",
+                      "textGrowth": "fixed-width"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "X1m3cn",
+              "type": "ref",
+              "ref": "T3JX7",
+              "name": "Navigation Bar",
+              "x": 0,
+              "y": 62,
+              "descendants": {
+                "Xt5wa/Cv1LV": {
+                  "icon": "chevron-left"
+                },
+                "LMlV2": {
+                  "content": "Enter the Code"
+                },
+                "fPIKt": {
+                  "enabled": false
+                },
+                "snNhu": {
+                  "id": "afVBB",
+                  "type": "ref",
+                  "ref": "lrt5u",
+                  "name": "Connect",
+                  "descendants": {
+                    "yYsyE": {
+                      "icon": "check"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "F9sWI",
+              "type": "ref",
+              "ref": "n7GkiZ",
+              "name": "Keyboard",
+              "x": 0,
+              "y": 542
+            },
+            {
+              "id": "E7RQX",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "r14cN",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "UxQuu",
+          "x": 1446,
+          "y": 2000,
+          "name": "Connecting",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$frame",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "zVMQh",
+              "x": 32,
+              "y": 230,
+              "name": "Connecting Words",
+              "width": 338,
+              "layout": "vertical",
+              "gap": "$space-md",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "V5epf",
+                  "name": "Connecting Symbol",
+                  "width": 56,
+                  "height": 56,
+                  "library": "lucide",
+                  "icon": "loader",
+                  "fill": "$soft"
+                },
+                {
+                  "type": "frame",
+                  "id": "CeFg7",
+                  "name": "Air",
+                  "width": 1,
+                  "height": 8
+                },
+                {
+                  "type": "text",
+                  "id": "yI7mi",
+                  "name": "Connecting Title",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-title-2",
+                  "fontWeight": "$weight-semibold",
+                  "lineHeight": 1.3,
+                  "textAlign": "center",
+                  "content": "Connecting",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "TWLM7",
+                  "name": "Connecting Text",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-body",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": 1.3,
+                  "textAlign": "center",
+                  "content": "Over relay.kim.dev. This takes a moment.",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "id": "TYt6x",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              },
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "q6N3V",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            },
+            {
+              "id": "yUAU5",
+              "type": "ref",
+              "ref": "e9dFDP",
+              "name": "Cancel",
+              "x": 32,
+              "y": 784,
+              "width": 338,
+              "descendants": {
+                "KPnXY": {
+                  "content": "Cancel"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "XDNIw",
+          "x": 1928,
+          "y": 2000,
+          "name": "Scanned Code Refused",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$frame",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "Tc2Yd",
+              "x": 32,
+              "y": 230,
+              "name": "Refused Words",
+              "width": 338,
+              "layout": "vertical",
+              "gap": "$space-md",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "NcntF",
+                  "name": "Refused Symbol",
+                  "width": 56,
+                  "height": 56,
+                  "library": "lucide",
+                  "icon": "qr-code",
+                  "fill": "$soft"
+                },
+                {
+                  "type": "frame",
+                  "id": "dsS1h",
+                  "name": "Air",
+                  "width": 1,
+                  "height": 8
+                },
+                {
+                  "type": "text",
+                  "id": "AsTIY",
+                  "name": "Refused Title",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-title-2",
+                  "fontWeight": "$weight-semibold",
+                  "lineHeight": 1.3,
+                  "textAlign": "center",
+                  "content": "This Code No Longer Works",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "Y7FZe",
+                  "name": "Refused Text",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-body",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": 1.3,
+                  "textAlign": "center",
+                  "content": "It works once and for 10 minutes. Choose “New code” on the computer and scan it.",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "id": "PrqEM",
+              "type": "ref",
+              "ref": "bg2Tq",
+              "name": "Scan Again",
+              "width": 338,
+              "x": 32,
+              "y": 726,
+              "descendants": {
+                "KCJoH": {
+                  "content": "Scan Again"
+                }
+              }
+            },
+            {
+              "id": "BzJti",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              },
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "i8LOK",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            },
+            {
+              "id": "BhtdS",
+              "type": "ref",
+              "ref": "e9dFDP",
+              "name": "By Hand",
+              "x": 32,
+              "y": 784,
+              "width": 338,
+              "descendants": {
+                "KPnXY": {
+                  "content": "Enter by Hand"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "FGgGI",
+          "x": 964,
+          "y": 2000,
+          "name": "Typed Relay not Reached",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$frame",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "qpFMV",
+              "x": 16,
+              "y": 140,
+              "name": "Code Entry",
+              "width": 370,
+              "layout": "vertical",
+              "gap": "$space-lg",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "sebEa",
+                  "name": "Where It Is",
+                  "width": "fill_container",
+                  "padding": [
+                    0,
+                    "$phone-margin"
+                  ],
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "dMPPC",
+                      "name": "Where It Is Text",
+                      "width": "fill_container",
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-body",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "In simpleharness on a computer, open Settings, Devices, “Add device”, and type the line under “Relay and code”.",
+                      "textGrowth": "fixed-width"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "XTaXK",
+                  "name": "Code Field",
+                  "width": "fill_container",
+                  "height": 52,
+                  "stroke": "$attention",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "fill": "$panel",
+                  "cornerRadius": "$phone-radius-group",
+                  "gap": 1,
+                  "padding": [
+                    0,
+                    "$phone-margin"
+                  ],
+                  "alignItems": "center",
+                  "clip": true,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "L8N5d",
+                      "name": "Code Text",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-body",
+                      "fontWeight": "$weight-regular",
+                      "content": "relay.kin.dev/418206"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "Jb57h",
+                      "name": "Code Cursor",
+                      "width": 2,
+                      "height": 22,
+                      "fill": "$link",
+                      "cornerRadius": "$radius-full"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "VAdLc",
+                  "name": "Refusal",
+                  "width": "fill_container",
+                  "padding": [
+                    0,
+                    "$phone-margin"
+                  ],
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "Wvc1R",
+                      "name": "Refusal Text",
+                      "width": "fill_container",
+                      "fill": "$attention",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-subhead",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "relay.kin.dev doesn’t answer. Is the address right, and is this iPhone online?",
+                      "textGrowth": "fixed-width"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "h5xqJC",
+              "type": "ref",
+              "ref": "T3JX7",
+              "name": "Navigation Bar",
+              "x": 0,
+              "y": 62,
+              "descendants": {
+                "Xt5wa/Cv1LV": {
+                  "icon": "chevron-left"
+                },
+                "LMlV2": {
+                  "content": "Enter the Code"
+                },
+                "fPIKt": {
+                  "enabled": false
+                },
+                "snNhu": {
+                  "id": "o0UbHM",
+                  "type": "ref",
+                  "ref": "lrt5u",
+                  "name": "Connect",
+                  "descendants": {
+                    "yYsyE": {
+                      "icon": "check"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "gw6jQ",
+              "type": "ref",
+              "ref": "n7GkiZ",
+              "name": "Keyboard",
+              "x": 0,
+              "y": 542
+            },
+            {
+              "id": "NBKNz",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "UXJAU",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "PIM4T",
+          "x": 2892,
+          "y": 2000,
+          "name": "Camera not Allowed",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$frame",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "vBc2P",
+              "x": 32,
+              "y": 230,
+              "name": "No Camera Words",
+              "width": 338,
+              "layout": "vertical",
+              "gap": "$space-md",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "nqCHn",
+                  "name": "No Camera Symbol",
+                  "width": 56,
+                  "height": 56,
+                  "library": "lucide",
+                  "icon": "camera-off",
+                  "fill": "$soft"
+                },
+                {
+                  "type": "frame",
+                  "id": "KcbcF",
+                  "name": "Air",
+                  "width": 1,
+                  "height": 8
+                },
+                {
+                  "type": "text",
+                  "id": "i0IqX",
+                  "name": "No Camera Title",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-title-2",
+                  "fontWeight": "$weight-semibold",
+                  "lineHeight": 1.3,
+                  "textAlign": "center",
+                  "content": "No Access to the Camera",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "k2B1Lq",
+                  "name": "No Camera Text",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-body",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": 1.3,
+                  "textAlign": "center",
+                  "content": "To scan the code, allow the camera for simpleharness in Settings of the iPhone.",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "id": "HWBsy",
+              "type": "ref",
+              "ref": "bg2Tq",
+              "name": "Open Settings",
+              "width": 338,
+              "x": 32,
+              "y": 726,
+              "descendants": {
+                "KCJoH": {
+                  "content": "Open Settings"
+                }
+              }
+            },
+            {
+              "id": "VAYzd",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              },
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "Ana4I",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            },
+            {
+              "id": "n4kTU",
+              "type": "ref",
+              "ref": "e9dFDP",
+              "name": "By Hand",
+              "width": 338,
+              "x": 32,
+              "y": 784,
+              "descendants": {
+                "KPnXY": {
+                  "content": "Enter by Hand"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "N5TRNt",
+          "x": 3374,
+          "y": 2000,
+          "name": "Scan Another Program’s Code",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "#000000",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "rectangle",
+              "id": "e6SvJ",
+              "x": 0,
+              "y": 0,
+              "name": "Camera",
+              "width": 402,
+              "height": 874,
+              "fill": {
+                "type": "gradient",
+                "gradientType": "linear",
+                "enabled": true,
+                "rotation": 160,
+                "size": {
+                  "height": 1
+                },
+                "colors": [
+                  {
+                    "color": "#3B3A36",
+                    "position": 0
+                  },
+                  {
+                    "color": "#161615",
+                    "position": 1
+                  }
+                ]
+              }
+            },
+            {
+              "type": "frame",
+              "id": "cxphC",
+              "x": 86,
+              "y": 292,
+              "name": "Seen Screen",
+              "width": 230,
+              "height": 230,
+              "fill": "#FCFCFA",
+              "cornerRadius": "$phone-radius-bubble",
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "path",
+                  "id": "TUcd0",
+                  "name": "QR Code",
+                  "flipX": true,
+                  "flipY": true,
+                  "width": 180,
+                  "height": 180,
+                  "fill": "#141413",
+                  "geometry": "M9 0h1v1h-1z m7 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-11 1h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m5 0h1v1h-1z m3 0h1v1h-1z m-11 1h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m7 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m-11 1h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-10 1h1v1h-1z m3 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m-12 1h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m5 0h1v1h-1z m2 0h1v1h-1z m-10 1h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m-12 1h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-19 1h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m6 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m-22 1h1v1h-1z m4 0h1v1h-1z m1 0h1v1h-1z m4 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-24 1h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m4 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-26 1h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m4 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-28 1h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m5 0h1v1h-1z m1 0h1v1h-1z m4 0h1v1h-1z m-26 1h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m8 0h1v1h-1z m9 0h1v1h-1z m-21 1h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m4 0h1v1h-1z m4 0h1v1h-1z m3 0h1v1h-1z m-28 1h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m11 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m5 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m-26 1h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m-17 1h1v1h-1z m2 0h1v1h-1z m5 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m3 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m-25 1h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m6 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m-25 1h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m5 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m-28 1h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m7 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m-18 1h1v1h-1z m6 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m4 0h1v1h-1z m1 0h1v1h-1z m-15 1h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m-20 1h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m5 0h1v1h-1z m4 0h1v1h-1z m1 0h1v1h-1z m-15 1h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-15 1h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m4 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-19 1h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m4 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m-20 1h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m4 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m4 0h1v1h-1z m1 0h1v1h-1z m2 0h1v1h-1z m-17 1h1v1h-1z m2 0h1v1h-1z m5 0h1v1h-1z m2 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m1 0h1v1h-1z m3 0h1v1h-1z m-27-28h7v1h-7z m0 6h7v1h-7z m0-5h1v5h-1z m6 0h1v5h-1z m-4 1h3v3h-3z m20-2h7v1h-7z m0 6h7v1h-7z m0-5h1v5h-1z m6 0h1v5h-1z m-4 1h3v3h-3z m-24 20h7v1h-7z m0 6h7v1h-7z m0-5h1v5h-1z m6 0h1v5h-1z m-4 1h3v3h-3z",
+                  "viewBox": [
+                    0,
+                    0,
+                    29,
+                    29
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "id": "ZDFGi",
+              "x": 66,
+              "y": 272,
+              "name": "Finder",
+              "width": 270,
+              "height": 270,
+              "stroke": "#FFFFFF",
+              "strokeWidth": 3,
+              "strokeAlignment": "inner",
+              "cornerRadius": 36
+            },
+            {
+              "type": "frame",
+              "id": "RdA5v",
+              "x": 32,
+              "y": 582,
+              "name": "Scan Words",
+              "width": 338,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "SPFxk",
+                  "name": "Scan Text",
+                  "width": "fill_container",
+                  "fill": "#FFFFFF",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-body",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": 1.3,
+                  "textAlign": "center",
+                  "content": "This code is not from simpleharness. Scan the one under “Add device”.",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "id": "N6jm7E",
+              "type": "ref",
+              "ref": "wQThG",
+              "name": "Close",
+              "x": 16,
+              "y": 66,
+              "descendants": {
+                "Cv1LV": {
+                  "icon": "x"
+                }
+              }
+            },
+            {
+              "id": "k1Sg4",
+              "type": "ref",
+              "ref": "wQThG",
+              "name": "Torch",
+              "x": 342,
+              "y": 66,
+              "descendants": {
+                "Cv1LV": {
+                  "icon": "flashlight"
+                }
+              }
+            },
+            {
+              "id": "RK7oj",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              },
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "tMlWg",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "z3uSu4",
+          "x": 2410,
+          "y": 1000,
+          "name": "Disconnect This iPhone",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$frame",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "Q7e5qA",
+              "x": 16,
+              "y": 132,
+              "name": "Settings List",
+              "width": 370,
+              "layout": "vertical",
+              "gap": "$space-xl",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "WhbWd",
+                  "name": "Computer Group",
+                  "width": "fill_container",
+                  "fill": "$panel",
+                  "cornerRadius": "$phone-radius-group",
+                  "layout": "vertical",
+                  "clip": true,
+                  "children": [
+                    {
+                      "id": "zQZhF",
+                      "type": "ref",
+                      "ref": "MHxdv",
+                      "name": "STUDIO",
+                      "width": "fill_container",
+                      "descendants": {
+                        "WYpCc": {
+                          "icon": "monitor"
+                        },
+                        "cTvGu": {
+                          "content": "STUDIO"
+                        },
+                        "vDTwt": {
+                          "content": "Connected"
+                        },
+                        "Nv9WC": {
+                          "enabled": false,
+                          "icon": "chevron-right"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "Boh3M",
+                  "name": "Notices Group",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "L0QAFX",
+                      "name": "Notices Group Rows",
+                      "width": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$phone-radius-group",
+                      "layout": "vertical",
+                      "clip": true,
+                      "children": [
+                        {
+                          "id": "deXK9",
+                          "type": "ref",
+                          "ref": "RypuQ",
+                          "name": "Notices Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "VGGKt": {
+                              "icon": "bell"
+                            },
+                            "TSQM4": {
+                              "content": "Notices"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "OItHN",
+                      "name": "Notices Group Note",
+                      "width": "fill_container",
+                      "padding": [
+                        0,
+                        "$phone-margin"
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "e2Yyat",
+                          "name": "Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-footnote",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": 1.3,
+                          "content": "When an agent needs you or is done.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "V6stmD",
+                  "name": "Relay Group",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "fnnUA",
+                      "name": "Relay Group Rows",
+                      "width": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$phone-radius-group",
+                      "layout": "vertical",
+                      "clip": true,
+                      "children": [
+                        {
+                          "id": "qiTAy",
+                          "type": "ref",
+                          "ref": "MHxdv",
+                          "name": "Relay Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "WYpCc": {
+                              "icon": "server"
+                            },
+                            "cTvGu": {
+                              "content": "Relay"
+                            },
+                            "vDTwt": {
+                              "content": "relay.kim.dev"
+                            },
+                            "Nv9WC": {
+                              "enabled": false
+                            }
+                          }
+                        },
+                        {
+                          "id": "OvTA7",
+                          "type": "ref",
+                          "ref": "MHxdv",
+                          "name": "This iPhone Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "WYpCc": {
+                              "icon": "hand"
+                            },
+                            "cTvGu": {
+                              "content": "This iPhone"
+                            },
+                            "vDTwt": {
+                              "content": "May look and act"
+                            },
+                            "Nv9WC": {
+                              "enabled": false
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "S9CAA",
+                      "name": "Relay Group Note",
+                      "width": "fill_container",
+                      "padding": [
+                        0,
+                        "$phone-margin"
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "qyWMo",
+                          "name": "Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-footnote",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": 1.3,
+                          "content": "What this iPhone may do is chosen on a computer, in Settings, Devices.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "oQdRB",
+                  "name": "Face ID",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "IObmu",
+                      "name": "Face ID Group",
+                      "width": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$phone-radius-group",
+                      "layout": "vertical",
+                      "clip": true,
+                      "children": [
+                        {
+                          "id": "Fu9aZ",
+                          "type": "ref",
+                          "ref": "RypuQ",
+                          "name": "Face ID to allow",
+                          "width": "fill_container",
+                          "descendants": {
+                            "VGGKt": {
+                              "icon": "scan-face"
+                            },
+                            "TSQM4": {
+                              "content": "Face ID to allow"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "MqeU5",
+                      "name": "Foot",
+                      "width": "fill_container",
+                      "padding": [
+                        0,
+                        "$phone-margin"
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "WPGgU",
+                          "name": "Foot Text",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-footnote",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": 1.3,
+                          "content": "Asked before a command is allowed or a plan accepted.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "ynKFa",
+                  "name": "Look",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "wo78A",
+                      "name": "Look Group",
+                      "width": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$phone-radius-group",
+                      "layout": "vertical",
+                      "clip": true,
+                      "children": [
+                        {
+                          "id": "W6Gx7U",
+                          "type": "ref",
+                          "ref": "MHxdv",
+                          "name": "Appearance",
+                          "width": "fill_container",
+                          "descendants": {
+                            "WYpCc": {
+                              "icon": "moon"
+                            },
+                            "cTvGu": {
+                              "content": "Appearance"
+                            },
+                            "vDTwt": {
+                              "content": "Automatic"
+                            },
+                            "Nv9WC": {
+                              "enabled": true,
+                              "icon": "chevrons-up-down"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "M9RO85",
+                      "name": "Foot",
+                      "width": "fill_container",
+                      "padding": [
+                        0,
+                        "$phone-margin"
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "fPrvg",
+                          "name": "Foot Text",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-footnote",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": 1.3,
+                          "content": "Size of text comes from Settings of the iPhone.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "N6uw0V",
+                  "type": "ref",
+                  "ref": "e9dFDP",
+                  "name": "Disconnect",
+                  "width": "fill_container",
+                  "descendants": {
+                    "KPnXY": {
+                      "fill": "$removed",
+                      "content": "Disconnect This iPhone"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "mNwmQ",
+              "type": "ref",
+              "ref": "T3JX7",
+              "name": "Navigation Bar",
+              "x": 0,
+              "y": 62,
+              "descendants": {
+                "Xt5wa/Cv1LV": {
+                  "icon": "chevron-left"
+                },
+                "LMlV2": {
+                  "content": "Settings"
+                },
+                "fPIKt": {
+                  "enabled": false
+                },
+                "snNhu": {
+                  "opacity": 0
+                }
+              }
+            },
+            {
+              "id": "imhZ8",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              },
+              "x": 0,
+              "y": 0
+            },
+            {
+              "type": "rectangle",
+              "id": "u9sms",
+              "x": 0,
+              "y": 0,
+              "name": "Scrim",
+              "width": 402,
+              "height": 874,
+              "fill": "$scrim"
+            },
+            {
+              "type": "frame",
+              "id": "BmM0O",
+              "x": 0,
+              "y": 546,
+              "name": "Sheet",
+              "width": 402,
+              "height": 328,
+              "fill": "$raised",
+              "cornerRadius": [
+                "$phone-radius-sheet",
+                "$phone-radius-sheet",
+                55,
+                55
+              ],
+              "layout": "vertical",
+              "gap": "$space-lg",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "Ip1RE",
+                  "type": "ref",
+                  "ref": "DPK7F",
+                  "name": "Sheet Head",
+                  "descendants": {
+                    "ac5P2/Cv1LV": {
+                      "icon": "x"
+                    },
+                    "T0g1e": {
+                      "content": "Disconnect This iPhone?"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "DebaZ",
+                  "name": "Sheet Content",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "layout": "vertical",
+                  "gap": "$space-md",
+                  "padding": [
+                    0,
+                    "$phone-margin",
+                    50,
+                    "$phone-margin"
+                  ],
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "V7YLf",
+                      "name": "Says",
+                      "width": "fill_container",
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-subhead",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "It no longer sees your computers, and what it has loaded is deleted here. The agents go on. To come back it needs a new code from a computer.",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "OTxh4",
+                      "name": "Rest",
+                      "width": 1,
+                      "height": "fill_container"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "o4clAK",
+                      "name": "Sheet Buttons",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 10,
+                      "children": [
+                        {
+                          "id": "XngAp",
+                          "type": "ref",
+                          "ref": "bg2Tq",
+                          "name": "Cancel",
+                          "width": "fill_container",
+                          "descendants": {
+                            "KCJoH": {
+                              "content": "Cancel"
+                            }
+                          }
+                        },
+                        {
+                          "id": "heKPh",
+                          "type": "ref",
+                          "ref": "e9dFDP",
+                          "name": "Disconnect",
+                          "width": "fill_container",
+                          "descendants": {
+                            "KPnXY": {
+                              "fill": "$removed",
+                              "content": "Disconnect"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "maOVD",
               "type": "ref",
               "ref": "vLiVh",
               "name": "Home Indicator",
@@ -252137,499 +253343,8 @@
       "children": [
         {
           "type": "frame",
-          "id": "olAtL",
-          "x": 0,
-          "y": 0,
-          "name": "Add to the Home Screen",
-          "theme": {
-            "mode": "dark"
-          },
-          "width": 402,
-          "height": 874,
-          "fill": "$frame",
-          "cornerRadius": 55,
-          "layout": "none",
-          "clip": true,
-          "children": [
-            {
-              "type": "frame",
-              "id": "XlZFz",
-              "x": 32,
-              "y": 200,
-              "name": "Words",
-              "width": 338,
-              "layout": "vertical",
-              "gap": "$space-md",
-              "alignItems": "center",
-              "children": [
-                {
-                  "type": "icon",
-                  "id": "pitsL",
-                  "name": "Symbol",
-                  "width": 56,
-                  "height": 56,
-                  "library": "lucide",
-                  "icon": "square-plus",
-                  "fill": "$soft"
-                },
-                {
-                  "type": "frame",
-                  "id": "IASHf",
-                  "name": "Air",
-                  "width": 1,
-                  "height": 8
-                },
-                {
-                  "type": "text",
-                  "id": "ADO9E",
-                  "name": "Title",
-                  "width": "fill_container",
-                  "fill": "$text",
-                  "fontFamily": "$font-ui",
-                  "fontSize": "$phone-title-2",
-                  "fontWeight": "$weight-semibold",
-                  "lineHeight": 1.3,
-                  "textAlign": "center",
-                  "content": "Put It on Your Home Screen",
-                  "textGrowth": "fixed-width"
-                },
-                {
-                  "type": "text",
-                  "id": "Nvv6m",
-                  "name": "Text",
-                  "width": "fill_container",
-                  "fill": "$soft",
-                  "fontFamily": "$font-ui",
-                  "fontSize": "$phone-body",
-                  "fontWeight": "$weight-regular",
-                  "lineHeight": 1.3,
-                  "textAlign": "center",
-                  "content": "Only from there can it tell you when an agent needs you.",
-                  "textGrowth": "fixed-width"
-                }
-              ]
-            },
-            {
-              "id": "P8dWj",
-              "type": "ref",
-              "ref": "djfFD",
-              "name": "Status Bar",
-              "x": 0,
-              "y": 0,
-              "theme": {
-                "mode": "dark"
-              },
-              "descendants": {
-                "RdyhB": {
-                  "content": "14:23"
-                }
-              }
-            },
-            {
-              "id": "l2ChSf",
-              "type": "ref",
-              "ref": "vLiVh",
-              "name": "Home Indicator",
-              "x": 0,
-              "y": 840
-            },
-            {
-              "type": "frame",
-              "id": "HfRRM",
-              "x": 32,
-              "y": 470,
-              "name": "Steps",
-              "width": 338,
-              "fill": "$panel",
-              "cornerRadius": "$phone-radius-group",
-              "layout": "vertical",
-              "gap": "$space-lg",
-              "padding": "$phone-margin",
-              "children": [
-                {
-                  "type": "frame",
-                  "id": "F7ZZh",
-                  "name": "Step 1",
-                  "width": "fill_container",
-                  "gap": "$space-md",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "K0zHU",
-                      "name": "Step Number",
-                      "width": 12,
-                      "fill": "$soft",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-body",
-                      "fontWeight": "$weight-regular",
-                      "lineHeight": 1.3,
-                      "content": "1",
-                      "textGrowth": "fixed-width"
-                    },
-                    {
-                      "type": "text",
-                      "id": "ORSPH",
-                      "name": "Step Words",
-                      "width": "fill_container",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-body",
-                      "fontWeight": "$weight-regular",
-                      "lineHeight": 1.3,
-                      "content": "In Safari tap … at the bottom, then Share",
-                      "textGrowth": "fixed-width"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "h6p7v",
-                  "name": "Step 2",
-                  "width": "fill_container",
-                  "gap": "$space-md",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "C2icn",
-                      "name": "Step Number",
-                      "width": 12,
-                      "fill": "$soft",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-body",
-                      "fontWeight": "$weight-regular",
-                      "lineHeight": 1.3,
-                      "content": "2",
-                      "textGrowth": "fixed-width"
-                    },
-                    {
-                      "type": "text",
-                      "id": "U4Im2",
-                      "name": "Step Words",
-                      "width": "fill_container",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-body",
-                      "fontWeight": "$weight-regular",
-                      "lineHeight": 1.3,
-                      "content": "Choose “Add to Home Screen”",
-                      "textGrowth": "fixed-width"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "yvSLO",
-                  "name": "Step 3",
-                  "width": "fill_container",
-                  "gap": "$space-md",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "qyVMi",
-                      "name": "Step Number",
-                      "width": 12,
-                      "fill": "$soft",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-body",
-                      "fontWeight": "$weight-regular",
-                      "lineHeight": 1.3,
-                      "content": "3",
-                      "textGrowth": "fixed-width"
-                    },
-                    {
-                      "type": "text",
-                      "id": "zCNkF",
-                      "name": "Step Words",
-                      "width": "fill_container",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-body",
-                      "fontWeight": "$weight-regular",
-                      "lineHeight": 1.3,
-                      "content": "Open simpleharness from the Home Screen",
-                      "textGrowth": "fixed-width"
-                    }
-                  ]
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "frame",
-          "id": "h4pv8",
-          "x": 482,
-          "y": 0,
-          "name": "Enter the Code",
-          "theme": {
-            "mode": "dark"
-          },
-          "width": 402,
-          "height": 874,
-          "fill": "$frame",
-          "cornerRadius": 55,
-          "layout": "none",
-          "clip": true,
-          "children": [
-            {
-              "type": "frame",
-              "id": "jhDAz",
-              "x": 32,
-              "y": 230,
-              "name": "Words",
-              "width": 338,
-              "layout": "vertical",
-              "gap": "$space-md",
-              "alignItems": "center",
-              "children": [
-                {
-                  "type": "icon",
-                  "id": "GYyeD",
-                  "name": "Symbol",
-                  "width": 56,
-                  "height": 56,
-                  "library": "lucide",
-                  "icon": "monitor-smartphone",
-                  "fill": "$soft"
-                },
-                {
-                  "type": "frame",
-                  "id": "GBzwc",
-                  "name": "Air",
-                  "width": 1,
-                  "height": 8
-                },
-                {
-                  "type": "text",
-                  "id": "yhrvm",
-                  "name": "Title",
-                  "width": "fill_container",
-                  "fill": "$text",
-                  "fontFamily": "$font-ui",
-                  "fontSize": "$phone-title-2",
-                  "fontWeight": "$weight-semibold",
-                  "lineHeight": 1.3,
-                  "textAlign": "center",
-                  "content": "Connect This iPhone",
-                  "textGrowth": "fixed-width"
-                },
-                {
-                  "type": "text",
-                  "id": "UQvV6",
-                  "name": "Relay Address",
-                  "fill": "$text",
-                  "fontFamily": "$font-ui",
-                  "fontSize": "$phone-body",
-                  "fontWeight": "$weight-medium",
-                  "content": "relay.kim.dev"
-                },
-                {
-                  "type": "text",
-                  "id": "O3K5c",
-                  "name": "Text",
-                  "width": "fill_container",
-                  "fill": "$soft",
-                  "fontFamily": "$font-ui",
-                  "fontSize": "$phone-body",
-                  "fontWeight": "$weight-regular",
-                  "lineHeight": 1.3,
-                  "textAlign": "center",
-                  "content": "On a computer open Settings, Devices, choose “Add device”, and type the code that it shows.",
-                  "textGrowth": "fixed-width"
-                }
-              ]
-            },
-            {
-              "type": "frame",
-              "id": "vRFQY",
-              "x": 32,
-              "y": 500,
-              "name": "Code Boxes",
-              "width": 338,
-              "height": 60,
-              "gap": "$space-sm",
-              "justifyContent": "center",
-              "alignItems": "center",
-              "children": [
-                {
-                  "type": "frame",
-                  "id": "wmN1W",
-                  "name": "Digit 1",
-                  "width": 46,
-                  "height": 58,
-                  "stroke": "$line",
-                  "strokeWidth": 1,
-                  "strokeAlignment": "inner",
-                  "fill": "$panel",
-                  "cornerRadius": "$radius-xl",
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "BsHjM",
-                      "name": "Digit",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-title-2",
-                      "fontWeight": "$weight-medium",
-                      "content": "4"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "hT1CJ",
-                  "name": "Digit 2",
-                  "width": 46,
-                  "height": 58,
-                  "stroke": "$line",
-                  "strokeWidth": 1,
-                  "strokeAlignment": "inner",
-                  "fill": "$panel",
-                  "cornerRadius": "$radius-xl",
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "p2BGvP",
-                      "name": "Digit",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-title-2",
-                      "fontWeight": "$weight-medium",
-                      "content": "1"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "Ra1Pe",
-                  "name": "Digit 3",
-                  "width": 46,
-                  "height": 58,
-                  "stroke": "$line",
-                  "strokeWidth": 1,
-                  "strokeAlignment": "inner",
-                  "fill": "$panel",
-                  "cornerRadius": "$radius-xl",
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "Q4XBR",
-                      "name": "Digit",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-title-2",
-                      "fontWeight": "$weight-medium",
-                      "content": "8"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "sqpd9",
-                  "name": "Digit 4",
-                  "width": 46,
-                  "height": 58,
-                  "stroke": "$line",
-                  "strokeWidth": 1,
-                  "strokeAlignment": "inner",
-                  "fill": "$panel",
-                  "cornerRadius": "$radius-xl",
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "FZkPX",
-                      "name": "Digit",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-title-2",
-                      "fontWeight": "$weight-medium",
-                      "content": "2"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "uTIFN",
-                  "name": "Digit 5",
-                  "width": 46,
-                  "height": 58,
-                  "stroke": "$focus",
-                  "strokeWidth": 1,
-                  "strokeAlignment": "inner",
-                  "fill": "$panel",
-                  "cornerRadius": "$radius-xl",
-                  "justifyContent": "center",
-                  "alignItems": "center"
-                },
-                {
-                  "type": "frame",
-                  "id": "h1Plo",
-                  "name": "Digit 6",
-                  "width": 46,
-                  "height": 58,
-                  "stroke": "$line",
-                  "strokeWidth": 1,
-                  "strokeAlignment": "inner",
-                  "fill": "$panel",
-                  "cornerRadius": "$radius-xl",
-                  "justifyContent": "center",
-                  "alignItems": "center"
-                }
-              ]
-            },
-            {
-              "id": "rCaHU",
-              "type": "ref",
-              "ref": "bg2Tq",
-              "name": "Connect",
-              "x": 32,
-              "y": 726,
-              "width": 338,
-              "opacity": 0.45,
-              "descendants": {
-                "KCJoH": {
-                  "content": "Connect"
-                }
-              }
-            },
-            {
-              "id": "DYObS",
-              "type": "ref",
-              "ref": "djfFD",
-              "name": "Status Bar",
-              "x": 0,
-              "y": 0,
-              "theme": {
-                "mode": "dark"
-              },
-              "descendants": {
-                "RdyhB": {
-                  "content": "14:24"
-                }
-              }
-            },
-            {
-              "id": "J3v6JV",
-              "type": "ref",
-              "ref": "vLiVh",
-              "name": "Home Indicator",
-              "x": 0,
-              "y": 840
-            }
-          ]
-        },
-        {
-          "type": "frame",
           "id": "bDEzV",
-          "x": 1928,
+          "x": 482,
           "y": 0,
           "name": "Who Works on What",
           "theme": {
@@ -253094,7 +253809,7 @@
         {
           "type": "frame",
           "id": "iR3rG",
-          "x": 2410,
+          "x": 964,
           "y": 0,
           "name": "Watching a Chat",
           "theme": {
@@ -253456,7 +254171,7 @@
         {
           "type": "frame",
           "id": "d4dlX",
-          "x": 3374,
+          "x": 1928,
           "y": 0,
           "name": "Mini PC Offline",
           "theme": {
@@ -253920,7 +254635,7 @@
         {
           "type": "frame",
           "id": "dZQhk",
-          "x": 3856,
+          "x": 2410,
           "y": 0,
           "name": "Nobody at Work",
           "theme": {
@@ -254285,7 +255000,7 @@
         {
           "type": "frame",
           "id": "OkM13",
-          "x": 5784,
+          "x": 4338,
           "y": 0,
           "name": "Notice on the Lock Screen",
           "theme": {
@@ -254542,7 +255257,7 @@
         {
           "type": "frame",
           "id": "RefFZ",
-          "x": 6266,
+          "x": 4820,
           "y": 0,
           "name": "Later, Allow from the Phone",
           "theme": {
@@ -256334,35 +257049,6 @@
                                           "content": "Remove"
                                         }
                                       }
-                                    },
-                                    {
-                                      "id": "S85X4W",
-                                      "type": "ref",
-                                      "ref": "v0ENv1",
-                                      "name": "Kim’s iPhone Row",
-                                      "width": "fill_container",
-                                      "descendants": {
-                                        "h3KqLy": {
-                                          "content": "Kim’s iPhone"
-                                        },
-                                        "pzVEJ": {
-                                          "enabled": true,
-                                          "width": "fill_container",
-                                          "content": "Here 2 minutes ago"
-                                        },
-                                        "MTGop": {
-                                          "enabled": true
-                                        },
-                                        "MTGop/WhATw": {
-                                          "content": "May only look"
-                                        },
-                                        "aLNkQ": {
-                                          "enabled": true
-                                        },
-                                        "aLNkQ/eCKuh": {
-                                          "content": "Remove"
-                                        }
-                                      }
                                     }
                                   ]
                                 }
@@ -256536,18 +257222,8 @@
                                   "fontSize": "$size-label",
                                   "fontWeight": "$weight-regular",
                                   "lineHeight": "$leading",
-                                  "content": "Scan this, or open relay.kim.dev in its browser. Then type the code:",
+                                  "content": "Open simpleharness on the phone and scan this. Without the camera, type the line below there.",
                                   "textGrowth": "fixed-width"
-                                },
-                                {
-                                  "type": "text",
-                                  "id": "CDCJk",
-                                  "name": "Phone Code",
-                                  "fill": "$text",
-                                  "fontFamily": "$font-code",
-                                  "fontSize": "$size-heading",
-                                  "fontWeight": "$weight-medium",
-                                  "content": "418 206"
                                 }
                               ]
                             }
@@ -258107,319 +258783,8 @@
         },
         {
           "type": "frame",
-          "id": "yWCBL",
-          "x": 964,
-          "y": 0,
-          "name": "Phone Code Refused",
-          "theme": {
-            "mode": "dark"
-          },
-          "width": 402,
-          "height": 874,
-          "fill": "$frame",
-          "cornerRadius": 55,
-          "layout": "none",
-          "clip": true,
-          "children": [
-            {
-              "type": "frame",
-              "id": "sT1V2",
-              "x": 32,
-              "y": 230,
-              "name": "Words",
-              "width": 338,
-              "layout": "vertical",
-              "gap": "$space-md",
-              "alignItems": "center",
-              "children": [
-                {
-                  "type": "icon",
-                  "id": "UXBNl",
-                  "name": "Symbol",
-                  "width": 56,
-                  "height": 56,
-                  "library": "lucide",
-                  "icon": "monitor-smartphone",
-                  "fill": "$soft"
-                },
-                {
-                  "type": "frame",
-                  "id": "VEltU",
-                  "name": "Air",
-                  "width": 1,
-                  "height": 8
-                },
-                {
-                  "type": "text",
-                  "id": "OQvD6",
-                  "name": "Title",
-                  "width": "fill_container",
-                  "fill": "$text",
-                  "fontFamily": "$font-ui",
-                  "fontSize": "$phone-title-2",
-                  "fontWeight": "$weight-semibold",
-                  "lineHeight": 1.3,
-                  "textAlign": "center",
-                  "content": "Connect This iPhone",
-                  "textGrowth": "fixed-width"
-                },
-                {
-                  "type": "text",
-                  "id": "GHc9f",
-                  "name": "Relay Address",
-                  "fill": "$text",
-                  "fontFamily": "$font-ui",
-                  "fontSize": "$phone-body",
-                  "fontWeight": "$weight-medium",
-                  "content": "relay.kim.dev"
-                },
-                {
-                  "type": "text",
-                  "id": "RAt7N",
-                  "name": "Text",
-                  "width": "fill_container",
-                  "fill": "$soft",
-                  "fontFamily": "$font-ui",
-                  "fontSize": "$phone-body",
-                  "fontWeight": "$weight-regular",
-                  "lineHeight": 1.3,
-                  "textAlign": "center",
-                  "content": "On a computer open Settings, Devices, choose “Add device”, and type the code that it shows.",
-                  "textGrowth": "fixed-width"
-                }
-              ]
-            },
-            {
-              "type": "frame",
-              "id": "OChQV",
-              "x": 32,
-              "y": 500,
-              "name": "Code Boxes",
-              "width": 338,
-              "height": 60,
-              "gap": "$space-sm",
-              "justifyContent": "center",
-              "alignItems": "center",
-              "children": [
-                {
-                  "type": "frame",
-                  "id": "i1mKff",
-                  "name": "Digit 1",
-                  "width": 46,
-                  "height": 58,
-                  "stroke": "$attention",
-                  "strokeWidth": 1,
-                  "strokeAlignment": "inner",
-                  "fill": "$panel",
-                  "cornerRadius": "$radius-xl",
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "oPQbx",
-                      "name": "Digit",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-title-2",
-                      "fontWeight": "$weight-medium",
-                      "content": "4"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "sORRa",
-                  "name": "Digit 2",
-                  "width": 46,
-                  "height": 58,
-                  "stroke": "$attention",
-                  "strokeWidth": 1,
-                  "strokeAlignment": "inner",
-                  "fill": "$panel",
-                  "cornerRadius": "$radius-xl",
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "e1Iz4u",
-                      "name": "Digit",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-title-2",
-                      "fontWeight": "$weight-medium",
-                      "content": "1"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "rRSiS",
-                  "name": "Digit 3",
-                  "width": 46,
-                  "height": 58,
-                  "stroke": "$attention",
-                  "strokeWidth": 1,
-                  "strokeAlignment": "inner",
-                  "fill": "$panel",
-                  "cornerRadius": "$radius-xl",
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "PxtZm",
-                      "name": "Digit",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-title-2",
-                      "fontWeight": "$weight-medium",
-                      "content": "8"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "NXcLs",
-                  "name": "Digit 4",
-                  "width": 46,
-                  "height": 58,
-                  "stroke": "$attention",
-                  "strokeWidth": 1,
-                  "strokeAlignment": "inner",
-                  "fill": "$panel",
-                  "cornerRadius": "$radius-xl",
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "axe0g",
-                      "name": "Digit",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-title-2",
-                      "fontWeight": "$weight-medium",
-                      "content": "2"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "Nchpz",
-                  "name": "Digit 5",
-                  "width": 46,
-                  "height": 58,
-                  "stroke": "$attention",
-                  "strokeWidth": 1,
-                  "strokeAlignment": "inner",
-                  "fill": "$panel",
-                  "cornerRadius": "$radius-xl",
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "hIgwB",
-                      "name": "Digit",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-title-2",
-                      "fontWeight": "$weight-medium",
-                      "content": "0"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "d9IdHi",
-                  "name": "Digit 6",
-                  "width": 46,
-                  "height": 58,
-                  "stroke": "$attention",
-                  "strokeWidth": 1,
-                  "strokeAlignment": "inner",
-                  "fill": "$panel",
-                  "cornerRadius": "$radius-xl",
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "y9SVw",
-                      "name": "Digit",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$phone-title-2",
-                      "fontWeight": "$weight-medium",
-                      "content": "6"
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "id": "Hh792",
-              "type": "ref",
-              "ref": "bg2Tq",
-              "name": "Connect",
-              "width": 338,
-              "x": 32,
-              "y": 726,
-              "opacity": 0.45,
-              "descendants": {
-                "KCJoH": {
-                  "content": "Connect"
-                }
-              }
-            },
-            {
-              "id": "E7nqT6",
-              "type": "ref",
-              "ref": "djfFD",
-              "name": "Status Bar",
-              "x": 0,
-              "y": 0,
-              "theme": {
-                "mode": "dark"
-              },
-              "descendants": {
-                "RdyhB": {
-                  "content": "14:35"
-                }
-              }
-            },
-            {
-              "id": "N6uodW",
-              "type": "ref",
-              "ref": "vLiVh",
-              "name": "Home Indicator",
-              "x": 0,
-              "y": 840
-            },
-            {
-              "type": "text",
-              "id": "pa719",
-              "x": 32,
-              "y": 576,
-              "name": "Refused Says",
-              "width": 338,
-              "fill": "$attention",
-              "fontFamily": "$font-ui",
-              "fontSize": "$phone-subhead",
-              "fontWeight": "$weight-regular",
-              "lineHeight": 1.3,
-              "textAlign": "center",
-              "content": "This code is wrong or has expired. Choose “Add device” on the computer again.",
-              "textGrowth": "fixed-width"
-            }
-          ]
-        },
-        {
-          "type": "frame",
           "id": "Uhp7A",
-          "x": 1446,
+          "x": 0,
           "y": 0,
           "name": "Allow Notices",
           "theme": {
@@ -258547,7 +258912,7 @@
         {
           "type": "frame",
           "id": "ibdWK",
-          "x": 2892,
+          "x": 1446,
           "y": 0,
           "name": "A Chat That Waits for You",
           "theme": {
@@ -258819,7 +259184,7 @@
         {
           "type": "frame",
           "id": "bqOhn",
-          "x": 4338,
+          "x": 2892,
           "y": 0,
           "name": "Phone without a Connection",
           "theme": {
@@ -259256,7 +259621,7 @@
         {
           "type": "frame",
           "id": "l3bGW4",
-          "x": 4820,
+          "x": 3374,
           "y": 0,
           "name": "This iPhone Was Removed",
           "theme": {
@@ -259322,7 +259687,7 @@
                   "fontWeight": "$weight-regular",
                   "lineHeight": 1.3,
                   "textAlign": "center",
-                  "content": "It no longer sees your computers, and what it had shown is deleted here. To connect it again, choose “Add device” on a computer.",
+                  "content": "It no longer sees your computers, and what it had shown is deleted here. To connect it again, choose “Add device” in simpleharness on a computer.",
                   "textGrowth": "fixed-width"
                 }
               ]
@@ -259355,13 +259720,27 @@
               "id": "oKh2L",
               "type": "ref",
               "ref": "bg2Tq",
-              "name": "Enter a Code",
+              "name": "Scan Code",
               "x": 32,
               "y": 726,
               "width": 338,
               "descendants": {
                 "KCJoH": {
-                  "content": "Enter a Code"
+                  "content": "Scan Code"
+                }
+              }
+            },
+            {
+              "id": "Bw85D",
+              "type": "ref",
+              "ref": "e9dFDP",
+              "name": "By Hand",
+              "x": 32,
+              "y": 784,
+              "width": 338,
+              "descendants": {
+                "KPnXY": {
+                  "content": "Enter by Hand"
                 }
               }
             }
@@ -259370,7 +259749,7 @@
         {
           "type": "frame",
           "id": "REt7Y",
-          "x": 5302,
+          "x": 3856,
           "y": 0,
           "name": "Settings on the Phone",
           "theme": {
@@ -259626,6 +260005,75 @@
                           "fontWeight": "$weight-regular",
                           "lineHeight": 1.3,
                           "content": "What this iPhone may do is chosen on a computer, in Settings, Devices.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "L1vAX",
+                  "name": "Look",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "xVnga",
+                      "name": "Look Group",
+                      "width": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$phone-radius-group",
+                      "layout": "vertical",
+                      "clip": true,
+                      "children": [
+                        {
+                          "id": "rp5vv",
+                          "type": "ref",
+                          "ref": "MHxdv",
+                          "name": "Appearance",
+                          "width": "fill_container",
+                          "descendants": {
+                            "WYpCc": {
+                              "icon": "moon"
+                            },
+                            "cTvGu": {
+                              "content": "Appearance"
+                            },
+                            "vDTwt": {
+                              "content": "Automatic"
+                            },
+                            "Nv9WC": {
+                              "enabled": true,
+                              "icon": "chevrons-up-down"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "xue45",
+                      "name": "Foot",
+                      "width": "fill_container",
+                      "padding": [
+                        0,
+                        "$phone-margin"
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "Rm2kw",
+                          "name": "Foot Text",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-footnote",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": 1.3,
+                          "content": "Size of text comes from Settings of the iPhone.",
                           "textGrowth": "fixed-width"
                         }
                       ]
@@ -260440,7 +260888,7 @@
                                         "pzVEJ": {
                                           "enabled": true,
                                           "width": "fill_container",
-                                          "content": "Here 2 minutes ago"
+                                          "content": "Here now"
                                         },
                                         "MTGop": {
                                           "enabled": true
@@ -260585,7 +261033,7 @@
                                   "content": "Kim’s iPhone"
                                 },
                                 "Qx5cF": {
-                                  "enabled": true,
+                                  "enabled": false,
                                   "content": "· Safari"
                                 },
                                 "bp4ui": {
