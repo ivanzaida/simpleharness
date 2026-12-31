@@ -13,7 +13,7 @@ use crate::instructions::project::folders;
 use crate::mcp::servers::{behind, meant_in_role};
 use crate::scripts::uses::fits;
 use crate::tools::log::hash;
-use crate::tools::path::{Place, plain};
+use crate::tools::path::{OwnData, Place, plain};
 
 const PLACES: [&str; 2] = [".claude/agents", ".agents/agents"];
 const LONGEST_DESCRIPTION: usize = 160;
@@ -77,7 +77,7 @@ pub struct RoleFile {
 }
 
 /// Those of the project before the person's own. It blocks.
-pub fn find(project: &Path, trusted: &[PathBuf], data: Option<&Path>, home: Option<&Path>) -> Roles {
+pub fn find(project: &Path, trusted: &[PathBuf], data: Option<&OwnData>, home: Option<&Path>) -> Roles {
   let mut found = Roles::default();
   let mut hear = |name: &str, _: &Path, file: Reached| {
     let Reached::Here(file) = file else { return };

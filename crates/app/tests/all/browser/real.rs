@@ -75,8 +75,9 @@ impl Drop for Folder {
 }
 
 fn browser_in(folder: &Path, stage: &Stage) -> Arc<Browser> {
+  let folder = folder.to_owned();
   Arc::new(Browser::new(
-    folder.to_owned(),
+    move || Some(folder.clone()),
     stage.clock.clone(),
     words().clone(),
     stage.runtime(),
@@ -262,7 +263,10 @@ fn of_chat(screen: &Screen<'_>) -> Arc<OfChat> {
   screen.desk.pages.of(&chat)
 }
 
-fn processes_in(folder: &Path) -> usize {
+#[cfg(windows)]
+pub use system::processes_in as lines_of_processes_in;
+
+pub fn processes_in(folder: &Path) -> usize {
   system::processes_in(folder).len()
 }
 

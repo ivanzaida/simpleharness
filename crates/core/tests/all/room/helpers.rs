@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use futures_util::future::select;
 use simpleharness_core::agent::AgentError;
 use simpleharness_core::process::ProcessError;
-use simpleharness_link::chat::Message;
+use simpleharness_link::chat::{Message, Now};
 use simpleharness_link::commands::Command as Slash;
 use simpleharness_link::helper::{OfHelper, Stage as Stands, Stopper, Terms};
 use simpleharness_link::woken::{Became, Held};
@@ -2657,6 +2657,66 @@ async fn helper_that_the_person_lets_go_on_is_told_of_its_commands_too() {
   is_quiet(&room).await;
   let seen = all_turns(&room, given_to(&office, CLAUDE).len()).await;
   assert_eq!(commands_told_to("Claude Code", &seen), ["the last"]);
+}
+
+async fn is_listed(office: &Office, now: Now, agent: Option<&str>) {
+  in_time(async {
+    loop {
+      let listed = office.parts.chats.all().await.unwrap().remove(0);
+      if (listed.now, listed.agent_at_work.as_deref()) == (now, agent) {
+        return;
+      }
+      tokio::task::yield_now().await;
+    }
+  })
+  .await;
+}
+
+#[tokio::test]
+async fn helper_that_goes_on_after_a_restart_has_the_chat_name_the_agent_it_works_for() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(CODEX, stands_still("h1"));
+  office.cast.plays(CLAUDE, hands_out(vec![in_background("tests")]));
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  until(|| given_to(&office, CODEX).len() == 1).await;
+  is_listed(&office, Now::Working, Some("Claude Code")).await;
+  in_time(room.stop_helper(1)).await;
+  is_quiet(&room).await;
+  is_listed(&office, Now::Idle, None).await;
+  let chat = room.chat().id();
+  drop((room, screen, goes_on));
+
+  let office = office.restart().await;
+  let room = office.open(chat).await;
+  office.cast.plays(CODEX, stands_still("h1"));
+  room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap();
+  is_listed(&office, Now::Working, Some("Claude Code")).await;
+  in_time(room.stop()).await;
+  is_listed(&office, Now::Idle, None).await;
+}
+
+#[tokio::test]
+async fn helper_that_outlasts_the_turn_of_another_agent_has_the_chat_name_its_own() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays_for(CODEX, "Do tests.", stands_still("h1"));
+  office.cast.plays(CLAUDE, hands_out(vec![in_background("tests")]));
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  until(|| given_to(&office, CODEX).len() == 1).await;
+
+  let go = CancellationToken::new();
+  office
+    .cast
+    .plays_for(CODEX, "Something else.", waits_for(&go, "Done.".into()));
+  say(&room, "Something else.", CODEX).await;
+  is_listed(&office, Now::Working, Some("Codex")).await;
+  go.cancel();
+  screen.done().await;
+  is_listed(&office, Now::Working, Some("Claude Code")).await;
+  in_time(room.stop()).await;
 }
 
 #[tokio::test]

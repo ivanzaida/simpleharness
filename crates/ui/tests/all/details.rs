@@ -8,8 +8,8 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::details::{
-  Changes, Context, Environment, Held, HeldFile, HeldFiles, Helpers, OnPress, Press, Server, ServerState, Servers,
-  Tasks, column,
+  self, Changes, Context, Environment, Held, HeldFile, HeldFiles, Helpers, OnPress, Press, Server, ServerState,
+  Servers, Tasks, card_if_any,
 };
 use simpleharness_ui::pane::{GoesOn, Helper, Stands, Task};
 use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
@@ -21,6 +21,10 @@ use crate::support::Screen;
 const REST: Duration = Duration::from_millis(600);
 const MINUTE: u64 = 60_000;
 const WIDE: u32 = 300;
+
+fn column<C: Into<Element>>(cards: impl IntoIterator<Item = C>) -> Element {
+  details::column(cards.into_iter().map(|card| card_if_any(Some(card))))
+}
 
 #[derive(Clone)]
 struct Pressed {

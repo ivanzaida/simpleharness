@@ -9,7 +9,7 @@ use simpleharness_link::changes::Stays;
 use super::super::Version;
 use super::super::kept::{KeptFile, place_of_folder, small};
 use crate::tools::log::hash;
-use crate::tools::path::{Place, Workspace, holds_keys, open};
+use crate::tools::path::{OwnData, Place, Workspace, holds_keys, open};
 use crate::tools::replacement::{is_held, open_to_replace, remove_folder};
 use crate::tools::text::Text;
 use crate::worktrees::is_place;
@@ -22,7 +22,7 @@ const PAUSE: Duration = Duration::from_millis(50);
 pub struct Reach {
   pub project: PathBuf,
   pub trusted: Vec<PathBuf>,
-  pub data: PathBuf,
+  pub data: OwnData,
 }
 
 pub(super) enum Stand {

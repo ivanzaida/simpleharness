@@ -13,18 +13,19 @@ use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::menu::OnPage;
-use simpleharness_ui::sidebar;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{NOT_NOW, Radius, Shade, Space};
 use simpleharness_ui::window::{Around, chrome, title_bar, with_buttons};
 use tokio_util::task::AbortOnDropHandle;
 
+use crate::chat::transcript::SeenLast;
 use crate::chat::{Chat, ChatProps};
 use crate::desk::Desk;
 use crate::first_start::FirstStart;
 use crate::frame::room::focus::way_in;
 use crate::frame::room::over::{LaidOver, PlaceOfPanes, PlaceOver};
-use crate::frame::room::{DETAILS, GAP, Layout, Measure, Part, Stands, View};
+use crate::frame::room::sliding::{Beside, FROM_THE_LEFT, FROM_THE_RIGHT};
+use crate::frame::room::{GAP, Layout, Measure, Part, Stands, View};
 use crate::frame::shortcuts::Shortcuts;
 use crate::frame::size::Keep;
 use crate::frame::title_bar::{ButtonsOfWindow, TitleBar};
@@ -36,6 +37,7 @@ use crate::settings::{Settings, SettingsProps, SettingsSidebar};
 use crate::side::details::{Details, DetailsProps};
 use crate::side::panes::{Panes, PanesProps};
 use crate::sidebar::Sidebar;
+use crate::storage;
 use crate::updates;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -59,6 +61,7 @@ impl Component for Frame {
     let layout = Layout::new(ctx, &desk);
     ctx.provide(layout);
     updates::closes_and_shows_what_changed(ctx, &desk);
+    storage::follows_the_move(ctx, &desk);
     let offers = import::offers_at_start(&desk);
     Self {
       _offers: offers,
@@ -89,22 +92,33 @@ impl Component for Frame {
 struct Middle {
   desk: Desk,
   layout: Layout,
+  seen_last: SeenLast,
 }
 
 impl Component for Middle {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
+    let seen_last = SeenLast::default();
+    ctx.provide(seen_last.clone());
     Self {
       desk: Desk::of(ctx),
       layout: Layout::of(ctx),
+      seen_last,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Self { desk, layout } = self;
+    let Self {
+      desk,
+      layout,
+      seen_last,
+    } = self;
     layout.focus().enters(ctx);
     let (view, laid_over) = (layout.view(), layout.laid_over().get());
+    if view != View::Chat {
+      seen_last.is_nothing();
+    }
     let chat = desk.known.shown().get();
     // Before the runner was ever there the sidebar has nothing that could be pressed, and is dimmed by itself.
     let is_off = desk.known.is_away() && view != View::NothingYet;
@@ -112,23 +126,10 @@ impl Component for Middle {
     let is_shown = has_sidebar || laid_over == Some(Part::Sidebar);
     let sidebar = mount_sidebar(ctx, view, is_off, is_shown);
     let (sidebar, sidebar_over) = beside_or_over(sidebar, has_sidebar);
-    let is_shown = has_details || laid_over == Some(Part::Details);
+    let (covers_details, are_laid_over) = (layout.covers_details(), laid_over == Some(Part::Details));
+    let is_shown = has_details || covers_details || are_laid_over;
     let details = mount_details(ctx, &chat, view, is_off, is_shown);
-    let (details, details_over) = beside_or_over(details, has_details);
-    let sidebar = sidebar.map(|sidebar| {
-      Column::new()
-        .id("place-of-sidebar")
-        .size(sidebar::WIDTH, ALL)
-        .flex_shrink(0.0)
-        .child(sidebar)
-    });
-    let details = details.map(|details| {
-      Column::new()
-        .id("place-of-details")
-        .size(DETAILS, ALL)
-        .flex_shrink(0.0)
-        .child(details)
-    });
+    let (details, details_over) = beside_or_over(details, has_details || covers_details && !are_laid_over);
     let hears = {
       let (pages, chat) = (desk.pages.clone(), chat.clone());
       move |event: KeyboardEvent| {
@@ -137,6 +138,16 @@ impl Component for Middle {
         }
       }
     };
+    let stands = layout.fit().get().panes;
+    let beside = Beside {
+      window: layout.window(),
+      has_sidebar: sidebar.is_some(),
+      has_details: details.is_some() || covers_details,
+      covers_details,
+      panes: stands,
+    };
+    let sliding = layout.sliding();
+    let now = sliding.goes(ctx, beside, layout.is_reckoned_for(view, &chat));
     let panel = Row::new()
       .id("page")
       .on_key_down(hears)
@@ -145,11 +156,13 @@ impl Component for Middle {
       .height(ALL)
       .rounded(Radius::Xl)
       .background(Shade::Panel);
-    let panel = match view {
-      View::NothingYet => panel
+    let holds: Element = match view {
+      View::NothingYet => Row::new()
+        .size(ALL, ALL)
         .align_items(Alignment::Center)
         .justify(Justify::Center)
-        .child(ctx.mount_keyed::<RunnerPage>("runner-page", ())),
+        .child(ctx.mount_keyed::<RunnerPage>("runner-page", ()))
+        .into(),
       View::Settings | View::NoProject => {
         let page = match desk.places.now().get() {
           Place::Settings(page) => ctx.mount_keyed::<Settings>("settings", SettingsProps { page }),
@@ -157,39 +170,36 @@ impl Component for Middle {
         };
         let page = Row::new().width(ALL).flex(1.0).min_height(0.0).child(page);
         let line = ctx.mount_keyed::<LineBelow>("runner-line", RunnerLineProps { chat: chat.clone() });
-        panel.child(Column::new().size(ALL, ALL).child(page).child(line))
+        Column::new().size(ALL, ALL).child(page).child(line).into()
       }
       View::NewChat | View::Chat => {
         let key = format!("chat-{}", chat.identity);
-        let chat = ctx.mount_keyed::<Chat>(&key, ChatProps { chat: chat.clone() });
-        panel.child(chat).with_children(details)
+        ctx.mount_keyed::<Chat>(&key, ChatProps { chat: chat.clone() })
       }
     };
-    let stands = layout.fit().get().panes;
+    let panel = panel.child(now.chat(holds)).child(now.details(ctx, details));
     // Nobody misses those that come and go while there is no room for them, so nothing renders with them then.
     let has_panes = desk.side.panes().with_untracked(|panes| !panes.is_empty());
     let has_hidden = has_panes && view == View::NewChat;
     let panes = mount_panes(ctx, &chat, stands, has_hidden);
-    let over = laid_over.and_then(|part| {
-      let (key, holds) = match part {
-        Part::Details => ("details-over", details_over?),
-        Part::Sidebar | Part::Panes => ("sidebar-over", sidebar_over?),
-      };
-      let has_panes_beside = matches!(stands, Some(Stands::Beside(_)));
-      let laid_over = LaidOver { part, has_panes_beside };
-      Some(ctx.mount_keyed_with::<PlaceOver>(key, laid_over, vec![holds]))
+    let over = [
+      (Part::Details, "details-over", FROM_THE_RIGHT, details_over),
+      (Part::Sidebar, "sidebar-over", FROM_THE_LEFT, sidebar_over),
+    ];
+    let over = over.map(|(part, key, from, holds)| {
+      let holds = holds.filter(|_| laid_over == Some(part)).map(|holds| {
+        let has_panes_beside = matches!(stands, Some(Stands::Beside(_)));
+        let laid_over = LaidOver { part, has_panes_beside };
+        ctx.mount_keyed_with::<PlaceOver>(key, laid_over, vec![holds])
+      });
+      now.over(ctx, &format!("room-of-{key}"), from, holds)
     });
-    let beside = match stands {
-      Some(Stands::Beside(width)) => GAP + width + GAP,
-      _ => GAP,
-    };
     let page = Row::new()
       .size(ALL, ALL)
-      .padding_left(if has_sidebar { 0.0 } else { GAP })
-      .padding_right(beside)
       .padding_bottom(GAP)
-      .with_children(sidebar)
-      .child(panel);
+      .child(now.sidebar(ctx, sidebar))
+      .child(panel)
+      .child(now.beside_panes());
     let (pressed, clicked, desk) = (layout.clone(), layout.clone(), desk.clone());
     // In a row lurq would give a press on what lies over the page to that below it as well.
     Stack::new()
@@ -214,7 +224,7 @@ impl Component for Middle {
         }
       })
       .child(page)
-      .with_children(panes)
+      .child(now.panes(ctx, panes))
       .with_children(over)
   }
 }
@@ -251,7 +261,7 @@ impl Component for LineBelow {
       .padding_horizontal(Space::Xl)
       .child(line);
     match self.is_there.get() {
-      true => below.padding_bottom(Space::Md),
+      true => below.padding_bottom(Space::Md.px() - Space::Sm.px()),
       false => below,
     }
   }

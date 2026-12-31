@@ -10,6 +10,7 @@ use simpleharness::place::Place;
 use simpleharness::web::agent::hands::REST;
 use simpleharness::web::rules::Whose;
 use simpleharness::web::{Act, Missing, NotDone, Page, Spot};
+use simpleharness_link::approval::{Approval, Decision, FileChange, Part};
 use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply, What};
 use simpleharness_link::messages::{Ask, News, TakenOut, With};
 use simpleharness_link::pages::{
@@ -1091,6 +1092,35 @@ fn browser_agent_does_not_lay_a_page_over_the_chat_in_a_narrow_window() {
   page.is_pressed_by_the_person();
   window.screen.settle();
   window.screen.picture("browser-narrow-agent-waits");
+}
+
+#[test]
+fn browser_agent_page_takes_the_place_of_a_change_that_nobody_has_to_decide_about() {
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  let text = |text: &str| Some(Part::Whole(text.to_owned()));
+  let approval = Approval {
+    call: ToolCall {
+      id: "e1".to_owned(),
+      tool: "edit_file".to_owned(),
+      arguments: json!({ "path": "src/a.rs" }),
+    },
+    needs: Vec::new(),
+    changes: vec![FileChange {
+      path: "src/a.rs".to_owned(),
+      before: text("a"),
+      after: text("b"),
+    }],
+    offers: Vec::new(),
+  };
+  let question = stage.chat(CSV, |chat| chat.asks(who("Codex"), Question::Approval(approval)));
+  window.screen.awaits_id("close-proposed");
+  let allow = Reply::Decision(Decision::Allow { offer: None });
+  stage.chat(CSV, |chat| chat.answered(question, allow));
+  window.screen.settle();
+  assert!(window.screen.is_there("close-proposed"));
+  window.shows(IMPORT, &who("Codex"));
+  assert!(window.screen.is_there("browser-page") && !window.screen.is_there("close-proposed"));
 }
 
 #[test]

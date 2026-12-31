@@ -2,13 +2,14 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use lurq::app::events::MouseButton;
+use lurq::core::ElementRect;
 use lurq::images::{ImageKey, ImageSizeCap, decoded_images};
 use serde_json::{Value, json};
 use simpleharness::place::Pane;
 use simpleharness_link::messages::Ask;
-use simpleharness_link::turn::{Ended, Image, Step, ToolAnswer};
+use simpleharness_link::turn::{Ended, Image, Step, ToolAnswer, ToolCall};
 
-use crate::support::conversation::Conversation;
+use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, picture_of};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
@@ -593,6 +594,169 @@ fn small_pictures_that_join_a_line_leave_it_as_high_as_it_was() {
   let tile = screen.bounds(&tiles[0]);
   assert_eq!(tile.height, HIGH);
   assert_eq!(tile.y + HIGH / 2.0, joined.y + joined.height / 2.0);
-  screen.click_at(tile.x + 8.0, tile.y + 1.0, MouseButton::Left, 1);
-  screen.awaits_id("picture-over");
+  screen.picture("small-pictures-in-a-joined-line");
+  for y in [tile.y + 1.0, tile.y + HIGH - 2.0] {
+    screen.click_at(tile.x + 8.0, y, MouseButton::Left, 1);
+    screen.awaits_id("picture-over");
+    screen.key("Escape");
+    screen.settle();
+    assert!(!screen.is_there("picture-over"));
+  }
+}
+
+#[test]
+fn small_pictures_that_join_a_line_do_not_move_the_words_one_reads_below_it() {
+  let mut chat = begun();
+  chat.text(&"A line that fills the chat.\n\n".repeat(40));
+  chat.said("And these?");
+  chat.begins(&scene::codex());
+  reads(&mut chat, [1, 2]);
+  let thought: String = (0..60).map(|number| format!("Clue {number} is a line.\n\n")).collect();
+  chat.step(Step::Thought(thought));
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = opened(&stage);
+  screen.awaits("Clue 59 ");
+  screen.settle();
+  let words = screen.ids("step-").into_iter().find(|id| id.ends_with("-words-0"));
+  let words = words.expect("the first part of the thought is built");
+  let into = screen.bounds(&words).y - screen.bounds("lines").y + 60.0;
+  screen.scroll("lines", into);
+  screen.settle();
+  let (view, stood) = (screen.bounds("lines"), screen.bounds(&words));
+  assert!(stood.y < view.y && stood.y + stood.height > view.y);
+  screen.hold_still();
+  // The bounds are those after the frame, and it can have been drawn elsewhere.
+  let letters = |screen: &Screen<'_>| {
+    let list = screen.drawn();
+    let all = list.glyphs.iter().map(|glyph| (glyph.x, glyph.y));
+    let is_read = |(x, y): &(f32, f32)| {
+      (stood.x..stood.x + stood.width).contains(x) && (view.y..view.y + view.height / 2.0).contains(y)
+    };
+    all.filter(is_read).collect::<Vec<_>>()
+  };
+  let read = letters(&screen);
+  assert!(!read.is_empty());
+  stage.chat(CSV, |chat| chat.text("Found it."));
+  for _ in 0..3 {
+    stage.backstage.settle();
+    screen.turn();
+    assert_eq!(screen.bounds(&words).y, stood.y);
+    assert_eq!(letters(&screen), read);
+  }
+  screen.settle();
+  assert_eq!(screen.bounds(&words).y, stood.y);
+  let line = step(&mut screen, "Explored 2 files");
+  are_there(&mut screen, &line, 2);
+  let [line, held] = [&line, &words].map(|id| screen.bounds(id));
+  assert_eq!(held.y - line.y - line.height, 12.0);
+}
+
+fn joined(chat: &mut Conversation) {
+  chat.uses("t", "read_file", json!({"path": "a.rs"}), "text");
+  reads(chat, [1, 2]);
+}
+
+/// Bounds know of no clip.
+#[track_caller]
+fn is_painted_whole(screen: &Screen<'_>, tile: ElementRect, scale: f32) {
+  let [x, y, wide, high] = [tile.x, tile.y, tile.width, tile.height].map(|side| side * scale);
+  let is_it = |own: [f32; 4]| {
+    let sides = own.iter().zip([x, y, wide, high]);
+    sides.into_iter().all(|(own, side)| (own - side).abs() < 1.0)
+  };
+  let list = screen.drawn();
+  let rects = list
+    .rects
+    .iter()
+    .map(|rect| ([rect.x, rect.y, rect.width, rect.height], &rect.clip));
+  let images = list
+    .images
+    .iter()
+    .map(|image| ([image.x, image.y, image.width, image.height], &image.clip));
+  let clips: Vec<_> = rects.chain(images).filter(|(own, _)| is_it(*own)).collect();
+  assert!(!clips.is_empty(), "nothing is painted at {tile:?}");
+  for ([_, top, _, high], clip) in clips {
+    let is_whole = !clip.active || clip.y <= top && clip.y + clip.height >= top + high;
+    assert!(is_whole, "{tile:?} is cut by {clip:?}");
+  }
+}
+
+#[track_caller]
+fn stands_whole(chat: &Conversation, name: &str, next: &str, apart: f32) {
+  for scale in [1.0, 1.5] {
+    let stage = with(chat.clone());
+    let mut screen = opened(&stage);
+    if chat.is_helping(1) {
+      screen.desk.side.open(Pane::Helpers { helper: Some(1) });
+    }
+    screen.scale(scale);
+    let line = step(&mut screen, "Explored 3 files");
+    let tiles = are_there(&mut screen, &line, 2);
+    let place = screen.bounds(&line);
+    let others = screen.ids(next).into_iter().map(|id| screen.bounds(&id));
+    let below = others.filter(|other| other.y > place.y && other.x + other.width > place.x);
+    let next = below.map(|other| other.y).reduce(f32::min);
+    let next = next.expect("something stands below");
+    let stands = next - place.y - place.height;
+    // At 150 % lurq puts it on a whole pixel.
+    assert!((stands - apart).abs() < 0.5, "{name} at {scale}: {stands}");
+    screen.picture(&format!("{name}-{scale}"));
+    let tiles = tiles.iter().map(|tile| screen.bounds(tile)).collect::<Vec<_>>();
+    screen.hold_still();
+    for tile in tiles {
+      assert_eq!((place.height, tile.height), (20.0, HIGH));
+      is_painted_whole(&screen, tile, scale);
+    }
+  }
+}
+
+#[test]
+fn small_pictures_in_a_joined_line_are_whole_at_the_end_of_a_chat() {
+  let mut chat = begun();
+  joined(&mut chat);
+  stands_whole(&ended(chat), "small-pictures-at-the-end", "under-", 12.0);
+}
+
+#[test]
+fn small_pictures_in_a_joined_line_are_whole_above_a_text() {
+  let mut chat = begun();
+  joined(&mut chat);
+  chat.text("All are right.");
+  stands_whole(&chat, "small-pictures-above-a-text", "reply-", 12.0);
+}
+
+#[test]
+fn small_pictures_in_a_joined_line_are_whole_above_the_reason_of_an_end() {
+  let mut chat = begun();
+  joined(&mut chat);
+  chat.ends(Ended::Stopped);
+  chat.ends_at(scene::now());
+  stands_whole(&chat, "small-pictures-above-a-reason", "under-", 10.0);
+}
+
+#[test]
+fn small_pictures_in_a_joined_line_are_whole_above_an_approval() {
+  let mut chat = begun();
+  chat.text(&"A line that fills the chat.\n\n".repeat(40));
+  joined(&mut chat);
+  let call = ToolCall {
+    id: "run".to_owned(),
+    tool: "run_command".to_owned(),
+    arguments: json!({"command": "cargo test"}),
+  };
+  chat.step(Step::ToolCall(call.clone()));
+  chat.asks(who("Codex"), scene::runs(call, "cargo test", false));
+  chat.ends_at(scene::now());
+  stands_whole(&chat, "small-pictures-above-an-approval", "approval", 40.0);
+}
+
+#[test]
+fn small_pictures_in_a_joined_line_are_whole_in_the_pane_of_a_helper() {
+  let mut chat = scene::csv(Far::Delegated);
+  chat.as_helper(1, |chat| {
+    joined(chat);
+    chat.text("All are right.");
+  });
+  stands_whole(&chat, "small-pictures-joined-in-a-pane", "reply-", 12.0);
 }

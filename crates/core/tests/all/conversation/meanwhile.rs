@@ -6,7 +6,7 @@ use futures_util::poll;
 use simpleharness_core::agent::Meanwhile;
 use simpleharness_link::chat::Goes;
 use simpleharness_link::commands::Command;
-use simpleharness_link::messages::Until;
+use simpleharness_link::messages::{Refusal, Until};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -26,8 +26,9 @@ impl Played {
   pub fn new() -> (Part, Self) {
     let (played, steps) = mpsc::channel(1);
     let over = part(async move |steps: Steps| {
-      played.send(steps).await.ok().unwrap();
-      played.closed().await;
+      if played.send(steps).await.is_ok() {
+        played.closed().await;
+      }
       Ok(())
     });
     (over, Self { steps, now: None })
@@ -90,6 +91,20 @@ pub(super) async fn steers(chat: &Chat, words: &str, agent: &str) {
 
 fn meanwhile(words: &str) -> What {
   What::SaidMeanwhile(words.into())
+}
+
+#[tokio::test]
+async fn conversation_played_turn_is_done_even_if_its_player_was_dropped_before_it_began() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let (first, plays) = Played::new();
+  drop(plays);
+  let agent = Script::taking([first]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  shown.until_ended(1).await;
+  let expected = [What::Said("Go.".into()), begun("Codex"), What::Ended(Ended::Done)];
+  assert_eq!(story(&shown.entries), expected);
 }
 
 #[tokio::test]
@@ -705,4 +720,167 @@ async fn conversation_first_that_was_sent_goes_alone_if_the_agent_is_done_before
   let prompts = agent.prompts();
   assert!(prompts[1].ends_with("\n\n1"), "{}", prompts[1]);
   assert!(prompts[2].ends_with("<message>\n2\n</message>\n\n<message>\n3\n</message>"));
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Reached {
+  Queue,
+  Given,
+  Read,
+}
+
+/// The connection can break off at any moment after the first answer, and also because the runner has ended.
+#[tokio::test]
+async fn conversation_change_that_comes_once_more_gets_the_same_answer_and_puts_nothing_back_again() {
+  let too_many = Refusal {
+    kind: FailureKind::Other,
+    told: Told::said("Too many pictures."),
+  };
+  for is_refused in [false, true] {
+    for reached in [Reached::Queue, Reached::Given, Reached::Read] {
+      for crashes in [false, true] {
+        let case = format!("{is_refused} {reached:?} {crashes}");
+        let runner = Runner::new().await;
+        let chat = runner.chat().await;
+        let mut shown = Shown::of(&chat);
+        let (codex, mut plays) = Played::new();
+        let agent = Script::taking([codex]);
+        chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+        steers(&chat, "1", "Codex").await;
+        shown.until(|shown| shown.words() == ["1"]).await;
+        let number = shown.number("1");
+        let (original, who) = chat.take_into_box(number, 7, pending()).await.unwrap().unwrap();
+        assert_eq!(chat.went_back(Some(1)).await, None, "{case}");
+
+        let changed = || Ok((message("1, but"), begun_by("Codex")));
+        let refused = || Err(too_many.clone());
+        let (first, again, answer, words) = match is_refused {
+          true => (refused(), changed(), refused().map(|_: (Message, Begun)| ()), "1"),
+          false => (changed(), refused(), Ok(()), "1, but"),
+        };
+        assert_eq!(
+          chat.put_back_changed(number, Some(1), 7, first).await.unwrap(),
+          answer,
+          "{case}"
+        );
+        if reached != Reached::Queue {
+          plays.sends(read("a")).await;
+          let given = plays.looks().await;
+          assert_eq!(self::words(&given), [words], "{case}");
+          if reached == Reached::Read {
+            plays.has(&given[0]).await;
+            runner.has_saved("said_meanwhile").await;
+          }
+        }
+
+        let id = chat.id();
+        drop((chat, shown));
+        let runner = match crashes {
+          true => runner.crash().await,
+          false => runner,
+        };
+        let chat = runner.chats.chat(id).await.unwrap();
+        assert_eq!(chat.went_back(Some(1)).await, Some(answer.clone()), "{case}");
+        assert_eq!(
+          chat.put_back_changed(number, Some(1), 8, again).await.unwrap(),
+          answer,
+          "{case}"
+        );
+        chat.put_back_once(number, Some(1), original, who).await.unwrap();
+
+        let mut shown = Shown::of(&chat);
+        let waits = reached == Reached::Queue || reached == Reached::Given && !crashes;
+        let rows = match (waits, crashes) {
+          (true, true) => vec![(words, NOT_SENT)],
+          (true, false) => vec![(words, Goes::Unread)],
+          (false, _) => Vec::new(),
+        };
+        shown.until_waiting(&rows).await;
+        let said = |entry: &&Entry| entry.what == meanwhile(words);
+        assert_eq!(
+          all(&chat).await.iter().filter(said).count(),
+          usize::from(!waits),
+          "{case}"
+        );
+        let entered = shown.entered.iter().map(|(waited_as, _)| *waited_as);
+        assert_eq!(entered.collect::<Vec<_>>(), vec![number; usize::from(!waits)], "{case}");
+        if !crashes {
+          in_time(chat.stop()).await;
+        }
+      }
+    }
+  }
+}
+
+#[tokio::test]
+async fn conversation_message_whose_refused_change_was_heard_can_be_changed_again() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([hangs(vec![])]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  waits(&chat, "1", "Codex").await;
+  shown.until(|shown| shown.words() == ["1"]).await;
+  let number = shown.number("1");
+  let refusal = Refusal {
+    kind: FailureKind::Other,
+    told: Told::said("Too many pictures."),
+  };
+  chat.take_into_box(number, 7, pending()).await.unwrap().unwrap();
+  let refused = chat
+    .put_back_changed(number, Some(1), 7, Err(refusal.clone()))
+    .await
+    .unwrap();
+  assert_eq!(refused, Err(refusal));
+  chat.take_into_box(number, 7, pending()).await.unwrap().unwrap();
+  let changed = Ok((message("1, but"), begun_by("Codex")));
+  assert_eq!(
+    chat.put_back_changed(number, Some(2), 7, changed).await.unwrap(),
+    Ok(())
+  );
+  shown.until_waiting(&[("1, but", after("Codex"))]).await;
+  in_time(chat.stop()).await;
+}
+
+/// Its history is longer than what is read at once, so the first news come without what waits.
+#[tokio::test]
+async fn conversation_window_that_reads_a_long_history_again_hears_which_messages_are_in_the_chat() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let long = || does(vec![text(&"x".repeat(1_200_000))]);
+  let agent = Script::new([hangs(vec![]), long(), long()]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  waits(&chat, "1", "Codex").await;
+  shown.until(|shown| shown.words() == ["1"]).await;
+  let number = shown.number("1");
+  in_time(chat.stop()).await;
+  chat.send_now(number).unwrap();
+  begins_next(&chat, by("Codex", &agent)).await;
+  shown.until_ended(2).await;
+  chat.say(message("On."), by("Codex", &agent)).await.unwrap();
+  shown.until_ended(3).await;
+  let [(_, entry)] = shown.entered[..] else {
+    panic!("{:?}", shown.entered);
+  };
+
+  let id = chat.id();
+  drop((chat, shown));
+  let runner = runner.crash().await;
+  let chat = runner.chats.chat(id).await.unwrap();
+  // It breaks off once more after the first piece, and that has said nothing of what waited.
+  let mut watch = chat.watch(entry - 1);
+  let Next::Entries(first) = in_time(watch.next()).await.unwrap() else {
+    panic!("the first piece has all");
+  };
+  assert_eq!(first[0].number, entry);
+  let reached = first.last().unwrap().number;
+  for mut watch in [watch, chat.watch(reached)] {
+    let told = loop {
+      if let Next::Waiting { entered, .. } = in_time(watch.next()).await.unwrap() {
+        break entered;
+      }
+    };
+    assert_eq!(told, [(number, entry)]);
+  }
 }

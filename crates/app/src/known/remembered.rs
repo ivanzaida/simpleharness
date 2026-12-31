@@ -15,7 +15,7 @@ use tokio::sync::Notify;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::known::changing::Changing;
-use crate::known::chats::Unsent;
+use crate::known::chats::{Marked, Unsent};
 use crate::known::connection::{No, asking};
 use crate::known::{Inner, Known, Seen, WindowPlace, accounts, chats, lock};
 use crate::place::{OpenPane, Page, Place};
@@ -65,6 +65,8 @@ pub struct Kept {
   unsent_new: String,
   #[serde(deserialize_with = "or_none")]
   unsent_new_in: Option<String>,
+  #[serde(deserialize_with = "or_none")]
+  unsent_new_servers: Marked,
   #[serde(deserialize_with = "or_none")]
   changing: BTreeMap<ChatId, Vec<Changing>>,
   #[serde(deserialize_with = "or_none")]
@@ -121,6 +123,7 @@ impl Kept {
       unsent: unsent.in_begun,
       unsent_new: unsent.in_new,
       unsent_new_in: unsent.project_of_new,
+      unsent_new_servers: unsent.servers_of_new,
       changing: unsent.changing,
       tried: accounts::tried(known),
       taken_back: chats::taken_back(known),
@@ -195,6 +198,7 @@ pub fn begin(known: &Known, kept: Kept) {
   let unsent = Unsent {
     in_new: kept.unsent_new,
     project_of_new: kept.unsent_new_in,
+    servers_of_new: kept.unsent_new_servers,
     in_begun: kept.unsent,
     changing: kept.changing,
   };
@@ -233,6 +237,7 @@ pub fn is_there(known: &Known, page: &Place) -> bool {
     Place::NewChat { project } => project.as_deref().is_none_or(has_project),
     Place::Settings(Page::Project(project)) => has_project(project),
     Place::Settings(Page::General | Page::Agents | Page::Usage | Page::Servers) => true,
+    Place::Settings(Page::Devices) => known.elsewhere().is_none(),
   }
 }
 
@@ -265,6 +270,7 @@ fn watch(known: &Known) -> Effect {
     remembered.typed.with(|_| ());
     let shown = inner.shown.get();
     shown.draft.text.with(|_| ());
+    shown.chosen_servers.with(|_| ());
     shown.in_box().text.with(|_| ());
     inner.line.saver.changed.notify_one();
   })
@@ -297,7 +303,8 @@ async fn save_now(known: Weak<Inner>) {
   let Some(known) = known.upgrade().map(Known) else {
     return;
   };
-  if !known.0.remembered.is_read.get_untracked() {
+  // What another computer remembers is how the windows there were left.
+  if !known.0.remembered.is_read.get_untracked() || known.elsewhere().is_some() {
     return;
   }
   let kept = Kept::of(&known);

@@ -12,7 +12,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use super::find::{Listed, at_first, find};
 use crate::tools::list_files::links_to_a_folder;
 use crate::tools::list_files::walk::Start;
-use crate::tools::path::Workspace;
+use crate::tools::path::{OwnData, Workspace};
 
 const FRESH_FOR: Duration = Duration::from_secs(3);
 const KEPT_FOR: Duration = Duration::from_secs(5 * 60);
@@ -50,7 +50,7 @@ struct Folder {
   project: PathBuf,
   trusted: Option<PathBuf>,
   all_trusted: Vec<PathBuf>,
-  data: PathBuf,
+  data: OwnData,
   listed: RwLock<Vec<Listed>>,
   reading: Mutex<Reading>,
   stop: CancellationToken,
@@ -63,7 +63,7 @@ struct Reading {
 }
 
 impl Lists {
-  pub fn of(&self, project: &str, trusted: Vec<PathBuf>, data: &Path, reads_again: bool) -> Arc<Project> {
+  pub fn of(&self, project: &str, trusted: Vec<PathBuf>, data: &OwnData, reads_again: bool) -> Arc<Project> {
     let mut all = locked(&self.all);
     let known = all.get(project).filter(|known| known.trusted == trusted).cloned();
     let known = known.unwrap_or_else(|| {
@@ -109,14 +109,14 @@ impl Lists {
 }
 
 impl Project {
-  fn new(project: &Path, trusted: Vec<PathBuf>, data: &Path) -> Self {
+  fn new(project: &Path, trusted: Vec<PathBuf>, data: &OwnData) -> Self {
     let stop = CancellationToken::new();
     let folder = |of: Option<&PathBuf>| {
       Arc::new(Folder {
         project: project.into(),
         trusted: of.cloned(),
         all_trusted: trusted.clone(),
-        data: data.into(),
+        data: data.clone(),
         listed: RwLock::default(),
         reading: Mutex::default(),
         stop: stop.clone(),
@@ -293,7 +293,12 @@ mod tests {
 
   fn project(lists: &Lists, folder: &Path, trusted: &[&Path], reads_again: bool) -> Arc<Project> {
     let trusted = trusted.iter().map(|folder| (*folder).to_owned()).collect();
-    lists.of(folder.to_str().unwrap(), trusted, &folder.join("data"), reads_again)
+    lists.of(
+      folder.to_str().unwrap(),
+      trusted,
+      &OwnData::new(folder.join("data"), Vec::new()),
+      reads_again,
+    )
   }
 
   async fn until(is_so: impl Fn() -> bool) {
@@ -369,7 +374,7 @@ mod tests {
   #[tokio::test]
   async fn naming_answers_from_what_was_read_so_far() {
     let folder = tempfile::tempdir().unwrap();
-    let project = Project::new(folder.path(), Vec::new(), folder.path());
+    let project = Project::new(folder.path(), Vec::new(), &OwnData::new(folder.path(), Vec::new()));
     let set = |goes_on, ended| *locked(&project.folders[0].reading) = Reading { goes_on, ended };
     let add = |path: &str| {
       let listed = Listed::new(path.into(), false);
@@ -393,7 +398,7 @@ mod tests {
   #[tokio::test]
   async fn naming_answers_in_time_in_a_project_of_50_000_files() {
     let folder = tempfile::tempdir().unwrap();
-    let project = Project::new(folder.path(), Vec::new(), folder.path());
+    let project = Project::new(folder.path(), Vec::new(), &OwnData::new(folder.path(), Vec::new()));
     let paths = (0..50_000).map(|number| {
       let (area, part) = (number / 2500, number / 50);
       format!("packages/area-{area}/src/components/part-{part}/Element{number}.test.tsx")
