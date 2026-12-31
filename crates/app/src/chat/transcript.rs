@@ -153,11 +153,13 @@ fn has_the_same_steps(old: &Option<Arc<AtWork>>, new: &Option<Arc<AtWork>>) -> b
 #[derive(Clone)]
 pub struct SeenLast(Ref<Option<OpenChat>>);
 
-impl SeenLast {
-  pub fn new() -> Self {
+impl Default for SeenLast {
+  fn default() -> Self {
     Self(Ref::new(None))
   }
+}
 
+impl SeenLast {
   pub fn is_nothing(&self) {
     self.0.set(None);
   }

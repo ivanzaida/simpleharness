@@ -383,7 +383,10 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
         "after {now} ms: {stands:?}, before {stood:?}"
       );
       if now >= on_its_way.until {
-        assert!((stands.work - on_its_way.ends_at).abs() < 0.75, "after {now} ms: {stands:?}");
+        assert!(
+          (stands.work - on_its_way.ends_at).abs() < 0.75,
+          "after {now} ms: {stands:?}"
+        );
         coming = None;
       }
     } else {

@@ -227,8 +227,8 @@ fn quick_200_chats_are_no_more_to_go_through_than_fit_into_the_sidebar() {
 #[test]
 fn quick_a_piece_of_a_reply_renders_that_reply() {
   let writes = |stage: &Stage, _: &mut Screen| stage.chat(CSV, |chat| chat.text(" and goes on"));
-  // lurq renders a `Markdown` twice for each new text.
-  let renders = [("LineRow", 1), ("ReplyText", 1), ("Markdown", 2)];
+  // lurq renders a `Markdown` twice for each new text, and what it grows in with the row.
+  let renders = [("LineRow", 1), ("Growing", 1), ("ReplyText", 1), ("Markdown", 2)];
   both(costs([FEW, MANY], &nothing, &writes), renders, 3, 6);
 }
 
@@ -510,7 +510,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
   assert_eq!(cost.renders["LineRow"], 6, "{cost:?}");
   // `StepLine` is there twice, in the app and in `ui`, and draws the line at work as well.
   assert_eq!(cost.renders["StepLine"], 3, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 101, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 102, "{cost:?}");
 
   let opens = |_: &Stage, screen: &mut Screen| screen.click("title-bar-changes");
   for cost in costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens) {

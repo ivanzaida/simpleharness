@@ -99,7 +99,7 @@ impl Component for Middle {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    let seen_last = SeenLast::new();
+    let seen_last = SeenLast::default();
     ctx.provide(seen_last.clone());
     Self {
       desk: Desk::of(ctx),

@@ -409,6 +409,13 @@ movement stays where it is.
   either is `room_above` or `room_beside`, and what is no longer there goes with `folds_away`. Steps, thoughts, plans and the lines about
   what woke an agent open and fold with them, and their arrow turns. The line at work stays where it is while its thoughts open and fold
   above it. What is turned round on its way goes on from how high and how bright it is.
+- In a chat the text of an agent uncovers its new lines in 120 ms, and never has more than one line still to uncover, however fast the
+  agent writes. A plan opens in 200 ms from nothing (`grows` with `comes`), its content fades in within that. At the end of the turn a
+  copy of its frame closes where it stood while the line "Plan 5 of 5 done" opens at its place, both in 200 ms, and the line at work
+  fades over what takes its room (`fades_away`), in 120. Opened steps fold away when a text comes or the turn ends. The line at work and
+  the message box stand still in all of this.
+- Another chat takes the place of the one before in one frame. Until it is read, the lines of the one before stay for up to 150 ms and
+  take no press, then the page is empty, and after another second it says that it waits.
 - Numbers that count have digits of even width, so that no line trembles. The words of the line at work pass over into the next ones,
   whether they are ours or those of the agent.
 - Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.

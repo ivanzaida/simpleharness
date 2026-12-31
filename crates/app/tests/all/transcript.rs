@@ -1717,8 +1717,9 @@ fn transcript_renders_only_the_reply_that_grows() {
     stage.chat(CSV, |chat| chat.text(" and goes on"));
     screen.awaits("It begins and goes on");
   });
-  assert_eq!(rendered.len(), 3, "{rendered:?}");
+  assert_eq!(rendered.len(), 4, "{rendered:?}");
   assert_eq!((rendered["LineRow"], rendered["ReplyText"]), (1, 1), "{rendered:?}");
+  assert_eq!(rendered["Growing"], 1, "{rendered:?}");
   assert!(rendered["Markdown"] <= 2, "{rendered:?}");
 }
 

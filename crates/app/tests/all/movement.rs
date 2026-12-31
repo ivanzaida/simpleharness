@@ -447,16 +447,20 @@ fn movement_of_opened_steps_folds_them_at_the_end_of_a_turn() {
 }
 
 #[test]
-fn movement_is_over_a_second_later() {
+fn movement_of_a_text_and_a_plan_that_a_turn_ends_with_is_over_a_second_later() {
   let stage = at_work(filled(), |chat| chat.text("I look."));
   let mut screen = opened(&stage);
-  screen.reduce_motion();
-  let dots = screen.draws_in(SECOND);
   goes_on(&mut screen, |chat| {
     chat.text(PARAGRAPH);
     plans(chat, "p", 1);
   });
-  assert!(screen.draws_in(SECOND) >= dots);
+  screen.after(LINE_GROWS / 2);
+  goes_on(&mut screen, |chat| {
+    chat.text(PARAGRAPH);
+    is_done(chat);
+  });
+  assert!(screen.draws_in(SECOND) > 4);
+  assert_eq!(screen.draws_in(SECOND), 0);
 }
 
 #[test]

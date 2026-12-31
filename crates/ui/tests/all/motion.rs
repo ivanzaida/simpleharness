@@ -318,7 +318,9 @@ fn motion_fades_away_over_what_comes_in_its_place() {
     screen.after(PASSES_OVER / 2);
     // What it lies over is as bright as ever.
     let letters = screen.drawn().glyphs;
-    let faint = letters.iter().filter(|glyph| glyph.color[3] > 0.0 && glyph.color[3] < 1.0);
+    let faint = letters
+      .iter()
+      .filter(|glyph| glyph.color[3] > 0.0 && glyph.color[3] < 1.0);
     assert!(faint.count() > 0);
     screen.after(PASSES_OVER / 2);
     screen.after(Duration::ZERO);
