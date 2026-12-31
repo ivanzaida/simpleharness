@@ -32,6 +32,8 @@ pub trait Web: Send + Sync + 'static {
 
   /// Returns once nothing of it runs any more, if all pages are let go of.
   fn ends(&self);
+
+  fn begins_again(&self);
 }
 
 /// Says whether somebody takes the page. It may be called on any thread.

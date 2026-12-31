@@ -119,7 +119,7 @@ impl Component for Drawn {
     });
     let widths: Vec<f32> = widths.collect();
     let at = tabs.iter().position(|tab| tab.number == front).unwrap_or_default();
-    let shown = that_fit(&widths, at, self.width.get() - 2.0 * Space::Sm.px());
+    let shown = that_fit(&widths, at, self.width.get() - 2.0 * Space::Sm.px(), MORE);
     let drawn = shown.iter().map(|at| {
       let shown = Shown {
         tab: tabs[*at].clone(),
@@ -180,14 +180,14 @@ impl Component for Drawn {
 }
 
 /// In their order. The one in front is always among them.
-fn that_fit(widths: &[f32], front: usize, room: f32) -> Vec<usize> {
+pub(crate) fn that_fit(widths: &[f32], front: usize, room: f32, more: f32) -> Vec<usize> {
   let gap = Space::Xs.px();
   let needs = |these: &[usize]| these.iter().map(|at| widths[*at] + gap).sum::<f32>() - gap;
   let all: Vec<usize> = (0..widths.len()).collect();
   if needs(&all) <= room {
     return all;
   }
-  let room = room - MORE - gap;
+  let room = room - more - gap;
   let mut shown = vec![front];
   for at in all.into_iter().filter(|at| *at != front) {
     shown.push(at);

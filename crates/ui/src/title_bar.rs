@@ -6,7 +6,7 @@ use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseEvent;
 use lurq::app::theme::IconSize;
 use lurq::components::{Row, Text, TextOverflow};
-use lurq::core::ElementRef;
+use lurq::core::{ElementRef, ElementRefMut};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::dimension::Dimension;
@@ -39,8 +39,8 @@ pub enum Button {
   Sidebar,
   Back,
   Forward,
-  Changes,
   Details,
+  Panes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +75,7 @@ struct Shown {
   is_beside_lights: bool,
   states: [State; 5],
   title: Option<Title>,
+  before_title: Option<BeforeTitle>,
   on_press: OnPress,
 }
 
@@ -104,6 +105,7 @@ impl<D: Dialog> TitleBar<D> {
           State::NotThere,
         ],
         title: None,
+        before_title: None,
         on_press,
       },
       renaming: None,
@@ -125,6 +127,11 @@ impl<D: Dialog> TitleBar<D> {
   /// The title then stands where it stands without them, as long as the sidebar is open.
   pub fn beside_lights(mut self, has_lights: bool) -> Self {
     self.shown.is_beside_lights = has_lights;
+    self
+  }
+
+  pub fn before_title(mut self, room: &BeforeTitle) -> Self {
+    self.shown.before_title = Some(room.clone());
     self
   }
 
@@ -206,6 +213,26 @@ impl Title {
   }
 }
 
+#[derive(Clone, Default)]
+pub struct BeforeTitle(ElementRefMut);
+
+impl BeforeTitle {
+  /// `sidebar` is how much of it is open, from 0 to 1, or nothing for one that does not move.
+  pub fn goes_with(&self, sidebar: Option<f32>, is_beside_lights: bool) {
+    let [without, with] = [false, true].map(|is_open| room_before_title(is_open, is_beside_lights));
+    let wide = sidebar.map(|sidebar| Dimension::Px(without + (with - without) * sidebar));
+    self.0.set_size(wide, None);
+  }
+}
+
+fn room_before_title(is_beside_sidebar: bool, is_beside_lights: bool) -> f32 {
+  match (is_beside_sidebar, is_beside_lights) {
+    (true, true) => sidebar::WIDTH - Space::Sm.px() - LIGHTS,
+    (true, false) => sidebar::WIDTH - Space::Sm.px(),
+    (false, _) => WITHOUT_SIDEBAR,
+  }
+}
+
 struct Bar<D> {
   buttons: [ElementRef; 5],
   dialog: PhantomData<fn() -> D>,
@@ -226,11 +253,20 @@ impl<D: Dialog> Component for Bar<D> {
     let renaming = ctx.children().to_vec();
     let mut drawn = |button| drawn::<D>(ctx, &shown, button, &self.buttons[button as usize]);
     let start = [Button::Sidebar, Button::Back, Button::Forward].map(&mut drawn);
-    let end = [Button::Changes, Button::Details].map(drawn);
+    let end = [Button::Details, Button::Panes].map(drawn);
     let title = shown.title.map(|title| {
       let id = format!("{}-name", shown.id).into();
       drawn_with::<Named<D>>(Titled { id, title }, renaming).key("title")
     });
+    let start_of_bar = Row::new()
+      .width(room_before_title(shown.is_beside_sidebar, shown.is_beside_lights))
+      .align_items(Alignment::Center)
+      .spacing(Space::Xxs)
+      .with_children(start.into_iter().flatten());
+    let start_of_bar = match shown.before_title {
+      Some(BeforeTitle(room)) => start_of_bar.ref_element(room),
+      None => start_of_bar,
+    };
     Row::new()
       .id(shown.id)
       .width(ALL)
@@ -238,17 +274,7 @@ impl<D: Dialog> Component for Bar<D> {
       .align_items(Alignment::Center)
       .spacing(Space::Xs)
       .padding_horizontal(Space::Sm)
-      .child(
-        Row::new()
-          .width(match (shown.is_beside_sidebar, shown.is_beside_lights) {
-            (true, true) => sidebar::WIDTH - Space::Sm.px() - LIGHTS,
-            (true, false) => sidebar::WIDTH - Space::Sm.px(),
-            (false, _) => WITHOUT_SIDEBAR,
-          })
-          .align_items(Alignment::Center)
-          .spacing(Space::Xxs)
-          .with_children(start.into_iter().flatten()),
-      )
+      .child(start_of_bar)
       .child(
         Row::new()
           .flex(1.0)
@@ -280,8 +306,8 @@ fn drawn<D: Dialog>(ctx: &mut Ctx, shown: &Shown, button: Button, at: &ElementRe
     Button::Sidebar => ("panel-left", "sidebar", "title_bar.show_sidebar"),
     Button::Back => ("arrow-left", "back", "title_bar.back"),
     Button::Forward => ("arrow-right", "forward", "title_bar.forward"),
-    Button::Changes => ("file-diff", "changes", "common.changes"),
-    Button::Details => ("panel-right", "details", "title_bar.details"),
+    Button::Details => ("layout-list", "details", "title_bar.details"),
+    Button::Panes => ("panel-right", "panes", "title_bar.panes"),
   };
   let on_press = shown.on_press.clone();
   (state != State::NotThere).then(|| {

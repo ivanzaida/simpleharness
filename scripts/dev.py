@@ -36,6 +36,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -43,6 +44,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -279,6 +281,15 @@ def remove(folder):
             call(path)
 
     shutil.rmtree(folder, **{"onexc" if sys.version_info >= (3, 12) else "onerror": again})
+
+
+def remove_copied(folder, names):
+    """Somebody can have moved the data of the app into it, and those are never ours to delete."""
+    for name in names:
+        with contextlib.suppress(OSError):
+            (folder / name).unlink()
+    with contextlib.suppress(OSError):
+        folder.rmdir()
 
 
 def own_folder(runs):
@@ -626,10 +637,21 @@ def prove(*args):
     sys.exit(proving.wait())
 
 
-def practice_runners():
+def practising(program):
     """A test has some too, each with a folder of its own."""
-    folder = os.path.normcase(PRACTICE_DATA)
-    return [pid for pid, line in system.processes(PRACTICE_RUNNER).items() if os.path.normcase(line).rstrip('" ').endswith(folder)]
+    folder = os.path.normcase(PRACTICE_DATA)  # also after a move, for it lies there where the data are
+    return [pid for pid, line in system.processes(program).items() if re.search(re.escape(folder) + r'(["\s]|$)', os.path.normcase(line))]
+
+
+def practice_runners():
+    return practising(PRACTICE_RUNNER)
+
+
+def practice_data():
+    try:
+        return Path(json.loads((PRACTICE_DATA / "data-folder.json").read_text(encoding="utf-8"))["folder"])
+    except FileNotFoundError:
+        return PRACTICE_DATA
 
 
 def end(pid):
@@ -637,12 +659,40 @@ def end(pid):
     print(f"stopped {pid}")
 
 
+def follow_the_window():
+    """After a move of the data its runner opens another one."""
+    windows = system.processes(APP)
+    if json.loads(APP_STATE.read_text())["pid"] in windows:
+        return
+    for pid in windows:
+        found = system.OF_LURQ / f"{pid}.json"
+        if found.exists():
+            note_the_window(pid, found)
+
+
+def is_listening(state):
+    address = urllib.parse.urlsplit(state["url"])
+    try:
+        socket.create_connection((address.hostname, address.port), timeout=5).close()
+    except OSError:
+        return False
+    return True
+
+
+def note_the_window(pid, found):
+    server = json.loads(found.read_text(encoding="utf-8"))
+    APP_STATE.write_text(json.dumps({"pid": pid, "url": server["url"], "token": server["token"], "session": None}))
+
+
 def stop():
     if APP_STATE.exists():
+        follow_the_window()
         pid = json.loads(APP_STATE.read_text())["pid"]
         if any(pid in system.processes(window) for window in (APP, HANDBOOK)):  # a number can belong to another program by now
             end(pid)
         APP_STATE.unlink()
+    for pid in practising(PRACTICE_RUNNER.with_name(f"{OWN}-remote{system.EXE}")):  # it would start another runner
+        end(pid)
     for pid in practice_runners():  # what it has started ends with it
         end(pid)
     ends = time.time() + 10
@@ -655,7 +705,7 @@ def stop():
 def practice_project():
     """One that is there already stays as it is."""
     project = PRACTICE / "ferry-times"
-    done = subprocess.run([PRACTICE_RUNNER, "--project", project, PRACTICE_DATA], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    done = subprocess.run([PRACTICE_RUNNER, "--project", project, practice_data()], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if done.returncode:
         sys.exit(f"run: {done.stderr.strip()}")
     if (project / ".git").exists():
@@ -721,8 +771,7 @@ def drive(program, **variables):
             print((TARGET / "app.log").read_text(encoding="utf-8", errors="replace")[-3000:])
             sys.exit("run: the window gave no address to drive it by; see above")
         time.sleep(0.1)
-    server = json.loads(found.read_text(encoding="utf-8"))
-    APP_STATE.write_text(json.dumps({"pid": window.pid, "url": server["url"], "token": server["token"], "session": None}))
+    note_the_window(window.pid, found)
     print(f"run: window open, process {window.pid}; look at it with `ui lurq_screenshot`, log in target/app.log")
 
 
@@ -763,6 +812,8 @@ def ask_in_session(state, method, params=None):
 def ui(tool=None, arguments="{}"):
     if not APP_STATE.exists():
         sys.exit("ui: no window; start it with `run`")
+    if not is_listening(json.loads(APP_STATE.read_text())):
+        follow_the_window()
     state = json.loads(APP_STATE.read_text())
     if not tool:
         for each in ask_in_session(state, "tools/list")["tools"]:
@@ -786,12 +837,13 @@ def open_copy(copies, *programs, symbol=None):
     """Starts a copy of the first of these programs, with the others beside it: one that stays open then keeps nobody from
     building. Gives the names of earlier copies that still run."""
     cargo("build", "build", "--workspace")
+    copied = {f"{program}{system.EXE}" for program in programs} | {f"{programs[0]}.png"}
     still_run = []
     for earlier in copies.glob("*"):
         running = system.running_in(earlier)
         still_run += running
         if not running:
-            remove(earlier)
+            remove_copied(earlier, copied)
     folder = copies / time.strftime("%Y-%m-%d-%H%M%S")
     folder.mkdir(parents=True)
     for program in programs:
@@ -806,7 +858,8 @@ def open_copy(copies, *programs, symbol=None):
 
 
 def open_app():
-    still_run = open_copy(TARGET / "open", OWN, f"{OWN}-runner", f"{OWN}-pdf", f"{OWN}-hands", symbol=ROOT / "designs/icon/256.png")
+    programs = [OWN, *(f"{OWN}-{name}" for name in ("runner", "pdf", "hands", "remote"))]
+    still_run = open_copy(TARGET / "open", *programs, symbol=ROOT / "designs/icon/256.png")
     print("open: the window is open")
     if f"{OWN}-runner" in still_run:
         print("open: the runner of an earlier copy still works, so this window uses that one. It ends once nothing runs and no window is open")

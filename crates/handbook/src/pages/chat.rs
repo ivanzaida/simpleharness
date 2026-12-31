@@ -635,6 +635,9 @@ fn at_work(ctx: &mut Ctx) -> Shown {
     on_press: Arc::new(|| {}),
     on_link: Arc::new(|_| {}),
     below: None,
+    moves: true,
+    words_pass_over: true,
+    folds: None,
   };
   let runs = |did: &str, about: Word| Does::Runs {
     did: did.to_owned(),

@@ -9,7 +9,7 @@ use simpleharness::web::agent::hands::REST;
 use simpleharness::web::{Act, Aim, NotDone, Page, Reading, What};
 use simpleharness_link::messages::News;
 use simpleharness_link::pages::{
-  Does, Happened, On, PageAnswer, PageNow, PersonHas, Problem, Refused, Said, Shot, WhyNot,
+  Does, Happened, On, PageAnswer, PageNow, PersonHas, Problem, Refused, Said, Shot, WhyNot, Within,
 };
 use tokio::runtime::{Builder, Runtime};
 use url::Url;
@@ -44,6 +44,7 @@ fn click(words: &str) -> Does {
   Does::Click {
     on: text(words),
     twice: false,
+    within: None,
   }
 }
 
@@ -142,6 +143,7 @@ impl<'s> Real<'s> {
     let choose = Does::Choose {
       on: text("nothing that is there"),
       choice: "a".into(),
+      within: None,
     };
     all.push(format!("{:?}", self.does(choose)));
     let listed = self.own.asks(&who("Codex"), None, Does::List);
@@ -185,18 +187,22 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
   real.is_done(Does::Fill {
     on: number("\"Name\""),
     text: "Ada".into(),
+    within: None,
   });
   real.is_done(Does::Choose {
     on: number("\"Port\""),
     choice: "Skerry".into(),
+    within: None,
   });
   real.is_done(Does::Fill {
     on: number("\"Day\""),
     text: "2026-12-26".into(),
+    within: None,
   });
   real.is_done(Does::Click {
     on: number("\"Save\""),
     twice: false,
+    within: None,
   });
   real.is_done(Does::WaitForText {
     text: "Saved Ada s 2026-12-26".into(),
@@ -206,10 +212,12 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
   real.is_done(Does::Press {
     on: Some(number("\"Name\"")),
     keys: "ControlOrMeta+a".into(),
+    within: None,
   });
   real.is_done(Does::Press {
     on: None,
     keys: "Backspace".into(),
+    within: None,
   });
   assert!(
     real.look().contains(r#"text field "Name" empty, focused"#),
@@ -220,6 +228,7 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
     let pastes = real.does(Does::Press {
       on: None,
       keys: keys.into(),
+      within: None,
     });
     assert!(matches!(pastes, Err(WhyNot::Failed(why)) if why.contains("clipboard")));
   }
@@ -255,6 +264,7 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
   let failed = real.does(Does::Click {
     on: On::Number(9_999),
     twice: false,
+    within: None,
   });
   assert!(
     matches!(&failed, Err(WhyNot::Failed(why)) if why.starts_with("No control had the number 9999")),
@@ -263,6 +273,7 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
   let failed = real.does(Does::Fill {
     on: text("The timetable"),
     text: "a".into(),
+    within: None,
   });
   assert!(
     matches!(&failed, Err(WhyNot::Failed(why)) if why.contains("no field to write into")),
@@ -275,6 +286,7 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
   let old = real.does(Does::Click {
     on: number("\"Save\""),
     twice: false,
+    within: None,
   });
   assert!(
     matches!(&old, Err(WhyNot::Failed(why)) if why.contains("is from another page")),
@@ -282,6 +294,105 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
   );
   drop(real);
   has_ended(folder.path());
+}
+
+#[test]
+fn browser_real_agent_is_told_of_a_number_from_an_error_that_it_is_from_another_page() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/import"));
+  let fails = |real: &mut Real, on: On| {
+    let click = Does::Click {
+      on,
+      twice: false,
+      within: Some(Within::new(300)),
+    };
+    match real.does(click) {
+      Err(WhyNot::Failed(why)) => why,
+      other => panic!("{other:?}"),
+    }
+  };
+  let several = fails(&mut real, text("w"));
+  assert!(several.contains("elements fit `text=w`"), "{several}");
+  let window = several.lines().find(|line| line.contains("button \"Window\"")).unwrap();
+  let number = window.trim_start_matches('[').split(' ').next().unwrap();
+  let number: u64 = number.parse().unwrap();
+  real.is_done(Does::Press {
+    on: None,
+    keys: "F5".into(),
+    within: None,
+  });
+  for looks in [false, true] {
+    if looks {
+      real.look();
+    }
+    let old = fails(&mut real, On::Number(number));
+    let from_another = format!("The number {number} is from another page than the one that is open now.");
+    assert!(old.starts_with(&from_another), "{old}");
+    assert!(old.contains(&format!("{number} was button \"Window\".")), "{old}");
+  }
+
+  let why = fails(&mut real, text("Name it"));
+  let field = why.lines().find(|line| line.contains("text field \"Name\"")).unwrap();
+  let number = field.trim_start_matches('[').split(' ').next().unwrap();
+  let number: u64 = number.parse().unwrap();
+  real.is_done(Does::Press {
+    on: None,
+    keys: "F5".into(),
+    within: None,
+  });
+  let old = real.does(Does::Fill {
+    on: On::Number(number),
+    text: "Ada".into(),
+    within: Some(Within::new(300)),
+  });
+  let is_from_another = |why: &str| {
+    why.starts_with(&format!("The number {number} is from another page"))
+      && why.contains(&format!("{number} was text field \"Name\"."))
+  };
+  assert!(
+    matches!(&old, Err(WhyNot::Failed(why)) if is_from_another(why)),
+    "{old:?}"
+  );
+  drop(real);
+  has_ended(folder.path());
+}
+
+#[test]
+fn browser_real_agent_sees_and_presses_what_stands_in_elements_without_a_box() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/boxless"));
+  let expected = include_str!("../../../../../core/tests/all/browser/boxless.txt");
+  assert_eq!(real.look().trim(), expected.trim_end());
+  for words in [
+    "Edit",
+    "Save it",
+    "Deeper",
+    "Slotted",
+    "Whole card",
+    "Far below",
+    "In a box",
+  ] {
+    real.is_done(click(words));
+    let looked = real.look();
+    assert!(looked.contains(&format!("Pressed {words}\n")), "{words}: {looked}");
+  }
+  let shown = real.does(Does::Picture(Shot::Only(text("Far below"))));
+  assert!(matches!(shown, Ok(Said::Picture { .. })), "{shown:?}");
+  for hidden in 1..=14 {
+    let waits = real.does(Does::WaitForText {
+      text: format!("Gone {hidden}"),
+      is_there: true,
+      within: 100,
+    });
+    assert!(matches!(waits, Err(WhyNot::TooLate)), "{hidden}: {waits:?}");
+  }
+  let pressed = real.does(click("Gone 4"));
+  assert!(
+    matches!(&pressed, Err(WhyNot::Failed(why)) if why.contains("It is there but hidden")),
+    "{pressed:?}"
+  );
 }
 
 #[test]
@@ -295,6 +406,7 @@ fn browser_real_agent_works_where_nobody_looks() {
     real.is_done(Does::Fill {
       on: On::Number(1),
       text: name.into(),
+      within: None,
     });
     real.is_done(click("Save"));
     let looked = real.look();
@@ -410,6 +522,7 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
   real.is_done(Does::Fill {
     on: On::Number(1),
     text: "Kim".into(),
+    within: None,
   });
   let now = real.is_done(click("Fares"));
   assert_eq!(now.address.path(), "/fares");
@@ -549,6 +662,7 @@ fn browser_real_agent_gets_no_password_from_a_page_that_the_browser_has_made_ane
     let now = real.is_done(Does::Fill {
       on: On::Number(2),
       text: "test".into(),
+      within: None,
     });
     let is_told = |problem: &Problem| problem.text == "typed test";
     assert!(now.problems.iter().any(is_told), "{what}: {now:?}");
@@ -627,6 +741,7 @@ fn browser_real_agent_gets_no_password_in_the_next_address() {
   own.is_done(Does::Fill {
     on: On::Number(1),
     text: "test-123".into(),
+    within: None,
   });
   assert!(own.look().contains("filled"));
   assert!(matches!(
@@ -636,6 +751,7 @@ fn browser_real_agent_gets_no_password_in_the_next_address() {
   let now = own.is_done(Does::Press {
     on: None,
     keys: "Enter".into(),
+    within: None,
   });
   assert!(now.address.as_str().ends_with("word=test-123"), "{}", now.address);
 }
@@ -709,6 +825,7 @@ fn browser_real_agent_loads_a_page_anew_without_its_form() {
   let now = real.is_done(Does::Press {
     on: None,
     keys: "F5".into(),
+    within: None,
   });
   assert_eq!((&*now.title, site.posts()), ("Still Kim", 1), "{:?}", site.asked());
 
@@ -770,6 +887,50 @@ fn browser_real_agent_is_told_over_which_sites_the_way_went() {
 }
 
 #[test]
+fn browser_real_agent_hears_no_name_of_a_control_at_a_site_where_it_may_not_be() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let port = site.address().rsplit_once(':').unwrap().1.to_owned();
+  let way = site.page(&format!("/way?localhost:{port}/import"));
+  let mut real = Real::shows(&stage, &folder, &way);
+  real.is_done(click("Go"));
+  let reads = [
+    Does::WaitForText {
+      text: "Window of the harbour".into(),
+      is_there: true,
+      within: 1_000,
+    },
+    Does::Look { of: None },
+  ];
+  for does in reads {
+    let refused = real.does(does);
+    assert!(matches!(refused, Err(WhyNot::Elsewhere { .. })), "{refused:?}");
+  }
+  real.page().back();
+  real.until("it is back", |real| real.page().address().get_untracked() == way);
+  real.rests();
+  let mut known = 0;
+  for number in 1..=30 {
+    let old = real.does(Does::Click {
+      on: On::Number(number),
+      twice: false,
+      within: Some(Within::new(100)),
+    });
+    let why = match old {
+      Err(WhyNot::Failed(why)) => why,
+      // It is that of "Go", which this page has got after all those of the other one.
+      Ok(_) => break,
+      other => panic!("{number}: {other:?}"),
+    };
+    known += usize::from(why.contains("is from another page"));
+    assert!(!why.contains(&format!("{number} was ")), "{why}");
+    assert!(!why.contains("Window") && !why.contains("Save"), "{why}");
+  }
+  assert!(known > 0, "it was given numbers there");
+  drop(real);
+}
+
+#[test]
 fn browser_real_agent_sees_nothing_in_a_frame_of_another_site_that_you_have_typed_in() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
@@ -791,16 +952,18 @@ fn browser_real_agent_sees_nothing_in_a_frame_of_another_site_that_you_have_type
 #[test]
 fn browser_real_agent_gets_no_picture_of_what_nobody_can_look_into() {
   let _one = one_at_a_time();
-  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
-  let mut real = Real::shows(&stage, &folder, &site.page("/closed"));
-  assert!(matches!(
-    real.does(Does::Picture(Shot::InSight)),
-    Ok(Said::Picture { .. })
-  ));
-  real.presses(60.0, 30.0);
-  real.types(SECRET);
-  let all = real.asks_for_all();
-  assert!(!all.contains("7731") && !all.contains("Picture {"), "{all}");
+  for display in ["block", "contents", "inline"] {
+    let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+    let mut real = Real::shows(&stage, &folder, &site.page(&format!("/closed?{display}")));
+    assert!(matches!(
+      real.does(Does::Picture(Shot::InSight)),
+      Ok(Said::Picture { .. })
+    ));
+    real.presses(60.0, 30.0);
+    real.types(SECRET);
+    let all = real.asks_for_all();
+    assert!(!all.contains("7731") && !all.contains("Picture {"), "{display}: {all}");
+  }
 }
 
 #[test]

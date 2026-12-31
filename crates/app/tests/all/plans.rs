@@ -128,7 +128,7 @@ fn mode(stage: &Stage) -> Mode {
 
 #[track_caller]
 fn is_gone(screen: &mut Screen<'_>) {
-  screen.until("the card is gone", |screen| !screen.is_there("proposed-plan"));
+  screen.until_gone("proposed-plan");
 }
 
 #[test]

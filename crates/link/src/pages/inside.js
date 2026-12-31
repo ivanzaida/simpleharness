@@ -37,10 +37,13 @@
   const matches = does(Element, "matches");
   const closest = does(Element, "closest");
   const inside = does(Element, "querySelectorAll");
-  const rectOf = does(Element, "getBoundingClientRect");
-  const rectsOf = does(Element, "getClientRects");
-  const isRendered = does(Element, "checkVisibility");
+  const ownRect = does(Element, "getBoundingClientRect");
+  const ownRects = does(Element, "getClientRects");
+  const hasShownBox = does(Element, "checkVisibility");
+  const rangeAround = does(Range, "selectNodeContents");
+  const rangeRects = does(Range, "getClientRects");
   const scrollTo = does(Element, "scrollIntoView");
+  const scrollBy = does(Element, "scrollBy");
   const windowOf = read(Document, "defaultView");
   const focused = read(Document, "activeElement");
   const elementFrom = does(Document, "elementFromPoint");
@@ -87,16 +90,67 @@
     }
     return false;
   };
+  // With `display: contents` an element has no box, and what is in it stands on the page all the same.
+  const isBoxless = (element) => getComputedStyle(element).display === "contents";
+  // On an element of these kinds `content-visibility` does nothing.
+  const NEVER_SKIPS = /^(inline|inline-table|ruby.*|table(?!-cell).*)$/;
+  const skipsContent = ({ display, contentVisibility }) => contentVisibility === "hidden" && !NEVER_SKIPS.test(display);
+  const isRendered = (element, options) => {
+    if (hasShownBox(element, options)) return true;
+    if (!isBoxless(element)) return false;
+    if (options?.visibilityProperty && getComputedStyle(element).visibility !== "visible") return false;
+    for (let [node, around] = [element, parentOf(element)]; around; [node, around] = [around, parentOf(around)]) {
+      if (localName(around) === "details" && around.open !== true && localName(node) !== "summary") return false;
+      const style = getComputedStyle(around);
+      if (style.display !== "contents") return hasShownBox(around) && !skipsContent(style);
+    }
+    return false;
+  };
+  const hasSize = ({ width, height }) => width > 0 && height > 0;
+  const rectsOf = (element) => {
+    if (!isBoxless(element)) return [...ownRects(element)];
+    const found = [];
+    const walk = (node, isShown, depth) => {
+      if (depth > DEEPEST) return;
+      if (nodeType(node) === Node.TEXT_NODE && isShown && flat(data(node))) {
+        const range = new Range();
+        rangeAround(range, node);
+        found.push(...rangeRects(range));
+      }
+      if (!isElement(node)) return;
+      const style = getComputedStyle(node);
+      const isSeen = style.visibility === "visible";
+      if (style.display !== "contents") {
+        if (!hasShownBox(node)) return;
+        const own = isSeen ? [...ownRects(node)].filter(hasSize) : [];
+        found.push(...own);
+        // What is in a hidden box can be visible, and what is in one without a size can stand out of it.
+        if (own.length || skipsContent(style) || (isSeen && style.overflow !== "visible")) return;
+      }
+      for (const child of childrenOf(node)) walk(child, isSeen, depth + 1);
+    };
+    walk(element, false, 0);
+    return found;
+  };
+  const rectOf = (element) => {
+    if (!isBoxless(element)) return ownRect(element);
+    const rects = rectsOf(element).filter(hasSize);
+    if (!rects.length) return new DOMRect();
+    const most = (pick, side) => rects.reduce((most, rect) => pick(most, rect[side]), rects[0][side]);
+    const [left, top] = [most(Math.min, "left"), most(Math.min, "top")];
+    return new DOMRect(left, top, most(Math.max, "right") - left, most(Math.max, "bottom") - top);
+  };
   const isVisible = (element) => {
     if (!isInPage(element)) return false;
     for (let at = element; at; at = windowOf(ownerDocument(at)).frameElement) {
       if (!isRendered(at, { visibilityProperty: true })) return false;
+      if (at !== element && skipsContent(getComputedStyle(at))) return false;
     }
-    return [...rectsOf(element)].some(({ width, height }) => width > 0 && height > 0);
+    return rectsOf(element).some(hasSize);
   };
   // For readers of the screen only: put out of the page, or into one dot of it.
   const isPutAway = (element, style) => {
-    if (style.position !== "absolute" && style.position !== "fixed") return false;
+    if (style.display === "contents" || (style.position !== "absolute" && style.position !== "fixed")) return false;
     const { width, height, right, bottom } = rectOf(element);
     const { scrollX, scrollY } = windowOf(ownerDocument(element));
     if (width <= 1 && height <= 1) return style.overflow !== "visible" || style.clip !== "auto";
@@ -154,27 +208,30 @@
 
   const wordsOf = (element, most = 2_000) => {
     let words = "";
-    const walk = (node, depth) => {
+    const walk = (node, isShown, depth) => {
       if (words.length > most || depth > DEEPEST) return;
       if (nodeType(node) === Node.TEXT_NODE) {
-        words += data(node).slice(0, most);
+        if (isShown) words += data(node).slice(0, most);
         return;
       }
       if (!isElement(node)) return;
       const tag = localName(node);
       if (DROPPED.has(tag) || tag === "select" || tag === "textarea") return;
-      if (!isRendered(node, { visibilityProperty: true })) return;
-      if (tag === "img") words += ` ${attribute(node, "alt") ?? ""} `;
+      if (!isRendered(node)) return;
+      const style = getComputedStyle(node);
+      if (skipsContent(style)) return;
+      const isSeen = style.visibility === "visible";
+      if (tag === "img" && isSeen) words += ` ${attribute(node, "alt") ?? ""} `;
       if (tag === "svg") {
-        words += ` ${attribute(node, "aria-label") ?? textContent(node.querySelector(":scope > title") ?? new Text()) } `;
+        if (isSeen) words += ` ${attribute(node, "aria-label") ?? textContent(node.querySelector(":scope > title") ?? new Text()) } `;
         return;
       }
-      const block = tag === "br" || !getComputedStyle(node).display.startsWith("inline");
+      const block = tag === "br" || !/^(inline|contents)/.test(style.display);
       if (block) words += " ";
-      for (const child of childrenOf(node)) walk(child, depth + 1);
+      for (const child of childrenOf(node)) walk(child, isSeen, depth + 1);
       if (block) words += " ";
     };
-    walk(element, 0);
+    walk(element, false, 0);
     return flat(words);
   };
   const childrenOf = function* (node) {
@@ -395,17 +452,20 @@
       const style = getComputedStyle(node);
       if (style.display === "none" || !isRendered(node)) return;
       const hidden = style.visibility !== "visible";
-      const kind = hidden ? null : (kindOf(node) ?? (!around.pressed && looksClickable(node, style) ? "clickable" : null));
+      const isEmpty = style.display === "contents" && !hidden && kindOf(node) !== null && !rectsOf(node).some(hasSize);
+      const kind = hidden || isEmpty ? null : (kindOf(node) ?? (!around.pressed && looksClickable(node, style) ? "clickable" : null));
       if (isPutAway(node, style) && !kind) return;
       // Pages lay their own picture of a box over the real one, which stays there and is pressed.
-      const isFaint = Number(style.opacity) === 0;
+      const isFaint = Number(style.opacity) === 0 && style.display !== "contents";
       if (isFaint && !(kind && isField(kind)) && tag !== "input") return;
 
       const block = !/^(inline|contents|ruby|none)/.test(style.display);
       around = { ...around, hidden };
       // What is folded away is there and rendered, but has no place on the page.
       const isFolded = tag === "details" && node.open !== true;
+      const skips = skipsContent(style);
       const into = (more = {}) => {
+        if (skips) return;
         for (const child of childrenOf(node)) {
           if (isFolded && !(isElement(child) && localName(child) === "summary")) continue;
           walk(child, { ...around, ...more }, depth + 1);
@@ -424,7 +484,7 @@
       if (hidden) return into();
       if (FRAMES.has(tag)) {
         const { width, height } = rectOf(node);
-        if (width < 2 || height < 2) return;
+        if (skips || width < 2 || height < 2) return;
         const document = documentIn(node);
         const named = attribute(node, "title") || attribute(node, "name");
         const called = named ? ` ${quoted(named, LONGEST_NAME)}` : "";
@@ -445,6 +505,7 @@
         return line(around);
       }
       if (["img", "canvas", "video", "audio", "svg", "object", "embed"].includes(tag)) {
+        if (skips) return;
         const { width, height } = rectOf(node);
         const words = flat(attribute(node, "alt") ?? attribute(node, "aria-label") ?? "");
         const what = { img: "picture", svg: "picture", canvas: "drawing" }[tag] ?? tag;
@@ -515,6 +576,12 @@
     return { out, controls, isCut };
   };
 
+  let told = [];
+  const tell = (element, kind, name) => {
+    const given = number(element, kind, name);
+    told.push([given, kind, cut(name, LONGEST_NAME)]);
+    return given;
+  };
   const describe = ({ element, kind, name, opens }) => {
     const words = name && !opens ? ` ${quoted(name, LONGEST_NAME)}` : "";
     const other = id(element) || attribute(element, "name") || attribute(element, "data-testid") || "";
@@ -522,7 +589,7 @@
     const state = stateOf(element, kind);
     if (isCovered(element)) state.push("covered");
     const stands = state.length ? ` ${state.join(", ")}` : "";
-    return `[${number(element, kind, name)} ${kind}${words}${called}${placeOf(element)}${stands}]`;
+    return `[${tell(element, kind, name)} ${kind}${words}${called}${placeOf(element)}${stands}]`;
   };
   const whole = () => look(bodyOf(document) ?? topOf(document));
 
@@ -551,6 +618,32 @@
       front = deeper;
     }
     return front;
+  };
+  const bringIntoView = (element, place) => {
+    if (!isBoxless(element)) return scrollTo(element, { block: place, inline: place, behavior: "instant" });
+    // `scrollIntoView` does nothing without a box, so all around it is scrolled one by one.
+    const moves = (from, to, low, high) => (place === "nearest" && from >= low && to <= high ? 0 : (from + to - low - high) / 2);
+    let fixedIn = null;
+    for (const node of upFrom(element)) {
+      const { display, position } = getComputedStyle(node);
+      const around = ownerDocument(node);
+      const isPage = node === topOf(around);
+      // Without a doctype the body scrolls the page as well.
+      if (display === "contents" || (isPage ? fixedIn === around : node === around.scrollingElement)) continue;
+      if (position === "fixed") fixedIn = around;
+      const [left, top] = offsetOf(ownerDocument(element));
+      const [x, y] = offsetOf(around);
+      const own = rectOf(element);
+      const view = windowOf(around);
+      const box = isPage ? new DOMRect(0, 0, view.innerWidth, view.innerHeight) : ownRect(node);
+      const by = {
+        left: moves(own.left + left, own.right + left, box.left + x, box.right + x),
+        top: moves(own.top + top, own.bottom + top, box.top + y, box.bottom + y),
+        behavior: "instant",
+      };
+      if (isPage) view.scrollBy(by);
+      else scrollBy(node, by);
+    }
   };
   const labelOf = (element) => {
     for (const node of upFrom(element)) if (localName(node) === "label") return node;
@@ -583,13 +676,13 @@
     return point !== undefined && !takes(element, inFront(point.x, point.y));
   };
 
-  const fault = (ours, theirs = "", again = false) => ({ fault: { ours, theirs, again } });
+  const fault = (ours, theirs = "", again = false) => ({ fault: { ours, theirs, again }, names: told, next });
   const named = (elements) => {
     const lines = elements.slice(0, FEW).map((element) => {
       const kind = kindOf(element);
       if (kind) return describe({ element, kind, name: nameOf(element, kind), opens: false });
       const name = wordsOf(element);
-      return `[${number(element, localName(element), name)} ${localName(element)} ${quoted(name, LONGEST_NAME)}]`;
+      return `[${tell(element, localName(element), name)} ${localName(element)} ${quoted(name, LONGEST_NAME)}]`;
     });
     const more = elements.length - lines.length;
     return lines.join("\n") + (more > 0 ? `\nand ${more} more` : "");
@@ -684,13 +777,17 @@
       if (!then) {
         return fault(`No control had the number ${target} the last time you looked. Call ${call("look()")} and take one from there.`);
       }
+      const isFromAnother = `The number ${target} is from another page than the one that is open now.`;
+      const how = "Take a number from below, or look again.";
+      // The agent may not know what stands at another site, not even what a control there was called.
+      if (!one && was.site && was.site !== location.origin) return fault(`${isFromAnother} ${how}`, nearest(""));
       const like = whole().controls.filter((now) => signature(now.kind, now.name) === signature(then.kind, then.name));
       const what = `${target} was ${then.kind}${then.name ? ` ${quoted(then.name, LONGEST_NAME)}` : ""}.`;
       const now = like.length ? `Like it now:\n${like.slice(0, FEW).map(describe).join("\n")}` : nearest(`${then.kind} ${then.name}`);
       const why = one
         ? `What had the number ${target} is no longer in the page, which has built itself anew.`
-        : `The number ${target} is from another page than the one that is open now.`;
-      return fault(`${why} Take a number from below, or look again.`, `${what} ${now}`, one !== undefined);
+        : isFromAnother;
+      return fault(`${why} ${how}`, `${what} ${now}`, one !== undefined);
     }
     const found = findAll(target);
     if (!found) return fault(`\`${target}\` is no selector that is known here. ${SELECTORS}`);
@@ -734,7 +831,7 @@
       return fault("It is disabled, so pressing it does nothing. The page may want something else first.", describe(about(element)), true);
     }
     const hit = () => points(element).find(({ x, y }) => takes(element, inFront(x, y)));
-    if (!hit()) scrollTo(element, { block: "center", inline: "center", behavior: "instant" });
+    if (!hit()) bringIntoView(element, "center");
     const before = rectOf(element);
     await frame();
     await frame();
@@ -878,8 +975,8 @@
     return element && isInPage(element) ? element : null;
   };
   const added = besideTheChat?.adds({
-    about, allIn, bodyOf, describe, documentIn, edits, elementOf, fault, fieldOf, flat, isClosedFrame, isField, isSecret, isVisible,
-    kindOf, localName, look, matches, offsetOf, optionsOf, rectOf, roots, seen, setValue, whatHasFocus,
+    about, allIn, bodyOf, describe, documentIn, edits, elementOf, fault, fieldOf, flat, isBoxless, isClosedFrame, isField, isRendered,
+    isSecret, isVisible, kindOf, localName, look, matches, offsetOf, optionsOf, rectOf, roots, seen, setValue, whatHasFocus,
   });
   return {
     ...added,
@@ -887,6 +984,7 @@
       besideTheChat?.knows(typed);
       keepSecrets();
       next = Math.max(next, first);
+      told = [];
       return next;
     },
     look(target, was) {
@@ -1047,7 +1145,7 @@
       const found = meant(target, was);
       if (found.fault) return found;
       if (!isVisible(found.element)) return isHidden(found.element);
-      scrollTo(found.element, { block: "nearest", inline: "nearest", behavior: "instant" });
+      bringIntoView(found.element, "nearest");
       await frame();
       const [left, top] = offsetOf(ownerDocument(found.element));
       const { x, y, width, height } = rectOf(found.element);

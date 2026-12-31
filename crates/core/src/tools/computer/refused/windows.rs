@@ -9,7 +9,8 @@ use super::{Kind, find, is_one};
 pub const FILES: [(Kind, &str); 4] = [
   (
     Kind::Ourselves,
-    "simpleharness simpleharness-runner simpleharness-practice simpleharness-prove simpleharness-hands simpleharness-pdf",
+    "simpleharness simpleharness-runner simpleharness-remote simpleharness-practice simpleharness-prove simpleharness-hands \
+     simpleharness-pdf",
   ),
   (
     Kind::Terminal,

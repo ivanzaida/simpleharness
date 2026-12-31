@@ -1,3 +1,4 @@
+use std::mem::take;
 use std::path::Path;
 use std::sync::{Arc, Weak};
 
@@ -14,11 +15,12 @@ use super::refusal::{of_chat, refused};
 use super::waking::with;
 use super::{Parts, Room};
 use crate::conversation::{
-  Between, Chat, ChatError, Gate, LastOf, MOST_WITHOUT_A_WORD, Taken, ToHold, main_agent, since_1970,
+  Between, Chat, ChatError, Gate, LastOf, MOST_WITHOUT_A_WORD, Taken, ToHold, cover_or_why, main_agent, since_1970,
 };
 use crate::helpers::models::agent_name;
 use crate::helpers::words::{local_time, why_not};
 use crate::tools::approval::{Grant, Need};
+use crate::tools::chat_history::ChatHistory;
 use crate::tools::chats::Others;
 use crate::tools::door::{Asks, Yes};
 use crate::tools::path::Together;
@@ -40,6 +42,7 @@ pub struct OfRoom {
   chat: Weak<Chat>,
   id: ChatId,
   project: String,
+  history: Arc<ChatHistory>,
 }
 
 /// Takes the message out of the count again if it is not sent after all, also when its call is given up.
@@ -80,10 +83,11 @@ fn in_words(why: &ChatError) -> String {
   why.told().whole().sentence
 }
 
-fn party(chat: &Listed) -> Party {
+fn party(chat: &Listed, agent: String) -> Party {
   Party::Chat {
     chat: chat.id,
     title: chat.title.clone(),
+    agent,
   }
 }
 
@@ -106,6 +110,7 @@ impl OfRoom {
       chat: Arc::downgrade(chat),
       id: chat.id(),
       project: kit.project.clone(),
+      history: kit.chat_history.clone(),
     };
     let holds = others.clone();
     kit.desk.refuses_what_is_held(move |file| holds.refuses(file));
@@ -121,7 +126,14 @@ impl OfRoom {
   async fn held_by(&self, file: &HeldFile) -> String {
     let title = self.parts.chats.listed(file.chat).await.map(|chat| chat.title);
     let title = title.ok().filter(|title| !title.is_empty());
-    held_by(title.as_deref().unwrap_or("Another chat"), file)
+    let cover = cover_or_why(self.history.cover().await);
+    let title = title.map_or_else(|| "Another chat".into(), |title| cover(title));
+    let file = HeldFile {
+      why: cover(file.why.clone()),
+      path: cover(file.path.clone()),
+      ..file.clone()
+    };
+    held_by(&title, &file)
   }
 
   fn between(&self) -> &Arc<Between> {
@@ -152,13 +164,16 @@ impl OfRoom {
   }
 
   async fn list(self) -> Result<Answer, String> {
-    let chats = &self.parts.chats;
+    let (chats, cover) = (&self.parts.chats, self.history.cover().await?);
     let mut all = chats.list(&self.project).await.map_err(|why| in_words(&why))?;
     all.retain(|chat| !chat.put_away);
     let more = all.len().saturating_sub(MOST_LISTED);
     all.truncate(MOST_LISTED);
+    for chat in &mut all {
+      chat.title = cover(take(&mut chat.title));
+    }
     let ids = all.iter().map(|chat| chat.id).collect();
-    let mut last = chats.last_of(ids).await.map_err(|why| in_words(&why))?;
+    let mut last = chats.last_of(ids, cover.clone()).await.map_err(|why| in_words(&why))?;
     let held = self.between().held().borrow().clone();
     let lines = all.iter().map(|chat| {
       let last = last.remove(&chat.id).unwrap_or_default();
@@ -168,7 +183,7 @@ impl OfRoom {
     if more > 0 {
       text += &format!("\n{more} older ones are left out.");
     }
-    Ok(text.into())
+    Ok(cover(text).into())
   }
 
   fn line<'a>(&self, chat: &Listed, last: LastOf, held: impl Iterator<Item = &'a HeldFile>) -> String {
@@ -218,14 +233,17 @@ impl OfRoom {
     };
     let with_its_answer = self.is_allowed(&mut counted, &text, &asks).await?;
     let (own, there) = (self.own().await?, self.other(to).await?);
+    let here = self.chat.upgrade().ok_or(CLOSED)?;
+    let writer = here.last_agent().await.map_err(|why| in_words(&why))?;
     let mail = Mail {
-      from: party(&own),
+      from: party(&own, writer.map(|by| by.agent).unwrap_or_default()),
       to: Party::Agent(String::new()),
       written_by: call,
       at: since_1970(),
       text,
       waits: false,
       is_task: false,
+      entry: None,
       unread: None,
     };
     let mut taken = None;
@@ -246,7 +264,8 @@ impl OfRoom {
       _ => "Its agent begins with it now.",
     };
     let answer = "If it answers, that comes to you as a message by itself, so do not wait for it.";
-    Ok(format!("Sent to chat {to}, {:?}. {then} {answer}", there.title).into())
+    let title = cover_or_why(self.history.cover().await)(there.title);
+    Ok(format!("Sent to chat {to}, {title:?}. {then} {answer}").into())
   }
 
   async fn is_allowed(&self, counted: &mut Counted, text: &str, asks: &Asks) -> Result<bool, String> {
@@ -397,7 +416,7 @@ impl Room {
         let by = last.ok_or_else(|| refused(told!("mail.nobody_yet")))?;
         if self.chat.at_work().is_none() {
           let ready = async {
-            self.ready(&with(&by)).await?;
+            self.ready(&with(&by), given_up).await?;
             self.has_room_for(&by)
           };
           let ready = given_up.run_until_cancelled(ready).await;
@@ -427,27 +446,37 @@ impl Room {
     let answered = || of_chat(ChatError::Answered);
     let suggested = self.chat.suggested(question).ok_or_else(answered)?;
     let own = parts.chats.listed(self.chat.id()).await.map_err(of_chat)?;
+    let writer = self.chat.last_agent().await.map_err(of_chat)?;
     let rooms = parts.rooms.get().and_then(Weak::upgrade).ok_or_else(answered)?;
     let worktree = match own.worktree {
       Some(_) => Some(parts.worktrees.wanted(&own.project, None).await?),
       None => None,
     };
-    let begun = parts.chats.begin_in(&own.project, suggested.mode, worktree).await;
+    let begun = parts
+      .chats
+      .begin_in(&own.project, suggested.mode, worktree, own.servers.clone())
+      .await;
     let new = begun.map_err(of_chat)?.id();
-    let named = parts.chats.rename(new, &suggested.name).await;
-    let answer = named.and_then(|()| self.chat.answer(question, Reply::NewChat(Some(new))));
+    let ready = async {
+      parts.tell_servers().await?;
+      parts.chats.rename(new, &suggested.name).await
+    };
+    let answer = ready
+      .await
+      .and_then(|()| self.chat.answer(question, Reply::NewChat(Some(new))));
     if let Err(why) = answer {
       parts.chats.delete(new).await.map_err(of_chat)?;
       return Err(of_chat(why));
     }
     let mail = Mail {
-      from: party(&own),
+      from: party(&own, writer.map(|by| by.agent).unwrap_or_default()),
       to: Party::Agent(suggested.by.agent.clone()),
       written_by: format!("suggested {question}"),
       at: since_1970(),
       text: suggested.brief,
       waits: false,
       is_task: true,
+      entry: None,
       unread: None,
     };
     rooms.tells_by(new, Some(suggested.by), mail.into()).await

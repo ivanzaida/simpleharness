@@ -231,6 +231,8 @@ pub struct Picks {
   pub has_changes: Option<bool>,
   pub why_unseen: Option<Arc<str>>,
   pub why_not_removed: Option<Arc<str>>,
+  /// Its folder is on another computer, and no program here can show it.
+  pub is_elsewhere: bool,
 }
 
 /// Without `picks` it is one that is closed.
@@ -270,7 +272,7 @@ pub fn branch_menu(
   };
   menu
     .items(changes)
-    .item(line("open", "worktree.open_folder", Pick::OpenFolder))
+    .items((!picks.is_elsewhere).then(|| line("open", "worktree.open_folder", Pick::OpenFolder)))
     .item(line("copy", "worktree.copy_path", Pick::CopyPath))
     .separator()
     .item(match &picks.why_not_removed {

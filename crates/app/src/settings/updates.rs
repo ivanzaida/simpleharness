@@ -10,7 +10,6 @@ use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::Change;
 use simpleharness_link::update::Update;
 use simpleharness_ui::controls::{quiet, switch};
-use simpleharness_ui::dialog::refused;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::page::{section, setting, settings};
@@ -19,7 +18,7 @@ use simpleharness_ui::theme::Space;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::place::Dialog;
-use crate::settings::choice::Choice;
+use crate::settings::choice::{Choice, refused, with_refusal};
 
 pub struct Updates {
   desk: Desk,
@@ -65,13 +64,8 @@ impl Component for Updates {
       &self.says(&words, &now, is_on),
       self.buttons(&words, &now, is_on),
     );
-    let looked = self
-      .looking
-      .refused()
-      .map(|refusal| refused(&words.told(&refusal.told)));
-    section(&words.t("updates.general.title"), None, settings([daily, version]))
-      .with_children(self.turns.refused(&words))
-      .with_children(looked)
+    let section = section(&words.t("updates.general.title"), None, settings([daily, version]));
+    with_refusal(section, self.turns.refused(&words)).row_if("looked", refused(&words, self.looking.refused()))
   }
 }
 

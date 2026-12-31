@@ -268,8 +268,17 @@ mod tests {
   use simpleharness_link::project::FolderKind;
   use tokio::sync::watch;
 
-  use super::super::{Workspace, is_no_more_than_a_folder, kind_beside, kind_of};
+  use super::super::{OwnData, Workspace, is_no_more_than_a_folder, kind_beside, kind_of};
   use super::*;
+
+  #[test]
+  fn path_of_what_a_move_has_left_is_known_while_its_disk_is_away() {
+    let away = ('d'..='z').find(|letter| !Path::new(&format!(r"{letter}:\")).exists());
+    let Some(away) = away else { return };
+    let data = OwnData::new(r"C:\data", vec![format!(r"{away}:\left\data").into()]);
+    let spelled = format!(r"\\?\{}:\left\data", away.to_ascii_uppercase());
+    assert_eq!(data.all()[1], PathBuf::from(spelled));
+  }
 
   /// These shares do not exist: nobody may look for them.
   #[test]
@@ -281,6 +290,7 @@ mod tests {
       beside: Arc::default(),
       is_beside: false,
       data: None,
+      made: RwLock::default(),
     };
     let look = |workspace: &Workspace, path: &str| {
       let spelled = spelled(path, &workspace.root)?;

@@ -4,6 +4,7 @@ use simpleharness_link::chat::{Compacted, Message, SuggestionStage};
 use simpleharness_link::commands::Command;
 use simpleharness_link::turn::{SumsUp, Usage};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::sign_in::{World, signed_in};
@@ -449,7 +450,9 @@ async fn suggestion_offers_what_the_turn_of_the_reply_did_if_the_room_offers_mor
   let looks = CancellationToken::new();
   offers.plays_once(looks.clone(), WORDS, false);
   suggests(&offers.room).await;
-  in_time(offers.room.try_again(&with(CLAUDE))).await.unwrap_err();
+  in_time(offers.room.try_again(&with(CLAUDE), &CancellationToken::new()))
+    .await
+    .unwrap_err();
   looks.cancel();
   let of_suggestion = offers.of_suggestion().await;
   assert!(!has_history(&of_suggestion));

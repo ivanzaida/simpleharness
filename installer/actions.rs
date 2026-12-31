@@ -23,6 +23,13 @@ const HIDDEN: i32 = 0;
 const IDCANCEL: i32 = 2;
 const MSIRUNMODE_REBOOTATEND: i32 = 6;
 const MSIRUNMODE_REBOOTNOW: i32 = 7;
+/// It has no window that could be closed, and no agent works in it. The next window starts it again.
+const REMOTE: &str = "simpleharness-remote.exe";
+const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
+const TH32CS_SNAPPROCESS: u32 = 2;
+const PROCESS_TERMINATE: u32 = 1;
+const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+const LONGEST: usize = 32_768;
 
 #[link(name = "msi", kind = "raw-dylib")]
 unsafe extern "system" {
@@ -33,6 +40,36 @@ unsafe extern "system" {
   fn MsiRecordSetInteger(record: Record, field: u32, value: i32) -> u32;
   fn MsiProcessMessage(session: Session, kind: u32, record: Record) -> i32;
   fn MsiCloseHandle(record: Record) -> u32;
+}
+
+#[link(name = "advapi32", kind = "raw-dylib")]
+unsafe extern "system" {
+  fn RegDeleteKeyValueW(key: isize, name: *const u16, value: *const u16) -> u32;
+}
+
+#[repr(C)]
+struct Process {
+  size: u32,
+  usage: u32,
+  number: u32,
+  heap: usize,
+  module: u32,
+  threads: u32,
+  parent: u32,
+  priority: i32,
+  flags: u32,
+  name: [u16; 260],
+}
+
+#[link(name = "kernel32", kind = "raw-dylib")]
+unsafe extern "system" {
+  fn CreateToolhelp32Snapshot(flags: u32, process: u32) -> isize;
+  fn Process32FirstW(list: isize, process: *mut Process) -> i32;
+  fn Process32NextW(list: isize, process: *mut Process) -> i32;
+  fn OpenProcess(rights: u32, inherits: i32, process: u32) -> isize;
+  fn QueryFullProcessImageNameW(process: isize, flags: u32, name: *mut u16, units: *mut u32) -> i32;
+  fn TerminateProcess(process: isize, code: u32) -> i32;
+  fn CloseHandle(handle: isize) -> i32;
 }
 
 /// Windows Installer itself takes `GRÖSSE` for `Größe`, which are two folders.
@@ -54,11 +91,22 @@ pub extern "system" fn FindInUse(session: Session) -> u32 {
     return ERROR_INSTALL_FAILURE;
   };
   let files = files.to_string_lossy();
-  let used: Vec<&str> = files
-    .split(';')
-    .filter(|file| is_in_use(&Path::new(&folder).join(file)))
-    .collect();
+  let folder = Path::new(&folder);
+  let mut used: Vec<&str> = files.split(';').filter(|file| is_in_use(&folder.join(file))).collect();
+  if used == [REMOTE] {
+    ends(&folder.join(REMOTE));
+    used.retain(|file| is_in_use(&folder.join(file)));
+  }
   set(session, "InUse", &used.join(", "))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ForgetSignIn(_: Session) -> u32 {
+  let run = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
+  let name = wide("simpleharness-remote");
+  // SAFETY: both texts end with a zero, and Windows only reads them.
+  unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, run.as_ptr(), name.as_ptr()) };
+  ERROR_SUCCESS
 }
 
 #[unsafe(no_mangle)]
@@ -86,6 +134,45 @@ pub extern "system" fn HideCancel(session: Session) -> u32 {
     ERROR_INSTALL_USEREXIT
   } else {
     ERROR_SUCCESS
+  }
+}
+
+/// Another copy of the app can lie in another folder, and its programs go on.
+fn ends(program: &Path) {
+  let Ok(program) = program.canonicalize() else { return };
+  // SAFETY: a process of zeros is a valid one, and says below how large it is.
+  let mut process: Process = unsafe { std::mem::zeroed() };
+  process.size = size_of::<Process>() as u32;
+  // SAFETY: the list is open until it is closed below, and Windows writes no more than `size` says.
+  unsafe {
+    let list = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    let mut is_there = Process32FirstW(list, &mut process) != 0;
+    while is_there {
+      let end = process.name.iter().position(|unit| *unit == 0).unwrap_or(process.name.len());
+      if String::from_utf16_lossy(&process.name[..end]).eq_ignore_ascii_case(REMOTE) {
+        ends_if_it_is(process.number, &program);
+      }
+      is_there = Process32NextW(list, &mut process) != 0;
+    }
+    CloseHandle(list);
+  }
+}
+
+fn ends_if_it_is(number: u32, program: &Path) {
+  // SAFETY: the handle is closed once, and the name has room for as many units as are told.
+  unsafe {
+    let process = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, 0, number);
+    if process == 0 {
+      return;
+    }
+    let (mut name, mut units) = (vec![0_u16; LONGEST], LONGEST as u32);
+    if QueryFullProcessImageNameW(process, 0, name.as_mut_ptr(), &mut units) != 0 {
+      let file = OsString::from_wide(&name[..units as usize]);
+      if Path::new(&file).canonicalize().is_ok_and(|file| file == program) {
+        TerminateProcess(process, 0);
+      }
+    }
+    CloseHandle(process);
   }
 }
 

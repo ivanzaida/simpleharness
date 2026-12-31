@@ -8,12 +8,12 @@ use simpleharness::place::Pane;
 use simpleharness::start::TEXTS;
 use simpleharness::story::words::together;
 use simpleharness::story::{
-  self, Answers, Became, CompactsEnd, Context, Does, Happened, HelperIsAt, Key, Line, Opens, ProposedPlan as ShownPlan,
-  Says, Showed, Step as Shown, Story, Told, Woken, WokenBy, Word as Holds,
+  self, Answers, Became, CompactsEnd, Context, Does, Edit, Happened, HelperIsAt, Key, Line, Opens,
+  ProposedPlan as ShownPlan, Says, Showed, Step as Shown, Story, Told, Woken, WokenBy, Word as Holds,
 };
-use simpleharness_link::approval::{Approval, Decision, Need, Offer, Part};
+use simpleharness_link::approval::{Approval, Decision, FileChange, Need, Offer, Part};
 use simpleharness_link::changes::{Edited, How, Lines};
-use simpleharness_link::chat::{Begun, Compacted, Entry, Next, Picture, Question, Reply, What};
+use simpleharness_link::chat::{Begun, Changed, Compacted, Entry, Next, Picture, Question, Reply, What};
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::goal::{By, Checked};
 use simpleharness_link::helper::{Stage as At, Stopper};
@@ -147,6 +147,7 @@ fn says(line: &Line) -> String {
     Says::Text(text) => text.clone(),
     Says::Thought(thought) => thought.words.to_string(),
     Says::Step(step) => step_says(step),
+    Says::Wrote(wrote) => wrote_says(wrote),
     Says::Plan(plan) => {
       let steps = plan.steps.iter().map(|step| match step.state {
         PlanState::Done => format!("[x] {}", step.words),
@@ -182,6 +183,20 @@ fn says(line: &Line) -> String {
     Says::NewChat { question, suggested } => format!("{question}: start {}?", suggested.name),
     Says::GoesOn { question, title, .. } => format!("{question}: go on with {title}?"),
   }
+}
+
+fn wrote_says(wrote: &story::Wrote) -> String {
+  let to = match &wrote.to {
+    story::Word::Link { name, .. } => format!("[{name}]"),
+    story::Word::Chat { title, .. } => title.clone().unwrap_or_else(|| "another chat".into()),
+    story::Word::Plain(name) => name.clone(),
+    other => format!("{other:?}"),
+  };
+  let fate = wrote.fate.as_ref().map(|fate| {
+    let fault = if fate.is_a_fault() { "!" } else { "" };
+    format!(" ({fault}{})", fate.says(words()))
+  });
+  format!("wrote to {to}: {}{}", wrote.text, fate.unwrap_or_default())
 }
 
 fn woken_says(woken: &Woken) -> String {
@@ -774,9 +789,9 @@ fn tools() -> Vec<ToolSays> {
     ("chat_history", json!({}), "Using `chat_history`", "Used `chat_history`"),
     (
       "send_message",
-      json!({"chat": 7, "message": "Is the feed done?"}),
-      "Writing to another chat",
-      "Wrote to another chat",
+      json!({"chat": 7}),
+      "Writing a message",
+      "Wrote a message",
     ),
     (
       "start_chat",
@@ -789,6 +804,18 @@ fn tools() -> Vec<ToolSays> {
       json!({"files": ["src/feed.rs"], "reason": "I rewrite it"}),
       "Holding src/feed.rs “I rewrite it”",
       "Held src/feed.rs “I rewrite it”",
+    ),
+    (
+      "worktree_add",
+      json!({"branch_name": "winter-feed"}),
+      "Using `worktree_add`",
+      "Used `worktree_add`",
+    ),
+    (
+      "worktree_delete",
+      json!({"branch_name": "winter-feed"}),
+      "Using `worktree_delete`",
+      "Used `worktree_delete`",
     ),
     ("computer", json!({}), "Using `computer`", "Used `computer`"),
     ("Mystery", json!({}), "Using `Mystery`", "Used `Mystery`"),
@@ -826,12 +853,7 @@ fn story_every_tool_has_its_words() {
     let mut refused = chat.clone();
     refused.fails("a", "There is no such thing.");
     let said = after_the_byline(&refused);
-    let how = if tool == "send_message" {
-      "not delivered"
-    } else {
-      "failed"
-    };
-    assert!(said[0].starts_with(&format!("failed: {over} ({how}")), "{said:?}");
+    assert!(said[0].starts_with(&format!("failed: {over} (failed")), "{said:?}");
 
     chat.gives("a", "Fine.");
     let said = after_the_byline(&chat);
@@ -2076,7 +2098,7 @@ fn story_keeps_what_an_agent_says_of_its_command_with_the_command() {
   let started = told(&chat);
   assert_eq!(explains(step_of(last(&started))), of("npm start", "Codex", "Starts it"));
   chat.calls("o", "task_output", json!({"task": 3}));
-  let read = step_of(last(&told(&chat))).clone();
+  let read = step_of(&running(&told(&chat))[0]).clone();
   assert_eq!(step_says(&read), "running: Reading the output of `npm start`");
   assert_eq!(explains(&read), of("npm start", "Codex", "Starts it"));
 
@@ -4838,7 +4860,6 @@ fn story_steps_are_one_line_on_each_side_of_what_has_a_line_of_its_own() {
     ("helpers", json!({"stop":1}), "Stopped"),
     ("helpers", json!({}), "Helpers"),
     ("present_plan", json!({"plan":"A plan"}), "Done"),
-    ("task_output", json!({"task":4}), "ok"),
   ] {
     let mut chat = begun();
     let pair = |chat: &mut Conversation, id: &str| {
@@ -4853,6 +4874,252 @@ fn story_steps_are_one_line_on_each_side_of_what_has_a_line_of_its_own() {
     assert_eq!(&all[0], &all[2]);
     assert_eq!(told_of(&chat.entries, 1, &[]), told(&chat));
   }
+}
+
+fn serves(chat: &mut Conversation, task: u32, command: &str) {
+  chat.uses(
+    &format!("serve-{task}"),
+    "run_command",
+    json!({"command": command, "run_in_background": true}),
+    &format!("It runs in the background, as task {task}. `task_output` reads what it prints."),
+  );
+}
+
+fn reads_output(chat: &mut Conversation, id: &str, task: u32) {
+  chat.calls(id, "task_output", json!({"task": task}));
+  chat.wait(1);
+  chat.gives(id, &format!("Printed for {id}."));
+}
+
+fn inside(step: &Shown) -> Arc<[Arc<Line>]> {
+  match &step.opens {
+    Opens::Steps(inside) => inside.clone(),
+    other => panic!("{other:?}"),
+  }
+}
+
+#[test]
+fn story_reading_an_output_again_and_again_is_one_line_with_the_steps_around_it() {
+  let mut chat = begun();
+  chat.text("I measure it.");
+  serves(&mut chat, 4, "screenbench.py 1280 3");
+  let started = "Started `screenbench.py 1280 3` (in the background)";
+  for id in ["a", "b", "c"] {
+    reads_output(&mut chat, id, 4);
+  }
+  chat.calls("e", "edit_file", json!({"path": "bench.py"}));
+  chat.edits("e", edited("bench.py", 47, 7, who("Codex")));
+  chat.gives("e", "Done");
+  for id in ["d", "f"] {
+    reads_output(&mut chat, id, 4);
+  }
+  chat.uses("l", "list_files", json!({"path": "src"}), "a.rs");
+  reads_output(&mut chat, "g", 4);
+  for path in ["a.rs", "b.rs"] {
+    chat.uses(path, "read_file", json!({"path": path}), "1\tx");
+  }
+  chat.calls(
+    "h",
+    "task_output",
+    json!({"task": 4, "wait_for": "end", "timeout": 60000}),
+  );
+  chat.wait(5);
+
+  let works = told(&chat);
+  assert_eq!(read(&works.lines)[2..], ["I measure it.", started]);
+  let work = works.work.as_ref().unwrap();
+  assert_eq!(
+    read(&work.running),
+    ["running: Reading the output of `screenbench.py 1280 3`"]
+  );
+  assert_eq!(work.made.steps, 10);
+  let listed = [
+    "Read the output of `screenbench.py 1280 3` (3 times, 3 s)",
+    "Edited [bench.py] +47 -7",
+    "Read the output of `screenbench.py 1280 3` (2 times, 2 s)",
+    "Listed src",
+    "Read the output of `screenbench.py 1280 3` (1 s)",
+    "Explored 2 files",
+  ];
+  assert_eq!(read(&work.made.lines), listed);
+  let three = inside(step_of(&work.made.lines[0]));
+  assert_eq!(three.len(), 3);
+  for (line, id) in three.iter().zip(["a", "b", "c"]) {
+    let Opens::Sent(sent) = &step_of(line).opens else {
+      panic!("{line:?}")
+    };
+    assert_eq!(sent.back.as_ref().unwrap().text, format!("Printed for {id}."));
+  }
+
+  chat.gives("h", "Printed for h.");
+  chat.text("It is fast.");
+  let over = [
+    "I measure it.",
+    started,
+    "Edited 1 file, explored 2 files, 1 folder, read output 7 times +47 -7 (11 s)",
+    "It is fast.",
+  ];
+  assert_eq!(read(&told(&chat).lines)[2..], over);
+  chat.ends(Ended::Done);
+  assert_eq!(read(&told(&chat).lines)[2..], over);
+  assert_eq!(told_of(&chat.entries, 1, &[]), told(&chat));
+}
+
+#[test]
+fn story_only_readings_name_their_task_or_count_the_output() {
+  let mut chat = begun();
+  for (task, command) in [(4, "serve"), (5, "watch"), (6, "serve")] {
+    serves(&mut chat, task, command);
+  }
+  chat.text("Now I look.");
+  let last = |chat: &Conversation| {
+    let step = last_step(chat);
+    (step_says(&step), step)
+  };
+  reads_output(&mut chat, "a", 4);
+  let (said, only) = last(&chat);
+  assert_eq!(said, "Read the output of `serve` (1 s)");
+  assert!(matches!(only.opens, Opens::Sent(_)), "{:?}", only.opens);
+
+  chat.step(Step::Thought("Not yet.".into()));
+  reads_output(&mut chat, "b", 4);
+  let (said, twice) = last(&chat);
+  assert_eq!(said, "Read the output of `serve` (2 times, 2 s)");
+  let one = "Read the output of `serve` (1 s)";
+  assert_eq!(read(&inside(&twice)), [one, "Not yet.", one]);
+
+  reads_output(&mut chat, "c", 5);
+  let (said, both) = last(&chat);
+  assert_eq!(said, "Read output 3 times (3 s)");
+  let lines = read(&inside(&both));
+  assert_eq!(lines, [one, "Not yet.", one, "Read the output of `watch` (1 s)"]);
+
+  chat.text("And the others.");
+  for (id, task) in [("d", 4), ("e", 4), ("f", 5), ("g", 6), ("h", 4)] {
+    reads_output(&mut chat, id, task);
+  }
+  let (said, all) = last(&chat);
+  assert_eq!(said, "Read output 5 times (5 s)");
+  assert_eq!(
+    read(&inside(&all)),
+    [
+      "Read the output of `serve` (2 times, 2 s)",
+      "Read the output of `watch` (1 s)",
+      one,
+      one,
+    ],
+    "the same words are another task"
+  );
+}
+
+#[test]
+fn story_readings_of_one_task_that_something_divides_are_a_line_for_each_run() {
+  let one = "Read the output of `serve` (1 s)";
+  let failed = "failed: Read the output of `serve` (failed, 1 s)";
+  for (divides, between) in [("thought", "Not yet."), ("failure", failed)] {
+    let mut chat = begun();
+    serves(&mut chat, 4, "serve");
+    chat.text("Now I look.");
+    for id in ["a", "b", "c"] {
+      reads_output(&mut chat, id, 4);
+    }
+    let unbroken = inside(&last_step(&chat));
+    assert_eq!(read(&unbroken), [one, one, one]);
+
+    let times = if divides == "thought" {
+      chat.step(Step::Thought("Not yet.".into()));
+      "4 times, 4 s"
+    } else {
+      chat.calls("x", "task_output", json!({"task": 4}));
+      chat.wait(1);
+      chat.fails("x", "It did not answer.");
+      "5 times, 5 s"
+    };
+    reads_output(&mut chat, "d", 4);
+    chat.text("It runs.");
+    let lines = told(&chat).lines;
+    let folded = step_of(&lines[lines.len() - 2]);
+    assert_eq!(step_says(folded), format!("Read the output of `serve` ({times})"));
+    let runs = inside(folded);
+    assert_eq!(read(&runs), ["Read the output of `serve` (3 times, 3 s)", between, one]);
+    for (line, id) in inside(step_of(&runs[0]))
+      .iter()
+      .chain([&runs[2]])
+      .zip(["a", "b", "c", "d"])
+    {
+      let Opens::Sent(sent) = &step_of(line).opens else {
+        panic!("{line:?}")
+      };
+      assert_eq!(sent.back.as_ref().unwrap().text, format!("Printed for {id}."));
+    }
+  }
+}
+
+#[test]
+fn story_a_folded_line_counts_how_often_an_output_was_read() {
+  let mut chat = begun();
+  serves(&mut chat, 4, "serve");
+  chat.uses("r", "read_file", json!({"path": "a.rs"}), "1\tx");
+  reads_output(&mut chat, "a", 4);
+  assert_eq!(step_says(&last_step(&chat)), "Explored 1 file, read output once (1 s)");
+  chat.uses("s", "skill", json!({"skill": "deploy"}), "Do it.");
+  reads_output(&mut chat, "b", 4);
+  assert_eq!(
+    step_says(&last_step(&chat)),
+    "Explored 1 file, read output 2 times, used 1 tool (2 s)"
+  );
+  chat.text("Next.");
+  reads_output(&mut chat, "c", 4);
+  chat.uses("i", "multica__get_issue", json!({}), "ok");
+  assert_eq!(step_says(&last_step(&chat)), "Read output once, used multica (1 s)");
+}
+
+#[test]
+fn story_a_reading_that_failed_is_orange_only_as_the_last_one() {
+  let mut chat = begun();
+  serves(&mut chat, 4, "serve");
+  reads_output(&mut chat, "a", 4);
+  chat.calls("b", "task_output", json!({"task": 4}));
+  chat.wait(1);
+  chat.fails("b", "There is no task 4.");
+  let step = last_step(&chat);
+  assert_eq!(
+    step_says(&step),
+    "failed: Read the output of `serve` (1 failed, 2 times, 2 s)"
+  );
+  let failed = "failed: Read the output of `serve` (failed, 1 s)";
+  assert_eq!(read(&inside(&step)), ["Read the output of `serve` (1 s)", failed]);
+  chat.uses("r", "read_file", json!({"path": "a.rs"}), "1\tx");
+  let step = last_step(&chat);
+  assert_eq!(step_says(&step), "Explored 1 file, read output 2 times (2 s)");
+  assert_eq!(says(&inside(&step)[1]), failed);
+}
+
+#[test]
+fn story_a_helper_folds_its_readings_too() {
+  let mut chat = begun();
+  chat.calls(
+    "h",
+    "delegate",
+    json!({"agent": "DeepSeek", "name": "docs", "task": "Do it"}),
+  );
+  hands(&mut chat, 1, "h", "docs");
+  chat.as_helper(1, |chat| {
+    serves(chat, 4, "serve");
+    for id in ["a", "b"] {
+      reads_output(chat, id, 4);
+    }
+    chat.text("It runs.");
+  });
+  let lines = read(&of_helper(&told(&chat)));
+  assert_eq!(
+    lines[lines.len() - 3..],
+    [
+      "Started `serve` (in the background)",
+      "Read the output of `serve` (2 times, 2 s)",
+      "It runs."
+    ]
+  );
 }
 
 #[test]
@@ -5364,4 +5631,170 @@ fn story_a_plan_has_the_headline_of_its_agent() {
   assert_eq!(headline(json!("a\u{202e}b")), Some(r"a\u{202E}b".into()));
   assert_eq!(headline(json!("  ")), None);
   assert_eq!(headline(Value::Null), None);
+}
+
+fn wants_to_edit(chat: &mut Conversation, who: Who, id: &str, path: &str) -> u64 {
+  let text = |text: &str| Some(Part::Whole(text.to_owned()));
+  let approval = Approval {
+    call: ToolCall {
+      id: id.to_owned(),
+      tool: "edit_file".to_owned(),
+      arguments: json!({ "path": path }),
+    },
+    needs: Vec::new(),
+    changes: vec![FileChange {
+      path: path.to_owned(),
+      before: text("a"),
+      after: text("b"),
+    }],
+    offers: Vec::new(),
+  };
+  chat.asks(who, Question::Approval(approval))
+}
+
+fn has_changed(who: Who, call: &str, path: &str) -> What {
+  What::Changed(Changed {
+    call: call.to_owned(),
+    files: vec![Edited {
+      path: path.to_owned(),
+      from: None,
+      how: How::Changed,
+      lines: None,
+      who,
+    }],
+  })
+}
+
+fn became_of_the_last_change(chat: &Conversation) -> Option<(u64, Edit)> {
+  told(chat).decided.map(|decided| (decided.asked.number, decided.edit))
+}
+
+fn allowed() -> Reply {
+  Reply::Decision(Decision::Allow { offer: None })
+}
+
+fn denied() -> Reply {
+  Reply::Decision(Decision::Deny { why: None })
+}
+
+#[test]
+fn story_says_what_became_of_the_last_change() {
+  let path = "src/a.rs";
+  let changed = |call: &str| has_changed(who("Codex"), call, path);
+  let became = became_of_the_last_change;
+
+  let mut chat = begun();
+  chat.calls("e1", "edit_file", json!({ "path": path }));
+  let question = wants_to_edit(&mut chat, who("Codex"), "e1", path);
+  assert_eq!(became(&chat), None);
+  let mut refused = chat.clone();
+  refused.answered(question, denied());
+  assert_eq!(became(&refused), Some((question, Edit::NotApplied)));
+  let mut withdrawn = chat.clone();
+  withdrawn.add(What::Withdrawn { question });
+  assert_eq!(became(&withdrawn), Some((question, Edit::NotApplied)));
+
+  chat.answered(question, allowed());
+  assert_eq!(became(&chat), Some((question, Edit::Allowed)));
+  let mut failed = chat.clone();
+  failed.fails("e1", "The file has changed since.");
+  assert_eq!(became(&failed), Some((question, Edit::NotApplied)));
+  let mut stopped = chat.clone();
+  stopped.ends(Ended::Stopped);
+  assert_eq!(became(&stopped), Some((question, Edit::NotApplied)));
+  stopped.add(changed("e1"));
+  assert_eq!(
+    became(&stopped),
+    Some((question, Edit::Applied)),
+    "its news can come late"
+  );
+  let mut another = chat.clone();
+  another.add(changed("e2"));
+  assert_eq!(
+    became(&another),
+    Some((question, Edit::Allowed)),
+    "another call has changed the same file"
+  );
+  chat.add(changed("e1"));
+  chat.ends(Ended::Done);
+  assert_eq!(became(&chat), Some((question, Edit::Applied)));
+}
+
+#[test]
+fn story_keeps_what_became_of_a_change_when_a_later_turn_uses_its_id_again() {
+  enum Was {
+    Denied,
+    Withdrawn,
+    Stopped,
+  }
+  for was in [Was::Denied, Was::Withdrawn, Was::Stopped] {
+    for path in ["src/b.rs", "src/a.rs"] {
+      let mut chat = begun();
+      chat.calls("e1", "edit_file", json!({ "path": "src/a.rs" }));
+      let question = wants_to_edit(&mut chat, who("Codex"), "e1", "src/a.rs");
+      match was {
+        Was::Denied => chat.answered(question, denied()),
+        Was::Withdrawn => _ = chat.add(What::Withdrawn { question }),
+        Was::Stopped => chat.answered(question, allowed()),
+      }
+      chat.ends(Ended::Stopped);
+      chat.said("And that one?");
+      chat.begins(&scene::codex());
+      chat.calls("e1", "edit_file", json!({ "path": path }));
+      chat.add(has_changed(who("Codex"), "e1", path));
+      chat.gives("e1", "Done.");
+      assert_eq!(became_of_the_last_change(&chat), Some((question, Edit::NotApplied)));
+    }
+  }
+}
+
+#[test]
+fn story_says_what_became_of_a_change_of_a_script() {
+  use simpleharness_link::scripts::Script;
+
+  let (path, id) = ("src/a.rs", "command_1_0");
+  let mut chat = begun();
+  let run = chat.add(What::Runs {
+    called: None,
+    name: "tidy".into(),
+    whose: Whose::Project,
+    file: "tidy.js".into(),
+    text: "/tidy".into(),
+  });
+  let mut by = who("/tidy");
+  by.script = Some(Script {
+    run,
+    name: "tidy".into(),
+    whose: Whose::Project,
+  });
+  of_script(&mut chat, run, ScriptNews::Starts);
+  let call = ToolCall {
+    id: id.into(),
+    tool: "edit_file".into(),
+    arguments: json!({ "path": path }),
+  };
+  of_script(&mut chat, run, ScriptNews::Step(Step::ToolCall(call)));
+  let question = wants_to_edit(&mut chat, by.clone(), id, path);
+  chat.answered(question, allowed());
+  let gives = |chat: &mut Conversation, id: &str, answer| {
+    let id = id.to_owned();
+    of_script(chat, run, ScriptNews::Step(Step::ToolResult { id, answer }));
+  };
+  gives(&mut chat, "command_1_9", ToolAnswer::failed("That was another call."));
+  chat.add(has_changed(who("Codex"), id, path));
+  chat.ends(Ended::Done);
+  let became = |chat: &Conversation| became_of_the_last_change(chat);
+  assert_eq!(became(&chat), Some((question, Edit::Allowed)), "it was not the script");
+
+  let mut failed = chat.clone();
+  gives(&mut failed, id, ToolAnswer::failed("The file has changed since."));
+  assert_eq!(became(&failed), Some((question, Edit::NotApplied)));
+  let mut stopped = chat.clone();
+  of_script(&mut stopped, run, ScriptNews::Ended(ScriptEnded::Stopped));
+  assert_eq!(became(&stopped), Some((question, Edit::NotApplied)));
+  let mut applied = chat.clone();
+  applied.add(has_changed(by, id, path));
+  gives(&mut applied, id, ToolAnswer::ok("Done."));
+  of_script(&mut applied, run, ScriptNews::Ended(ScriptEnded::Done));
+  assert_eq!(became(&applied), Some((question, Edit::Applied)));
 }

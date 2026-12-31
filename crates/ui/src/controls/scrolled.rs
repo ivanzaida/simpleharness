@@ -63,6 +63,16 @@ impl Scrolled {
   }
 
   pub fn around(&self, column: Column, label: &str) -> Column {
+    let scroll = self.scroll.clone();
+    self.around_with_end(column, label, move |end| scroll.set_scroll(scroll.scroll_x(), end))
+  }
+
+  pub fn around_with_end(
+    &self,
+    column: Column,
+    label: &str,
+    to_the_end: impl Fn(f32) + Send + Sync + 'static,
+  ) -> Column {
     let keyed = self.clone();
     column
       .ref_element(self.region.clone())
@@ -70,7 +80,7 @@ impl Scrolled {
       .describe("a11y_role", "region")
       .describe("a11y_name", label)
       .on_key_down(move |event: KeyboardEvent| {
-        if event.focus_within && keyed.takes_key(&event) {
+        if event.focus_within && keyed.takes_key(&event, &to_the_end) {
           event.stop_propagation();
           event.prevent_default();
         }
@@ -81,7 +91,7 @@ impl Scrolled {
     event.button == MouseButton::Left && self.scroll.hovered_bar().is_none()
   }
 
-  fn takes_key(&self, event: &KeyboardEvent) -> bool {
+  fn takes_key(&self, event: &KeyboardEvent, to_the_end: &impl Fn(f32)) -> bool {
     let page = self.scroll.viewport_height() - self.covered_below.get_untracked();
     let most = self.scroll.content_height() - self.scroll.viewport_height();
     if most <= 0.0 || event.ctrl || event.alt || event.meta {
@@ -97,7 +107,10 @@ impl Scrolled {
       (" ", false) if !event.focus_takes_enter => at + page,
       (" ", true) if !event.focus_takes_enter => at - page,
       ("Home", false) => 0.0,
-      ("End", false) => most,
+      ("End", false) => {
+        to_the_end(most);
+        return true;
+      }
       _ => return false,
     };
     self.scroll.set_scroll(self.scroll.scroll_x(), to.clamp(0.0, most));

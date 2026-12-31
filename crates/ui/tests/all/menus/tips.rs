@@ -73,6 +73,27 @@ fn menus_lay_no_tip_over_the_line_that_is_pressed_next() {
 }
 
 #[test]
+fn menus_keep_a_tip_in_a_window_that_got_narrower_or_wider_since_it_was_made() {
+  for (first, now) in [((900, 600), (500, 600)), ((500, 600), (900, 600))] {
+    let (mut screen, _) = long_lines(100.0, first, false);
+    screen.key("Escape");
+    screen.settle();
+    screen.resize(now.0, now.1);
+    screen.settle();
+    screen.click("opens");
+    screen.settle();
+    screen.leave();
+    screen.hover("line-1");
+    screen.wait(REST);
+    assert_eq!(screen.texts().matches(&whole(1)).count(), 2);
+    stands_clear_of_the_menu(&mut screen);
+    let (menu, tip) = (screen.bounds("menu"), screen.painted().last().map(|tip| tip.x).unwrap());
+    let is_beside = tip >= menu.x + menu.width;
+    assert_eq!(is_beside, now.0 == 900, "{first:?} to {now:?}");
+  }
+}
+
+#[test]
 fn menus_say_a_long_name_to_the_keyboard_as_well() {
   let (mut screen, _) = long_lines(40.0, (700, 600), false);
   screen.key("Down");

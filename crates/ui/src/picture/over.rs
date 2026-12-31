@@ -15,8 +15,9 @@ use simpleharness_link::visible::written_out;
 use super::{ALL, Controls, Got, LARGEST, OpenPicture, Pixels};
 use crate::dialogs::{Dialog, Dialogs, Opened};
 use crate::keys::{Keys, Stroke};
+use crate::motion::before_the_dark;
 use crate::signals::set;
-use crate::theme::{Shade, Space};
+use crate::theme::Space;
 
 const ID: &str = "picture-over";
 
@@ -186,7 +187,6 @@ impl<D: Dialog> Component for Over<D> {
       .align_items(Alignment::Center)
       .padding_horizontal(Space::Section)
       .padding_bottom(Space::Section)
-      .background(Shade::Scrim)
       .tab_index(-1)
       // An arrow that leads no further loses it, and so does a picture that one has turned away from.
       .on_blur(move || {
@@ -200,7 +200,7 @@ impl<D: Dialog> Component for Over<D> {
       .on_click(move |_| beside())
       .child(bar)
       .child(picture);
-    Modal::new(layer)
+    Modal::new(before_the_dark(layer))
       .open(opened.open().clone())
       .target(Root)
       .takes_focus(true)
