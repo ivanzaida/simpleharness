@@ -624,17 +624,14 @@ impl Screen {
   fn press(&mut self, id: &str, button: MouseButton, times: u32) -> (f32, f32) {
     self.hover(id);
     let (mut x, mut y) = self.point(id);
-    self.comes_to_press(x, y);
     // What came up meanwhile moves it only once it is laid out, and on some screens something comes all the time.
     for _ in 0..5 {
       if !self.tree.needs_redraw() {
         break;
       }
       (x, y) = self.point(id);
-      self.tree.mouse_move(x, y);
     }
-    self.goes_down_and_up(x, y, button, times);
-    self.turn();
+    self.click_at(x, y, button, times);
     (x, y)
   }
 
@@ -651,19 +648,15 @@ impl Screen {
 
   #[track_caller]
   pub fn click_at(&mut self, x: f32, y: f32, button: MouseButton, times: u32) {
-    self.comes_to_press(x, y);
-    self.goes_down_and_up(x, y, button, times);
+    self.presses(x, y, button, times);
     self.turn();
   }
 
-  /// Two presses of a test come so quickly that they would be a double press.
-  fn comes_to_press(&mut self, x: f32, y: f32) {
+  fn presses(&mut self, x: f32, y: f32, button: MouseButton, times: u32) {
+    // Two presses of a test come so quickly that they would be a double press.
     self.pressed += Duration::from_secs(2);
     self.tree.set_press_clock(Some(self.pressed));
     self.tree.mouse_move(x, y);
-  }
-
-  fn goes_down_and_up(&mut self, x: f32, y: f32, button: MouseButton, times: u32) {
     for _ in 0..times {
       self.tree.mouse_down(x, y, button);
       self.tree.mouse_up(x, y, button);

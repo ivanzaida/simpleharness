@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use lurq::app::theme::MotionDuration;
 use lurq::components::{Column, Row, Text};
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
@@ -81,17 +81,23 @@ fn screen_loses_no_press_while_something_comes_and_goes_beside_the_button() {
 }
 
 #[test]
-fn screen_presses_what_moved_away_as_the_pointer_came() {
-  let (pressed, moves) = (Signal::new(0), Signal::new(0));
+fn screen_presses_what_goes_on_moving_after_the_pointer_came() {
+  let (pressed, height, above) = (Signal::new(0), Signal::new(1.0), ElementRef::new());
+  let grows = height.clone();
+  above.observe_rect(move |above| {
+    if (2.0..200.0).contains(&above.height) {
+      grows.set(above.height + 40.0);
+    }
+  });
   let mut screen = Screen::of((400, 300), {
-    let (pressed, moves) = (pressed.clone(), moves.clone());
+    let (pressed, height) = (pressed.clone(), height.clone());
     move |_| {
-      let (pressed, comes) = (pressed.clone(), moves.clone());
-      let above = (moves.get() > 1).then(|| Row::new().width(9.0).height(100.0).key("above"));
-      let button = plain("Press").id("press").key("press");
+      let (pressed, begins) = (pressed.clone(), height.clone());
+      let above = Row::new().width(9.0).height(height.get()).ref_element(above.clone());
+      let button = plain("Press").id("press");
       Column::new()
-        .on_mouse_move(move |_| comes.update(|moves| *moves += 1))
-        .with_children(above)
+        .on_mouse_enter(move || begins.set(40.0))
+        .child(above)
         .child(button.on_click(move |_| pressed.update(|pressed| *pressed += 1)))
         .into()
     }
@@ -99,7 +105,7 @@ fn screen_presses_what_moved_away_as_the_pointer_came() {
   let stood = screen.bounds("press").y;
   screen.click("press");
   assert_eq!(pressed.get_untracked(), 1);
-  assert_eq!(screen.bounds("press").y, stood + 100.0);
+  assert_eq!(screen.bounds("press").y, stood + 199.0);
 }
 
 #[test]
