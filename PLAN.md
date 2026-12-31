@@ -416,8 +416,12 @@ movement stays where it is.
 - Numbers that count have digits of even width, so that no line trembles. The words of the line at work pass over into the next ones,
   whether they are ours or those of the agent.
 - Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.
-- An answer to a question or an approval keeps its place for up to 400 ms, so that the next one comes there and the chat does not go
-  down and up.
+- An answer to a question, a plan or an approval counts at once, but its card keeps its place for up to 400 ms after the press, dimmed.
+  So the next one comes there and the chat does not go down and up, and the line at work comes back only then. The focus goes on to the
+  message box with the press if nothing else is asked, and a card that only stays takes no press.
+- What stands above the message box, a card, the messages that wait, the goal, a refusal or the runner that is gone, opens and folds
+  together with its distance to what is below. A card that gets longer goes to its new height. What a chat has already as it is opened is
+  there at once, and so is all of it for whoever has scrolled up.
 - The pane with a proposed change opens by itself once and stays until the turn is over, you close it or open another one. A further
   change only changes what is in it, and between two it shows what became of the last one: "by Codex" once it is applied, "not
   applied" if it was denied or failed. Closed or replaced by you it does not come back in this turn, but the approval opens it.
@@ -425,7 +429,9 @@ movement stays where it is.
   stood there before comes back after it, and a page that an agent opens takes its place once nobody has to decide any more.
 - Chats in the sidebar stand in the order in which you last wrote in them, or began them. What an agent does shows in the mark alone,
   and under the pointer no row changes its place.
-- The message box of a new chat is as wide as that of any other, and glides down as the first message goes.
+- The message box of a new chat is as wide as that of any other, and glides to its place below as the first message goes. The heading
+  fades out, and the message and the line at work fade in behind it. Until then only the box itself says that the message goes.
+- The message box grows at once while one types. Only when a message was sent and it gets lower by more than a line does that take a moment.
 - At once are what one types, another chat or page, tooltips, search, another theme and the size of the window. A dialog is there at
   once and can be used at once. Only the dark behind it fades, over the title bar as well: in 120 ms when it comes, in 100 when it goes,
   and it takes no press on its way. If one dialog comes in the place of another, it stays as dark as it is. What a dialog
