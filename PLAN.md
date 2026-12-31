@@ -406,8 +406,9 @@ when they close, and the mark of a segmented control slides to what was chosen.
 movement stays where it is.
 
 - 100 ms for what goes away, 120 for a line of text that is added, 160 for what opens or folds, 200 for what takes another place or
-  for a large part, 240 at the most. No bounce, no overshoot, nothing one after the other. A new target starts from where a thing is now,
-  and no press is lost to a movement. The lengths and curves stand in `ui/src/motion.rs` and nowhere else.
+  for a large part, 240 at the most, and only the way to the end of a chat takes 300. No bounce, no overshoot, nothing
+  one after the other. A new target starts from where a thing is now, and no press is lost to a movement. The lengths and curves
+  stand in `ui/src/motion.rs` and nowhere else.
 - What opens is `motion::unfolds`: it takes its room in whole pixels of the screen, its content fades in once there is some, and what is
   higher than the window has the rest below the edge at once. What gets higher by itself is `motion::grows`, a distance that changes with
   either is `room_above` or `room_beside`, and what is no longer there goes with `folds_away`. Steps, thoughts, plans and the lines about
@@ -603,6 +604,8 @@ What the screens share:
     colour of that agent as in the chat, and else, and always under the mouse, it has an arrow. While an agent works the arrow has the
     colour of the dots. A blue mark on it says that an answer has come since, until you are at the end.
     The dots hop one after the other, as those in the chat do. They stand still where Windows shows no animations.
+    A press on it, or the End key, glides to the end in 0.3 s, from far up beginning one view before it, and goes to where the end is
+    by then. The wheel, the bar, a key or a press in the chat ends that where it is. The button fades in and out.
   - An agent can show a picture of the project or a trusted folder in a reply or a proposed plan with
     `![Desert](design/desert.png)`: as large as one of a message, in its place, its name below it. Several stand in a row, each
     at most 214 wide. It is the file as it is when the reply comes into view, and is read anew when you come back to the chat.
