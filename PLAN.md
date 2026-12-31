@@ -1437,6 +1437,9 @@ everywhere: to see on the phone who works on what while they are away from the P
 
 - **It only passes on.** Each device connects to it by itself, so no port is opened at home. What the devices say is encrypted from one to
   the other: the relay sees which device is there, when, and how much it says, but no chat, no code and no name of a project.
+- **The encryption is post-quantum**, so that what somebody records today can't be read with a quantum computer later. X25519 and ML-KEM-768
+  are used together, and both have to be broken. Two devices that can't do both don't connect: there is no way back to X25519 alone. The text
+  of a notice is encrypted once more by us, for the encryption of web push is not post-quantum.
 - **What that leaves open:** the phone gets its page from the relay, so whoever has taken over the server could give it another page. That is
   accepted for a server of one's own, and only an app would close it.
 - **It keeps no chat.** What was said lies on the computer where the chat works, and is read from there each time: the last entries first,
@@ -1451,6 +1454,7 @@ everywhere: to see on the phone who works on what while they are away from the P
   code there, for a page on the Home Screen of an iPhone knows nothing of what was open in the browser.
 - **A code** works once and for 10 minutes, and the relay lets nobody try many. The two devices make their keys from it in such a way that the
   relay learns neither the code nor the keys, with a known method for short codes and none of our own.
+  That method need not be post-quantum: whoever breaks it later learns a code that is used up, and no chat.
 - **All computers are equal**, and each sees the same list. Any of them adds and removes a device. A removed one is told so, deletes what it
   had of the others, for it may be a lost one, and gets in again only with a new code. "Disconnect" does the same with this computer.
 - **Nobody uses a computer before it was connected there.** The dialog says that the others can use it from then on, also while no window
