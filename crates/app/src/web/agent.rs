@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::Ask;
-use simpleharness_link::pages::{AllowedPage, Does, Happened, PageAnswer, PageNow, PersonHas, Refused, Said, WhyNot};
+use simpleharness_link::pages::{
+  AllowedPage, Does, Happened, PageAnswer, PageNow, PersonHas, Refused, Said, WhyNot, Within,
+};
 use simpleharness_link::question::Who;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::marks;
@@ -132,7 +134,7 @@ struct Plan {
   aim: Option<Aim>,
   marks: fn(&Hands, (f32, f32)),
   takes: Takes,
-  within: Duration,
+  within: Option<Within>,
   /// One after the other. Before the last there is nothing that counts as done.
   acts: Box<dyn Fn(Option<Spot>) -> Vec<Act> + Send + Sync>,
 }
@@ -140,17 +142,16 @@ struct Plan {
 impl Plan {
   fn of(does: &Does) -> Option<Self> {
     let types = |hands: &Hands, at| hands.does(marks::Does::Types, at);
-    let long = |within: Option<u64>| within.map_or(ACTING, Duration::from_millis);
     Some(match does.clone() {
       Does::Click { on, twice, within } => Self {
-        within: long(within),
+        within,
         aim: Some(Aim::Press(on)),
         marks: Hands::presses,
         takes: Takes::TheFocus,
         acts: Box::new(move |spot| spot.map(|spot| Act::Press { spot, twice }).into_iter().collect()),
       },
       Does::Fill { on, text, within } => Self {
-        within: long(within),
+        within,
         aim: Some(Aim::Field(on)),
         marks: types,
         takes: Takes::TheFocus,
@@ -162,7 +163,7 @@ impl Plan {
         }),
       },
       Does::Press { on, keys, within } => Self {
-        within: long(within),
+        within,
         aim: on.map(Aim::Focus),
         marks: types,
         takes: Takes::TheFocus,
@@ -172,7 +173,7 @@ impl Plan {
         }),
       },
       Does::Choose { on, choice, within } => Self {
-        within: long(within),
+        within,
         aim: Some(Aim::List(on)),
         marks: Hands::presses,
         takes: Takes::TheFocus,
@@ -185,7 +186,7 @@ impl Plan {
         }),
       },
       Does::Scroll { right, down } => Self {
-        within: ACTING,
+        within: None,
         aim: Some(Aim::Middle),
         marks: |hands, at| hands.does(marks::Does::Scrolls, at),
         takes: Takes::Nothing,
@@ -205,9 +206,15 @@ struct Since {
   waited_for_person: Duration,
 }
 
+struct Limit {
+  within: Duration,
+  since: Option<Since>,
+}
+
 enum Tried {
   Done,
   PersonCame,
+  TooLate,
   NotYet(String),
 }
 
@@ -448,14 +455,30 @@ impl Work {
     within.saturating_sub(passed)
   }
 
+  fn is_over(&self, limit: &Limit) -> bool {
+    limit
+      .since
+      .is_some_and(|since| self.left_of(limit.within, since).is_zero())
+  }
+
+  fn with_what_is_left(&self, mut why: WhyNot, limit: &Limit) -> WhyNot {
+    if let (WhyNot::Elsewhere { left, .. }, Some(since)) = (&mut why, limit.since) {
+      *left = Some(self.left_of(limit.within, since).as_millis() as u32);
+    }
+    why
+  }
+
   async fn awaits(&mut self, at: &At, reading: Reading, within: u64, is_so: impl Fn(&Read) -> bool) -> PageAnswer {
-    let since = self.begins_to_wait();
+    let (within, since) = (Duration::from_millis(within), self.begins_to_wait());
     loop {
-      let read = self.reads(at, reading.clone()).await?;
+      let read = self.reads(at, reading.clone()).await.map_err(|why| {
+        let since = Some(since);
+        self.with_what_is_left(why, &Limit { within, since })
+      })?;
       if is_so(&read) {
         return Ok(Said::Done(self.now(at, &read)));
       }
-      let left = self.left_of(Duration::from_millis(within), since);
+      let left = self.left_of(within, since);
       if left.is_zero() {
         return Err(WhyNot::TooLate);
       }
@@ -464,21 +487,13 @@ impl Work {
   }
 
   async fn acts(&mut self, at: &At, plan: &Plan) -> PageAnswer {
-    // The first try can have waited for another agent.
-    let mut since = None;
-    loop {
-      match self.tries_to_act(at, plan).await? {
-        Tried::Done => break,
-        Tried::PersonCame => {}
-        Tried::NotYet(why) => {
-          let since = *since.get_or_insert_with(|| self.begins_to_wait());
-          let left = self.left_of(plan.within, since);
-          if left.is_zero() {
-            return Err(self.has_failed(at, &why).await);
-          }
-          self.clock.after(AGAIN.min(left)).await;
-        }
-      }
+    let runs = plan.within.is_some_and(|within| within.runs);
+    let mut limit = Limit {
+      within: plan.within.map_or(ACTING, |within| Duration::from_millis(within.left)),
+      since: runs.then(|| self.begins_to_wait()),
+    };
+    if let Err(why) = self.acts_in_time(at, plan, &mut limit).await {
+      return Err(self.with_what_is_left(why, &limit));
     }
     // It is done, wherever the page is now. What is there now is for the agent only once the person has left it.
     self.has_it_for_itself(at, Takes::Nothing).await;
@@ -487,7 +502,32 @@ impl Work {
     Ok(Said::Done(now))
   }
 
-  async fn tries_to_act(&mut self, at: &At, plan: &Plan) -> Result<Tried, WhyNot> {
+  async fn acts_in_time(&mut self, at: &At, plan: &Plan, limit: &mut Limit) -> Result<(), WhyNot> {
+    let mut last: Option<String> = None;
+    loop {
+      match self.tries_to_act(at, plan, limit).await? {
+        Tried::Done => return Ok(()),
+        Tried::PersonCame => {}
+        Tried::TooLate => {
+          return Err(match last {
+            Some(why) => self.has_failed(at, &why).await,
+            None => WhyNot::TooLate,
+          });
+        }
+        Tried::NotYet(why) => {
+          let since = *limit.since.get_or_insert_with(|| self.begins_to_wait());
+          let left = self.left_of(limit.within, since);
+          if left.is_zero() {
+            return Err(self.has_failed(at, &why).await);
+          }
+          last = Some(why);
+          self.clock.after(AGAIN.min(left)).await;
+        }
+      }
+    }
+  }
+
+  async fn tries_to_act(&mut self, at: &At, plan: &Plan, limit: &Limit) -> Result<Tried, WhyNot> {
     let At {
       page,
       hands,
@@ -501,6 +541,10 @@ impl Work {
     }
     if let Some(why) = is_not_there(at) {
       return Err(why);
+    }
+    // Another agent can have had the page until now.
+    if self.is_over(limit) {
+      return Ok(Tried::TooLate);
     }
     match page.reads(Reading::WhereItIs).await {
       Ok(read) if site_of(&read.address).as_ref() != Some(allowed_site) => return Err(elsewhere(at, &read.address)),
@@ -782,6 +826,7 @@ fn elsewhere(at: &At, address: &str) -> WhyNot {
     by_way_of: at
       .hands
       .with_trace(|trace| trace.take_way_between(&at.allowed_site, &site)),
+    left: None,
   }
 }
 

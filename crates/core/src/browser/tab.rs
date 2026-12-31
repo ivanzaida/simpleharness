@@ -464,6 +464,18 @@ impl Tab {
       Good(T),
     }
     let mut said = self.ran(call).await?.ok_or_else(|| self.on_its_way())?;
+    self.keeps_numbers(&mut said);
+    match Said::<T>::deserialize(said) {
+      Ok(Said::Good(good)) => Ok(good),
+      Ok(Said::Fault { fault }) => Err(fault),
+      Err(error) => {
+        tracing::warn!(error = begin(&error.to_string()), "a page was not understood");
+        Err(not_understood())
+      }
+    }
+  }
+
+  fn keeps_numbers(&mut self, said: &mut Value) {
     if let Some(next) = said["next"].as_u64() {
       self.next_number = self.next_number.max(next);
     }
@@ -473,14 +485,6 @@ impl Tab {
       }
       let named = |(number, kind, name): (u64, String, String)| (number, (kind, name));
       self.kinds_and_names.extend(names.into_iter().map(named));
-    }
-    match Said::<T>::deserialize(said) {
-      Ok(Said::Good(good)) => Ok(good),
-      Ok(Said::Fault { fault }) => Err(fault),
-      Err(error) => {
-        tracing::warn!(error = begin(&error.to_string()), "a page was not understood");
-        Err(not_understood())
-      }
     }
   }
 
@@ -759,4 +763,23 @@ fn no_page(kind: &str) -> Fault {
 
 fn short(url: &Url) -> &str {
   begin(url.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn browser_page_keeps_the_numbers_of_an_error_that_a_press_ends_with() {
+    let mut tab = Tab::new(Browser::new(), 1);
+    let mut said = json!({
+      "fault": {"ours": "Something else lies over it.", "theirs": "[6 button \"Agree\"]", "again": true},
+      "names": [[6, "button", "Agree"]],
+      "next": 7,
+    });
+    tab.keeps_numbers(&mut said);
+    assert_eq!(tab.next_number, 7);
+    assert!(tab.meant(&Target::Number(6)).contains("Agree"));
+    assert_eq!(said["fault"]["again"], true);
+  }
 }

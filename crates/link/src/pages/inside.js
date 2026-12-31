@@ -777,13 +777,17 @@
       if (!then) {
         return fault(`No control had the number ${target} the last time you looked. Call ${call("look()")} and take one from there.`);
       }
+      const isFromAnother = `The number ${target} is from another page than the one that is open now.`;
+      const how = "Take a number from below, or look again.";
+      // The agent may not know what stands at another site, not even what a control there was called.
+      if (!one && was.site && was.site !== location.origin) return fault(`${isFromAnother} ${how}`, nearest(""));
       const like = whole().controls.filter((now) => signature(now.kind, now.name) === signature(then.kind, then.name));
       const what = `${target} was ${then.kind}${then.name ? ` ${quoted(then.name, LONGEST_NAME)}` : ""}.`;
       const now = like.length ? `Like it now:\n${like.slice(0, FEW).map(describe).join("\n")}` : nearest(`${then.kind} ${then.name}`);
       const why = one
         ? `What had the number ${target} is no longer in the page, which has built itself anew.`
-        : `The number ${target} is from another page than the one that is open now.`;
-      return fault(`${why} Take a number from below, or look again.`, `${what} ${now}`, one !== undefined);
+        : isFromAnother;
+      return fault(`${why} ${how}`, `${what} ${now}`, one !== undefined);
     }
     const found = findAll(target);
     if (!found) return fault(`\`${target}\` is no selector that is known here. ${SELECTORS}`);

@@ -2,7 +2,7 @@ use std::fs;
 
 use simpleharness_link::approval::{self as asked_for, Decision, Need, Offer};
 use simpleharness_link::messages::{Ask, News};
-use simpleharness_link::pages::{Happened, Problem};
+use simpleharness_link::pages::{Happened, Problem, Within};
 use simpleharness_link::turn::Image;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
@@ -181,6 +181,7 @@ fn elsewhere(address: Url, by_way_of: &[&str]) -> PageAnswer {
   Err(WhyNot::Elsewhere {
     address,
     by_way_of: by_way_of.iter().map(|site| (*site).to_owned()).collect(),
+    left: None,
   })
 }
 
@@ -302,7 +303,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Click {
         on: On::Number(12),
         twice: false,
-        within: Some(15_000),
+        within: Some(Within::new(15_000)),
       },
     ),
     (
@@ -310,7 +311,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Fill {
         on: On::Number(12),
         text: "Ada".into(),
-        within: Some(15_000),
+        within: Some(Within::new(15_000)),
       },
     ),
     (
@@ -318,7 +319,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Press {
         on: None,
         keys: "Enter".into(),
-        within: Some(1_500),
+        within: Some(Within::new(1_500)),
       },
     ),
     (
@@ -326,7 +327,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Press {
         on: Some(On::Number(12)),
         keys: "Enter".into(),
-        within: Some(60_000),
+        within: Some(Within::new(60_000)),
       },
     ),
     (
@@ -334,7 +335,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Choose {
         on: On::Number(15),
         choice: "Blue".into(),
-        within: Some(60_000),
+        within: Some(Within::new(60_000)),
       },
     ),
     (
@@ -585,6 +586,56 @@ async fn browser_pane_asks_again_before_it_does_anything_at_another_site() {
     !said.concat().contains("secret") && !said.concat().contains("Ferry times"),
     "{said:?}"
   );
+}
+
+#[tokio::test]
+async fn browser_pane_goes_on_with_the_time_that_is_left_at_another_site() {
+  let gone_on = |to: &str, left: u32| {
+    Err(WhyNot::Elsewhere {
+      address: url(to),
+      by_way_of: Vec::new(),
+      left: Some(left),
+    })
+  };
+  let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([
+    [1, "click", [12]],
+    [1, "waitForSelector", ["text=Saved", {"timeout": 9_000}]],
+  ]));
+  let call = window.is_asked().await.call;
+  window.says(call, gone_on(FAR, 1_000)).await;
+  chat.is_asked_for(YES).await;
+  let asked = window.is_asked().await;
+  let click = Does::Click {
+    on: On::Number(12),
+    twice: false,
+    within: Some(Within {
+      left: 1_000,
+      runs: true,
+    }),
+  };
+  assert_eq!(asked.does, click);
+  window.says(asked.call, gone_on("https://third.example/", 0)).await;
+
+  let call = window.is_asked().await;
+  assert!(
+    matches!(call.does, Does::List),
+    "nobody was asked for an act without time"
+  );
+  window.says(call.call, Ok(Said::Pages(vec![there(3, FAR)]))).await;
+  let asked = window.is_asked().await;
+  assert!(matches!(asked.does, Does::WaitForText { within: 9_000, .. }));
+  window.says(asked.call, gone_on(HOME, 0)).await;
+  chat.is_asked_for(YES).await;
+  let asked = window.is_asked().await;
+  assert!(matches!(asked.does, Does::WaitForText { within: 0, .. }));
+  window.says(asked.call, done(HOME)).await;
+  let said = said(calls).await;
+  assert!(
+    said[0].starts_with("! `click` could not be done in time, so nothing was done."),
+    "{said:?}"
+  );
+  assert_eq!(said[1], "null");
 }
 
 #[tokio::test]

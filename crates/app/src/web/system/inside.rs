@@ -19,6 +19,7 @@ use self::own::{CONTROL_OR_META, Eye, TOOLS, listens};
 use super::engine::Arrivals;
 use crate::known::lock;
 use crate::web::agent::hands::Hands;
+use crate::web::agent::trace::site_of;
 use crate::web::agent::words;
 use crate::web::{Act, Aim, NotDone, Read, Reading, Spot, What};
 
@@ -46,8 +47,16 @@ struct Inner {
   runtime: Handle,
   /// No element ever gets the number of another, also not in the next document.
   next: AtomicU64,
-  names: Mutex<HashMap<u64, (String, String)>>,
+  names: Mutex<HashMap<u64, Named>>,
   watch: Mutex<Option<Watch>>,
+}
+
+#[derive(Clone)]
+struct Named {
+  kind: String,
+  name: String,
+  /// The page can have been at one where no agent may be, and the script says the name at no other.
+  site: String,
 }
 
 #[derive(Deserialize)]
@@ -163,7 +172,11 @@ impl Inside {
       if names.len() > MOST_NAMES {
         names.clear();
       }
-      let named = |(number, kind, name): (u64, String, String)| (number, (kind, name));
+      let site = site_of(&now.address).unwrap_or_default();
+      let named = |(number, kind, name): (u64, String, String)| {
+        let site = site.clone();
+        (number, Named { kind, name, site })
+      };
       names.extend(new.into_iter().map(named));
     }
     if let Some(Ok(fault)) = said.get("fault").map(Fault::deserialize) {
@@ -180,7 +193,7 @@ impl Inside {
     match on {
       On::Number(number) => {
         let was = lock(&self.0.names).get(number).cloned();
-        let was = was.map(|(kind, name)| json!({"kind": kind, "name": name}));
+        let was = was.map(|Named { kind, name, site }| json!({"kind": kind, "name": name, "site": site}));
         format!("{number}, {}", was.unwrap_or_default())
       }
       On::Text(words) => format!("{}, null", json!(format!("text={words}"))),
@@ -190,7 +203,7 @@ impl Inside {
   pub async fn finds(self, aim: Aim) -> Result<Spot, NotDone> {
     let (call, is_field) = match &aim {
       Aim::Press(on) => (format!("ready({}, true)", self.meant(on)), false),
-      Aim::Field(on) => (format!("field({}, null)", self.meant_alone(on)), true),
+      Aim::Field(on) => (format!("field({})", self.meant(on)), true),
       Aim::Focus(on) | Aim::List(on) => (format!("ready({}, false)", self.meant(on)), false),
       Aim::Middle => ("middle()".into(), false),
     };
@@ -220,7 +233,7 @@ impl Inside {
         }
         if let Some(number) = on {
           self
-            .run_unless_the_person_is_there(&format!("focus({number}, null)"))
+            .run_unless_the_person_is_there(&format!("focus({})", self.meant(&On::Number(number))))
             .await?;
         }
         self.key(&keys).await
@@ -273,7 +286,7 @@ impl Inside {
   }
 
   async fn writes(&self, number: u64, text: &str) -> Result<(), NotDone> {
-    let field = self.run(&format!("field({number}, null)")).await?;
+    let field = self.run(&format!("field({})", self.meant(&On::Number(number)))).await?;
     let written = json!(text);
     match field.what["way"].as_str() {
       Some("date" | "slider") => {
@@ -380,13 +393,6 @@ impl Inside {
     let watch = watch.unwrap_or_else(|| self.0.page.watch());
     let settled = watch.settled(Settle::default()).await;
     settled.map(drop).map_err(|_| NotDone::Never(words::BROKE.into()))
-  }
-
-  fn meant_alone(&self, on: &On) -> String {
-    match on {
-      On::Number(number) => number.to_string(),
-      On::Text(words) => json!(format!("text={words}")).to_string(),
-    }
   }
 }
 

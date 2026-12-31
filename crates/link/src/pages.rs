@@ -33,27 +33,27 @@ pub enum Does {
     on: On,
     twice: bool,
     #[serde(default)]
-    within: Option<u64>,
+    within: Option<Within>,
   },
   Fill {
     on: On,
     text: String,
     #[serde(default)]
-    within: Option<u64>,
+    within: Option<Within>,
   },
   /// As Playwright writes them: `Enter`, `Control+a`.
   Press {
     on: Option<On>,
     keys: String,
     #[serde(default)]
-    within: Option<u64>,
+    within: Option<Within>,
   },
   /// By the words of the choice, or by its value.
   Choose {
     on: On,
     choice: String,
     #[serde(default)]
-    within: Option<u64>,
+    within: Option<Within>,
   },
   /// In pixels of CSS.
   Scroll {
@@ -78,6 +78,21 @@ pub enum Does {
   /// person's until [`LeavePage`](crate::messages::News::LeavePage), at any site, and the window answers only with why not.
   Ask(String),
   Close,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Within {
+  pub left: u64,
+  /// It was tried at another site before, and [`WhyNot::Elsewhere`] said that this is left. Otherwise the time begins with the first
+  /// try that fails, and what waits for another agent before that has lost none.
+  #[serde(default)]
+  pub runs: bool,
+}
+
+impl Within {
+  pub fn new(left: u64) -> Self {
+    Self { left, runs: false }
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -193,6 +208,9 @@ pub enum WhyNot {
     /// As in [`PageNow::by_way_of`].
     #[serde(default)]
     by_way_of: Vec<String>,
+    /// Of the time of what was asked, in milliseconds. `None` if none of it has run yet.
+    #[serde(default)]
+    left: Option<u32>,
   },
   /// The person came into the page while it was done.
   Unclear,

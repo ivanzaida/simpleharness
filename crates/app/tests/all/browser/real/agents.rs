@@ -9,7 +9,7 @@ use simpleharness::web::agent::hands::REST;
 use simpleharness::web::{Act, Aim, NotDone, Page, Reading, What};
 use simpleharness_link::messages::News;
 use simpleharness_link::pages::{
-  Does, Happened, On, PageAnswer, PageNow, PersonHas, Problem, Refused, Said, Shot, WhyNot,
+  Does, Happened, On, PageAnswer, PageNow, PersonHas, Problem, Refused, Said, Shot, WhyNot, Within,
 };
 use tokio::runtime::{Builder, Runtime};
 use url::Url;
@@ -305,7 +305,7 @@ fn browser_real_agent_is_told_of_a_number_from_an_error_that_it_is_from_another_
     let click = Does::Click {
       on,
       twice: false,
-      within: Some(300),
+      within: Some(Within::new(300)),
     };
     match real.does(click) {
       Err(WhyNot::Failed(why)) => why,
@@ -331,6 +331,29 @@ fn browser_real_agent_is_told_of_a_number_from_an_error_that_it_is_from_another_
     assert!(old.starts_with(&from_another), "{old}");
     assert!(old.contains(&format!("{number} was button \"Window\".")), "{old}");
   }
+
+  let why = fails(&mut real, text("Name it"));
+  let field = why.lines().find(|line| line.contains("text field \"Name\"")).unwrap();
+  let number = field.trim_start_matches('[').split(' ').next().unwrap();
+  let number: u64 = number.parse().unwrap();
+  real.is_done(Does::Press {
+    on: None,
+    keys: "F5".into(),
+    within: None,
+  });
+  let old = real.does(Does::Fill {
+    on: On::Number(number),
+    text: "Ada".into(),
+    within: Some(Within::new(300)),
+  });
+  let is_from_another = |why: &str| {
+    why.starts_with(&format!("The number {number} is from another page"))
+      && why.contains(&format!("{number} was text field \"Name\"."))
+  };
+  assert!(
+    matches!(&old, Err(WhyNot::Failed(why)) if is_from_another(why)),
+    "{old:?}"
+  );
   drop(real);
   has_ended(folder.path());
 }
@@ -860,6 +883,47 @@ fn browser_real_agent_is_told_over_which_sites_the_way_went() {
     matches!(&elsewhere, Err(WhyNot::Elsewhere { by_way_of, .. }) if by_way_of.is_empty()),
     "{elsewhere:?}"
   );
+  drop(real);
+}
+
+#[test]
+fn browser_real_agent_hears_no_name_of_a_control_at_a_site_where_it_may_not_be() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let port = site.address().rsplit_once(':').unwrap().1.to_owned();
+  let way = site.page(&format!("/way?localhost:{port}/import"));
+  let mut real = Real::shows(&stage, &folder, &way);
+  real.is_done(click("Go"));
+  let reads = [
+    Does::WaitForText {
+      text: "Window of the harbour".into(),
+      is_there: true,
+      within: 1_000,
+    },
+    Does::Look { of: None },
+  ];
+  for does in reads {
+    let refused = real.does(does);
+    assert!(matches!(refused, Err(WhyNot::Elsewhere { .. })), "{refused:?}");
+  }
+  real.page().back();
+  real.until("it is back", |real| real.page().address().get_untracked() == way);
+  real.rests();
+  let mut known = 0;
+  for number in 1..=30 {
+    let old = real.does(Does::Click {
+      on: On::Number(number),
+      twice: false,
+      within: Some(Within::new(100)),
+    });
+    let Err(WhyNot::Failed(why)) = old else {
+      panic!("{number}: {old:?}");
+    };
+    known += usize::from(why.contains("is from another page"));
+    assert!(!why.contains(&format!("{number} was ")), "{why}");
+    assert!(!why.contains("Window") && !why.contains("Save"), "{why}");
+  }
+  assert!(known > 0, "it was given numbers there");
   drop(real);
 }
 

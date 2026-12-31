@@ -8,7 +8,9 @@ use futures_util::future::join_all;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use simpleharness_link::chat::ChatId;
-use simpleharness_link::pages::{AllowedPage, Does, On, PageAnswer, PageNow, PersonHas, Refused, Said, Shot, WhyNot};
+use simpleharness_link::pages::{
+  AllowedPage, Does, On, PageAnswer, PageNow, PersonHas, Refused, Said, Shot, WhyNot, Within,
+};
 use simpleharness_link::question::{AskedInPage, Who};
 use simpleharness_link::told;
 use simpleharness_link::visible::written_out;
@@ -633,7 +635,7 @@ impl Hands<'_> {
 
   /// `None` if it came too late. The window is asked again only after it has said that nothing was done, for the page was at
   /// another site.
-  async fn does_in_time(&mut self, id: u64, name: &'static str, does: Does) -> Result<Option<Said>, Fault> {
+  async fn does_in_time(&mut self, id: u64, name: &'static str, mut does: Does) -> Result<Option<Said>, Fault> {
     self.learns_where_it_is(id, name).await?;
     for _ in 0..MOST_SITES {
       let before = self.page(id)?.allowed;
@@ -643,7 +645,11 @@ impl Hands<'_> {
         .asks(page.window, name, Some(page.at_its_site()), does.clone())
         .await?
       {
-        Err(WhyNot::Elsewhere { address, by_way_of }) => {
+        Err(WhyNot::Elsewhere {
+          address,
+          by_way_of,
+          left,
+        }) => {
           self.pane.with(place, |page| {
             page.goes_to(&address, &by_way_of);
             // While the person was asked about a site, the page can have gone back to where the agent was allowed already.
@@ -654,6 +660,11 @@ impl Hands<'_> {
               page.came_over.clear();
             }
           });
+          if let Some(left) = left
+            && !goes_on_within(&mut does, left.into())
+          {
+            return Ok(None);
+          }
         }
         Err(WhyNot::TooLate) => return Ok(None),
         Err(why) => return Err(self.pane.why_not(place, name, why)),
@@ -941,7 +952,7 @@ impl Hands<'_> {
       self.shown.unanswered = None;
       let mut call = match begins? {
         (call, None) => call,
-        (_, Some(Err(WhyNot::Elsewhere { address, by_way_of }))) => {
+        (_, Some(Err(WhyNot::Elsewhere { address, by_way_of, .. }))) => {
           pane.with(place, |page| page.goes_to(&address, &by_way_of));
           continue;
         }
@@ -1037,8 +1048,26 @@ impl Hands<'_> {
   }
 }
 
-fn within(timeout: Option<f64>) -> Option<u64> {
-  milliseconds(timeout).map(|limit| limit.as_millis() as u64)
+fn within(timeout: Option<f64>) -> Option<Within> {
+  milliseconds(timeout).map(|limit| Within::new(limit.as_millis() as u64))
+}
+
+/// `false` if nothing is left for an act. What is only waited for is looked for once more: that the page has gone on can be it.
+fn goes_on_within(does: &mut Does, left: u64) -> bool {
+  match does {
+    Does::Click { within, .. }
+    | Does::Fill { within, .. }
+    | Does::Press { within, .. }
+    | Does::Choose { within, .. } => {
+      *within = Some(Within { left, runs: true });
+      left > 0
+    }
+    Does::WaitForText { within, .. } | Does::WaitForAddress { within, .. } => {
+      *within = left;
+      true
+    }
+    _ => true,
+  }
 }
 
 fn goes_on_once(person: PersonHas, agent: &str) -> String {
