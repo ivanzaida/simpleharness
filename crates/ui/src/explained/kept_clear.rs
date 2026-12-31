@@ -22,7 +22,6 @@ const AROUND_A_CARD: f32 = 16.0;
 /// With less room all that is said of a command would leave none for the command.
 const LOW: f32 = 160.0;
 
-/// What the card of a command inside it never lies over.
 #[derive(Clone)]
 pub(crate) struct KeptClear {
   window: WindowHandle,

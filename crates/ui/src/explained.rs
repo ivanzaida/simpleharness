@@ -61,7 +61,6 @@ impl Explained {
   }
 }
 
-/// A command of which nothing is said.
 pub(crate) fn whole(ctx: &mut Ctx, id: &str, command: &str, holder: Holder, shown: Text) -> Element {
   let label = ctx.element_ref();
   let explains = Explains {
