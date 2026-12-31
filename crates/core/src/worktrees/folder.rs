@@ -110,12 +110,16 @@ pub fn is_folder(path: &Path) -> bool {
   path.symlink_metadata().is_ok_and(|found| found.is_dir())
 }
 
-/// From the drive on: a look at what is below a link would already ask the server that it leads to, with the sign-in of the person.
 pub fn is_through_a_link(path: &Path) -> bool {
+  is_through(path, |around| is_link(around) && !is_volume_in_a_folder(around))
+}
+
+/// From the drive on: a look at what is below a link would already ask the server that it leads to, with the sign-in of the person.
+fn is_through(path: &Path, is_link: impl Fn(&Path) -> bool) -> bool {
   let mut outward: Vec<_> = path.ancestors().collect();
   outward.reverse();
   let mut below_the_drive = outward.into_iter().skip(1);
-  below_the_drive.any(|around| is_link(around) && !is_volume_in_a_folder(around))
+  below_the_drive.any(is_link)
 }
 
 /// Not if a folder above it has become a link either.
@@ -136,4 +140,28 @@ fn patiently(mut act: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     }
   }
   act()
+}
+
+#[cfg(test)]
+mod tests {
+  use std::cell::RefCell;
+
+  use super::*;
+
+  #[test]
+  fn worktree_below_a_link_is_never_looked_at() {
+    let link: PathBuf = ["/", "code", "app"].iter().collect();
+    for top in [
+      link.clone(),
+      link.join(".simpleharness").join("worktrees").join("winter"),
+    ] {
+      let looked_at = RefCell::new(Vec::new());
+      let is_link = |around: &Path| {
+        looked_at.borrow_mut().push(around.to_owned());
+        around == link
+      };
+      assert!(is_through(&top, is_link));
+      assert_eq!(looked_at.into_inner(), [link.parent().unwrap(), &link]);
+    }
+  }
 }
