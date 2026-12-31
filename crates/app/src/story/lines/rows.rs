@@ -4,7 +4,6 @@ use std::sync::Arc;
 use simpleharness_ui::step::State;
 
 use crate::story::lines::lane::{Item, What};
-use crate::story::steps::Call;
 use crate::story::steps::explored::Summary;
 use crate::story::{Key, Line, Made, Opens, Says, Step};
 
@@ -113,10 +112,8 @@ impl Rows {
 
   pub fn has_steps_to_hold(&self, items: &[Item]) -> bool {
     let mut held = self.0[self.begins_anew(items)..].iter();
-    held.any(|row| {
-      let steps = || row.items.iter().filter_map(|at| items[*at].step());
-      row.kind == Kind::Steps && steps().next().is_some() && !is_one_helper(steps())
-    })
+    let is_held = |item: &Item| item.step().is_some() && !is_helper(item);
+    held.any(|row| row.kind == Kind::Steps && row.items.iter().any(|at| is_held(&items[*at])))
   }
 
   fn begins_anew(&self, items: &[Item]) -> usize {
@@ -267,34 +264,19 @@ impl Row {
       self.thoughts_beside = thoughts.len();
       return;
     };
-    let is_one_helper = is_one_helper(steps.iter().filter_map(|at| items[*at].step()));
-    let is_held = self.is_held && !is_one_helper;
-    let inside = match is_held {
-      _ if is_one_helper => 0,
-      true => thoughts.len().saturating_sub(self.thoughts_beside.max(1)),
+    if self.is_held {
+      let group = self.summary.take().unwrap_or_default();
+      self.holds_steps(items, &group, (&steps, &thoughts), keep);
+      self.summary = Some(group);
+      return;
+    }
+    let is_one_helper = matches!(&*steps, [only] if is_helper(&items[*only]));
+    let inside = match is_one_helper {
+      true => 0,
       false => thoughts.partition_point(|at| at < last),
     };
     let (inside, outside) = thoughts.split_at(inside);
-    let mut places = [&steps, inside].concat();
-    // A step that was over later comes below, or it would push down what one reads there.
-    places.sort_by_key(|at| match items[*at].step() {
-      Some((call, _)) => call.came_back.unwrap_or(u64::MAX),
-      None => items[*at].number,
-    });
-    if is_one_helper {
-      self.thoughts_beside = outside.len();
-    }
-    if is_held {
-      let began = steps.iter().filter_map(|at| Some(items[*at].step()?.0.since()));
-      self.made = Some(Made {
-        steps: steps.len(),
-        since: began.min().unwrap_or(u64::MAX),
-        lines: each(group, &places, items),
-      });
-      self.thoughts_beside = outside.len();
-      self.lines.extend(outside.iter().filter_map(line));
-      return;
-    }
+    let places = in_their_order([&steps, inside].concat(), items);
     let (above, below) = outside.split_at(outside.partition_point(|at| at < first));
     let together = match (&*steps, inside) {
       ([only], []) => line(only).expect("a step has a line"),
@@ -305,11 +287,73 @@ impl Row {
     self.lines.extend(below.iter().filter_map(line));
     self.lines.extend(plans.iter().filter_map(line));
   }
+
+  /// Helpers that are done stay in sight above the line at work, and only the other steps go into it.
+  fn holds_steps(
+    &mut self,
+    items: &[Item],
+    group: &Summary,
+    (steps, thoughts): (&[usize], &[usize]),
+    keep: impl Fn(Line) -> Arc<Line>,
+  ) {
+    let (helpers, others): (Vec<usize>, Vec<usize>) = steps.iter().partition(|at| is_helper(&items[**at]));
+    let inside = match others.is_empty() {
+      true => 0,
+      false => thoughts.len().saturating_sub(self.thoughts_beside.max(1)),
+    };
+    let (inside, outside) = thoughts.split_at(inside);
+    if !others.is_empty() {
+      let places = in_their_order([&others, inside].concat(), items);
+      let began = others.iter().filter_map(|at| Some(items[*at].step()?.0.since()));
+      let lines = match helpers.is_empty() {
+        true => each(group, &places, items),
+        false => each(&summary(&others, items), &places, items),
+      };
+      self.made = Some(Made {
+        steps: others.len(),
+        since: began.min().unwrap_or(u64::MAX),
+        lines,
+      });
+    }
+    self.thoughts_beside = outside.len();
+    let line = |at: &usize| items[*at].line.clone();
+    let above = helpers
+      .first()
+      .map_or(outside.len(), |first| outside.partition_point(|at| at < first));
+    let (above, below) = outside.split_at(above);
+    let together = match &*helpers {
+      [] => None,
+      [only] => line(only),
+      _ => {
+        let places = in_their_order(helpers.clone(), items);
+        Some(keep(folded(&summary(&helpers, items), &places, items)))
+      }
+    };
+    self.lines.extend(above.iter().filter_map(line));
+    self.lines.extend(together);
+    self.lines.extend(below.iter().filter_map(line));
+  }
 }
 
-fn is_one_helper<'i>(mut steps: impl Iterator<Item = (&'i Call, &'i Step)>) -> bool {
-  let first = steps.next();
-  first.is_some_and(|(call, _)| call.is("delegate")) && steps.next().is_none()
+fn is_helper(item: &Item) -> bool {
+  item.step().is_some_and(|(call, _)| call.is("delegate"))
+}
+
+fn summary(places: &[usize], items: &[Item]) -> Summary {
+  let mut summary = Summary::default();
+  for (call, step) in places.iter().filter_map(|at| items[*at].step()) {
+    summary.add(call, step);
+  }
+  summary
+}
+
+/// A step that was over later comes below, or it would push down what one reads there.
+fn in_their_order(mut places: Vec<usize>, items: &[Item]) -> Vec<usize> {
+  places.sort_by_key(|at| match items[*at].step() {
+    Some((call, _)) => call.came_back.unwrap_or(u64::MAX),
+    None => items[*at].number,
+  });
+  places
 }
 
 fn text(row: &Row, items: &[Item]) -> Line {
@@ -374,12 +418,8 @@ fn repeated(run: &[usize], items: &[Item]) -> Arc<Line> {
   if run.len() == 1 {
     return first.line.clone().expect("a step or a thought has a line");
   }
-  let mut group = Summary::default();
-  let steps = run.iter().map(|at| &items[*at]);
-  for (call, step) in steps.clone().filter_map(Item::step) {
-    group.add(call, step);
-  }
-  let inside = steps.filter_map(|item| item.line.clone()).collect();
+  let group = summary(run, items);
+  let inside = run.iter().filter_map(|at| items[*at].line.clone()).collect();
   Arc::new(Line {
     key: Key::Repeated(first.number),
     says: Says::Step(group.step(inside, first.step())),

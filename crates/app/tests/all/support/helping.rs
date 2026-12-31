@@ -71,7 +71,7 @@ impl<'o> Order<'o> {
   }
 }
 
-pub fn delegates(chat: &mut Conversation, number: u32, order: &Order<'_>) -> String {
+pub fn delegates(chat: &mut Conversation, number: u32, order: &Order<'_>) {
   let call = format!("d{number}-{}", chat.last());
   chat.calls(&call, "delegate", json!({"name": order.name, "task": order.task}));
   chat.helps(
@@ -87,7 +87,6 @@ pub fn delegates(chat: &mut Conversation, number: u32, order: &Order<'_>) -> Str
   if order.terms.in_background {
     chat.gives(&call, "It works in the background.");
   }
-  call
 }
 
 fn path_of(chat: &Conversation, number: u32, path: &str) -> (String, String) {

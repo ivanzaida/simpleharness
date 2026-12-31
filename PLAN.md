@@ -816,8 +816,8 @@ What the screens share:
     if need be with room above the first line or below the last until more comes or you scroll.
   - A thought that you have opened in a line of its own opens no other line. When it goes into a folded one, that one stays folded,
     and the thought keeps its own line with its words next to it until you open the other.
-  - What always stands alone, such as a helper at work or a command in the background, has its line above this one. It is not counted, and
-    the count goes on over it.
+  - What always stands alone, such as a helper or a command in the background, has its line above this one. It is not counted, and
+    the count goes on over it. Helpers that are done are one line there, and the steps join it once a text follows.
   - While a question or an approval waits and nothing else runs, the steps so far are in the grey line above it, and in
     the line at work again afterwards, open only if you have opened the grey line meanwhile.
   - A command says what it does in the words that its agent has written for it, "Checking the whole workspace for warnings", while it runs

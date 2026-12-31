@@ -429,8 +429,7 @@ fn story_of_the_drawn_chat() {
       "@Claude Code",
       "Explored 1 file, 1 search",
       "The loop only keeps lines that end with a ne",
-      "Edited [csv.rs] +1 -1",
-      "Delegated tests to DeepSeek +22 -0 (1 min 14",
+      "Delegated 1 task to DeepSeek, edited 1 file ",
       "Fixed. A last line without a newline is now ",
       "> Run the tests and review the change.",
       "@Codex",
@@ -440,7 +439,7 @@ fn story_of_the_drawn_chat() {
       "All three tests pass and the fix is right. O",
     ]
   );
-  assert_eq!(said[11], "Runs the new tests (3 passed, 6 s)");
+  assert_eq!(said[10], "Runs the new tests (3 passed, 6 s)");
   assert_eq!(told.answers.as_deref(), Some(&codex()));
   let context = [
     Context {
@@ -1800,14 +1799,10 @@ fn story_a_helper_that_is_waited_for_says_what_it_waits_for() {
 fn story_a_helper_that_its_agent_waits_for_no_more_goes_on_in_the_background() {
   let mut chat = begun();
   let order = Order::of("winter", codex()).in_worktree(1).waited_for();
-  delegates(&mut chat, 1, &order);
+  let call = gives_on(&mut chat, 1, &order);
   chat.wait(30);
-  let call = chat.entries.iter().rev().find_map(|entry| match &entry.what {
-    What::Step(Step::ToolCall(call)) => Some(call.id.clone()),
-    _ => None,
-  });
   chat.gives(
-    &call.unwrap(),
+    &call,
     "Helper 1, `winter`, works on in the background. You were let go before it is done because the user has written to you: \
      read that first.",
   );
@@ -1821,6 +1816,15 @@ fn story_a_helper_that_its_agent_waits_for_no_more_goes_on_in_the_background() {
 
 fn waited_for<'o>(name: &'o str, by: Begun) -> Order<'o> {
   Order::of(name, by).waited_for()
+}
+
+fn gives_on(chat: &mut Conversation, number: u32, order: &Order<'_>) -> String {
+  delegates(chat, number, order);
+  let call = chat.entries.iter().rev().find_map(|entry| match &entry.what {
+    What::Step(Step::ToolCall(call)) => Some(call.id.clone()),
+    _ => None,
+  });
+  call.unwrap()
 }
 
 fn is_done(chat: &mut Conversation, number: u32, call: &str) {
@@ -1844,7 +1848,7 @@ fn story_helpers_that_are_done_are_one_line_with_the_steps_around_them() {
   chat.uses("e", "edit_file", json!({"path": "a.rs"}), "Done");
   let calls = [(1, "one"), (2, "two"), (3, "three")].map(|(number, name)| {
     let order = waited_for(name, codex()).only_reads();
-    (number, delegates(&mut chat, number, &order))
+    (number, gives_on(&mut chat, number, &order))
   });
   for (number, call) in &calls {
     chat.wait(10);
@@ -1854,6 +1858,13 @@ fn story_helpers_that_are_done_are_one_line_with_the_steps_around_them() {
   reads(&mut chat, "b.rs");
   reads(&mut chat, "c.rs");
   chat.uses("i", "multica__get_issue", json!({}), "ok");
+  let works = told(&chat);
+  assert_eq!(below_the_byline(&chat), ["Delegated 3 tasks to Codex (30 s)"]);
+  let made = read(&works.work.unwrap().made.lines);
+  assert_eq!(
+    made,
+    ["Edited a.rs", "Explored 2 files", "Used `multica get_issue` (1 s)"]
+  );
   chat.text("All three agree.");
   assert_eq!(
     below_the_byline(&chat),
@@ -1872,13 +1883,13 @@ fn story_helpers_that_are_done_are_one_line_with_the_steps_around_them() {
       "Delegated two to Codex (only reads, 20 s)",
       "Delegated three to Codex (only reads, 30 s)",
       "Explored 2 files",
-      "Used `multica get_issue`",
+      "Used `multica get_issue` (1 s)",
     ]
   );
   assert_eq!(step_of(&all[2]).opens, Opens::Pane(Pane::Helpers { helper: Some(2) }));
 
   for (number, by) in [(4, codex()), (5, claude())] {
-    let call = delegates(&mut chat, number, &waited_for("more", by));
+    let call = gives_on(&mut chat, number, &waited_for("more", by));
     is_done(&mut chat, number, &call);
   }
   chat.text("So do these.");
@@ -1889,7 +1900,7 @@ fn story_helpers_that_are_done_are_one_line_with_the_steps_around_them() {
 fn story_a_single_helper_that_is_done_keeps_its_line_until_a_step_stands_beside_it() {
   let mut chat = begun();
   chat.step(Step::Thought("Somebody should look.".into()));
-  let call = delegates(&mut chat, 1, &waited_for("look", codex()));
+  let call = gives_on(&mut chat, 1, &waited_for("look", codex()));
   chat.wait(3);
   is_done(&mut chat, 1, &call);
   let alone = ["Somebody should look.", "Delegated look to Codex (3 s)"];
@@ -1900,7 +1911,8 @@ fn story_a_single_helper_that_is_done_keeps_its_line_until_a_step_stands_beside_
   assert_eq!(below_the_byline(&later)[..2], alone);
 
   reads(&mut chat, "a.rs");
-  assert_eq!(told(&chat).work.unwrap().made.steps, 2);
+  assert_eq!(below_the_byline(&chat), alone);
+  assert_eq!(told(&chat).work.unwrap().made.steps, 1);
   chat.text("Good.");
   assert_eq!(
     below_the_byline(&chat),
@@ -1914,7 +1926,7 @@ fn story_a_helper_that_is_not_done_keeps_its_line_and_divides_those_that_are() {
   let names = ["a", "b", "c", "d", "e", "f"];
   let calls: Vec<_> = (1..)
     .zip(names)
-    .map(|(number, name)| delegates(&mut chat, number, &waited_for(name, codex())))
+    .map(|(number, name)| gives_on(&mut chat, number, &waited_for(name, codex())))
     .collect();
   let done = |chat: &mut Conversation, number: u32| is_done(chat, number, &calls[number as usize - 1]);
   let works = |name: &str| format!("running: Delegating {name} to Codex");
@@ -1968,11 +1980,11 @@ fn story_a_helper_in_the_background_folds_once_it_is_done() {
   assert_eq!(below_the_byline(&broken)[..4], [&*a, winter, docs, &*b]);
 
   ended(&mut chat, 1, Ended::Done, None);
-  let first = "Delegated 1 task to Codex, explored 1 file (1 min 0 s)";
+  let first = "Delegated 1 task to Codex, explored 1 file (1 min)";
   assert_eq!(below_the_byline(&chat)[..3], [first, docs, &*b]);
   chat.wait(60);
   ended(&mut chat, 2, Ended::Done, None);
-  let all = "Delegated 2 tasks to Codex, explored 2 files (2 min 0 s)";
+  let all = "Delegated 2 tasks to Codex, explored 2 files (2 min)";
   assert_eq!(below_the_byline(&chat)[..2], [all, "They work."]);
   let lines = inside(step_of(&told(&chat).lines[2]));
   assert_eq!(read(&lines), [&*a, winter, docs, &*b]);
@@ -2058,7 +2070,7 @@ fn story_a_helper_has_its_own_lines() {
   assert_eq!(tests.by, deepseek_flash());
   assert_eq!(tests.is_at, over(Ended::Done, 74_000));
   assert_eq!(tests.changed, Some(Lines { added: 22, removed: 0 }));
-  let step = step_of(&told_.lines[5]);
+  let step = last_inside(step_of(&told_.lines[4]));
   assert_eq!(step.opens, Opens::Pane(Pane::Helpers { helper: Some(1) }));
 
   let works = told(&csv(Far::Delegated));

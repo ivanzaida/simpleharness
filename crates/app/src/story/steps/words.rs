@@ -465,12 +465,7 @@ fn handed(call: &Call) -> Says {
     true => START_HELPER,
     false => DELEGATE,
   };
-  let work = work.map_or(
-    Word::Text {
-      key: "steps.what.task",
-    },
-    Word::Plain,
-  );
+  let work = work.map_or(Word::Text { key: "steps.what.task" }, Word::Plain);
   texts.with([("work", work), ("agent", agent_of_helper(call))])
 }
 
