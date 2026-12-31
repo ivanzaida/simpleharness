@@ -20,7 +20,6 @@ use simpleharness_ui::controls::quiet;
 use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::keys::{BACK, FORWARD};
 use simpleharness_ui::presses::TO_SEE_IT;
-use simpleharness_ui::screen::CORNERS;
 use simpleharness_ui::window::HasLights;
 
 use crate::support::conversation::Conversation;
