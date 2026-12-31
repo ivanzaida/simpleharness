@@ -10,7 +10,6 @@ use super::memory::{Cover, cover_news, cover_what_the_app_tells};
 use crate::hidden::{Covered, Hidden};
 use crate::question::Question;
 
-/// Whatever an agent writes goes through here before the chat shows or keeps it.
 #[derive(Default)]
 pub(super) struct Masks {
   hidden: Option<Hidden>,
