@@ -8,6 +8,7 @@ use lurq::layout::quad::QuadContent;
 use serde_json::json;
 use simpleharness::chat::attached::Read;
 use simpleharness::known::OpenChat;
+use simpleharness::place::Place;
 use simpleharness_link::chat::{Begun, Entry, Message, What};
 use simpleharness_link::commands::Command;
 use simpleharness_link::later::{End, Every, First, Times, When};
@@ -647,9 +648,7 @@ fn later_message_is_in_the_box_once_however_often_its_pencil_is_pressed() {
     }),
     ("", |screen| {
       screen.stage.crash();
-      screen.settle();
-      let known = screen.desk.known.clone();
-      screen.until("the next runner is there", |_| !known.is_away());
+      reaches_the_next_runner(screen);
     }),
   ];
   for (left, meanwhile) in all {
@@ -1167,6 +1166,12 @@ fn is_changing(screen: &mut Screen<'_>, number: u64, more: &str) {
   screen.settle();
 }
 
+/// Right after a crash the window does not know of it yet, and the runner before still seems to be there.
+fn reaches_the_next_runner(screen: &mut Screen<'_>) {
+  screen.stage.settle();
+  screen.until("the next runner is there", |screen| !screen.desk.known.is_away());
+}
+
 fn is_planned_as_it_was(stage: &Stage, number: u64, words: &str) {
   let planned = stage.world(|world| world.chat(CSV).unwrap().is_planned_as(number));
   assert_eq!(planned.as_deref(), Some(words), "for all others it is as it was");
@@ -1270,10 +1275,9 @@ fn later_message_is_still_being_changed_after_its_chat_was_left_or_the_runner_or
       screen.open(ROUTES);
       closes(screen);
     }),
-    ("the runner has ended first", |screen| {
+    ("the runner has ended first", |mut screen| {
       screen.stage.crash();
-      let known = screen.desk.known.clone();
-      screen.stage.until("the next one is there", || !known.is_away());
+      reaches_the_next_runner(&mut screen);
       closes(screen);
     }),
     ("the runner has ended after it", |screen| {
@@ -1422,8 +1426,7 @@ fn later_message_that_somebody_else_has_changed_while_its_chat_was_left_leaves_i
     chat.lets_go_planned(evening);
     chat.has_other_words(evening, FILES);
   });
-  let known = screen.desk.known.clone();
-  screen.until("the next runner is there", |_| !known.is_away());
+  reaches_the_next_runner(&mut screen);
   screen.open(CSV);
   has_rows(&mut screen, &[&format!("{FILES} today at 18:30")]);
   assert!(!screen.is_there(BANNER));
@@ -1460,8 +1463,7 @@ fn later_message_that_somebody_else_has_changed_leaves_the_picture_that_was_on_i
         chat.lets_go_planned(evening);
         chat.has_other_words(evening, FILES);
       });
-      let known = screen.desk.known.clone();
-      screen.until("the next runner is there", |_| !known.is_away());
+      reaches_the_next_runner(&mut screen);
       let mut holds_up = None;
       match comes {
         Comes::WhileTheChatIsLeft => {
@@ -1484,6 +1486,10 @@ fn later_message_that_somebody_else_has_changed_leaves_the_picture_that_was_on_i
         }
         Comes::Afterwards => {}
       }
+      // The runner answers before the box is drawn, so the words go over in the thread of the window. In that of the runtime
+      // what holds them up would hold up the picture as well.
+      screen.desk.places.go(Place::Chat(CSV));
+      stage.settle();
       screen.open(CSV);
       screen.settle();
       drop(reads);
