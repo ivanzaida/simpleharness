@@ -79,7 +79,6 @@ fn sliding_takes_the_sidebar_out_to_the_left_and_in_again() {
   assert!(is_between(left, 8.0, sidebar::WIDTH), "{left}");
   assert_eq!(right, open.1);
   assert!(letters_between(&screen, (0.0, left)) > 10, "it is still seen");
-  screen.picture_of_a_moment("sliding-sidebar");
   let half = middle_of_box(&mut screen);
   assert!(is_between(half, of_box.0, of_box.0 - 130.0), "{half}");
   assert!(screen.bounds("title-bar-name").x < title);
@@ -105,6 +104,11 @@ fn sliding_takes_the_sidebar_out_to_the_left_and_in_again() {
     (middle_of_box(&mut screen), screen.bounds("message-text").width),
     of_box
   );
+
+  let mut screen = held(&stage, SIZE.0);
+  presses(&mut screen, SIDEBAR);
+  screen.after(LONG_ENOUGH);
+  screen.picture_of_a_moment("sliding-sidebar");
 }
 
 #[test]
@@ -127,7 +131,6 @@ fn sliding_brings_a_pane_from_the_right_over_the_cards() {
   if before > cards.x + 20.0 {
     assert!(letters_between(&screen, (cards.x, before)) > 0, "the cards stay there");
   }
-  screen.picture_of_a_moment("sliding-pane");
   screen.after(TAKES_A_PLACE);
   screen.after(Duration::ZERO);
   assert_eq!(at(&mut screen, "place-of-panes"), Some((1008.0, 1528.0)));
@@ -149,6 +152,11 @@ fn sliding_brings_a_pane_from_the_right_over_the_cards() {
   screen.after(Duration::ZERO);
   assert_eq!(page(&mut screen).1, 1528.0);
   assert_eq!(screen.bounds("place-of-details"), cards);
+
+  let mut screen = held(&stage, SIZE.0);
+  presses(&mut screen, "title-bar-changes");
+  screen.after(LONG_ENOUGH);
+  screen.picture_of_a_moment("sliding-pane");
 }
 
 #[test]
@@ -509,6 +517,8 @@ fn sliding_moves_nothing_for_a_change_that_opens_by_itself_over_the_chat() {
     screen.rest();
     assert!(screen.is_there("place-of-panes"));
     assert_eq!(stands(&mut screen), before);
+    let beside = if has_sidebar { "sidebar" } else { "details" };
+    screen.picture_of_a_moment(&format!("sliding-change-beside-{beside}"));
     if has_details {
       presses(&mut screen, DETAILS);
       assert!(screen.is_there("details-over"), "one would not see them below the pane");
