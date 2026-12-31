@@ -125,11 +125,13 @@ impl Sliding {
     &self.rooms.before_title
   }
 
-  pub fn is_resized(&self, is_resized: bool) {
-    self.is_resized.store(is_resized, Ordering::Relaxed);
-    if is_resized {
-      self.slides.stop();
-    }
+  pub fn is_resized(&self) {
+    self.is_resized.store(true, Ordering::Relaxed);
+    self.slides.stop();
+  }
+
+  pub fn is_laid_out(&self) {
+    self.is_resized.store(false, Ordering::Relaxed);
   }
 
   pub fn comes_to_another_page(&self) {

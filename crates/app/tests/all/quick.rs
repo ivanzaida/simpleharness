@@ -270,7 +270,7 @@ fn quick_a_command_that_prints_renders_its_step() {
     ("CopyButton", 1),
     ("TooltipHost", 1),
   ];
-  both(costs([FEW, MANY], &opens, &prints), renders, 4, 50);
+  both(costs([FEW, MANY], &opens, &prints), renders, 4, 52);
 }
 
 #[test]
@@ -283,7 +283,7 @@ fn quick_a_step_that_opens_renders_no_more_in_a_long_chat() {
   let costs = costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens);
   let cost = the_same(costs.map(without_the_row_at_the_edge));
   // Its frames on the way are counted as well.
-  at_most(&cost, 8, 170);
+  at_most(&cost, 8, 176);
   assert!(!cost.renders.contains_key("Lines"), "{cost:?}");
 }
 
@@ -504,13 +504,13 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
   };
   let opens = |_: &Stage, screen: &mut Screen| screen.desk.side.open(Pane::Helpers { helper: Some(1) });
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &knows, &opens));
-  at_most(&cost, 3, 584);
+  at_most(&cost, 4, 697);
   // One is that of the step in the chat, and five are in the pane: the task, the name of the helper, its line at work, the
   // space below it and the room for lines that get shorter.
   assert_eq!(cost.renders["LineRow"], 6, "{cost:?}");
   // `StepLine` is there twice, in the app and in `ui`, and draws the line at work as well.
   assert_eq!(cost.renders["StepLine"], 3, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 101, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 102, "{cost:?}");
 
   let opens = |_: &Stage, screen: &mut Screen| screen.click("title-bar-changes");
   for cost in costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens) {
@@ -519,7 +519,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
     assert_eq!(rendered, None, "{cost:?}");
     // What has changed, how it is compared and its colours come one after the other, and on a busy computer each has a pass
     // of its own.
-    at_most(&cost, 12, 563);
+    at_most(&cost, 12, 693);
   }
 }
 

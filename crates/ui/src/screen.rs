@@ -999,6 +999,15 @@ pub fn renders<S: DerefMut<Target = Screen>>(own: &mut S, does: impl FnOnce(&mut
 #[track_caller]
 pub fn cost<S: DerefMut<Target = Screen>>(own: &mut S, does: impl FnOnce(&mut S)) -> Cost {
   own.settle();
+  // The caret asks for a frame of its own each half second. Right after one, the next is far enough away not to be counted.
+  for _ in 0..6 {
+    own.tree.request_redraw();
+    own.turn();
+    if own.tree.needs_redraw() {
+      break;
+    }
+  }
+  own.settle();
   let profiler = own.tree.profiling_handle();
   let recording = profiler
     .start_recording(RecordingOptions {

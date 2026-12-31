@@ -460,8 +460,6 @@ impl Layout {
   }
 
   fn measure(&self, window: f32) {
-    // What the person wants of the details changes nothing of what fits, but is asked for in this window.
-    self.0.desk.side.details().get();
     let (side, known) = (&self.0.desk.side, &self.0.desk.known);
     let (view, panes, chat) = (self.view(), self.0.panes.get(), known.shown().get());
     let page = ShownPage {
@@ -474,8 +472,9 @@ impl Layout {
     if before.is_none_or(|before| before.page != page) {
       self.0.sliding.comes_to_another_page();
     }
-    let is_resized = before.is_some_and(|before| now.is_resized_from(&before));
-    self.0.sliding.is_resized(is_resized);
+    if before.is_some_and(|before| now.is_resized_from(&before)) {
+      self.0.sliding.is_resized();
+    }
     let fit = fit(window, view, side.sidebar().get(), panes);
     set(&self.0.fit, fit);
     set(side.has_room_beside(), window - 3.0 * GAP - NARROW_PANES >= CHAT);
@@ -516,5 +515,9 @@ impl Component for Measure {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     self.layout.measure(ctx.window().info().logical_width());
     Column::new()
+  }
+
+  fn after_layout(&self) {
+    self.layout.sliding().is_laid_out();
   }
 }
