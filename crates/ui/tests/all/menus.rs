@@ -392,20 +392,18 @@ fn menus_choose_a_line_by_its_letter() {
   assert_eq!(screen.text("menu"), "Rename R Archive still working Pin P Delete");
   assert_eq!(screen.sticks_out_of("menu"), [""; 0]);
 
-  for key in ["A", "Ctrl+R", "Shift+R", "Alt+R"] {
-    screen.key(key);
-    screen.settle();
-    assert_eq!(heard.take(), [""; 0], "{key}");
-    assert!(screen.is_there("menu"), "{key}");
-  }
-  // Letters that come one soon after the other are the beginning of one name.
-  screen.wait(REST * 2);
   screen.key("D");
   assert_eq!(
     screen.focus().as_deref(),
     Some("Delete"),
     "others are found by their name"
   );
+  for key in ["A", "Ctrl+R", "Shift+R", "Alt+R"] {
+    screen.key(key);
+    screen.settle();
+    assert_eq!(heard.take(), [""; 0], "{key}");
+    assert!(screen.is_there("menu"), "{key}");
+  }
   screen.key("P");
   screen.settle();
   assert_eq!(heard.take(), ["Pin"]);
