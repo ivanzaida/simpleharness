@@ -56,6 +56,10 @@ impl Call {
     self.arguments.get("chat")?.as_u64()
   }
 
+  pub fn helper(&self) -> Option<u32> {
+    self.arguments.get("helper")?.as_u64()?.try_into().ok()
+  }
+
   pub fn waits_for(&self, helper: u32) -> bool {
     let is_handed = self.handed.as_ref().is_some_and(|handed| handed.helper == helper);
     let writes = self.is("send_message") && self.mail.to.as_ref().is_some_and(|to| to.helper == helper);

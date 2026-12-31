@@ -528,9 +528,10 @@ impl Lane {
     self.works_for = Some(agent.into());
   }
 
-  pub fn has_message(&self, id: &str) -> bool {
+  /// A start can be here before its own `delegate`, and then the last call with this ID is one of an earlier turn.
+  pub fn has_message(&self, id: &str, to: u32) -> bool {
     let call = self.last_with(id).and_then(|place| self.call(place));
-    call.is_some_and(|call| call.is("send_message"))
+    call.is_some_and(|call| call.is("send_message") && call.helper() == Some(to))
   }
 
   fn call_that_wrote(&self, written_by: &str, at: u64) -> Option<usize> {

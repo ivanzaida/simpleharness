@@ -142,6 +142,100 @@ fn story_a_message_that_a_helper_has_read_stays_delivered_whatever_becomes_of_it
   }
 }
 
+const REUSED: &str = "call-2";
+
+fn begins_with_reused(chat: &mut Conversation, helper: u32, name: &str, task: &str) {
+  let order = Order::of(name, claude());
+  chat.helps(
+    helper,
+    HelperNews::Begun {
+      by: order.by.clone(),
+      name: name.into(),
+      task: task.into(),
+      call: REUSED.into(),
+      terms: Box::new(order.terms.clone()),
+    },
+  );
+}
+
+fn next_turn(chat: &mut Conversation) {
+  chat.ends(Ended::Done);
+  chat.wait(1);
+  chat.said("Go on");
+  chat.begins(&codex());
+  chat.wait(1);
+}
+
+#[test]
+fn story_a_helper_that_begins_does_not_make_an_older_message_with_the_same_id_read() {
+  const FAILED: &str = "wrote to another chat: Is the feed done? (!Not delivered. Chat 9 is in the archive.)";
+  let mut chat = begun();
+  chat.calls(
+    REUSED,
+    "send_message",
+    json!({"chat": 9, "message": "Is the feed done?"}),
+  );
+  chat.fails(REUSED, "Chat 9 is in the archive.");
+  next_turn(&mut chat);
+  let delegates = |chat: &mut Conversation| chat.calls(REUSED, "delegate", json!({"name": "winter", "task": "Look"}));
+
+  let mut after_its_call = chat.clone();
+  delegates(&mut after_its_call);
+  begins_with_reused(&mut after_its_call, WINTER, "winter", "Look");
+  let mut before_its_call = chat;
+  begins_with_reused(&mut before_its_call, WINTER, "winter", "Look");
+  delegates(&mut before_its_call);
+
+  for chat in [after_its_call, before_its_call] {
+    let all = after_the_byline(&chat);
+    assert!(all.iter().any(|line| line == FAILED), "{all:?}");
+    let own = read(&told(&chat).helpers[0].lines);
+    assert!(!own.iter().any(|line| line.starts_with("written:")), "{own:?}");
+  }
+}
+
+#[test]
+fn story_a_message_that_is_read_late_does_not_make_a_later_one_with_the_same_id_read() {
+  let mut chat = with_winter(true);
+  let writes = |chat: &mut Conversation, text: &str| {
+    chat.calls(REUSED, "send_message", json!({"helper": WINTER, "message": text}));
+    chat.entries.last().unwrap().at
+  };
+  let at = writes(&mut chat, "Leave the old files.");
+  chat.gives(REUSED, "It reads this before its next step.");
+  next_turn(&mut chat);
+  writes(&mut chat, "Stop there.");
+  chat.fails(REUSED, "This conversation is closed.");
+  let first = Mail {
+    at,
+    ..mail(agent(), winter(), REUSED, "Leave the old files.")
+  };
+  chat.helps(WINTER, HelperNews::Read(vec![first]));
+  let all = after_the_byline(&chat);
+  let failed = "wrote to [winter]: Stop there. (!Not delivered. This conversation is closed.)";
+  assert!(all.iter().any(|line| line == failed), "{all:?}");
+}
+
+#[test]
+fn story_a_message_that_a_helper_begins_again_with_stays_delivered() {
+  let mut chat = with_winter(true);
+  chat.helps(WINTER, HelperNews::Ended(Ended::Done));
+  chat.calls(
+    REUSED,
+    "send_message",
+    json!({"helper": WINTER, "message": "Leave the old files."}),
+  );
+  begins_with_reused(&mut chat, WINTER, "winter", "Leave the old files.");
+  chat.fails(REUSED, "The call was stopped before it was over.");
+  let told = told(&chat);
+  assert_eq!(says(last(&told)), "wrote to [winter]: Leave the old files.");
+  let own = read(&told.helpers[0].lines);
+  assert!(
+    own.iter().any(|line| line == "written: Leave the old files."),
+    "{own:?}"
+  );
+}
+
 #[test]
 fn story_a_message_to_another_chat_is_not_read_until_that_one_has_read_it() {
   let mut chat = begun();

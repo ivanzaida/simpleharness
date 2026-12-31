@@ -328,7 +328,7 @@ impl Chat {
       mail.iter().for_each(|mail| self.has_mail(mail));
     }
     if let News::Read { written_by, .. } = &event.news {
-      written_by.iter().for_each(|call| self.lane.is_read(call, at));
+      written_by.iter().for_each(|(call, at)| self.lane.is_read(call, *at));
     }
     if let Some(deciding) = &mut self.deciding {
       deciding.hears(event);
@@ -348,10 +348,12 @@ impl Chat {
           task,
           call,
           terms,
-          is_message: self.lane.has_message(call),
+          is_message: helper.is_some_and(|helper| self.lane.has_message(call, helper)),
         };
         self.hands(helper, number, at, &order);
-        self.lane.is_read(call, at);
+        if order.is_message {
+          self.lane.is_read(call, at);
+        }
       }
       News::Stage(stage) => self.helps(helper, |helping| helping.is_at(*stage, at)),
       News::StoppedBy(stopper) => self.helps(helper, |helping| helping.stopped_by(*stopper)),
