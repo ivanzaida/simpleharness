@@ -89,12 +89,13 @@ impl Shown {
     }
   }
 
-  /// Each message of these tests has words of its own.
+  /// Each message of these tests has words of its own, but for a series of an agent.
   fn has_each_message_once(&self) {
     for words in self.words() {
       let is_it =
         |entry: &&Entry| matches!(&entry.what, What::Said(text) | What::SaidMeanwhile(text) if *text == words);
-      assert_eq!(self.entries.iter().find(is_it), None, "it is in the chat and waits");
+      let mut said = self.entries.iter().filter(|entry| entry.planned_by.is_none());
+      assert_eq!(said.find(is_it), None, "it is in the chat and waits");
     }
   }
 

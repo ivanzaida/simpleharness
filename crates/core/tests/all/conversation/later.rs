@@ -1078,6 +1078,7 @@ async fn later_message_planned_without_a_question_is_allowed_only_in_a_turn_of_t
   alone.says("Plan it.").await;
   alone.tries_again().await;
   tells(&chat, "Codex", &of_task(100));
+  chat.cannot_wake(&begun_by("Codex"), &signed_out());
   alone.tries_again().await;
   assert!(
     alone.goes_beyond_the_limit(TEN).await,
