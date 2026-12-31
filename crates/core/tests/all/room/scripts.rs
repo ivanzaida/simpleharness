@@ -2190,3 +2190,35 @@ async fn script_shows_either_markdown_or_a_picture_and_only_so_much() {
     assert!(fault.words.contains(says), "{body}: {fault:?}");
   }
 }
+
+#[tokio::test]
+async fn script_gets_no_secret_in_what_an_agent_has_answered() {
+  const FOR_ALL: &str = "made-up-4711";
+  let office = Office::new(&[]).await;
+  let of_project = format!("{VALUE}/of-the-project");
+  let body = "const sent = await chat.send('Which one?');
+    show(sent.text);
+    show((await chat.last()).text);
+    show(sent.text === (await chat.last()).text);";
+  write(&office, "ask", &script("chat: 'send'", body));
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  let (one, other) = (of_project.clone(), FOR_ALL);
+  let play = async move |stage: Stage| {
+    stage.step(Step::Text(format!("It is {one} or {}", &other[..4]))).await;
+    stage.step(Step::Text(other[4..].into())).await;
+  };
+  office.cast.plays(CODEX, scene(play));
+  add_secret_with(&office, "ALL", FOR_ALL).await;
+  let secret = Change::AddSecret(NewSecret {
+    name: "HERE".into(),
+    value: Typed::new(&of_project),
+    purpose: String::new(),
+    project: Some(office.project.clone()),
+  });
+  office.change(secret).await;
+  starts(&office, &room, "/ask").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  let told = "It is [hidden] or [hidden]";
+  assert_eq!(shows(&mut screen).await, [told, told, "true"]);
+}
