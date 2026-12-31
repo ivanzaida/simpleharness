@@ -1170,9 +1170,11 @@ impl State {
     }
     if let What::Helped(Helped { helper, what }) = &what {
       match what {
-        HelperNews::Begun { call, .. } => {
+        HelperNews::Begun { call, terms, .. } => {
           self.helpers.insert(*helper, self.last);
-          self.helper_begins_with(*helper, call);
+          if let Some(sent_at) = terms.sent_at {
+            self.helper_begins_with(*helper, call, sent_at);
+          }
         }
         HelperNews::Woken(all) => self.helper_has_news(*helper, all),
         HelperNews::Read(all) => self.helper_has_read(*helper, all),

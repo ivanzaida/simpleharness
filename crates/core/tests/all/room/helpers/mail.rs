@@ -363,6 +363,101 @@ async fn helper_mail_lets_one_that_is_done_begin_again() {
   is_quiet(&room).await;
 }
 
+async fn writes_with_the_same_id(stage: &Stage, message: &str) {
+  // Two of one millisecond would be the same message.
+  let now = SystemTime::now();
+  until(|| now.elapsed().is_ok_and(|since| since > Duration::from_millis(1))).await;
+  let call = stage.uses_with("reused".into(), "send_message", to_helper(1, message));
+  succeeds(call.await);
+}
+
+#[tokio::test]
+async fn helper_mail_with_the_id_of_an_earlier_one_waits_until_the_helper_begins_again_with_it() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let go = CancellationToken::new();
+  office.cast.plays(CODEX, waits_for(&go, "It is red.".into()));
+  office.cast.plays(CODEX, says("h1", "It is blue."));
+  office.cast.plays(CODEX, says("h1", "It looks good."));
+  let writes = async move |stage: Stage| {
+    succeeds(stage.uses("delegate", in_background("paint")).await);
+    writes_with_the_same_id(&stage, "Make it blue.").await;
+    writes_with_the_same_id(&stage, "Then look at it.").await;
+    go.cancel();
+  };
+  office.cast.plays(CLAUDE, scene(writes));
+  for _ in 0..3 {
+    office.cast.plays(CLAUDE, says("c", "Good."));
+  }
+  say(&room, "Paint it.", CLAUDE).await;
+  let mut seen = Vec::new();
+  let ends = |seen: &[What]| {
+    let news = news_of(seen, 1).into_iter();
+    news.filter(|news| matches!(news, HelperNews::Ended(_))).count()
+  };
+  while ends(&seen) < 3 {
+    let is_end = |what: &What| {
+      matches!(
+        what,
+        What::Helped(Helped {
+          what: HelperNews::Ended(_),
+          ..
+        })
+      )
+    };
+    seen.extend(screen.until(is_end).await.into_iter().map(|(_, what)| what));
+  }
+  let begun: Vec<_> = news_of(&seen, 1)
+    .into_iter()
+    .filter_map(|news| match news {
+      HelperNews::Begun { task, terms, .. } => Some((task, terms.sent_at)),
+      _ => None,
+    })
+    .collect();
+  let [(_, None), (first, Some(first_at)), (second, Some(second_at))] = &begun[..] else {
+    panic!("{begun:?}")
+  };
+  assert_eq!([first, second], ["Make it blue.", "Then look at it."]);
+  assert!(first_at < second_at, "{begun:?}");
+  is_quiet(&room).await;
+}
+
+#[tokio::test]
+async fn helper_mail_with_the_id_of_an_earlier_one_is_still_read_after_that() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let steps = [(); 3].map(|()| CancellationToken::new());
+  let [is_written, is_given, is_written_again] = steps.clone();
+  let paints = async move |stage: Stage| {
+    is_written.cancelled().await;
+    let given = stage.steps.mail().waiting().await;
+    is_given.cancel();
+    is_written_again.cancelled().await;
+    for message in given {
+      stage.steps.took(message.number).await;
+    }
+    breathes().await;
+    stage.hears().await;
+  };
+  office.cast.plays(CODEX, scene(paints));
+  let [is_written, is_given, is_written_again] = steps;
+  let writes = async move |stage: Stage| {
+    succeeds(stage.uses("delegate", in_background("paint")).await);
+    writes_with_the_same_id(&stage, "Make it blue.").await;
+    is_written.cancel();
+    is_given.cancelled().await;
+    writes_with_the_same_id(&stage, "Then look at it.").await;
+    is_written_again.cancel();
+  };
+  office.cast.plays(CLAUDE, scene(writes));
+  office.cast.plays(CLAUDE, says("c", "Good."));
+  say(&room, "Paint it.", CLAUDE).await;
+  let mut seen = screen.done().await;
+  seen.extend(screen.done().await);
+  assert_eq!(read_by_helpers(&seen), ["Make it blue.", "Then look at it."]);
+  is_quiet(&room).await;
+}
+
 #[tokio::test]
 async fn helper_mail_that_nobody_has_read_says_why() {
   for fails in [false, true] {

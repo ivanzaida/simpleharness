@@ -528,10 +528,20 @@ impl Lane {
     self.works_for = Some(agent.into());
   }
 
-  /// A start can be here before its own `delegate`, and then the last call with this ID is one of an earlier turn.
-  pub fn has_message(&self, id: &str, to: u32) -> bool {
-    let call = self.last_with(id).and_then(|place| self.call(place));
-    call.is_some_and(|call| call.is("send_message") && call.helper() == Some(to))
+  pub fn message_it_begins_with(&self, id: &str, to: u32, sent_at: Option<u64>) -> Option<usize> {
+    let is_to_it = |place: &usize| {
+      let call = self.call(*place);
+      call.is_some_and(|call| call.is("send_message") && call.helper() == Some(to))
+    };
+    let Some(sent_at) = sent_at else {
+      // A start can be here before its own `delegate`, and then the last call with this ID is one of an earlier turn.
+      return self.last_with(id).filter(is_to_it);
+    };
+    let mut places = self.calls.get(id)?.iter().copied().filter(is_to_it);
+    let first = places.clone().next();
+    let is_before = |place: &usize| self.call(*place).is_some_and(|call| call.at <= sent_at);
+    // The chat can note a call a moment after its message was sent.
+    places.rfind(is_before).or(first)
   }
 
   fn call_that_wrote(&self, written_by: &str, at: u64) -> Option<usize> {
@@ -554,9 +564,13 @@ impl Lane {
   }
 
   pub fn is_read(&mut self, written_by: &str, at: u64) {
-    if let Some(place) = self.call_that_wrote(written_by, at)
-      && let Some(call) = self.call_mut(place)
-    {
+    if let Some(place) = self.call_that_wrote(written_by, at) {
+      self.is_read_at(place);
+    }
+  }
+
+  pub fn is_read_at(&mut self, place: usize) {
+    if let Some(call) = self.call_mut(place) {
       call.mail.is_read = true;
       self.touched.insert(place);
     }

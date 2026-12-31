@@ -342,17 +342,18 @@ impl Chat {
         call,
         terms,
       } => {
+        let message = helper.and_then(|helper| self.lane.message_it_begins_with(call, helper, terms.sent_at));
         let order = Order {
           by,
           name,
           task,
           call,
           terms,
-          is_message: helper.is_some_and(|helper| self.lane.has_message(call, helper)),
+          is_message: message.is_some(),
         };
         self.hands(helper, number, at, &order);
-        if order.is_message {
-          self.lane.is_read(call, at);
+        if let Some(message) = message {
+          self.lane.is_read_at(message);
         }
       }
       News::Stage(stage) => self.helps(helper, |helping| helping.is_at(*stage, at)),

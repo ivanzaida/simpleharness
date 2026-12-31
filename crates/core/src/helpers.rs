@@ -232,6 +232,8 @@ pub(crate) struct Order {
   pub task: String,
   pub helper: Option<u32>,
   pub call: String,
+  /// Only of a message that has waited.
+  pub sent_at: Option<u64>,
   pub workspace: PathBuf,
   pub helper_of: String,
   pub from_account: Option<String>,
@@ -779,6 +781,7 @@ impl Helpers {
           let order = Order {
             programs: self.staff.programs(),
             begins_by_itself: true,
+            sent_at: Some(left.at),
             ..order
           };
           self.clone().begin(order, CancellationToken::new()).await
@@ -1344,6 +1347,7 @@ impl Helpers {
     helper.turn += 1;
     let terms = &mut helper.terms;
     terms.in_background = order.in_background;
+    terms.sent_at = order.sent_at;
     terms.read_only |= order.read_only == Some(true);
     match order.from {
       GivenBy::Agent => terms.works_for = Some(works_for),
@@ -1967,6 +1971,7 @@ impl Helper {
       task,
       helper: Some(number),
       call,
+      sent_at: None,
       workspace,
       helper_of: works_for.agent,
       from_account: Some(works_for.account),
