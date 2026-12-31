@@ -85,8 +85,8 @@ const EXAMPLES_BESIDE_THE_CHAT: [(&str, &str); 2] = [
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Limit {
-  timeout: Option<f64>,
+pub(super) struct Limit {
+  pub timeout: Option<f64>,
 }
 
 #[derive(Default, Deserialize)]

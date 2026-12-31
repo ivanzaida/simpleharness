@@ -8,14 +8,18 @@ use futures_util::future::join_all;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use simpleharness_link::chat::ChatId;
-use simpleharness_link::pages::{AllowedPage, Does, On, PageAnswer, PageNow, PersonHas, Refused, Said, Shot, WhyNot};
+use simpleharness_link::pages::{
+  AllowedPage, Does, On, PageAnswer, PageNow, PersonHas, Refused, Said, Shot, WhyNot, Within,
+};
 use simpleharness_link::question::{AskedInPage, Who};
 use simpleharness_link::told;
 use simpleharness_link::visible::written_out;
 use tokio::time::timeout;
 use url::{Origin, Url};
 
-use super::calls::{Clicking, Given, Hands, LastSeenAt, Looking, State, Waiting, address_of, milliseconds, one_part};
+use super::calls::{
+  Clicking, Given, Hands, LastSeenAt, Limit, Looking, State, Waiting, address_of, milliseconds, one_part,
+};
 use crate::browser::{Button, Choice, Fault, Host, Pressed, Target, is_same_site, says_it_is_here};
 use crate::question::Questions;
 use crate::work::pages::{Asking, Heard, Pages as Windows};
@@ -631,7 +635,7 @@ impl Hands<'_> {
 
   /// `None` if it came too late. The window is asked again only after it has said that nothing was done, for the page was at
   /// another site.
-  async fn does_in_time(&mut self, id: u64, name: &'static str, does: Does) -> Result<Option<Said>, Fault> {
+  async fn does_in_time(&mut self, id: u64, name: &'static str, mut does: Does) -> Result<Option<Said>, Fault> {
     self.learns_where_it_is(id, name).await?;
     for _ in 0..MOST_SITES {
       let before = self.page(id)?.allowed;
@@ -641,7 +645,11 @@ impl Hands<'_> {
         .asks(page.window, name, Some(page.at_its_site()), does.clone())
         .await?
       {
-        Err(WhyNot::Elsewhere { address, by_way_of }) => {
+        Err(WhyNot::Elsewhere {
+          address,
+          by_way_of,
+          left,
+        }) => {
           self.pane.with(place, |page| {
             page.goes_to(&address, &by_way_of);
             // While the person was asked about a site, the page can have gone back to where the agent was allowed already.
@@ -652,6 +660,11 @@ impl Hands<'_> {
               page.came_over.clear();
             }
           });
+          if let Some(left) = left
+            && !goes_on_within(&mut does, left.into())
+          {
+            return Ok(None);
+          }
         }
         Err(WhyNot::TooLate) => return Ok(None),
         Err(why) => return Err(self.pane.why_not(place, name, why)),
@@ -745,24 +758,32 @@ impl Hands<'_> {
           modifiers,
           timeout,
         } = given.options()?;
-        let is_plain = matches!(button, None | Some(Button::Left)) && modifiers.is_empty() && timeout.is_none();
-        let twice = match click_count {
-          None | Some(1) if is_plain => false,
-          Some(2) if is_plain => true,
-          _ => {
-            return Err(Fault::new(
-              "A page beside the chat is clicked with the left button, once or with `{ clickCount: 2 }`. All else is only \
-               for `page`.",
-            ));
-          }
+        let not_here = match (button, click_count) {
+          (Some(Button::Right), _) => Some("button: \"right\"".into()),
+          (Some(Button::Middle), _) => Some("button: \"middle\"".into()),
+          _ if !modifiers.is_empty() => Some(format!("modifiers: {}", json!(modifiers))),
+          (_, Some(count)) if !matches!(count, 1 | 2) => Some(format!("clickCount: {count}")),
+          _ => None,
         };
-        self.is_done(id, name, Does::Click { on, twice }).await?;
+        if let Some(option) = not_here {
+          return Err(Fault::new(format!(
+            "`{{ {option} }}` is only for `page`. A page beside the chat is clicked with the left button and no key held, \
+             once or with `{{ clickCount: 2 }}`."
+          )));
+        }
+        let does = Does::Click {
+          on,
+          twice: click_count == Some(2),
+          within: within(timeout),
+        };
+        self.is_done(id, name, does).await?;
       }
       "fill" => {
         let on = on(given.target()?)?;
         let text = given.text("text")?;
-        given.options::<Nothing>()?;
-        self.is_done(id, name, Does::Fill { on, text }).await?;
+        let Limit { timeout } = given.options()?;
+        let within = within(timeout);
+        self.is_done(id, name, Does::Fill { on, text, within }).await?;
       }
       "press" => {
         let on = match given.has_two_texts() {
@@ -770,9 +791,10 @@ impl Hands<'_> {
           false => None,
         };
         let keys = given.text("key")?;
-        given.options::<Nothing>()?;
+        let Limit { timeout } = given.options()?;
         Pressed::read(&keys).map_err(Fault::new)?;
-        self.is_done(id, name, Does::Press { on, keys }).await?;
+        let within = within(timeout);
+        self.is_done(id, name, Does::Press { on, keys, within }).await?;
       }
       "selectOption" => {
         let on = on(given.target()?)?;
@@ -783,8 +805,9 @@ impl Hands<'_> {
              and those by their place, are only for `page`.",
           ));
         };
-        given.options::<Nothing>()?;
-        self.is_done(id, name, Does::Choose { on, choice }).await?;
+        let Limit { timeout } = given.options()?;
+        let within = within(timeout);
+        self.is_done(id, name, Does::Choose { on, choice, within }).await?;
       }
       "wheel" => {
         let right: f64 = given.must("way to the right in pixels")?;
@@ -929,7 +952,7 @@ impl Hands<'_> {
       self.shown.unanswered = None;
       let mut call = match begins? {
         (call, None) => call,
-        (_, Some(Err(WhyNot::Elsewhere { address, by_way_of }))) => {
+        (_, Some(Err(WhyNot::Elsewhere { address, by_way_of, .. }))) => {
           pane.with(place, |page| page.goes_to(&address, &by_way_of));
           continue;
         }
@@ -1022,6 +1045,28 @@ impl Hands<'_> {
       }
     }
     all.join("\n\n")
+  }
+}
+
+fn within(timeout: Option<f64>) -> Option<Within> {
+  milliseconds(timeout).map(|limit| Within::new(limit.as_millis() as u64))
+}
+
+/// `false` if nothing is left for an act. What is only waited for is looked for once more: that the page has gone on can be it.
+fn goes_on_within(does: &mut Does, left: u64) -> bool {
+  match does {
+    Does::Click { within, .. }
+    | Does::Fill { within, .. }
+    | Does::Press { within, .. }
+    | Does::Choose { within, .. } => {
+      *within = Some(Within { left, runs: true });
+      left > 0
+    }
+    Does::WaitForText { within, .. } | Does::WaitForAddress { within, .. } => {
+      *within = left;
+      true
+    }
+    _ => true,
   }
 }
 

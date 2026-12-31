@@ -216,7 +216,7 @@ page complains of at a site that is not allowed, or while you have it to yoursel
 |---|---|
 | `browser.show(address)` | opens a page there; agents of one chat have five at most |
 | `browser.shown()` | the pages that are open there and that agents of this chat may use, also some that you have opened. Those that are yours alone are not named |
-| `look`, `click`, `fill`, `press`, `selectOption`, `mouse.wheel`, `waitForSelector`, `waitForURL`, `screenshot`, `close` | as above, with a number from the last look at this page or `text=`. No other selectors, one choice at a time, and the left button only |
+| `look`, `click`, `fill`, `press`, `selectOption`, `mouse.wheel`, `waitForSelector`, `waitForURL`, `screenshot`, `close` | as above, with a number from the last look at this page or `text=`. No other selectors, one choice at a time, and the left button only, once or with `{ clickCount: 2 }`. `{ timeout: 20000 }` waits longer here too, and the time in which you have the page does not count |
 | `await shown.problems()` | as above, but asked of the window |
 | `await shown.ask("Please sign in.")` | shows you the words over the page and waits for as long as you take: `true` for "Done", `false` for "Not now". The chat waits for you meanwhile, with the dot and the notice of Windows. If another agent is asking you in the same page, this one comes after it |
 

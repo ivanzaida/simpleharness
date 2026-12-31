@@ -136,14 +136,17 @@ fn browser_agent_leaves_the_keyboard_in_your_message() {
     Does::Fill {
       on: On::Number(4),
       text: "Ada".into(),
+      within: None,
     },
     Does::Press {
       on: None,
       keys: "Enter".into(),
+      within: None,
     },
     Does::Choose {
       on: On::Number(5),
       choice: "Skerry".into(),
+      within: None,
     },
     Does::Scroll {
       right: 0.0,
@@ -237,18 +240,22 @@ fn that_move_the_focus() -> [Does; 5] {
     Does::Fill {
       on: on.clone(),
       text: "Ada".into(),
+      within: None,
     },
     Does::Press {
       on: Some(on.clone()),
       keys: "a".into(),
+      within: None,
     },
     Does::Press {
       on: None,
       keys: "Backspace".into(),
+      within: None,
     },
     Does::Choose {
       on,
       choice: "Skerry".into(),
+      within: None,
     },
   ]
 }

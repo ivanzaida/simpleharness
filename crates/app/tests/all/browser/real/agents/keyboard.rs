@@ -44,10 +44,12 @@ fn browser_real_agent_writes_in_its_page_and_you_in_your_message() {
   let fill = |name: &str, value: &str| Does::Fill {
     on: text(name),
     text: value.into(),
+    within: None,
   };
   let press = |on: Option<&str>, keys: &str| Does::Press {
     on: on.map(text),
     keys: keys.into(),
+    within: None,
   };
   let looked = real.look();
   assert!(looked.contains(r#"text field "Name" empty"#), "{looked}");
@@ -58,6 +60,7 @@ fn browser_real_agent_writes_in_its_page_and_you_in_your_message() {
     let does = Does::Press {
       on: Some(name.clone()),
       keys: keys.into(),
+      within: None,
     };
     real.does_while_they_write(does, &mut written).unwrap();
   }
@@ -67,6 +70,7 @@ fn browser_real_agent_writes_in_its_page_and_you_in_your_message() {
     Does::Fill {
       on: name.clone(),
       text: "Ada".into(),
+      within: None,
     },
     press(None, "End"),
     press(None, "Shift+L"),
@@ -159,6 +163,7 @@ fn browser_real_agent_does_not_leave_a_page_that_asks_first() {
   let press = |keys: &str| Does::Press {
     on: None,
     keys: keys.into(),
+    within: None,
   };
   let now = real.is_done(press("F5"));
   assert_eq!(now.address.path(), "/leaves");
@@ -193,10 +198,12 @@ fn browser_real_agent_leaves_you_the_password_that_you_are_writing() {
   let fill = Does::Fill {
     on: On::Number(2),
     text: "Ada".into(),
+    within: None,
   };
   let press = Does::Press {
     on: None,
     keys: "Backspace".into(),
+    within: None,
   };
   let sends = |real: &mut Real<'_>| {
     let looked = real.look();
@@ -262,6 +269,7 @@ fn browser_real_agent_leaves_you_the_editor_that_is_a_whole_body() {
     real.is_done(Does::Fill {
       on: On::Number(1),
       text: "Ada".into(),
+      within: None,
     });
     real.own.screen.key("F6");
     real.rests();
