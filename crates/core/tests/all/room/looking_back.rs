@@ -514,6 +514,7 @@ async fn chat_history_says_whose_word_each_message_is() {
     from: Party::Chat {
       chat: 9,
       title: "Harbour".into(),
+      agent: "Codex".into(),
     },
     to: Party::Agent("Codex".into()),
     written_by: "m".into(),

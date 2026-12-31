@@ -470,7 +470,11 @@ impl Rooms {
       let title = self.parts.chats.listed(chat).await?.title;
       let of = Mail {
         from: mail.to.clone(),
-        to: Party::Chat { chat, title },
+        to: Party::Chat {
+          chat,
+          title,
+          agent: String::new(),
+        },
         unread: Some(why.clone().whole()),
         ..mail.clone()
       };

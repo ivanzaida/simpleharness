@@ -245,6 +245,7 @@ pub enum Says {
   Text(String),
   Thought(Thinking),
   Step(Step),
+  Wrote(Wrote),
   Plan(Plan),
   Answers(Answers),
   ProposedPlan(ProposedPlan),
@@ -376,12 +377,7 @@ pub enum Outcome {
   OnlyReads,
   WaitsForPlace,
   HasQuestion,
-  NotReadYet,
-  StoppedUnread,
-  FailedUnread,
-  NotDelivered,
   HeldByAnother,
-  WentOnAlone,
   NotNow,
   Times(usize),
   StepsFailed(usize),
@@ -429,7 +425,7 @@ pub enum Opens {
   Pane(Pane),
   Written(Arc<str>),
   Reason(Arc<str>),
-  Message(Message),
+  Brief(Arc<str>),
 }
 impl Opens {
   pub fn is_below(&self) -> bool {
@@ -438,10 +434,25 @@ impl Opens {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Message {
+pub struct Wrote {
+  pub to: Word,
   pub text: Arc<str>,
-  pub unread: Option<Unread>,
+  pub fate: Option<Fate>,
   pub waits: Option<Waits>,
+}
+
+/// Nothing is said of a message that has been read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fate {
+  NotReadYet,
+  Denied,
+  Stopped,
+  BrokeOff,
+  StoppedUnread,
+  FailedUnread,
+  StoppedUnanswered,
+  WentOnAlone,
+  NotDelivered { why: Unread, after_stop: bool },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

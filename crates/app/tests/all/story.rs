@@ -147,6 +147,7 @@ fn says(line: &Line) -> String {
     Says::Text(text) => text.clone(),
     Says::Thought(thought) => thought.words.to_string(),
     Says::Step(step) => step_says(step),
+    Says::Wrote(wrote) => wrote_says(wrote),
     Says::Plan(plan) => {
       let steps = plan.steps.iter().map(|step| match step.state {
         PlanState::Done => format!("[x] {}", step.words),
@@ -182,6 +183,20 @@ fn says(line: &Line) -> String {
     Says::NewChat { question, suggested } => format!("{question}: start {}?", suggested.name),
     Says::GoesOn { question, title, .. } => format!("{question}: go on with {title}?"),
   }
+}
+
+fn wrote_says(wrote: &story::Wrote) -> String {
+  let to = match &wrote.to {
+    story::Word::Link { name, .. } => format!("[{name}]"),
+    story::Word::Chat { title, .. } => title.clone().unwrap_or_else(|| "another chat".into()),
+    story::Word::Plain(name) => name.clone(),
+    other => format!("{other:?}"),
+  };
+  let fate = wrote.fate.as_ref().map(|fate| {
+    let fault = if fate.is_a_fault() { "!" } else { "" };
+    format!(" ({fault}{})", fate.says(words()))
+  });
+  format!("wrote to {to}: {}{}", wrote.text, fate.unwrap_or_default())
 }
 
 fn woken_says(woken: &Woken) -> String {
@@ -774,9 +789,9 @@ fn tools() -> Vec<ToolSays> {
     ("chat_history", json!({}), "Using `chat_history`", "Used `chat_history`"),
     (
       "send_message",
-      json!({"chat": 7, "message": "Is the feed done?"}),
-      "Writing to another chat",
-      "Wrote to another chat",
+      json!({"chat": 7}),
+      "Writing a message",
+      "Wrote a message",
     ),
     (
       "start_chat",

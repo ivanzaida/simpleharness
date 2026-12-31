@@ -12,6 +12,7 @@ pub mod compacts;
 pub mod end;
 pub mod goal;
 pub mod going_back;
+pub mod mail;
 pub mod making;
 pub mod message_box;
 pub mod mode_menu;

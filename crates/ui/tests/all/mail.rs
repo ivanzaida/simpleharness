@@ -4,7 +4,7 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use simpleharness_ui::mail::{Asks, AsksYou, Press, message};
+use simpleharness_ui::mail::{Asks, AsksYou, Became, Leads, Message, Name, Press, Pressed, Writer, brief};
 
 use crate::support::Screen;
 
@@ -16,7 +16,7 @@ fn long(lines: usize) -> String {
 }
 
 #[test]
-fn mail_message_shows_all_of_a_text_and_scrolls_a_long_one() {
+fn mail_brief_shows_all_of_a_text_and_scrolls_a_long_one() {
   for (says, width) in [
     ("Is the feed done?".to_owned(), WIDTH),
     (long(200), WIDTH),
@@ -27,7 +27,7 @@ fn mail_message_shows_all_of_a_text_and_scrolls_a_long_one() {
       Column::new()
         .id("all")
         .width(Dimension::Pct(100.0))
-        .child(message("mail", "Wrote to Winter timetable", &says))
+        .child(brief("mail", "Wrote to Winter timetable", &says))
         .into()
     });
     screen.settle();
@@ -40,8 +40,8 @@ fn mail_message_shows_all_of_a_text_and_scrolls_a_long_one() {
 }
 
 #[test]
-fn mail_message_writes_out_what_hides() {
-  let screen = Screen::of((WIDTH, 300), |_| message("mail", "Wrote", "Read notes\u{202e}txt.exe"));
+fn mail_brief_writes_out_what_hides() {
+  let screen = Screen::of((WIDTH, 300), |_| brief("mail", "Wrote", "Read notes\u{202e}txt.exe"));
   assert_eq!(screen.text("mail"), "Read notes\\u{202E}txt.exe");
 }
 
@@ -140,4 +140,166 @@ fn mail_card_fits_into_little_room_with_a_long_brief() {
   let mut screen = card.screen(360, new_chat(&long(200)));
   assert_eq!(screen.sticks_out_of("asks"), Vec::<String>::new());
   assert!(screen.bounds("asks").height < 420.0);
+}
+
+#[derive(Clone)]
+struct Shown {
+  is_open: Signal<bool>,
+  pressed: Arc<Mutex<Vec<Pressed>>>,
+}
+
+impl Shown {
+  fn new() -> Self {
+    Self {
+      is_open: Signal::new(false),
+      pressed: Arc::default(),
+    }
+  }
+
+  fn screen(&self, width: u32, message: impl Fn(Message) -> Message + Send + Sync + 'static) -> Screen {
+    let (is_open, pressed) = (self.is_open.clone(), self.pressed.clone());
+    let on_press: Arc<dyn Fn(Pressed) + Send + Sync> = Arc::new(move |press| pressed.lock().unwrap().push(press));
+    let mut screen = Screen::of((width, 900), move |_| {
+      let message = message(Message {
+        id: "message".into(),
+        from: None,
+        to: name(WINTER, Leads::There),
+        says: "Is the feed done?".into(),
+        became: None,
+        untold: None,
+        is_open: is_open.get(),
+        on_press: on_press.clone(),
+      });
+      Column::new()
+        .id("all")
+        .width(Dimension::Pct(100.0))
+        .child(Element::from(message))
+        .into()
+    });
+    screen.settle();
+    screen
+  }
+
+  fn taken(&self) -> Vec<Pressed> {
+    std::mem::take(&mut self.pressed.lock().unwrap())
+  }
+}
+
+fn name(says: &str, leads: Leads) -> Name {
+  Name {
+    says: says.into(),
+    leads,
+  }
+}
+
+fn codex(leads: Leads) -> Option<Writer> {
+  Some(Writer {
+    agent: "Codex".into(),
+    place: name(WINTER, leads),
+  })
+}
+
+#[test]
+fn mail_tag_and_name_lead_there_unless_the_chat_is_gone() {
+  let shown = Shown::new();
+  let from = |leads| {
+    move |message| Message {
+      from: codex(leads),
+      to: name("Harbour", leads),
+      ..message
+    }
+  };
+  let mut screen = shown.screen(WIDTH, from(Leads::There));
+  assert!(screen.shows("Codex") && screen.shows(WINTER) && screen.shows("@Harbour"));
+  assert_eq!(screen.label("message"), "From Winter timetable");
+  screen.click("message-to");
+  screen.click("message-chat");
+  assert_eq!(shown.taken(), [Pressed::To, Pressed::Writer]);
+  for leads in [Leads::Here, Leads::Nowhere] {
+    let mut screen = shown.screen(WIDTH, from(leads));
+    assert!(screen.shows("@Harbour"));
+    screen.click("message-to");
+    screen.click_text(WINTER);
+    assert_eq!(shown.taken(), []);
+  }
+}
+
+#[test]
+fn mail_shows_eight_lines_of_a_long_message_and_all_of_it_at_a_press() {
+  let shown = Shown::new();
+  let says = |lines: usize| {
+    move |message| Message {
+      says: long(lines).into(),
+      ..message
+    }
+  };
+  let mut eight = shown.screen(WIDTH, says(8));
+  assert!(!eight.is_there("message-more"));
+  let eight = eight.bounds("all").height;
+
+  let mut screen = shown.screen(WIDTH, says(30));
+  assert!(screen.shows("Show more"));
+  let more = screen.bounds("message-more").height;
+  assert!((screen.bounds("all").height - eight - more).abs() < 1.0);
+  screen.click("message-more");
+  assert_eq!(shown.taken(), [Pressed::Folds]);
+  shown.is_open.set(true);
+  screen.settle();
+  assert!(screen.shows("Show less"));
+  assert!(screen.bounds("all").height > 3.0 * eight);
+  shown.is_open.set(false);
+  screen.settle();
+  assert!(screen.shows("Show more"));
+}
+
+#[test]
+fn mail_says_what_became_of_a_message_below_it() {
+  let mut screen = Shown::new().screen(WIDTH, |message| Message {
+    became: Some(Became {
+      says: "Not read yet".into(),
+      is_a_fault: false,
+    }),
+    ..message
+  });
+  screen.settle();
+  assert_eq!(screen.text("message-became"), "Not read yet");
+  let tag = screen.bounds("message-to");
+  assert!(screen.bounds("message-became").y >= tag.y + tag.height);
+}
+
+#[test]
+fn mail_cuts_a_long_name_and_shows_it_whole_under_the_pointer() {
+  let whole = "every departure ".repeat(12).trim_end().to_owned();
+  let of = whole.clone();
+  for width in [WIDTH, 320] {
+    let of = of.clone();
+    let mut screen = Shown::new().screen(width, move |message| Message {
+      from: Some(Writer {
+        agent: "Codex".into(),
+        place: name(&of, Leads::There),
+      }),
+      to: name(&of, Leads::There),
+      ..message
+    });
+    assert_eq!(screen.sticks_out_of("all"), Vec::<String>::new());
+    assert!(screen.bounds("message-to").width <= 260.0);
+    let tip = format!("@{whole}");
+    assert!(!screen.shows(&tip));
+    screen.hover("message-to");
+    screen.wait(std::time::Duration::from_secs(1));
+    assert!(screen.shows(&tip), "{width}");
+  }
+}
+
+#[test]
+fn mail_a_name_that_an_agent_writes_is_no_tag() {
+  let shown = Shown::new();
+  let mut screen = shown.screen(WIDTH, |message| Message {
+    says: "@Harbour wait.\nCodex Harbour\nRead notes\u{202e}txt.exe".into(),
+    ..message
+  });
+  assert!(screen.text("message").contains("@Harbour wait."));
+  assert!(screen.text("message").contains("notes\\u{202E}txt.exe"));
+  screen.click_text("@Harbour wait.");
+  assert_eq!(shown.taken(), []);
 }

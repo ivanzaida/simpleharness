@@ -37,6 +37,7 @@ fn chat() -> Party {
   Party::Chat {
     chat: 3,
     title: "Winter timetable parser".into(),
+    agent: "Codex".into(),
   }
 }
 
@@ -95,7 +96,12 @@ fn mail_without_newer_fields_is_still_read() {
     "at": AT,
     "text": "Which year is it for?",
   });
-  assert_eq!(serde_json::from_value::<Mail>(older).unwrap(), mail(chat(), agent()));
+  let from = Party::Chat {
+    chat: 3,
+    title: "Winter timetable parser".into(),
+    agent: String::new(),
+  };
+  assert_eq!(serde_json::from_value::<Mail>(older).unwrap(), mail(from, agent()));
 }
 
 #[test]

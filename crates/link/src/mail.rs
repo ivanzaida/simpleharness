@@ -10,6 +10,9 @@ pub enum Party {
   Chat {
     chat: ChatId,
     title: String,
+    /// The one that has written from there. Empty in what an older runner has kept, and for the chat that is written to.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    agent: String,
   },
   /// The agent of the chat in which this stands, by the name that the person knows.
   Agent(String),

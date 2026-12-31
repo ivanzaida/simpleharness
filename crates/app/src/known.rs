@@ -315,6 +315,12 @@ impl Known {
     })
   }
 
+  /// An archived chat is still known by its title, and nothing leads there.
+  pub fn leads_to(&self, chat: ChatId) -> bool {
+    let is_it = |shown: &Arc<Shown>| shown.chat.id == chat && !shown.chat.put_away;
+    self.0.chats.with(|chats| chats.iter().any(is_it))
+  }
+
   pub fn limits(&self) -> &Signal<Arc<[Limit]>> {
     &self.0.limits
   }

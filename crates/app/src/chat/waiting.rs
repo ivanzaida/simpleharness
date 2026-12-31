@@ -164,7 +164,7 @@ fn removes_mail(desk: &Desk, open: &OpenChat, untold: u64) {
 
 fn from_another(known: &Known, chat: &OpenChat, queued: &Queued, works: bool) -> Option<Message> {
   let (agent, from) = match &queued.mail.from {
-    Party::Chat { chat, title } => {
+    Party::Chat { chat, title, .. } => {
       let title = known.title_of(*chat).unwrap_or_else(|| title.clone());
       (String::new(), Sender::Chat(title.into()))
     }

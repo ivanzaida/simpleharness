@@ -120,8 +120,8 @@ pub fn wants(
       } => {
         let about = About::MessageTo {
           to: match title.trim() {
-            "" => words.t("words.new_chat").to_string(),
-            title => title.to_owned(),
+            "" => format!("@{}", words.t("words.new_chat")),
+            title => format!("@{title}"),
           },
           words: text.clone(),
           warns: may_do_more.map(|mode| {
