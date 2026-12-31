@@ -63,7 +63,8 @@ impl Heard {
     address.clone_into(&mut lock(&self.going));
   }
 
-  /// lurq_browser does not count what we send there ourselves, nor where a server sends it on from there.
+  /// On Windows lurq_browser counts what we send to an address as the person's, with where a server sends it on from there. On a
+  /// Mac it counts neither, unless something was pressed in the page just before.
   pub fn is_led_by_the_person(&self, by_person: bool) -> bool {
     let is_led = by_person || self.has_not_begun();
     self.is_led_by_the_person.fetch_or(is_led, Ordering::Relaxed) || is_led

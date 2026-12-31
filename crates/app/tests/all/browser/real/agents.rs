@@ -14,8 +14,10 @@ use simpleharness_link::pages::{
 use tokio::runtime::{Builder, Runtime};
 use url::Url;
 
+#[cfg(windows)]
+use super::browser_in;
 use super::system::{WAYS_TO_BE_MADE_ANEW, has_to_be_made_anew};
-use super::{Folder, PATIENCE, browser_in, front, has_ended, one_at_a_time};
+use super::{Folder, PATIENCE, front, has_ended, one_at_a_time};
 use crate::browser::agents::Beside;
 use crate::browser::keyboard::TEXT;
 use crate::browser::site::Site;
@@ -682,6 +684,8 @@ fn browser_real_agent_gets_no_password_from_a_page_that_the_browser_has_made_ane
   }
 }
 
+/// WebKit keeps nothing in the folder, and always starts.
+#[cfg(windows)]
 #[test]
 fn browser_real_agent_gets_no_password_from_a_page_that_could_not_start_at_first() {
   let _one = one_at_a_time();

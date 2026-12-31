@@ -493,7 +493,6 @@ impl Page for PlayedPage {
   fn view(&self) -> Element {
     let says = format!("The page {}", self.address.get_untracked());
     let asked = self.asked.clone();
-    // As lurq_browser tells of it.
     let turns = self.hands.clone();
     Column::new()
       .id("played-page")

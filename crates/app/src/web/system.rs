@@ -98,7 +98,6 @@ impl OfAgents {
     named.name.clone()
   }
 
-  /// The name of its profile, if this was the last of its pages.
   fn closes(&mut self, whose: &Whose) -> Option<String> {
     let named = self.names.get_mut(whose)?;
     named.pages -= 1;
