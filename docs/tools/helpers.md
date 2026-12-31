@@ -106,16 +106,17 @@ changed by then, and what else can be done.
 With [`send_message`](chats.md#send_message), `helper` and `message` the agent writes to one of its helpers. That asks you nothing, for a
 helper never may do more than its agent, and it does not count as your word.
 
-- A helper that works gets the message before its next step, once. In the chat stands "Wrote to winter" and, until the helper has it, "not
-  read yet". A press shows the message.
+- A helper that works gets the message before its next step, once. In the chat stands "@winter" and the message, and below it "Not
+  read yet" until the helper has it. A press on the name leads into the pane of the helper.
 - One that is done begins again with it, in the background, as with `delegate` and `helper`. So does one that was just saying its last words.
-- One that you have stopped, or that has failed, before it read the message does not get it later. The line says "stopped before it read
-  this" or that it failed first, and the agent is told.
+- One that you have stopped, or that has failed, before it read the message does not get it later. Below it stands "Stopped before it
+  read this", or that it failed first, and the agent is told.
 
 ### A helper asks its agent
 
 A helper has a `send_message` of its own, with nothing but `message`. It waits for the answer and is not one of the six that work
-meanwhile. You need do nothing: its row says that it waits for its agent, and the question stands in the chat as "From tests".
+meanwhile. You need do nothing: its row says that it waits for its agent, and the question stands in the chat under
+the name of the helper, as what one chat writes to another does.
 
 - **If the agent waits for this helper**, its call of `delegate` ends with the question: "Helper 1, `tests`, is not done. It has a
   question, ...". It answers with `send_message`, and that call waits for the helper again, until it is done or asks the next thing.

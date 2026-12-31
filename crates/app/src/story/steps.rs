@@ -238,6 +238,9 @@ impl Call {
         return Shown::Nothing;
       }
     }
+    if let Some(wrote) = self.wrote(over) {
+      return Shown::Alone(Says::Wrote(wrote));
+    }
     let stands = self.stands(over);
     let stopped = stands.result.first().cloned();
     if let Some(plan) = self
@@ -382,7 +385,7 @@ impl Call {
           Some(command) => Opens::NotRun { command },
           None => Opens::Nothing,
         },
-        Form::Wants if !self.is("send_message") && !self.is("computer") => Opens::Nothing,
+        Form::Wants if !self.is("computer") => Opens::Nothing,
         _ => self.opens(state),
       },
       is_joined: false,
@@ -419,7 +422,7 @@ impl Call {
     if self.asking.as_ref().is_some_and(|asking| asking.is_withdrawn) {
       return Stands::stopped(None, over);
     }
-    if let Some(stands) = self.mail_stands(over) {
+    if let Some(stands) = self.mail_stands() {
       return stands;
     }
     let since = self.since();
@@ -547,8 +550,8 @@ impl Call {
       })
     };
     let sent = || sent_and(self.answer());
-    if let Some(message) = self.message(state) {
-      return Opens::Message(message);
+    if let Some(brief) = self.brief() {
+      return Opens::Brief(brief);
     }
     if matches!(state, State::Failed { .. })
       && let Some((_, back)) = &self.back

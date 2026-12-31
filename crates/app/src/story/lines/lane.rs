@@ -528,22 +528,23 @@ impl Lane {
     self.works_for = Some(agent.into());
   }
 
-  pub fn has_message(&self, id: &str) -> bool {
+  /// A start can be here before its own `delegate`, and then the last call with this ID is one of an earlier turn.
+  pub fn has_message(&self, id: &str, to: u32) -> bool {
     let call = self.last_with(id).and_then(|place| self.call(place));
-    call.is_some_and(|call| call.is("send_message"))
+    call.is_some_and(|call| call.is("send_message") && call.helper() == Some(to))
   }
 
-  fn call_that_wrote(&self, mail: &Mail) -> Option<usize> {
-    let places = self.calls.get(&mail.written_by)?.iter().rev();
+  fn call_that_wrote(&self, written_by: &str, at: u64) -> Option<usize> {
+    let places = self.calls.get(written_by)?.iter().rev();
     let is_it = |place: &&usize| {
       let call = self.call(**place);
-      call.is_some_and(|call| call.is("send_message") && call.at <= mail.at)
+      call.is_some_and(|call| call.is("send_message") && call.at <= at)
     };
     places.copied().find(|place| is_it(&place))
   }
 
   pub fn is_unread(&mut self, mail: &Mail, why: &Told) {
-    if let Some(place) = self.call_that_wrote(mail)
+    if let Some(place) = self.call_that_wrote(&mail.written_by, mail.at)
       && let Some(call) = self.call_mut(place)
       && call.mail.unread.as_ref() != Some(why)
     {
@@ -552,8 +553,17 @@ impl Lane {
     }
   }
 
-  pub fn is_not_read_yet(&mut self, all: &[&Mail]) {
-    let now: BTreeSet<_> = all.iter().filter_map(|mail| self.call_that_wrote(mail)).collect();
+  pub fn is_read(&mut self, written_by: &str, at: u64) {
+    if let Some(place) = self.call_that_wrote(written_by, at)
+      && let Some(call) = self.call_mut(place)
+    {
+      call.mail.is_read = true;
+      self.touched.insert(place);
+    }
+  }
+
+  pub fn is_not_read_yet<'a>(&mut self, all: impl Iterator<Item = (&'a str, u64)>) {
+    let now: BTreeSet<_> = all.filter_map(|(call, at)| self.call_that_wrote(call, at)).collect();
     let before = mem::replace(&mut self.not_read_yet, now.clone());
     for place in before.symmetric_difference(&now) {
       if let Some(call) = self.call_mut(*place) {

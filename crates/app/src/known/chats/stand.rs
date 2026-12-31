@@ -5,6 +5,7 @@ use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Compacted, Entry, Goes, Next, Suggestion, Waiting, WaitingParts, What};
 use simpleharness_link::goal::{Goal, State, Why};
 use simpleharness_link::later::Planned;
+use simpleharness_link::mail::NotRead;
 use simpleharness_link::messages::Reply;
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::task::{Task, TaskState};
@@ -264,6 +265,12 @@ impl Stand {
     self.view.goal = self.goal.as_deref().map(as_broken_off);
     self.waiting = self.waiting.iter().map(not_sent).collect();
     self.view.waiting = with(&self.waiting, &self.go_back_later);
+  }
+
+  pub fn is_not_read_there(&mut self, all: Vec<NotRead>) {
+    if self.story.is_not_read_there(all) && self.view.opening == Opening::There {
+      self.view.told = self.story.told();
+    }
   }
 
   pub fn has_entered(&self, number: u64) -> bool {

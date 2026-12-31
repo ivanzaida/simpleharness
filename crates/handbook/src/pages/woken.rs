@@ -28,9 +28,6 @@ const TESTS: &str = "cargo test --workspace";
 const LONG: &str = "cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test --workspace \
                     --no-fail-fast && cargo run --release -- week 44";
 
-const WINTER: &str = "Read the winter timetable";
-const WROTE: &str = "The feed is done. It has the times past midnight as well, such as 24:10.";
-
 const FILES: &str = "Look whether the new files are there.";
 const LONG_FILES: &str = "Look whether the new files are there, and if one is missing, find out from the log of the nightly \
                           import why. Change nothing, and write what you found into notes/import.md.";
@@ -178,39 +175,13 @@ fn draw(ctx: &mut Ctx) -> Element {
       "A helper with the least room",
       helper("narrow-helper", "importer", CODEX, at_limit(), (1, 0), None),
     );
-  let of_chat = |id, name: &str, says: &str, why| {
-    let wrote = Happened::Wrote(says.into());
-    tried(Begins {
-      of: Subject::Chat(name.into()),
-      ..begins(id, "", wrote, why)
-    })
-  };
   let of_file = |id, happened| {
     tried(Begins {
       of: Subject::File("src/import/feed.rs".into()),
       ..begins(id, "", happened, None)
     })
   };
-  let lines: String = (1..=30)
-    .map(|line| format!("{line}. A line of the message.\n"))
-    .collect();
   let shown = shown
-    .within(COLUMN, "Another chat has written", of_chat("chat", WINTER, WROTE, None))
-    .within(
-      COLUMN,
-      "It has written more than there is room for",
-      of_chat("chat-long", WINTER, &lines, None),
-    )
-    .within(
-      COLUMN,
-      "It has written after Stop",
-      of_chat("chat-untold", WINTER, WROTE, Some(stopped())),
-    )
-    .within(
-      NARROWEST,
-      "Another chat, with the least room",
-      of_chat("chat-narrow", LONG_FILES, WROTE, Some(stopped())),
-    )
     .within(
       COLUMN,
       "A file that another chat has held is free",

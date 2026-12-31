@@ -10,6 +10,9 @@ pub enum Party {
   Chat {
     chat: ChatId,
     title: String,
+    /// The one that has written from there. Empty in what an older runner has kept, and for the chat that is written to.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    agent: String,
   },
   /// The agent of the chat in which this stands, by the name that the person knows.
   Agent(String),
@@ -52,6 +55,15 @@ pub struct Mail {
   /// Then it is back with whoever has written it, and nobody has read it.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub unread: Option<Told>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotRead {
+  pub from: ChatId,
+  pub to: ChatId,
+  /// As in [`Mail`], like `at`.
+  pub written_by: String,
+  pub at: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
