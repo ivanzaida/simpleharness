@@ -50,6 +50,7 @@ fn terms() -> [Terms; 4] {
     Terms {
       in_background: true,
       worktree: Some(5),
+      message: Some(7),
       ..of_claude.clone()
     },
     Terms {
