@@ -75,7 +75,6 @@ fn is_at_the_end(screen: &Screen<'_>) -> bool {
   !screen.is_there("lines-end")
 }
 
-/// In the middle of the view, so that it can go both ways.
 fn comes_to_the_middle(screen: &mut Screen<'_>, id: &str) {
   for _ in 0..40 {
     let middle = screen.bounds("lines-in-sight");

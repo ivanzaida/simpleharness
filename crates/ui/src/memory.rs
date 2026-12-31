@@ -235,7 +235,6 @@ impl Frame {
   }
 }
 
-/// What unfolds comes above what is always there.
 fn behind(all: Option<Vec<Element>>, always: impl IntoIterator<Item = Element>) -> Element {
   let spaced = |rows: Vec<Element>| {
     Column::new()

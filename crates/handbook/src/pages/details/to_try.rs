@@ -8,6 +8,7 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
+use simpleharness_ui::controls::quiet;
 use simpleharness_ui::details::{
   Browser, Changes, Context, Environment, Held, Helpers, OnPress, Press, Server, ServerState, Servers, Tasks, Usage,
   card_if_any, column,
@@ -173,6 +174,44 @@ impl Component for ToTry {
       .spacing(Space::Md)
       .child(high(TOO_LOW_FOR_ALL, column(cards.map(Some).map(card_if_any))))
       .child(Element::component::<Said>(SaidProps(self.said.clone())))
+  }
+}
+
+pub struct Comes {
+  is_there: Signal<bool>,
+  on_press: OnPress,
+}
+
+impl Comes {
+  pub fn shown() -> Element {
+    Element::component::<Self>(())
+  }
+}
+
+impl Component for Comes {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      is_there: ctx.signal(true),
+      on_press: Arc::new(|_, _| {}),
+    }
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    let card = self.is_there.get().then(|| Changes {
+      lines: Lines { added: 41, removed: 8 },
+      on_press: self.on_press.clone(),
+    });
+    let turns = self.is_there.clone();
+    Column::new()
+      .child(
+        quiet("Come or go")
+          .id("details-card-comes")
+          .on_click(move |_| turns.update(|is_there| *is_there = !*is_there)),
+      )
+      .child(card_if_any(card))
+      .child(note("What stands below"))
   }
 }
 

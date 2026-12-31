@@ -58,7 +58,6 @@ pub enum Press {
 /// Made once, in `create`, and the same for all cards: a new one in each `render` would render each card each time.
 pub type OnPress = Arc<dyn Fn(Press, &ElementRef) + Send + Sync>;
 
-/// It opens as it comes and folds as it goes, together with its distance to the card above.
 pub fn card_if_any(card: Option<impl Into<Element>>) -> Element {
   unfolds("card", card.map(Into::into)).above(Space::Sm.px()).into()
 }

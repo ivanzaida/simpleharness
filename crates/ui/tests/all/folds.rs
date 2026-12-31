@@ -60,7 +60,6 @@ fn is_between(now: f32, from: f32, to: f32) {
   );
 }
 
-/// It opens and folds, turns round where it is, and stands still after it.
 #[track_caller]
 fn opens_and_folds(screen: &mut Screen, mut turns: impl FnMut(&mut Screen)) -> (f32, f32) {
   let folded = high(screen);
@@ -287,7 +286,6 @@ fn high_block(id: &str, height: f32) -> Element {
   Column::new().child(bar(id)).child(rest).into()
 }
 
-/// A list of twenty whose button is in the middle of a view that can scroll both ways.
 fn in_a_scrolled_column() -> Screen {
   let is_open = Signal::new(true);
   let mut screen = held((300, 200), move || {
