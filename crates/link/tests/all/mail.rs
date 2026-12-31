@@ -29,6 +29,7 @@ fn mail(from: Party, to: Party) -> Mail {
     text: "Which year is it for?".into(),
     waits: false,
     is_task: false,
+    entry: None,
     unread: None,
   }
 }
@@ -63,6 +64,7 @@ fn mail_between_agents_arrives_whole() {
     ..mail(chat(), agent())
   };
   let unread = Mail {
+    entry: Some(7),
     unread: Some(Told::said("The chat was deleted.")),
     ..mail(agent(), chat())
   };

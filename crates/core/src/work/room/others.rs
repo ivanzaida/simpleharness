@@ -243,6 +243,7 @@ impl OfRoom {
       text,
       waits: false,
       is_task: false,
+      entry: None,
       unread: None,
     };
     let mut taken = None;
@@ -475,6 +476,7 @@ impl Room {
       text: suggested.brief,
       waits: false,
       is_task: true,
+      entry: None,
       unread: None,
     };
     rooms.tells_by(new, Some(suggested.by), mail.into()).await

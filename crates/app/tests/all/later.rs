@@ -42,6 +42,9 @@ const NOT_SENT: &str = "not sent";
 /// `start.rs` lets a window be no smaller.
 const LEAST: (u32, u32) = (720, 480);
 const REST: Duration = Duration::from_millis(600);
+const MOMENT: Duration = Duration::from_millis(20);
+const BETWEEN_PARTS: f32 = 12.0;
+const BETWEEN_BLOCKS: f32 = 40.0;
 
 fn stage_of(until: Far) -> Stage {
   Stage::with(scene::world_with(scene::csv(until)))
@@ -1990,6 +1993,98 @@ fn later_message_that_an_agent_has_planned_is_a_line_and_not_a_bubble() {
   presses(&mut screen, &line(third));
   screen.settle();
   assert!(!screen.is_there(&words));
+}
+
+#[track_caller]
+fn room_above(screen: &mut Screen<'_>, line: &str) -> f32 {
+  let top = screen.bounds(line).y;
+  let ids: Vec<String> = ["step-", "reply-"].iter().flat_map(|begin| screen.ids(begin)).collect();
+  let ends = ids.iter().map(|id| {
+    let own = screen.bounds(id);
+    own.y + own.height
+  });
+  let last = ends.filter(|end| *end <= top).max_by(f32::total_cmp);
+  top - last.expect("something stands above it")
+}
+
+#[test]
+fn later_message_in_a_turn_stands_as_close_to_what_is_above_as_two_steps() {
+  let (chat, [third, meanwhile]) = said_by_an_agent();
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  assert_eq!(
+    room_above(&mut screen, &format!("own-message-{meanwhile}-line")),
+    BETWEEN_PARTS
+  );
+  let begins = format!("own-message-{third}-line");
+  assert_eq!(
+    room_above(&mut screen, &begins),
+    BETWEEN_BLOCKS,
+    "the row of the reply is there"
+  );
+}
+
+#[test]
+fn later_message_in_a_turn_moves_nothing_when_it_comes_and_when_the_agent_goes_on() {
+  let looks: fn(&mut Conversation) = |chat| chat.uses("look", "run_command", json!({"command": "ls"}), "import.csv");
+  let says: fn(&mut Conversation) = |chat| chat.text("I look at the files.");
+  for (above, does) in [("a step", looks), ("a text", says)] {
+    let mut chat = scene::csv(Far::Fixed);
+    for turn in 1..=10 {
+      chat.said(&format!("Question {turn}"));
+      chat.begins(&claude());
+      chat.text(&format!("Answer {turn}"));
+      chat.ends(Ended::Done);
+    }
+    chat.said("Look at all of them.");
+    chat.begins(&claude());
+    does(&mut chat);
+    chat.ends_at(scene::now());
+    let stage = Stage::with(scene::world_with(chat));
+    let mut screen = opened(&stage);
+    screen.hold_still();
+    let work = ("at-work", screen.bounds("at-work").y);
+    let changes = |screen: &mut Screen<'_>, does: &dyn Fn(&mut Conversation)| {
+      stage.chat(CSV, does);
+      stage.backstage.settle();
+      screen.turn();
+      screen.after(Duration::ZERO);
+    };
+
+    let number = Mutex::new(0);
+    changes(&mut screen, &|chat| {
+      let what = What::SaidMeanwhile(FILES.to_owned());
+      *number.lock().unwrap() = chat.has_planned_by_itself(what, "Claude Code", None);
+    });
+    let line = format!("own-message-{}-line", number.into_inner().unwrap());
+    let stays = |screen: &mut Screen<'_>, (id, y): (&str, f32), when: &str| {
+      for moment in [MOMENT; 10].into_iter().chain([REST]) {
+        assert_eq!(room_above(screen, &line), BETWEEN_PARTS, "below {above}, {when}");
+        assert_eq!(screen.bounds(id).y, y, "{id} below {above}, {when}");
+        screen.after(moment);
+      }
+      assert_eq!(room_above(screen, &line), BETWEEN_PARTS, "below {above}, {when}");
+      assert_eq!(screen.bounds(id).y, y, "{id} below {above}, {when}");
+    };
+    stays(&mut screen, work, "when it comes");
+    changes(&mut screen, &|chat| chat.text("They are there."));
+    stays(&mut screen, work, "when the agent goes on");
+    let stood = screen.bounds(&line).y;
+    changes(&mut screen, &|chat| {
+      chat.ends(Ended::Done);
+      chat.ends_at(scene::now());
+    });
+    stays(&mut screen, (&line, stood), "when the turn ends");
+
+    let mut again = opened(&stage);
+    assert_eq!(
+      room_above(&mut again, &line),
+      BETWEEN_PARTS,
+      "below {above}, opened anew"
+    );
+    again.leave();
+    again.picture(&format!("own-message-below-{}", above.replace(' ', "-")));
+  }
 }
 
 #[test]

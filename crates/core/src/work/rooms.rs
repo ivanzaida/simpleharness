@@ -510,6 +510,7 @@ impl Rooms {
           title,
           agent: String::new(),
         },
+        entry: None,
         unread: Some(why.clone().whole()),
         ..mail.clone()
       };

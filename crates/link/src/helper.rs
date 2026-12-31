@@ -25,6 +25,9 @@ pub struct Terms {
   /// `None` if it works in the folder of the chat.
   #[serde(default)]
   pub worktree: Option<WorktreeId>,
+  /// [`Mail::entry`](crate::mail::Mail::entry) of the message that it begins with.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub message: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
