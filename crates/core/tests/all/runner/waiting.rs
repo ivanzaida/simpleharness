@@ -16,7 +16,7 @@ use tokio::sync::{Semaphore, watch};
 
 use super::means;
 use super::near::{asks, near, near_in, near_with_the_longest, until};
-use super::screen::{FOR_THE_LONGEST, Opened, Screen, is_a_sentence, say, with};
+use super::screen::{FOR_THE_LONGEST, Screen, is_a_sentence, say, with};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Is {
@@ -1081,7 +1081,14 @@ async fn asks_again(
 #[test]
 fn runner_answers_a_window_that_asks_again_whatever_another_one_has_done_with_the_message_since_then() {
   std::thread::scope(|all| {
-    for how in ["puts it back", "holds it", "throws it away", "sends it", "it is read", "sends it at once"] {
+    for how in [
+      "puts it back",
+      "holds it",
+      "throws it away",
+      "sends it",
+      "it is read",
+      "sends it at once",
+    ] {
       all.spawn(move || {
         for change in ["refused", "taken", "none"] {
           for ends in [false, true] {
@@ -1132,7 +1139,8 @@ fn another_takes_it(how: &str, change: &str, ends: bool) {
       _ => back(1),
     };
     assert_eq!(one.ask(asked.clone()).await.is_err(), change == "refused", "{case}");
-    let entries = one.open[&chat].clone();
+    let mut before = one.open[&chat].clone();
+    before.waiting = None;
     drop(one);
 
     if how == "sends it at once" {
@@ -1183,7 +1191,7 @@ fn another_takes_it(how: &str, change: &str, ends: bool) {
       return;
     }
     let mut one = Screen::following(near).await;
-    one.look_at(chat, Opened { waiting: None, ..entries }).await;
+    one.look_at(chat, before).await;
     until_rows(&mut one, chat, rows).await;
     let knows = one.open[&chat].entered.iter().any(|(waited_as, _)| *waited_as == two);
     assert_eq!(knows, is_read, "{case}");

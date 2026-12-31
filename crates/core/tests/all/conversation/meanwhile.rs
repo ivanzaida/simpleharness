@@ -758,7 +758,11 @@ async fn conversation_change_that_comes_once_more_gets_the_same_answer_and_puts_
           true => (refused(), changed(), refused().map(|_: (Message, Begun)| ()), "1"),
           false => (changed(), refused(), Ok(()), "1, but"),
         };
-        assert_eq!(chat.put_back_changed(number, Some(1), 7, first).await.unwrap(), answer, "{case}");
+        assert_eq!(
+          chat.put_back_changed(number, Some(1), 7, first).await.unwrap(),
+          answer,
+          "{case}"
+        );
         if reached != Reached::Queue {
           plays.sends(read("a")).await;
           let given = plays.looks().await;
@@ -777,7 +781,11 @@ async fn conversation_change_that_comes_once_more_gets_the_same_answer_and_puts_
         };
         let chat = runner.chats.chat(id).await.unwrap();
         assert_eq!(chat.went_back(Some(1)).await, Some(answer.clone()), "{case}");
-        assert_eq!(chat.put_back_changed(number, Some(1), 8, again).await.unwrap(), answer, "{case}");
+        assert_eq!(
+          chat.put_back_changed(number, Some(1), 8, again).await.unwrap(),
+          answer,
+          "{case}"
+        );
         chat.put_back_once(number, Some(1), original, who).await.unwrap();
 
         let mut shown = Shown::of(&chat);
@@ -819,11 +827,17 @@ async fn conversation_message_whose_refused_change_was_heard_can_be_changed_agai
     told: Told::said("Too many pictures."),
   };
   chat.take_into_box(number, 7, pending()).await.unwrap().unwrap();
-  let refused = chat.put_back_changed(number, Some(1), 7, Err(refusal.clone())).await.unwrap();
+  let refused = chat
+    .put_back_changed(number, Some(1), 7, Err(refusal.clone()))
+    .await
+    .unwrap();
   assert_eq!(refused, Err(refusal));
   chat.take_into_box(number, 7, pending()).await.unwrap().unwrap();
   let changed = Ok((message("1, but"), begun_by("Codex")));
-  assert_eq!(chat.put_back_changed(number, Some(2), 7, changed).await.unwrap(), Ok(()));
+  assert_eq!(
+    chat.put_back_changed(number, Some(2), 7, changed).await.unwrap(),
+    Ok(())
+  );
   shown.until_waiting(&[("1, but", after("Codex"))]).await;
   in_time(chat.stop()).await;
 }
