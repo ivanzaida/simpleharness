@@ -23,9 +23,12 @@ use super::refusal::refused;
 use super::room::{Parts, Room};
 use super::standstill::Standstill;
 use super::worktrees::will_have;
-use crate::conversation::{Chat, since_1970, stopped, title};
+use crate::conversation::{Chat, Cover, since_1970, stopped, title};
+use crate::hidden::Hidden;
 use crate::mcp::Servers;
 use crate::mcp::servers::Hold;
+use crate::secrets::Secrets;
+use crate::tools::chat_history::cover_with;
 use crate::worktrees::WorktreeError;
 use crate::worktrees::git::GitError;
 
@@ -348,11 +351,15 @@ impl Rooms {
         will_have(&self.parts, &listed, command, given_up).await?;
       }
     }
-    let first = next.map(|(_, _, message)| title(&message));
-    let name = Some(listed.title).filter(|title| !title.is_empty()).or(first);
-    let made = worktrees
-      .make(worktree.id, name.as_deref().unwrap_or(called), id, given_up)
-      .await;
+    let secrets = Secrets::new(self.parts.settings.clone(), &listed.project, Hidden::default());
+    let name = match cover_with(secrets).await {
+      Ok(cover) => name_of_worktree(listed.title, next.map(|(_, _, message)| message), called, &cover),
+      Err(why) => {
+        tracing::warn!(%why, "a worktree is not named after its chat");
+        String::new()
+      }
+    };
+    let made = worktrees.make(worktree.id, &name, id, given_up).await;
     match made {
       Ok(_) => Ok(()),
       Err(WorktreeError::Git(GitError::Stopped)) => {
@@ -503,6 +510,7 @@ impl Rooms {
           title,
           agent: String::new(),
         },
+        entry: None,
         unread: Some(why.clone().whole()),
         ..mail.clone()
       };
@@ -663,4 +671,20 @@ async fn hand_on(
     }
   }
   to.send_modify(|all| _ = all.0.remove(&chat));
+}
+
+/// Nothing if only a cut title is known that can end with half a secret. The worktree then has the number of its chat.
+fn name_of_worktree(listed: String, next: Option<Message>, called: &str, cover: &Cover) -> String {
+  let is_of_next = |message: &Message| listed.is_empty() || listed == title(message);
+  if let Some(message) = next.filter(is_of_next) {
+    return title(&Message {
+      text: cover(message.text),
+      ..message
+    });
+  }
+  match &*listed {
+    "" => cover(called.into()),
+    cut if cut.ends_with('…') => String::new(),
+    _ => cover(listed),
+  }
 }

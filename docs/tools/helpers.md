@@ -131,7 +131,8 @@ So an agent and a helper never wait for each other for good. Helpers cannot writ
 ### In a worktree of its own
 
 It begins at the commit that the folder of the agent is at, also if that is a worktree itself. What is not committed there is not in it.
-The branch is called as the helper. The answer names the folder, the branch, the newest commits and what is not committed:
+The branch is called as the helper, but with `hidden` for a secret that you have added by then. If the name of a helper that goes on was
+cut, its branch is `helper-3`. The answer names the folder, the branch, the newest commits and what is not committed:
 
 ```
 Helper 3 (`Codex`) is done. To go on with it, call `delegate` with `helper` 3. Its worktree is

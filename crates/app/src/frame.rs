@@ -178,9 +178,9 @@ impl Component for Middle {
       }
     };
     let panel = panel.child(now.chat(holds)).child(now.details(ctx, details));
-    // Nobody misses those that come and go while there is no room for them, so nothing renders with them then.
-    let has_panes = desk.side.panes().with_untracked(|panes| !panes.is_empty());
-    let has_hidden = has_panes && view == View::NewChat;
+    // Nobody misses those that come and go while the pane is put away, so nothing renders with them then.
+    let has_tabs = desk.side.opened().with_untracked(|opened| !opened.tabs.is_empty());
+    let has_hidden = has_tabs && matches!(view, View::NewChat | View::Chat);
     let panes = mount_panes(ctx, &chat, stands, has_hidden);
     let over = [
       (Part::Details, "details-over", FROM_THE_RIGHT, details_over),

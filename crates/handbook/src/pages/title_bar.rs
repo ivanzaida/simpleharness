@@ -154,8 +154,8 @@ fn still(id: &str) -> TitleBar<Own> {
 fn with_both(bar: TitleBar<Own>) -> TitleBar<Own> {
   bar
     .button(Button::Back, State::AtRest)
-    .button(Button::Changes, State::AtRest)
     .button(Button::Details, State::AtRest)
+    .button(Button::Panes, State::AtRest)
 }
 
 #[derive(Clone, PartialEq)]
@@ -202,7 +202,7 @@ impl Component for Chats {
         Button::Sidebar => has_sidebar.update(|is_open| *is_open = !*is_open),
         Button::Back => open.update(|open| *open += 1),
         Button::Forward => open.update(|open| *open -= 1),
-        Button::Changes | Button::Details => {
+        Button::Details | Button::Panes => {
           let is_marked = marked.get_untracked() == Some(button);
           marked.set((!is_marked).then_some(button));
         }
@@ -245,7 +245,6 @@ impl Component for Chats {
     };
     let pane = |button| match self.marked.get() == Some(button) {
       true => State::Marked,
-      false if button == Button::Changes => leads(true),
       false => State::AtRest,
     };
     let title = Title::of(&names[open])
@@ -285,8 +284,8 @@ impl Component for Chats {
       .beside_sidebar(self.has_sidebar.get())
       .button(Button::Back, leads(open + 1 < chats.len()))
       .button(Button::Forward, leads(open > 0))
-      .button(Button::Changes, pane(Button::Changes))
       .button(Button::Details, pane(Button::Details))
+      .button(Button::Panes, pane(Button::Panes))
       .title(title)
       .renaming(field);
     Column::new().width(Dimension::Pct(100.0)).child(bar).child(menu)

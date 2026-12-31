@@ -18,9 +18,11 @@ use simpleharness_link::woken::{Became, Held, OfTask, Untold};
 use super::alone::{self, Reason};
 use super::database::{json, sql};
 use super::helpers::MailOfHelpers;
+use super::memory::{Around, Cover, cover_or_why, cover_what_the_app_tells};
 use super::shared::{Shared, State};
 use super::{Answerer, Chat, ChatError};
 use crate::agent::{Letters, Meanwhile};
+use crate::helpers::Staff;
 use crate::tasks::wake::{Listener, MOST_LINES};
 
 pub(super) mod asking;
@@ -446,16 +448,22 @@ impl State {
   pub fn helper_has_read(&mut self, helper: u32, all: &[Written]) {
     let has = |slot: &Slot| {
       let mail = slot.note.of.mail().filter(|_| is_to_helper(slot, helper));
-      mail.is_some_and(|mail| all.iter().any(|read| read.written_by == mail.written_by))
+      mail.is_some_and(|mail| {
+        all
+          .iter()
+          .any(|read| is_written_with(mail, &read.written_by, read.entry))
+      })
     };
     if !self.news.take(has).is_empty() {
       self.save_queue();
     }
   }
 
-  pub fn helper_begins_with(&mut self, helper: u32, call: &str) {
-    let is_it =
-      |slot: &Slot| is_to_helper(slot, helper) && slot.note.of.mail().is_some_and(|mail| mail.written_by == call);
+  pub fn helper_begins_with(&mut self, helper: u32, call: &str, entry: Option<u64>) {
+    let is_it = |slot: &Slot| {
+      let mail = slot.note.of.mail().filter(|_| is_to_helper(slot, helper));
+      mail.is_some_and(|mail| is_written_with(mail, call, entry))
+    };
     if !self.news.take(is_it).is_empty() {
       self.save_queue();
     }
@@ -487,17 +495,19 @@ impl State {
     }
   }
 
-  fn give_news(&mut self, numbers: &[u64], helper: Option<u32>) -> Option<Meanwhile> {
+  fn give_news(&mut self, numbers: &[u64], helper: Option<u32>, cover: &Cover) -> Option<Meanwhile> {
     let first = *numbers.first()?;
     let is_given = |slot: &Slot| numbers.contains(&slot.number);
     let given = Given { helper, first };
     self.news.change(is_given, |slot| slot.given = Some(given));
     self.save_queue();
     let given = self.news.slots.iter().filter(|slot| is_given(slot));
-    let all: Vec<_> = given.map(|slot| &slot.note.of).collect();
+    let mut news = What::WokenMeanwhile(given.map(|slot| slot.note.of.clone()).collect());
+    cover_what_the_app_tells(&mut news, cover);
+    let What::WokenMeanwhile(all) = &news else { return None };
     Some(Meanwhile {
       number: first,
-      text: words::told(&all, helper.is_some()),
+      text: cover(words::told(&all.iter().collect::<Vec<_>>(), helper.is_some())),
       images: Vec::new(),
       is_from_app: true,
     })
@@ -568,6 +578,10 @@ fn is_to_helper(slot: &Slot, helper: u32) -> bool {
   slot.note.of.mail().is_some() && reader(&slot.note.of) == Some(helper)
 }
 
+fn is_written_with(mail: &Written, call: &str, entry: Option<u64>) -> bool {
+  (&*mail.written_by, mail.entry) == (call, entry)
+}
+
 fn is_question(of: &Became) -> bool {
   of.mail().is_some_and(|mail| mail.from.helper().is_some())
 }
@@ -591,12 +605,18 @@ pub(super) fn not_read_by_a_stopped_helper(mail: Written) -> Became {
 }
 
 impl Shared {
-  pub async fn give_news(&self, begun: u64) -> Option<Meanwhile> {
+  pub async fn give_news(&self, begun: u64, around: &dyn Around) -> Option<Meanwhile> {
+    {
+      let state = self.state();
+      let turn = state.turn.as_ref().filter(|turn| turn.begun == begun)?;
+      state.has_news_for(&turn.by.agent).then_some(())?;
+    }
+    let cover = cover_or_why(around.cover().await);
     let given = self.change(|state| {
       let turn = state.turn.as_ref().filter(|turn| turn.begun == begun)?;
       let agent = turn.by.agent.clone();
       let numbers = state.numbers(|slot| state.is_for(slot, &agent));
-      state.give_news(&numbers, None)
+      state.give_news(&numbers, None, &cover)
     })?;
     self.queue_saved().await;
     Some(given)
@@ -700,6 +720,7 @@ impl Listener for Bell {
 
 pub(super) struct MailOfHelper {
   pub chat: Weak<Shared>,
+  pub staff: Weak<dyn Staff>,
   pub helper: u32,
 }
 
@@ -760,13 +781,20 @@ impl Letters for MailOfHelper {
 
   /// Nobody waits until it is saved: with the runner the helper ends as well, and then the agent of the chat is told.
   fn give(&self) -> BoxFuture<'_, Vec<Meanwhile>> {
-    let given = self.chat.upgrade().and_then(|chat| {
-      chat.change(|state| {
+    Box::pin(async {
+      let Some((chat, staff)) = self.chat.upgrade().zip(self.staff.upgrade()) else {
+        return Vec::new();
+      };
+      if self.is_empty() {
+        return Vec::new();
+      }
+      let cover = cover_or_why(staff.cover().await);
+      let given = chat.change(|state| {
         let numbers = state.numbers(|slot| is_new_for_helper(slot, self.helper));
-        state.give_news(&numbers, Some(self.helper))
-      })
-    });
-    Box::pin(async { given.into_iter().collect() })
+        state.give_news(&numbers, Some(self.helper), &cover)
+      });
+      given.into_iter().collect()
+    })
   }
 }
 

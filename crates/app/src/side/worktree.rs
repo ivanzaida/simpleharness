@@ -265,6 +265,7 @@ impl OfWorktree {
         has_changes: of.helper.map(|helper| self.first_change(helper).is_some()),
         why_unseen: why,
         why_not_removed: of.busy.or(look.and_then(|look| look.busy)).map(|own| busy(words, own)),
+        is_elsewhere: self.desk.known.elsewhere().is_some(),
       });
       let folder = worktree.map(|worktree| worktree.folder.clone());
       self.menu(words, &of.id, picks.as_ref(), of.helper, folder)

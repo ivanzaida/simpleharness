@@ -11,10 +11,12 @@ use simpleharness_link::worktree::Names;
 use super::database::{json, raw, sql};
 use super::history::History;
 use super::kind::{self, Kind};
+use super::memory::Cover;
 use super::shared::{Shared, State};
 use super::woken::{self, MailOfHelper};
 use super::{Chat, ChatError, Chats};
 use crate::agent::{Mail, Part};
+use crate::helpers::Staff;
 use crate::helpers::models::{Binding, Labels};
 use crate::settings::Settings;
 use crate::worktrees::of_helpers;
@@ -66,9 +68,12 @@ impl Chats {
   }
 }
 
-pub(crate) struct Retold {
+/// As it is in the chat, with its secrets.
+pub(crate) struct PastOfHelper {
   pub task: String,
-  pub parts: Vec<Part>,
+  again: Again,
+  own: Vec<Entry>,
+  last: usize,
 }
 
 pub(crate) struct Again {
@@ -85,9 +90,9 @@ pub(crate) struct Again {
 pub(crate) struct MailOfHelpers(Weak<Shared>);
 
 impl MailOfHelpers {
-  pub fn of(&self, helper: u32) -> Mail {
+  pub fn of(&self, helper: u32, staff: Weak<dyn Staff>) -> Mail {
     let chat = self.0.clone();
-    Mail::new(MailOfHelper { chat, helper })
+    Mail::new(MailOfHelper { chat, staff, helper })
   }
 
   pub(super) fn chat(&self) -> &Weak<Shared> {
@@ -151,7 +156,7 @@ impl MailOfHelpers {
     }
   }
 
-  pub async fn retold(&self, again: Again) -> Result<Retold, ChatError> {
+  pub async fn past(&self, again: Again) -> Result<PastOfHelper, ChatError> {
     let chat = self.0.upgrade().ok_or(ChatError::Gone)?;
     chat.all_saved().await;
     let id = chat.chat;
@@ -166,15 +171,14 @@ impl MailOfHelpers {
         }
         true
       })?;
-      Ok(again.told(own))
+      Ok(again.past(own))
     });
     read.await?.ok_or(ChatError::MessageGone)
   }
 }
 
 impl Again {
-  /// As if the helper had a chat of its own, in which each task is a message.
-  fn told(self, own: Vec<Entry>) -> Option<Retold> {
+  fn past(self, own: Vec<Entry>) -> Option<PastOfHelper> {
     let begins = |entry: &Entry| {
       let What::Helped(Helped {
         what: HelperNews::Begun { task, .. },
@@ -187,10 +191,24 @@ impl Again {
     };
     let last = own.iter().rposition(|entry| begins(entry).is_some())?;
     let task = begins(&own[last])?;
+    Some(PastOfHelper {
+      task,
+      again: self,
+      own,
+      last,
+    })
+  }
+}
+
+impl PastOfHelper {
+  /// As if the helper had a chat of its own, in which each task is a message.
+  pub fn told(self, cover: Cover) -> Vec<Part> {
+    let Self { again, own, last, .. } = self;
     let (number, at) = (own[last].number, own[last].at);
-    let from = if self.has_its_own { last + 1 } else { 0 };
-    let known = self.has_its_own.then_some(number);
-    let mut history = History::of(&self.agent, &self.account, known, 0, self.keeps_what_was_cut_off);
+    let from = if again.has_its_own { last + 1 } else { 0 };
+    let known = again.has_its_own.then_some(number);
+    let mut history = History::of(&again.agent, &again.account, known, 0, again.keeps_what_was_cut_off);
+    history.covers(cover);
     let mut add = |number, at, what| {
       history.add(Entry {
         thinking_since: None,
@@ -227,7 +245,7 @@ impl Again {
         HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
       }
     }
-    if let Some(message) = self.message {
+    if let Some(message) = again.message {
       add(number, at, What::Said(message));
     }
     history.is_of_a_helper();
@@ -238,10 +256,7 @@ impl Again {
       is_earlier: part.is_earlier,
       is_from_app: part.is_from_app,
     });
-    Some(Retold {
-      task,
-      parts: parts.collect(),
-    })
+    parts.collect()
   }
 }
 

@@ -228,6 +228,12 @@ impl Known {
     &self.0.has_begun
   }
 
+  /// The name of the computer whose runner this is, if it is not this one.
+  pub fn elsewhere(&self) -> Option<&str> {
+    let runner = &self.0.runner;
+    (!runner.is_on_this_computer()).then(|| runner.name())
+  }
+
   pub fn try_again(&self) {
     connection::try_again(self);
   }

@@ -8,6 +8,7 @@ use simpleharness_link::approval::{Decision, Mode, Need, Offer};
 use simpleharness_link::chat::{ChatId, Message, Question, Reply as Answer, What};
 use simpleharness_link::commands::Command;
 use simpleharness_link::messages::{Ask, Reply, Until};
+use simpleharness_link::settings::{Change, NewSecret, Typed};
 use simpleharness_link::turn::{Ended, Step};
 use simpleharness_link::worktree::{Busy, Contents, Look, Stand};
 
@@ -298,6 +299,15 @@ fn runner_deletes_for_an_agent_only_what_its_chat_has_made() {
     let other = begins(&mut set, Mode::Autopilot, false).await;
     cast.plays(CLAUDE, makes("of-another"));
     goes_well(&mut set, other).await;
+    let title = "Use made-up/Value.4711".into();
+    set.one.done(Ask::Rename { chat: other, title }).await;
+    let secret = NewSecret {
+      name: "ALL".into(),
+      value: Typed::new("made-up/Value.4711"),
+      purpose: String::new(),
+      project: None,
+    };
+    set.one.change(Change::AddSecret(secret)).await;
 
     let chat = begins(&mut set, Mode::Autopilot, true).await;
     cast.plays(CODEX, writes_down("b.txt"));
@@ -307,7 +317,7 @@ fn runner_deletes_for_an_agent_only_what_its_chat_has_made() {
       let own = git(&stage.turn.workspace, &["branch", "--show-current"]);
       succeeds(stage.uses("delegate", waits).await);
       succeeds(stage.uses("worktree_add", branch("mine")).await);
-      let of_another = format!("belongs to chat {other}");
+      let of_another = format!("belongs to chat {other}, \"Use [hidden]\"");
       for (name, whose) in [
         (&*own, "is the worktree that this chat itself works in"),
         ("of-helper", "belongs to helper 1 of this chat"),

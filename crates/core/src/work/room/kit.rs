@@ -26,7 +26,7 @@ use super::scripts::tool::Catalog;
 use super::{Parts, begun, system};
 use crate::agent::{Agent, Browser};
 use crate::commands::{self, OfProject};
-use crate::conversation::{Chat, Chats, Reach};
+use crate::conversation::{Chat, Chats, Cover, Reach};
 use crate::helpers::models::{Agents, Labels, Named};
 use crate::helpers::rights::{Allowed, Rights};
 use crate::helpers::{Equipment, Grounds, Seat, Staff, looks_too_long};
@@ -486,6 +486,10 @@ impl Kit {
 }
 
 impl Staff for Kit {
+  fn cover(&self) -> BoxFuture<'_, Result<Cover, String>> {
+    Box::pin(self.chat_history.cover())
+  }
+
   fn programs(&self) -> Option<computer::Access> {
     self.computer.access()
   }

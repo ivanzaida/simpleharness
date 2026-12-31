@@ -1,4 +1,5 @@
 {
+  "close": "Close side pane",
   "failed": "Failed",
   "file": {
     "also": "{{before}}, {{after}}",
@@ -39,9 +40,16 @@
     "go_on_with": "Let {{name}} go on with {{account}}",
     "stop": "Stop {{name}}"
   },
-  "pin": "Keep open",
   "programs_still_run": "Programs still run",
   "smaller": "Make smaller",
   "stopped": "Stopped",
-  "unpin": "No longer keep open"
+  "tabs": {
+    "add": "Open something beside the chat",
+    "close": "Close {{tab}}",
+    "more": {
+      "one": "{{count}} more tab",
+      "other": "{{count}} more tabs"
+    },
+    "name": "Tabs"
+  }
 }

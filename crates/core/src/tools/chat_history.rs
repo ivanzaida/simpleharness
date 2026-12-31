@@ -216,6 +216,16 @@ impl Wanted {
   }
 }
 
+/// For a chat that has no room yet.
+pub(crate) async fn cover_with(secrets: Secrets) -> Result<Cover, String> {
+  let covers = Covers {
+    secrets,
+    hidden: Hidden::default(),
+    known: Mutex::default(),
+  };
+  Arc::new(covers).cover().await
+}
+
 /// After a start the runner knows no secret until a command has used it, and one can be older in the chat than in the
 /// settings.
 struct Covers {

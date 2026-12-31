@@ -632,6 +632,10 @@ What the screens share:
     below it, and no line of its own in between.
   - Never put together are a question, a plan, a helper, a pipeline and a command in the background: each stands alone and
     divides the steps around it. To read the output of that command is a step like any other.
+  - Decided, not built: helpers that are done do not fill the chat. From the second on they fold into one grey line, with the steps
+    between them: "Delegated 12 tasks to Codex, explored 8 files 1 min 4 s". Opened, it has each of them as a line of its own, which
+    opens as it does now. One that still works, waits for you, has failed or was stopped keeps its own line and is always seen. What is
+    done folds up to the first that still works, so that nothing moves among those that do.
 - A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
   with the exit code if that was not 0, and the time; or the line that it has printed. A click opens its output. The agent goes on below
   it under its name.
@@ -1262,6 +1266,12 @@ and its helpers is on the page `Worktrees and Helpers`.
 - A value that turns up in what comes back is blacked out for the agent, the chat, the log and everything that is saved. That is no
   lock: a command that has a secret could change it or send it away. So the first use of each secret in a chat asks, in Autopilot
   too, and the question names it. "Allow in this chat" holds for this secret, not for others.
+- What the app tells a model of a chat has no secret in it, neither one of the project nor one for all, also if it was said before the
+  secret was added: when an agent joins or has lost its session, for the judge of a goal, for a helper and back from it, for another
+  chat, in the list of planned messages, and for a command of one's own that reads the chat. If the secrets cannot be read, that is not
+  sent, and it says why. A helper that waits for its place gets its task without those that were added meanwhile. What the person writes
+  goes to the agent that they write to as it is, but not to another one that tries it again, and the chat shows and keeps its text as
+  before.
 - A secret of the project goes before one of the same name for every project.
 - A command of one's own names its secrets in its manifest, `uses: { secrets: { GITHUB_TOKEN: "publishes releases" } }`, and gives them to
   a program with `project.run(program, args, { secrets: ["GITHUB_TOKEN"] })`. It never gets the value itself. The question before its first run
@@ -1582,17 +1592,25 @@ everywhere: to see on the phone who works on what while they are away from the P
   relay keeps the devices, their public keys and where their notices go, and whoever loses that only connects the devices anew.
 - **A computer that is off** can't be asked. The phone then shows what it had already loaded, with the time up to which it is true.
 - **Setting it up:** one program or container, started on a server with the name under which it is reached. Its log shows the line for the
-  first device, and a new one whenever that has expired, as long as no device is connected. A command on the server makes one at any
-  time, for whoever has lost all devices.
+  first device, and a new one whenever that has expired, as long as no device is in its list. The command `start-over` on the server
+  removes all devices, for whoever has lost theirs or finds one among them that keeps the others out.
 - **The address** is typed nowhere twice. A line such as `relay.kim.dev/418206` holds the address and a code. It is pasted on the page
   `Devices` of a computer, together with a name for that computer. The app on a phone scans it as a QR code, or it is typed there. The phone
   gets its name on the computer that added it, once it is connected, for iOS tells an app only "iPhone". Its menu on the page `Devices` has
   "Rename".
-- **A code** works once and for 10 minutes, and the relay lets nobody try many. The two devices make their keys from it in such a way that the
-  relay learns neither the code nor the keys, with a known method for short codes and none of our own.
+- **A code** works once and for 10 minutes. That of a computer has a hundred random bits, so nobody has to count wrong ones, and no stranger
+  can use it up. For a short one, which a phone types, the device that made it allows only a few tries. The two devices make their keys from
+  it in such a way that the relay learns neither the code nor the keys, with a known method for short codes and none of our own.
   That method need not be post-quantum: whoever breaks it later learns a code that is used up, and no chat.
+- **The person says where a line is from**, the log of a new relay or another computer. Only the relay knows the first code besides them, so
+  a relay that somebody has taken over could answer it as one of their computers, and would be given the runner there.
 - **All computers are equal**, and each sees the same list. Any of them adds and removes a device. A removed one is told so, deletes what it
   had of the others, for it may be a lost one, and gets in again only with a new code. "Disconnect" does the same with this computer.
+  It deletes only on the word of another device. If the relay alone says that it isn't in the list, it keeps all and says so.
+- **What a relay in bad hands can still do:** cut devices off, see who is there and when, and hold back from a computer that another device was
+  removed. That device can use this one until it hears of it. With an honest relay a removed device is out at once.
+- **A device that was let in could have let in others**, under any name. So the list says when each was added and by which device, and
+  shows those that only the relay knows.
 - **Nobody uses a computer before it was connected there.** The dialog says that the others can use it from then on, also while no window
   is open. "Let my other devices use it" turns that off, and then this computer only sees the others.
 - **No window has to be open.** For a computer that others may use, a small program keeps the connection from the sign-in to Windows on, and

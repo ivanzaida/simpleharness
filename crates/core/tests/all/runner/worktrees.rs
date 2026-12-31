@@ -14,7 +14,7 @@ use simpleharness_link::commands::{Command, Offered};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Until};
 use simpleharness_link::project::Contents as File;
 use simpleharness_link::scripts::{Allows, ScriptEnded};
-use simpleharness_link::settings::{AgentKind, Change, NewAccount};
+use simpleharness_link::settings::{AgentKind, Change, NewAccount, NewSecret, Typed};
 use simpleharness_link::turn::{Ended, Step};
 use simpleharness_link::worktree::{Busy, Contents, Look, Stage, Stand, Worktree, WorktreeId, Worktrees};
 
@@ -1071,5 +1071,31 @@ fn runner_deletes_a_chat_whose_project_has_lost_its_repository() {
       })
       .await;
     assert!(!Path::new(&made.folder).exists());
+  });
+}
+
+#[test]
+fn runner_names_no_worktree_after_a_secret_in_the_message() {
+  const CREDENTIAL: &str = "0123abcd4567ef";
+  near(Arc::new(OfSettings), async |near| {
+    let mut set = set(near, [Say::text("Done."), Say::text("Done.")]).await;
+    let secret = NewSecret {
+      name: "ALL".into(),
+      value: Typed::new(CREDENTIAL),
+      purpose: String::new(),
+      project: None,
+    };
+    set.one.change(Change::AddSecret(secret)).await;
+    for (text, name) in [
+      (format!("Remove {CREDENTIAL} from it"), "remove-hidden-from-it"),
+      // The title of the chat is cut in the middle of it, and the name has only ASCII.
+      (format!("{}{CREDENTIAL}", "я".repeat(50)), "hidden"),
+    ] {
+      let chat = set.begin(Mode::Autopilot).await;
+      set.says(chat, &text).await;
+      let worktree = set.worktree(chat, Stage::Made).await;
+      assert_eq!(worktree.branch, name);
+      assert!(!worktree.folder.contains("0123"), "{}", worktree.folder);
+    }
   });
 }

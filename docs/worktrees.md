@@ -23,7 +23,8 @@ git that is installed.
   worktree would not have it. So is one that imports such a file, one that comes with a picture, a skill of the project that is not
   committed, and everything for an account that is gone. If it waits in the chat already, it stands there with the reason.
 - A name has small letters and numbers of ASCII, and at most 40 of them: a shell of Windows gives an agent others back wrongly. If
-  nothing is left of a title, it is `chat-12`. One that a branch, a tag, a branch of a remote or a folder has already gets a number, also
+  nothing is left of a title, it is `chat-12`. A [secret](tools/commands.md#secrets) that the app knows by then is `hidden` in it. A title
+  that was cut before can end with half of one, so then the name is `chat-12` as well. One that a branch, a tag, a branch of a remote or a folder has already gets a number, also
   if the two differ only in their capitals.
 - What is not committed in the project is not in it, and neither is what git ignores, such as `.env` or `node_modules`. Nothing is
   copied. The agent is told so.

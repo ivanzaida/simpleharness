@@ -338,9 +338,11 @@ pub fn is_same(one: &Path, other: &Path) -> bool {
   one == other || real(one) == real(other)
 }
 
-/// What says where the data lies stays where it is when they move.
+/// What says where the data lies stays where it is when they move, and so does what belongs to the relay.
 pub fn stays(name: &std::ffi::OsStr) -> bool {
-  [FILE, NEW].iter().any(|own| name.eq_ignore_ascii_case(own))
+  [FILE, NEW, crate::devices::FOLDER]
+    .iter()
+    .any(|own| name.eq_ignore_ascii_case(own))
 }
 
 /// The folder for the data in one that has something else in it.

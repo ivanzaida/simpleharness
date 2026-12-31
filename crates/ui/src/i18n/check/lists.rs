@@ -58,9 +58,14 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     ],
   ),
   (
+    "app/src/place.rs",
+    &["changes", "proposed", "helpers", "tasks", "browser"],
+  ),
+  (
     "app/src/side/browser.rs",
     &["Ctrl+Enter", "Ctrl+V", "Ctrl+Shift+V", "Shift+Insert", "Ctrl+X"],
   ),
+  ("app/src/side/panes.rs", &["panes"]),
   ("app/src/sidebar/project.rs", &["N", "S"]),
   (
     "app/src/start.rs",

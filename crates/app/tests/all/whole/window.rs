@@ -39,6 +39,7 @@ pub struct Window {
   pub(super) backstage: Arc<Backstage>,
   hands: Hands,
   counted: window::Window,
+  #[cfg(windows)]
   web: Arc<dyn Web>,
   browsed: usize,
   moved: Instant,
@@ -111,6 +112,7 @@ impl Window {
     let web = web(runtime.clone());
     let desk = Desk::new(
       computer.runner(),
+      None,
       clock,
       outside.clone(),
       web.clone(),
@@ -125,6 +127,7 @@ impl Window {
       backstage,
       hands,
       counted,
+      #[cfg(windows)]
       web,
       browsed: 0,
       moved: Instant::now(),
@@ -223,6 +226,14 @@ impl Window {
       }
       own.focus().as_deref() == Some(id)
     });
+  }
+
+  #[track_caller]
+  pub fn closes_the_file(&mut self) {
+    let crosses = self.ids("close-file-");
+    // What is drawn in it is named after it.
+    let cross = crosses.into_iter().min_by_key(String::len).expect("a file has a tab");
+    self.press(&cross);
   }
 
   #[track_caller]

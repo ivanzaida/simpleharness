@@ -48,7 +48,7 @@ fn whole_chat_works_in_a_worktree_of_its_own() {
     window.picks("branch", "branch-restore");
     window.awaits_in("branch", "1 commit");
     window.awaits_id("changes");
-    window.press("title-bar-changes");
+    window.press("changes");
     window.awaits_id("changed-file-practice.md");
     window.press("close-changes");
     assert_eq!(worktrees(&computer), 1);
