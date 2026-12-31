@@ -8,7 +8,7 @@ use lurq::core::{ElementRef, Memo, Ref, Signal};
 use lurq::node::Element;
 
 use super::ALL;
-use crate::motion::{Shift, Shown, Unfolds, takes_a_place, unfolds};
+use crate::motion::{Fades, Shift, Shown, Unfolds, takes_a_place, unfolds};
 use crate::signals::Watching;
 use crate::theme::height;
 
@@ -23,6 +23,7 @@ pub(super) struct View(pub ElementRef);
 
 /// Its rows are as high as a line, or those that are not built leave them in the wrong place.
 pub struct Near {
+  view: ElementRef,
   list: ElementRef,
   rows: Ref<usize>,
   near: Signal<Range<isize>>,
@@ -57,6 +58,7 @@ impl Near {
       })
     };
     Self {
+      view,
       list,
       rows,
       near,
@@ -66,10 +68,19 @@ impl Near {
     }
   }
 
-  /// A `row` has to follow by itself what changes in it: it is asked for again, and taken only if it moves. It is an
-  /// `Element::component_keyed`, for what `ctx.mount_keyed` has already rendered would be lost with it. Of `all` that there are, it
-  /// shows the first `most`. With another `most` it is at once as it is to be: see [`crate::motion::reaches`].
-  pub fn list(&self, all: &[u64], most: usize, mut row: impl FnMut(u64) -> Element) -> Column {
+  /// A `row` is an `Element::component_keyed`: one of `ctx.mount_keyed` is rendered already, and lost where the row stays.
+  pub fn list(&self, all: &[u64], most: usize, row: impl FnMut(u64) -> Element) -> Column {
+    self.list_that_fades(all, most, None, row)
+  }
+
+  /// The rows from this place on are those that fade.
+  pub fn list_that_fades(
+    &self,
+    all: &[u64],
+    most: usize,
+    fading: Option<(usize, &Fades, bool)>,
+    mut row: impl FnMut(u64) -> Element,
+  ) -> Column {
     let rows = all.len().min(most);
     self.rows.set(rows);
     let (near, kept) = (self.near.get(), self.kept.get());
@@ -77,34 +88,51 @@ impl Near {
     let is_end = |place| place == 0 || place + 1 == rows;
     let is_built = |place: &usize| near.contains(&(*place as isize)) || kept.contains(place) || is_end(*place);
     let mut order = self.order.lock().unwrap_or_else(PoisonError::into_inner);
-    let moves = order.becomes(all, most);
-    let list = Column::new().width(ALL).ref_element(self.list.clone());
-    let (mut list, mut next) = (list.with_children(order.gone_behind(None)), 0);
+    let moves = order.becomes(all, most, self.in_sight());
     let mut built = HashMap::new();
-    for place in (0..rows).filter(is_built) {
-      let number = all[place];
-      let shift = match moves.by.get(&number) {
-        Some(by) => Shift {
-          times: moves.times,
-          by: *by,
-        },
-        None => order.built.get(&number).copied().unwrap_or_default(),
-      };
-      let comes = moves.new.contains(&number).then(Shown::default);
-      let inside = unfolds("row", Some(row(number))).comes(comes);
-      list = list
-        .with_children(room_of(place - next))
-        .child(standing(number, shift, true, inside))
-        .with_children(order.gone_behind(Some(number)));
-      built.insert(number, shift);
-      next = place + 1;
+    let mut with_rows = |mut list: Column, part: Range<usize>| {
+      let mut next = part.start;
+      for place in part.clone().filter(is_built) {
+        let number = all[place];
+        let shift = match moves.by.get(&number) {
+          Some(by) => Shift {
+            times: moves.times,
+            by: *by,
+          },
+          None => order.built.get(&number).copied().unwrap_or_default(),
+        };
+        let comes = moves.new.contains(&number).then(Shown::default);
+        let inside = unfolds("row", Some(row(number))).comes(comes);
+        list = list
+          .with_children(room_of(place - next))
+          .child(standing(number, shift, true, inside))
+          .with_children(order.gone_behind(Some(number)));
+        built.insert(number, shift);
+        next = place + 1;
+      }
+      list.with_children(room_of(part.end - next))
+    };
+    let list = Column::new().width(ALL).ref_element(self.list.clone());
+    let list = list.with_children(order.gone_behind(None));
+    let fades_from = fading.map_or(rows, |(from, ..)| from.min(rows));
+    let mut list = with_rows(list, 0..fades_from);
+    if let Some((_, fades, is_still)) = fading.filter(|_| fades_from < rows) {
+      list = list.child(fades.on(with_rows(Column::new().width(ALL), fades_from..rows), is_still));
     }
     order.built = built;
-    list.with_children(room_of(rows - next))
+    list
+  }
+
+  fn in_sight(&self) -> Range<f32> {
+    let top = (self.view.y() - self.list.y()) / height::LINE;
+    top..top + self.view.height() / height::LINE
   }
 }
 
-/// What stands in a list, by numbers that are given only once in it.
+fn meets(sight: &Range<f32>, from: usize, to: usize) -> bool {
+  (from.min(to) as f32) < sight.end && (from.max(to) + 1) as f32 > sight.start
+}
+
 #[derive(Default)]
 struct Order {
   all: Vec<u64>,
@@ -130,7 +158,7 @@ struct Moves {
 }
 
 impl Order {
-  fn becomes(&mut self, all: &[u64], most: usize) -> Moves {
+  fn becomes(&mut self, all: &[u64], most: usize, sight: Range<f32>) -> Moves {
     let shown = |all: &[u64], most: usize| all[..all.len().min(most)].to_vec();
     let (before, now) = (shown(&self.all, self.most), shown(all, most));
     let moves = self.is_known && self.most == most && before != now;
@@ -144,7 +172,7 @@ impl Order {
     }
     let (was, is): (BTreeSet<u64>, BTreeSet<u64>) = (before.iter().copied().collect(), now.iter().copied().collect());
     let mut behind = None;
-    for row in &before {
+    for (place, row) in before.iter().enumerate() {
       if is.contains(row) {
         behind = Some(*row);
         continue;
@@ -152,7 +180,7 @@ impl Order {
       for other in self.gone.iter_mut().filter(|other| other.behind == Some(*row)) {
         other.behind = behind;
       }
-      if let Some(shift) = self.built.get(row) {
+      if let Some(shift) = self.built.get(row).filter(|_| meets(&sight, place, place)) {
         self.gone.push(Gone {
           row: *row,
           shift: *shift,
@@ -167,12 +195,14 @@ impl Order {
     let stayed = before.iter().filter(|row| is.contains(row));
     let places: HashMap<u64, usize> = stayed.enumerate().map(|(place, row)| (*row, place)).collect();
     let stay = now.iter().filter(|row| was.contains(row)).enumerate();
+    let new = now.iter().enumerate();
+    let new = new.filter(|(place, row)| !was.contains(row) && meets(&sight, *place, *place));
     Moves {
       times: self.changes,
-      new: is.difference(&was).copied().collect(),
+      new: new.map(|(_, row)| *row).collect(),
       by: stay
+        .filter(|(place, row)| places[row] != *place && meets(&sight, places[row], *place))
         .map(|(place, row)| (*row, (places[row] as f32 - place as f32) * height::LINE))
-        .filter(|(_, by)| *by != 0.0)
         .collect(),
     }
   }

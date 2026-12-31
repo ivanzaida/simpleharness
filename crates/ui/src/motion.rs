@@ -1003,6 +1003,97 @@ impl Component for Placed {
   }
 }
 
+#[derive(Clone, Copy)]
+struct Fade {
+  times: u64,
+  from: f32,
+  comes: bool,
+  passed: Duration,
+}
+
+impl Fade {
+  fn seen(&self) -> f32 {
+    match self.comes {
+      true => self.from + (1.0 - self.from) * faded(self.passed.saturating_sub(CONTENT_COMES_AFTER), PASSES_OVER),
+      false => self.from * (1.0 - faded(self.passed, GOES)),
+    }
+  }
+
+  fn is_over(&self) -> bool {
+    self.passed
+      >= if self.comes {
+        CONTENT_COMES_AFTER + PASSES_OVER
+      } else {
+        GOES
+      }
+  }
+}
+
+pub struct Fades {
+  now: Arc<Mutex<Fade>>,
+  frames: FrameCallback,
+}
+
+impl Fades {
+  pub fn of(ctx: &mut Ctx) -> Self {
+    let now = Arc::new(Mutex::new(Fade {
+      times: 0,
+      from: 1.0,
+      comes: true,
+      passed: CONTENT_COMES_AFTER + PASSES_OVER,
+    }));
+    let passing = now.clone();
+    let frames = ctx.on_frame(move |frame| {
+      let mut now = passing.lock().unwrap_or_else(PoisonError::into_inner);
+      now.passed += frame.delta;
+      !now.is_over()
+    });
+    frames.cancel();
+    Self { now, frames }
+  }
+
+  pub fn is_over(&self) -> bool {
+    self.now.lock().unwrap_or_else(PoisonError::into_inner).is_over()
+  }
+
+  /// It `goes_on` from as bright as it is if the rows are the same as before.
+  pub fn turns(&self, comes: bool, goes_on: bool) {
+    let mut now = self.now.lock().unwrap_or_else(PoisonError::into_inner);
+    let from = match goes_on {
+      true => now.seen(),
+      false if comes => 0.0,
+      false => 1.0,
+    };
+    *now = Fade {
+      times: now.times + 1,
+      from,
+      comes,
+      passed: Duration::ZERO,
+    };
+    self.frames.start();
+  }
+
+  pub(crate) fn on(&self, rows: Column, is_still: bool) -> Column {
+    let Fade { times, from, comes, .. } = *self.now.lock().unwrap_or_else(PoisonError::into_inner);
+    // An animation begins with its element, so another one takes another element.
+    let rows = rows.key(format!("fades:{times}")).inert(!comes);
+    if times == 0 || is_still {
+      return rows;
+    }
+    rows.animation(match comes {
+      true => Animation::new(from_seen(COMES_FROM, from))
+        .duration(PASSES_OVER)
+        .easing(STANDARD)
+        .delay(CONTENT_COMES_AFTER)
+        .fill_mode(AnimationFillMode::Backwards),
+      false => Animation::new(from_seen(GOES_FROM, from))
+        .duration(GOES)
+        .easing(STANDARD)
+        .fill_mode(AnimationFillMode::Forwards),
+    })
+  }
+}
+
 /// What is `inside` has to stay whole until `on_there`, also where it is cut off to be less high. It goes to `high` each time that
 /// `times` is another one, and is else as high as what is in it.
 pub fn reaches(

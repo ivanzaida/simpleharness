@@ -419,10 +419,12 @@ movement stays where it is.
 - Chats in the sidebar stand in the order in which you last wrote in them, or began them. A message that waits counts from when you sent
   it, a planned one of yours once it goes. What agents, helpers and other chats write changes no order: it shows in the mark and in the time
   beside the chat, which is still that of the last thing that happened there. So a chat can say "now" below one that says "2h".
-- The chats of the project under the pointer keep their order until the pointer leaves it. Only a chat that begins or goes moves them then.
+- While the pointer is over the list, no chat of any project changes its place, and a chat that has just begun elsewhere comes into the
+  list only once the pointer leaves it. Only one that you open yourself, or that goes, moves the rows then.
 - A chat that takes another place there glides to it with `motion::takes_a_place`, a new one opens its line and one that is gone folds it.
-  A project folds with `motion::unfolds`, and "Show more" and "Show less" go up and down with `motion::reaches`. A chat that you open
-  from elsewhere, in a project that is folded or behind "Show more", is there at once, for the list scrolls to it.
+  A project folds with `motion::unfolds`, and "Show more" and "Show less" go up and down with `motion::reaches`, while
+  the rows that come or go fade with `motion::Fades`. What is out of sight moves at once. So does a project that opens, or shows more, for a
+  chat that you open from elsewhere: the list scrolls to it.
 - The message box of a new chat is as wide as that of any other, and glides down as the first message goes.
 - At once are what one types, another chat or page, tooltips, search, another theme and the size of the window. A dialog is there at
   once, only the dark behind it fades.

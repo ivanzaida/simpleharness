@@ -115,6 +115,9 @@ pub(crate) const WRITTEN: &str = r#"
       THEN iif(entry ->> '$.planned_by' IS NULL AND entry ->> '$.what.runs.called' IS NULL, entry ->> '$.at', NULL)
       END
     ) FROM chat_entries WHERE chat = chats.id
+  ), 0), coalesce((
+    SELECT max(message ->> '$.sent_at') FROM chat_waiting
+    WHERE chat = chats.id AND message ->> '$.script' IS NULL AND message ->> '$.command' IS NOT 'compact'
   ), 0));
 "#;
 

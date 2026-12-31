@@ -2732,6 +2732,16 @@ async fn conversation_chats_from_before_know_when_the_person_has_last_written() 
     .look()
     .execute(add, (id as i64, last as i64 + 1, planned))
     .unwrap();
+  let waits = runner.chat().await.id();
+  let begun = json!({"agent": "Codex", "account": "codex", "model": null, "effort": null});
+  let letter = |sent_at: u64, command: Option<&str>| {
+    json!({"text": "Look.", "by": begun, "sent_at": sent_at, "command": command}).to_string()
+  };
+  let queued = said + 2_000_000;
+  for (number, letter) in [letter(queued, None), letter(queued + 1, Some("compact"))].iter().enumerate() {
+    let add = "INSERT INTO chat_waiting VALUES (?1, ?2, ?2, ?3, NULL, 0)";
+    runner.look().execute(add, (waits as i64, number as i64, letter)).unwrap();
+  }
   let older = "ALTER TABLE chats DROP COLUMN written; PRAGMA user_version = 16;";
   drop(window);
   let look = runner.look();
@@ -2755,6 +2765,7 @@ async fn conversation_chats_from_before_know_when_the_person_has_last_written() 
   assert!(listed.changed > said);
   let empty = runner.chats.listed(empty).await.unwrap();
   assert_eq!(empty.written, empty.begun);
+  assert_eq!(runner.chats.listed(waits).await.unwrap().written, queued);
 }
 
 #[tokio::test]

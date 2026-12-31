@@ -11,14 +11,13 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::menu::{Handle, Menu, item, menu};
-use simpleharness_ui::motion::{reaches, unfolds};
+use simpleharness_ui::motion::{Fades, reaches, unfolds};
 use simpleharness_ui::rows::{Mark, ProjectRow, button, sidebar_link};
 use simpleharness_ui::sidebar::Near;
-use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Space, height};
 
 use super::chat::{ListedChat, WithFocusOrName};
-use super::filed::{Files, Pointed, most_urgent};
+use super::filed::{Files, most_urgent};
 use super::here::{Here, Row};
 use super::onward::Onward;
 use crate::desk::Desk;
@@ -47,8 +46,6 @@ pub struct ListedProject {
   was_menu_open: Ref<bool>,
   on_click: Arc<dyn Fn() + Send + Sync>,
   here: Here,
-  pointed: Pointed,
-  folder: String,
 }
 
 impl Component for ListedProject {
@@ -60,7 +57,6 @@ impl Component for ListedProject {
     let files = ctx.use_context::<Files>().expect("the sidebar provides them");
     let here = ctx.use_context::<Here>().expect("the sidebar provides it");
     let folds = folds(&desk, &here, is_archive);
-    let own = folder.clone();
     let folded = {
       let (known, folder, folds) = (desk.known.clone(), folder.clone(), folds.clone());
       ctx.memo(move || {
@@ -82,8 +78,12 @@ impl Component for ListedProject {
       })
     };
     let on_click = {
-      let folded = folded.clone();
-      Arc::new(move || projects::fold_in(&folds, &folder, folded.with(Option::is_none)))
+      let (folded, asked) = (folded.clone(), here.asked().clone());
+      Arc::new(move || {
+        // A chat that was folded away as the window began still waits to be scrolled to.
+        asked.answers_all();
+        projects::fold_in(&folds, &folder, folded.with(Option::is_none));
+      })
     };
     Self {
       layout: ctx.use_context::<Layout>(),
@@ -94,8 +94,6 @@ impl Component for ListedProject {
       was_menu_open: ctx.create_ref(false),
       on_click,
       here,
-      pointed: ctx.use_context::<Pointed>().expect("the sidebar provides it"),
-      folder: own,
     }
   }
 
@@ -130,20 +128,12 @@ impl Component for ListedProject {
       .is_none()
       .then(|| ctx.mount_keyed::<ChatsOfProject>("chats", props));
     // Whoever is led to a chat needs its row where it will be: nothing scrolls to what is still folded.
-    let chats = unfolds("unfolds", chats).moves(!self.here.asked().is_waited_for());
-    let (comes, leaves) = (self.pointed.clone(), self.pointed.clone());
-    let left = folder.clone();
+    let chats = unfolds("unfolds", chats).moves(!self.here.is_opening(&folder));
     Column::new()
       .width(ALL)
-      .on_mouse_enter(move || comes.comes_to(&folder))
-      .on_mouse_leave(move || leaves.leaves(&left))
       .child(heading.with_open_menu(is_menu_open))
       .child(chats)
       .with_children(menu)
-  }
-
-  fn on_unmounted(&self) {
-    self.pointed.leaves(&self.folder);
   }
 }
 
@@ -202,18 +192,56 @@ fn folds(desk: &Desk, here: &Here, is_archive: bool) -> Signal<Arc<BTreeSet<Stri
 struct ChatsOfProject {
   chats: Memo<Arc<[ChatId]>>,
   least_with_shown: Memo<usize>,
+  extent: Arc<Extent>,
+  on_there: Arc<dyn Fn() + Send + Sync>,
+  near: Near,
+  /// As high as the project will be, for it folds only from now on.
+  folded: ElementRef,
+}
+
+struct Extent {
   most: Signal<usize>,
   /// So many are there until the list has folded.
   folds_from: Signal<usize>,
+  fades_from: Signal<usize>,
+  fades: Fades,
   turns: Signal<u64>,
   first_new: Ref<Option<ChatId>>,
-  on_there: Arc<dyn Fn() + Send + Sync>,
-  near: Near,
   has_shrunk: Ref<bool>,
-  onward: Onward,
-  /// As high as the project will be, for it folds only from now on.
-  folded: ElementRef,
   more: ElementRef,
+  onward: Onward,
+}
+
+impl Extent {
+  fn shows_more(&self, first_new: ChatId) {
+    self.onward.leads_to(first_new);
+    self.first_new.set(Some(first_new));
+    let goes_on = !self.fades.is_over();
+    self.fades.turns(true, goes_on);
+    if !goes_on {
+      self.fades_from.set(self.most.get_untracked());
+    }
+    self.most.update(|most| *most += MORE);
+    self.turns.update(|turns| *turns += 1);
+  }
+
+  fn shows_less(&self, least: usize) {
+    self.has_shrunk.set(true);
+    self.first_new.set(None);
+    self.folds_from.set(self.most.get_untracked());
+    self.fades.turns(false, self.fades_from.get_untracked() == least);
+    self.fades_from.set(least);
+    self.most.set(least);
+    self.turns.update(|turns| *turns += 1);
+  }
+
+  fn is_there(&self) {
+    if self.folds_from.get_untracked() != 0 {
+      self.folds_from.set(0);
+      // Those that a chat opened from elsewhere brings are not to come into what has just faded.
+      self.fades_from.set(usize::MAX);
+    }
+  }
 }
 
 impl Component for ChatsOfProject {
@@ -238,21 +266,30 @@ impl Component for ChatsOfProject {
     let onward = ctx.use_context::<Onward>().expect("the sidebar provides it");
     let with_focus_or_name = WithFocusOrName(Signal::new(BTreeSet::new()));
     ctx.provide(with_focus_or_name.clone());
-    let most = Signal::new(FIRST);
-    let (folds_from, first_new) = (Signal::new(0), Ref::new(None));
+    let extent = Arc::new(Extent {
+      most: Signal::new(FIRST),
+      folds_from: Signal::new(0),
+      fades_from: Signal::new(usize::MAX),
+      fades: Fades::of(ctx),
+      turns: Signal::new(0),
+      first_new: Ref::new(None),
+      has_shrunk: Ref::new(false),
+      more: ElementRef::new(),
+      onward: onward.clone(),
+    });
     let on_there = {
-      let (folds_from, first_new, asked) = (folds_from.clone(), first_new.clone(), here.asked().clone());
+      let (extent, asked) = (extent.clone(), here.asked().clone());
       Arc::new(move || {
-        set(&folds_from, 0);
-        let led_to = first_new.get();
-        first_new.set(None);
+        extent.is_there();
+        let led_to = extent.first_new.get();
+        extent.first_new.set(None);
         if let Some(first_new) = led_to {
           asked.asks_for(first_new);
         }
       })
     };
     let are_kept = {
-      let (chats, onward) = (chats.clone(), onward.clone());
+      let chats = chats.clone();
       move || {
         let open = here.row.with(|row| row.as_ref().map(|row| row.chat));
         let (led_to, others) = (onward.asked().waits_for(), with_focus_or_name.0.get());
@@ -262,7 +299,7 @@ impl Component for ChatsOfProject {
     };
     let near = Near::keeping_out_of_view(ctx, are_kept);
     ctx.on_effect({
-      let (least_with_shown, most) = (least_with_shown.clone(), most.clone());
+      let (least_with_shown, most) = (least_with_shown.clone(), extent.most.clone());
       move || {
         let least_with_shown = least_with_shown.get();
         if most.with_untracked(|most| *most < least_with_shown) {
@@ -273,63 +310,35 @@ impl Component for ChatsOfProject {
     Self {
       chats,
       least_with_shown,
-      most,
-      folds_from,
-      turns: Signal::new(0),
-      first_new,
+      extent,
       on_there,
       near,
-      has_shrunk: Ref::new(false),
-      onward,
       folded: ElementRef::new(),
-      more: ElementRef::new(),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let words = Words::of(ctx);
-    let folder = ctx.props::<ProjectProps>().folder.clone();
-    let (chats, least_with_shown, most) = (self.chats.get(), self.least_with_shown.get(), self.most.get());
-    if self.has_shrunk.get() {
+    let extent = &self.extent;
+    let (chats, least, most) = (self.chats.get(), self.least_with_shown.get(), extent.most.get());
+    if extent.has_shrunk.get() {
       ctx.scroll_into_view(&self.folded);
-      ctx.focus(&self.more);
+      ctx.focus(&extent.more);
     }
-    let hidden = chats.len().saturating_sub(most);
-    let more = (hidden > 0).then(|| {
-      let (shown, onward, first_new) = (self.most.clone(), self.onward.clone(), chats[most]);
-      let (turns, leads_to) = (self.turns.clone(), self.first_new.clone());
-      sidebar_link("chevron-down", &words.t("common.show_more"))
-        .detail(&*words.number(hidden))
-        .id(format!("project-{folder}-show-more"))
-        .key("more")
-        .ref_element(self.more.clone())
-        .on_click(move |_| {
-          onward.leads_to(first_new);
-          leads_to.set(Some(first_new));
-          shown.update(|most| *most += MORE);
-          turns.update(|turns| *turns += 1);
-        })
-    });
-    let less = (chats.len().min(most) > least_with_shown).then(|| {
-      let (shown, has_shrunk) = (self.most.clone(), self.has_shrunk.clone());
-      let (turns, folds_from, first_new) = (self.turns.clone(), self.folds_from.clone(), self.first_new.clone());
-      sidebar_link("chevron-up", &words.t("common.show_less"))
-        .id(format!("project-{folder}-show-less"))
-        .key("less")
-        .on_click(move |_| {
-          has_shrunk.set(true);
-          first_new.set(None);
-          folds_from.set(most);
-          shown.set(least_with_shown);
-          turns.update(|turns| *turns += 1);
-        })
-    });
-    let list = self.near.list(&chats, most.max(self.folds_from.get()), |chat| {
+    let shown = chats.len().min(most);
+    let links = Links {
+      folder: ctx.props::<ProjectProps>().folder.clone(),
+      hidden: chats.get(most).map(|first| (*first, chats.len() - most)),
+      shows_less: (shown > least).then_some(least),
+      extent: extent.clone(),
+    };
+    let fading = Some((extent.fades_from.get(), &extent.fades, ctx.reduced_motion()));
+    let until_folded = most.max(extent.folds_from.get());
+    let list = self.near.list_that_fades(&chats, until_folded, fading, |chat| {
       Element::component_keyed::<ListedChat>(chat.to_string(), chat)
     });
-    let high = chats.len().min(most) as f32 * height::LINE;
-    let list = reaches("list", self.turns.get(), high, list, self.on_there.clone());
-    let with_its_lines = height::LINE + high + if more.is_some() { height::LINE } else { 0.0 };
+    let high = shown as f32 * height::LINE;
+    let list = reaches("list", extent.turns.get(), high, list, self.on_there.clone());
+    let with_its_lines = height::LINE + high + if links.hidden.is_some() { height::LINE } else { 0.0 };
     let folded = Column::new()
       .absolute_position(0.0, -height::LINE)
       .size(0.0, with_its_lines)
@@ -340,11 +349,65 @@ impl Component for ChatsOfProject {
       .overflow_visible()
       .child(folded)
       .child(list)
-      .with_children(more)
-      .with_children(less)
+      .child(Element::component_keyed::<BelowChats>("links", links))
   }
 
   fn after_layout(&self) {
-    self.has_shrunk.set(false);
+    self.extent.has_shrunk.set(false);
+  }
+}
+
+#[derive(Clone)]
+struct Links {
+  folder: String,
+  hidden: Option<(ChatId, usize)>,
+  shows_less: Option<usize>,
+  extent: Arc<Extent>,
+}
+
+impl PartialEq for Links {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.folder, self.hidden, self.shows_less) == (&other.folder, other.hidden, other.shows_less)
+      && Arc::ptr_eq(&self.extent, &other.extent)
+  }
+}
+
+struct BelowChats;
+
+impl Component for BelowChats {
+  type Props = Links;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let Links {
+      folder,
+      hidden,
+      shows_less,
+      extent,
+    } = ctx.props::<Links>().clone();
+    let more = hidden.map(|(first, hidden)| {
+      let own = extent.clone();
+      let more = sidebar_link("chevron-down", &words.t("common.show_more"))
+        .detail(&*words.number(hidden))
+        .id(format!("project-{folder}-show-more"))
+        .ref_element(extent.more.clone())
+        .on_click(move |_| own.shows_more(first));
+      more.into()
+    });
+    let less = shows_less.map(|least| {
+      let less = sidebar_link("chevron-up", &words.t("common.show_less"))
+        .id(format!("project-{folder}-show-less"))
+        .on_click(move |_| extent.shows_less(least));
+      less.into()
+    });
+    Column::new()
+      .width(ALL)
+      .overflow_visible()
+      .child(unfolds("more", more))
+      .child(unfolds("less", less))
   }
 }

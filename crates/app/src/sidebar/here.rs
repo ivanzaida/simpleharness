@@ -25,6 +25,7 @@ pub struct Here {
   pub row: Memo<Option<Arc<Row>>>,
   pub folded_in_archive: Signal<Arc<BTreeSet<String>>>,
   asked: Asked,
+  opened_for_a_chat: Ref<Option<String>>,
   on_page: Option<Memo<bool>>,
 }
 
@@ -60,6 +61,7 @@ impl Here {
       row,
       folded_in_archive: Signal::new(Arc::default()),
       asked: Asked::default(),
+      opened_for_a_chat: Ref::new(None),
       on_page: ctx.use_context::<OnPage>().map(|OnPage(is_on_page)| is_on_page),
     };
     here.asks_as_it_opens(ctx, desk);
@@ -93,6 +95,7 @@ impl Here {
       set(&is_archive, row.is_archived);
       // What the window begins with may have been folded over the chat before it was closed.
       if last.is_some() {
+        shows.opened_for_a_chat.set(Some(row.project.clone()));
         match row.is_archived {
           true => fold_in(&shows.folded_in_archive, &row.project, false),
           false => fold(&desk, &row.project, false),
@@ -120,6 +123,10 @@ impl Here {
 
   pub fn asked(&self) -> &Asked {
     &self.asked
+  }
+
+  pub fn is_opening(&self, project: &str) -> bool {
+    self.asked.is_waited_for() && self.opened_for_a_chat.with(|opened| opened.as_deref() == Some(project))
   }
 
   pub fn is_news(&self, asked: u64) -> bool {

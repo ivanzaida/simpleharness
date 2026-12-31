@@ -128,18 +128,72 @@ fn sidebar_changes_no_place_under_the_pointer() {
     screen.rest();
     assert_eq!(places(&mut screen, ALL), [0.0, 1.0, 2.0, 3.0]);
   }
+  let new = 1;
+  stage.change(|world| world.chats.push(done(new, FERRY_TIMES, "A new one", 0)));
+  screen.settle();
+  screen.rest();
+  assert_eq!(places(&mut screen, ALL), [0.0, 1.0, 2.0, 3.0]);
+  assert!(!screen.is_there(&chat(new)));
+  screen.leave();
+  begins(&mut screen);
+  assert_eq!(places(&mut screen, ALL), [0.0, 1.0, 2.0, 3.0], "it only begins");
+  screen.after(TAKES_A_PLACE);
+  assert_eq!(places(&mut screen, ALL), [3.0, 4.0, 0.0, 1.0]);
+  assert_eq!(place(&mut screen, new), 2.0);
+  rests(&mut screen);
+}
+
+#[test]
+fn sidebar_moves_nothing_under_the_pointer_by_what_happens_in_a_project_above() {
+  let mut world = scene::world();
+  world.chats = many(FERRY_TIMES, 12).collect();
+  world.chats.push(done(HEIC, PHOTO_SORTER, "Below", DAY));
+  let stage = Stage::with(world);
+  let mut screen = held(&stage);
+  screen.open(FIRST + 9);
+  screen.settle();
+  screen.rest();
+  screen.hover(&chat(HEIC));
+  let before = screen.bounds(&chat(HEIC));
+  writes(&stage, &mut screen, FIRST + 11);
   stage.change(|world| world.chats.push(done(1, FERRY_TIMES, "A new one", 0)));
   screen.settle();
   screen.rest();
-  let with_a_new_one = places(&mut screen, ALL);
-  assert!(with_a_new_one.is_sorted(), "{with_a_new_one:?}");
+  assert_eq!(screen.bounds(&chat(HEIC)), before);
+  screen.open(1);
+  screen.settle();
+  screen.rest();
+  assert_eq!(place(&mut screen, 1), 0.0, "the person has asked for it");
+}
+
+#[test]
+fn sidebar_draws_no_frame_for_what_moves_out_of_sight() {
+  let mut world = scene::world();
+  world.chats = many(PHOTO_SORTER, 60).collect();
+  world.chats.push(done(1, FERRY_TIMES, "Above", 0));
+  let below = (0..5).map(|number| done(10 + number, NOTES_SITE, "Below", DAY + number * MINUTE));
+  world.chats.extend(below);
+  world.seen.as_mut().unwrap().all_before = now();
+  let stage = Stage::with(world);
+  let mut screen = held(&stage);
+  screen.click(&format!("{}-show-more", project(PHOTO_SORTER)));
+  screen.settle();
   screen.leave();
-  begins(&mut screen);
-  assert_eq!(places(&mut screen, ALL), with_a_new_one, "it only begins");
-  screen.after(TAKES_A_PLACE);
-  let [first, second, third, fourth] = places(&mut screen, ALL);
-  assert!(third < fourth && fourth < first && first < second);
+  screen.rest();
+  screen.scroll("sidebar", -10_000.0);
+  screen.leave();
   rests(&mut screen);
+  assert!(screen.bounds(&chat(10)).y > screen.bounds("sidebar").height);
+  stage.wait(SECOND);
+  stage.chat(14, |chat| chat.said("Go on."));
+  screen.settle();
+  let heading = screen.bounds(&project(NOTES_SITE));
+  assert_eq!(
+    screen.bounds(&chat(14)).y,
+    heading.y + heading.height,
+    "it is there at once"
+  );
+  assert!(screen.draws_in(SECOND) <= 1);
 }
 
 #[test]
@@ -190,8 +244,12 @@ fn sidebar_opens_and_folds_what_a_project_shows() {
   screen.after(OPENS / 2);
   let half = below(&mut screen);
   is_between(half, ten, all);
+  let (stays, changes) = (chat(FIRST + 9), chat(FIRST + 10));
+  let seen = screen.seen(&changes);
+  is_between(seen, 0.0, screen.seen(&stays));
   screen.click(&less);
   begins(&mut screen);
+  assert!((screen.seen(&changes) - seen).abs() < 0.05, "from as bright as it is");
   assert_eq!(below(&mut screen), half, "from where it is");
   screen.after(FOLDS / 2);
   is_between(below(&mut screen), ten, half);
@@ -206,6 +264,65 @@ fn sidebar_opens_and_folds_what_a_project_shows() {
   screen.after(Duration::ZERO);
   assert_eq!(below(&mut screen), all);
   rests(&mut screen);
+  assert_eq!(screen.seen(&changes), screen.seen(&stays));
+
+  let begun = page(&screen);
+  screen.click(&less);
+  begins(&mut screen);
+  screen.after(FOLDS / 4);
+  is_between(screen.seen(&changes), 0.0, screen.seen(&stays));
+  screen.click(&changes);
+  assert_eq!(page(&screen), begun, "what goes takes no press");
+}
+
+#[test]
+fn sidebar_moves_what_is_below_a_project_with_both_links_from_where_it_is() {
+  let stage = few(111);
+  let mut screen = held(&stage);
+  let link = |name: &str| format!("{}-show-{name}", project(FERRY_TIMES));
+  for (press, whole) in [("more", 112.0), ("less", 11.0), ("more", 112.0), ("more", 112.0)] {
+    screen.scroll("sidebar", 10_000.0);
+    let before = below(&mut screen);
+    screen.click(&link(press));
+    begins(&mut screen);
+    let from = below(&mut screen);
+    let is_out_of_view = screen.bounds(&project(PHOTO_SORTER)).y > 900.0;
+    assert!(from == before || is_out_of_view, "{press}: {before}, {from}");
+    screen.rest();
+    assert_eq!(below(&mut screen), whole * LINE, "{press}");
+  }
+}
+
+#[test]
+fn sidebar_folds_another_project_quietly_while_the_open_chat_is_folded_away() {
+  let stage = few(4);
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  stage.change(|world| world.chats.push(done(HEIC, PHOTO_SORTER, "Below", DAY)));
+  screen.settle();
+  screen.open(HEIC);
+  screen.settle();
+  screen.click(&project(PHOTO_SORTER));
+  screen.settle();
+  stage.block_on(screen.desk.known.leave());
+  drop(screen);
+
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  screen.hold_still();
+  assert_eq!(page(&screen), Place::Chat(HEIC));
+  assert!(!screen.is_there(&chat(HEIC)));
+  screen.click(&project(FERRY_TIMES));
+  begins(&mut screen);
+  screen.after(FOLDS / 2);
+  is_between(below(&mut screen), 0.0, 4.0 * LINE);
+  screen.rest();
+  screen.click(&project(PHOTO_SORTER));
+  begins(&mut screen);
+  screen.after(OPENS / 2);
+  let half = screen.seen(&chat(HEIC));
+  screen.rest();
+  is_between(half, 0.0, screen.seen(&chat(HEIC)));
 }
 
 #[test]
@@ -214,22 +331,27 @@ fn sidebar_opens_and_folds_a_project() {
   let mut screen = held(&stage);
   let heading = project(FERRY_TIMES);
   let whole = 4.0 * LINE;
+  assert_eq!(screen.turned(&heading), 90.0);
   screen.click(&heading);
   begins(&mut screen);
   assert_eq!(below(&mut screen), whole, "it only begins");
   screen.after(FOLDS / 2);
   let half = below(&mut screen);
   is_between(half, 0.0, whole);
+  let angle = screen.turned(&heading);
+  is_between(angle, 0.0, 90.0);
   screen.press_without_a_pointer(&heading);
   begins(&mut screen);
   assert_eq!(below(&mut screen), half, "from where it is");
+  assert!((screen.turned(&heading) - angle).abs() < 1.0);
   screen.after(OPENS);
-  assert_eq!(below(&mut screen), whole);
+  assert_eq!((below(&mut screen), screen.turned(&heading)), (whole, 90.0));
   screen.press_without_a_pointer(&heading);
   begins(&mut screen);
   screen.after(FOLDS);
   assert_eq!(below(&mut screen), 0.0);
   rests(&mut screen);
+  assert_eq!(screen.turned(&heading), 0.0);
 }
 
 #[test]
@@ -251,6 +373,6 @@ fn sidebar_moves_nothing_with_less_motion() {
   assert_eq!(below(&mut screen), 11.0 * LINE);
   screen.press_without_a_pointer(&folder);
   begins(&mut screen);
-  assert_eq!(below(&mut screen), 0.0);
+  assert_eq!((below(&mut screen), screen.turned(&folder)), (0.0, 0.0));
   rests(&mut screen);
 }

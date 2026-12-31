@@ -1,46 +1,23 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use lurq::core::{Memo, Signal};
+use lurq::core::Memo;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::Shown;
 use simpleharness_link::settings::Settings;
 use simpleharness_ui::rows::Mark;
-use simpleharness_ui::signals::set;
 
 use crate::apart::Apart;
 use crate::known::Known;
 
 pub type Files = Memo<Arc<Filed>>;
 
-/// The project under the pointer, whose chats keep their places.
-#[derive(Clone)]
-pub struct Pointed(Signal<Option<Arc<str>>>);
-
-impl Pointed {
-  pub fn nowhere() -> Self {
-    Self(Signal::new(None))
-  }
-
-  pub fn at(&self) -> Option<Arc<str>> {
-    self.0.get()
-  }
-
-  pub fn comes_to(&self, folder: &str) {
-    set(&self.0, Some(folder.into()));
-  }
-
-  pub fn leaves(&self, folder: &str) {
-    if self.0.with_untracked(|at| at.as_deref() == Some(folder)) {
-      self.0.set(None);
-    }
-  }
-}
-
 #[derive(Debug, PartialEq)]
 pub struct Filed {
   pub projects: Vec<OfProject>,
   chats: HashMap<ChatId, Arc<Shown>>,
+  /// In no project until the pointer leaves the list, for each would move what is below it.
+  held_back: HashSet<ChatId>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -70,15 +47,20 @@ impl Filed {
     Self {
       projects: projects.collect(),
       chats: chats.iter().map(|shown| (shown.chat.id, shown.clone())).collect(),
+      held_back: HashSet::new(),
     }
   }
 
-  pub fn with_the_places_of(mut self, before: &Self, folder: &str) -> Self {
-    let was = before.projects.iter().find(|own| own.folder == folder);
-    let is = self.projects.iter_mut().find(|own| own.folder == folder);
-    if let (Some(was), Some(is)) = (was, is) {
-      is.chats = in_the_places_of(&was.chats, &is.chats);
-      is.archived = in_the_places_of(&was.archived, &is.archived);
+  pub fn with_the_places_of(mut self, before: &Self, open: Option<ChatId>) -> Self {
+    let is_new = |chat: &ChatId| !before.chats.contains_key(chat) || before.held_back.contains(chat);
+    let held_back = self.chats.keys().filter(|chat| is_new(chat) && open != Some(**chat));
+    self.held_back = held_back.copied().collect();
+    for is in &mut self.projects {
+      let Some(was) = before.projects.iter().find(|own| own.folder == is.folder) else {
+        continue;
+      };
+      is.chats = in_the_places_of(&was.chats, &is.chats, &self.held_back);
+      is.archived = in_the_places_of(&was.archived, &is.archived, &self.held_back);
     }
     self
   }
@@ -99,17 +81,15 @@ impl OfProject {
   }
 }
 
-fn in_the_places_of(before: &[ChatId], now: &[ChatId]) -> Arc<[ChatId]> {
-  let there: HashSet<ChatId> = now.iter().copied().collect();
+fn in_the_places_of(before: &[ChatId], now: &[ChatId], held_back: &HashSet<ChatId>) -> Arc<[ChatId]> {
+  let order: HashMap<ChatId, usize> = now.iter().enumerate().map(|(place, chat)| (*chat, place)).collect();
   let known: HashSet<ChatId> = before.iter().copied().collect();
-  let mut places: Vec<ChatId> = before.iter().copied().filter(|chat| there.contains(chat)).collect();
-  let mut above = None;
+  let mut places: Vec<ChatId> = before.iter().copied().filter(|chat| order.contains_key(chat)).collect();
   for chat in now {
-    if !known.contains(chat) {
-      let at = above.and_then(|above| places.iter().position(|place| *place == above));
-      places.insert(at.map_or(0, |at| at + 1), *chat);
+    if !known.contains(chat) && !held_back.contains(chat) {
+      let below = places.iter().position(|other| order[other] > order[chat]);
+      places.insert(below.unwrap_or(places.len()), *chat);
     }
-    above = Some(*chat);
   }
   places.into()
 }

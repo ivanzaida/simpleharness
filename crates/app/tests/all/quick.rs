@@ -321,8 +321,8 @@ fn quick_scrolling_renders_no_more_in_a_long_chat() {
 #[test]
 fn quick_scrolling_the_sidebar_renders_the_rows_that_come() {
   let scrolls = |_: &Stage, screen: &mut Screen| (0..20).for_each(|_| screen.scroll("sidebar", 100.0));
-  let cost = the_same(costs([Size { chats: 100, ..MANY }, MANY], &nothing, &scrolls));
-  at_most(&cost, 25, 1_730);
+  let cost = the_same(costs([Size { chats: 500, ..MANY }, MANY], &nothing, &scrolls));
+  at_most(&cost, 25, 1_765);
   // 2,000 are 63 rows, and it goes on four rows at a time.
   assert!(cost.renders["ListedChat"] <= 64, "{cost:?}");
   assert!(cost.renders["ChatsOfProject"] <= 20, "{cost:?}");
@@ -392,7 +392,7 @@ fn quick_a_new_chat_in_the_sidebar_renders_its_own_row() {
     ("TooltipHost", 2),
     ("Drawn", 1),
   ];
-  both(costs([FEW, MANY], &nothing, &begins), renders, 4, 95);
+  both(costs([FEW, MANY], &nothing, &begins), renders, 4, 100);
 }
 
 fn all_ends(stage: &Stage, screen: &mut Screen) {

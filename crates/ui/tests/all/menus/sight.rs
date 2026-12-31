@@ -70,16 +70,21 @@ impl Sight {
   #[track_caller]
   pub fn glyphs(&mut self, id: &str) -> Vec<Glyph> {
     let (bounds, list) = (self.bounds(id), self.drawn());
-    let seen = list.glyphs.iter().filter(|glyph| {
-      let middle = (glyph.x + glyph.width / 2.0, glyph.y + glyph.height / 2.0);
-      glyph.color[3] * seen(&list, glyph.order) > 0.0 && is_in(&bounds, middle)
-    });
-    let mut glyphs: Vec<Glyph> = seen
-      .map(|glyph| Glyph {
-        from_left: glyph.x - bounds.x,
-        size: (glyph.width, glyph.height),
+    let seen = list.glyphs.iter().filter_map(|glyph| {
+      // What is turned has its first corner where that is after the turn.
+      let ([a, b, c, d], (wide, high)) = (glyph.transform, (glyph.width, glyph.height));
+      let middle = (glyph.x + (a * wide + c * high) / 2.0, glyph.y + (b * wide + d * high) / 2.0);
+      let size = (
+        (a * wide).abs() + (c * high).abs(),
+        (b * wide).abs() + (d * high).abs(),
+      );
+      let is_seen = glyph.color[3] * seen(&list, glyph.order) > 0.0 && is_in(&bounds, middle);
+      is_seen.then(|| Glyph {
+        from_left: middle.0 - size.0 / 2.0 - bounds.x,
+        size: (size.0.round(), size.1.round()),
       })
-      .collect();
+    });
+    let mut glyphs: Vec<Glyph> = seen.collect();
     glyphs.sort_by(|one, other| one.from_left.total_cmp(&other.from_left));
     glyphs
   }
