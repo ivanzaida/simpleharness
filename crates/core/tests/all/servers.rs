@@ -110,10 +110,10 @@ impl Chat {
     };
     let needs = Arc::default();
     let ours: Vec<Arc<dyn Tool>> = vec![
-      Arc::new(ListMcpResources::new(servers.clone())),
-      Arc::new(ReadMcpResource::new(servers.clone())),
+      Arc::new(ListMcpResources::new(servers.of_chat(1))),
+      Arc::new(ReadMcpResource::new(servers.of_chat(1))),
     ];
-    let shelves: [Arc<dyn Shelf>; 2] = [Arc::new(ours), servers.clone()];
+    let shelves: [Arc<dyn Shelf>; 2] = [Arc::new(ours), servers.of_chat(1)];
     let shelves = shelves.map(|shelf| Arc::new(Noted(shelf, Arc::clone(&needs))) as Arc<dyn Shelf>);
     let mut shelves = shelves.to_vec();
     shelves.push(Arc::new(Finding::new(shelves.clone())));
@@ -397,7 +397,7 @@ async fn servers_that_have_very_many_tools_are_found_and_not_told() {
   assert_eq!(chat.ready("many").await.len(), 41);
   chat.ready("few").await;
   assert_eq!(chat.told(), ["few__a", "few__b"]);
-  assert_eq!(chat.servers.tools().len(), 43);
+  assert_eq!(chat.servers.of_chat(1).tools().len(), 43);
   assert_eq!(succeeds(chat.call("many__tool_40", json!({})).await), "tool_40");
 }
 
@@ -760,7 +760,10 @@ async fn servers_leave_out_what_has_a_key_in_its_name() {
   );
   assert_eq!(web.heard("tools/list").len(), 1);
   assert_eq!(chat.told(), ["web__good"]);
-  assert_eq!(chat.servers.tools()[0].definition().description, "Uses [hidden].");
+  assert_eq!(
+    chat.servers.of_chat(1).tools()[0].definition().description,
+    "Uses [hidden]."
+  );
   assert_eq!(
     succeeds(chat.call("web__good", json!({})).await),
     "See:\n\n[Something is left out here. A value that the user keeps secret is in its address, type or data.]"
@@ -797,7 +800,7 @@ async fn servers_leave_out_what_has_a_key_in_its_name() {
     chat.left_out("web").await,
     "20000 tools are left out: their names or their arguments contain a locked value."
   );
-  assert!(chat.servers.tools().is_empty());
+  assert!(chat.servers.of_chat(1).tools().is_empty());
 }
 
 #[tokio::test]
@@ -834,7 +837,7 @@ async fn servers_have_tools_that_not_every_api_takes_found_and_not_told() {
     json!({"a": {"type": "array", "items": {}}})
   );
 
-  let all = chat.servers.tools();
+  let all = chat.servers.of_chat(1).tools();
   let found: Vec<_> = all
     .iter()
     .filter(|tool| tool.on_demand())

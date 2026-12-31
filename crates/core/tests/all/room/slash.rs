@@ -7,6 +7,7 @@ use simpleharness_link::chat::{Compacted, Goes, Message};
 use simpleharness_link::commands::Command;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::told::Told;
+use tokio_util::sync::CancellationToken;
 
 use super::waking::goes_on_as_in_rooms;
 use super::*;
@@ -214,7 +215,7 @@ async fn slash_plan_goes_on_when_its_turn_is_tried_again_and_ends_with_the_next_
     stage.uses("present_plan", plan()).await;
   });
   office.cast.plays(CODEX, hangs);
-  room.try_again(&with(CODEX)).await.unwrap();
+  room.try_again(&with(CODEX), &CancellationToken::new()).await.unwrap();
   plan_shown(&mut screen).await;
   in_time(room.chat().stop()).await;
   screen.until(has_ended).await;
@@ -230,7 +231,7 @@ async fn slash_plan_goes_on_when_its_turn_is_tried_again_and_ends_with_the_next_
     pending::<()>().await;
   });
   office.cast.plays(CLAUDE, play);
-  room.try_again(&with(CLAUDE)).await.unwrap();
+  room.try_again(&with(CLAUDE), &CancellationToken::new()).await.unwrap();
   let is_new = |what: &What| matches!(what, What::Begun(_));
   for _ in 0..3 {
     screen.until(is_new).await;
@@ -244,7 +245,7 @@ async fn slash_plan_goes_on_when_its_turn_is_tried_again_and_ends_with_the_next_
   screen.until(has_ended).await;
 
   office.cast.plays(CLAUDE, tries_to_write(None));
-  room.try_again(&with(CLAUDE)).await.unwrap();
+  room.try_again(&with(CLAUDE), &CancellationToken::new()).await.unwrap();
   screen.done().await;
 
   sends_plan(&office, &room, tries_to_write(Some(NOT_NOW))).await;
@@ -292,7 +293,7 @@ async fn slash_plan_that_has_its_answer_is_told_so_to_whoever_goes_on_with_it() 
         office.cast.plays(CLAUDE, lost());
       }
       office.cast.plays(goes_on, tries_to_write(None));
-      room.try_again(&with(goes_on)).await.unwrap();
+      room.try_again(&with(goes_on), &CancellationToken::new()).await.unwrap();
       screen.done().await;
       let office::Given { prompt, session, .. } = office.cast.last();
       assert_eq!(session, None);
@@ -621,7 +622,7 @@ async fn slash_skill_is_told_again_to_whoever_takes_over_and_named_to_whoever_co
     .unwrap();
   screen.until(|what| matches!(what, What::Ended(_))).await;
   office.cast.plays(CODEX, says("x", "Released."));
-  room.try_again(&with(CODEX)).await.unwrap();
+  room.try_again(&with(CODEX), &CancellationToken::new()).await.unwrap();
   screen.done().await;
   assert!(office.cast.last().prompt.contains("<skill>\nTag it as v2.\n</skill>"));
   office.cast.plays(CLAUDE, says("c", "I see."));

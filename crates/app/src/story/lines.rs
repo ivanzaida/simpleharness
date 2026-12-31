@@ -1,3 +1,4 @@
+mod deciding;
 pub mod event;
 pub mod lane;
 mod rows;
@@ -17,8 +18,10 @@ use simpleharness_link::task::Task;
 use simpleharness_link::turn::ToolAnswer;
 use simpleharness_link::woken::Untold;
 
+use crate::chat::approval::can_be_compared;
 use crate::story::context::Contexts;
 use crate::story::helpers::{Helping, Order};
+use crate::story::lines::deciding::Deciding;
 use crate::story::lines::event::{Event, News};
 use crate::story::lines::lane::Lane;
 use crate::story::lines::thinking::Activity;
@@ -46,6 +49,7 @@ struct Chat {
   scripts: BTreeMap<u64, Running>,
   finished_commands: HashMap<u64, ScriptPlace>,
   asked: BTreeMap<u64, Arc<Asked>>,
+  deciding: Option<Deciding>,
   contexts: Contexts,
   commands: HashMap<u32, Word>,
   has_new_command: bool,
@@ -210,6 +214,11 @@ impl SoFar {
       .collect();
     keep(&mut told.helpers, helpers);
     keep(&mut told.asked, chat.asked.values().cloned().collect());
+    let decided = chat.deciding.as_ref().map(|deciding| &deciding.decided);
+    if told.decided.as_deref() != decided {
+      told.decided = decided.cloned().map(Arc::new);
+    }
+    told.turn = chat.lane.turn();
     let context = chat.contexts.told();
     if told.context != context {
       told.context = context;
@@ -302,6 +311,9 @@ impl Chat {
     }
     if let News::Woken { mail, .. } = &event.news {
       mail.iter().for_each(|mail| self.has_mail(mail));
+    }
+    if let Some(deciding) = &mut self.deciding {
+      deciding.hears(event);
     }
     match &event.news {
       News::Begun(by, _) => self.begins(number, at, by),
@@ -559,7 +571,7 @@ impl Chat {
 
   fn begins(&mut self, number: u64, at: u64, by: &Begun) {
     self.contexts.begins(by);
-    self.lane.begins(by, at);
+    self.lane.begins(number, by, at);
     if !self.lane.goes_on_after_check() {
       self.lane.answers(number, Key::Entry(number), by);
     }
@@ -582,6 +594,9 @@ impl Chat {
     let Some(asked) = self.asked.remove(&question) else {
       return;
     };
+    if can_be_compared(&asked.question) {
+      self.deciding = Some(Deciding::new(asked.clone(), reply.map(Arc::as_ref)));
+    }
     let lane = if let Some(running) = asked
       .who
       .script

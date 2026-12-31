@@ -4,13 +4,14 @@ use lurq::app::App;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::theme::{IconSize, ShadowStyle};
-use lurq::components::{self, Row, Stack, Text};
-use lurq::layout::{Alignment, StackAlignment};
+use lurq::components::{self, Row, Text};
+use lurq::layout::Alignment;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element, HitTestBehavior};
 use lurq::ui::{Button, ButtonShape, ButtonSize};
 
 use super::Reach;
+use super::ring::in_a_ring;
 use crate::controls::{edge, keyed, main, quiet, symbol};
 use crate::i18n::{Part, Words, parts};
 use crate::keys::IS_A_MAC;
@@ -261,15 +262,12 @@ impl Lead {
   }
 
   fn drawn(self, agent: &str) -> Element {
-    let of_the_agent = symbol(agent_symbol(agent));
     match self {
-      Self::Symbol => of_the_agent.into(),
-      Self::SymbolInARing => Stack::new()
-        .size(self.side(), self.side())
-        .stack_align(StackAlignment::Center)
-        .child(icon("loader-circle").size(self.side()).color(Shade::Soft).spin(true))
-        .child(of_the_agent.size(IconSize::Xs))
-        .into(),
+      Self::Symbol => symbol(agent_symbol(agent)).into(),
+      Self::SymbolInARing => {
+        let ring = icon("loader-circle").size(self.side()).color(Shade::Soft).spin(true);
+        in_a_ring(agent, IconSize::Xs, self.side(), [ring.into()]).into()
+      }
       Self::Pause => symbol("pause").size(IconSize::Sm).into(),
       Self::Dot => Mark::Needs.into(),
     }

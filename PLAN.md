@@ -239,6 +239,9 @@ get the same approval check and log. The built-in tools are always on. A server 
   and a chat that begins from it takes it along. "74 tools on" counts what is on there.
 - **On the page MCP servers**, for all chats: those there are, also where it was switched otherwise before, and those that come.
 
+One that is off there and on in a chat is connected for that chat alone, while the chat is open, at work or waits with a planned
+message. An agent that calls a server that is off in its chat is told so.
+
 - On the web (streamable HTTP): an address and any number of headers. A server that needs a sign-in opens it in your
   browser. Its row waits for you there and can be cancelled; once you are signed in, the opened row has "Sign out". For a server
   that wants a client you registered yourself, there are fields for client ID, secret and scopes.
@@ -416,7 +419,10 @@ movement stays where it is.
   together with its distance to what is below. A card that gets longer goes to its new height. What a chat has already as it is opened is
   there at once, and so is all of it for whoever has scrolled up.
 - The pane with a proposed change opens by itself once and stays until the turn is over, you close it or open another one. A further
-  change only changes what is in it.
+  change only changes what is in it, and between two it shows what became of the last one: "by Codex" once it is applied, "not
+  applied" if it was denied or failed. Closed or replaced by you it does not come back in this turn, but the approval opens it.
+  Opened by you it also stays after the turn. For a helper that works on after the turn it stays until the helper is done. What
+  stood there before comes back after it, and a page that an agent opens takes its place once nobody has to decide any more.
 - Chats in the sidebar stand in the order in which you last wrote in them, or began them. What an agent does shows in the mark alone,
   and under the pointer no row changes its place.
 - The message box of a new chat is as wide as that of any other, and glides to its place below as the first message goes. The heading
@@ -539,8 +545,8 @@ What the screens share:
     right up to its edge. Its scroll bar goes down past the box, and the wheel scrolls it over the box as well, unless the text in the
     box can scroll.
   - Scrolled up, a round button above the message box leads back to the end. While an agent works three dots move in it, in the
-    colour of that agent as in the chat, and else, and always under the mouse, it has an arrow. A blue mark on it says that an answer
-    has come since, until you are at the end.
+    colour of that agent as in the chat, and else, and always under the mouse, it has an arrow. While an agent works the arrow has the
+    colour of the dots. A blue mark on it says that an answer has come since, until you are at the end.
     The dots hop one after the other, as those in the chat do. They stand still where Windows shows no animations.
   - An agent can show a picture of the project or a trusted folder in a reply or a proposed plan with
     `![Desert](design/desert.png)`: as large as one of a message, in its place, its name below it. Several stand in a row, each
@@ -682,11 +688,11 @@ What the screens share:
 - Approval: one row above the message box with what is asked, Deny and Allow. Ctrl+Enter allows once, and for a message to
   another chat the message and its answer; Enter always belongs to the message box.
   - You always see all of it before you allow it: the row grows for what is sent to a server's tool, and an edit opens
-    in the changes pane, its file marked "not applied yet". A long command stands folded to its first two lines and its
-    last line, with a quiet "Show 9 more lines" control between them, so what it does at the end is seen without
-    scrolling. The control opens the lines between; the row takes at most half the window, then its text scrolls while
-    Deny and Allow stay in view. Only of texts of more than 16 MB together the row says how much is left out, and they
-    can be allowed all the same.
+    in the changes pane, its file marked "not applied yet" until the change is made. A long command stands folded to its
+    first two lines and its last line, with a quiet "Show 9 more lines" control between them, so what it does at the end
+    is seen without scrolling. The control opens the lines between; the row takes at most half the window, then its text
+    scrolls while Deny and Allow stay in view. Only of texts of more than 16 MB together the row says how much is left
+    out, and they can be allowed all the same.
   - When a helper asks, the row names it as its list does: "routes · DeepSeek". Questions of several come one at a time, with how many
     wait behind: "2 more wait".
   - The arrow beside Allow names what else you can allow in this chat: exactly this command, this file, this tool, or all

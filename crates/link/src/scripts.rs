@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::approval::{FileChange, Mode};
 use crate::commands::Whose;
 use crate::question::ChoiceOption;
+use crate::server::Switches;
 use crate::told::Told;
 use crate::turn::Step;
 
@@ -240,7 +241,12 @@ pub enum ScriptAnswer {
 #[serde(rename_all = "snake_case")]
 pub enum ForWindow {
   Fill(String),
-  OpenChat { project: String, text: String },
+  OpenChat {
+    project: String,
+    text: String,
+    #[serde(default, skip_serializing_if = "Switches::is_empty")]
+    servers: Switches,
+  },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

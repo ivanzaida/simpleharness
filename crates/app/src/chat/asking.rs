@@ -1,5 +1,5 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lurq::app::component::Component;
@@ -19,8 +19,8 @@ use crate::chat::proposed_plan::{PlanCard, PlanCardProps};
 use crate::chat::question::{QuestionCard, QuestionCardProps};
 use crate::desk::Desk;
 use crate::known::{Known, OpenChat};
-use crate::place::{Pane, Places, Side};
-use crate::story::{Asked, Key};
+use crate::place::{Places, Proposes, Side};
+use crate::story::{Asked, Helper, Key, Line, Run, Says};
 
 const STAYS: Duration = Duration::from_millis(400);
 
@@ -233,21 +233,35 @@ fn helper_and_agent(words: &Words, chat: &OpenChat, who: &Who) -> Option<Arc<str
 
 /// For the desk. As an effect of the row it would write while the page is built, and all around the row would be built twice.
 #[must_use = "it holds only as long as this is kept"]
-pub fn opens_what_is_proposed(known: Known, side: Side) -> Effect {
-  let before = Mutex::new(None);
+pub fn follows_what_is_proposed(known: Known, side: Side) -> Effect {
   Effect::new(move || {
     let chat = known.shown().get();
-    let asked = oldest(&chat);
-    let now = asked.as_ref().map(|asked| (chat.identity, asked.number));
-    // One that the person has closed stays closed while others come after it.
-    let is_new = {
-      let mut before = before.lock().unwrap_or_else(PoisonError::into_inner);
-      std::mem::replace(&mut *before, now) != now
-    };
-    if let Some(asked) = asked.filter(|asked| is_new && can_be_compared(&asked.question)) {
-      side.open(Pane::Proposed { question: asked.number });
-    }
+    let (asked, decided) = (chat.asked.get(), chat.decided.get());
+    let next = first(&asked).filter(|asked| can_be_compared(&asked.question));
+    side.follows(&Proposes {
+      chat: chat.identity,
+      open: asked.iter().map(|asked| asked.number).collect(),
+      next: next.map(|asked| asked.number),
+      decided: decided.as_ref().map(|decided| decided.asked.number),
+      turn: chat.turn.get(),
+      outlives_turn: decided.is_some_and(|decided| outlives_the_turn(&chat, &decided.asked.who)),
+    });
   })
+}
+
+fn outlives_the_turn(chat: &OpenChat, who: &Who) -> bool {
+  if let Some(script) = &who.script {
+    let is_its_run = |run: &Run| run.script.run == script.run && run.end.is_none();
+    let runs = |line: &Arc<Line>| matches!(&line.says, Says::Script(run) if is_its_run(run));
+    if chat.lines.with(|lines| lines.iter().rev().any(runs)) {
+      return true;
+    }
+  }
+  let Some(number) = who.helper else {
+    return false;
+  };
+  let is_at_work = |helper: &Arc<Helper>| helper.number == number && !helper.is_over();
+  chat.helpers.with(|helpers| helpers.iter().any(is_at_work))
 }
 
 pub fn script_name(words: &Words, chat: &OpenChat, script: &simpleharness_link::scripts::Script) -> Arc<str> {
