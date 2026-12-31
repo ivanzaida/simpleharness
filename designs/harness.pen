@@ -121595,7 +121595,7 @@
                                     "mode": "light"
                                   },
                                   "width": 480,
-                                  "height": 531,
+                                  "height": 576,
                                   "fill": "$panel",
                                   "layout": "vertical",
                                   "clip": true,
@@ -122493,7 +122493,7 @@
                                   "x": 0,
                                   "y": 0,
                                   "width": 480,
-                                  "height": 531,
+                                  "height": 576,
                                   "cornerRadius": [
                                     0,
                                     0,
