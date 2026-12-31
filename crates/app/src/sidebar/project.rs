@@ -324,9 +324,6 @@ impl Component for ChatsOfProject {
       ctx.scroll_into_view(&self.folded);
       ctx.focus(&extent.more);
     }
-    if extent.onward.asked().waits_for().is_some() {
-      self.near.ends_folding();
-    }
     let shown = chats.len().min(most);
     let links = Links {
       folder: ctx.props::<ProjectProps>().folder.clone(),
@@ -339,6 +336,9 @@ impl Component for ChatsOfProject {
     let list = self.near.list_that_fades(&chats, until_folded, fading, |chat| {
       Element::component_keyed::<ListedChat>(chat.to_string(), chat)
     });
+    if let Some(chat) = extent.onward.asked().waits_for() {
+      self.near.scrolls_to(ctx, chat);
+    }
     let high = shown as f32 * height::LINE;
     let list = reaches("list", extent.turns.get(), high, list, self.on_there.clone());
     let with_its_lines = height::LINE + high + if links.hidden.is_some() { height::LINE } else { 0.0 };

@@ -5,6 +5,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use lurq::core::Effect;
 use simpleharness::desk::Desk;
 use simpleharness_link::messages::Ask;
+use simpleharness_ui::motion::FOLDS;
 use simpleharness_ui::screen::PATIENCE;
 
 use super::*;
@@ -78,6 +79,131 @@ fn sidebar_leads_the_focus_on_from_a_chat_that_goes() {
     }
     assert_eq!(page(&screen), shown, "{item}");
   }
+}
+
+fn all_of_60(stage: &Stage) -> Screen<'_> {
+  let mut screen = Screen::on(stage);
+  screen.settle();
+  screen.click(&format!("{}-show-more", project(PHOTO_SORTER)));
+  screen.settle();
+  screen.scroll("sidebar", -100_000.0);
+  screen.leave();
+  screen.settle();
+  screen
+}
+
+fn archives(screen: &mut Screen, id: ChatId) {
+  goes_to(screen, &format!("{}-more", chat(id)));
+  screen.key("Enter");
+  screen.settle();
+  while screen.focus().as_deref() != Some("chat-archive") {
+    screen.key("Down");
+  }
+  screen.hold_still();
+  screen.key("Enter");
+  screen.settle();
+}
+
+#[test]
+fn sidebar_folds_a_chat_quietly_while_the_focus_is_led_on() {
+  for is_still in [false, true] {
+    let stage = Stage::with(of_one_project(60));
+    let mut screen = all_of_60(&stage);
+    if is_still {
+      screen.reduce_motion();
+    }
+    let next = chat(1003);
+    let from = screen.bounds(&next).y;
+    let heading = screen.bounds(&project(PHOTO_SORTER)).y;
+    archives(&mut screen, 1002);
+    assert_eq!(screen.focus(), Some(next.clone()));
+    if !is_still {
+      assert_eq!(screen.bounds(&next).y, from, "it only begins");
+      screen.after(FOLDS / 2);
+      let half = screen.bounds(&next).y;
+      assert!(half < from && half > from - 32.0, "{half} of {from}");
+      screen.after(FOLDS / 2);
+    }
+    assert_eq!(screen.bounds(&next).y, from - 32.0);
+    assert_eq!(screen.bounds(&project(PHOTO_SORTER)).y, heading, "it is not scrolled");
+    screen.rest();
+    assert_eq!(screen.bounds(&next).y, from - 32.0);
+  }
+}
+
+#[test]
+fn sidebar_scrolls_to_the_chat_that_gets_the_focus_only_as_far_as_it_is_out_of_view_in_the_end() {
+  let (gone, next) = (1030, 1031);
+  for is_still in [false, true] {
+    // How far below the top of the view the next one stands before the fold, or below its bottom.
+    let places = [
+      (true, 16.0),
+      (true, -16.0),
+      (true, -200.0),
+      (false, -16.0),
+      (false, 10.0),
+      (false, 200.0),
+    ];
+    for (is_top, beyond) in places {
+      let stage = Stage::with(of_one_project(60));
+      let mut screen = all_of_60(&stage);
+      if is_still {
+        screen.reduce_motion();
+      }
+      let top = screen.bounds(&project(PHOTO_SORTER)).y;
+      let bottom = screen.bounds("sidebar-settings").y;
+      let wanted = if is_top { top } else { bottom } + beyond;
+      goes_to(&mut screen, &chat(gone));
+      let down = screen.bounds(&chat(next)).y - wanted;
+      screen.scroll("sidebar", down);
+      screen.leave();
+      screen.hold_still();
+      let from = screen.bounds(&project(PHOTO_SORTER)).y;
+      let ends = screen.bounds(&chat(next)).y - 32.0;
+      stage.change(|world| world.chats.retain(|chat| chat.listed.id != gone));
+      screen.until("the focus is led on", |screen| screen.focus() == Some(chat(next)));
+      screen.settle();
+      let case = format!("{is_top} {beyond} {is_still}");
+      let scrolls = if ends < top {
+        ends - top
+      } else {
+        (ends + 32.0 - bottom).max(0.0)
+      };
+      let heading = screen.bounds(&project(PHOTO_SORTER)).y;
+      assert!(
+        (from - scrolls - heading).abs() < 1.0,
+        "{case}: {from}, {scrolls}, {heading}"
+      );
+      screen.rest();
+      assert_eq!(screen.bounds(&project(PHOTO_SORTER)).y, heading, "{case}: only once");
+      let row = screen.bounds(&chat(next));
+      let is_in_view = row.y > top - 1.0 && row.y + row.height < bottom + 1.0;
+      assert!(is_in_view, "{case}: {row:?} in {top}..{bottom}");
+    }
+  }
+}
+
+#[test]
+fn sidebar_scrolls_to_a_chat_of_the_next_project_where_the_fold_above_leaves_it() {
+  let mut world = of_one_project(60);
+  world.settings.projects.insert(0, with_nothing(FERRY_TIMES.to_owned()));
+  world
+    .chats
+    .extend([1, 2].map(|id| done(id, FERRY_TIMES, "Above", id * DAY)));
+  let stage = Stage::with(world);
+  let mut screen = all_of_60(&stage);
+  let top = screen.bounds(&project(FERRY_TIMES)).y;
+  goes_to(&mut screen, &chat(2));
+  let down = screen.bounds(&chat(1000)).y - top - 16.0;
+  screen.scroll("sidebar", down);
+  screen.leave();
+  screen.hold_still();
+  stage.change(|world| world.chats.retain(|chat| chat.listed.id != 2));
+  screen.until("the focus is led on", |screen| screen.focus() == Some(chat(1000)));
+  screen.settle();
+  assert_eq!(screen.bounds(&chat(1000)).y, top + 32.0, "it still folds");
+  screen.rest();
+  assert_eq!(screen.bounds(&chat(1000)).y, top);
 }
 
 #[test]

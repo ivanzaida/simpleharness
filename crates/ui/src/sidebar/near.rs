@@ -1,11 +1,12 @@
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{ElementRef, Memo, Ref, Signal};
+use lurq::core::{ElementRef, ElementRefMut, Memo, Ref, Signal};
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 
 use super::ALL;
 use crate::motion::{Fades, Shift, Shown, folds_away, takes_a_place, unfolds};
@@ -23,24 +24,80 @@ const UNSEEN: Shown = Shown {
 };
 
 #[derive(Clone)]
-pub(super) struct View(pub ElementRef);
+pub(super) struct View {
+  view: ElementRef,
+  content: ElementRef,
+  above: ElementRefMut,
+  top: ElementRef,
+  lists: Arc<Mutex<Vec<List>>>,
+}
+
+struct List {
+  at: ElementRef,
+  order: Weak<Mutex<Order>>,
+}
+
+impl View {
+  pub fn of(view: ElementRef) -> Self {
+    Self {
+      view,
+      content: ElementRef::new(),
+      above: ElementRefMut::new(),
+      top: ElementRef::new(),
+      lists: Arc::default(),
+    }
+  }
+
+  pub fn around(&self, rows: Column) -> Column {
+    let top = Column::new()
+      .absolute_position(0.0, 0.0)
+      .size(0.0, 0.0)
+      .overflow_visible()
+      .pointer_events_none()
+      .child(
+        Column::new()
+          .height(0.0)
+          .flex_shrink(0.0)
+          .ref_element(self.above.clone()),
+      )
+      .child(Column::new().size(0.0, 0.0).ref_element(self.top.clone()));
+    rows.ref_element(self.content.clone()).child(top)
+  }
+
+  fn folds_above(&self, list: &ElementRef) -> f32 {
+    let mut lists = self.lists.lock().unwrap_or_else(PoisonError::into_inner);
+    lists.retain(|other| other.order.strong_count() > 0);
+    let above = lists
+      .iter()
+      .filter(|other| other.at.is_attached() && other.at.y() < list.y());
+    let orders = above.filter_map(|other| other.order.upgrade());
+    orders
+      .map(|order| order.lock().unwrap_or_else(PoisonError::into_inner).still_folds())
+      .sum()
+  }
+}
 
 /// Its rows are as high as a line, or those that are not built leave them in the wrong place.
 pub struct Near {
-  view: ElementRef,
+  view: View,
   list: ElementRef,
   rows: Ref<usize>,
   near: Signal<Range<isize>>,
   kept: Memo<BTreeSet<usize>>,
-  order: Mutex<Order>,
+  order: Arc<Mutex<Order>>,
   _watching: Watching,
 }
 
 impl Near {
   pub fn keeping_out_of_view(ctx: &mut Ctx, places: impl Fn() -> Vec<usize> + Send + Sync + 'static) -> Self {
-    let View(view) = ctx.use_context::<View>().expect("such a list stands in a sidebar");
+    let around = ctx.use_context::<View>().expect("such a list stands in a sidebar");
     // Where the list stands is known once it is laid out, which is still before anybody sees it.
     let (list, rows, near) = (ElementRef::new(), Ref::new(0), Signal::new(0..0));
+    let (view, order) = (around.view.clone(), Arc::<Mutex<Order>>::default());
+    around.lists.lock().unwrap_or_else(PoisonError::into_inner).push(List {
+      at: list.clone(),
+      order: Arc::downgrade(&order),
+    });
     let watching = Watching::default();
     watching.watches_only([&view, &list], {
       let (view, list, rows, near) = (view.clone(), list.clone(), rows.clone(), near.clone());
@@ -62,12 +119,12 @@ impl Near {
       })
     };
     Self {
-      view,
+      view: around,
       list,
       rows,
       near,
       kept,
-      order: Mutex::default(),
+      order,
       _watching: watching,
     }
   }
@@ -77,10 +134,26 @@ impl Near {
     self.list_that_fades(all, most, None, row)
   }
 
-  /// What is scrolled to would be moved out of view by what still folds above it.
-  pub fn ends_folding(&self) {
-    let mut order = self.order.lock().unwrap_or_else(PoisonError::into_inner);
-    order.gone.clear();
+  /// For the row that gets the focus in this render: lurq scrolls to where that stands now, and not to where it will once all has
+  /// folded. Of two requests this one has the last word.
+  pub fn scrolls_to(&self, ctx: &Ctx, row: u64) {
+    let order = self.order.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(place) = order.place_in_the_end(row) else {
+      return;
+    };
+    drop(order);
+    let View {
+      view,
+      content,
+      above,
+      top,
+      ..
+    } = &self.view;
+    let from_top = self.list.y() - self.view.folds_above(&self.list) + place - view.y();
+    let too_low = (from_top + height::LINE - view.height()).max(0.0);
+    let scrolls = if from_top < 0.0 { from_top } else { too_low };
+    above.set_size(None, Some(Dimension::Px(view.y() - content.y() + scrolls)));
+    ctx.scroll_into_view_start(top);
   }
 
   pub fn list_that_fades(
@@ -136,8 +209,9 @@ impl Near {
   }
 
   fn in_sight(&self) -> Range<f32> {
-    let top = self.view.y() - self.list.y();
-    top..top + self.view.height()
+    let view = &self.view.view;
+    let top = view.y() - self.list.y();
+    top..top + view.height()
   }
 }
 
@@ -250,6 +324,20 @@ impl Order {
   fn is_moved_at(&self, row: u64) -> bool {
     let has_gone_behind = self.gone.iter().any(|gone| gone.behind == Some(row));
     has_gone_behind || self.built.get(&row).is_some_and(Built::is_opening)
+  }
+
+  fn still_folds(&self) -> f32 {
+    let gone: f32 = self.gone.iter().map(|gone| gone.built.height()).sum();
+    let opening = self.built.values().filter(|built| built.is_opening());
+    gone - opening.map(|built| height::LINE - built.height()).sum::<f32>()
+  }
+
+  fn place_in_the_end(&self, row: u64) -> Option<f32> {
+    let above = self.all.iter().take(self.most).position(|other| *other == row)?;
+    let heights = self.all[..above]
+      .iter()
+      .map(|row| self.height_of(*row).max(height::LINE));
+    Some(heights.sum())
   }
 
   fn height_of(&self, row: u64) -> f32 {
