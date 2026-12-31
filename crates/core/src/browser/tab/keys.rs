@@ -16,7 +16,6 @@ pub struct Pressed {
   key: Key,
 }
 
-/// What a key does that a page does not get, or that a browser does with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OfTheBrowser {
   Back,
