@@ -9,7 +9,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::motion::{
-  self, FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, TAKES_A_PLACE, folds_away, grows, room_above,
+  self, FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, TAKES_A_PLACE, fades_away, folds_away, grows, room_above,
   room_beside, unfolds,
 };
 use simpleharness_ui::step::{Opens, State, step};
@@ -55,7 +55,17 @@ fn draw(ctx: &mut Ctx) -> Element {
         "A step opens with it",
         ctx.mount_keyed::<Tried>("step", of(Part::Step)),
       ),
-    part(ctx, "motion::grows", "It is as high as its text", Part::Grows),
+    component("motion::grows")
+      .within(
+        COLUMN,
+        "It is as high as its text",
+        ctx.mount_keyed::<Tried>("motion::grows", of(Part::Grows)),
+      )
+      .within(
+        COLUMN,
+        "What is large comes from nothing, as a plan does",
+        ctx.mount_keyed::<Tried>("comes", of(Part::Comes)),
+      ),
     part(
       ctx,
       "motion::room_above",
@@ -64,6 +74,12 @@ fn draw(ctx: &mut Ctx) -> Element {
     ),
     part(ctx, "motion::room_beside", "The same to the side", Part::Beside),
     part(ctx, "motion::folds_away", "What is gone folds away once", Part::Away),
+    part(
+      ctx,
+      "motion::fades_away",
+      "What is gone fades over what comes in its place",
+      Part::Fades,
+    ),
   ];
   Column::new()
     .width(ALL)
@@ -82,9 +98,11 @@ enum Part {
   Unfolds,
   Step,
   Grows,
+  Comes,
   Above,
   Beside,
   Away,
+  Fades,
 }
 
 #[derive(Clone, PartialEq)]
@@ -139,6 +157,13 @@ impl Component for Tried {
         };
         grows("it", sheet(says, 0.0)).into()
       }
+      Part::Comes if is_on => grows("it", sheet("It has come", HIGH))
+        .within(TAKES_A_PLACE)
+        .comes(Some(1))
+        .fades(true)
+        .into(),
+      Part::Fades if is_on => fades_away("it", sheet("It was here", 0.0)),
+      Part::Comes | Part::Fades => Column::new().into(),
       Part::Above => Column::new()
         .width(ALL)
         .child(room_above("it", distance))

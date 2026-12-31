@@ -31,6 +31,7 @@ pub struct PlanLineProps {
 pub struct PlanLine {
   folding: Folding,
   reading: Option<Reading>,
+  worked: Ref<Option<bool>>,
 }
 
 impl Component for PlanLine {
@@ -40,6 +41,7 @@ impl Component for PlanLine {
     Self {
       folding: Folding::new(),
       reading: ctx.use_context(),
+      worked: Ref::new(None),
     }
   }
 
@@ -47,7 +49,10 @@ impl Component for PlanLine {
     let PlanLineProps { chat, key, plan } = ctx.props::<PlanLineProps>().clone();
     let is_open = self.folding.is_open(&chat, key, plan.works);
     let is_away = |reading: &Reading| reading.is_away().get_untracked();
-    let moves = self.folding.was_pressed(is_open) || !self.reading.as_ref().is_some_and(is_away);
+    // Once its turn is over it is another line in another place, and its frame goes where it stood.
+    let is_another = self.worked.get().is_some_and(|worked| worked != plan.works);
+    self.worked.set(Some(plan.works));
+    let moves = !is_another && (self.folding.was_pressed(is_open) || !self.reading.as_ref().is_some_and(is_away));
     let done = plan.steps.iter().filter(|step| step.state == PlanState::Done).count();
     let words = Words::of(ctx);
     let shown = plan::Plan {
@@ -59,14 +64,37 @@ impl Component for PlanLine {
       on_press: self.folding.on_press(),
       moves,
     };
-    let around = if is_open { AROUND_ITS_FRAME } else { 0.0 };
-    Column::new()
-      .width(Dimension::Pct(100.0))
-      .overflow_visible()
-      .child(room_above("above-it", around).moves(moves))
-      .child(plan::plan(&words, shown))
-      .child(room_above("below-it", around).moves(moves))
+    stands(&words, shown)
   }
+}
+
+fn stands(words: &Words, plan: plan::Plan) -> Column {
+  let around = if plan.steps.is_some() { AROUND_ITS_FRAME } else { 0.0 };
+  let moves = plan.moves;
+  Column::new()
+    .width(Dimension::Pct(100.0))
+    .overflow_visible()
+    .child(room_above("above-it", around).moves(moves))
+    .child(plan::plan(words, plan))
+    .child(room_above("below-it", around).moves(moves))
+}
+
+pub fn stood_open(chat: &OpenChat, key: Key) -> bool {
+  is_open(chat.fold(key).get_untracked(), true)
+}
+
+pub fn leaving(ctx: &mut Ctx, chat: &OpenChat, key: Key, plan: &Plan, is_open: bool) -> Column {
+  let words = Words::of(ctx);
+  let shown = plan::Plan {
+    id: format!("leaving-plan-{key}").into(),
+    headline: plan.headline.clone(),
+    done: plan.steps.iter().filter(|step| step.state == PlanState::Done).count(),
+    all: plan.steps.len(),
+    steps: is_open.then(|| steps(&words, &Keys::of(ctx), chat, key, plan)),
+    on_press: Arc::new(|| {}),
+    moves: false,
+  };
+  stands(&words, shown).describe("a11y_hidden", "true")
 }
 
 #[derive(Clone, Copy, Default)]

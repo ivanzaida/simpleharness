@@ -24,7 +24,7 @@ use crate::chat::step::output::forget;
 use crate::chat::step::{StepLine, StepLineProps, thought};
 use crate::chat::title::TitleNow;
 use crate::chat::transcript::TranscriptProps;
-use crate::chat::transcript::reading::Reading;
+use crate::chat::transcript::reading::{Reading, WorkShown};
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat, lock};
 use crate::place::Pane;
@@ -204,25 +204,16 @@ impl Component for AtWorkLine {
       Some((Opens::Pane(_), _)) => Marks::Pane { is_open: false },
       _ => Marks::Below { is_open },
     };
-    let below = (is_open && opens == Marks::Below { is_open }).then(|| {
-      let lines = steps.iter().map(|line| {
-        let props = StepLineProps {
-          chat: of.chat.clone(),
-          helper: of.helper,
-          line: line.clone(),
-          nested: true,
-          is_said_above,
-        };
-        ctx.mount_keyed::<StepLine>(&line.key.to_string(), props)
-      });
-      let lines: Vec<_> = lines.collect();
-      let lines = Column::new()
-        .width(ALL)
-        .padding_left(if is_said_above { 0.0 } else { Space::Xl.px() })
-        .overflow_visible()
-        .spacing(Space::Sm)
-        .with_children(lines);
-      lines.into()
+    let shown_below: Vec<_> = steps
+      .iter()
+      .filter(|_| is_open && opens == Marks::Below { is_open })
+      .cloned()
+      .collect();
+    let below = (!shown_below.is_empty()).then(|| {
+      let lines = shown_below
+        .iter()
+        .map(|line| ctx.mount_keyed::<StepLine>(&line.key.to_string(), nested(&of, line, is_said_above)));
+      column_of_steps(is_said_above, lines.collect())
     });
     *lock(&self.shown) = Shown {
       work: Some(work.clone()),
@@ -258,6 +249,19 @@ impl Component for AtWorkLine {
       moves: self.pressed.get() == Some(opens.is_open()) || !is_away,
       words_pass_over: !is_away,
     };
+    if let Some(reading) = &self.reading {
+      reading.work_is(WorkShown {
+        line: drawn::AtWork {
+          // This is kept with the chat, and would keep the chat itself.
+          on_press: Arc::new(|| {}),
+          on_link: Arc::new(|_| {}),
+          below: None,
+          ..line.clone()
+        },
+        steps: shown_below,
+        is_said_above,
+      });
+    }
     Column::new()
       .width(ALL)
       .overflow_visible()
@@ -270,6 +274,52 @@ impl Component for AtWorkLine {
       self.hands_the_focus_on();
     }
   }
+}
+
+fn nested(of: &TranscriptProps, line: &Arc<Line>, is_said_above: bool) -> StepLineProps {
+  StepLineProps {
+    chat: of.chat.clone(),
+    helper: of.helper,
+    line: line.clone(),
+    nested: true,
+    is_said_above,
+  }
+}
+
+fn column_of_steps(is_said_above: bool, lines: Vec<Element>) -> Element {
+  Column::new()
+    .width(ALL)
+    .padding_left(if is_said_above { 0.0 } else { Space::Xl.px() })
+    .overflow_visible()
+    .spacing(Space::Sm)
+    .with_children(lines)
+    .into()
+}
+
+pub fn line_that_goes(words: &Words, work: &WorkShown) -> Element {
+  let line = drawn::AtWork {
+    id: format!("{}-goes", work.line.id).into(),
+    words_pass_over: false,
+    ..work.line.clone()
+  };
+  Column::new()
+    .width(ALL)
+    .describe("a11y_hidden", "true")
+    .child(drawn::at_work(words, line))
+    .into()
+}
+
+pub fn steps_that_go(of: &TranscriptProps, work: &WorkShown) -> Element {
+  let lines = work.steps.iter().map(|line| {
+    let props = nested(of, line, work.is_said_above);
+    Element::component_keyed::<StepLine>(line.key.to_string(), props)
+  });
+  Column::new()
+    .width(ALL)
+    .padding_top(Space::Sm)
+    .describe("a11y_hidden", "true")
+    .child(column_of_steps(work.is_said_above, lines.collect()))
+    .into()
 }
 
 async fn asks_at(mut next: watch::Receiver<Option<u64>>, clock: Clock, asks_again: Signal<u64>) {

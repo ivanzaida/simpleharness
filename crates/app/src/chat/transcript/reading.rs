@@ -6,12 +6,13 @@ use lurq::app::ctx::{Ctx, FrameCallback};
 use lurq::app::events::ScrollEvent;
 use lurq::components::VirtualizedList;
 use lurq::core::{ElementRef, Signal};
+use simpleharness_ui::at_work::AtWork;
 use simpleharness_ui::controls::scrolled::{NEAR, Scrolled, WheelWithin};
-use simpleharness_ui::motion::{LONGEST, Shown, ShownNow};
+use simpleharness_ui::motion::{LEAST, LONGEST, Shown, ShownNow};
 use simpleharness_ui::signals::set;
 
 use crate::known::lock;
-use crate::story::Key;
+use crate::story::{Key, Line};
 
 /// As much as is free below the last block at the end. The button that leads there is lower.
 const BELOW_WHAT_OPENS: f32 = 72.0;
@@ -31,6 +32,7 @@ struct Inner {
   turns: Signal<u64>,
   frames: Mutex<Option<FrameCallback>>,
   kept: Mutex<Kept>,
+  plan_seen: ShownNow,
 }
 
 struct Kept {
@@ -44,6 +46,22 @@ struct Kept {
   words: HashMap<u64, WordsCome>,
   beside_words: HashMap<Key, f32>,
   folded: Option<Folded>,
+  opens: HashMap<Key, u64>,
+  opened_so_far: u64,
+  work: Option<WorkShown>,
+  work_goes: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct WorkShown {
+  pub line: AtWork,
+  pub steps: Vec<Arc<Line>>,
+  pub is_said_above: bool,
+}
+
+pub struct WorkGoes {
+  pub work: WorkShown,
+  pub high: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -128,7 +146,12 @@ impl Default for Reading {
         words: HashMap::new(),
         beside_words: HashMap::new(),
         folded: None,
+        opens: HashMap::new(),
+        opened_so_far: 0,
+        work: None,
+        work_goes: None,
       }),
+      plan_seen: ShownNow::from(Shown::whole(0.0)),
     }))
   }
 }
@@ -227,7 +250,51 @@ impl Reading {
     {
       words.from = None;
     }
+    kept.opens.remove(&line);
     kept.heights.insert(line, height);
+  }
+
+  /// Until it is measured, or it would open once more when it is scrolled into view.
+  pub fn row_opens(&self, line: Key) {
+    let mut kept = self.lock();
+    kept.opened_so_far += 1;
+    let number = kept.opened_so_far;
+    kept.opens.insert(line, number);
+    kept.heights.insert(line, LEAST);
+  }
+
+  pub fn opening(&self, line: Key) -> Option<u64> {
+    self.lock().opens.get(&line).copied()
+  }
+
+  pub fn plan_seen(&self) -> &ShownNow {
+    &self.0.plan_seen
+  }
+
+  pub fn row_in_view(&self, line: Key) -> Option<f32> {
+    let (row, view) = (self.row(line)?, self.scrolled().region.bounds());
+    let at = row.bounds();
+    let is_in_view = row.is_attached() && at.y < view.y + view.height && at.y + at.height > view.y;
+    is_in_view.then_some(at.height)
+  }
+
+  pub fn work_is(&self, work: WorkShown) {
+    self.lock().work = Some(work);
+  }
+
+  /// `name` is that of the row which comes in its place.
+  pub fn work_goes(&self, name: String) {
+    self.lock().work_goes = Some(name);
+  }
+
+  pub fn takes_the_work_that_goes(&self, name: &str) -> Option<WorkGoes> {
+    let high = self.row_in_view(Key::AtWork);
+    let mut kept = self.lock();
+    kept.work_goes.take_if(|goes| goes == name)?;
+    Some(WorkGoes {
+      work: kept.work.take()?,
+      high: high?,
+    })
   }
 
   pub fn heights(&self, tells: impl FnOnce(&HashMap<Key, f32>)) {
@@ -242,6 +309,8 @@ impl Reading {
   pub fn comes_back(&self) {
     let mut kept = self.lock();
     kept.opened = None;
+    kept.opens.clear();
+    kept.work_goes = None;
     kept.rows.clear();
     kept.stays = None;
     self.scrolled().scroll.set_sticks_to_end(true);

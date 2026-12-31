@@ -15,6 +15,7 @@ use simpleharness_ui::under_message::HIGH;
 use simpleharness_ui::waiting::Holds;
 
 use super::acts::Standing;
+use super::changes::{Changes, LeavingPlan};
 use super::end::{ToTheEnd, ToTheEndProps};
 use super::reading::Reading;
 use super::row::{BETWEEN_PARTS, LineRow, OnPress, ROW, ROW_OF_A_STEP, RowProps, about, about_text, leads_there};
@@ -93,6 +94,7 @@ pub enum Item {
     under: Under,
   },
   Unread(Arc<Waiting>, bool, Option<Holds>),
+  LeavingPlan(Arc<LeavingPlan>),
   Bottom(f32),
   RoomBehindTheBox {
     more: f32,
@@ -107,6 +109,7 @@ impl Item {
       Self::AtWork { .. } => Some(Key::AtWork),
       Self::Thought { first, part, .. } => Some(Key::Thought(*first, *part)),
       Self::FoldsAboveTheWork { .. }
+      | Self::LeavingPlan(_)
       | Self::Under { .. }
       | Self::Unread(..)
       | Self::Bottom(_)
@@ -125,7 +128,11 @@ impl Item {
         line: None,
       }),
       Self::FoldsAboveTheWork { head, .. } => head.map(|of| Part { of, line: None }),
-      Self::Unread(..) | Self::Bottom(_) | Self::RoomBehindTheBox { .. } | Self::RoomAbove(_) => None,
+      Self::Unread(..)
+      | Self::LeavingPlan(_)
+      | Self::Bottom(_)
+      | Self::RoomBehindTheBox { .. }
+      | Self::RoomAbove(_) => None,
     }
   }
 
@@ -138,6 +145,7 @@ impl Item {
       Self::AtWork { .. }
       | Self::Thought { .. }
       | Self::FoldsAboveTheWork { .. }
+      | Self::LeavingPlan(_)
       | Self::Bottom(_)
       | Self::RoomBehindTheBox { .. }
       | Self::RoomAbove(_) => None,
@@ -150,6 +158,7 @@ impl Item {
       Self::AtWork { .. } => Key::AtWork.to_string(),
       Self::Thought { first, part, .. } => Key::Thought(*first, *part).to_string(),
       Self::FoldsAboveTheWork { first, .. } => format!("folds-{first}"),
+      Self::LeavingPlan(leaves) => format!("leaving-plan-{}", leaves.number),
       Self::Under { under, .. } => under.id(),
       Self::Unread(row, ..) => format!("unread-{}", row.number),
       Self::Bottom(_) => "bottom".to_owned(),
@@ -183,6 +192,7 @@ impl Item {
         known.unwrap_or(above + about.content + below)
       }
       Self::FoldsAboveTheWork { high, below, .. } => high + below,
+      Self::LeavingPlan(leaves) => leaves.from.high,
       Self::Under { above, .. } => above + HIGH,
       Self::Unread(..) => BETWEEN_BLOCKS + ROW_BELOW,
       Self::Bottom(height) | Self::RoomAbove(height) => *height,
@@ -216,6 +226,7 @@ impl Item {
     match self {
       Self::Line { below, .. } | Self::Thought { below, .. } | Self::FoldsAboveTheWork { below, .. } => Some(below),
       Self::AtWork { .. }
+      | Self::LeavingPlan(_)
       | Self::Under { .. }
       | Self::Unread(..)
       | Self::Bottom(_)
@@ -231,7 +242,11 @@ impl Item {
       | Self::Thought { above, .. }
       | Self::Under { above, .. }
       | Self::Bottom(above) => Some(above),
-      Self::FoldsAboveTheWork { .. } | Self::Unread(..) | Self::RoomBehindTheBox { .. } | Self::RoomAbove(_) => None,
+      Self::FoldsAboveTheWork { .. }
+      | Self::LeavingPlan(_)
+      | Self::Unread(..)
+      | Self::RoomBehindTheBox { .. }
+      | Self::RoomAbove(_) => None,
     }
   }
 
@@ -286,6 +301,7 @@ impl PartialEq for Item {
       (Self::Unread(a, asking, held), Self::Unread(b, other, other_held)) => {
         (a, asking, held) == (b, other, other_held)
       }
+      (Self::LeavingPlan(one), Self::LeavingPlan(two)) => Arc::ptr_eq(one, two),
       (Self::Bottom(one), Self::Bottom(two))
       | (Self::RoomAbove(one), Self::RoomAbove(two))
       | (Self::RoomBehindTheBox { more: one }, Self::RoomBehindTheBox { more: two }) => one == two,
@@ -649,6 +665,7 @@ impl Component for Lines {
       };
       let room_above = reading.room_above().clone();
       let (estimates, reading) = (Mutex::new(Estimates::default()), reading.clone());
+      let (changes, theme) = (Mutex::new(Changes::default()), ctx.app_ref().theme().clone());
       ctx.memo(move || {
         let (lines, works) = (of.lines(), works.get());
         let abouts = lock(&estimates).of(&lines);
@@ -693,6 +710,7 @@ impl Component for Lines {
           Some(_) => items_of_helper(&lines, &abouts, works),
         };
         has_room_below_the_lines(&mut items);
+        lock(&changes).follow(&of.chat, &reading, &theme, &mut items);
         let above = room_above.get();
         if above > 0.0 {
           items.insert(0, Item::RoomAbove(above));

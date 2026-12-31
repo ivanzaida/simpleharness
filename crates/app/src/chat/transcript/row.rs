@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row};
-use lurq::core::{ElementRef, Memo};
+use lurq::core::{ElementRef, Memo, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{ShrinkLimit, Sticky};
 use lurq::node::Element;
@@ -12,12 +12,13 @@ use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, SOON_REMOVED, byline, summed_up};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::motion::{Shown, unfolds};
+use simpleharness_ui::motion::{LEAST, Shown, TAKES_A_PLACE, fades_away, folds_away, grows, unfolds};
 use simpleharness_ui::output;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
+use simpleharness_ui::signals::set;
 use simpleharness_ui::step::{Thought, sums_up};
-use simpleharness_ui::theme::{Space, height};
+use simpleharness_ui::theme::{Space, Type, height, text};
 use simpleharness_ui::under_message::{self, LEFT_OF_WORDS};
 use simpleharness_ui::waiting::{OnPress as OnWaiting, UnreadLine};
 use simpleharness_ui::words::is_on_this_pc;
@@ -25,19 +26,19 @@ use simpleharness_ui::words::is_on_this_pc;
 use super::acts::Standing;
 use super::goes_on::{GoesOn, GoesOnProps};
 use super::lines::{BELOW_UNREAD, Item, above_part, thought_of};
-use super::reading::Reading;
+use super::reading::{Reading, WorkGoes};
 use super::script::{FromScript, FromScriptProps, ScriptLine};
 use super::under::{Part, Pointed, ROW_BELOW, Under, UnderRow};
 use super::yours::{Yours, YoursProps};
 use super::{ALL, TranscriptProps};
 use crate::chat::answers;
 use crate::chat::asks_you::{About, AsksYouLine, AsksYouLineProps};
-use crate::chat::at_work::AtWorkLine;
+use crate::chat::at_work::{AtWorkLine, line_that_goes, steps_that_go};
 use crate::chat::compacts::{CompactsLine, CompactsLineProps};
 use crate::chat::end::{EndLine, EndLineProps};
 use crate::chat::own_message::{OwnMessageLine, OwnMessageLineProps};
 use crate::chat::picture::small;
-use crate::chat::plan::{PlanLine, PlanLineProps};
+use crate::chat::plan::{self, PlanLine, PlanLineProps};
 use crate::chat::planned::{PlannedLine, PlannedLineProps};
 use crate::chat::step::thought::{self, ThoughtPart};
 use crate::chat::step::{StepLine, StepLineProps};
@@ -248,6 +249,7 @@ fn has_what_keeps_clear(item: &Item, line: Option<&Line>) -> bool {
     // A part of a long thought can fill the view by itself.
     Item::AtWork { .. } | Item::Thought { .. } | Item::Unread(..) => true,
     Item::FoldsAboveTheWork { .. }
+    | Item::LeavingPlan(_)
     | Item::Under { .. }
     | Item::Bottom(_)
     | Item::RoomBehindTheBox { .. }
@@ -272,6 +274,10 @@ pub struct LineRow {
   pointed: Pointed,
   part: Option<Part>,
   goes_with_the_edited: Option<Memo<bool>>,
+  opens: bool,
+  work_goes: Option<WorkGoes>,
+  has_steps_that_go: Signal<bool>,
+  on_steps_gone: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Component for LineRow {
@@ -338,8 +344,23 @@ impl Component for LineRow {
       was_at.store(at, Ordering::Relaxed);
       Some(lines[at].clone())
     });
+    let opens = key.is_some_and(|key| {
+      let is_the_plan =
+        matches!(&item, Item::Line { line, .. } if matches!(&line.says, Says::Plan(plan) if plan.works));
+      is_the_plan || reading.opening(key).is_some() || growing.get() == Some(key)
+    });
+    let work_goes = reading.takes_the_work_that_goes(&item.name());
+    let has_steps_that_go = ctx.signal(work_goes.as_ref().is_some_and(|goes| !goes.work.steps.is_empty()));
+    let on_steps_gone = {
+      let has_steps_that_go = has_steps_that_go.clone();
+      Arc::new(move || set(&has_steps_that_go, false))
+    };
     Self {
       line,
+      opens,
+      work_goes,
+      has_steps_that_go,
+      on_steps_gone,
       grows: ctx.memo(move || growing.get().is_some_and(|growing| Some(growing) == key)),
       words,
       key,
@@ -392,8 +413,6 @@ impl Component for LineRow {
             part: *part,
             words,
           });
-        // lurq takes a row without a height for one that it has not measured yet, and moves the view by what it expects of it.
-        const LEAST: f32 = 1.0;
         if let Some(key) = self.key {
           let lacks = above_part(*part) - above;
           props.reading.has_beside_its_words(key, below - lacks);
@@ -418,11 +437,32 @@ impl Component for LineRow {
         let row = column(props.of.helper, 0.0).with_children(folds).padding_bottom(*below);
         return dims(around(props.of.helper, self.watched(row))).ref_element(self.element.clone());
       }
+      Item::LeavingPlan(leaves) => {
+        let frame = plan::leaving(ctx, &props.of.chat, leaves.key, &leaves.plan, leaves.is_open);
+        let frame = column(props.of.helper, leaves.above)
+          .child(frame)
+          .padding_bottom(leaves.below);
+        let folds = folds_away(
+          "folds",
+          leaves.from,
+          around(props.of.helper, frame),
+          leaves.on_gone.clone(),
+        );
+        return dims(Column::new().width(ALL).child(folds.within(TAKES_A_PLACE))).ref_element(self.element.clone());
+      }
       Item::Under { above, under } => {
+        let goes = self.work_goes.as_ref().map(|goes| {
+          let line = line_that_goes(&Words::of(ctx), &goes.work);
+          fades_away(
+            "work-goes",
+            Column::new().width(ALL).padding_left(LEFT_OF_WORDS).child(line),
+          )
+        });
         let row = Column::new()
           .width(ALL)
           .max_width(WIDEST + LEFT_OF_WORDS)
           .padding_top(*above)
+          .with_children(goes)
           .child(ctx.mount_keyed::<UnderRow>("under", under.clone()));
         let row = Column::new()
           .width(ALL)
@@ -430,7 +470,7 @@ impl Component for LineRow {
           .padding_left(BESIDE - LEFT_OF_WORDS)
           .padding_right(BESIDE)
           .child(self.watched(row));
-        return dims(row).ref_element(self.element.clone());
+        return dims(self.with_the_steps_that_go(&props.of, *above, row)).ref_element(self.element.clone());
       }
       Item::Unread(row, asking, held) => {
         let chat = props.of.chat.clone();
@@ -508,9 +548,12 @@ impl Component for LineRow {
       }
       None => self.watched(column.padding_bottom(below).child(said)),
     };
-    dims(around(props.of.helper, column))
-      .with_children(keeps_clear)
-      .ref_element(self.element.clone())
+    let row = around(props.of.helper, column);
+    let row = match self.opens {
+      true => self.opening(row, &line, above + below),
+      false => self.with_the_steps_that_go(&props.of, above, row),
+    };
+    dims(row).with_children(keeps_clear).ref_element(self.element.clone())
   }
 
   fn after_layout(&self) {
@@ -532,6 +575,31 @@ impl Component for LineRow {
 }
 
 impl LineRow {
+  fn opening(&self, row: Column, line: &Line, around_it: f32) -> Column {
+    let row = grows("grows", row)
+      .moves(!self.reading.is_away().get())
+      .comes(self.key.and_then(|key| self.reading.opening(key)));
+    let row = match &line.says {
+      Says::Plan(_) => row
+        .within(TAKES_A_PLACE)
+        .only_comes()
+        .fades(true)
+        .tells(Some(self.reading.plan_seen().clone())),
+      _ => row.at_most_behind(Type::Body.wrapped_line(), text::APART.px().max(around_it)),
+    };
+    Column::new().width(ALL).overflow_visible().child(row)
+  }
+
+  fn with_the_steps_that_go(&self, of: &TranscriptProps, above: f32, row: Column) -> Column {
+    let Some(goes) = self.work_goes.as_ref().filter(|_| self.has_steps_that_go.get()) else {
+      return row;
+    };
+    let steps = column(of.helper, 0.0).child(steps_that_go(of, &goes.work));
+    let from = Shown::whole((goes.high - above - ROW).max(0.0));
+    let folds = folds_away("steps-go", from, around(of.helper, steps), self.on_steps_gone.clone());
+    Column::new().width(ALL).overflow_visible().child(row).child(folds)
+  }
+
   fn watched(&self, column: Column) -> Column {
     match self.part {
       Some(part) => self.pointed.watches(column, part),

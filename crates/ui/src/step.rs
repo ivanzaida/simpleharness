@@ -224,7 +224,9 @@ impl Step {
 
 impl From<Step> for Element {
   fn from(step: Step) -> Self {
-    let can_open = matches!(step.line.opens, Opens::Below { .. }) || step.below.is_some();
+    // The line at work has nothing to open once its steps are in another line, and those that were open still fold.
+    let can_open =
+      matches!(step.line.opens, Opens::Below { .. }) || step.below.is_some() || step.line.at_work.is_some();
     let below = can_open.then(|| {
       unfolds(&format!("{}-below", step.line.id), step.below)
         .above(Space::Sm.px())

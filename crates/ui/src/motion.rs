@@ -23,6 +23,10 @@ pub const OPENS: Duration = Duration::from_millis(160);
 pub const TAKES_A_PLACE: Duration = Duration::from_millis(200);
 pub const LONGEST: Duration = Duration::from_millis(240);
 const CONTENT_COMES_AFTER: Duration = Duration::from_millis(40);
+const LARGE_COMES_WITHIN: Duration = Duration::from_millis(150);
+const LARGE_COMES_AFTER: Duration = Duration::from_millis(50);
+/// lurq takes a row without a height for one that it has not measured yet, and moves the view by what it expects of it.
+pub const LEAST: f32 = 1.0;
 
 /// Not the way of something to its place, but signs of an agent that go on by themselves.
 pub(crate) const DOTS_HOP: Duration = Duration::from_millis(1200);
@@ -310,10 +314,15 @@ impl Moved {
   }
 
   fn begins(&self, from: f32, goal: f32, lasts: Duration) {
+    self.begins_no_lower_than(0.0, from, goal, lasts);
+  }
+
+  fn begins_no_lower_than(&self, least: f32, from: f32, goal: f32, lasts: Duration) {
     let mut way = self.way();
     if way.leg.is_none() {
       way.shown = from;
     }
+    way.shown = way.shown.max(least.min(goal));
     way.goes(goal, lasts);
     let shown = way.shown;
     drop(way);
@@ -604,6 +613,11 @@ pub fn grows(id: &str, inside: impl Into<Element>) -> Grows {
     grown: Grown {
       lasts: LINE_GROWS,
       moves: true,
+      only_comes: false,
+      comes: None,
+      fades: false,
+      behind: None,
+      now: None,
     },
     inside: inside.into(),
   }
@@ -616,10 +630,32 @@ pub struct Grows {
   inside: Element,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Grown {
   lasts: Duration,
   moves: bool,
+  only_comes: bool,
+  comes: Option<u64>,
+  fades: bool,
+  behind: Option<Behind>,
+  now: Option<ShownNow>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Behind {
+  line: f32,
+  apart: f32,
+}
+
+impl Behind {
+  /// A line can have a distance above it, but two of them are more than one.
+  fn most(self, grows_by: f32) -> f32 {
+    if grows_by <= self.line + self.apart {
+      grows_by.max(self.line)
+    } else {
+      self.line
+    }
+  }
 }
 
 impl Grows {
@@ -632,6 +668,34 @@ impl Grows {
     self.grown.moves = moves;
     self
   }
+
+  /// From nothing, each time that the number is another one.
+  pub fn comes(mut self, number: Option<u64>) -> Self {
+    self.grown.comes = number;
+    self
+  }
+
+  /// What is in it moves by itself once it is there.
+  pub fn only_comes(mut self) -> Self {
+    self.grown.only_comes = true;
+    self
+  }
+
+  pub fn fades(mut self, fades: bool) -> Self {
+    self.grown.fades = fades;
+    self
+  }
+
+  /// However fast it grows, no more than its last `line` is still to be uncovered, with the distance `apart` above that.
+  pub fn at_most_behind(mut self, line: f32, apart: f32) -> Self {
+    self.grown.behind = Some(Behind { line, apart });
+    self
+  }
+
+  pub fn tells(mut self, now: Option<ShownNow>) -> Self {
+    self.grown.now = now;
+    self
+  }
 }
 
 impl From<Grows> for Element {
@@ -642,8 +706,11 @@ impl From<Grows> for Element {
 
 struct Growing {
   moved: Arc<Moved>,
+  frames: FrameCallback,
   inside: ElementRef,
   grown: Arc<Mutex<Grown>>,
+  came: Mutex<Option<u64>>,
+  fades_from_the_first: bool,
 }
 
 impl Component for Growing {
@@ -651,26 +718,46 @@ impl Component for Growing {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (moved, inside) = (Moved::of(ctx, Side::High), ElementRef::new());
-    let grown = Arc::new(Mutex::new(*ctx.props::<Grown>()));
+    let first = ctx.props::<Grown>().clone();
+    let fades_from_the_first = first.fades && first.comes.is_some() && first.moves && !moved.is_still();
+    if let Some(now) = first.now.clone() {
+      now.lock().seen = if fades_from_the_first { 0.0 } else { 1.0 };
+      if fades_from_the_first {
+        let mut passed = Duration::ZERO;
+        ctx.on_frame(move |frame| {
+          passed += frame.delta;
+          let seen = faded(passed.saturating_sub(LARGE_COMES_AFTER), LARGE_COMES_WITHIN);
+          now.lock().seen = seen;
+          seen < 1.0
+        });
+      }
+    }
+    let grown = Arc::new(Mutex::new(first));
     let frames = {
       let of = moved.clone();
       frames(ctx, &moved, move || Some(of.way().goal))
     };
     let measured = Mutex::new(None::<ElementRect>);
     inside.observe_rect_before_paint({
-      let (moved, grown) = (moved.clone(), grown.clone());
+      let (moved, grown, frames) = (moved.clone(), grown.clone(), frames.clone());
       move |now| {
         let before = measured.lock().unwrap_or_else(PoisonError::into_inner).replace(now);
-        let Some(before) = before else { return };
-        let is_as_wide = before.width == now.width;
-        if is_as_wide && before.height == now.height {
+        let has_moved = moved.moves();
+        if before.is_none() && !has_moved {
           return;
         }
-        let grown = *grown.lock().unwrap_or_else(PoisonError::into_inner);
-        let moves = is_as_wide && grown.moves && !moved.is_still() && moved.is_in_view();
-        let has_moved = moved.moves();
+        let before = before.map_or((now.width, 0.0), |before| (before.width, before.height));
+        let is_as_wide = before.0 == now.width;
+        if is_as_wide && before.1 == now.height {
+          return;
+        }
+        let grown = grown.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let is_in_view = has_moved || !grown.only_comes && moved.is_in_view();
+        let moves = is_as_wide && grown.moves && !moved.is_still() && is_in_view;
         if moves {
-          moved.begins(before.height, now.height, grown.lasts);
+          let most_behind = grown.behind.map(|behind| behind.most(now.height - before.1));
+          let least = most_behind.map_or(0.0, |most| now.height - most);
+          moved.begins_no_lower_than(least, before.1, now.height, grown.lasts);
           frames.start();
         } else {
           moved.is_there();
@@ -680,13 +767,29 @@ impl Component for Growing {
         }
       }
     });
-    Self { moved, inside, grown }
+    Self {
+      moved,
+      frames,
+      inside,
+      grown,
+      came: Mutex::default(),
+      fades_from_the_first,
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let grown = *ctx.props::<Grown>();
+    let grown = ctx.props::<Grown>().clone();
+    let (moves, comes, lasts) = (grown.moves && !self.moved.is_still(), grown.comes, grown.lasts);
     *self.grown.lock().unwrap_or_else(PoisonError::into_inner) = grown;
-    if !grown.moves && self.moved.moves() {
+    let mut came = self.came.lock().unwrap_or_else(PoisonError::into_inner);
+    if comes.is_some() && *came != comes {
+      *came = comes;
+      if moves {
+        self.moved.is_there();
+        self.moved.begins(LEAST, self.inside.height().max(LEAST), lasts);
+        self.frames.start();
+      }
+    } else if !moves && self.moved.moves() {
       self.moved.is_there();
     }
     let inside = ctx.children().to_vec();
@@ -695,14 +798,22 @@ impl Component for Growing {
       true => room.clip(),
       false => room.overflow_visible(),
     };
-    room.child(
-      Column::new()
-        .width(ALL)
-        .flex_shrink(0.0)
-        .overflow_visible()
-        .ref_element(self.inside.clone())
-        .with_children(inside),
-    )
+    let held = Column::new()
+      .width(ALL)
+      .flex_shrink(0.0)
+      .overflow_visible()
+      .ref_element(self.inside.clone())
+      .with_children(inside);
+    room.child(match self.fades_from_the_first {
+      true => held.animation(
+        Animation::new(from_seen(COMES_FROM, 0.0))
+          .duration(LARGE_COMES_WITHIN)
+          .delay(LARGE_COMES_AFTER)
+          .easing(STANDARD)
+          .fill_mode(AnimationFillMode::Backwards),
+      ),
+      false => held,
+    })
   }
 }
 
@@ -806,6 +917,7 @@ pub fn folds_away(
     id: id.into(),
     folds: Folds {
       from,
+      lasts: FOLDS,
       shows_its_end: false,
       now: ShownNow::from(from),
       on_gone,
@@ -822,6 +934,11 @@ pub struct FoldsAway {
 }
 
 impl FoldsAway {
+  pub fn within(mut self, lasts: Duration) -> Self {
+    self.folds.lasts = lasts;
+    self
+  }
+
   pub fn shows_its_end(mut self, shows_its_end: bool) -> Self {
     self.folds.shows_its_end = shows_its_end;
     self
@@ -842,6 +959,7 @@ impl From<FoldsAway> for Element {
 #[derive(Clone)]
 struct Folds {
   from: Shown,
+  lasts: Duration,
   shows_its_end: bool,
   now: ShownNow,
   on_gone: Arc<dyn Fn() + Send + Sync>,
@@ -849,7 +967,8 @@ struct Folds {
 
 impl PartialEq for Folds {
   fn eq(&self, other: &Self) -> bool {
-    (self.from, self.shows_its_end) == (other.from, other.shows_its_end) && Arc::ptr_eq(&self.on_gone, &other.on_gone)
+    (self.from, self.lasts, self.shows_its_end) == (other.from, other.lasts, other.shows_its_end)
+      && Arc::ptr_eq(&self.on_gone, &other.on_gone)
   }
 }
 
@@ -864,7 +983,7 @@ impl Component for Leaving {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (moved, folds) = (Moved::of(ctx, Side::High), ctx.props::<Folds>().clone());
-    moved.begins(folds.from.high.min(moved.most_that_is_seen()), 0.0, FOLDS);
+    moved.begins(folds.from.high.min(moved.most_that_is_seen()), 0.0, folds.lasts);
     let (held, inside) = (ElementRefMut::new(), ElementRef::new());
     let (of, holds, measured) = (moved.clone(), held.clone(), inside.clone());
     let (mut passed, mut has_folded) = (Duration::ZERO, false);
@@ -903,7 +1022,7 @@ impl Component for Leaving {
         false => StackAlignment::TopStart,
       })
       .clip()
-      .pointer_events_none()
+      .inert(true)
       .child(
         Column::new().width(ALL).ref_element(self.held.clone()).child(
           Column::new()
@@ -914,6 +1033,52 @@ impl Component for Leaving {
             .with_children(inside),
         ),
       )
+  }
+}
+
+/// It lies over what comes in its place, and takes no room.
+pub fn fades_away(id: &str, inside: impl Into<Element>) -> Element {
+  Element::component_with::<Fading>((), vec![inside.into()]).key(id)
+}
+
+struct Fading {
+  is_gone: Signal<bool>,
+}
+
+impl Component for Fading {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let is_gone = ctx.signal(ctx.reduced_motion());
+    if !is_gone.get_untracked() {
+      let (is_gone, mut passed) = (is_gone.clone(), Duration::ZERO);
+      ctx.on_frame(move |frame| {
+        passed += frame.delta;
+        if passed >= PASSES_OVER {
+          is_gone.set(true);
+        }
+        passed < PASSES_OVER
+      });
+    }
+    Self { is_gone }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let room = Column::new().width(ALL).height(0.0).overflow_visible().inert(true);
+    if self.is_gone.get() || ctx.reduced_motion() {
+      return room;
+    }
+    let fades = Animation::new(from_seen(GOES_FROM, 1.0))
+      .duration(PASSES_OVER)
+      .easing(STANDARD)
+      .fill_mode(AnimationFillMode::Forwards);
+    room.child(
+      Column::new()
+        .width(ALL)
+        .flex_shrink(0.0)
+        .animation(fades)
+        .with_children(ctx.children().to_vec()),
+    )
   }
 }
 

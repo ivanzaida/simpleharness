@@ -1,4 +1,5 @@
 mod acts;
+mod changes;
 mod end;
 mod goes_on;
 mod lines;
@@ -13,8 +14,8 @@ use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::components::{Column, Stack};
+use lurq::core::{Ref, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
@@ -37,6 +38,7 @@ use crate::story::{AtWork, Helper, Key, Line, Says, Told, last_turn_is_over};
 const ALL: Dimension = Dimension::Pct(100.0);
 
 const MOMENT: Duration = Duration::from_secs(1);
+const KEEPS_THE_ONE_BEFORE: Duration = Duration::from_millis(150);
 
 #[derive(Clone, PartialEq)]
 pub struct TranscriptProps {
@@ -147,27 +149,67 @@ fn has_the_same_steps(old: &Option<Arc<AtWork>>, new: &Option<Arc<AtWork>>) -> b
   }
 }
 
-pub struct Transcript;
+pub struct Transcript {
+  before: Ref<Option<TranscriptProps>>,
+  has_waited_for: Signal<Option<u64>>,
+}
 
 impl Component for Transcript {
   type Props = TranscriptProps;
 
-  fn create(_: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      before: Ref::new(None),
+      has_waited_for: ctx.signal(None),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let of = ctx.props::<TranscriptProps>().clone();
     let (chat, helper) = (of.chat.identity, of.helper);
+    let lines = |ctx: &mut Ctx, of: TranscriptProps| {
+      ctx.mount_keyed::<Lines>(&format!("{} {:?}", of.chat.identity, of.helper), of)
+    };
+    let mut waits = None;
     let shown = match of.chat.opening.get() {
-      Opening::There => ctx.mount_keyed::<Lines>(&format!("{chat} {helper:?}"), of),
-      Opening::Reading => ctx.mount_keyed::<Waits>(&format!("{chat} waits"), of),
+      Opening::There => {
+        self.before.set(Some(of.clone()));
+        lines(ctx, of)
+      }
+      Opening::Reading => {
+        let is_patient = self.has_waited_for.get() != Some(chat);
+        let before = self.before.get().filter(|_| is_patient);
+        self.before.set(before.clone());
+        let has_waited = self.has_waited_for.clone();
+        waits = Some(ctx.mount_keyed::<Waits>(&format!("{chat} waits"), WaitsProps { of, has_waited }));
+        match before {
+          Some(before) => lines(ctx, before),
+          None => Column::new().into(),
+        }
+      }
       Opening::Lost { why } => {
         let why = Words::of(ctx).told(&why);
         stands(helper, Space::Xl.px(), notice::failed(ctx, &why, [])).into()
       }
     };
-    Column::new().size(ALL, ALL).child(shown)
+    // What is still there of another chat is not to be pressed.
+    Stack::new()
+      .size(ALL, ALL)
+      .inert(waits.is_some())
+      .child(shown)
+      .with_children(waits)
+  }
+}
+
+#[derive(Clone)]
+struct WaitsProps {
+  of: TranscriptProps,
+  has_waited: Signal<Option<u64>>,
+}
+
+impl PartialEq for WaitsProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.of == other.of && self.has_waited.id() == other.has_waited.id()
   }
 }
 
@@ -177,14 +219,18 @@ struct Waits {
 }
 
 impl Component for Waits {
-  type Props = TranscriptProps;
+  type Props = WaitsProps;
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     let is_long = ctx.signal(false);
     let waiting = {
-      let (moment, is_long) = (desk.clock.after(MOMENT), is_long.clone());
+      let (patience, moment) = (desk.clock.after(KEEPS_THE_ONE_BEFORE), desk.clock.after(MOMENT));
+      let WaitsProps { of, has_waited } = ctx.props::<WaitsProps>().clone();
+      let is_long = is_long.clone();
       desk.runtime().spawn(async move {
+        patience.await;
+        has_waited.set(Some(of.chat.identity));
         moment.await;
         is_long.set(true);
       })
@@ -196,7 +242,7 @@ impl Component for Waits {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let covered = reading_of(ctx.props::<TranscriptProps>()).covered_below().clone();
+    let covered = reading_of(&ctx.props::<WaitsProps>().of).covered_below().clone();
     let middle = Column::new()
       .size(ALL, ALL)
       .padding_bottom(covered.get())

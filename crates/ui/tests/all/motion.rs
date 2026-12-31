@@ -11,7 +11,7 @@ use simpleharness_ui::at_work::{self as drawn, AtWork, Does};
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::motion::{
-  FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shown, TAKES_A_PLACE, folds_away, grows, room_above,
+  FOLDS, GOES, LEAST, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shown, TAKES_A_PLACE, fades_away, folds_away, grows, room_above,
   room_beside, unfolds,
 };
 use simpleharness_ui::plan::{self, Plan, PlanState, PlanStep};
@@ -243,6 +243,70 @@ fn motion_of_what_grows_takes_the_time_it_is_given_or_none() {
   now.set((LESS, false));
   screen.turn();
   assert_eq!(room_between(&mut screen), LESS);
+}
+
+#[test]
+fn motion_of_what_grows_is_at_most_a_line_behind() {
+  let (mut screen, now) = between(SIZE, 0.0, |_, high| {
+    grows("it", bar("inside", high)).at_most_behind(BAR, GAP).into()
+  });
+  for (high, behind) in [(BAR + GAP, BAR + GAP), (HIGH, BAR), (HIGH + 200.0, BAR)] {
+    turns(&mut screen, &now, high);
+    assert_eq!(room_between(&mut screen), high - behind);
+  }
+  screen.after(LINE_GROWS);
+  assert_eq!(room_between(&mut screen), HIGH + 200.0);
+}
+
+#[test]
+fn motion_opens_what_grows_from_nothing_each_time_that_it_comes() {
+  let (mut screen, now) = between(SIZE, (None, HIGH), |_, (comes, high)| {
+    grows("it", bar("inside", high)).only_comes().comes(comes).into()
+  });
+  assert_eq!(room_between(&mut screen), HIGH);
+  turns(&mut screen, &now, (None, LESS));
+  assert_eq!(room_between(&mut screen), LESS, "it does not come");
+  for (number, high) in [(1, LESS), (2, HIGH)] {
+    turns(&mut screen, &now, (Some(number), high));
+    assert_eq!(room_between(&mut screen), LEAST);
+    screen.after(LINE_GROWS / 2);
+    let half = room_between(&mut screen);
+    assert!(is_on_its_way(half, 0.0, high), "{half}");
+    screen.after(LINE_GROWS / 2);
+    assert_eq!(room_between(&mut screen), high);
+  }
+  screen.draws_in(SECOND);
+  assert_eq!(screen.draws_in(SECOND), 0);
+  screen.reduce_motion();
+  turns(&mut screen, &now, (Some(3), LESS));
+  assert_eq!(room_between(&mut screen), LESS);
+}
+
+#[test]
+fn motion_fades_away_over_what_comes_in_its_place() {
+  for is_still in [false, true] {
+    let (mut screen, now) = between(SIZE, false, |_, goes| match goes {
+      true => fades_away("it", bar("inside", BAR)),
+      false => Column::new().into(),
+    });
+    if is_still {
+      screen.reduce_motion();
+    }
+    turns(&mut screen, &now, true);
+    assert_eq!(room_between(&mut screen), 0.0, "it takes no room");
+    assert_eq!(screen.is_there("inside"), !is_still);
+    if is_still {
+      continue;
+    }
+    screen.after(PASSES_OVER / 2);
+    let half = screen.seen("inside-text");
+    assert!(half > 0.0 && half < 1.0, "{half}");
+    screen.after(PASSES_OVER / 2);
+    screen.after(Duration::ZERO);
+    assert!(!screen.is_there("inside"));
+    screen.draws_in(SECOND);
+    assert_eq!(screen.draws_in(SECOND), 0);
+  }
 }
 
 #[test]

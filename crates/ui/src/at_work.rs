@@ -23,6 +23,7 @@ pub enum Does {
   },
 }
 
+#[derive(Clone)]
 pub struct AtWork {
   pub id: Arc<str>,
   /// `None` as long as nobody knows which one it will be.
