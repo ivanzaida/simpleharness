@@ -29,9 +29,14 @@ const ACCOUNT: &str = "Second harbour";
 const PLANNED: &str = "read what is there";
 const QUEUED: &str = "read it once more";
 
-fn pictures(window: &Window) -> usize {
-  let all = window.ids("");
-  all.iter().filter(|id| id.ends_with("-picture-1")).count()
+/// Until it can be opened, a spinner stands in its place, which is part of the text of the chat.
+#[track_caller]
+fn awaits_the_picture(window: &mut Window) {
+  window.until("the only picture of the chat can be opened", |window| {
+    let mut all = window.ids("");
+    all.retain(|id| id.ends_with("-picture-1"));
+    all.len() == 1 && window.said(&all[0], "a11y_role").as_deref() == Some("button")
+  });
 }
 
 fn moves(window: &mut Window, to: &Path) {
@@ -102,8 +107,8 @@ fn whole_moves_its_data_and_finds_all_of_it_there() {
     window.awaits_id("message-later-menu");
     window.picks_in_it("message-later-hour");
     window.last_with_text("waiting-", PLANNED);
+    awaits_the_picture(&mut window);
     let seen = window.text("lines");
-    window.until("the picture is in the chat", |window| pictures(window) == 1);
     moves(&mut window, &disk);
     let mut window = comes_back(&computer, window, || Window::open(&computer, hands));
     let folder = computer.folder();
@@ -115,8 +120,8 @@ fn whole_moves_its_data_and_finds_all_of_it_there() {
     window.press("settings-back");
     window.press("chat-1");
     window.awaits(SAYS);
+    awaits_the_picture(&mut window);
     assert_eq!(window.text("lines"), seen);
-    window.until("the picture is there", |window| pictures(window) == 1);
     window.last_with_text("waiting-", PLANNED);
     for (file, text) in kept {
       assert_eq!(fs::read_to_string(folder.join(file)).unwrap(), text);
