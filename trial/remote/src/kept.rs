@@ -15,12 +15,18 @@ pub struct Kept {
   pub relay: String,
   keys: String,
   relay_key: String,
-  pub phones: Vec<Phone>,
+  #[serde(alias = "phones")]
+  pub devices: Vec<Device>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-pub struct Phone {
+pub struct Device {
   pub key: String,
+  #[serde(default)]
+  pub name: String,
+  /// A phone may only look. Another computer reaches the runner itself.
+  #[serde(default)]
+  pub is_computer: bool,
   pub notice_key: String,
 }
 
@@ -30,7 +36,7 @@ impl Kept {
       relay: relay.into(),
       keys: STANDARD.encode(&keys.to_bytes()[..]),
       relay_key: STANDARD.encode(relay_key.to_bytes()),
-      phones: Vec::new(),
+      devices: Vec::new(),
     })
   }
 
@@ -54,7 +60,7 @@ impl Kept {
   }
 }
 
-impl Phone {
+impl Device {
   pub fn public(&self) -> Any<Public> {
     Ok(Public::from_bytes(&STANDARD.decode(&self.key)?)?)
   }

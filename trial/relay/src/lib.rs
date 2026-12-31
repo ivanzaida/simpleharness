@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::routing::get;
+use secret::code;
 use secret::keys::{Keys, Public};
 use secret::wire::{GUEST, Id, THERE, message};
 use tokio::sync::{Semaphore, mpsc};
@@ -52,7 +53,7 @@ pub(crate) struct Waits {
 
 #[derive(Clone)]
 pub(crate) struct Code {
-  pub digits: String,
+  pub words: String,
   pub until: Instant,
   pub tries: u8,
 }
@@ -108,13 +109,13 @@ impl Relay {
     if state.first.as_ref().is_some_and(|code| code.until > Instant::now() && code.tries > 0) {
       return None;
     }
-    let digits = digits();
+    let words = code::to_paste().ok()?;
     state.first = Some(Code {
-      digits: digits.clone(),
+      words: words.clone(),
       until: Instant::now() + CODE_HOLDS,
       tries: TRIES,
     });
-    Some(format!("{}/{digits}", self.name))
+    Some(format!("{}/{words}", self.name))
   }
 
   /// Each call is one try, whatever comes of it.
@@ -129,7 +130,7 @@ impl Relay {
     }
     let code = first.as_mut().filter(|code| code.until > now && code.tries > 0)?;
     code.tries -= 1;
-    Some(Answers::Us(code.digits.clone()))
+    Some(Answers::Us(code.words.clone()))
   }
 
   pub(crate) fn wrong_code(&self) {
@@ -168,18 +169,6 @@ fn tell_others(state: &State, id: &Id, is_there: u8) {
   for (other, here) in &state.here {
     if other != id {
       let _ = here.to.try_send(message(THERE, &[id, &[is_there]]));
-    }
-  }
-}
-
-fn digits() -> String {
-  loop {
-    let mut bytes = [0; 4];
-    getrandom::fill(&mut bytes).expect("the system has random numbers");
-    let number = u32::from_le_bytes(bytes);
-    // Above that, the first codes would come more often than the last.
-    if number < 4_294_000_000 {
-      return format!("{:06}", number % 1_000_000);
     }
   }
 }

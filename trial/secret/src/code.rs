@@ -9,6 +9,29 @@ const WHO: ChannelIdentifier<'static> = ChannelIdentifier::identities_only(b"new
 
 pub type Key = Zeroizing<[u8; 32]>;
 
+/// Without letters that look like another one. 32 of them, so that each byte gives one without a preference.
+const LETTERS: &[u8; 32] = b"abcdefghijkmnpqrstuvwxyz23456789";
+
+/// For a computer, where it is pasted: a hundred random bits, which nobody guesses in any number of tries.
+pub fn to_paste() -> Result<String, Refused> {
+  let mut bytes = [0; 20];
+  getrandom::fill(&mut bytes).map_err(|_| Refused::Random)?;
+  Ok(bytes.iter().map(|byte| char::from(LETTERS[usize::from(byte % 32)])).collect())
+}
+
+/// For a phone, where it is typed. It needs its few tries and its ten minutes to be safe.
+pub fn to_type() -> Result<String, Refused> {
+  loop {
+    let mut bytes = [0; 4];
+    getrandom::fill(&mut bytes).map_err(|_| Refused::Random)?;
+    let number = u32::from_le_bytes(bytes);
+    // Above that, the first codes would come more often than the last.
+    if number < 4_294_000_000 {
+      return Ok(format!("{:06}", number % 1_000_000));
+    }
+  }
+}
+
 pub struct Asks(CPace);
 
 pub struct Proves(UnverifiedNegotiation);

@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde::Serialize;
 use simpleharness_link::chat::{ChatId, Entry, Listed, Message, Next, Now, Outcome, Question, What};
 use simpleharness_link::local::Local;
 use simpleharness_link::messages::{Ask, Messages, News, Reply, With};
-use simpleharness_link::runner::Runner as _;
+use simpleharness_link::runner::{Runner as _, Way};
 use simpleharness_link::settings::Settings;
 use simpleharness_link::turn::{Ended, Step};
 use simpleharness_link::window::{Heard, Link};
@@ -34,9 +35,11 @@ pub struct Overview<'a> {
 }
 
 pub struct Runner {
-  local: Local,
+  local: Here,
   open: Option<(Link<Messages>, Heard<Messages>)>,
   chats: BTreeMap<ChatId, Listed>,
+  /// The chats come last of all that a runner says at first.
+  is_known: bool,
   settings: Settings,
   watched: Option<Watched>,
   look: u64,
@@ -50,6 +53,16 @@ struct Watched {
   entries: Vec<Entry>,
 }
 
+/// The runner of this computer, which starts when somebody needs it.
+#[derive(Clone)]
+pub struct Here(Arc<Local>);
+
+impl Here {
+  pub async fn reaches(&self) -> Any<Way> {
+    Ok(self.0.reach().await?)
+  }
+}
+
 pub enum Happened {
   Chats,
   Chat,
@@ -59,20 +72,29 @@ pub enum Happened {
 impl Runner {
   pub fn new(program: PathBuf, data: PathBuf) -> Self {
     Self {
-      local: Local::new(program, data),
+      local: Here(Arc::new(Local::new(program, data))),
       open: None,
       chats: BTreeMap::new(),
+      is_known: false,
       settings: Settings::default(),
       watched: None,
       look: 0,
     }
   }
 
+  pub fn local(&self) -> Here {
+    self.local.clone()
+  }
+
+  pub fn is_known(&self) -> bool {
+    self.is_known
+  }
+
   pub async fn starts(&mut self) -> Any<()> {
     if self.open.is_none() {
       let began = std::time::Instant::now();
-      let (link, heard) = Link::<Messages>::open(&self.local).await?;
-      println!("{} is reached in {} ms", self.local.name(), began.elapsed().as_millis());
+      let (link, heard) = Link::<Messages>::open(&*self.local.0).await?;
+      println!("the runner is reached in {} ms", began.elapsed().as_millis());
       self.open = Some((link.clone(), heard));
       ask(&link, Ask::Follow).await?;
       if let Some(chat) = self.watched.take() {
@@ -95,6 +117,7 @@ impl Runner {
       Ok(news) => Ok(self.hears(news)),
       Err(error) => {
         self.open = None;
+        self.is_known = false;
         Err(error.into())
       }
     }
@@ -105,6 +128,7 @@ impl Runner {
       News::Settings(settings) => self.settings = settings,
       News::Chats(all) => {
         self.chats = all.into_iter().map(|shown| (shown.chat.id, shown.chat)).collect();
+        self.is_known = true;
         return Happened::Chats;
       }
       News::Chat(shown) => {

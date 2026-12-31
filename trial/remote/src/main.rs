@@ -1,27 +1,30 @@
-//! Keeps the connection of this computer to the relay, and answers a phone what the practice runner says.
+//! Keeps the connection of this computer to the relay. It gives the runner here to the other computers, lets a phone look at its
+//! chats, and lets a window here work with the runner of another computer.
 //!
-//! `remote connect <folder> <relay/code>` lets this computer in. `remote run <folder> <runner> <data of the runner>` serves.
-//! While it runs, a line `offer` makes a code for a phone, and `say <words>` begins a practice chat.
+//! `remote connect <folder> <relay/code>` lets this computer in.
+//! `remote run <folder> <runner> <data of the runner> [<data folder that a window here opens>]` serves.
+//! While it runs, `offer pc` and `offer phone` make a code for a new device, and `say <words>` begins a practice chat.
 
 mod chats;
+mod joins;
 mod kept;
 mod line;
-mod phone;
+mod serves;
+mod streams;
 
 use std::path::PathBuf;
 use std::time::Duration;
 
-use secret::keys::{Keys, Public};
-use secret::wire::comes_in::{ComesIn, Then};
-use secret::wire::{JOIN, NO};
+use secret::keys::Public;
+use simpleharness_link::local::Pipe;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::mpsc;
-use tokio::time::{Instant, sleep};
+use tokio::time::{Instant, sleep_until};
 
 use chats::Runner;
 use kept::Kept;
 use line::Line;
-use phone::Serves;
+use serves::{Serves, refuses};
 
 pub type Any<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -30,39 +33,22 @@ async fn main() -> Any<()> {
   let given: Vec<String> = std::env::args().skip(1).collect();
   let given: Vec<&str> = given.iter().map(String::as_str).collect();
   match given.as_slice() {
-    ["connect", folder, line] => connect(PathBuf::from(folder), line).await,
-    ["run", folder, runner, data] => run(PathBuf::from(folder), PathBuf::from(runner), PathBuf::from(data)).await,
-    _ => Err("connect <folder> <relay/code>, or run <folder> <runner> <data>".into()),
-  }
-}
-
-async fn connect(folder: PathBuf, line: &str) -> Any<()> {
-  let (relay, code) = line.rsplit_once('/').ok_or("this is not a line such as relay.example/418206")?;
-  let keys = Keys::new()?;
-  let mut id = [0; 16];
-  getrandom::fill(&mut id).map_err(|_| "no random numbers")?;
-  let (mut comes, first) = ComesIn::new(code, id)?;
-  let mut line = Line::new(relay).await?;
-  line.say(JOIN, &[&first]).await?;
-  loop {
-    let heard = line.hear().await?;
-    match heard.split_first() {
-      Some((&JOIN, rest)) => match comes.hears(&keys, rest)? {
-        Then::Say(says) => line.say(JOIN, &[&says]).await?,
-        Then::In { there, .. } => {
-          Kept::new(relay, &keys, &there)?.save(&folder)?;
-          println!("this computer is connected to {relay}");
-          return Ok(());
-        }
-      },
-      Some((&NO, why)) => return Err(String::from_utf8_lossy(why).into()),
-      _ => return Err("the relay says something unknown".into()),
+    ["connect", folder, line] => {
+      println!("connected with {}", joins::joins(folder.as_ref(), line).await?);
+      Ok(())
     }
+    ["run", folder, runner, data] => run(folder.into(), runner.into(), data.into(), None).await,
+    ["run", folder, runner, data, window] => run(folder.into(), runner.into(), data.into(), Some(window.into())).await,
+    _ => Err("connect <folder> <relay/code>, or run <folder> <runner> <data> [<folder for a window here>]".into()),
   }
 }
 
-async fn run(folder: PathBuf, runner: PathBuf, data: PathBuf) -> Any<()> {
+async fn run(folder: PathBuf, runner: PathBuf, data: PathBuf, window: Option<PathBuf>) -> Any<()> {
   let mut kept = Kept::load(&folder)?;
+  let mut windows = match &window {
+    Some(folder) => Some(Pipe::claim(folder).await?),
+    None => None,
+  };
   let (typed, mut commands) = mpsc::channel(8);
   tokio::spawn(async move {
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
@@ -82,13 +68,20 @@ async fn run(folder: PathBuf, runner: PathBuf, data: PathBuf) -> Any<()> {
       Ok(line) => {
         println!("connected to the relay in {} ms", began.elapsed().as_millis());
         tries = 0;
-        let ended = Serves::new(&mut kept, &folder, keys, line).serve(&mut runner, &mut commands).await;
+        let serves = Serves::new(&mut kept, &folder, keys, line);
+        let ended = serves.serve(&mut runner, &mut windows, &mut commands).await;
         println!("the connection ended: {}", ended.err().map_or_else(|| "closed".into(), |error| error.to_string()));
       }
       Err(error) => println!("the relay is not reached: {error}"),
     }
     // At once, then a little later each time, and every minute in the end.
-    sleep(Duration::from_secs([0, 1, 2, 5, 10, 30, 60][tries.min(6)])).await;
+    let again = Instant::now() + Duration::from_secs([0, 1, 2, 5, 10, 30, 60][tries.min(6)]);
     tries += 1;
+    loop {
+      tokio::select! {
+        () = sleep_until(again) => break,
+        window = serves::comes(&mut windows) => refuses(window, "The relay does not answer."),
+      }
+    }
   }
 }

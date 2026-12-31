@@ -20,7 +20,7 @@ use secret::wire::{Id, JOIN, NO, PASS, THERE};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
-use kept::{Kept, Phone};
+use kept::{Device, Kept};
 use line::Line;
 
 pub type Any<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -79,8 +79,10 @@ async fn connect(folder: &Path, line: &str) -> Any<()> {
       let said: Value = serde_json::from_slice(&said)?;
       let relay_key = STANDARD.decode(said["relay"].as_str().ok_or("the computer does not name the relay")?)?;
       let mut kept = Kept::new(relay, &keys, &Public::from_bytes(&relay_key)?)?;
-      kept.phones.push(Phone {
+      kept.devices.push(Device {
         key: STANDARD.encode(there.to_bytes()),
+        name: said["name"].as_str().unwrap_or_default().into(),
+        is_computer: true,
         notice_key: said["notice_key"].as_str().unwrap_or_default().into(),
       });
       kept.save(folder)?;
@@ -106,7 +108,7 @@ impl Talks {
     let began = Instant::now();
     let kept = Kept::load(folder)?;
     let keys = kept.keys()?;
-    let there = kept.phones.first().ok_or("no computer is known")?.public()?;
+    let there = kept.devices.first().ok_or("no computer is known")?.public()?;
     let computer = there.id();
     let mut line = Line::known(&kept.relay, &keys, &Public::from_bytes(&kept.relay_key()?)?).await?;
     println!("the relay knows us after {} ms", began.elapsed().as_millis());
@@ -115,7 +117,7 @@ impl Talks {
     let session = loop {
       let heard = timeout(Duration::from_secs(15), line.hear()).await??;
       match heard.split_first() {
-        Some((&PASS, rest)) if rest.starts_with(&computer) && rest.get(16) == Some(&0) => {
+        Some((&PASS, rest)) if rest.starts_with(&computer) && rest.get(16) == Some(&2) => {
           opening.hears(&rest[17..])?;
           break opening.done()?;
         }
@@ -141,7 +143,7 @@ impl Talks {
     loop {
       let heard = self.line.hear().await?;
       match heard.split_first() {
-        Some((&PASS, rest)) if rest.starts_with(&self.computer) && rest.get(16) == Some(&1) => {
+        Some((&PASS, rest)) if rest.starts_with(&self.computer) && rest.get(16) == Some(&3) => {
           if let Some(said) = self.session.open(&rest[17..])? {
             return Ok((serde_json::from_slice(&said)?, said.len()));
           }

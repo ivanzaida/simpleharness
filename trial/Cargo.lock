@@ -1111,6 +1111,7 @@ version = "0.0.0"
 dependencies = [
  "chacha20poly1305",
  "clatter",
+ "getrandom 0.3.4",
  "pake-cpace",
  "thiserror",
  "zeroize",

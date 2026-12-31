@@ -67,6 +67,15 @@ fn a_code_leads_to_lasting_keys_and_these_to_new_sessions() {
 }
 
 #[test]
+fn codes_look_as_they_are_meant_and_differ() {
+  let (one, other) = (code::to_paste().unwrap(), code::to_paste().unwrap());
+  assert_eq!((one.len(), one == other), (20, false));
+  assert!(one.bytes().all(|letter| letter.is_ascii_alphanumeric() && !b"lo01".contains(&letter)));
+  let typed = code::to_type().unwrap();
+  assert!(typed.len() == 6 && typed.bytes().all(|digit| digit.is_ascii_digit()));
+}
+
+#[test]
 fn a_wrong_code_gives_neither_side_a_key() {
   let (asks, first) = code::Asks::new("418206", ID).unwrap();
   let (there, second, their_tag) = code::answers("418207", ID, &first).unwrap();
