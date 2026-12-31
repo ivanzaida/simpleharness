@@ -16,5 +16,6 @@ fn main() -> Result<(), Box<dyn Error>> {
       "simpleharness-hands",
       "Uses other programs for the agents of simpleharness",
     ),
+    ("simpleharness-remote", "Connects your other devices to simpleharness"),
   ])
 }

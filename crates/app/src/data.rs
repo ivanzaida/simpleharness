@@ -1,8 +1,10 @@
+use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use simpleharness_link::data_folder::{HOME, Home, Missing, could_hold_data};
+use simpleharness_link::devices::{FILE, FOLDER, PRACTICE, RUNNER};
 use simpleharness_link::local::Local;
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::told;
@@ -34,6 +36,25 @@ impl Data {
 pub struct OnThisComputer {
   program: PathBuf,
   data: Data,
+}
+
+/// Of the program that keeps the connection to the relay. It lies beside the runner, and starts that for the others.
+pub fn keeper(runner: &Path, data: &Data, only_practises: bool) -> Local {
+  let program = runner.with_file_name(format!("simpleharness-remote{}", env::consts::EXE_SUFFIX));
+  let local = Local::new(program, keeps_in(data));
+  let local = local.arg(HOME).arg(data.home()).arg(RUNNER).arg(runner);
+  match only_practises {
+    true => local.arg(PRACTICE),
+    false => local,
+  }
+}
+
+pub fn keeps_in(data: &Data) -> PathBuf {
+  data.home().join(FOLDER)
+}
+
+pub fn has_a_relay(data: &Data) -> bool {
+  keeps_in(data).join(FILE).exists()
 }
 
 impl OnThisComputer {

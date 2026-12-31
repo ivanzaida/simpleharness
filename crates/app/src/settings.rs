@@ -2,6 +2,7 @@ pub mod accounts;
 pub mod agents;
 pub mod choice;
 mod crash_reports;
+pub mod devices;
 pub mod general;
 mod lines;
 pub mod project;
@@ -37,6 +38,7 @@ use crate::apart::Apart;
 use crate::desk::Desk;
 use crate::place::{Page, Place};
 use crate::settings::agents::AgentsPage;
+use crate::settings::devices::DevicesPage;
 use crate::settings::general::GeneralPage;
 use crate::settings::project::{ProjectPage, ProjectPageProps};
 use crate::settings::servers::ServersPage;
@@ -85,6 +87,7 @@ impl Component for SettingsSidebar {
       id: Arc::from("settings"),
       open,
       projects: self.projects.get(),
+      has_devices: self.desk.devices.is_some(),
       are_pages_disabled: self.desk.known.is_away(),
       open_entry: self.desk.places.entry_of_settings().clone(),
       on_open: self.on_open.clone(),
@@ -111,6 +114,7 @@ fn opened(page: &settings_sidebar::Page) -> Page {
     settings_sidebar::Page::Agents => Page::Agents,
     settings_sidebar::Page::Usage => Page::Usage,
     settings_sidebar::Page::Servers => Page::Servers,
+    settings_sidebar::Page::Devices => Page::Devices,
     settings_sidebar::Page::Project(folder) => Page::Project(folder.to_string()),
   }
 }
@@ -121,6 +125,7 @@ fn shown(page: Page) -> settings_sidebar::Page {
     Page::Agents => settings_sidebar::Page::Agents,
     Page::Usage => settings_sidebar::Page::Usage,
     Page::Servers => settings_sidebar::Page::Servers,
+    Page::Devices => settings_sidebar::Page::Devices,
     Page::Project(folder) => settings_sidebar::Page::Project(folder.into()),
   }
 }
@@ -170,6 +175,7 @@ impl Component for Settings {
       Page::Agents => ("agents", ctx.mount_keyed::<AgentsPage>("agents", ())),
       Page::Usage => ("usage", ctx.mount_keyed::<UsagePage>("usage", ())),
       Page::Servers => ("servers", ctx.mount_keyed::<ServersPage>("servers", ())),
+      Page::Devices => ("devices", ctx.mount_keyed::<DevicesPage>("devices", ())),
       Page::Project(folder) => {
         let props = ProjectPageProps { folder: folder.clone() };
         (folder.as_str(), ctx.mount_keyed::<ProjectPage>(folder, props))

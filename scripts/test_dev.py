@@ -280,7 +280,7 @@ class Open(unittest.TestCase):
     def test_open_puts_all_that_the_program_needs_beside_it(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(dev, "TARGET", Path(folder)), mock.patch.object(dev, "cargo"):
             (Path(folder) / "debug").mkdir()
-            programs = ("simpleharness", "simpleharness-runner", "simpleharness-pdf", "simpleharness-hands")
+            programs = ("simpleharness", "simpleharness-runner", "simpleharness-pdf", "simpleharness-hands", "simpleharness-remote")
             for program in programs:
                 (Path(folder) / f"debug/{program}{dev.system.EXE}").touch()
             with mock.patch.object(dev.subprocess, "Popen") as started, contextlib.redirect_stdout(io.StringIO()):
@@ -292,7 +292,7 @@ class Open(unittest.TestCase):
 
     def test_open_leaves_data_that_were_moved_into_an_earlier_copy(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(dev, "TARGET", Path(folder)), mock.patch.object(dev, "cargo"):
-            programs = [f"{program}{dev.system.EXE}" for program in ("simpleharness", "simpleharness-runner", "simpleharness-pdf", "simpleharness-hands")]
+            programs = [f"{program}{dev.system.EXE}" for program in ("simpleharness", "simpleharness-runner", "simpleharness-pdf", "simpleharness-hands", "simpleharness-remote")]
             copies = Path(folder) / "open"
             kept = [copies / place / "simpleharness.db" for place in ("simpleharness/data", "with/data", "with/simpleharness/data")]
             for file in [*kept, *(Path(folder) / "debug" / program for program in programs)]:

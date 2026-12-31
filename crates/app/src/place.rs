@@ -33,6 +33,7 @@ pub enum Page {
   Agents,
   Usage,
   Servers,
+  Devices,
   /// By its folder.
   Project(String),
 }
@@ -1161,6 +1162,20 @@ pub enum Dialog {
   MovingData,
   DataNotMoved {
     why: Told,
+  },
+  ConnectToRelay {
+    /// Of this computer, as long as the person has given it no other.
+    name: String,
+  },
+  AddDevice,
+  RemoveDevice {
+    device: String,
+    name: String,
+  },
+  DisconnectRelay {
+    relay: String,
+    /// Of this computer.
+    name: String,
   },
 }
 

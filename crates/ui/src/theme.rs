@@ -511,6 +511,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("messages-square", '\u{e40d}'),
   ("minimize-2", '\u{e11b}'),
   ("minus", '\u{e11c}'),
+  ("monitor-smartphone", '\u{e3a2}'),
   ("move", '\u{e121}'),
   ("panel-left", '\u{e12a}'),
   ("panel-right", '\u{e431}'),

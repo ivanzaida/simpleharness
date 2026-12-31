@@ -14,6 +14,11 @@ pub trait Runner: Send + Sync + 'static {
   /// Also starts the runner if it is not running.
   fn reach(&self) -> BoxFuture<'_, Result<Way, RunnerError>>;
 
+  /// Else a path of the runner means nothing here, and one of here nothing to it.
+  fn is_on_this_computer(&self) -> bool {
+    true
+  }
+
   /// Of [`RunnerError::NoData`]: the person says where they are.
   fn works_in(&self, _: PathBuf) -> BoxFuture<'_, Result<(), Told>> {
     Box::pin(async { Err(told!("storage.not_here")) })
