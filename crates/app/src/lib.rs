@@ -7,6 +7,7 @@ pub mod command_line;
 pub mod crashed;
 pub mod data;
 pub mod desk;
+pub mod devices;
 pub mod dialogs;
 #[cfg(windows)]
 pub mod ended;

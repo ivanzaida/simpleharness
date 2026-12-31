@@ -10,6 +10,7 @@ pub mod commands;
 pub mod crash;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod data_folder;
+pub mod devices;
 pub mod diff;
 pub mod fault;
 pub mod goal;

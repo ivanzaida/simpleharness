@@ -15,6 +15,7 @@ use url::Url;
 
 use crate::chat::asking;
 use crate::crashed::Faults;
+use crate::devices::Devices;
 use crate::known::{Connection, Known, Mend, SignInTo};
 use crate::outside::Outside;
 use crate::place::{Dialog, Dialogs, Pane, Place, Places, Side};
@@ -28,6 +29,8 @@ pub struct Desk(Arc<Inner>);
 
 pub struct Inner {
   pub known: Known,
+  /// `None` in a window that works with another computer: the devices are those of this one.
+  pub devices: Option<Devices>,
   pub places: Places,
   pub side: Side,
   pub dialogs: Dialogs,
@@ -61,6 +64,7 @@ impl PartialEq for Desk {
 impl Desk {
   pub fn new(
     runner: Arc<dyn Runner>,
+    devices: Option<Devices>,
     clock: Clock,
     outside: Arc<dyn Outside>,
     web: Arc<dyn Web>,
@@ -88,6 +92,7 @@ impl Desk {
     let pages = Pages::new(web, &known, (&side, &places), clock.clone(), runtime.clone());
     Self(Arc::new(Inner {
       known,
+      devices,
       keys: Keys::new(dialogs.clone(), places.in_front().clone()),
       places,
       side,

@@ -82,11 +82,14 @@ impl Component for TitleBar {
     let whole = Column::new().width(Dimension::Pct(100.0));
     let bar = match view {
       View::NothingYet => bar,
-      View::Settings => bar.title(Title::of(&words.t("frame.settings")).symbol("settings")),
-      View::NoProject => bar.title(Title::of(&words.t("frame.no_project"))),
+      View::Settings => {
+        let title = Title::of(&words.t("frame.settings"));
+        bar.title(on_its_computer(desk, title).symbol("settings"))
+      }
+      View::NoProject => bar.title(on_its_computer(desk, Title::of(&words.t("frame.no_project")))),
       View::NewChat => {
         let title = Title::of(&words.t("frame.new_chat"));
-        bar.title(within(&desk.known.shown().get(), title))
+        bar.title(within(&words, desk, &desk.known.shown().get(), title))
       }
       View::Chat => {
         let chat = desk.known.shown().get();
@@ -122,7 +125,8 @@ impl Component for TitleBar {
           at: here.at,
         };
         let menu = ctx.mount_keyed::<ChatMenu>(&format!("menu-{id}"), menu);
-        return whole.child(bar.title(within(&chat, title)).renaming(field)).child(menu);
+        let title = within(&words, desk, &chat, title);
+        return whole.child(bar.title(title).renaming(field)).child(menu);
       }
     };
     whole.child(bar)
@@ -130,15 +134,29 @@ impl Component for TitleBar {
 }
 
 /// Also of a project that was removed: a chat of it can still be open.
-fn within(chat: &OpenChat, title: Title) -> Title {
+fn within(words: &Words, desk: &Desk, chat: &OpenChat, title: Title) -> Title {
   match chat.project.get() {
     Some(folder) => {
       let project = Project {
         folder,
         ..Project::default()
       };
-      title.in_project(&written_out(project.name()))
+      let project = written_out(project.name());
+      match desk.known.elsewhere() {
+        Some(computer) => {
+          let names = [("project", &*project), ("computer", &*written_out(computer))];
+          title.in_project(&words.t_args("devices.there", names))
+        }
+        None => title.in_project(&project),
+      }
     }
+    None => on_its_computer(desk, title),
+  }
+}
+
+fn on_its_computer(desk: &Desk, title: Title) -> Title {
+  match desk.known.elsewhere() {
+    Some(computer) => title.in_project(&written_out(computer)).symbol("monitor-smartphone"),
     None => title,
   }
 }

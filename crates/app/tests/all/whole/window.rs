@@ -111,6 +111,7 @@ impl Window {
     let web = web(runtime.clone());
     let desk = Desk::new(
       computer.runner(),
+      None,
       clock,
       outside.clone(),
       web.clone(),
