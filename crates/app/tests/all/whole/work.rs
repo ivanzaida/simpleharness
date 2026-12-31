@@ -28,7 +28,7 @@ fn whole_begins_with_a_project() {
     // The name of the file is the link, not the whole line.
     window.press(&format!("{step}-0"));
     window.awaits_id("file-picture");
-    window.press("close-file");
+    window.closes_the_file();
     window.awaits_that_it_is_gone("file-picture");
 
     window.says("edit the import");
@@ -37,7 +37,7 @@ fn whole_begins_with_a_project() {
     assert!(written("src/import/csv.rs").contains("while input.read_line(&mut line)? > 0 {"));
     assert!(written("tests/csv_rows.rs").contains("fn keeps_last_row_without_newline"));
     window.awaits_id("changes");
-    window.press("title-bar-changes");
+    window.press("changes");
     window.awaits_in("place-of-panes", "while input.read_line(&mut line)? > 0 {");
   });
 }

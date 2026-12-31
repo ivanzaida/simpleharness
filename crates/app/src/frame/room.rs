@@ -14,13 +14,13 @@ use simpleharness_ui::presses::NEAR;
 use simpleharness_ui::sidebar;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::title_bar::{Button, Press};
+use simpleharness_ui::title_bar::Press;
 
 use crate::desk::Desk;
 use crate::frame::room::focus::{Focus, Leaving, OpenedBy, lock};
 use crate::frame::room::sliding::Sliding;
 use crate::known::{OpenChat, Opening};
-use crate::place::{Led, OpenPane, Pane, Place, Room};
+use crate::place::{Led, Pane, Place, Room};
 
 pub const DETAILS: f32 = 300.0;
 pub const GAP: f32 = Space::Sm.px();
@@ -84,11 +84,9 @@ pub fn fit(window: f32, view: View, has_sidebar: bool, panes: Panes) -> Fit {
   match (view, panes) {
     (View::NothingYet | View::Settings | View::NoProject, _) | (_, Panes::Closed) => without_panes,
     (View::Chat, Panes::Large) => large(Stands::Over { is_large: true }),
-    (View::NewChat, Panes::Large) => match alone - GAP - CHAT {
-      rest if rest >= NARROW_PANES => large(Stands::Beside(rest)),
-      _ => without_panes,
-    },
-    (_, Panes::Open | Panes::OpenedByItself) => {
+    (View::NewChat, Panes::Large) if alone - GAP - CHAT >= NARROW_PANES => large(Stands::Beside(alone - GAP - CHAT)),
+    // Large it would lie over the message box of a new chat as well.
+    (_, Panes::Open | Panes::OpenedByItself | Panes::Large) => {
       let sidebar = has_room(beside_sidebar, GAP + PANES);
       let is_whole = if has_sidebar {
         sidebar
@@ -114,13 +112,12 @@ pub fn fit(window: f32, view: View, has_sidebar: bool, panes: Panes) -> Fit {
   }
 }
 
-/// A further change comes into the same pane, and nobody has opened that.
-fn whichever_change(open: &OpenPane) -> OpenPane {
-  let mut open = open.clone();
-  if let Pane::Proposed { question } = &mut open.pane {
-    *question = 0;
+/// A further change comes into the same tab, and nobody has opened that.
+fn whichever_change(shown: &Pane) -> Pane {
+  match shown {
+    Pane::Proposed { .. } => Pane::Proposed { question: 0 },
+    shown => shown.clone(),
   }
-  open
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,10 +186,10 @@ impl Layout {
       Memo::new(move || settings.with(|settings| !settings.projects.is_empty()))
     };
     let panes = {
-      let (panes, large) = (side.panes().clone(), side.large().clone());
+      let (opened, large) = (side.opened().clone(), side.large().clone());
       let opened_by_itself = side.opened_by_itself().clone();
       Memo::new(move || {
-        let is_closed = panes.with(|panes| panes.is_empty());
+        let is_closed = opened.with(|opened| !opened.is_open);
         match (is_closed, large.get(), opened_by_itself.get()) {
           (true, ..) => Panes::Closed,
           (false, true, _) => Panes::Large,
@@ -221,8 +218,8 @@ impl Layout {
       let (places, dialogs) = (desk.places.clone(), desk.dialogs.clone());
       let (laid_over, made_small) = (laid_over.clone(), made_small.clone());
       let panes = {
-        let panes = side.panes().clone();
-        Memo::new(move || panes.with(|panes| panes.iter().map(whichever_change).collect::<Vec<_>>()))
+        let opened = side.opened().clone();
+        Memo::new(move || opened.with(|opened| (opened.is_open, opened.shown().map(whichever_change))))
       };
       let opened = side.asks().clone();
       Effect::new(move || {
@@ -339,7 +336,7 @@ impl Layout {
     let (has_place, wanted) = match part {
       Part::Sidebar => (fit.sidebar, side.sidebar()),
       Part::Details => (fit.details, side.details()),
-      Part::Panes => return,
+      Part::Panes => return self.turns_panes(press),
     };
     if self.0.laid_over.get_untracked() == Some(part) {
       set(&self.0.laid_over, None);
@@ -351,25 +348,26 @@ impl Layout {
     }
   }
 
+  fn turns_panes(&self, press: &Press) {
+    let side = &self.0.desk.side;
+    if side.opened().with_untracked(|opened| opened.is_open) {
+      side.put_away();
+    } else {
+      side.bring_back();
+      self.0.focus.opens(Part::Panes, press);
+    }
+  }
+
   pub fn close(&self, part: Part) {
     let side = &self.0.desk.side;
     match part {
-      Part::Panes => {
-        for open in side.panes().get_untracked().iter() {
-          side.close(&open.pane);
-        }
-      }
+      Part::Panes => side.put_away(),
       Part::Sidebar | Part::Details => set(&self.0.laid_over, None),
     }
   }
 
-  pub fn can_open_changes(&self) -> bool {
-    let known = &self.0.desk.known;
-    !known.is_away() && known.shown().get().files.with(|files| !files.is_empty())
-  }
-
   /// Whoever has opened it with the mouse goes on writing, where there is something to write in. All others get the focus back
-  /// at the button, as it goes, unless it is dimmed then: a pinned pane is also open in a chat that has changed nothing.
+  /// at the button, as it goes.
   fn hears_esc(&self, part: Part) -> bool {
     let (focus, side) = (&self.0.focus, &self.0.desk.side);
     if part == Part::Panes && side.large().get_untracked() {
@@ -384,13 +382,10 @@ impl Layout {
     if closes_only.is_some() && !is_in {
       return false;
     }
-    let others_stay = closes_only.is_some() && side.panes().with_untracked(|panes| panes.len() > 1);
+    let has_others = side.opened().with_untracked(|opened| opened.tabs.len() > 1);
+    let others_stay = has_others && closes_only.as_ref().is_some_and(Led::leaves_another_tab);
     let has_message_box = matches!(self.view(), View::NewChat | View::Chat);
     let goes_back = match focus.opened_by_key(part) {
-      Some(OpenedBy {
-        button_of_title_bar: Some(Button::Changes),
-        ..
-      }) => self.can_open_changes(),
       Some(OpenedBy {
         button_of_title_bar: None,
         ..
@@ -398,11 +393,11 @@ impl Layout {
       opened_by => opened_by.is_some(),
     };
     let writes = has_message_box && is_in && !goes_back;
-    if others_stay {
-      self.leaves(part);
+    if others_stay && self.leaves(part) {
+      focus.was_led_back();
     }
     match closes_only {
-      Some(led) => side.close(&led.into),
+      Some(led) => side.leaves(&led),
       None => self.close(part),
     }
     if writes {
@@ -420,13 +415,13 @@ impl Layout {
     fit(self.window(), view, has_sidebar, Panes::Closed)
   }
 
-  fn leaves(&self, part: Part) {
+  fn leaves(&self, part: Part) -> bool {
     let has_sidebar = self.0.desk.side.sidebar().get_untracked();
     let leaving = Leaving {
       panes_lie_over: self.panes_lie_over(),
       has_entry: has_sidebar && self.fit_without_panes(View::Settings).sidebar,
     };
-    self.0.focus.leaves(part, leaving);
+    self.0.focus.leaves(part, leaving)
   }
 
   fn panes_hear_esc(&self) -> bool {
