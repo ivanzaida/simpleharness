@@ -15,6 +15,7 @@ use simpleharness_ui::dialogs;
 use simpleharness_ui::signals::{Truth, set};
 
 use crate::known::Attached;
+use crate::story::Turn;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Place {
@@ -314,6 +315,22 @@ pub struct Proposal {
   pub cut: bool,
 }
 
+pub struct Proposes {
+  pub chat: u64,
+  pub open: Vec<u64>,
+  pub next: Option<u64>,
+  pub decided: Option<u64>,
+  pub turn: Option<Turn>,
+  pub outlives_turn: bool,
+}
+
+/// The identity is another one once the window has let go of a chat and it comes back. A new chat has no number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChatHere {
+  pub identity: u64,
+  pub number: Option<ChatId>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Room {
   pub sidebar: bool,
@@ -356,11 +373,26 @@ struct SideInner {
 struct Stand {
   chat_in_this_window: u64,
   own: Vec<OpenPane>,
-  proposed: Option<u64>,
+  change: Change,
   is_large: bool,
   of_chats: HashMap<u64, Vec<OpenPane>>,
+  changes_of_chats: HashMap<ChatId, Change>,
   project: Option<String>,
   pinned_files: HashMap<String, OpenPane>,
+}
+
+#[derive(Default)]
+struct Change {
+  shown: Option<ShownChange>,
+  turn: Option<u64>,
+  put_away_in: Option<Option<u64>>,
+}
+
+#[derive(Clone, Copy)]
+struct ShownChange {
+  question: u64,
+  opened_by_itself: bool,
+  waits: bool,
 }
 
 #[derive(Default)]
@@ -476,7 +508,7 @@ impl Side {
 
   /// Without the person having asked for it, so it lies over nothing that they read or write. In a chat that is not shown it
   /// is there when they come.
-  pub(crate) fn opens_by_itself(&self, chat: u64, pane: Pane) {
+  pub(crate) fn opens_by_itself(&self, chat: ChatHere, pane: Pane) {
     let has_room = self.0.has_room_beside.get_untracked();
     self.0.stand.change(|stand| stand.opens_by_itself(chat, pane, has_room));
   }
@@ -505,7 +537,7 @@ impl Side {
 
   pub fn close(&self, pane: &Pane) {
     self.0.stand.change(|stand| match pane {
-      Pane::Proposed { .. } => stand.proposed = None,
+      Pane::Proposed { .. } => stand.change.is_put_away(),
       _ => stand.own.retain(|open| !open.pane.is_like(pane)),
     });
   }
@@ -532,22 +564,31 @@ impl Side {
   }
 
   /// By the window's own numbers, for a new chat has none of the runner. A new chat can also go into another project.
-  pub(crate) fn turn(&self, from: u64, to: u64, project: Option<String>) {
+  pub(crate) fn turn(&self, from: ChatHere, to: ChatHere, project: Option<String>) {
     self.0.stand.change(|stand| {
-      stand.chat_in_this_window = to;
-      if from != to || stand.project != project {
+      stand.chat_in_this_window = to.identity;
+      if from.identity != to.identity || stand.project != project {
         stand.turn(from, to, project);
       }
     });
-    if from != to && self.0.led.with_untracked(Option::is_some) {
+    if from.identity != to.identity && self.0.led.with_untracked(Option::is_some) {
       self.0.led.set(None);
     }
   }
 
-  pub(crate) fn asked(&self, is_open: impl Fn(u64) -> bool) {
-    self.0.stand.change(|stand| {
-      stand.proposed = stand.proposed.filter(|question| is_open(*question));
+  pub(crate) fn follows(&self, proposes: &Proposes) {
+    let (has_opened, is_decided) = self.0.stand.change(|stand| {
+      let has_opened = stand.follows(proposes);
+      (has_opened, stand.change.shown.is_some_and(|shown| !shown.waits))
     });
+    if has_opened {
+      self.0.asks.update(|asks| *asks += 1);
+    }
+    // The approval that has led into it is gone, and with it the way back.
+    let is_led = |led: &Option<Led>| led.as_ref().is_some_and(|led| !led.is_from_details());
+    if is_decided && self.0.led.with_untracked(is_led) {
+      self.0.led.set(None);
+    }
   }
 
   pub fn pinned(&self) -> Vec<OpenPane> {
@@ -557,7 +598,7 @@ impl Side {
   pub fn put(&self, panes: Vec<OpenPane>) {
     self.0.stand.change(|stand| {
       stand.own = panes;
-      stand.proposed = None;
+      stand.change.shown = None;
     });
   }
 }
@@ -602,7 +643,7 @@ impl Stand {
     // It may have been said while there was none.
     self.is_large &= !self.panes().is_empty();
     if let Pane::Proposed { question } = pane {
-      self.proposed = Some(question);
+      self.change.is_asked_for(question);
       return;
     }
     if let Some(same) = self.own.iter_mut().find(|open| open.pane.is_like(&pane)) {
@@ -617,17 +658,41 @@ impl Stand {
     }
     // If it needs the place of the proposed change, that one goes.
     if !self.panes().iter().any(|open| open.pane == pane) {
-      self.proposed = None;
+      self.change.is_put_away();
     }
   }
 
-  fn opens_by_itself(&mut self, chat: u64, pane: Pane, has_room: bool) {
-    let is_shown = chat == self.chat_in_this_window;
-    let own = match is_shown {
-      true => &mut self.own,
-      false => self.of_chats.entry(chat).or_default(),
+  fn follows(&mut self, proposes: &Proposes) -> bool {
+    if proposes.chat != self.chat_in_this_window {
+      return false;
+    }
+    let (had_panes, had_change) = (!self.panes().is_empty(), self.change.shown.is_some());
+    self.change.follows(proposes);
+    let has_opened = !had_change && self.change.shown.is_some();
+    if has_opened {
+      // It may have been said while there was none.
+      self.is_large &= had_panes;
+    }
+    has_opened
+  }
+
+  fn opens_by_itself(&mut self, chat: ChatHere, pane: Pane, has_room: bool) {
+    let is_shown = chat.identity == self.chat_in_this_window;
+    if is_shown && (!has_room || self.is_large) {
+      return;
+    }
+    let (own, change) = match is_shown {
+      true => (&mut self.own, Some(&mut self.change)),
+      false => (
+        self.of_chats.entry(chat.identity).or_default(),
+        chat.number.and_then(|number| self.changes_of_chats.get_mut(&number)),
+      ),
     };
-    if own.iter().any(|open| open.pane.is_like(&pane)) || (is_shown && (!has_room || self.is_large)) {
+    if let Some(change) = change {
+      // Nobody has to decide about that one any more.
+      change.shown = change.shown.filter(|shown| shown.waits);
+    }
+    if own.iter().any(|open| open.pane.is_like(&pane)) {
       return;
     }
     own.retain(|open| open.pinned);
@@ -636,7 +701,7 @@ impl Stand {
   }
 
   fn panes(&self) -> Vec<OpenPane> {
-    let Some(question) = self.proposed else {
+    let Some(ShownChange { question, .. }) = self.change.shown else {
       return self.own.clone();
     };
     let pinned = self.own.iter().filter(|open| open.pinned);
@@ -663,11 +728,11 @@ impl Stand {
     }
   }
 
-  fn turn(&mut self, from: u64, to: u64, project: Option<String>) {
+  fn turn(&mut self, from: ChatHere, to: ChatHere, project: Option<String>) {
     let left = mem::replace(&mut self.project, project);
     let is_same_project = left == self.project;
     let (pinned, own) = mem::take(&mut self.own).into_iter().partition(|open| open.pinned);
-    self.of_chats.insert(from, own);
+    self.of_chats.insert(from.identity, own);
     let mut now: Vec<OpenPane> = Vec::new();
     for open in pinned {
       match (open.pane.elsewhere(), &left) {
@@ -687,14 +752,69 @@ impl Stand {
         false => drop(self.pinned_files.insert(project.clone(), file)),
       }
     }
-    for open in self.of_chats.remove(&to).unwrap_or_default() {
+    for open in self.of_chats.remove(&to.identity).unwrap_or_default() {
       if has_place(&now, &open) {
         now.push(open);
       }
     }
     self.own = now;
-    self.proposed = None;
+    let left = mem::take(&mut self.change);
+    if let Some(from) = from.number {
+      self.changes_of_chats.insert(from, left);
+    }
+    let own = to.number.and_then(|to| self.changes_of_chats.remove(&to));
+    self.change = own.unwrap_or_default();
     self.is_large = false;
+  }
+}
+
+impl Change {
+  fn is_put_away(&mut self) {
+    if self.shown.take().is_some() {
+      self.put_away_in = Some(self.turn);
+    }
+  }
+
+  fn is_asked_for(&mut self, question: u64) {
+    let before = self.shown.filter(|shown| shown.question == question);
+    self.shown = Some(before.unwrap_or(ShownChange {
+      question,
+      opened_by_itself: false,
+      waits: true,
+    }));
+    self.put_away_in = None;
+  }
+
+  fn follows(&mut self, proposes: &Proposes) {
+    self.turn = proposes.turn.map(|turn| turn.number);
+    let is_unwanted = self.put_away_in == Some(self.turn);
+    self.shown = self.shown.and_then(|shown| shown.goes_on(proposes));
+    if let Some(question) = proposes.next.filter(|_| !is_unwanted) {
+      self.shown = Some(ShownChange {
+        question,
+        opened_by_itself: self.shown.is_none_or(|shown| shown.opened_by_itself),
+        waits: true,
+      });
+    }
+  }
+}
+
+impl ShownChange {
+  fn goes_on(self, proposes: &Proposes) -> Option<Self> {
+    if proposes.open.contains(&self.question) {
+      return Some(self);
+    }
+    // It can also have been a later one, answered in another window. Code of a command is never among them.
+    let question = proposes.decided.filter(|decided| *decided >= self.question)?;
+    // They are numbers of entries, so one from an earlier turn is lower than the beginning of this one.
+    let is_of_this_turn = |turn: Turn| !turn.is_over && question > turn.number;
+    let has_a_reason = proposes.outlives_turn || proposes.turn.is_some_and(is_of_this_turn);
+    let stays = !self.opened_by_itself || has_a_reason || proposes.next.is_some();
+    stays.then_some(Self {
+      question,
+      waits: false,
+      ..self
+    })
   }
 }
 

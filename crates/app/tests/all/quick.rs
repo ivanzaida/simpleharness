@@ -384,6 +384,7 @@ fn quick_a_new_chat_in_the_sidebar_renders_its_own_row() {
     ("ChatsOfProject", 1),
     ("ListedChat", 1),
     ("SidebarRow", 1),
+    ("AtWork", 1),
     ("TooltipHost", 2),
     ("Drawn", 1),
   ];
