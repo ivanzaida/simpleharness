@@ -868,6 +868,11 @@ impl Pages {
   pub fn end_the_browser(&self) {
     self.0.web.ends();
   }
+
+  pub fn begin_again(&self) {
+    self.0.web.begins_again();
+    self.0.is_over.send_replace(false);
+  }
 }
 
 fn what_is_over(listed: &Option<Arc<Shown>>) -> Over {

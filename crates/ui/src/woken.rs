@@ -437,7 +437,7 @@ fn line(ctx: &mut Ctx, woken: &Woken, happened: &Said) -> Element {
   let note = happened.drawn(ctx, &format!("{}-note", woken.id));
   let inside = [symbol.into(), named, note]
     .into_iter()
-    .chain(marks(woken.opens, false, is_open));
+    .chain(marks(woken.opens, false, is_open, true));
   let inside = inside.collect();
   let on_press = woken.on_press.clone();
   let frame = Frame {

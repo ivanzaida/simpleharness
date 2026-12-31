@@ -1,3 +1,4 @@
+mod moving;
 mod under_messages;
 
 use std::time::Duration;
@@ -264,8 +265,12 @@ fn quick_a_command_that_prints_renders_its_step() {
     ("Lines", 1),
     ("StepLine", 1),
     ("VirtualizedMountList", 3),
+    // What is handed to it is made anew with each piece, the button that copies as well.
+    ("Unfolding", 1),
+    ("CopyButton", 1),
+    ("TooltipHost", 1),
   ];
-  both(costs([FEW, MANY], &opens, &prints), renders, 4, 49);
+  both(costs([FEW, MANY], &opens, &prints), renders, 4, 50);
 }
 
 #[test]
@@ -277,7 +282,8 @@ fn quick_a_step_that_opens_renders_no_more_in_a_long_chat() {
   };
   let costs = costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens);
   let cost = the_same(costs.map(without_the_row_at_the_edge));
-  at_most(&cost, 8, 97);
+  // Its frames on the way are counted as well.
+  at_most(&cost, 8, 170);
   assert!(!cost.renders.contains_key("Lines"), "{cost:?}");
 }
 

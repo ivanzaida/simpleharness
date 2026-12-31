@@ -291,20 +291,22 @@ impl Sending {
   async fn begin(&mut self) -> Result<ChatId, NotTaken> {
     let chat = self.chat.clone();
     let mode = chat.chosen_mode.get_untracked();
+    let servers = chat.chosen_servers.get_untracked();
     let project = chat.project.get_untracked().unwrap_or_default();
     let (another, begun) = {
       let known = self.known()?;
       list(&known).change(|list| list.begin());
       let another = another(&known);
-      let project = project.clone();
+      let (project, servers) = (project.clone(), servers.clone());
       let begin = match chat.begins_in_worktree(&known) {
         // Where the project is at when the first message makes it.
         true => Ask::BeginInWorktree {
           project,
           mode,
           from: None,
+          servers,
         },
-        false => Ask::Begin { project, mode },
+        false => Ask::Begin { project, mode, servers },
       };
       (another, asking(&known, begin))
     };
@@ -332,9 +334,17 @@ impl Sending {
     list(&known).change(|list| list.begins_another(&known));
     show_again(&known);
     let chosen = chat.chosen_mode.get_untracked().filter(|chosen| Some(*chosen) != mode);
-    if let Some(mode) = chosen {
-      let changed = asking(&known, Ask::Mode { chat: id, mode });
-      drop(known);
+    let switched = chat.chosen_servers.get_untracked().into_iter();
+    let switched = switched.filter(|(server, on)| servers.get(server) != Some(on));
+    let mode = chosen.map(|mode| Ask::Mode { chat: id, mode });
+    let switched = switched.map(|(server, on)| Ask::SwitchServer { chat: id, server, on });
+    let changes: Vec<_> = mode
+      .into_iter()
+      .chain(switched)
+      .map(|ask| asking(&known, ask))
+      .collect();
+    drop(known);
+    for changed in changes {
       changed.await.map_err(Some)?;
     }
     Ok(id)
@@ -364,6 +374,7 @@ pub fn is_new_again(known: &Known, chat: &OpenChat, id: ChatId) -> bool {
     chat.chosen_mode.set(Some(mode));
   }
   if let Some(listed) = &listed {
+    set(&chat.chosen_servers, listed.chat.servers.clone());
     set(&chat.in_worktree, Some(listed.chat.worktree.is_some()));
   }
   known.0.places.becomes(&Place::Chat(id), &Place::NewChat { project });

@@ -58,6 +58,7 @@ mod sidebar;
 mod slash;
 mod small_pictures;
 mod stage;
+mod storage;
 mod story;
 mod suggesting;
 mod transcript;

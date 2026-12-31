@@ -389,6 +389,7 @@ fn chat_in_the_list_arrives_as_it_was_sent() {
       agent_has_planned: true,
       missed: ended.map(|_| 4),
       worktree: None,
+      servers: [("GitHub".to_owned(), false)].into(),
     };
     let sent = serde_json::to_value(&listed).unwrap();
     assert_eq!(sent["mode"], json!("autopilot"));
