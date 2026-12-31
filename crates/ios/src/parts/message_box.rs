@@ -12,6 +12,7 @@ use super::{ALL, agent_mark, field, made_up_picture, on_glass};
 use crate::look::{GROUP, MARGIN, PRESSED, Size, TOUCH, line, symbol};
 use crate::phone::Sent;
 use crate::screens::chat::Shown;
+use crate::screens::chat_menu::Menu;
 use crate::stubs::Stub;
 
 pub const AT_REST: f32 = 52.0;
@@ -27,7 +28,7 @@ pub struct MessageBox {
 }
 
 impl Component for MessageBox {
-  type Props = Shown;
+  type Props = Menu;
 
   fn create(ctx: &mut Ctx) -> Self {
     Self {
@@ -38,7 +39,11 @@ impl Component for MessageBox {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let shown = ctx.props::<Shown>().clone();
+    let Menu { shown, renames, .. } = ctx.props::<Menu>().clone();
+    let safe = ctx.safe_area();
+    if renames.get() {
+      return Column::new().width(ALL).height(safe.bottom);
+    }
     let words = Words::of(ctx);
     let works = shown.phone.live(&shown.id).works.get();
     let has_picture = self.has_picture.get();
@@ -100,7 +105,6 @@ impl Component for MessageBox {
       .child(first)
       .with_children(tools);
     let whole = on_glass(ctx, whole);
-    let safe = ctx.safe_area();
     let under = if safe.keyboard > 0.0 { OVER_THE_KEYBOARD } else { UNDER };
     Column::new()
       .width(ALL)
@@ -133,6 +137,7 @@ impl MessageBox {
       let live = shown.phone.live(&shown.id);
       live.sent.update(|all| all.push(sent));
       live.works.set(true);
+      live.is_archived.set(false);
       text.set(String::new());
       has_picture.set(false);
     })

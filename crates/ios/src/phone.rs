@@ -17,7 +17,9 @@ pub struct Shared {
 }
 
 pub struct Live {
+  pub title: Signal<String>,
   pub is_listed: Signal<bool>,
+  pub is_archived: Signal<bool>,
   pub answered: Signal<usize>,
   pub works: Signal<bool>,
   pub sent: Signal<Vec<Sent>>,
@@ -76,7 +78,9 @@ impl Phone {
     let world = World::read();
     let chats = world.projects.iter().flat_map(|project| &project.chats);
     let live = |chat: &Chat| Live {
+      title: Signal::new(chat.title.clone()),
       is_listed: Signal::new(!chat.is_new),
+      is_archived: Signal::new(false),
       answered: Signal::new(0),
       works: Signal::new(chat.state == State::AtWork),
       sent: Signal::new(Vec::new()),
@@ -93,6 +97,18 @@ impl Shared {
   #[track_caller]
   pub fn live(&self, chat: &str) -> &Live {
     &self.live_by_chat[chat]
+  }
+
+  /// Says why the name was refused. An empty one changes nothing.
+  pub fn rename(&self, chat: &str, name: &str) -> Result<(), String> {
+    let (name, refuses) = (name.trim(), &self.world.refuses_names);
+    if name.chars().count() > refuses.longer_than {
+      return Err(refuses.says.clone());
+    }
+    if !name.is_empty() {
+      self.live(chat).title.set(name.to_owned());
+    }
+    Ok(())
   }
 
   pub fn now(&self, chat: &Chat) -> Now {

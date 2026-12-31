@@ -1,5 +1,19 @@
 {
   "back": "Back",
+  "menu": {
+    "rename": "Rename",
+    "archive": "Archive",
+    "bring_back": "Bring Back",
+    "delete": "Delete",
+    "still_working": "still working",
+    "waits_for_you": "waits for you",
+    "close": "Close the menu"
+  },
+  "rename": {
+    "name": "Name of the chat",
+    "save": "Save",
+    "cancel": "Cancel"
+  },
   "more": "More",
   "plan": "Plan",
   "done": "{{done}} of {{all}} done",

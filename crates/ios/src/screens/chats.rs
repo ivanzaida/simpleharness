@@ -182,8 +182,10 @@ impl Component for Groups {
     let words = Words::of(ctx);
     let query = query.get().trim().to_lowercase();
     let is_shown = |chat: &&Chat| {
-      let is_listed = phone.live(&chat.id).is_listed.get();
-      is_listed && chat.title.to_lowercase().contains(&query)
+      let live = phone.live(&chat.id);
+      let is_hidden = live.is_archived.get() && query.is_empty();
+      let has_the_name = live.title.with(|title| title.to_lowercase().contains(&query));
+      live.is_listed.get() && !is_hidden && has_the_name
     };
     let needs = |chat: &Chat| phone.now(chat).needs_the_person();
     let all = phone.world.projects.iter().flat_map(|project| &project.chats);
@@ -249,7 +251,7 @@ impl Component for ChatRow {
       .spacing(8.0)
       .align_items(Alignment::Center)
       .child(
-        line(&chat.title, title, Shade::Text)
+        line(&phone.live(&chat.id).title.get(), title, Shade::Text)
           .max_lines(1)
           .flex(1.0)
           .min_width(0.0),

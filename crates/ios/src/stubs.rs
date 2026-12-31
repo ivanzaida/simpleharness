@@ -8,7 +8,9 @@ pub enum Stub {
   Address,
   TryAgain,
   StepDetails,
-  ChatMenu,
+  RenameChat,
+  ArchiveChat,
+  DeleteChat,
   Attach,
   Dictate,
   AgentChoice,
@@ -32,14 +34,16 @@ pub enum Stub {
 }
 
 impl Stub {
-  pub const ALL: [Self; 27] = [
+  pub const ALL: [Self; 29] = [
     Self::World,
     Self::Scan,
     Self::Torch,
     Self::Address,
     Self::TryAgain,
     Self::StepDetails,
-    Self::ChatMenu,
+    Self::RenameChat,
+    Self::ArchiveChat,
+    Self::DeleteChat,
     Self::Attach,
     Self::Dictate,
     Self::AgentChoice,
@@ -70,7 +74,9 @@ impl Stub {
       Self::Address => "address",
       Self::TryAgain => "try-again",
       Self::StepDetails => "step-details",
-      Self::ChatMenu => "chat-menu",
+      Self::RenameChat => "rename-chat",
+      Self::ArchiveChat => "archive-chat",
+      Self::DeleteChat => "delete-chat",
       Self::Attach => "attach",
       Self::Dictate => "dictate",
       Self::AgentChoice => "agent-choice",

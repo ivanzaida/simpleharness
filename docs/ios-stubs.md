@@ -17,7 +17,9 @@ What each of them has to do in the end is written in `PLAN.md`, "On an iPhone".
 | `address` | Connect | opens "Computer not Found" at once | ask for an address and connect to it; the sheet for that is not drawn |
 | `try-again` | Computer not Found | connects at once | look for the computer again, and by itself too, as its text promises |
 | `step-details` | Chat | nothing | open what a step did: commands, their output, changes; not drawn |
-| `chat-menu` | Chat, the three dots | nothing | open the menu of the chat; not drawn |
+| `rename-chat` | Menu of a chat, Rename | changes the name in the app only; one longer than 40 characters is refused with a made-up reason, to show how that looks | have the runner save it, and show its reason if it refuses |
+| `archive-chat` | Menu of a chat, Archive and Bring Back | the chat leaves the list and is found by the search, until the app ends; "a command runs" is never the reason why it cannot be archived, for no made-up chat has only a command | have the runner archive it or bring it back, and know of commands |
+| `delete-chat` | Delete This Chat? | the chat leaves the list and the search, until the app ends; worktrees, commits and files that would be lost are from `made_up/world.json` | ask the runner what would be lost, also while it still looks or cannot say it, and delete the chat with its worktrees; planned messages and commands that stop are not said yet |
 | `attach` | Message box, plus | puts in the same made-up picture each time | choose from photos, camera and files, and send them |
 | `dictate` | Message box, microphone | nothing | dictate into the field; needs words for `Info.plist` |
 | `agent-choice` | Message box, while writing | nothing | choose agent and model; the menu is not drawn |

@@ -1,6 +1,7 @@
 {
   "computer": "STUDIO",
   "new": { "project": "ferry-times", "agent": "Opus 5.6", "mode": "Workspace write", "opens": "stop-search" },
+  "refuses_names": { "longer_than": 40, "says": "The chat cannot be saved: database or disk is full." },
   "projects": [
     {
       "name": "ferry-times",
@@ -12,6 +13,11 @@
           "when": "2m",
           "state": "at_work",
           "says": "Brings in the winter timetable",
+          "worktrees": [
+            { "branch": "winter-timetable", "commits": 2, "lost": ["src/time.rs", "data/timetables/2026/winter/rows.rs", "data/timetables/2026/winter/days.csv"] },
+            { "branch": "routes", "commits": 1, "lost": ["src/routes/shortest.rs", "tests/routes.rs", "notes.md"] },
+            { "branch": "harbours", "commits": 0, "is_merged": true, "lost": ["src/harbours.rs", "tests/harbours.rs", "todo.md"] }
+          ],
           "talk": [
             { "yours": "Bring in the winter timetable. It starts on Monday." },
             { "reply": "The new file has 48 sailings, six more than in the summer.", "begins": true },
@@ -80,6 +86,13 @@
           "when": "now",
           "state": "at_work",
           "says": "Running the tests",
+          "worktrees": [
+            {
+              "branch": "csv-row-missing",
+              "commits": 2,
+              "lost": ["src/import/csv.rs", "tests/csv_rows.rs", "notes.md", "README.md", "data/short.csv", "data/without-newline.csv", "src/import/line.rs"]
+            }
+          ],
           "talk": [
             { "yours": "The import loses the last row. Find out why and fix it." },
             { "reply": "I’ll read the issue and see how the import goes through its lines.", "begins": true },

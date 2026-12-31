@@ -1,5 +1,42 @@
 {
   "close": "Close",
+  "delete": {
+    "title": "Delete This Chat?",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "all_is_gone": "All that was said in it is gone for good. The files it changed stay as they are.",
+    "agent_stops": "The agent in it is stopped, and all that was said is gone for good. The files it changed stay as they are.",
+    "only_the_agent_stops": "The agent in it is stopped.",
+    "helpers_stop": {
+      "one": "The agent in it and its helper are stopped.",
+      "other": "The agent in it and its {{count}} helpers are stopped."
+    },
+    "only_the_talk_is_gone": "All that was said in it is gone for good.",
+    "with_its_folder": "All that was said in it is gone for good, and the folder of its worktree is deleted, also what git ignores there, such as .env.",
+    "folders": {
+      "one": "The folder of this worktree is deleted, also what git ignores there, such as .env.",
+      "other": "The folders of these {{count}} worktrees are deleted, also what git ignores there, such as .env."
+    },
+    "commits_stay": {
+      "one": "Its {{count}} commit stays on the branch {{branch}}.",
+      "other": "Its {{count}} commits stay on the branch {{branch}}."
+    },
+    "unmerged_stay": "Commits that are merged nowhere stay on their branches.",
+    "lost": {
+      "one": "{{count}} file is not committed and will be lost:",
+      "other": "{{count}} files are not committed and will be lost:"
+    },
+    "more": "Show More",
+    "merged": "merged",
+    "commits": {
+      "one": "{{count}} commit",
+      "other": "{{count}} commits"
+    },
+    "works_with_commits": {
+      "one": "still working · {{count}} commit",
+      "other": "still working · {{count}} commits"
+    }
+  },
   "command": "Run a Command?",
   "change": "Change a File?",
   "asks": "{{agent}} Asks",

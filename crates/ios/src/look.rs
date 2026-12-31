@@ -23,6 +23,7 @@ const CODE_WRAPPED: f32 = 1.5;
 
 const SYMBOLS: &str = "lucide";
 const SYMBOL: &[(&str, char)] = &[
+  ("archive-restore", '\u{e2cd}'),
   ("circle-help", '\u{e082}'),
   ("flashlight", '\u{e0d3}'),
   ("mic", '\u{e118}'),

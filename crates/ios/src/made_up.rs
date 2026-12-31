@@ -4,6 +4,7 @@ use serde::Deserialize;
 pub struct World {
   pub computer: String,
   pub new: New,
+  pub refuses_names: Refuses,
   pub projects: Vec<Project>,
 }
 
@@ -13,6 +14,12 @@ pub struct New {
   pub agent: String,
   pub mode: String,
   pub opens: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Refuses {
+  pub longer_than: usize,
+  pub says: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -37,6 +44,20 @@ pub struct Chat {
   /// One after the other.
   #[serde(default)]
   pub asks: Vec<Ask>,
+  /// Its own, and then those of its helpers.
+  #[serde(default)]
+  pub worktrees: Vec<Worktree>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Worktree {
+  pub branch: String,
+  pub commits: usize,
+  #[serde(default)]
+  pub is_merged: bool,
+  /// Not committed.
+  #[serde(default)]
+  pub lost: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
