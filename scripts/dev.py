@@ -58,6 +58,7 @@ else:
 OWN = "simpleharness"  # every package of ours starts with this; their build results are never shared
 MOST_LINES = 80
 SILENCE = 120  # seconds
+SILENT_TEST = 60  # so many seconds, and libtest says that a test still runs, but not if they run one at a time
 BUILDS_AT_ONCE = 3  # one takes every core and up to 2 GB; more at once would only slow each other and the person down
 # These wait for other programs most of the time: sixteen at once take five cores, and the others get what is left of a turn.
 CORE_TESTS = "crates/core/tests/all/main.rs"
@@ -434,14 +435,16 @@ class Tests:
 
     def stops_if_stuck(self):
         """Also when it has ended itself, and something that it has started holds on to its output."""
-        if self.is_over or not self.running or time.time() - self.last < SILENCE:
+        is_one_at_a_time = "--test-threads=1" in self.filters
+        silence = SILENCE + SILENT_TEST * is_one_at_a_time
+        if self.is_over or not self.running or time.time() - self.last < silence:
             return
         late = {line.split()[1] for line in self.said if "has been running for over" in line}
         ended = {line.split()[1] for line in self.said if re.match(r"test \S+ \.\.\. ", line)}
         stuck = sorted(late - ended)
-        if not stuck and "--test-threads=1" in self.filters:  # then libtest does not say which one is late
+        if not stuck and is_one_at_a_time:
             stuck = [name for name in self.names if name not in ended][:1]
-        print(f"test: nothing has happened for {SILENCE} s in {self.name}. These do not end: {', '.join(stuck) or 'nobody says which'}")
+        print(f"test: nothing has happened for {silence} s in {self.name}. These do not end: {', '.join(stuck) or 'nobody says which'}")
         for number, program in [(self.running.pid, self.program.name), *stacks.below(self.running.pid)]:
             if self.running.poll() is None and re.match(rf"\w+-[0-9a-f]{{16}}{re.escape(system.EXE)}$", program):
                 print(f"Its threads that are not idle, in {program}:\n" + "\n".join(stacks.stacks(number)))
