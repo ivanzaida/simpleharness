@@ -115,6 +115,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       r"Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
     ],
   ),
+  ("ios/src/simulator.rs", &["C", "C-unwind"]),
   ("ui/src/browser/asks.rs", &["No", "Yes", "Text", "SignIn"]),
   ("ui/src/browser/opened/picker.rs", &["{day}T{}", "{year:04}-W{week:02}"]),
   ("ui/src/clock.rs", &["C"]),
