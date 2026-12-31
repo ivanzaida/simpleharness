@@ -89,8 +89,16 @@ the words of those that they can use here, and never a value.
   place. That is so in what every command of this chat prints from then on, also one that ran before, in a background task and in the
   lines of `wake`, and in what any tool answers to an agent, such as `read_file` for a file into which a command has written it. It is so
   too where an agent or a helper repeats the value in a call, as in a command or its `description`: the call runs as it was given, and the
-  chat shows and keeps it with `[hidden]`. What stood in the chat before the value was first used stays as it is. An agent
+  chat shows and keeps it with `[hidden]`. What stood in the chat before the value was first used stays there as it is. An agent
   cannot save such a file with the word `[hidden]` in it.
+- **What the app tells a model of a chat has none of your secrets in it**, neither those of the project nor those for every project, also
+  if no command has had them yet or you have added them only after it was said. That is so for an agent that joins the chat or has lost
+  its session, for the [model that judges a goal](later.md), for a task, a message or a question between an agent and its
+  [helper](helpers.md) and what the helper says at its end, for a [message, a list or a brief](chats.md) that goes to another chat, for a
+  message that was planned and the list of them, and for what a [command of your own](../scripts.md) reads of the chat. If the secrets cannot be read, nothing
+  of that is sent, and you or the agent are told why. A [worktree](../worktrees.md) gets its name without them, but one that is made
+  already keeps the name of its folder and its branch. **What you write yourself goes as it is** to the agent that you write to, but with
+  `[hidden]` to another agent or account with which you try it again. An agent still knows what it has read or written in its own session.
 - **Where it is kept**: in Windows Credential Manager, on a Mac in the Keychain, and nowhere else. It is never shown again and can only be
   replaced. The settings have the name, the words, the project and when it was used last. Removing a project from the list removes its
   secrets.

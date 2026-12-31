@@ -303,7 +303,7 @@ impl Room {
     let not_for_helpers = Arc::new(NotForHelpers {
       chat_history: kit.chat_history.clone(),
       present_plan: Arc::new(PresentPlan::new(chat.questions(), kit.desk.clone())),
-      schedule: Arc::new(Schedule::new(chat.plans(), clock)),
+      schedule: Arc::new(Schedule::new(chat.plans(), kit.chat_history.clone(), clock)),
       with_others: vec![
         Arc::new(ListChats(others.clone())),
         Arc::new(StartChat(others.clone())),

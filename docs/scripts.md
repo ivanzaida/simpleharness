@@ -105,6 +105,9 @@ uses: {
   [secrets](tools/commands.md#secrets) and what that cannot do. The question before the first run names them, in orange. It names the
   secret of the project in which the command runs, and only then one for every project. That a file of the project names a secret gives
   nobody a right to it: nothing happens before your yes.
+- **What the script reads of the chat** has `[hidden]` for each of your secrets, also for one that no program was given yet: what an agent
+  has answered, as `chat.send` and `chat.last` give it, `chat.name`, and the paths of `chat.changes`. If the secrets cannot be read, the
+  call fails, and a script that may read the chat does not begin.
 - **A value that the script has read from a file** goes on as it is to `project.write`, `project.edit` and `project.run`. The step, the
   question, the task and the log show `[hidden]` for it, and so does what `store` keeps. A file with a value in its name is not changed,
   for the chat keeps the names of files.

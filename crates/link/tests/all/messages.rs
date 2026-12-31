@@ -7,7 +7,7 @@ use simpleharness_link::chat::{Listed, Message, Now, Question, Reply as Answer, 
 use simpleharness_link::later::{Every, First, Times, When};
 use simpleharness_link::messages::{Ask, News, Reply, TakenOut, Until, With};
 use simpleharness_link::pages::{
-  AllowedPage, Does, Happened, On, PageNow, PersonHas, Problem, Refused, Said as PageSaid, Shot, WhyNot,
+  AllowedPage, Does, Happened, On, PageNow, PersonHas, Problem, Refused, Said as PageSaid, Shot, WhyNot, Within,
 };
 use simpleharness_link::question::{AskedInPage, Who};
 use simpleharness_link::server::Switches;
@@ -387,22 +387,27 @@ fn all_that_is_done_in_a_page() -> Vec<Does> {
     Does::Click {
       on: words(),
       twice: true,
+      within: None,
     },
     Does::Fill {
       on: number(),
       text: "Ada \u{202e}\n".into(),
+      within: None,
     },
     Does::Press {
       on: None,
       keys: "Control+a".into(),
+      within: None,
     },
     Does::Press {
       on: Some(number()),
       keys: "Enter".into(),
+      within: None,
     },
     Does::Choose {
       on: number(),
       choice: "Blue".into(),
+      within: Some(Within { left: 900, runs: true }),
     },
     Does::Scroll {
       right: 0.0,
@@ -509,6 +514,7 @@ fn message_from_a_page_arrives_whole() {
     Err(WhyNot::Elsewhere {
       address: there,
       by_way_of: vec!["https://login.example".into()],
+      left: Some(1_200),
     }),
     Err(WhyNot::Unclear),
     Err(WhyNot::TooLate),
