@@ -632,10 +632,10 @@ What the screens share:
     below it, and no line of its own in between.
   - Never put together are a question, a plan, a pipeline, a command in the background and a helper that is not done: each stands
     alone and divides the steps around it. To read the output of that command is a step like any other.
-  - Helpers that are done do not fill the chat. They fold into the grey line of the steps around them, which begins with them:
+  - Helpers that are done do not fill the chat. From the second on they fold into the grey line of the steps around them, which begins with them:
     "Delegated 12 tasks to Codex, explored 8 files 1 min 4 s", or "Delegated 12 tasks" if they were given to several agents. Its time
     goes from the beginning of the first to the end of the last, for they work at the same time. Opened, it has each of them as a line of
-    its own, which leads to its work. A single one without steps beside it keeps its line. One that still works, waits for you, has
+    its own, which leads to its work. A single one keeps its line, also between other steps. One that still works, waits for you, has
     failed or was stopped keeps its own line, is always seen and divides what is done above it from what is done below. Once it is done,
     it goes in as well and both sides become one line, open if one of them was. One in the background keeps "Started" until it is done.
 - A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or

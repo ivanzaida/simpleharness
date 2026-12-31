@@ -231,8 +231,7 @@ impl Rows {
         Kind::Alone => row.lines.extend(items[row.first()].line.clone()),
         Kind::Text => row.lines.push(keep(before, text(row, items))),
         Kind::Steps => {
-          let group = old.iter().find(|line| matches!(line.key, Key::Several(_)));
-          row.puts_together(items, |line| keep(group, line));
+          row.puts_together(items, |line| keep(old.iter().find(|old| old.key == line.key), line));
         }
       }
     }
@@ -244,58 +243,37 @@ impl Row {
     if self.summary.is_none() {
       self.counted = 0;
     }
-    let group = self.summary.get_or_insert_default();
+    let mut group = self.summary.take().unwrap_or_default();
     let new = self.items.iter().skip(self.counted);
     for (call, step) in new.filter_map(|at| items[*at].step()) {
       group.add(call, step);
     }
     self.counted = self.items.len();
-    let line = |at: &usize| items[*at].line.clone();
-    let (mut thoughts, mut steps, mut plans) = (Vec::new(), Vec::new(), Vec::new());
-    for at in &self.items {
-      match () {
-        () if items[*at].step().is_some() => steps.push(*at),
-        () if items[*at].is_thought() => thoughts.push(*at),
-        () => plans.push(*at),
+    let has_steps_to_hold = self
+      .items
+      .iter()
+      .any(|at| items[*at].step().is_some() && !is_helper(&items[*at]));
+    if !has_steps_to_hold {
+      self.thoughts_beside = self.items.iter().filter(|at| items[**at].is_thought()).count();
+    }
+    let mut helpers = (0..self.items.len()).filter(|at| is_helper(&items[self.items[*at]]));
+    match (helpers.next(), helpers.next()) {
+      _ if self.is_held => self.holds_steps(items, &group, keep),
+      (Some(only), None) => {
+        let (above, rest) = self.items.split_at(only);
+        let (helper, below) = rest.split_at(1);
+        let parts = [above, helper, below];
+        let parts = parts.map(|part| one_line(part, &summary(part, items), items, &keep));
+        self.lines.extend(parts.into_iter().flatten());
       }
+      _ => self.lines = one_line(&self.items, &group, items, &keep),
     }
-    let (Some(first), Some(last)) = (steps.first(), steps.last()) else {
-      self.lines.extend(self.items.iter().filter_map(line));
-      self.thoughts_beside = thoughts.len();
-      return;
-    };
-    if self.is_held {
-      let group = self.summary.take().unwrap_or_default();
-      self.holds_steps(items, &group, (&steps, &thoughts), keep);
-      self.summary = Some(group);
-      return;
-    }
-    let is_one_helper = matches!(&*steps, [only] if is_helper(&items[*only]));
-    let inside = match is_one_helper {
-      true => 0,
-      false => thoughts.partition_point(|at| at < last),
-    };
-    let (inside, outside) = thoughts.split_at(inside);
-    let places = in_their_order([&steps, inside].concat(), items);
-    let (above, below) = outside.split_at(outside.partition_point(|at| at < first));
-    let together = match (&*steps, inside) {
-      ([only], []) => line(only).expect("a step has a line"),
-      _ => keep(folded(group, &places, items)),
-    };
-    self.lines.extend(above.iter().filter_map(line));
-    self.lines.push(together);
-    self.lines.extend(below.iter().filter_map(line));
-    self.lines.extend(plans.iter().filter_map(line));
+    self.summary = Some(group);
   }
 
   /// Helpers that are done stay in sight above the line at work, and only the other steps go into it.
-  fn holds_steps(
-    &mut self,
-    items: &[Item],
-    group: &Summary,
-    (steps, thoughts): (&[usize], &[usize]),
-    keep: impl Fn(Line) -> Arc<Line>,
-  ) {
+  fn holds_steps(&mut self, items: &[Item], group: &Summary, keep: impl Fn(Line) -> Arc<Line>) {
+    let Parts { steps, thoughts, .. } = Parts::of(&self.items, items);
     let (helpers, others): (Vec<usize>, Vec<usize>) = steps.iter().partition(|at| is_helper(&items[**at]));
     let inside = match others.is_empty() {
       true => 0,
@@ -333,6 +311,42 @@ impl Row {
     self.lines.extend(together);
     self.lines.extend(below.iter().filter_map(line));
   }
+}
+
+#[derive(Default)]
+struct Parts {
+  thoughts: Vec<usize>,
+  steps: Vec<usize>,
+  plans: Vec<usize>,
+}
+
+impl Parts {
+  fn of(places: &[usize], items: &[Item]) -> Self {
+    let mut parts = Self::default();
+    for at in places {
+      match () {
+        () if items[*at].step().is_some() => parts.steps.push(*at),
+        () if items[*at].is_thought() => parts.thoughts.push(*at),
+        () => parts.plans.push(*at),
+      }
+    }
+    parts
+  }
+}
+
+fn one_line(places: &[usize], group: &Summary, items: &[Item], keep: impl Fn(Line) -> Arc<Line>) -> Vec<Arc<Line>> {
+  let line = |at: &usize| items[*at].line.clone();
+  let Parts { thoughts, steps, plans } = Parts::of(places, items);
+  let Some(last) = steps.last() else {
+    return places.iter().filter_map(line).collect();
+  };
+  let (inside, below) = thoughts.split_at(thoughts.partition_point(|at| at < last));
+  let together = match (&*steps, inside) {
+    ([only], []) => line(only).expect("a step has a line"),
+    _ => keep(folded(group, &in_their_order([&steps, inside].concat(), items), items)),
+  };
+  let below = below.iter().chain(&plans).filter_map(line);
+  [together].into_iter().chain(below).collect()
 }
 
 fn is_helper(item: &Item) -> bool {

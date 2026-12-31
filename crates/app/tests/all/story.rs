@@ -429,7 +429,8 @@ fn story_of_the_drawn_chat() {
       "@Claude Code",
       "Explored 1 file, 1 search",
       "The loop only keeps lines that end with a ne",
-      "Delegated 1 task to DeepSeek, edited 1 file ",
+      "Edited [csv.rs] +1 -1",
+      "Delegated tests to DeepSeek +22 -0 (1 min 14",
       "Fixed. A last line without a newline is now ",
       "> Run the tests and review the change.",
       "@Codex",
@@ -439,7 +440,7 @@ fn story_of_the_drawn_chat() {
       "All three tests pass and the fix is right. O",
     ]
   );
-  assert_eq!(said[10], "Runs the new tests (3 passed, 6 s)");
+  assert_eq!(said[11], "Runs the new tests (3 passed, 6 s)");
   assert_eq!(told.answers.as_deref(), Some(&codex()));
   let context = [
     Context {
@@ -1897,7 +1898,7 @@ fn story_helpers_that_are_done_are_one_line_with_the_steps_around_them() {
 }
 
 #[test]
-fn story_a_single_helper_that_is_done_keeps_its_line_until_a_step_stands_beside_it() {
+fn story_a_single_helper_that_is_done_keeps_its_line() {
   let mut chat = begun();
   chat.step(Step::Thought("Somebody should look.".into()));
   let call = gives_on(&mut chat, 1, &waited_for("look", codex()));
@@ -1913,10 +1914,16 @@ fn story_a_single_helper_that_is_done_keeps_its_line_until_a_step_stands_beside_
   reads(&mut chat, "a.rs");
   assert_eq!(below_the_byline(&chat), alone);
   assert_eq!(told(&chat).work.unwrap().made.steps, 1);
+  let mut later = chat.clone();
+  later.text("Good.");
+  assert_eq!(below_the_byline(&later)[..3], [alone[0], alone[1], "Read [a.rs]"]);
+
+  let call = gives_on(&mut chat, 2, &waited_for("again", codex()));
+  is_done(&mut chat, 2, &call);
   chat.text("Good.");
   assert_eq!(
     below_the_byline(&chat),
-    ["Delegated 1 task to Codex, explored 1 file (3 s)", "Good."]
+    ["Delegated 2 tasks to Codex, explored 1 file (3 s)", "Good."]
   );
 }
 
@@ -1980,8 +1987,7 @@ fn story_a_helper_in_the_background_folds_once_it_is_done() {
   assert_eq!(below_the_byline(&broken)[..4], [&*a, winter, docs, &*b]);
 
   ended(&mut chat, 1, Ended::Done, None);
-  let first = "Delegated 1 task to Codex, explored 1 file (1 min)";
-  assert_eq!(below_the_byline(&chat)[..3], [first, docs, &*b]);
+  assert_eq!(below_the_byline(&chat)[..4], [&*a, winter, docs, &*b]);
   chat.wait(60);
   ended(&mut chat, 2, Ended::Done, None);
   let all = "Delegated 2 tasks to Codex, explored 2 files (2 min)";
@@ -2070,7 +2076,7 @@ fn story_a_helper_has_its_own_lines() {
   assert_eq!(tests.by, deepseek_flash());
   assert_eq!(tests.is_at, over(Ended::Done, 74_000));
   assert_eq!(tests.changed, Some(Lines { added: 22, removed: 0 }));
-  let step = last_inside(step_of(&told_.lines[4]));
+  let step = step_of(&told_.lines[5]);
   assert_eq!(step.opens, Opens::Pane(Pane::Helpers { helper: Some(1) }));
 
   let works = told(&csv(Far::Delegated));

@@ -349,6 +349,7 @@ fn transcript_opens_a_helper_inside_the_line_that_it_has_folded_into() {
   for at in [0, 1, 3, 4] {
     is_done(&mut chat, at);
   }
+  chat.ends_at(scene::now());
   let stage = with(chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
@@ -762,8 +763,6 @@ fn transcript_opens_the_pane_of_a_step_and_of_a_link() {
   let stage = with(scene::csv(Far::Passed));
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
-  let group = step(&mut screen, "edited 1 file");
-  screen.click(&group);
   let edited = step(&mut screen, "Edited csv.rs");
   let folded = screen.text(&edited);
   screen.click(&edited);
@@ -778,8 +777,7 @@ fn transcript_opens_the_pane_of_a_step_and_of_a_link() {
   screen.settle();
   assert_eq!(screen.text(&edited), folded, "the pane shows another file");
   screen.desk.side.close(&Pane::Changes { file: None });
-  let links = screen.ids(&format!("{edited}-"));
-  let link = links.into_iter().find(|id| !id.starts_with(&group)).unwrap();
+  let link = screen.ids(&format!("{edited}-")).remove(0);
   screen.click(&link);
   assert!(screen.desk.side.is_open(&Pane::Changes { file: None }));
 
