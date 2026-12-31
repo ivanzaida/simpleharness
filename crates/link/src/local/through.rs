@@ -47,6 +47,10 @@ impl Runner for Through {
     &self.name
   }
 
+  fn is_on_this_computer(&self) -> bool {
+    false
+  }
+
   fn reach(&self) -> BoxFuture<'_, Result<Way, RunnerError>> {
     Box::pin(async {
       self.connect().await.map_err(|why| RunnerError::NotStarted {

@@ -1,0 +1,114 @@
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::components::Text;
+use lurq::core::{Effect, Signal};
+use lurq::node::Element;
+use simpleharness_link::devices::{Ask, Reply};
+use simpleharness_ui::code::Stands;
+use simpleharness_ui::controls::main;
+use simpleharness_ui::dialog::{buttons, dialog, says};
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::come_and_go;
+use simpleharness_ui::output::{Output, Printed};
+use simpleharness_ui::theme::{Space, Type};
+
+use super::devices_of;
+use crate::desk::Desk;
+use crate::errand::Errand;
+use crate::place::Opened;
+use crate::settings::choice::refused;
+
+const WIDTH: f32 = 524.0;
+
+#[derive(Clone, PartialEq)]
+pub struct AddDeviceProps {
+  pub opened: Opened,
+}
+
+pub struct AddDevice {
+  desk: Desk,
+  offered: Signal<Option<Line>>,
+  offers: Errand,
+  _closes: Effect,
+}
+
+#[derive(Clone)]
+struct Line {
+  printed: Signal<Printed>,
+  until: u64,
+}
+
+impl Component for AddDevice {
+  type Props = AddDeviceProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let (devices, offers, offered) = (devices_of(&desk), Errand::default(), ctx.signal(None));
+    let (asks, shows) = (devices.clone(), offered.clone());
+    let made = async move { asks.ask(Ask::Offer).await };
+    offers.run(&desk, made, move |reply| {
+      if let Reply::Offered(offer) = reply {
+        shows.set(Some(Line {
+          printed: Printed::whole(offer.line),
+          until: offer.until,
+        }));
+      }
+    });
+    let closes = {
+      let (dialogs, opened) = (desk.dialogs.clone(), ctx.props::<AddDeviceProps>().opened.clone());
+      let stands = devices.stands().clone();
+      let before = stands.with_untracked(|stands| stands.as_ref().map_or(0, |stands| stands.devices.len()));
+      Effect::new(move || {
+        let now = stands.with(|stands| stands.as_ref().map_or(0, |stands| stands.devices.len()));
+        // The new one is in the list behind it.
+        if now > before {
+          dialogs.close(&opened);
+        }
+      })
+    };
+    Self {
+      desk,
+      offered,
+      offers,
+      _closes: closes,
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let opened = ctx.props::<AddDeviceProps>().opened.clone();
+    let line = self.offered.get().map(|line| {
+      let clock = &self.desk.clock;
+      let time = words.for_time(line.until, clock.by_the_minute(), &clock.zone());
+      Element::from(Output {
+        id: "relay-and-code".into(),
+        label: words.t("devices.add.computer"),
+        heading: Some(words.t_args("devices.add.line", [("time", time)])),
+        printed: line.printed,
+        stands: Stands::InChat,
+      })
+    });
+    let making = self.offers.is_busy().then(|| says(&words.t("devices.add.making")));
+    let computer = Text::new(&words.t("devices.add.computer")).variant(Type::Strong);
+    let body = come_and_go("body")
+      .gap(Space::Lg)
+      .row("computer", computer)
+      .row("says", says(&words.t("devices.add.computer_says")))
+      .row_if("making", making)
+      .row_if("line", line)
+      .row("once", says(&words.t("devices.add.once")))
+      .row_if("refused", refused(&words, self.offers.refused()));
+    let done = {
+      let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());
+      let closes = move || dialogs.close(&opened);
+      main(&words.t("devices.add.done"))
+        .id("add-device-done")
+        .on_click(self.desk.keys.presses().once("add-device-done", closes))
+    };
+    dialog(ctx, &opened, &words.t("devices.add.title"))
+      .id("add-a-device")
+      .width(WIDTH)
+      .child(body)
+      .footer(buttons([done]))
+  }
+}

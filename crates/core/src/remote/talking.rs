@@ -134,9 +134,15 @@ impl<'a> Talking<'a> {
     }
     loop {
       self.keeper.shows(LineIs::Connected, &self.here);
-      self.keeper.shown.carries(!self.streams.is_empty());
+      // A code that somebody carries to another computer has to be good there, whether or not the window is still open here.
+      self
+        .keeper
+        .shown
+        .carries(!self.streams.is_empty() || self.offer.is_some());
+      let offer_ends = self.offer.as_ref().map(|offer| offer.until);
       tokio::select! {
         heard = self.line.hear() => self.hears(&heard?).await?,
+        () = ends(offer_ends) => self.offer = None,
         Some(asked) = self.keeper.asked.recv() => if self.asked(asked).await? {
           return Ok(Ended::Disconnected);
         },
@@ -554,5 +560,12 @@ impl<'a> Talking<'a> {
       self.line.say(PASS, &[&id, &[kind], &piece]).await?;
     }
     Ok(())
+  }
+}
+
+async fn ends(at: Option<Instant>) {
+  match at {
+    Some(at) => tokio::time::sleep_until(at.into()).await,
+    None => std::future::pending().await,
   }
 }

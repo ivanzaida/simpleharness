@@ -1,0 +1,55 @@
+{
+  "add": {
+    "button": "Add device",
+    "computer": "On a computer",
+    "computer_says": "Install simpleharness there, open Settings, Devices, choose “Connect” and paste this:",
+    "done": "Done",
+    "line": "Relay and code, until {{time}}",
+    "making": "Making a code",
+    "once": "The code works once.",
+    "title": "Add a device"
+  },
+  "connect": {
+    "button": "Connect",
+    "connecting": "Connecting",
+    "name": "Name of this computer",
+    "relay": "Relay",
+    "relay_note": "Its address and a code, in one line. “Add device” on a connected device shows it, and so does the log of a new relay.",
+    "says": "Your other devices can then use this computer, also while no window is open here. You can turn that off afterwards.",
+    "title": "Connect to your relay"
+  },
+  "disconnect": {
+    "button": "Disconnect",
+    "says": "It no longer sees your other devices, and they no longer see it. The chats of this computer and its agents go on. To come back it needs a new code.",
+    "title": "Disconnect this computer?"
+  },
+  "new_device": "New device",
+  "none": {
+    "name": "Not connected to a relay",
+    "says": "A small server of your own where your devices meet. It can’t read what they say."
+  },
+  "note": "Work with the chats of your other computers from this one, over a small server of your own.",
+  "offline": "Offline",
+  "online": "Online",
+  "open": "Open",
+  "open_of": "Open {{name}}",
+  "relay": {
+    "connected": "Connected",
+    "connecting": "Connecting",
+    "not_reached": "It doesn’t answer. This computer tries again by itself.",
+    "title": "Relay"
+  },
+  "remove": {
+    "says": "It no longer sees your other devices, and they no longer see it. Its projects and chats stay there, and its agents go on. It gets in again only with a new code.",
+    "title": "Remove {{name}}?"
+  },
+  "removed": "Another device has removed this computer from {{relay}}. To come back it needs a new code.",
+  "there": "{{project}} on {{computer}}",
+  "this_computer": "This computer",
+  "title": "Devices",
+  "use": {
+    "name": "Let my other devices use it",
+    "says": "Also while no window is open here. Off, this computer only sees the others."
+  },
+  "yours": "Your devices"
+}

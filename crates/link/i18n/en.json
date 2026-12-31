@@ -764,6 +764,7 @@
   "devices": {
     "over": "The program that keeps the connection to the relay is ending. Try again.",
     "no_door": "The way to the other computer is not open yet. Try again.",
+    "keeper_gone": "The program that keeps the connection to the relay can’t be reached: {{why}}.",
     "no_line": "This is no relay and code. It looks like relay.example.com/418206.",
     "not_reached": "{{relay}} doesn’t answer. Is the address right, and does the relay run?",
     "code_refused": "This code was used already or is older than 10 minutes. Take a new one from “Add device” on a connected device, or from the log of the relay.",
@@ -773,6 +774,8 @@
     "offline": "The other computer is offline.",
     "not_let": "The other computer doesn’t let your devices use it. That is turned on there, in Settings, Devices.",
     "not_there": "This device is no longer in the list.",
-    "not_kept": "What this computer knows of the relay can’t be saved: {{why}}"
+    "not_kept": "What this computer knows of the relay can’t be saved: {{why}}",
+    "other_version": "{{name}} has version {{version}} of simpleharness, and this computer {{own}}. Install the same version on both.",
+    "folder_there": "A folder of {{name}} can’t be chosen from here yet. Do that in the window there."
   }
 }

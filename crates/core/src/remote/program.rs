@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use simpleharness_link::data_folder::{HOME, Home};
+#[cfg(debug_assertions)]
+use simpleharness_link::devices::PRACTICE;
 use simpleharness_link::devices::RUNNER;
 use simpleharness_link::local::{self, Local, Pipe, PipeError};
 use simpleharness_link::runner::{Runner, RunnerError, Way};
@@ -20,10 +22,6 @@ use super::{AtSignIn, Keeper, Means};
 use crate::keys::{Keys, SystemKeys};
 use crate::process::{leave_no_crash_report, show_no_box};
 use crate::work::log;
-
-/// The keys then lie in a file: for a window that only practises, whose program is a build for development.
-#[cfg(debug_assertions)]
-const PRACTICE: &str = "--practice";
 
 pub fn run() -> ExitCode {
   show_no_box();

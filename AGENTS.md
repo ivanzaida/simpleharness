@@ -64,15 +64,15 @@ Everything goes through one script, in a checkout or a worktree alike:
 |---|---|
 | `python scripts/dev.py check` | formats, then lints every crate |
 | `python scripts/dev.py test [filter]` | runs all tests, or those whose name holds the filter |
-| `python scripts/dev.py test --release [filter]` | the same tests, which meet a release only where they start `simpleharness-runner`, `-pdf` or `-hands` themselves, or look at the four files; the next build puts ours back |
-| `python scripts/dev.py release` | builds the four programs as a person gets them into `target/release`, and fails if one has a console, wrong properties, a part that only serves development, a path of this computer or a need for a DLL of the C runtime |
+| `python scripts/dev.py test --release [filter]` | the same tests, which meet a release only where they start `simpleharness-runner`, `-pdf` or `-hands` themselves, or look at the five files; the next build puts ours back |
+| `python scripts/dev.py release` | builds the five programs as a person gets them into `target/release`, and fails if one has a console, wrong properties, a part that only serves development, a path of this computer or a need for a DLL of the C runtime |
 | `python scripts/dev.py warm` | builds all dependencies, in the main checkout |
 | `python scripts/dev.py picture <filter>` | the same as `test`, and writes what these tests show of the window into `target/pictures` |
 | `python scripts/dev.py run`, `ui`, `stop` | opens the app's window with agents that only practise and a small project, drives it, closes it; `run fresh` begins without all that was kept, with the project on the disk but not in the list; `run again` opens a window onto the runner that still works after the last one was closed; `run handbook` opens the handbook instead |
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
 | `python scripts/dev.py notice <number> [away]` | has Windows show a notice about the chat with this number, or take it away; for that `open` has to have been there once, and both from a terminal of the person |
 | `python scripts/dev.py handbook` | opens the handbook: every shared component, to look at and to try |
-| `python installer/build.py` | after `release`: packs the four programs into `target/installer/simpleharness-<version>-x64.msi`, and installs nothing. Its tests install and remove the app, so they run only on GitHub, in `installer.yml` |
+| `python installer/build.py` | after `release`: packs the five programs into `target/installer/simpleharness-<version>-x64.msi`, and installs nothing. Its tests install and remove the app, so they run only on GitHub, in `installer.yml` |
 | `python3 scripts/mac_app.py` | on a Mac: builds a release, puts it together as `target/release/simpleharness.app` and signs it |
 | `python3 scripts/mac_app.py install` | for a person, never for an agent: does the same and installs or updates the app in `/Applications` |
 | `python3 scripts/mac_app.py package` | on a Mac: builds and signs it and packs it as `target/installer/simpleharness-<version>-<arch>.zip`, and installs nothing. Apple notarizes it only if `NOTARY_KEY`, `NOTARY_KEY_ID` and `NOTARY_ISSUER` are in the environment, and without them it says that it is not |
@@ -111,7 +111,7 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
 - A new dependency goes into `[workspace.dependencies]`, in an issue that the others are blocked by, followed by
   `warm`. If `check` says "built N dependencies" and you added none, find out why.
 - Never build the test crates as a release, not even one by hand: all of them at once took the memory of the whole PC and ended other
-  programs. `test --release` runs those of a debug build with the four programs of a release:
+  programs. `test --release` runs those of a debug build with the five programs of a release:
   the window in them, `simpleharness-practice` and the runner of most tests of `core` stay debug, and `on_screen::whole` is left out.
 - Write the whole change, then check it. Do not build after every edit.
 - Three builds run at a time, over all worktrees. The others wait and say so. Give a build ten minutes before you worry.
@@ -138,6 +138,10 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   runner's computer. `src/pages/inside.js`, by which both look into a page and press there, is in it as well, so that an agent finds the
   same in both. Skill: `core-code`.
 - `crates/core`: agents, tools, chats, settings; its program is the runner. It knows nothing of the window. Skill: `core-code`.
+  `src/remote/` is a program of its own, `simpleharness-remote`: it keeps this computer connected to the person's relay, gives the
+  runner here to their other computers and lets a window here work with the runner of another one.
+- `crates/sealed`: the encryption between two devices, X25519 and ML-KEM-768 together, and what goes to the relay beside it.
+- `crates/relay`: the relay, a small server that passes on what it cannot read. `pack.py` there builds it for Linux.
 - `crates/ui`: every shared component and all that our look changes in lurq's own, on lurq. All that is on the page `Components`
   of the design is defined here. A component takes plain data and says what was pressed; it knows no runner and no screen.
   Skill: `lurq-app-code`, copied from lurq (commit ac2d841) but for what it says about comments; change the rest there and copy
@@ -146,7 +150,9 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   you build one. A component that stands on no page of it fails the tests.
 - `crates/app`: the desktop app, on `ui`. It fills the components with what a runner says and has no look of its own. It depends on
   `link` and never on `core`: it opens no file, starts no program and asks a runner for everything, for a runner may be on
-  another computer one day. Four exceptions. On Windows it finds the folder of the data, `src/data.rs`, for no runner can start
+  another computer: `simpleharness.exe --computer <id> <name>` is a window for one, and `known.elsewhere()` names it. Five exceptions.
+  It starts `simpleharness-remote` and asks it for the devices, `src/devices.rs`, and starts itself for the window of another
+  computer. On Windows it finds the folder of the data, `src/data.rs`, for no runner can start
   without it: it reads and writes the small file that names it, `data-folder.json`, and makes the first folder. Its panics go into `faults.txt` and `crash.json` in the folder of the data, and at its start it looks
   there, and in what Windows has recorded of its own crashes, for one that nobody has seen. The browser in the side pane, `src/web/`
   with `lurq_browser`, keeps a folder of its own and starts the engine of the system, that of Edge or WebKit. `simpleharness.exe --on-screen`, `src/on_screen/`, is a program of

@@ -11,6 +11,10 @@ use crate::told::Told;
 pub const FOLDER: &str = "remote";
 /// Before the program that it starts as the runner of this computer.
 pub const RUNNER: &str = "--runner";
+/// The keys then lie in a file: for a window that only practises, whose program is a build for development.
+pub const PRACTICE: &str = "--practice";
+/// In [`FOLDER`], as long as this computer is connected to a relay.
+pub const FILE: &str = "remote.json";
 
 pub struct Devices;
 

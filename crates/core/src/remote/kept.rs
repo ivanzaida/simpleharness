@@ -5,13 +5,12 @@ use std::{fs, io};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
+use simpleharness_link::devices::FILE;
 use simpleharness_sealed::keys::{Keys as Pair, Public};
 use simpleharness_sealed::wire::Id;
 
 use crate::keys::{Keys, unique};
 use crate::secret::Secret;
-
-const FILE: &str = "remote.json";
 
 /// What this computer knows of its relay and of the others. Its own secret keys are only in the store of the system.
 pub struct Kept {

@@ -183,7 +183,7 @@ impl Component for Failed {
       .loading(is_tried_again)
       .on_click(move |_| desk.known.try_again());
     let told = words.told(&why);
-    if !can_be_chosen(&why) {
+    if !can_be_chosen(&why) || self.desk.known.elsewhere().is_some() {
       return failed(ctx, &told, [again]);
     }
     let told = match (self.choosing.refused(), is_missing(&why)) {

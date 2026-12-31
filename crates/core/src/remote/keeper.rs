@@ -80,6 +80,10 @@ impl Keeper {
   }
 
   pub async fn keep(mut self) {
+    // The app can lie elsewhere now, or was installed again.
+    if let Some(said) = self.kept.said() {
+      self.at_sign_in.set(said.lets_use);
+    }
     let mut line_is = LineIs::Connecting;
     let mut tries = 0;
     loop {
