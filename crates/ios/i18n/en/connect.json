@@ -1,0 +1,12 @@
+{
+  "title": "Connect to Your Computer",
+  "text": "On the computer open Settings, then Phone, and scan the code that it shows. Both have to be in the same Wi-Fi.",
+  "scan": "Scan Code",
+  "by_hand": "Enter an Address",
+  "hold": "Hold the camera on the code in Settings of your computer.",
+  "torch": "Light",
+  "gone": "{{computer}} Isn’t Here",
+  "gone_text": "See that the computer is on, that simpleharness runs there, and that this iPhone is in the same Wi-Fi. It connects by itself as soon as it finds it.",
+  "again": "Try Again",
+  "another": "Connect to Another Computer"
+}
