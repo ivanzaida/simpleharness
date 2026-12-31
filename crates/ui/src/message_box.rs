@@ -213,8 +213,15 @@ fn says_something(text: &str) -> bool {
   !text.trim().is_empty()
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct SameBox(Stood);
+
+impl SameBox {
+  /// Another number in `taken` says that a message was taken.
+  pub fn new(taken: Signal<u64>) -> Self {
+    Self(Stood::new(taken))
+  }
+}
 
 type Goes = Arc<dyn Fn() + Send + Sync>;
 
@@ -233,10 +240,6 @@ struct Whole {
   drops: Drops,
   has_drops_around: bool,
   caret_goes_to: Mutex<Option<usize>>,
-  on_press: Arc<dyn Fn(Press) + Send + Sync>,
-  text: Arc<Mutex<Signal<String>>>,
-  is_sent: Arc<AtomicBool>,
-  has_made_way: Arc<AtomicBool>,
   came_with_a_key: Arc<AtomicBool>,
   lowers: Lowers,
 }
@@ -247,34 +250,15 @@ impl Component for Whole {
   fn create(ctx: &mut Ctx) -> Self {
     let around = ctx.use_context::<Drops>();
     let naming = Naming::new(ctx);
-    let SameBox(stood) = ctx.use_context::<SameBox>().unwrap_or_default();
-    let (is_sent, has_made_way) = (stood.is_sent.clone(), stood.has_made_way.clone());
-    let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
-      let (on_press, is_sent) = (ctx.props::<MessageBox>().on_press.clone(), is_sent.clone());
-      Arc::new(move |press| {
-        let sends = matches!(press, Press::Send | Press::Steer | Press::SendLater(_));
-        is_sent.store(sends, Ordering::Relaxed);
-        on_press(press);
-      })
-    };
+    let same = ctx.use_context::<SameBox>();
+    let SameBox(stood) = same.unwrap_or_else(|| SameBox::new(Signal::new(0)));
     let line = ctx.theme().typography_style(Type::Body.wrapped());
-    let text = Arc::new(Mutex::new(ctx.props::<MessageBox>().text.clone()));
-    let lowers = Lowers::of(ctx, stood, line.font_size * line.line_height, {
-      let text = text.clone();
-      move || {
-        let text = text.lock().unwrap_or_else(PoisonError::into_inner);
-        text.with_untracked(String::is_empty)
-      }
-    });
-    let sends_later = on_press.clone();
+    let lowers = Lowers::of(ctx, stood, line.font_size * line.line_height);
+    let on_press = ctx.props::<MessageBox>().on_press.clone();
     Self {
-      on_press,
-      text,
-      is_sent,
-      has_made_way,
       came_with_a_key: Arc::default(),
       lowers,
-      on_later: Arc::new(move |when| sends_later(Press::SendLater(when))),
+      on_later: Arc::new(move |when| on_press(Press::SendLater(when))),
       has_drops_around: around.is_some(),
       drops: around.unwrap_or_default(),
       keys: Keys::of(ctx),
@@ -292,10 +276,7 @@ impl Component for Whole {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let message = MessageBox {
-      on_press: self.on_press.clone(),
-      ..ctx.props::<MessageBox>().clone()
-    };
+    let message = ctx.props::<MessageBox>().clone();
     let name = Words::of(ctx).t("message_box.message");
     let many = message.pictures.len();
     let before = self.many.swap(many, Ordering::Relaxed);
@@ -306,17 +287,7 @@ impl Component for Whole {
       self.goes_on_writing(ctx);
     }
     let draft = message.text.id();
-    let sent = {
-      let mut text = self.text.lock().unwrap_or_else(PoisonError::into_inner);
-      std::mem::replace(&mut *text, message.text.clone())
-    };
     let is_another = self.draft.swap(draft, Ordering::Relaxed) != draft;
-    if is_another && self.is_sent.swap(false, Ordering::Relaxed) {
-      // What could not be sent as an edit any more goes into the draft below, and there it is still to be sent.
-      let is_kept =
-        sent.with_untracked(|sent| !sent.is_empty() && message.text.with_untracked(|text| text.starts_with(sent)));
-      self.has_made_way.store(!is_kept, Ordering::Relaxed);
-    }
     if is_another {
       let mut goes_to = self.caret_goes_to.lock().unwrap_or_else(PoisonError::into_inner);
       *goes_to = message.caret.with_untracked(|caret| *caret);
@@ -382,7 +353,6 @@ impl Component for Whole {
   }
 
   fn after_layout(&self) {
-    self.has_made_way.store(false, Ordering::Relaxed);
     let mut goes_to = self.caret_goes_to.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(caret) = *goes_to
       && self.naming.field.select(caret, caret) != Err(InputEditError::NotMounted)
@@ -536,7 +506,6 @@ impl Whole {
       ..look.typography_style(Type::Body.wrapped())
     };
     let (edited, moved, left) = (self.naming.clone(), self.naming.clone(), self.naming.clone());
-    let is_sent = self.is_sent.clone();
     let (keys, comes_with_a_key) = (self.keys.clone(), self.came_with_a_key.clone());
     let came_with_a_key = self.came_with_a_key.clone();
     let (presses, focus, own) = (self.keys.presses().clone(), self.focus.clone(), self.field.clone());
@@ -563,7 +532,6 @@ impl Whole {
           event.prevent_default();
           return;
         }
-        is_sent.store(false, Ordering::Relaxed);
         if can_name_files {
           edited.hears_edit(&event);
         }

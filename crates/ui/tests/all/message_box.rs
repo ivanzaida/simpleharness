@@ -13,7 +13,7 @@ use lurq::node::{CursorIcon, Element};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
 use simpleharness_ui::file_menu::Names;
-use simpleharness_ui::message_box::{Drops, Edits, MessageBox, Press, State, add_account, agent_picker};
+use simpleharness_ui::message_box::{Drops, Edits, MessageBox, Press, SameBox, State, add_account, agent_picker};
 use simpleharness_ui::motion::OPENS;
 use simpleharness_ui::picture::Attached;
 use simpleharness_ui::presses::DOUBLE;
@@ -36,6 +36,7 @@ type OnPress = Arc<dyn Fn(Press) + Send + Sync>;
 #[derive(Clone)]
 struct Draft {
   text: Signal<String>,
+  taken: Signal<u64>,
   pictures: Signal<Vec<Attached>>,
   sees_none: Signal<bool>,
   state: Signal<State>,
@@ -53,6 +54,7 @@ impl Draft {
   fn new(text: &str, pictures: usize) -> Self {
     let draft = Self {
       text: Signal::new(text.to_owned()),
+      taken: Signal::new(0),
       pictures: Signal::new(Vec::new()),
       sees_none: Signal::new(false),
       state: Signal::new(State::Ready),
@@ -138,7 +140,11 @@ impl Draft {
 
   fn shown(&self, size: (u32, u32)) -> Screen {
     let (own, agent, on_press) = (self.clone(), self.agent(), self.on_press());
-    let mut screen = Screen::of(size, move |_| own.message(own.text.clone(), &agent, &on_press).into());
+    let same = SameBox::new(self.taken.clone());
+    let mut screen = Screen::of(size, move |ctx| {
+      ctx.provide(same.clone());
+      own.message(own.text.clone(), &agent, &on_press).into()
+    });
     screen.settle();
     screen
   }
@@ -1821,6 +1827,7 @@ fn high(screen: &mut Screen) -> f32 {
 }
 
 fn is_taken(draft: &Draft, screen: &mut Screen) {
+  draft.taken.update(|taken| *taken += 1);
   draft.text.set(String::new());
   screen.turn();
   screen.after(Duration::ZERO);
@@ -1868,12 +1875,19 @@ fn message_box_gets_lower_by_and_by_once_a_message_is_sent() {
 fn message_box_gets_lower_at_once_while_one_types_and_with_less_motion() {
   let _alone = alone();
   let low = high(&mut Draft::new("", 0).screen());
-  let (_, mut screen) = held_still(SIX_LINES);
+  let (draft, mut screen) = held_still(SIX_LINES);
   screen.key("Enter");
   screen.write("!");
   screen.key("Ctrl+A");
   screen.key("Backspace");
   assert_eq!(high(&mut screen), low, "what is typed is at once");
+  draft.text.set(SIX_LINES.to_owned());
+  screen.turn();
+  screen.key("Enter");
+  draft.text.set(String::new());
+  screen.turn();
+  screen.after(Duration::ZERO);
+  assert_eq!(high(&mut screen), low, "nobody has said that it was taken");
 
   let (draft, mut screen) = held_still("one\ntwo");
   screen.key("Enter");

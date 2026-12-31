@@ -92,8 +92,8 @@ impl Component for Chat {
   fn create(ctx: &mut Ctx) -> Self {
     let drops = Drops::default();
     ctx.provide(drops.clone());
-    ctx.provide(SameBox::default());
     let chat = ctx.props::<ChatProps>().chat.clone();
+    ctx.provide(SameBox::new(chat.taken.clone()));
     picture::looks_at_files_again(&chat);
     let reading = reading_of(&TranscriptProps {
       chat: chat.clone(),

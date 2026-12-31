@@ -627,3 +627,41 @@ fn around_the_box_a_long_first_message_leaves_it_by_and_by() {
   let low = screen.bounds("message").height;
   assert!(low < high / 2.0, "{low} of {high}");
 }
+
+#[test]
+fn around_the_box_a_message_that_is_refused_leaves_it_at_once() {
+  let stage = quiet_world(Far::Passed);
+  let mut screen = opened(&stage);
+  let low = screen.bounds("message").height;
+  let long = ["Read the timetable"; 6].join("\n");
+  let writes = |screen: &mut Screen<'_>, words: &str| {
+    shown(screen).draft.text.set(words.to_owned());
+    screen.turn();
+    screen.after(Duration::ZERO);
+  };
+  screen.click(TEXT);
+  writes(&mut screen, &long);
+  let high = screen.bounds("message").height;
+  stage.refuses(|ask| matches!(ask, Ask::Say { .. }), "The disk is full.");
+  screen.key("Enter");
+  screen.awaits("The disk is full.");
+  screen.settle();
+  assert_eq!(screen.bounds("message").height, high);
+  writes(&mut screen, "");
+  assert_eq!(screen.bounds("message").height, low);
+
+  stage.obeys();
+  writes(&mut screen, &long);
+  screen.key("Enter");
+  screen.until("it is taken", |screen| screen.value(TEXT).is_empty());
+  screen.after(Duration::ZERO);
+  assert!(screen.bounds("message").height > high - 2.0);
+  screen.after(OPENS / 2);
+  let half = screen.bounds("message").height;
+  is_between(half, low, high);
+  screen.after(OPENS / 2);
+  assert_eq!(screen.bounds("message").height, low);
+  writes(&mut screen, &long);
+  writes(&mut screen, "");
+  assert_eq!(screen.bounds("message").height, low, "once for each message");
+}

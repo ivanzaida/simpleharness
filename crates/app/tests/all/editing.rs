@@ -439,6 +439,36 @@ fn editing_that_is_broken_off_takes_along_what_was_refused_of_it() {
 }
 
 #[test]
+fn editing_that_is_refused_and_broken_off_gives_the_box_its_height_at_once() {
+  let long = ["Read the timetable"; 6].join("\n");
+  for how in ["Escape", CROSS, "pencil"] {
+    let stage = Stage::drawn();
+    let mut screen = opened(&stage);
+    screen.write(DRAFT);
+    let low = screen.bounds("message").height;
+    edits(&mut screen, SECOND);
+    let own = shown(&screen).editing.get_untracked().unwrap();
+    own.draft.text.set(long.clone());
+    stage.refuses(is_instead, "The disk is full.");
+    screen.settle();
+    screen.key("Enter");
+    screen.awaits("The disk is full.");
+    screen.settle();
+    screen.hold_still();
+    assert!(screen.bounds("message").height > low + 30.0);
+    match how {
+      "Escape" => screen.key("Escape"),
+      "pencil" => screen.click(&pencil(&stage, SECOND)),
+      cross => screen.click(cross),
+    }
+    screen.turn();
+    screen.after(Duration::ZERO);
+    assert_eq!(screen.value(TEXT), DRAFT, "{how}");
+    assert_eq!(screen.bounds("message").height, low, "{how}");
+  }
+}
+
+#[test]
 fn editing_begins_without_what_was_refused_of_the_draft_and_its_picture_stays_marked() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage);
