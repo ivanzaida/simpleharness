@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use simpleharness_link::approval::{Approval, Mode, Need, Offer};
 use simpleharness_link::chat::{Begun, Question, Reply, What};
 use simpleharness_link::helper::Stage;
-use simpleharness_link::mail::{AskedToGoOn, FileNow, HeldFile, Mail, OfFile, Party, SuggestedChat};
+use simpleharness_link::mail::{AskedToGoOn, FileNow, HeldFile, Mail, NotRead, OfFile, Party, SuggestedChat};
 use simpleharness_link::messages::{Ask, News};
 use simpleharness_link::question::Who;
 use simpleharness_link::told::Told;
@@ -182,6 +182,15 @@ fn mail_and_held_files_are_asked_for_and_told_of() {
   };
   assert_eq!(serde_json::from_value::<HeldFile>(older).unwrap(), nobody_refused);
   let news = News::Held(vec![held, nobody_refused]);
+  let sent = serde_json::to_string(&news).unwrap();
+  let heard: News = serde_json::from_str(&sent).unwrap();
+  assert_eq!(format!("{heard:?}"), format!("{news:?}"));
+  let news = News::NotRead(vec![NotRead {
+    from: 3,
+    to: 5,
+    written_by: "s1".into(),
+    at: AT,
+  }]);
   let sent = serde_json::to_string(&news).unwrap();
   let heard: News = serde_json::from_str(&sent).unwrap();
   assert_eq!(format!("{heard:?}"), format!("{news:?}"));

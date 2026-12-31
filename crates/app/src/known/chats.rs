@@ -346,6 +346,18 @@ pub fn rules(known: &Known) -> Vec<Effect> {
       }
     })
   };
+  let is_read = {
+    let known = Arc::downgrade(&known.0);
+    Effect::new(move || {
+      let Some(known) = known.upgrade().map(Known) else {
+        return;
+      };
+      let (chat, all) = (known.0.shown.get(), known.0.not_read.get());
+      let own = chat.number.get();
+      let own = all.iter().filter(|mail| Some(mail.from) == own).cloned().collect();
+      stand(&chat).change(|stand| stand.is_not_read_there(own));
+    })
+  };
   let moves = {
     let known = Arc::downgrade(&known.0);
     Effect::new(move || {
@@ -387,6 +399,7 @@ pub fn rules(known: &Known) -> Vec<Effect> {
     sees,
     looks_around,
     breaks_off,
+    is_read,
     moves,
     connects,
     making::brings_back_what_waited(known),

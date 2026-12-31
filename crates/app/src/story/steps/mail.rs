@@ -25,6 +25,7 @@ pub struct OfMail {
   pub is_asked: bool,
   pub is_held_back: bool,
   pub is_not_read_yet: bool,
+  pub is_read: bool,
   pub unread: Option<Told>,
 }
 
@@ -139,7 +140,6 @@ impl Call {
     None
   }
 
-  /// `None` for a call that has said no message.
   pub(super) fn wrote(&self, over: Option<&Ended>) -> Option<Wrote> {
     let text = text(&self.arguments, "message").filter(|_| self.is("send_message"))?;
     let fate = self.fate(over.filter(|_| self.back.is_none()));
@@ -175,6 +175,10 @@ impl Call {
     }
     if self.mail.is_not_read_yet {
       return Some(Fate::NotReadYet);
+    }
+    // The call can go on after that until the helper is done, and fail with it.
+    if self.mail.is_read {
+      return None;
     }
     let is_question = self.mail.asks.is_some();
     let Some((_, back)) = &self.back else {

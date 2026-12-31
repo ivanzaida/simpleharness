@@ -15,7 +15,7 @@ use simpleharness_link::chat::{Begun, ChatId, Next, Picture, Question};
 use simpleharness_link::commands::Command;
 use simpleharness_link::helper::Stopper;
 use simpleharness_link::later::{Every, PlannedBy};
-use simpleharness_link::mail::{Mail, OfFile, SuggestedChat};
+use simpleharness_link::mail::{Mail, NotRead, OfFile, SuggestedChat};
 use simpleharness_link::memory::Memory;
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
@@ -48,6 +48,10 @@ impl Story {
 
   pub fn tasks(&mut self, tasks: &[Task]) {
     self.0.tasks(tasks);
+  }
+
+  pub fn is_not_read_there(&mut self, all: Vec<NotRead>) -> bool {
+    self.0.is_not_read_there(all)
   }
 
   /// A runner that is lost tells of no end. What still went on then has broken off at that time, until there is `None`.

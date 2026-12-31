@@ -490,7 +490,7 @@ impl Shared {
   pub fn change<T>(&self, work: impl FnOnce(&mut State) -> T) -> T {
     let mut state = self.state();
     let (save_at, before) = (state.save_at, state.what_is_open());
-    let later = state.later.version();
+    let (later, news) = (state.later.version(), state.news.version());
     let goal = state.goal.shown().map(|goal| goal.state.clone());
     let known = state.unsaved.len();
     let made = work(&mut state);
@@ -510,6 +510,12 @@ impl Shared {
     let after = state.what_is_open();
     if after != before {
       self.list.set_now(self.chat, after);
+    }
+    if state.news.version() != news {
+      self
+        .list
+        .between
+        .has_not_read(self.chat, state.news.not_read(self.chat));
     }
     if state.later.version() != later {
       self.tell_timetable(&state);

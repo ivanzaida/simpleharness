@@ -5,7 +5,7 @@ use simpleharness_link::chat::{ChatId, Compacted, Question, Reply, What};
 use simpleharness_link::commands::Whose;
 use simpleharness_link::goal::{Check, Goal, State};
 use simpleharness_link::helper::Stage as At;
-use simpleharness_link::mail::{AskedToGoOn, FileNow, HeldFile, Mail, OfFile, Party, SuggestedChat};
+use simpleharness_link::mail::{AskedToGoOn, FileNow, HeldFile, Mail, NotRead, OfFile, Party, SuggestedChat};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::scripts::{ScriptEnded, ScriptNews};
 use simpleharness_link::turn::{Ended, HelperNews, ToolCall};
@@ -167,8 +167,61 @@ fn mail_of_another_chat_has_its_byline_and_leads_there() {
   assert!(said.contains("Codex") && said.contains("The feed is done."), "{said}");
   screen.picture("mail-from-a-chat");
   let link = one(&screen, "woken-", "-chat");
-  screen.click(&link);
+  for led in [&link, &tag] {
+    screen.click(led);
+    assert_eq!(place(&screen), Place::Chat(PARSER), "{led}");
+    screen.open(CSV);
+    screen.settle();
+  }
+  screen.until("Tab comes to the tag", |screen| {
+    let is_there = screen.focus() == Some(tag.clone());
+    if !is_there {
+      screen.key("Tab");
+    }
+    is_there
+  });
+  screen.key("Enter");
   assert_eq!(place(&screen), Place::Chat(PARSER));
+}
+
+#[test]
+fn mail_of_an_archived_chat_has_no_link_in_its_tag_and_its_name() {
+  let mut chat = at_work();
+  chat.add(What::WokenMeanwhile(vec![of_the_parser("The feed is done.").into()]));
+  let stage = stage_with(chat);
+  stage.chat(PARSER, |chat| chat.listed.put_away = true);
+  let mut screen = opened(&stage);
+  let tag = one(&screen, "woken-", "-to");
+  assert_eq!(screen.said(&tag, "a11y_role"), None);
+  screen.click(&tag);
+  assert_eq!(place(&screen), Place::Chat(CSV));
+  assert!(!screen.ids("woken-").iter().any(|id| id.ends_with("-chat")));
+}
+
+#[test]
+fn mail_to_a_chat_that_is_stopped_is_not_read_until_that_one_goes_on() {
+  let mut chat = at_work();
+  writes_to_the_parser(&mut chat, "s1", "Is the feed done?");
+  let at = chat.entries.last().unwrap().at;
+  let stage = stage_with(chat);
+  let not_read = NotRead {
+    from: CSV,
+    to: PARSER,
+    written_by: "s1".into(),
+    at,
+  };
+  stage.change(|world| world.not_read = vec![not_read]);
+  let mut screen = opened(&stage);
+  screen.awaits("Not read yet");
+  screen.picture("mail-not-read");
+  screen.open(PARSER);
+  screen.settle();
+  assert!(!screen.shows("Not read yet"));
+  screen.open(CSV);
+  screen.awaits("Not read yet");
+  stage.change(|world| world.not_read.clear());
+  screen.until("it is read", |screen| !screen.shows("Not read yet"));
+  assert!(screen.shows("Is the feed done?"));
 }
 
 #[test]
@@ -383,7 +436,7 @@ fn mail_to_another_chat_is_asked_about_with_its_words_and_what_that_chat_may_do(
   let said = screen.text("approval");
   assert!(
     said.contains("Write")
-      && said.contains("@Parser")
+      && said.contains(&format!("@{}", title_of(&stage, PARSER)))
       && said.contains("Is the feed done?")
       && !said.contains("may do more"),
     "{said}"
@@ -412,6 +465,27 @@ fn mail_to_another_chat_is_asked_about_with_its_words_and_what_that_chat_may_do(
   assert!(said.contains("Autopilot and may do more than this one"), "{said}");
   assert!(!screen.is_there("approval-offers"));
   screen.picture("mail-asks-more");
+  screen.click("approval-link-0");
+  assert_eq!(place(&screen), Place::Chat(PARSER));
+}
+
+#[test]
+fn mail_that_waits_for_a_yes_names_the_chat_as_it_is_now() {
+  let stage = stage_with(at_work());
+  let mut screen = opened(&stage);
+  stage.chat(CSV, |chat| chat.asks(who("Claude Code"), writes(None)));
+  screen.awaits_id("approval-link-0");
+  let title = title_of(&stage, PARSER);
+  screen.awaits(&format!("@{title}"));
+  stage.chat(PARSER, |chat| chat.listed.title = "Harbour".into());
+  screen.awaits("@Harbour");
+  stage.chat(PARSER, |chat| chat.listed.put_away = true);
+  screen.until_gone("approval-link-0");
+  assert!(screen.shows("@Harbour") && screen.is_there("approval-allow"));
+  screen.click_text("@Harbour");
+  assert_eq!(place(&screen), Place::Chat(CSV));
+  stage.chat(PARSER, |chat| chat.listed.put_away = false);
+  screen.awaits_id("approval-link-0");
   screen.click("approval-link-0");
   assert_eq!(place(&screen), Place::Chat(PARSER));
 }

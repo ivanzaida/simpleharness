@@ -58,6 +58,15 @@ pub struct Mail {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotRead {
+  pub from: ChatId,
+  pub to: ChatId,
+  /// As in [`Mail`], like `at`.
+  pub written_by: String,
+  pub at: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldFile {
   /// Never given twice.
   pub id: u64,

@@ -242,6 +242,7 @@ fn goes_on(id: &'static str, verb: &str, words: &str) -> Asks {
 fn writes(id: &'static str, words: &str, warns: Option<&str>) -> Asks {
   let message = About::MessageTo {
     to: "@Read the winter timetable".to_owned(),
+    leads: true,
     words: words.to_owned(),
     warns: warns.map(str::to_owned),
   };

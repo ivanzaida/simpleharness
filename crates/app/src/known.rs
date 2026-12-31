@@ -33,7 +33,7 @@ use simpleharness_link::commands::Command;
 use simpleharness_link::crash::Crash;
 use simpleharness_link::goal::{Goal, OfGoal};
 use simpleharness_link::later::{Planned, When};
-use simpleharness_link::mail::HeldFile;
+use simpleharness_link::mail::{HeldFile, NotRead};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, TakenOut, Until, With};
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::runner::Runner;
@@ -75,6 +75,7 @@ struct Inner {
   settings: Signal<Arc<Settings>>,
   servers: Signal<Arc<[ServerStatus]>>,
   held: Signal<Arc<[HeldFile]>>,
+  not_read: Signal<Arc<[NotRead]>>,
   limits: Signal<Arc<[Limit]>>,
   usage: Signal<Arc<[AccountUsage]>>,
   used_up: Memo<Arc<[UsedUp]>>,
@@ -158,6 +159,7 @@ impl Known {
         settings,
         servers: Signal::new(Arc::default()),
         held: Signal::new(Arc::default()),
+        not_read: Signal::new(Arc::default()),
         limits: Signal::new(Arc::default()),
         used_up: usage::used_up(&usage),
         update: Signal::new(Arc::default()),

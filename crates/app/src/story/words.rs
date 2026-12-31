@@ -210,14 +210,9 @@ impl Fate {
 
   pub fn is_a_fault(&self) -> bool {
     match self {
-      Self::BrokeOff | Self::FailedUnread => true,
+      Self::Denied | Self::BrokeOff | Self::FailedUnread => true,
       Self::NotDelivered { after_stop, .. } => !after_stop,
-      Self::NotReadYet
-      | Self::Denied
-      | Self::Stopped
-      | Self::StoppedUnread
-      | Self::StoppedUnanswered
-      | Self::WentOnAlone => false,
+      Self::NotReadYet | Self::Stopped | Self::StoppedUnread | Self::StoppedUnanswered | Self::WentOnAlone => false,
     }
   }
 }

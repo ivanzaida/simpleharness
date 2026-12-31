@@ -1,5 +1,5 @@
 use simpleharness_link::approval::Mode;
-use simpleharness_link::mail::{AskedToGoOn, FileNow, Mail, OfFile, Party, SuggestedChat};
+use simpleharness_link::mail::{AskedToGoOn, FileNow, Mail, NotRead, OfFile, Party, SuggestedChat};
 use simpleharness_link::woken::Became;
 
 use super::*;
@@ -104,6 +104,77 @@ fn story_a_message_to_a_helper_says_whether_it_is_read() {
   assert_eq!(says(last(&told)), "wrote to [winter]: Leave the old files.");
   let own = read(&told.helpers[0].lines);
   assert_eq!(own.last().unwrap(), "written: Leave the old files.");
+}
+
+#[test]
+fn story_a_message_that_a_helper_has_read_stays_delivered_whatever_becomes_of_it() {
+  const READ: &str = "wrote to [winter]: Leave the old files.";
+  let mut chat = with_winter(true);
+  chat.calls(
+    "w1",
+    "send_message",
+    json!({"helper": WINTER, "message": "Leave the old files."}),
+  );
+  let call = chat.entries.last().unwrap().at;
+  let written = Mail {
+    at: call,
+    ..mail(agent(), winter(), "w1", "Leave the old files.")
+  };
+  let mut unread = chat.clone();
+  unread.fails("w1", "Its account is at its limit until 16:00.");
+  assert!(says(last(&told(&unread))).contains("(!Not delivered."));
+
+  chat.helps(WINTER, HelperNews::Read(vec![written]));
+  for why in [
+    "Its account is at its limit until 16:00.",
+    "You were stopped.",
+    "The call was stopped before it was over.",
+  ] {
+    let mut failed = chat.clone();
+    failed.fails("w1", why);
+    assert_eq!(says(last(&told(&failed))), READ, "{why}");
+  }
+  for how in [Ended::Stopped, Ended::Interrupted] {
+    let mut over = chat.clone();
+    over.ends(how);
+    let all = after_the_byline(&over);
+    assert!(all.iter().any(|line| line == READ), "{all:?}");
+  }
+}
+
+#[test]
+fn story_a_message_to_another_chat_is_not_read_until_that_one_has_read_it() {
+  let mut chat = begun();
+  let arguments = json!({"chat": 9, "message": "Is the feed done?"});
+  chat.uses(
+    "s1",
+    "send_message",
+    arguments,
+    "Sent to chat 9, \"Winter\". It waits there.",
+  );
+  let own = NotRead {
+    from: 1,
+    to: 9,
+    written_by: "s1".into(),
+    at: chat.entries.last().unwrap().at,
+  };
+  let mut story = Story::default();
+  // The window can hear of it before it has the call.
+  story.is_not_read_there(vec![own.clone()]);
+  story.take(Next::Entries(chat.entries.clone()));
+  assert_eq!(
+    says(last(&story.told())),
+    "wrote to Winter: Is the feed done? (Not read yet)"
+  );
+  assert!(!story.is_not_read_there(vec![own]));
+  assert!(story.is_not_read_there(Vec::new()));
+  assert_eq!(says(last(&story.told())), "wrote to Winter: Is the feed done?");
+}
+
+#[test]
+fn story_a_denied_message_is_a_fault_and_a_stopped_one_is_none() {
+  let (denied, stopped) = (story::Fate::Denied, story::Fate::Stopped);
+  assert!(denied.is_a_fault() && !stopped.is_a_fault());
 }
 
 #[test]

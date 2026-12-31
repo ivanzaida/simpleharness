@@ -66,6 +66,10 @@ fn messages() -> Shown {
     why: None,
   };
   let from = |id, agent: &str, place, to: &str| Written {
+    to: Name {
+      says: to.into(),
+      ..Name::clone(&place)
+    },
     from: Some(Writer {
       agent: agent.into(),
       place,

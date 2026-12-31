@@ -32,7 +32,6 @@ const WIDEST_NAME: f32 = 240.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Leads {
   There,
-  /// It names the conversation in which it stands.
   Here,
   Nowhere,
 }
@@ -74,7 +73,6 @@ pub struct Message {
   pub became: Option<Became>,
   pub untold: Option<Untold>,
   pub is_open: bool,
-  /// Made once, in `create`.
   pub on_press: Arc<dyn Fn(Pressed) + Send + Sync>,
 }
 

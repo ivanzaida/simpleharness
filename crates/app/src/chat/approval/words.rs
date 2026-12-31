@@ -12,6 +12,7 @@ use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::{Part as Piece, Words};
 use simpleharness_ui::words::split_path;
 
+use crate::chat::mail::title_or_new;
 use crate::place::Proposal;
 
 /// What is too large to be compared stands in the row with all that is known of it.
@@ -53,11 +54,18 @@ impl<'a> Said<'a> {
   }
 }
 
+pub struct Reader {
+  /// `None` if nobody knows it any more.
+  pub title: Option<String>,
+  pub leads: bool,
+}
+
 pub fn wants(
   words: &Words,
   approval: &Approval,
   said: &Said<'_>,
   shown: Option<&Proposal>,
+  reader: Option<Reader>,
   clock: &Clock,
 ) -> Vec<Want> {
   let files = Files::of(approval);
@@ -118,11 +126,10 @@ pub fn wants(
         may_do_more,
         ..
       } => {
+        let now = reader.as_ref().and_then(|reader| reader.title.as_ref());
         let about = About::MessageTo {
-          to: match title.trim() {
-            "" => format!("@{}", words.t("words.new_chat")),
-            title => format!("@{title}"),
-          },
+          to: format!("@{}", title_or_new(words, now.unwrap_or(title))),
+          leads: reader.as_ref().is_some_and(|reader| reader.leads),
           words: text.clone(),
           warns: may_do_more.map(|mode| {
             words

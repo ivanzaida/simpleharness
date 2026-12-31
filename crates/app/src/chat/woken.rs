@@ -208,7 +208,7 @@ impl Component for One {
     let on_message = {
       let (on_press, element) = (on_press.clone(), element.clone());
       Arc::new(move |press| match press {
-        Pressed::Writer => on_press(Press::Opens),
+        Pressed::To | Pressed::Writer => on_press(Press::Opens),
         Pressed::Tells => on_press(Press::Tells),
         Pressed::Folds => {
           let was_whole = whole.with_untracked(|WholeMessages(whole)| whole.contains(&at));
@@ -219,7 +219,6 @@ impl Component for One {
             }
           });
         }
-        Pressed::To => {}
       })
     };
     Self {
@@ -370,13 +369,19 @@ impl One {
       Party::Helper { helper, name } => (agent_of(chat, *helper).unwrap_or_default(), name.as_str().into()),
       Party::Agent(agent) => (agent.clone(), "".into()),
     };
-    let leads = match self.has_pane.get() {
-      true => Leads::There,
-      false => Leads::Nowhere,
-    };
     Writer {
       agent: agent.into(),
-      place: Name { says, leads },
+      place: Name {
+        says,
+        leads: self.leads(),
+      },
+    }
+  }
+
+  fn leads(&self) -> Leads {
+    match self.has_pane.get() {
+      true => Leads::There,
+      false => Leads::Nowhere,
     }
   }
 
@@ -389,7 +394,7 @@ impl One {
     };
     Name {
       says,
-      leads: Leads::Here,
+      leads: self.leads(),
     }
   }
 
