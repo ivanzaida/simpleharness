@@ -83,7 +83,7 @@ impl Service for Remote {
       }
       let (answer, answered) = oneshot::channel();
       let _ = self.asks.send(Asked { ask, answer }).await;
-      answered.await.unwrap_or_else(|_| Err(told!("devices.over")))
+      answered.await.unwrap_or_else(|_| Err(told!("device.over")))
     })
   }
 

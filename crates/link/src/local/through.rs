@@ -1,13 +1,17 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use tokio::time::{Instant, sleep};
 
 use super::pipe::{Reached, address, reach};
-use super::{Local, PATIENCE, PAUSE, aside};
+use super::{Local, PAUSE, aside};
 use crate::runner::{Runner, RunnerError, Way};
 use crate::told;
 use crate::told::Told;
+
+/// A program that has only just started opens the doors a moment after its own.
+const PATIENCE: Duration = Duration::from_secs(3);
 
 /// The runner of another computer. The program that keeps the connection to the relay lets a window in at a door of its own.
 pub struct Through {
@@ -38,7 +42,7 @@ impl Through {
       }
       sleep(PAUSE).await;
     }
-    Err(told!("devices.no_door"))
+    Err(told!("device.not_there"))
   }
 }
 

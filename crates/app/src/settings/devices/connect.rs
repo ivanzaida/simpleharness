@@ -18,7 +18,7 @@ use crate::place::Opened;
 use crate::settings::accounts::{cancel, on_enter};
 
 const WIDTH: f32 = 524.0;
-const OF_THE_LINE: [&str; 3] = ["devices.no_line", "devices.not_reached", "devices.code_refused"];
+const OF_THE_LINE: [&str; 3] = ["device.no_line", "device.not_reached", "device.code_refused"];
 
 #[derive(Clone, PartialEq)]
 pub struct ConnectToRelayProps {

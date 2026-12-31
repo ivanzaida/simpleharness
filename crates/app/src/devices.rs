@@ -90,7 +90,7 @@ impl Devices {
   /// What it has changed does not come with the answer, and until it is there the old would be shown again.
   pub async fn ask(&self, ask: Ask) -> Result<Reply, Refusal> {
     let link = self.link().as_ref().map(|(_, link)| link.clone());
-    let link = link.ok_or_else(|| refusal(told!("devices.over")))?;
+    let link = link.ok_or_else(|| refusal(told!("device.over")))?;
     let reply = match link.ask(ask.clone()).await {
       Ok(reply) => reply.map_err(refusal)?,
       Err(error) => return Err(refusal(why(&error))),
@@ -135,7 +135,7 @@ impl Devices {
 
 fn why(error: &RunnerError) -> Told {
   match error {
-    RunnerError::NotStarted { why, .. } | RunnerError::Lost { why, .. } => told!("devices.keeper_gone", why),
+    RunnerError::NotStarted { why, .. } | RunnerError::Lost { why, .. } => told!("device.keeper_gone", why),
     other => other.told().whole(),
   }
 }

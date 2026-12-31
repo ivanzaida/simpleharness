@@ -48,13 +48,13 @@ pub fn split(line: &str) -> Option<(String, String)> {
 pub async fn joins(relay: &str, code: &str) -> Result<Joined, Told> {
   let mut line = Line::new(relay)
     .await
-    .map_err(|_| told!("devices.not_reached", relay = relay))?;
+    .map_err(|_| told!("device.not_reached", relay = relay))?;
   let joined = with_code(&mut line, code).await;
   line.close().await;
   joined.map_err(|error| match error {
-    LineError::No | LineError::Keys(_) => told!("devices.code_refused"),
-    LineError::Closed => told!("devices.code_refused"),
-    _ => told!("devices.not_reached", relay = relay),
+    LineError::No | LineError::Keys(_) => told!("device.code_refused"),
+    LineError::Closed => told!("device.code_refused"),
+    _ => told!("device.not_reached", relay = relay),
   })
 }
 

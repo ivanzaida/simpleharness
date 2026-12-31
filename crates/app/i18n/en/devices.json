@@ -33,6 +33,7 @@
   "online": "Online",
   "open": "Open",
   "open_of": "Open {{name}}",
+  "reaching": "Connecting to {{name}}…",
   "relay": {
     "connected": "Connected",
     "connecting": "Connecting",
@@ -51,5 +52,6 @@
     "name": "Let my other devices use it",
     "says": "Also while no window is open here. Off, this computer only sees the others."
   },
+  "window": "{{name}} - simpleharness",
   "yours": "Your devices"
 }

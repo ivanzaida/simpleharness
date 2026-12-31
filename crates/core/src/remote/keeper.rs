@@ -177,12 +177,12 @@ impl Keeper {
     };
     let _ = answer.send(match ask {
       Ask::Connect { line, name } => self.comes_in(&line, &name).await,
-      _ => Err(told!("devices.not_connected")),
+      _ => Err(told!("device.not_connected")),
     });
   }
 
   async fn comes_in(&mut self, line: &str, name: &str) -> Result<Reply, Told> {
-    let (relay, code) = split(line).ok_or_else(|| told!("devices.no_line"))?;
+    let (relay, code) = split(line).ok_or_else(|| told!("device.no_line"))?;
     let joined = joins(&relay, &code).await?;
     let name = match short(name) {
       name if name.is_empty() => self.name.clone(),
@@ -205,8 +205,8 @@ impl Keeper {
       Ask::LetsUse(lets_use) => self.lets_use(lets_use),
       Ask::Disconnect => self.disconnects(),
       Ask::TakeBack | Ask::Follow => Ok(Reply::Done),
-      Ask::Offer => Err(told!("devices.relay_away")),
-      Ask::Connect { .. } => Err(told!("devices.connected_already")),
+      Ask::Offer => Err(told!("device.relay_away")),
+      Ask::Connect { .. } => Err(told!("device.connected_already")),
     };
     self.shows(LineIs::NotReached, &HashSet::new());
     let _ = answer.send(reply);
@@ -235,7 +235,7 @@ impl Keeper {
         Some(asked) = self.asked.recv() => if !self.asked_while_away(asked) {
           return Connects::NoMore;
         },
-        (_, window) = self.doors.next() => refuse(window, told!("devices.relay_away")),
+        (_, window) = self.doors.next() => refuse(window, told!("device.relay_away")),
       }
     }
   }
@@ -248,7 +248,7 @@ impl Keeper {
         Some(asked) = self.asked.recv() => if !self.asked_while_away(asked) {
           return;
         },
-        (_, window) = self.doors.next() => refuse(window, told!("devices.relay_away")),
+        (_, window) = self.doors.next() => refuse(window, told!("device.relay_away")),
       }
     }
   }
@@ -267,7 +267,7 @@ fn listed(said: &Said, here: &HashSet<Id>) -> Vec<devices::Device> {
 }
 
 fn not_kept(error: io::Error) -> Told {
-  told!("devices.not_kept", why = &error)
+  told!("device.not_kept", why = &error)
 }
 
 pub(super) fn short(name: &str) -> String {

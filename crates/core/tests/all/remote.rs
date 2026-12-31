@@ -230,7 +230,7 @@ async fn computer_that_gives_its_runner_to_nobody_still_sees_the_others() {
   assert_eq!(mini.asks(Ask::LetsUse(false)).await, Ok(Reply::Done));
   // What another computer has begun before ends with it, so it may have to begin anew first.
   let why = why_not(&desk.runner_of("Mini")).await;
-  assert_eq!(why, "devices.not_let");
+  assert_eq!(why, "device.not_let");
   assert_eq!(says_back(&mini.runner_of("Desk")).await, b"who is there");
 }
 
@@ -244,11 +244,12 @@ async fn computer_that_one_has_added_is_known_to_all_and_gone_from_all() {
   desk.sees(&["Mini", "Tower"]).await;
   assert_eq!(says_back(&desk.runner_of("Tower")).await, b"who is there");
 
-  let gone = desk.device("Tower").id.clone();
+  let (gone, runner) = (desk.device("Tower").id.clone(), desk.runner_of("Tower"));
   assert_eq!(desk.asks(Ask::Remove(gone)).await, Ok(Reply::Done));
   desk.sees(&["Mini"]).await;
   mini.sees(&["Desk"]).await;
   tower.until(|stands| stands.removed_from.is_some()).await;
+  assert_eq!(why_not(&runner).await, "device.not_there");
   assert_eq!((tower.stands.relay.as_ref(), tower.keys.names().len()), (None, 0));
 }
 
@@ -285,9 +286,9 @@ async fn line_that_leads_nowhere_says_why() {
   let silent = nobody.local_addr().unwrap().to_string();
   drop(nobody);
   for (line, why) in [
-    ("418206".to_owned(), "devices.no_line"),
-    (format!("{address}/418206"), "devices.code_refused"),
-    (format!("{silent}/418206"), "devices.not_reached"),
+    ("418206".to_owned(), "device.no_line"),
+    (format!("{address}/418206"), "device.code_refused"),
+    (format!("{silent}/418206"), "device.not_reached"),
   ] {
     let name = String::new();
     let refused = desk.asks(Ask::Connect { line, name }).await.unwrap_err();

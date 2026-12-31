@@ -145,13 +145,13 @@ pub fn window() -> ExitCode {
   let is_made = Arc::new(Notify::new());
   let clock = desk.clock.clone();
   desk.spawn(show(desk.clone(), tree.window().clone(), is_made.clone()));
-  let title = match (&another, is_driven) {
-    (Some(another), _) => format!("{} - simpleharness", another.name),
-    (None, true) => "simpleharness (practice)".to_owned(),
-    (None, false) => "simpleharness".to_owned(),
-  };
+  let named = another.map(|another| Words::of_app(&app).t_args("devices.window", [("name", &another.name)]));
   WinitWindow::new(app, tree)
-    .with_title(&title)
+    .with_title(match &named {
+      Some(named) => named,
+      None if is_driven => "simpleharness (practice)",
+      None => "simpleharness",
+    })
     .with_size(SIZE.0, SIZE.1)
     .with_min_size(LEAST.0, LEAST.1)
     .with_decorations(false)

@@ -46,7 +46,7 @@ fn devices_connect_this_computer_with_one_line() {
   assert_eq!(screen.value("computer-name"), HERE);
   screen.write(&format!("  {LINE}\t"));
 
-  let why = told!("devices.not_reached", relay = RELAY);
+  let why = told!("device.not_reached", relay = RELAY);
   stage.keeper.refuses(why);
   screen.key("Enter");
   screen.awaits("relay.kim.dev doesn’t answer.");
@@ -74,9 +74,7 @@ fn devices_say_below_the_fields_what_is_no_fault_of_the_line() {
   screen.awaits_id("connect-relay");
   screen.click("connect-relay");
   screen.awaits_id("relay-line");
-  stage
-    .keeper
-    .refuses(told!("devices.not_kept", why = "the disk is full"));
+  stage.keeper.refuses(told!("device.not_kept", why = "the disk is full"));
   screen.click("relay-connect");
   screen.awaits_id("relay-refused");
   assert!(screen.text("relay-refused").contains("the disk is full"));
@@ -168,9 +166,7 @@ fn devices_let_this_computer_be_used_or_not() {
   screen.until("it is off", |screen| !is_on(screen));
   assert_eq!(stage.keeper.asked(), [Ask::LetsUse(false)]);
   screen.settle();
-  stage
-    .keeper
-    .refuses(told!("devices.not_kept", why = "the disk is full"));
+  stage.keeper.refuses(told!("device.not_kept", why = "the disk is full"));
   screen.click("lets-use");
   screen.awaits("the disk is full");
   assert!(!is_on(&mut screen));
@@ -254,7 +250,7 @@ fn devices_window_of_another_computer_says_so_and_leaves_what_is_there_to_it() {
   let add = simpleharness::errand::Errand::default();
   simpleharness::projects::add(&screen.desk, &add);
   screen.settle();
-  assert_eq!(add.refused().unwrap().told.key, "devices.folder_there");
+  assert_eq!(add.refused().unwrap().told.key, "device.folder_there");
 }
 
 #[test]
@@ -271,8 +267,13 @@ fn devices_window_waits_for_another_computer_that_is_away() {
     screen.desk.known.is_there()
   });
 
-  stage.reach(Reach::Older("0.0.1".into()));
+  stage.reach(Reach::Waits);
   stage.cut();
+  screen.until("it says whom it waits for", |screen| {
+    screen.wait(Duration::from_secs(1));
+    screen.shows("Connecting to Mini PC…")
+  });
+  stage.reach(Reach::Older("0.0.1".into()));
   screen.until("it says the versions", |screen| {
     screen.wait(Duration::from_secs(1));
     screen.shows("Mini PC has version 0.0.1 of simpleharness")

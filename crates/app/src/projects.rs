@@ -56,7 +56,7 @@ fn choose(desk: &Desk, errand: &Errand, wanted: Wanted, asked: Option<Opened>) {
     let (desk, trusted_by) = (desk.clone(), wanted.trusted_by.clone());
     async move {
       if let Some(name) = desk.known.elsewhere() {
-        return Err(refusal(told!("devices.folder_there", name)));
+        return Err(refusal(told!("device.folder_there", name)));
       }
       // Without a title Windows gives its own, in the language that the rest of its dialog has.
       let chosen = desk.outside.folder("", &desk.window).await;

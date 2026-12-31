@@ -260,7 +260,7 @@ fn why(error: &RunnerError) -> Told {
 fn why_elsewhere(error: &RunnerError) -> Told {
   match error {
     RunnerError::OtherVersion { name, version } | RunnerError::NewerVersion { name, version } => {
-      told!("devices.other_version", name, version, own = Messages::VERSION)
+      told!("device.other_version", name, version, own = Messages::VERSION)
     }
     RunnerError::NotStarted { why, .. } => why.clone(),
     other => why(other),

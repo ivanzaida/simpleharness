@@ -172,7 +172,7 @@ impl<'a> Talking<'a> {
           self.greets_all().await?;
           done
         }
-        None => Err(told!("devices.not_there")),
+        None => Err(told!("device.not_there")),
       },
       Ask::LetsUse(lets_use) => {
         let done = self.keeper.lets_use(lets_use);
@@ -192,7 +192,7 @@ impl<'a> Talking<'a> {
         done
       }
       Ask::Follow => Ok(Reply::Done),
-      Ask::Connect { .. } => Err(told!("devices.connected_already")),
+      Ask::Connect { .. } => Err(told!("device.connected_already")),
     };
     self.keeper.shows(LineIs::Connected, &self.here);
     let _ = answer.send(reply);
@@ -201,7 +201,7 @@ impl<'a> Talking<'a> {
 
   async fn offers(&mut self) -> Result<Result<Reply, Told>, LineError> {
     let Some(relay) = self.keeper.kept.said().map(|said| said.relay.clone()) else {
-      return Ok(Err(told!("devices.not_connected")));
+      return Ok(Err(told!("device.not_connected")));
     };
     let code = code::to_paste()?;
     let until = SystemTime::now() + CODE_HOLDS;
@@ -220,7 +220,7 @@ impl<'a> Talking<'a> {
 
   async fn lets_a_window_in(&mut self, id: Id, window: Way) -> Result<(), LineError> {
     if !self.here.contains(&id) {
-      refuse(window, told!("devices.offline"));
+      refuse(window, told!("device.offline"));
       return Ok(());
     }
     match self.ours.get_mut(&id) {
@@ -308,7 +308,7 @@ impl<'a> Talking<'a> {
       Some(Ours::Shakes { windows, .. }) => {
         self.strangers.insert(id);
         for window in windows {
-          refuse(window, told!("devices.offline"));
+          refuse(window, told!("device.offline"));
         }
         Ok(())
       }
@@ -452,7 +452,7 @@ impl<'a> Talking<'a> {
             let runner = self.keeper.runner.clone();
             let opens = move || async move {
               if !is_given {
-                return refusing(told!("devices.not_let"));
+                return refusing(told!("device.not_let"));
               }
               runner.reach().await.unwrap_or_else(|error| refusing(error.told()))
             };
