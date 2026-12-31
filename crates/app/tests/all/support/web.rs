@@ -10,6 +10,7 @@ use lurq::node::Element;
 use lurq::node::color::Color;
 use lurq::node::dimension::Dimension;
 use simpleharness::web::agent::hands::Hands;
+use simpleharness::web::profiles::{Profiles, THIS_COMPUTER};
 use simpleharness::web::rules::Whose;
 use simpleharness::web::{
   Act, Aim, Asked, Missing, NotDone, OnWindow, Opened, Page, Read, Reading, Saved, Spot, Stands, Web, What, Working,
@@ -37,6 +38,8 @@ fn next_number() -> u64 {
 pub struct Played {
   clock: Clock,
   runtime: Handle,
+  profiles: Profiles,
+  deleted: Mutex<Vec<String>>,
   pages: Mutex<Vec<Weak<PlayedPage>>>,
   cannot_start: AtomicBool,
   is_not_installed: AtomicBool,
@@ -63,7 +66,6 @@ pub struct PlayedPage {
   opens: Signal<Option<Opened>>,
   saves: Signal<Option<Saved>>,
   has_the_keyboard: AtomicBool,
-  is_written_in: AtomicBool,
   stop: Arc<AtomicUsize>,
   asked: Arc<Mutex<Vec<String>>>,
   hands: Arc<Hands>,
@@ -91,6 +93,8 @@ impl Played {
     Self {
       clock,
       runtime,
+      profiles: Profiles::new(|| None, THIS_COMPUTER),
+      deleted: Mutex::default(),
       pages: Mutex::default(),
       cannot_start: AtomicBool::new(false),
       is_not_installed: AtomicBool::new(false),
@@ -134,6 +138,10 @@ impl Played {
     self.keeps_agents_out.store(true, Ordering::Relaxed);
   }
 
+  pub fn deleted(&self) -> Vec<String> {
+    lock(&self.deleted).clone()
+  }
+
   pub fn theme(&self) -> Option<Theme> {
     *lock(&self.theme)
   }
@@ -168,7 +176,6 @@ impl Played {
       opens: Signal::new(None),
       saves: Signal::new(None),
       has_the_keyboard: AtomicBool::new(false),
-      is_written_in: AtomicBool::new(false),
       stop: Arc::default(),
       asked: Arc::default(),
       hands: Hands::new(self.clock.clone(), self.runtime.clone(), whose.begins()),
@@ -310,10 +317,6 @@ impl PlayedPage {
     set(&self.stands, if is_stuck { Stands::Stuck } else { Stands::Shown });
   }
 
-  pub fn is_written_in(&self, is_written_in: bool) {
-    self.is_written_in.store(is_written_in, Ordering::Relaxed);
-  }
-
   pub fn is_with_the_keyboard(&self) -> bool {
     self.has_the_keyboard.load(Ordering::Relaxed)
   }
@@ -355,6 +358,17 @@ impl Web for Played {
     }
     Some(self.page(address.as_str(), whose, on_window))
   }
+
+  fn profiles(&self) -> &Profiles {
+    &self.profiles
+  }
+
+  fn deletes(&self, profile: &str) {
+    lock(&self.deleted).push(profile.to_owned());
+    self.profiles.is_deleted(profile);
+  }
+
+  fn deletes_those_of_projects(&self, _: Vec<String>) {}
 
   fn tells_the_theme(&self, theme: Theme) {
     *lock(&self.theme) = Some(theme);
@@ -439,15 +453,6 @@ impl Page for PlayedPage {
 
   fn has_the_keyboard(&self, has: bool) {
     self.has_the_keyboard.store(has, Ordering::Relaxed);
-  }
-
-  fn hears_typing(&self) {
-    self.is_written_in(true);
-  }
-
-  fn is_written_in(&self) -> BoxFuture<'static, bool> {
-    let is_written_in = self.is_written_in.load(Ordering::Relaxed);
-    Box::pin(async move { is_written_in })
   }
 
   fn go(&self, address: &Url) {

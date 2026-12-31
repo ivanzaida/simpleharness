@@ -84,6 +84,7 @@ struct Inner {
   runner: Arc<dyn Runner>,
   crash: Signal<Option<Arc<Crash>>>,
   chats: Signal<Arc<[Arc<Shown>]>>,
+  there: Signal<Option<Arc<BTreeSet<ChatId>>>>,
   shown: Signal<OpenChat>,
   signing_in: Signal<Arc<[SigningIn]>>,
   remembered: Remembered,
@@ -168,6 +169,7 @@ impl Known {
         crash: Signal::new(None),
         usage,
         chats: Signal::new(Arc::default()),
+        there: Signal::new(None),
         shown: Signal::new(first.clone()),
         signing_in: Signal::new(Arc::default()),
         remembered: Remembered::default(),
@@ -349,6 +351,11 @@ impl Known {
   /// Also those that are put away and those of a project that is not in the list any more, the one last used first.
   pub fn chats(&self) -> &Signal<Arc<[Arc<Shown>]>> {
     &self.0.chats
+  }
+
+  /// Also those that no list shows. `None` until the runner has told.
+  pub(crate) fn there(&self) -> &Signal<Option<Arc<BTreeSet<ChatId>>>> {
+    &self.0.there
   }
 
   /// While the settings are there it is still the chat that was there before them.

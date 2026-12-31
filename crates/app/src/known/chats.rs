@@ -83,8 +83,10 @@ fn list(known: &Known) -> &Truth<List, Listing> {
   open.list.get_or_init(|| {
     let first = lock(&open.first).take();
     let first = first.unwrap_or_else(|| known.0.shown.get_untracked());
-    let chats = known.0.chats.clone();
-    Truth::new(List::new(first), List::says, move |listing| listing.show(&chats))
+    let (chats, there) = (known.0.chats.clone(), known.0.there.clone());
+    Truth::new(List::new(first), List::says, move |listing| {
+      listing.show(&chats, &there)
+    })
   })
 }
 

@@ -86,9 +86,6 @@ const MOVES: &str = "<title>Moves</title><style>body{margin:0}body>*{position:ab
   <button style='top:60px' onclick=\"setTimeout(()=>document.title=`Deletes ${confirm('Delete it?')} ${++n}`)\">Delete</button>\
   <a style='top:120px' target=inner href=/fares?inner>Inner</a><iframe style='top:180px' name=inner src=/fares></iframe>\
   <script>n=0</script>";
-const MIRRORS: &str = "<title>Mirrors</title><style>body{margin:0}body>*{position:absolute;left:0;width:200px;height:40px}</style>\
-  <input type=date value=2026-12-25 style='top:120px' oninput=\"setAttribute('value',value);document.title=`Day ${value}`\">\
-  <select style='top:180px' onchange='document.title=`Harbour ${value}`'><option>Amrum<option>Skerry</select>";
 const TWO: &str = "<title>Two</title><iframe src=/staff></iframe><script>\
   const other=document.createElement('iframe');other.src=`http://${location.search.slice(1)}/staff`;document.body.append(other)</script>";
 const OFFERS: &str = "<title>Offers</title><script>location='/file';\
@@ -106,9 +103,6 @@ const LINKS: &str = "<title>Links</title><body style='margin:0'>\
 const CLOSES: &str = "<title>Closes</title><body>Signed in<script>fetch('/closing').then(close)</script>";
 const STOPS: &str = "<title>Stops</title><body><button>one</button><input><button>three</button><script>\
   addEventListener('blur',()=>{if(document.title!=='Stops')document.title='Outside'});addEventListener('focusin',e=>document.title=e.target.textContent||'two')</script>";
-const FIELD_STYLE: &str =
-  "<style>body{margin:0}input,select,button{position:absolute;left:0;width:200px;height:40px}</style>";
-
 /// `lurq_browser` does not ask on a Mac whether a page may know where one is.
 fn wishes(page: &str) -> String {
   let wishes = match cfg!(target_os = "macos") {
@@ -116,24 +110,6 @@ fn wishes(page: &str) -> String {
     false => "(refused = () => {}) => navigator.geolocation.getCurrentPosition(() => {}, refused)",
   };
   page.replacen("<script>", &format!("<script>const WISHES = {wishes};"), 1)
-}
-
-fn fields(title: &str, which: &str) -> String {
-  let control = match which {
-    "checkbox" => "<input id=field type=checkbox style='top:0' onchange='document.title=\"Changed checkbox\"'>",
-    "radio" => "<input id=field type=radio style='top:0' onchange='document.title=\"Changed radio\"'>",
-    "range" => {
-      "<input id=field type=range min=0 max=100 style='top:0' oninput='document.title=\"Changed range\"'>\
-      <button style='top:50px' onclick='field.value=90;field.dispatchEvent(new Event(\"input\",{bubbles:true}))'>Slide</button>"
-    }
-    "colour" => {
-      "<input id=field type=color style='top:0' oninput='document.title=\"Changed colour\"'>\
-      <button style='top:50px' onclick='field.value=\"#ff0000\";field.dispatchEvent(new Event(\"input\",{bubbles:true}))'>Paint</button>"
-    }
-    "select" => "<select id=field style='top:0'><option>Amrum<option>Skerry</select>",
-    _ => "<input id=field style='top:0'>",
-  };
-  format!("<title>{title}</title>{FIELD_STYLE}{control}")
 }
 
 /// It ends when it is let go of.
@@ -288,7 +264,6 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>, may_close: impl Fn
     "/full" => ("200 OK", FULL.to_owned()),
     "/later" => ("200 OK", wishes(LATER)),
     "/moves" => ("200 OK", MOVES.to_owned()),
-    "/mirrors" => ("200 OK", MIRRORS.to_owned()),
     "/two" => ("200 OK", TWO.to_owned()),
     "/offers" => ("200 OK", OFFERS.to_owned()),
     "/leaves" => ("200 OK", LEAVES.to_owned()),
@@ -296,15 +271,6 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>, may_close: impl Fn
     "/links" => ("200 OK", LINKS.to_owned()),
     "/closes" => ("200 OK", CLOSES.to_owned()),
     "/stops" => ("200 OK", STOPS.to_owned()),
-    "/fields" => {
-      let which = path.split_once('?').map_or("", |(_, which)| which);
-      let title = if is_signed_in {
-        "Fields for Kim"
-      } else {
-        "Fields for nobody"
-      };
-      ("200 OK", fields(title, which))
-    }
     "/asks" => ("200 OK", wishes(include_str!("asks.html"))),
     "/boxless" => (
       "200 OK",

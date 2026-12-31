@@ -994,47 +994,6 @@ pub fn with_a_new_chat(stage: &Stage) -> Screen<'_> {
 }
 
 #[test]
-fn browser_keyboard_skips_the_buttons_behind_the_project_decision() {
-  for (button, action) in [("browser-stop-script", "stop"), ("browser-load-again", "load again")] {
-    let stage = stage();
-    let mut screen = with_a_new_chat(&stage);
-    beside(&mut screen, TIMES);
-    let page = stage.web().last();
-    page.is_written_in(true);
-    if action == "stop" {
-      page.is_stuck(true);
-    } else {
-      page.is_missing(Missing::Other);
-    }
-    goes_into(&mut screen, PHOTO_SORTER);
-    screen.awaits_id("browser-left-behind");
-    assert!(screen.is_there(button));
-    screen.click(TEXT);
-    for (key, expected) in [
-      ("F6", "browser-keep-left-behind"),
-      ("Shift+Tab", "browser-close-left-behind"),
-      ("Shift+Tab", "browser-more"),
-      ("Tab", "browser-close-left-behind"),
-      ("Tab", "browser-keep-left-behind"),
-    ] {
-      screen.key(key);
-      screen.settle();
-      assert_eq!(screen.focus().as_deref(), Some(expected), "{key} with {button}");
-    }
-    screen.key("Enter");
-    screen.settle();
-    assert!(!screen.is_there("browser-left-behind"));
-    assert!(page.asked().is_empty());
-    screen.key("Tab");
-    screen.settle();
-    assert_eq!(screen.focus().as_deref(), Some(button));
-    screen.key("Enter");
-    screen.settle();
-    assert_eq!(page.asked(), [action]);
-  }
-}
-
-#[test]
 fn browser_keyboard_leaves_stop_when_a_prompt_covers_it() {
   let stage = stage();
   let mut screen = screen_on(&stage);
@@ -1058,168 +1017,19 @@ fn browser_keyboard_leaves_stop_when_a_prompt_covers_it() {
 }
 
 #[test]
-fn browser_keyboard_waits_between_a_prompt_and_the_project_decision() {
-  for expected in ["browser-keep-left-behind", "browser-close-left-behind", TEXT] {
-    let stage = stage();
-    let mut screen = with_a_new_chat(&stage);
-    beside(&mut screen, TIMES);
-    let page = stage.web().last();
-    page.is_written_in(true);
-    goes_into(&mut screen, PHOTO_SORTER);
-    screen.awaits_id("browser-left-behind");
-    screen.click(TEXT);
-    page.has_asked(Question::Prompt {
-      text: "Which timetable?".into(),
-      suggested: "Winter".into(),
-    });
-    screen.settle();
-    screen.key("F6");
-    screen.settle();
-    assert_eq!(screen.focus().as_deref(), Some("browser-asks-answer"));
-    screen.key("Esc");
-    screen.settle();
-    assert_eq!(page.asked(), ["answer no"]);
-    assert!(screen.is_there("browser-left-behind"));
-    assert_ne!(screen.focus().as_deref(), Some("browser-keep-left-behind"));
-    assert!(!page.is_with_the_keyboard());
-    match expected {
-      TEXT => {
-        screen.click(TEXT);
-        screen.key("m");
-        assert_eq!(screen.value(TEXT), "m");
-      }
-      "browser-close-left-behind" => {
-        screen.key("Tab");
-        assert_eq!(screen.focus().as_deref(), Some(expected), "immediately after Tab");
-      }
-      _ => screen.key("Enter"),
-    }
-    screen.wait(A_PAUSE);
-    assert_eq!(screen.focus().as_deref(), Some(expected));
-    assert!(screen.is_there("browser-left-behind"));
-    assert!(page.asked().is_empty());
-  }
-}
-
-#[test]
-fn browser_keyboard_goes_into_the_box_of_a_page_that_is_left_behind() {
+fn browser_pages_stay_when_a_new_chat_goes_into_another_project() {
   let stage = stage();
   let mut screen = with_a_new_chat(&stage);
   beside(&mut screen, OFFICE);
   beside(&mut screen, TIMES);
   let page = stage.web().last();
-  page.is_written_in(true);
-  let tabs = screen.ids("browser-tab-");
-  type Leads<'t> = &'t dyn Fn(&mut Screen<'_>);
-  let leads: [(&str, Leads<'_>); 2] = [
-    ("F6", &|screen| screen.key("F6")),
-    ("a tab", &|screen| {
-      screen.click(&tabs[0]);
-      screen.settle();
-      screen.wait(A_PAUSE);
-      screen.click(&tabs[1]);
-    }),
-  ];
-  for (name, leads) in leads {
-    for key in ["Esc", "Enter"] {
-      goes_into(&mut screen, PHOTO_SORTER);
-      screen.awaits_id("browser-left-behind");
-      screen.click(TEXT);
-      leads(&mut screen);
-      screen.settle();
-      assert_eq!(screen.focus().as_deref(), Some("browser-keep-left-behind"), "{name}");
-      assert!(!page.is_with_the_keyboard(), "{name}");
-      screen.key("a");
-      screen.settle();
-      assert_eq!(page.asked(), [""; 0], "{name}");
-      assert!(screen.is_there("browser-left-behind"), "{name}");
-      screen.key(key);
-      screen.settle();
-      assert!(!screen.is_there("browser-left-behind"), "{name} {key}");
-      assert_eq!(
-        screen.focus().as_deref(),
-        Some("played-page"),
-        "{name} {key}: it goes back"
-      );
-      assert!(page.is_with_the_keyboard());
-      goes_into(&mut screen, FERRY_TIMES);
-    }
-  }
-}
-
-#[test]
-fn browser_asks_first_when_something_was_pasted_into_a_page() {
-  let stage = stage();
-  let mut screen = with_a_new_chat(&stage);
-  beside(&mut screen, TIMES);
-  let page = stage.web().last();
-  for keys in ["Ctrl+V", "Ctrl+Shift+V", "Shift+Insert", "Ctrl+X", "Delete", "a"] {
-    page.is_written_in(false);
-    screen.click("played-page");
-    screen.settle();
-    screen.key(keys);
-    goes_into(&mut screen, PHOTO_SORTER);
-    screen.until(&format!("it asks after {keys}"), |screen| {
-      screen.is_there("browser-left-behind")
-    });
-    goes_into(&mut screen, FERRY_TIMES);
-    screen.until("it is where it belongs", |screen| {
-      !screen.is_there("browser-left-behind")
-    });
-  }
-  page.is_written_in(false);
-  screen.click("played-page");
-  for keys in ["Ctrl+C", "Ctrl+A", "Down", "Esc"] {
-    screen.key(keys);
-  }
-  drop(page);
   goes_into(&mut screen, PHOTO_SORTER);
-  screen.until("it is loaded anew", |_| {
-    stage.web().last().whose == simpleharness::web::rules::Whose::OfProject(PHOTO_SORTER.to_owned())
-  });
-}
-
-#[test]
-fn browser_goes_with_a_new_chat_into_another_project() {
-  let stage = stage();
-  let mut screen = with_a_new_chat(&stage);
-  beside(&mut screen, OFFICE);
-  beside(&mut screen, TIMES);
-  goes_into(&mut screen, PHOTO_SORTER);
-  screen.until("it is loaded anew", |_| {
-    stage.web().last().whose == simpleharness::web::rules::Whose::OfProject(PHOTO_SORTER.to_owned())
-  });
-  screen.settle();
-  assert_eq!(
-    addresses(&stage),
-    [OFFICE, TIMES],
-    "your own page has nothing to do with it"
-  );
-  assert_eq!(screen.ids("browser-tab-").len(), 2);
-
-  let page = stage.web().last();
-  page.is_written_in(true);
-  goes_into(&mut screen, FERRY_TIMES);
-  screen.awaits("This page still belongs to photo-sorter.");
-  assert_eq!(screen.focus().as_deref(), Some(TEXT));
-  screen.click("browser-keep-left-behind");
-  screen.settle();
-  assert!(!screen.is_there("browser-left-behind"));
+  screen.wait(A_PAUSE);
+  assert_eq!(addresses(&stage), [OFFICE, TIMES]);
   assert!(std::sync::Arc::ptr_eq(&page, &stage.web().last()), "nothing is lost");
-  goes_into(&mut screen, PHOTO_SORTER);
-  assert!(!screen.is_there("browser-left-behind"), "it is where it belongs");
-  goes_into(&mut screen, FERRY_TIMES);
-  screen.awaits_id("browser-left-behind");
-  goes_into(&mut screen, PHOTO_SORTER);
-  screen.until("nothing is asked any more", |screen| {
-    !screen.is_there("browser-left-behind")
-  });
-  goes_into(&mut screen, FERRY_TIMES);
-  screen.awaits_id("browser-left-behind");
-  drop(page);
-  screen.click("browser-close-left-behind");
-  screen.settle();
-  assert_eq!(addresses(&stage), [OFFICE]);
+  assert!(page.asked().is_empty());
+  beside(&mut screen, "http://localhost:3000/");
+  assert_eq!(stage.web().last().whose, page.whose);
 }
 
 #[test]

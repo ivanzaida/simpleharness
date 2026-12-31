@@ -1,6 +1,4 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
-use std::process;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use simpleharness_ui::words::is_on_this_pc;
 use url::{Host, Url};
@@ -8,56 +6,40 @@ use url::{Host, Url};
 use crate::web::agent::hands::Shared;
 
 const FOR_A_SCRIPT_TO_FILL: &str = "about:blank";
+pub const OF_A_PROJECT: &str = "project-";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Whose {
   Yours,
-  OfProject(String),
-  /// Each has one of its own, whose sign-ins end with it.
-  AnAgents(u64),
+  /// With the name of its profile.
+  OfChat(String),
 }
 
 impl Whose {
-  pub fn of(address: &Url, project: Option<String>) -> Self {
-    match is_on_this_pc(address) {
-      true => Self::OfProject(project.unwrap_or_default()),
-      false => Self::Yours,
-    }
-  }
-
-  pub fn an_agents() -> Self {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    Self::AnAgents(NEXT.fetch_add(1, Ordering::Relaxed))
-  }
-
   pub fn begins(&self) -> Shared {
     match self {
       Self::Yours => Shared::Not,
-      Self::OfProject(_) | Self::AnAgents(_) => Shared::With,
+      Self::OfChat(_) => Shared::With,
     }
   }
 
-  pub fn is_kept(&self) -> bool {
-    !matches!(self, Self::AnAgents(_))
-  }
-
-  /// Of a folder only a number, for the browser takes few signs and no long names. It has to stay the same for good.
-  pub fn profile(&self) -> String {
+  pub fn profile(&self) -> &str {
     match self {
-      Self::Yours => "yours".to_owned(),
-      // Several windows share one folder, and what is of the same name in it is the same.
-      Self::AnAgents(number) => format!("agent-{}-{number}", process::id()),
-      Self::OfProject(folder) => {
-        const BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-        const PRIME: u64 = 0x0100_0000_01b3;
-        let folder = folder.to_lowercase();
-        let number = folder
-          .bytes()
-          .fold(BASIS, |number, byte| (number ^ u64::from(byte)).wrapping_mul(PRIME));
-        format!("project-{number:016x}")
-      }
+      Self::Yours => "yours",
+      Self::OfChat(name) => name,
     }
   }
+}
+
+/// Before each chat had one, servers on this PC had one for each project.
+pub fn profile_of_project(folder: &str) -> String {
+  const BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+  const PRIME: u64 = 0x0100_0000_01b3;
+  let folder = folder.to_lowercase();
+  let number = folder
+    .bytes()
+    .fold(BASIS, |number, byte| (number ^ u64::from(byte)).wrapping_mul(PRIME));
+  format!("{OF_A_PROJECT}{number:016x}")
 }
 
 pub fn is_web(address: &Url) -> bool {

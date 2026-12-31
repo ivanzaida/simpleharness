@@ -271,7 +271,18 @@ fn browser_agent_opens_a_page_beside_the_chat_that_is_drawn_as_the_drawing_says(
   let stage = codex_works_with(IMPORT);
   let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
   page.is_called("Ferry times");
-  assert!(matches!(page.whose, Whose::AnAgents(_)));
+  let (another, _) = window.shows("http://localhost:3000/", &helper("DeepSeek", "Codex", 1));
+  assert_eq!(
+    another.whose, page.whose,
+    "a helper has the sign-ins of the chat as well"
+  );
+  super::beside(&mut window.screen, "http://localhost:5000/");
+  assert_eq!(
+    stage.web().last().whose,
+    page.whose,
+    "and so has a server that you open"
+  );
+  drop(another);
   window.does((number, IMPORT), click(30)).unwrap();
   assert_eq!(page.take_done(), [pressed(30)]);
   window.screen.wait(LONGER_THAN_A_GLIDE);
@@ -587,7 +598,8 @@ fn browser_agent_asks_the_person_in_the_page() {
     let screen = &mut window.screen;
     assert!(screen.is_there("browser-asks") && !screen.is_there("browser-agent"));
     assert!(screen.shows(
-      "harbour-office.example. Codex sees this page once you are done. The sign-in is forgotten when you close the page."
+      "harbour-office.example. Codex sees this page once you are done. The sign-in is kept for \
+       all such pages of this chat, until you delete the chat."
     ));
     assert!(screen.shows("Waiting") && screen.shows("for you in the browser"));
     assert!(screen.shows("Codex waits for you in the browser"), "{}", screen.texts());

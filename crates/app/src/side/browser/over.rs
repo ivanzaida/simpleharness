@@ -6,10 +6,9 @@ use lurq::app::ctx::{Ctx, Interval};
 use lurq::components::Column;
 use lurq::core::{ElementRef, Ref, Signal};
 use lurq::node::{Element, HitTestBehavior};
-use simpleharness_ui::browser::{self, Answer, Chosen, Download, Given, LeftBehind, PageAsks, Saves, Saving};
+use simpleharness_ui::browser::{self, Chosen, Download, Given, PageAsks, Saves, Saving};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Keys;
-use simpleharness_ui::words::split_path;
 
 use super::{ALL, OnePage};
 use crate::desk::Desk;
@@ -19,24 +18,17 @@ use crate::web::keyboard::Part;
 const LOOKS_AGAIN: Duration = Duration::from_millis(100);
 
 pub(super) struct Over {
-  desk: Desk,
   keys: Keys,
   led: Ref<Led>,
   between: ElementRef,
   rests: Signal<u32>,
   on_press: Arc<dyn Fn(u64, Given, bool) + Send + Sync>,
-  on_left_behind: Arc<dyn Fn(Answer) + Send + Sync>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum OverThePage {
-  Asks(u64),
-  LeftBehind,
 }
 
 #[derive(Clone, Copy, Default)]
 struct Led {
-  shown: Option<OverThePage>,
+  /// The number of the question.
+  shown: Option<u64>,
   entered: bool,
   times: u64,
 }
@@ -45,10 +37,7 @@ impl Component for Over {
   type Props = OnePage;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let OnePage {
-      number, page, of_chat, ..
-    } = ctx.props::<OnePage>().clone();
-    let desk = Desk::of(ctx);
+    let page = ctx.props::<OnePage>().page.clone();
     let on_press = move |number, given, lasts| {
       if let Some(page) = &page {
         // What comes of it, such as another page, the person has set off.
@@ -56,39 +45,22 @@ impl Component for Over {
         page.answers(number, given, lasts);
       }
     };
-    let on_left_behind = {
-      let desk = desk.clone();
-      move |answer| {
-        let is_closed = answer == Answer::Close;
-        desk.pages.decides_what_becomes_of(&of_chat.chat, number, is_closed);
-      }
-    };
     Self {
       keys: Keys::of(ctx),
-      desk,
       led: ctx.create_ref(Led::default()),
       between: ElementRef::new(),
       rests: ctx.signal(0),
       on_press: Arc::new(on_press),
-      on_left_behind: Arc::new(on_left_behind),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let OnePage {
-      page,
-      of_chat,
-      left_behind,
-      ..
-    } = ctx.props::<OnePage>().clone();
+    let OnePage { page, of_chat, .. } = ctx.props::<OnePage>().clone();
     let Some(page) = page else { return Column::new() };
     let of = of_chat.of;
     let keyboard = of.keyboard();
     let asked = page.asks().get();
-    let shown = match &asked {
-      Some(asked) => Some(OverThePage::Asks(asked.number)),
-      None => left_behind.is_some().then_some(OverThePage::LeftBehind),
-    };
+    let shown = asked.as_ref().map(|asked| asked.number);
     // The question about closing the page lies over all this, and one is led into that one then.
     let is_led = of.closing().with(Option::is_none) && keyboard.is_led_to_the_page();
     let mut led = self.led.get();
@@ -119,35 +91,16 @@ impl Component for Over {
     self.led.set(led);
     let waits = waits.then(|| ctx.mount_keyed::<Waits>("waits", Rests(self.rests.clone())));
     let asks_for_focus = if led.entered { led.times } else { 0 };
-    let holds: Option<Element> = match (asked, left_behind) {
-      (Some(asked), _) => {
-        let asks = PageAsks {
-          number: asked.number,
-          site: asked.site,
-          asks: asked.asks,
-          can_be_hushed: asked.can_be_hushed,
-          asks_for_focus,
-          on_press: self.on_press.clone(),
-        };
-        Some(asks.into())
-      }
-      (None, Some(project)) => {
-        let settings = self.desk.known.settings().get();
-        let name = match settings.project(&project) {
-          Some(own) => own.name(),
-          None => split_path(&project).0,
-        };
-        let left = LeftBehind {
-          project: name.into(),
-          asks_for_focus,
-          on_press: self.on_left_behind.clone(),
-        };
-        Some(left.into())
-      }
-      (None, None) => None,
-    };
-    let Some(holds) = holds else {
+    let Some(asked) = asked else {
       return Column::new().absolute_position(0.0, 0.0);
+    };
+    let holds = PageAsks {
+      number: asked.number,
+      site: asked.site,
+      asks: asked.asks,
+      can_be_hushed: asked.can_be_hushed,
+      asks_for_focus,
+      on_press: self.on_press.clone(),
     };
     let (comes, leaves) = (of.clone(), of);
     let between = Column::new()
@@ -160,7 +113,7 @@ impl Component for Over {
       .on_focus(move || comes.keyboard().comes_into(Part::Asks))
       .on_blur(move || leaves.keyboard().leaves(Part::Asks))
       .child(between)
-      .child(holds);
+      .child(Element::from(holds));
     Column::new()
       .absolute(0.0, 0.0, ALL, ALL)
       .child(holds)
