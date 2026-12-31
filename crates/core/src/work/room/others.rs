@@ -355,6 +355,7 @@ impl OfRoom {
 
   async fn hold(self, files: Vec<ToHold>, why: String) -> Result<Answer, String> {
     let names: Vec<_> = files.iter().map(|file| format!("`{}`", file.path)).collect();
+    let why = self.history.cover().await?(why);
     let held = self.between().hold(self.id, &self.project, files, &why).await;
     match held.map_err(|why| in_words(&why))? {
       Ok(()) => Ok(
