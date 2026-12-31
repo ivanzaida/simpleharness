@@ -101,11 +101,16 @@ impl Component for AddDevice {
     let words = Words::of(ctx);
     let opened = ctx.props::<AddDeviceProps>().opened.clone();
     let offered = self.offered.get();
+    let until = |key: &str, line: &Line| {
+      let clock = &self.desk.clock;
+      let time = words.for_time(line.until, clock.by_the_minute(), &clock.zone());
+      Some(words.t_args(key, [("time", time)]))
+    };
     let phone = offered.as_ref().map(|line| {
       let typed = Output {
         id: "line-for-phone".into(),
         label: words.t("devices.add.phone"),
-        heading: None,
+        heading: until("devices.add.line_for_phone", line),
         printed: line.typed.clone(),
         stands: Stands::InChat,
       };
@@ -122,12 +127,10 @@ impl Component for AddDevice {
       )
     });
     let line = offered.map(|line| {
-      let clock = &self.desk.clock;
-      let time = words.for_time(line.until, clock.by_the_minute(), &clock.zone());
       Element::from(Output {
         id: "relay-and-code".into(),
         label: words.t("devices.add.computer"),
-        heading: Some(words.t_args("devices.add.line", [("time", time)])),
+        heading: until("devices.add.line", &line),
         printed: line.printed,
         stands: Stands::InChat,
       })

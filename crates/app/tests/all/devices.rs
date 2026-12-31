@@ -169,7 +169,7 @@ fn devices_show_a_phone_its_code_and_ask_for_its_name_once_it_is_there() {
   screen.click("add-device");
   screen.awaits(FOR_PHONE);
   let code = screen.said("code-for-phone", "a11y_description");
-  assert_eq!(code.as_deref(), Some(FOR_PHONE));
+  assert_eq!(code.as_deref(), Some(crate::support::keeper::FOR_PHONE));
   stage.keeper.asked();
   stage.keeper.change(|stands| stands.devices.push(phone("aa", "")));
   screen.awaits("A phone is connected");
@@ -232,6 +232,8 @@ fn devices_make_a_code_and_close_the_dialog_once_somebody_has_used_it() {
   screen.settle();
   assert_eq!(stage.keeper.asked(), [Ask::Offer]);
   screen.picture("devices-add");
+  screen.click("line-for-phone-copy");
+  assert_eq!(screen.copied().as_deref(), Some(crate::support::keeper::FOR_PHONE));
   screen.click("add-device-done");
   screen.settle();
   assert!(has_no_dialog(&screen));

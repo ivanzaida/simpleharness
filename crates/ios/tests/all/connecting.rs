@@ -87,6 +87,18 @@ fn iphone_asks_no_relay_with_a_line_that_is_none() {
 }
 
 #[test]
+fn iphone_says_that_a_line_is_for_a_computer() {
+  let mut app = alone();
+  app.presses("by-hand");
+  app.relay.refuses(told!("device.code_for_a_computer"));
+  app.writes("code", "relay.kim.dev/7hk2m9x4pqrs3tvw8yza");
+  app.presses("connect");
+  app.rests();
+  assert!(app.shows("This line is for a computer."));
+  assert!(app.shows("It ends with six digits."));
+}
+
+#[test]
 fn iphone_shows_what_can_go_wrong_with_a_scanned_code() {
   let mut app = alone();
   app.presses("scan");

@@ -57,7 +57,7 @@ impl Refusal {
   fn of(why: Told, relay: &str) -> Self {
     match &*why.key {
       "device.no_line" => Self::NoLine,
-      "device.code_refused" | "device.code_for_a_computer" | "device.from_the_log" => Self::Code,
+      "device.code_refused" => Self::Code,
       "device.not_reached" => Self::Relay(relay.to_owned()),
       _ => Self::Other(why),
     }
