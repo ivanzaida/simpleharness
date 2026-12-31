@@ -6,5 +6,5 @@ pub fn standing() -> Option<Standing> {
 }
 
 pub fn name() -> String {
-  "macOS".to_owned()
+  if cfg!(target_os = "ios") { "iOS" } else { "macOS" }.to_owned()
 }

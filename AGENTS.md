@@ -76,6 +76,7 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python3 scripts/mac_app.py` | on a Mac: builds a release, puts it together as `target/release/simpleharness.app` and signs it |
 | `python3 scripts/mac_app.py install` | for a person, never for an agent: does the same and installs or updates the app in `/Applications` |
 | `python3 scripts/mac_app.py package` | on a Mac: builds and signs it and packs it as `target/installer/simpleharness-<version>-<arch>.zip`, and installs nothing. Apple notarizes it only if `NOTARY_KEY`, `NOTARY_KEY_ID` and `NOTARY_ISSUER` are in the environment, and without them it says that it is not |
+| `python3 scripts/ios_app.py`, `run` | on a Mac: builds the app for the iPhone simulator as `target/ios/simpleharness.app`; `run` puts it into the simulator that is started and opens it there |
 | `.\scripts\install.ps1 -Folder D:\apps` | for a person, never for an agent: builds a release into `target/release` and installs or updates the app in `D:\apps\simpleharness` |
 
 On a Mac the command is `python3`, and `prove computer` is not there yet. Nor is `notice`: macOS takes notices only from
@@ -153,8 +154,11 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   for a title or for what is in one, and it has Explorer open a chat. On a Mac, where it is `simpleharness --on-screen`, it asks for the
   titles of its own windows alone, by which the hands know them, and all is in points there, with a scale of 1. In its tests, but for those named `live_...`, it stands on
   made-up monitors past the real ones, which `SIMPLEHARNESS_MONITORS` names. Skill: `lurq-app-code`.
-- What a person reads or hears comes from `crates/ui/i18n/en/` or `crates/app/i18n/en/`, a file for each file of components or
-  screen, and what many say from `common.json`: look there first. `Words::of(ctx)` gives it, in a render or a handler, never in a
+- `crates/ios`: the app on an iPhone, on `ui`. So far it is only what the page `iPhone - Screens` shows, with made-up chats and no
+  runner. What does nothing yet or only pretends calls `Stub::....stands_in()` and has its line in `docs/ios-stubs.md`; a test holds
+  the two together, so a stub that is built goes from both. Skill: `lurq-app-code`.
+- What a person reads or hears comes from `crates/ui/i18n/en/`, `crates/app/i18n/en/` or `crates/ios/i18n/en/`, a file for each
+  file of components or screen, and what many say from `common.json`: look there first. `Words::of(ctx)` gives it, in a render or a handler, never in a
   memo or an effect: `t("approval.deny")`, `t_args` with values, `t_count` with a number and the forms of a word for it, `t_parts`
   where a part is drawn in its own way. A text is a whole sentence and is not put together. In the code stays what is for a log,
   a panic, a model or a test, ids, what somebody else has said, and the labels of the handbook. The test `i18n` finds the rest.

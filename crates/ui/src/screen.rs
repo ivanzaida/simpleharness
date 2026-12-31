@@ -23,7 +23,7 @@ use lurq::app::open_url::{self, StandIn};
 use lurq::app::profiler::{Phase, RecordingOptions, SampleData};
 use lurq::app::runtime::{ClipboardReader, ClipboardWriter};
 use lurq::app::theme::MotionDuration;
-use lurq::app::window::{Appearance, WindowHandle};
+use lurq::app::window::{Appearance, SafeAreaInsets, WindowHandle};
 use lurq::app::{App, Tree};
 use lurq::components::{
   ChromeBorderPolicy, ChromeTitleBar, Column, OBJECT_CHARACTER, ResizeHandlePolicy, WindowChrome,
@@ -909,6 +909,12 @@ impl Screen {
 
   pub fn drag_files_away(&mut self) {
     self.tree.file_drag_leave();
+    self.turn();
+  }
+
+  /// What a phone keeps for itself at the edges, and its keyboard.
+  pub fn keeps_clear(&mut self, edges: SafeAreaInsets) {
+    self.tree.window().set_safe_area(edges);
     self.turn();
   }
 

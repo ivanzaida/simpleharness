@@ -112,6 +112,23 @@ impl Letter {
   pub fn planned_by(&self) -> Option<PlannedBy> {
     self.planned.as_ref()?.planned_by()
   }
+
+  fn is_of_an_allowed_plan(&self) -> bool {
+    let origin = self.planned.as_ref();
+    origin.is_some_and(|origin| origin.agent.is_some() && origin.is_allowed)
+  }
+
+  fn reason(&self) -> Reason {
+    if self.script.is_some() {
+      Reason::Script
+    } else if self.is_of_an_allowed_plan() {
+      Reason::AllowedPlan
+    } else if self.planned_by().is_some() {
+      Reason::Plan
+    } else {
+      Reason::Person
+    }
+  }
 }
 
 #[derive(Clone)]
@@ -168,8 +185,11 @@ impl Slot {
     self.why.clone().or_else(|| self.has_too_many_pictures().then(too_many))
   }
 
-  fn goes_after_step(&self, by: &Begun) -> bool {
-    !self.has_too_many_pictures()
+  /// `is_enough` as [`State::is_enough_by_itself`]: what could then begin no turn does not come into one either.
+  fn goes_after_step(&self, by: &Begun, is_enough: bool) -> bool {
+    let comes_too_often = is_enough && self.letter.reason() == Reason::Plan;
+    !comes_too_often
+      && !self.has_too_many_pictures()
       && (self.steers || self.letter.planned.is_some())
       && self.letter.goes_into_a_turn_of(by)
   }
@@ -417,25 +437,25 @@ impl Queue {
     self.here().find(|slot| slot.number == number)
   }
 
-  fn has_for(&self, by: &Begun) -> bool {
+  fn has_for(&self, by: &Begun, is_enough: bool) -> bool {
     self
       .in_line()
-      .take_while(|slot| slot.steers || slot.goes_after_step(by))
-      .any(|slot| !slot.is_given && slot.goes_after_step(by))
+      .take_while(|slot| slot.steers || slot.goes_after_step(by, is_enough))
+      .any(|slot| !slot.is_given && slot.goes_after_step(by, is_enough))
   }
 
-  fn steers(&self, by: &Begun) -> bool {
+  fn steers(&self, by: &Begun, is_enough: bool) -> bool {
     let line = self.in_line();
-    let mut reached = line.take_while(|slot| slot.steers || slot.goes_after_step(by));
-    reached.any(|slot| slot.steers && !slot.is_given && slot.goes_after_step(by))
+    let mut reached = line.take_while(|slot| slot.steers || slot.goes_after_step(by, is_enough));
+    reached.any(|slot| slot.steers && !slot.is_given && slot.goes_after_step(by, is_enough))
   }
 
-  fn give(&mut self, by: &Begun) -> Vec<(u64, Arc<Letter>)> {
+  fn give(&mut self, by: &Begun, is_enough: bool) -> Vec<(u64, Arc<Letter>)> {
     let ahead = self.slots.iter_mut().take_while(|slot| !slot.holds_others_back());
     let line = ahead.filter(|slot| slot.is_sent && !slot.is_taken_out);
-    let for_it = line.take_while(|slot| slot.steers || slot.goes_after_step(by));
+    let for_it = line.take_while(|slot| slot.steers || slot.goes_after_step(by, is_enough));
     let given = for_it
-      .filter(|slot| !slot.is_given && slot.goes_after_step(by))
+      .filter(|slot| !slot.is_given && slot.goes_after_step(by, is_enough))
       .map(|slot| {
         (slot.is_given, slot.still_planned) = (true, None);
         (slot.number, slot.letter.clone())
@@ -680,7 +700,7 @@ impl Queue {
     at_a_time.for_each(|slot| slot.why = Some(why.clone()));
   }
 
-  pub fn shown(&self, works: Option<&Running>) -> Vec<Waiting> {
+  pub fn shown(&self, works: Option<&Running>, is_enough: bool) -> Vec<Waiting> {
     let after = |by: &Begun| Goes::AfterTurn(by.agent.clone());
     let mut ahead = works.map(|turn| &turn.by);
     let mut goes = match works {
@@ -734,7 +754,7 @@ impl Queue {
         goes = after(ahead);
       }
       ahead = Some(by);
-      if !slot.goes_after_step(by) && goes == Goes::AfterStep {
+      if !slot.goes_after_step(by, is_enough) && goes == Goes::AfterStep {
         goes = after(by);
       }
       all.push(shown(slot, goes.clone()));
@@ -746,11 +766,7 @@ impl Queue {
   }
 
   pub fn reason(&self, number: u64) -> Reason {
-    match self.find(number).map(|slot| &slot.letter) {
-      Some(letter) if letter.script.is_some() => Reason::Script,
-      Some(letter) if letter.planned_by().is_some() => Reason::Plan,
-      _ => Reason::Person,
-    }
+    self.find(number).map_or(Reason::Person, |slot| slot.letter.reason())
   }
 
   pub fn fate(&self, number: u64) -> Fate {
@@ -830,12 +846,13 @@ impl State {
 
   pub fn has_for(&self, begun: u64) -> bool {
     let turn = self.turn.as_ref().filter(|turn| turn.begun == begun);
-    turn.is_some_and(|turn| self.queue.has_for(&turn.by) || self.has_news_for(&turn.by.agent))
+    turn
+      .is_some_and(|turn| self.queue.has_for(&turn.by, self.is_enough_by_itself()) || self.has_news_for(&turn.by.agent))
   }
 
   pub fn is_steered(&self) -> bool {
     let turn = self.turn.as_ref().filter(|turn| turn.takes_messages);
-    turn.is_some_and(|turn| self.queue.steers(&turn.by))
+    turn.is_some_and(|turn| self.queue.steers(&turn.by, self.is_enough_by_itself()))
   }
 
   pub fn enter_meanwhile(&mut self, number: u64) {
@@ -996,7 +1013,8 @@ impl Shared {
     let mut all: Vec<_> = self.give_news(begun).await.into_iter().collect();
     let given = self.change(|state| {
       let by = state.turn.as_ref().filter(|turn| turn.begun == begun)?.by.clone();
-      let given = state.queue.give(&by);
+      let is_enough = state.is_enough_by_itself();
+      let given = state.queue.give(&by, is_enough);
       if !given.is_empty() {
         state.save_queue();
       }
@@ -1154,6 +1172,7 @@ impl Shared {
   }
 
   /// What stands behind it waited for its turn, and does not go either. One that was planned held nobody up: all the others go.
+  /// So they do behind one that only came too often without the person, for that need not hold for them.
   pub fn cannot_go(&self, number: u64, why: Refusal) -> bool {
     self.change(|state| {
       let is_next = state.follows && state.queue.next() == Some(number);
@@ -1162,7 +1181,8 @@ impl Shared {
           .queue
           .find(number)
           .is_some_and(|slot| slot.letter.planned.is_some());
-        if !was_planned {
+        let came_too_often = state.is_enough_by_itself() && !state.alone.lets(state.queue.reason(number));
+        if !was_planned && !came_too_often {
           state.hold_back();
         }
         state.change_queue(|queue| {
