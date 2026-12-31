@@ -78,7 +78,7 @@ fn browser_real_sign_in_is_kept_for_a_chat_and_goes_with_it() {
 }
 
 #[test]
-fn browser_real_sign_in_outlasts_a_book_that_cannot_be_opened() {
+fn browser_real_sign_in_outlasts_a_book_that_cannot_be_read() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
@@ -90,17 +90,26 @@ fn browser_real_sign_in_outlasts_a_book_that_cannot_be_opened() {
   window.ends();
   has_ended(folder.path());
 
-  let book = folder.path().join("web").join("chats").join("book.lock");
-  fs::remove_file(&book).unwrap();
-  fs::create_dir(&book).unwrap();
-  let browser = folder.browser(&stage);
-  let mut window = Window::on(&stage, &browser);
-  window.shows(&site.page("/berths?meanwhile"), "Nobody is signed in");
-  window.rests();
-  window.ends();
-  has_ended(folder.path());
+  let chats = folder.path().join("web").join("chats");
+  let (locked, book) = (chats.join("book.lock"), chats.join("book.json"));
+  let whole = fs::read(&book).unwrap();
+  let nobody_is_signed_in = |query: &str| {
+    let browser = folder.browser(&stage);
+    let mut window = Window::on(&stage, &browser);
+    window.shows(&site.page(&format!("/berths?{query}")), "Nobody is signed in");
+    window.rests();
+    window.ends();
+    has_ended(folder.path());
+  };
+  fs::remove_file(&locked).unwrap();
+  fs::create_dir(&locked).unwrap();
+  nobody_is_signed_in("locked");
+  fs::remove_dir(&locked).unwrap();
+  fs::write(&book, &whole[..whole.len() / 2]).unwrap();
+  nobody_is_signed_in("damaged");
+  assert_eq!(fs::read(&book).unwrap(), whole[..whole.len() / 2]);
+  fs::write(&book, &whole).unwrap();
 
-  fs::remove_dir(&book).unwrap();
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
   window.shows(&site.page("/berths?later"), "Signed in as Kim");
@@ -131,4 +140,20 @@ fn browser_real_profiles_of_projects_are_removed() {
   window.until("they are gone", |_| old.iter().all(|old| !old.exists()));
   window.shows(&site.page("/fares"), "Fares");
   window.ends();
+}
+
+#[cfg(windows)]
+#[test]
+fn browser_real_profiles_of_projects_are_removed_when_no_project_is_left() {
+  let _one = one_at_a_time();
+  let (stage, folder) = (super::super::stage(), Folder::new());
+  stage.change(|world| {
+    world.chats.clear();
+    world.settings.projects.clear();
+  });
+  let old = kept_in(&folder).join("WV2Profile_k-project-09631d41160ecf40");
+  fs::create_dir_all(&old).unwrap();
+  fs::write(old.join("Cookies"), "who=kim").unwrap();
+  let mut screen = Screen::browsing(&stage, folder.browser(&stage));
+  screen.until("it is gone", |_| !old.exists());
 }

@@ -320,7 +320,7 @@ fn is_free(folder: &Path, name: &str) -> bool {
 
 fn read(file: &Path) -> io::Result<Option<Book>> {
   match fs::read(file) {
-    Ok(text) => Ok(serde_json::from_slice(&text).ok()),
+    Ok(text) => Ok(Some(serde_json::from_slice(&text)?)),
     Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
     Err(error) => Err(error),
   }
@@ -421,7 +421,7 @@ mod tests {
   }
 
   /// Nothing can be opened or read where a folder has its name.
-  fn while_nobody_can_read(file: &Path, then: impl FnOnce()) {
+  fn while_a_folder_is_there(file: &Path, then: &mut dyn FnMut()) {
     let aside = file.with_extension("aside");
     fs::rename(file, &aside).unwrap();
     fs::create_dir(file).unwrap();
@@ -430,9 +430,24 @@ mod tests {
     fs::rename(aside, file).unwrap();
   }
 
+  fn while_it_is_damaged(file: &Path, then: &mut dyn FnMut()) {
+    const DAMAGED: &str = "{\"chats\": 7";
+    let whole = fs::read(file).unwrap();
+    fs::write(file, DAMAGED).unwrap();
+    then();
+    assert_eq!(fs::read_to_string(file).unwrap(), DAMAGED);
+    fs::write(file, whole).unwrap();
+  }
+
   #[test]
   fn browser_profiles_are_neither_deleted_nor_forgotten_while_the_book_cannot_be_read() {
-    for file in [LOCK, BOOK] {
+    type Meanwhile = fn(&Path, &mut dyn FnMut());
+    let ways: [(&str, Meanwhile); 3] = [
+      (LOCK, while_a_folder_is_there),
+      (BOOK, while_a_folder_is_there),
+      (BOOK, while_it_is_damaged),
+    ];
+    for (file, meanwhile_it) in ways {
       let folder = tempfile::tempdir().unwrap();
       let book = folder.path().join(FOLDER).join(BOOK);
       let (name, over) = {
@@ -442,7 +457,7 @@ mod tests {
       let written = fs::read(&book).unwrap();
       let window = window_in(folder.path());
       let mut meanwhile = Vec::new();
-      while_nobody_can_read(&folder.path().join(FOLDER).join(file), || {
+      meanwhile_it(&folder.path().join(FOLDER).join(file), &mut || {
         assert!(!window.is_nobodys(&name), "{file}");
         assert_eq!(window.without_a_chat(|_| false), [""; 0], "{file}");
         assert_eq!(window.to_delete(), [""; 0], "{file}");
@@ -498,7 +513,7 @@ mod tests {
   }
 
   #[test]
-  fn browser_profiles_do_without_a_folder_and_with_a_broken_book() {
+  fn browser_profiles_do_without_a_folder_and_begin_a_new_book_where_none_is() {
     let nowhere = Profiles::new(|| None, THIS_COMPUTER);
     let name = nowhere.of(Some(7));
     assert_eq!(nowhere.of(Some(7)), name);
@@ -506,7 +521,7 @@ mod tests {
 
     let folder = tempfile::tempdir().unwrap();
     let name = window_in(folder.path()).of(Some(7));
-    fs::write(folder.path().join(FOLDER).join(BOOK), "{\"chats\": 7").unwrap();
+    fs::remove_file(folder.path().join(FOLDER).join(BOOK)).unwrap();
     let window = window_in(folder.path());
     let new = window.of(Some(7));
     assert_ne!(new, name);

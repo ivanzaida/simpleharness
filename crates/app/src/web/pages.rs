@@ -478,7 +478,7 @@ impl Pages {
     let profiles_of_projects_go = {
       let (pages, there) = (Arc::downgrade(&pages.0), known.there().clone());
       let (settings, chats) = (known.settings().clone(), known.chats().clone());
-      let named = Mutex::new(BTreeSet::new());
+      let named = Mutex::new(None::<BTreeSet<String>>);
       Effect::new(move || {
         let mut projects: BTreeSet<String> = settings.with(|settings| {
           let folders = settings.projects.iter().map(|project| project.folder.clone());
@@ -489,9 +489,13 @@ impl Pages {
         let Some(pages) = pages.upgrade().map(Self).filter(|_| is_told) else {
           return;
         };
-        let new: Vec<_> = projects.difference(&lock(&named)).cloned().collect();
-        if !new.is_empty() {
-          lock(&named).extend(new.iter().cloned());
+        let mut named = lock(&named);
+        // Old ones can be there although no project is left, so the first look is taken without any.
+        let is_the_first = named.is_none();
+        let named = named.get_or_insert_default();
+        let new: Vec<_> = projects.difference(named).cloned().collect();
+        if is_the_first || !new.is_empty() {
+          named.extend(new.iter().cloned());
           pages.0.web.deletes_those_of_projects(new);
           pages.deletes_the_profiles_without_a_chat();
         }
