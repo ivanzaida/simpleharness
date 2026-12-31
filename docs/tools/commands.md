@@ -92,8 +92,8 @@ the words of those that they can use here, and never a value.
   chat shows and keeps it with `[hidden]`. What stood in the chat before the value was first used stays there as it is. An agent
   cannot save such a file with the word `[hidden]` in it.
 - **What an agent writes itself has none of your secrets in the chat**, neither those of the project nor those for every project, also if no
-  command has had them yet: its text, its thoughts, the task of a helper, what a helper says, a question, a plan, a planned message and
-  what is written between agents show and keep `[hidden]`. While an agent writes, only the end of its text waits, and only if a secret could
+  command has had them yet: its text, its thoughts, the task of a helper, what a helper says, a question, a plan, a planned message,
+  what is written between agents, and the answer of a tool that repeats any of it show and keep `[hidden]`. While an agent writes, only the end of its text waits, and only if a secret could
   begin there, until the next letters show that it is none. If the value of a secret cannot be read, the text comes all the same without
   that one being hidden, and the log of the app says so. What stood in the chat before you added a secret stays there as it is.
 - **What the app tells a model of a chat has none of your secrets in it**, neither those of the project nor those for every project, also

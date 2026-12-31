@@ -168,8 +168,13 @@ impl Writer {
         steps.push(step);
         steps
       }
+      // Some repeat what the agent has written, such as its question.
+      Step::ToolResult { id, mut answer } => {
+        answer.text = hidden.text(answer.text);
+        vec![Step::ToolResult { id, answer }]
+      }
       // These can come in the middle of a text.
-      Step::ToolResult { .. } | Step::Context(_) | Step::Usage(_) | Step::Session(_) | Step::Retry { .. } => vec![step],
+      Step::Context(_) | Step::Usage(_) | Step::Session(_) | Step::Retry { .. } => vec![step],
     }
   }
 }
