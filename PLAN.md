@@ -63,7 +63,7 @@ The tools live inside the runner, once. The two CLIs reach them through an MCP s
 a token per run; our own loop calls the same functions directly. Every tool call therefore passes one approval check
 and one log, whichever agent made it.
 
-Six crates:
+Seven crates:
 
 - `link`: the messages between window and runner, and how they travel.
 - `core`: agents, tools, chats, settings. No UI. Its program is the runner, with one beside it that reads PDFs; a small
@@ -72,7 +72,8 @@ Six crates:
 - `handbook`: a window that shows each component in all its states.
 - `app`: the window itself. It depends on `link` and `ui` and not on `core`, so it cannot reach a file, a program or a key by itself,
   but for the browser in the side pane and for what it draws over other programs while an agent uses them.
-- `ios`: the app on an iPhone, on `ui`, and so far only its look, see "On an iPhone".
+- `devices`: how a computer or a phone meets the others over the relay: the codes, the keys and the connection that is kept.
+- `ios`: the app on an iPhone, on `ui` and `devices`, see "On an iPhone". It reaches a runner only over the relay.
 
 ### Window and runner
 
@@ -1499,11 +1500,17 @@ permissions by the app's signature and its name `dev.lurq.simpleharness`, so nei
 Not in the first version, and drawn on the pages `iPhone - Components` and `iPhone - Screens`. The app is one more window onto the
 runner of your computer, built with lurq: agents, files and keys stay on the computer.
 
-The crate `ios` has these screens, in the simulator only and with made-up chats.
-Whatever does nothing in them yet is listed in `docs/ios-stubs.md`.
+The crate `ios` has these screens and works with the runners of your computers. So far it was tried only in the simulator.
 
-The app connects over the relay, see "Relay", which also says how notices come. It only looks at first, and the screens for writing,
-allowing, answering and planning are what its second step is made from. There is no page in a browser beside it.
+The app connects over the relay, see "Relay", which also says how notices come. There is no page in a browser beside it. Missing yet:
+
+- **Notices**, and whatever goes on while the app is closed.
+- **VoiceOver** sees nothing: lurq 0.90 tells iOS of no element. The names of the buttons are there for it.
+- **A menu in a sheet** hangs too high, by as much as the sheet stands below the top: lurq 0.90.2 places a `Popup` without the way that a
+  `Sheet` has moved. Ours are right as soon as lurq is.
+- **A real iPhone:** `scripts/ios_app.py` builds for the simulator alone, so nobody has tried the camera, Face ID and the keychain of a real
+  one. `crates/ios/src/simulator.rs` goes as soon as wgpu no longer tries indirect commands in the simulator.
+- **Chats of the last time:** the app keeps none of them when it ends, so a computer that is offline then has nothing to show.
 
 - **Connecting:** "Add device" on the page `Devices` of a computer shows a QR code, and the phone scans it. "Enter by Hand" takes the line
   that stands there instead, such as `relay.kim.dev/418206`. While the two make their keys the phone says over which relay, and "Cancel"
@@ -1591,7 +1598,8 @@ everywhere: to see on the phone who works on what while they are away from the P
   first device, and a new one whenever that has expired, as long as no device is in its list. The command `start-over` on the server
   removes all devices, for whoever has lost theirs or finds one among them that keeps the others out.
 - **The address** is typed nowhere twice. A line such as `relay.kim.dev/418206` holds the address and a code. It is pasted on the page
-  `Devices` of a computer, together with a name for that computer. The app on a phone scans it as a QR code, or it is typed there. The phone
+  `Devices` of a computer, together with a name for that computer. The app on a phone scans it as a QR code, or it is typed there. The first
+  line, that of the log, is only for a computer: a phone is always added by one, and with a code of another kind. The phone
   gets its name on the computer that added it, once it is connected, for iOS tells an app only "iPhone". Its menu on the page `Devices` has
   "Rename".
 - **A code** works once and for 10 minutes. That of a computer has a hundred random bits, so nobody has to count wrong ones, and no stranger
@@ -1614,17 +1622,16 @@ everywhere: to see on the phone who works on what while they are away from the P
   restart somebody has to sign in to Windows there once.
 - **What the phone shows:** the chats by what matters, not by computer: those that need you, those at work with what they are doing
   now, those that are done today. Each has its project and its computer. A chat can be opened and read as it goes.
-- **It may only look at first.** What a phone may do is chosen on a computer and kept by each runner, so neither the phone nor the relay can
-  get around it. Allowing, answering, stopping and writing are the second step.
-  Until then a chat that waits shows what the agent wants, and says that it is answered at a computer.
+- **It may do all that its screens have**, on each computer that lets the other devices use it: "Let my other devices use it" is the one
+  switch for computers and phones alike. Whoever holds the phone has to show their face before something is allowed or a plan started, unless
+  they turned that off there. The phone asks for the face, not the runner, which only knows the phone.
 - **Notices** on the phone say that an agent needs you or is done. They go over the service of the maker of the phone, encrypted, and the app
   opens them there. Apple takes them only from whoever has the key of the app's maker, which can't be on everybody's relay: who sends
   them is still open.
 - **What it says to the phone is a format of its own**, small and able to grow, for a window and a runner have to be of the same version, and a
   phone must not break with every update.
 - **When the relay doesn't answer**, each computer works on as before, and only the others are out of sight.
-- **In this order:** the relay, the codes and the encryption, with the phone that only looks; then the chats of several computers in one list; then
-  acting from the phone. Before that a trial: a phone sees a chat over a relay on a real server, also after the connection broke off.
+- **Still to come:** the chats of several computers in one list on a computer, and the notices.
 
 ## On another computer
 

@@ -141,6 +141,8 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   `src/remote/` is a program of its own, `simpleharness-remote`: it keeps this computer connected to the person's relay, gives the
   runner here to their other computers and lets a window here work with the runner of another one.
 - `crates/sealed`: the encryption between two devices, X25519 and ML-KEM-768 together, and what goes to the relay beside it.
+- `crates/devices`: how a computer or a phone meets the others over the relay: `line.rs` and `joins.rs` for the codes, `keeper.rs` for the
+  connection. It is all that `core` and `ios` share besides `link`, and knows neither chats nor windows. Skill: `core-code`.
 - `crates/relay`: the relay, a small server that passes on what it cannot read. `pack.py` there builds it for Linux.
 - `crates/ui`: every shared component and all that our look changes in lurq's own, on lurq. All that is on the page `Components`
   of the design is defined here. A component takes plain data and says what was pressed; it knows no runner and no screen.
@@ -160,9 +162,10 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   for a title or for what is in one, and it has Explorer open a chat. On a Mac, where it is `simpleharness --on-screen`, it asks for the
   titles of its own windows alone, by which the hands know them, and all is in points there, with a scale of 1. In its tests, but for those named `live_...`, it stands on
   made-up monitors past the real ones, which `SIMPLEHARNESS_MONITORS` names. Skill: `lurq-app-code`.
-- `crates/ios`: the app on an iPhone, on `ui`. So far it is only what the page `iPhone - Screens` shows, with made-up chats and no
-  runner. What does nothing yet or only pretends calls `Stub::....stands_in()` and has its line in `docs/ios-stubs.md`; a test holds
-  the two together, so a stub that is built goes from both. Skill: `lurq-app-code`.
+- `crates/ios`: the app on an iPhone, on `ui` and `devices`. What it and a runner say to each other is `src/phone.rs` of `link`, a format of
+  its own that a runner of another version understands as well, and `src/remote/phones/` of `core` answers it. What only iOS can do, such as
+  the camera and Face ID, stands behind the trait `System`, and the relay behind `Reaches`: in its tests `support/iphone.rs`, `relay.rs`
+  and `computer.rs` play these. Skill: `lurq-app-code`.
 - What a person reads or hears comes from `crates/ui/i18n/en/`, `crates/app/i18n/en/` or `crates/ios/i18n/en/`, a file for each
   file of components or screen, and what many say from `common.json`: look there first. `Words::of(ctx)` gives it, in a render or a handler, never in a
   memo or an effect: `t("approval.deny")`, `t_args` with values, `t_count` with a number and the forms of a word for it, `t_parts`
