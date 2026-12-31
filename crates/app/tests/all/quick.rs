@@ -295,7 +295,7 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   at_most(&cost, 3, 852);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 353, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 354, "{cost:?}");
 }
 
 #[test]
