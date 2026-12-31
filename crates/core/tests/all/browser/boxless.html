@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Boxless</title>
+<style>
+  .bare { display: contents }
+  .none { display: none }
+  .skipped { content-visibility: hidden }
+  .unseen { visibility: hidden }
+  .seen { visibility: visible }
+  .scrolls { height: 60px; width: 300px; overflow: auto }
+</style>
+<div class="bare"><h1>Records</h1><button>Edit</button></div>
+<p><button><span class="bare">Save it</span></button> <button>Sp<span class="bare">li</span>t</button></p>
+<div class="bare"><div class="bare"><div class="bare"><p>Deep <button>Deeper</button></p>Loose words</div></div></div>
+<x-shell><button>Slotted</button><i class="bare" slot="none">Gone 1</i></x-shell>
+<ul><div class="bare"><li>One</li><li>Two</li></div></ul>
+<table><tbody class="bare"><tr><th>Name<th>What<tr><td>Ada<td>Pilot</table>
+<div class="bare" style="opacity: 0; position: absolute">Neither faint nor away</div>
+<a class="bare" href="#card"><div>Whole card</div></a>
+<div class="none"><div class="bare">Gone 2</div></div>
+<div class="bare"><div class="none">Gone 3</div></div>
+<div class="skipped"><div class="bare"><div class="bare">Gone 4</div></div></div>
+<div class="bare"><div class="skipped">Gone 11 <p>Gone 5</p></div></div>
+<div class="unseen"><div class="bare">Gone 6</div></div>
+<div class="bare unseen">Gone 7 <b class="seen">Seen again</b></div>
+<div class="bare"><div class="unseen">Gone 8</div></div>
+<details><summary>Fold</summary><div class="bare">Gone 9</div></details>
+<table><tr><td class="skipped"><div class="bare">Gone 10</div></table>
+<p><span class="skipped"><span class="bare">Not skipped</span></span></p>
+<p><button>Kept <span class="skipped" style="display: inline-block">Gone 12</span></button></p>
+<a class="bare" href="#card" aria-label="Edit"><span class="none">Gone 13</span></a>
+<p><button><span class="bare unseen">Gone 14 <b class="seen">Seen as well</b></span></button></p>
+<a class="bare" href="#card"><div style="height: 0">Standing out</div></a>
+<p id="said" style="margin-top: 50px">Nothing pressed</p>
+<div style="height: 3000px"></div>
+<button class="bare">Far below</button>
+<div class="scrolls"><div style="height: 900px"></div><button class="bare">In a box</button><div style="height: 900px"></div></div>
+<div style="height: 3000px"></div>
+<script>
+  customElements.define("x-shell", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML =
+        "<style>div { display: contents }</style><div><h2>In the shadow</h2><div><slot></slot></div></div>";
+    }
+  });
+  addEventListener("click", (event) => {
+    const pressed = event.composedPath().find((node) => node.matches?.("button, a"));
+    said.textContent = `Pressed ${pressed?.textContent}`;
+  });
+</script>
