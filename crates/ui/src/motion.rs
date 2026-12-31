@@ -1,3 +1,5 @@
+mod slides;
+
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -12,6 +14,8 @@ use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::node::transform::Transform2D;
+
+pub use self::slides::{Slides, slides_over, stays_until_closed, stays_until_faded};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -191,6 +195,12 @@ impl Pixels {
   fn get(&self) -> Measures {
     *self.0.lock().unwrap_or_else(PoisonError::into_inner)
   }
+
+  /// A part of a pixel would have all that stands after it tremble.
+  fn whole(&self, long: f32) -> f32 {
+    let scale = self.get().scale;
+    (long * scale).round() / scale
+  }
 }
 
 impl Measures {
@@ -295,14 +305,8 @@ impl Moved {
     self.room.is_attached() && at.y <= self.most_that_is_seen() && at.y + at.height >= 0.0
   }
 
-  /// A part of a pixel would have all that stands after it tremble.
-  fn whole_pixels(&self, long: f32) -> f32 {
-    let scale = self.pixels.get().scale;
-    (long * scale).round() / scale
-  }
-
   fn takes(&self, long: f32) {
-    let long = Some(Dimension::Px(self.whole_pixels(long)));
+    let long = Some(Dimension::Px(self.pixels.whole(long)));
     match self.side {
       Side::High => self.room.set_size(None, long),
       Side::Wide => self.room.set_size(long, None),

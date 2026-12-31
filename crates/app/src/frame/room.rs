@@ -1,5 +1,6 @@
 pub mod focus;
 pub mod over;
+pub mod sliding;
 
 use std::mem;
 use std::sync::{Arc, Mutex};
@@ -17,6 +18,8 @@ use simpleharness_ui::title_bar::{Button, Press};
 
 use crate::desk::Desk;
 use crate::frame::room::focus::{Focus, Leaving, OpenedBy, lock};
+use crate::frame::room::sliding::Sliding;
+use crate::known::{OpenChat, Opening};
 use crate::place::{Led, OpenPane, Pane, Place, Room};
 
 pub const DETAILS: f32 = 300.0;
@@ -125,6 +128,15 @@ struct AroundLines {
   below: f32,
 }
 
+/// With another one of these all is there at once.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ReckonedFor {
+  window: f32,
+  view: View,
+  chat: u64,
+  is_told: bool,
+}
+
 #[derive(Clone)]
 pub struct Layout(Arc<Inner>);
 
@@ -132,7 +144,8 @@ struct Inner {
   desk: Desk,
   has_project: Memo<bool>,
   panes: Memo<Panes>,
-  width: Mutex<f32>,
+  reckoned_for: Mutex<Option<(ReckonedFor, Panes)>>,
+  sliding: Sliding,
   fit: Signal<Fit>,
   laid_over: Signal<Option<Part>>,
   made_small: Signal<bool>,
@@ -148,7 +161,7 @@ struct Inner {
 }
 
 impl Layout {
-  pub fn new(ctx: &Ctx, desk: &Desk) -> Self {
+  pub fn new(ctx: &mut Ctx, desk: &Desk) -> Self {
     let side = &desk.side;
     let has_project = {
       let settings = desk.known.settings().clone();
@@ -197,7 +210,8 @@ impl Layout {
       desk: desk.clone(),
       has_project,
       panes,
-      width: Mutex::default(),
+      reckoned_for: Mutex::default(),
+      sliding: Sliding::new(ctx),
       focus: Focus::new(ctx, desk, &fits),
       fit: fits,
       laid_over,
@@ -244,6 +258,20 @@ impl Layout {
 
   pub fn focus(&self) -> &Focus {
     &self.0.focus
+  }
+
+  pub fn sliding(&self) -> &Sliding {
+    &self.0.sliding
+  }
+
+  pub fn window(&self) -> f32 {
+    lock(&self.0.reckoned_for).map_or(0.0, |(reckoned_for, _)| reckoned_for.window)
+  }
+
+  /// The runner's thread can lead to another chat before what fits beside it is reckoned anew.
+  pub fn is_reckoned_for(&self, view: View, chat: &OpenChat) -> bool {
+    let reckoned_for = *lock(&self.0.reckoned_for);
+    reckoned_for.is_some_and(|(now, _)| now.view == view && now.chat == chat.identity)
   }
 
   pub fn page(&self) -> &ElementRef {
@@ -359,7 +387,7 @@ impl Layout {
 
   fn fit_without_panes(&self, view: View) -> Fit {
     let has_sidebar = self.0.desk.side.sidebar().get_untracked();
-    fit(*lock(&self.0.width), view, has_sidebar, Panes::Closed)
+    fit(self.window(), view, has_sidebar, Panes::Closed)
   }
 
   fn leaves(&self, part: Part) {
@@ -420,9 +448,23 @@ impl Layout {
   }
 
   fn measure(&self, window: f32) {
-    let side = &self.0.desk.side;
-    *lock(&self.0.width) = window;
-    let fit = fit(window, self.view(), side.sidebar().get(), self.0.panes.get());
+    let (side, known) = (&self.0.desk.side, &self.0.desk.known);
+    let (view, panes, chat) = (self.view(), self.0.panes.get(), known.shown().get());
+    let now = ReckonedFor {
+      window,
+      view,
+      chat: chat.identity,
+      is_told: known.remembered().is_read.get() && chat.opening.get() != Opening::Reading,
+    };
+    let before = lock(&self.0.reckoned_for).replace((now, panes));
+    let is_same = before.is_some_and(|(before, had)| {
+      let is_as_large = had == panes || had == Panes::Closed || panes == Panes::Closed;
+      before == now && is_as_large
+    });
+    if !is_same {
+      self.0.sliding.is_all_at_once();
+    }
+    let fit = fit(window, view, side.sidebar().get(), panes);
     set(&self.0.fit, fit);
     set(side.has_room_beside(), window - 3.0 * GAP - NARROW_PANES >= CHAT);
     let room = Room {

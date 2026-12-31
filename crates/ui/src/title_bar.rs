@@ -6,7 +6,7 @@ use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseEvent;
 use lurq::app::theme::IconSize;
 use lurq::components::{Row, Text, TextOverflow};
-use lurq::core::ElementRef;
+use lurq::core::{ElementRef, ElementRefMut};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::dimension::Dimension;
@@ -75,6 +75,7 @@ struct Shown {
   is_beside_lights: bool,
   states: [State; 5],
   title: Option<Title>,
+  before_title: ElementRefMut,
   on_press: OnPress,
 }
 
@@ -104,6 +105,7 @@ impl<D: Dialog> TitleBar<D> {
           State::NotThere,
         ],
         title: None,
+        before_title: ElementRefMut::new(),
         on_press,
       },
       renaming: None,
@@ -125,6 +127,12 @@ impl<D: Dialog> TitleBar<D> {
   /// The title then stands where it stands without them, as long as the sidebar is open.
   pub fn beside_lights(mut self, has_lights: bool) -> Self {
     self.shown.is_beside_lights = has_lights;
+    self
+  }
+
+  /// For whoever moves the title along with the sidebar. It is made once.
+  pub fn before_title(mut self, room: &ElementRefMut) -> Self {
+    self.shown.before_title = room.clone();
     self
   }
 
@@ -206,6 +214,14 @@ impl Title {
   }
 }
 
+pub fn room_before_title(is_beside_sidebar: bool, is_beside_lights: bool) -> f32 {
+  match (is_beside_sidebar, is_beside_lights) {
+    (true, true) => sidebar::WIDTH - Space::Sm.px() - LIGHTS,
+    (true, false) => sidebar::WIDTH - Space::Sm.px(),
+    (false, _) => WITHOUT_SIDEBAR,
+  }
+}
+
 struct Bar<D> {
   buttons: [ElementRef; 5],
   dialog: PhantomData<fn() -> D>,
@@ -240,11 +256,8 @@ impl<D: Dialog> Component for Bar<D> {
       .padding_horizontal(Space::Sm)
       .child(
         Row::new()
-          .width(match (shown.is_beside_sidebar, shown.is_beside_lights) {
-            (true, true) => sidebar::WIDTH - Space::Sm.px() - LIGHTS,
-            (true, false) => sidebar::WIDTH - Space::Sm.px(),
-            (false, _) => WITHOUT_SIDEBAR,
-          })
+          .ref_element(shown.before_title.clone())
+          .width(room_before_title(shown.is_beside_sidebar, shown.is_beside_lights))
           .align_items(Alignment::Center)
           .spacing(Space::Xxs)
           .with_children(start.into_iter().flatten()),
