@@ -889,7 +889,7 @@ fn stage_answers_before_it_tells() {
   assert_eq!(
     line.asks(Ask::Follow),
     [
-      "answer", "settings", "servers", "held", "limits", "usage", "update", "crash", "chats"
+      "answer", "settings", "servers", "held", "not read", "limits", "usage", "update", "crash", "chats"
     ]
   );
   assert_eq!(
