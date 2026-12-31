@@ -12819,10 +12819,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "pencil"
+                              "icon": "pencil",
+                              "fill": "$link"
                             },
                             "Z0TLrJ": {
                               "content": "Rename"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "R"
                             }
                           }
                         },
@@ -12837,7 +12842,8 @@
                             "K3TEhL": {
                               "enabled": true,
                               "icon": "archive",
-                              "opacity": 0.45
+                              "opacity": 0.45,
+                              "fill": "$attention"
                             },
                             "Z0TLrJ": {
                               "content": "Archive",
@@ -12865,10 +12871,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "trash-2"
+                              "icon": "trash-2",
+                              "fill": "$removed"
                             },
                             "Z0TLrJ": {
                               "content": "Delete"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "D"
                             }
                           }
                         }
@@ -46394,10 +46405,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "pencil"
+                              "icon": "pencil",
+                              "fill": "$link"
                             },
                             "Z0TLrJ": {
                               "content": "Rename"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "R"
                             }
                           }
                         },
@@ -46410,10 +46426,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "archive"
+                              "icon": "archive",
+                              "fill": "$attention"
                             },
                             "Z0TLrJ": {
                               "content": "Archive"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "A"
                             }
                           }
                         },
@@ -46433,10 +46454,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "trash-2"
+                              "icon": "trash-2",
+                              "fill": "$removed"
                             },
                             "Z0TLrJ": {
                               "content": "Delete"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "D"
                             }
                           }
                         }
@@ -48310,10 +48336,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "pencil"
+                              "icon": "pencil",
+                              "fill": "$link"
                             },
                             "Z0TLrJ": {
                               "content": "Rename"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "R"
                             }
                           }
                         },
@@ -48327,10 +48358,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "archive-restore"
+                              "icon": "archive-restore",
+                              "fill": "$added"
                             },
                             "Z0TLrJ": {
                               "content": "Bring back"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "A"
                             }
                           }
                         },
@@ -48350,10 +48386,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "trash-2"
+                              "icon": "trash-2",
+                              "fill": "$removed"
                             },
                             "Z0TLrJ": {
                               "content": "Delete"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "D"
                             }
                           }
                         }
@@ -48828,10 +48869,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "square-pen"
+                              "icon": "square-pen",
+                              "fill": "$added"
                             },
                             "Z0TLrJ": {
                               "content": "New chat"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "N"
                             }
                           }
                         },
@@ -48844,10 +48890,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "settings-2"
+                              "icon": "settings-2",
+                              "fill": "$link"
                             },
                             "Z0TLrJ": {
                               "content": "Project settings"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "S"
                             }
                           }
                         },
@@ -48868,7 +48919,8 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "x"
+                              "icon": "x",
+                              "fill": "$removed"
                             },
                             "Z0TLrJ": {
                               "content": "Remove from the list"
