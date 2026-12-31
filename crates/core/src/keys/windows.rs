@@ -101,10 +101,11 @@ impl Keys for WindowsKeys {
   fn remove(&self, name: &str) -> io::Result<()> {
     let _turn = Turn::take()?;
     let target = self.target(name);
-    remove_for_good(|| {
+    let left = || {
       let first = read_entry(&target)?.map(|_| target.clone());
       Ok(first.into_iter().chain(parts(&target, |_| true)?).collect())
-    })
+    };
+    remove_for_good(left, remove_entry)
   }
 }
 
@@ -162,15 +163,18 @@ fn remove_parts(target: &str, is_meant: impl Fn(&str) -> bool) -> io::Result<()>
   if parts(target, &is_meant)?.is_empty() {
     return Ok(());
   }
-  remove_for_good(|| parts(target, &is_meant))
+  remove_for_good(|| parts(target, &is_meant), remove_entry)
 }
 
 /// Another program that only reads some entry at the same moment can bring back one that Windows has said is removed,
 /// or hide one that was written just now. So only a look after a pause counts.
-fn remove_for_good(left: impl Fn() -> io::Result<Vec<String>>) -> io::Result<()> {
+fn remove_for_good(
+  left: impl Fn() -> io::Result<Vec<String>>,
+  remove: impl Fn(&str) -> io::Result<()>,
+) -> io::Result<()> {
   for _ in 0..ATTEMPTS {
     for name in left()? {
-      remove_entry(&name)?;
+      remove(&name)?;
     }
     sleep(COMES_BACK);
     if left()?.is_empty() {
@@ -300,7 +304,9 @@ fn damaged(how: Told) -> io::Error {
 
 #[cfg(test)]
 mod tests {
+  use std::cell::Cell;
   use std::sync::mpsc::{TryRecvError, channel};
+  use std::time::Instant;
 
   use simpleharness_link::told::Value;
 
@@ -333,7 +339,7 @@ mod tests {
   impl Drop for Place {
     fn drop(&mut self) {
       let _turn = Turn::take();
-      let _ = remove_for_good(|| names(&self.0.prefix));
+      let _ = remove_for_good(|| names(&self.0.prefix), remove_entry);
     }
   }
 
@@ -418,7 +424,8 @@ mod tests {
 
     let gone = place.names().into_iter().find(|name| name.ends_with(".3")).unwrap();
     let turn = Turn::take().unwrap();
-    remove_for_good(|| Ok(read_entry(&gone)?.map(|_| gone.clone()).into_iter().collect())).unwrap();
+    let left = || Ok(read_entry(&gone)?.map(|_| gone.clone()).into_iter().collect());
+    remove_for_good(left, remove_entry).unwrap();
     drop(turn);
     let error = place.0.read("a").unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
@@ -463,8 +470,44 @@ mod tests {
     assert_eq!(place.names(), Vec::<String>::new());
   }
 
+  /// It answers how often an entry was removed that comes back so many times, each time a moment after its removal.
+  fn remove_what_comes_back(times: usize) -> (io::Result<()>, usize) {
+    let removed_at = Cell::new(None::<Instant>);
+    let removals = Cell::new(0);
+    let left = || {
+      let is_there = removed_at
+        .get()
+        .is_none_or(|at| removals.get() <= times && at.elapsed() >= Duration::from_millis(10));
+      Ok(is_there.then(|| "a".to_owned()).into_iter().collect())
+    };
+    let result = remove_for_good(left, |name| {
+      assert_eq!(name, "a");
+      removed_at.set(Some(Instant::now()));
+      removals.set(removals.get() + 1);
+      Ok(())
+    });
+    (result, removals.get())
+  }
+
   #[test]
-  fn settings_keys_stay_removed_while_another_program_reads() {
+  fn settings_keys_that_come_back_are_removed_again() {
+    for times in [0, 1, 3, ATTEMPTS - 1] {
+      let (result, removals) = remove_what_comes_back(times);
+      result.unwrap();
+      assert_eq!(removals, times + 1);
+    }
+  }
+
+  #[test]
+  fn settings_keys_that_come_back_every_time_are_an_error() {
+    let (result, removals) = remove_what_comes_back(usize::MAX);
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+    assert_eq!(removals, ATTEMPTS);
+  }
+
+  #[test]
+  #[ignore = "can undo what other programs remove: only for a Windows account of its own"]
+  fn live_settings_keys_stay_removed_while_another_program_reads() {
     let place = Place::new();
     place.write("other", "read all the time");
     let other = place.0.target("other");
