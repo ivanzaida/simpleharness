@@ -1792,566 +1792,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "SUty0",
-                  "name": "quiet-link Line",
-                  "width": "fill_container",
-                  "gap": "$space-lg",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "w6J5ir",
-                      "name": "Cell",
-                      "width": 136,
-                      "fill": "$text",
-                      "fontFamily": "$font-code",
-                      "fontSize": "$size-code",
-                      "fontWeight": "$weight-regular",
-                      "content": "quiet-link",
-                      "textGrowth": "fixed-width"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "t266Ix",
-                      "name": "dark Swatch",
-                      "theme": {
-                        "mode": "dark"
-                      },
-                      "width": 184,
-                      "height": 36,
-                      "stroke": "$line",
-                      "strokeWidth": 1,
-                      "strokeAlignment": "inner",
-                      "fill": "$panel",
-                      "cornerRadius": "$radius-lg",
-                      "gap": "$space-md",
-                      "padding": [
-                        0,
-                        "$space-md",
-                        0,
-                        "$space-sm"
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "frame",
-                          "id": "Ptscz",
-                          "name": "Colour",
-                          "width": 36,
-                          "height": 20,
-                          "stroke": "$line",
-                          "strokeWidth": 1,
-                          "strokeAlignment": "inner",
-                          "fill": "$quiet-link",
-                          "cornerRadius": "$radius-sm"
-                        },
-                        {
-                          "type": "text",
-                          "id": "ukXsz",
-                          "name": "Value",
-                          "fill": "$soft",
-                          "fontFamily": "$font-code",
-                          "fontSize": "$size-code",
-                          "fontWeight": "$weight-regular",
-                          "content": "#8AA9CC"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "sECQq",
-                      "name": "light Swatch",
-                      "theme": {
-                        "mode": "light"
-                      },
-                      "width": 184,
-                      "height": 36,
-                      "stroke": "$line",
-                      "strokeWidth": 1,
-                      "strokeAlignment": "inner",
-                      "fill": "$panel",
-                      "cornerRadius": "$radius-lg",
-                      "gap": "$space-md",
-                      "padding": [
-                        0,
-                        "$space-md",
-                        0,
-                        "$space-sm"
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "frame",
-                          "id": "ql7WQ",
-                          "name": "Colour",
-                          "width": 36,
-                          "height": 20,
-                          "stroke": "$line",
-                          "strokeWidth": 1,
-                          "strokeAlignment": "inner",
-                          "fill": "$quiet-link",
-                          "cornerRadius": "$radius-sm"
-                        },
-                        {
-                          "type": "text",
-                          "id": "C7ltDm",
-                          "name": "Value",
-                          "fill": "$soft",
-                          "fontFamily": "$font-code",
-                          "fontSize": "$size-code",
-                          "fontWeight": "$weight-regular",
-                          "content": "#3B5B83"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "text",
-                      "id": "O2JG46",
-                      "name": "Use",
-                      "width": "fill_container",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$size-label",
-                      "fontWeight": "$weight-regular",
-                      "content": "Icon in a menu: changes something or leads to its settings",
-                      "textGrowth": "fixed-width"
-                    },
-                    {
-                      "type": "text",
-                      "id": "yt1Lx",
-                      "name": "Cell",
-                      "width": 152,
-                      "fill": "$soft",
-                      "fontFamily": "$font-code",
-                      "fontSize": "$size-code",
-                      "fontWeight": "$weight-regular",
-                      "content": "quiet-link",
-                      "textGrowth": "fixed-width"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "gF4ve",
-                  "name": "quiet-attention Line",
-                  "width": "fill_container",
-                  "gap": "$space-lg",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "L5UUC",
-                      "name": "Cell",
-                      "width": 136,
-                      "fill": "$text",
-                      "fontFamily": "$font-code",
-                      "fontSize": "$size-code",
-                      "fontWeight": "$weight-regular",
-                      "content": "quiet-attention",
-                      "textGrowth": "fixed-width"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "HItwk",
-                      "name": "dark Swatch",
-                      "theme": {
-                        "mode": "dark"
-                      },
-                      "width": 184,
-                      "height": 36,
-                      "stroke": "$line",
-                      "strokeWidth": 1,
-                      "strokeAlignment": "inner",
-                      "fill": "$panel",
-                      "cornerRadius": "$radius-lg",
-                      "gap": "$space-md",
-                      "padding": [
-                        0,
-                        "$space-md",
-                        0,
-                        "$space-sm"
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "frame",
-                          "id": "o3eWM",
-                          "name": "Colour",
-                          "width": 36,
-                          "height": 20,
-                          "stroke": "$line",
-                          "strokeWidth": 1,
-                          "strokeAlignment": "inner",
-                          "fill": "$quiet-attention",
-                          "cornerRadius": "$radius-sm"
-                        },
-                        {
-                          "type": "text",
-                          "id": "jfFof",
-                          "name": "Value",
-                          "fill": "$soft",
-                          "fontFamily": "$font-code",
-                          "fontSize": "$size-code",
-                          "fontWeight": "$weight-regular",
-                          "content": "#C3977F"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "R7RuO",
-                      "name": "light Swatch",
-                      "theme": {
-                        "mode": "light"
-                      },
-                      "width": 184,
-                      "height": 36,
-                      "stroke": "$line",
-                      "strokeWidth": 1,
-                      "strokeAlignment": "inner",
-                      "fill": "$panel",
-                      "cornerRadius": "$radius-lg",
-                      "gap": "$space-md",
-                      "padding": [
-                        0,
-                        "$space-md",
-                        0,
-                        "$space-sm"
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "frame",
-                          "id": "aBKCq",
-                          "name": "Colour",
-                          "width": 36,
-                          "height": 20,
-                          "stroke": "$line",
-                          "strokeWidth": 1,
-                          "strokeAlignment": "inner",
-                          "fill": "$quiet-attention",
-                          "cornerRadius": "$radius-sm"
-                        },
-                        {
-                          "type": "text",
-                          "id": "K7X6kd",
-                          "name": "Value",
-                          "fill": "$soft",
-                          "fontFamily": "$font-code",
-                          "fontSize": "$size-code",
-                          "fontWeight": "$weight-regular",
-                          "content": "#7D5036"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "text",
-                      "id": "XiJFx",
-                      "name": "Use",
-                      "width": "fill_container",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$size-label",
-                      "fontWeight": "$weight-regular",
-                      "content": "Icon in a menu: puts away",
-                      "textGrowth": "fixed-width"
-                    },
-                    {
-                      "type": "text",
-                      "id": "d2CG6",
-                      "name": "Cell",
-                      "width": 152,
-                      "fill": "$soft",
-                      "fontFamily": "$font-code",
-                      "fontSize": "$size-code",
-                      "fontWeight": "$weight-regular",
-                      "content": "quiet-attention",
-                      "textGrowth": "fixed-width"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "sGGeP",
-                  "name": "quiet-added Line",
-                  "width": "fill_container",
-                  "gap": "$space-lg",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "SsYLj",
-                      "name": "Cell",
-                      "width": 136,
-                      "fill": "$text",
-                      "fontFamily": "$font-code",
-                      "fontSize": "$size-code",
-                      "fontWeight": "$weight-regular",
-                      "content": "quiet-added",
-                      "textGrowth": "fixed-width"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "WVxIv",
-                      "name": "dark Swatch",
-                      "theme": {
-                        "mode": "dark"
-                      },
-                      "width": 184,
-                      "height": 36,
-                      "stroke": "$line",
-                      "strokeWidth": 1,
-                      "strokeAlignment": "inner",
-                      "fill": "$panel",
-                      "cornerRadius": "$radius-lg",
-                      "gap": "$space-md",
-                      "padding": [
-                        0,
-                        "$space-md",
-                        0,
-                        "$space-sm"
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "frame",
-                          "id": "G1AyO",
-                          "name": "Colour",
-                          "width": 36,
-                          "height": 20,
-                          "stroke": "$line",
-                          "strokeWidth": 1,
-                          "strokeAlignment": "inner",
-                          "fill": "$quiet-added",
-                          "cornerRadius": "$radius-sm"
-                        },
-                        {
-                          "type": "text",
-                          "id": "y4MUoe",
-                          "name": "Value",
-                          "fill": "$soft",
-                          "fontFamily": "$font-code",
-                          "fontSize": "$size-code",
-                          "fontWeight": "$weight-regular",
-                          "content": "#7EB58B"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "naFey",
-                      "name": "light Swatch",
-                      "theme": {
-                        "mode": "light"
-                      },
-                      "width": 184,
-                      "height": 36,
-                      "stroke": "$line",
-                      "strokeWidth": 1,
-                      "strokeAlignment": "inner",
-                      "fill": "$panel",
-                      "cornerRadius": "$radius-lg",
-                      "gap": "$space-md",
-                      "padding": [
-                        0,
-                        "$space-md",
-                        0,
-                        "$space-sm"
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "frame",
-                          "id": "IUPDH",
-                          "name": "Colour",
-                          "width": 36,
-                          "height": 20,
-                          "stroke": "$line",
-                          "strokeWidth": 1,
-                          "strokeAlignment": "inner",
-                          "fill": "$quiet-added",
-                          "cornerRadius": "$radius-sm"
-                        },
-                        {
-                          "type": "text",
-                          "id": "q4ncF",
-                          "name": "Value",
-                          "fill": "$soft",
-                          "fontFamily": "$font-code",
-                          "fontSize": "$size-code",
-                          "fontWeight": "$weight-regular",
-                          "content": "#3C6546"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "text",
-                      "id": "CYpOu",
-                      "name": "Use",
-                      "width": "fill_container",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$size-label",
-                      "fontWeight": "$weight-regular",
-                      "content": "Icon in a menu: begins or brings back",
-                      "textGrowth": "fixed-width"
-                    },
-                    {
-                      "type": "text",
-                      "id": "s4PW03",
-                      "name": "Cell",
-                      "width": 152,
-                      "fill": "$soft",
-                      "fontFamily": "$font-code",
-                      "fontSize": "$size-code",
-                      "fontWeight": "$weight-regular",
-                      "content": "quiet-added",
-                      "textGrowth": "fixed-width"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "k5Sqr0",
-                  "name": "quiet-removed Line",
-                  "width": "fill_container",
-                  "gap": "$space-lg",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "M9fZHc",
-                      "name": "Cell",
-                      "width": 136,
-                      "fill": "$text",
-                      "fontFamily": "$font-code",
-                      "fontSize": "$size-code",
-                      "fontWeight": "$weight-regular",
-                      "content": "quiet-removed",
-                      "textGrowth": "fixed-width"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "C0d5Wl",
-                      "name": "dark Swatch",
-                      "theme": {
-                        "mode": "dark"
-                      },
-                      "width": 184,
-                      "height": 36,
-                      "stroke": "$line",
-                      "strokeWidth": 1,
-                      "strokeAlignment": "inner",
-                      "fill": "$panel",
-                      "cornerRadius": "$radius-lg",
-                      "gap": "$space-md",
-                      "padding": [
-                        0,
-                        "$space-md",
-                        0,
-                        "$space-sm"
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "frame",
-                          "id": "twg3j",
-                          "name": "Colour",
-                          "width": 36,
-                          "height": 20,
-                          "stroke": "$line",
-                          "strokeWidth": 1,
-                          "strokeAlignment": "inner",
-                          "fill": "$quiet-removed",
-                          "cornerRadius": "$radius-sm"
-                        },
-                        {
-                          "type": "text",
-                          "id": "uMCXS",
-                          "name": "Value",
-                          "fill": "$soft",
-                          "fontFamily": "$font-code",
-                          "fontSize": "$size-code",
-                          "fontWeight": "$weight-regular",
-                          "content": "#C98F86"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "kw7Jk",
-                      "name": "light Swatch",
-                      "theme": {
-                        "mode": "light"
-                      },
-                      "width": 184,
-                      "height": 36,
-                      "stroke": "$line",
-                      "strokeWidth": 1,
-                      "strokeAlignment": "inner",
-                      "fill": "$panel",
-                      "cornerRadius": "$radius-lg",
-                      "gap": "$space-md",
-                      "padding": [
-                        0,
-                        "$space-md",
-                        0,
-                        "$space-sm"
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "frame",
-                          "id": "Z9T3bE",
-                          "name": "Colour",
-                          "width": 36,
-                          "height": 20,
-                          "stroke": "$line",
-                          "strokeWidth": 1,
-                          "strokeAlignment": "inner",
-                          "fill": "$quiet-removed",
-                          "cornerRadius": "$radius-sm"
-                        },
-                        {
-                          "type": "text",
-                          "id": "ZWAcg",
-                          "name": "Value",
-                          "fill": "$soft",
-                          "fontFamily": "$font-code",
-                          "fontSize": "$size-code",
-                          "fontWeight": "$weight-regular",
-                          "content": "#82463E"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "text",
-                      "id": "yoVGm",
-                      "name": "Use",
-                      "width": "fill_container",
-                      "fill": "$text",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$size-label",
-                      "fontWeight": "$weight-regular",
-                      "content": "Icon in a menu: deletes or removes",
-                      "textGrowth": "fixed-width"
-                    },
-                    {
-                      "type": "text",
-                      "id": "RlYSP",
-                      "name": "Cell",
-                      "width": 152,
-                      "fill": "$soft",
-                      "fontFamily": "$font-code",
-                      "fontSize": "$size-code",
-                      "fontWeight": "$weight-regular",
-                      "content": "quiet-removed",
-                      "textGrowth": "fixed-width"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "vZOFk",
                   "name": "claude Line",
                   "width": "fill_container",
@@ -6919,7 +6359,7 @@
           "type": "frame",
           "id": "HDVvZ",
           "x": 0,
-          "y": 2091,
+          "y": 1915,
           "name": "Symbols",
           "width": 1200,
           "fill": "$panel",
@@ -7545,7 +6985,7 @@
           "type": "frame",
           "id": "zwFcK",
           "x": 0,
-          "y": 2543,
+          "y": 2367,
           "name": "Chat in the Light Theme",
           "theme": {
             "mode": "light"
@@ -13380,7 +12820,7 @@
                             "K3TEhL": {
                               "enabled": true,
                               "icon": "pencil",
-                              "fill": "$quiet-link"
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Rename"
@@ -13403,7 +12843,7 @@
                               "enabled": true,
                               "icon": "archive",
                               "opacity": 0.45,
-                              "fill": "$quiet-attention"
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Archive",
@@ -13432,7 +12872,7 @@
                             "K3TEhL": {
                               "enabled": true,
                               "icon": "trash-2",
-                              "fill": "$quiet-removed"
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Delete"
@@ -46966,7 +46406,7 @@
                             "K3TEhL": {
                               "enabled": true,
                               "icon": "pencil",
-                              "fill": "$quiet-link"
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Rename"
@@ -46987,7 +46427,7 @@
                             "K3TEhL": {
                               "enabled": true,
                               "icon": "archive",
-                              "fill": "$quiet-attention"
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Archive"
@@ -47015,7 +46455,7 @@
                             "K3TEhL": {
                               "enabled": true,
                               "icon": "trash-2",
-                              "fill": "$quiet-removed"
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Delete"
@@ -48897,7 +48337,7 @@
                             "K3TEhL": {
                               "enabled": true,
                               "icon": "pencil",
-                              "fill": "$quiet-link"
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Rename"
@@ -48919,7 +48359,7 @@
                             "K3TEhL": {
                               "enabled": true,
                               "icon": "archive-restore",
-                              "fill": "$quiet-added"
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Bring back"
@@ -48947,7 +48387,7 @@
                             "K3TEhL": {
                               "enabled": true,
                               "icon": "trash-2",
-                              "fill": "$quiet-removed"
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Delete"
@@ -49430,7 +48870,7 @@
                             "K3TEhL": {
                               "enabled": true,
                               "icon": "square-pen",
-                              "fill": "$quiet-added"
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "New chat"
@@ -49451,7 +48891,7 @@
                             "K3TEhL": {
                               "enabled": true,
                               "icon": "settings-2",
-                              "fill": "$quiet-link"
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Project settings"
@@ -49480,7 +48920,7 @@
                             "K3TEhL": {
                               "enabled": true,
                               "icon": "x",
-                              "fill": "$quiet-removed"
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Remove from the list"
@@ -227009,7 +226449,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "id": "ZQwKa",
@@ -227164,7 +226607,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "id": "JpRMX",
@@ -227720,7 +227166,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "id": "qCzX3",
@@ -228056,7 +227505,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "id": "sRqa7",
@@ -228933,7 +228385,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "id": "Q5Mau",
@@ -229085,7 +228540,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "type": "rectangle",
@@ -229389,7 +228847,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "type": "rectangle",
@@ -229763,7 +229224,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "type": "rectangle",
@@ -230637,7 +230101,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "type": "rectangle",
@@ -230991,7 +230458,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "id": "aKcO8",
@@ -231314,7 +230784,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "id": "YUQVd",
@@ -232743,7 +232216,10 @@
               "ref": "djfFD",
               "name": "Status Bar",
               "x": 0,
-              "y": 0
+              "y": 0,
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "type": "rectangle",
@@ -241065,6 +240541,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:23"
@@ -241453,6 +240932,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24"
@@ -241915,6 +241397,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24"
@@ -242240,6 +241725,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24"
@@ -242735,6 +242223,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:26"
@@ -243097,6 +242588,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:52"
@@ -243349,6 +242843,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24",
@@ -243508,6 +243005,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24"
@@ -247206,6 +246706,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:35"
@@ -247319,6 +246822,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24"
@@ -247507,6 +247013,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24"
@@ -248050,6 +247559,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:31"
@@ -248147,6 +247659,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24"
@@ -248200,6 +247715,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24"
@@ -250130,74 +249648,6 @@
         },
         {
           "value": "#FFFFFFB3",
-          "theme": {
-            "mode": "light"
-          }
-        }
-      ]
-    },
-    "quiet-link": {
-      "type": "color",
-      "value": [
-        {
-          "value": "#8AA9CC",
-          "theme": {
-            "mode": "dark"
-          }
-        },
-        {
-          "value": "#3B5B83",
-          "theme": {
-            "mode": "light"
-          }
-        }
-      ]
-    },
-    "quiet-attention": {
-      "type": "color",
-      "value": [
-        {
-          "value": "#C3977F",
-          "theme": {
-            "mode": "dark"
-          }
-        },
-        {
-          "value": "#7D5036",
-          "theme": {
-            "mode": "light"
-          }
-        }
-      ]
-    },
-    "quiet-added": {
-      "type": "color",
-      "value": [
-        {
-          "value": "#7EB58B",
-          "theme": {
-            "mode": "dark"
-          }
-        },
-        {
-          "value": "#3C6546",
-          "theme": {
-            "mode": "light"
-          }
-        }
-      ]
-    },
-    "quiet-removed": {
-      "type": "color",
-      "value": [
-        {
-          "value": "#C98F86",
-          "theme": {
-            "mode": "dark"
-          }
-        },
-        {
-          "value": "#82463E",
           "theme": {
             "mode": "light"
           }
