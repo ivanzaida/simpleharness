@@ -145,6 +145,7 @@ impl Component for Asks {
       .child(
         Text::new(&written_out(&asks.words))
           .variant(Type::Label.wrapped())
+          .id("browser-asks-words")
           .selectable(true),
       )
       .child(

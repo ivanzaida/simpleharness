@@ -640,26 +640,35 @@ fn browser_agent_lets_what_it_asks_be_copied() {
     screen.key("Ctrl+C");
     screen.copied().expect("the clipboard has a text")
   };
-  let below = screen.ids("").into_iter().find(|id| id.ends_with("-below") && screen.text(id) == WORDS);
+  let below = screen.ids("step-").into_iter().find(|id| id.ends_with("-asks"));
   let below = below.expect("the words stand below the step");
-  for id in [&*below, "browser-asks"] {
+  for id in [&*below, "browser-asks-words"] {
     let all = screen.bounds(id);
-    let (from, end) = ((all.x + 1.0, all.y + 14.0), (all.x + all.width - 1.0, all.y + all.height - 1.0));
+    let (from, end) = (
+      (all.x + 1.0, all.y + 8.0),
+      (all.x + all.width - 1.0, all.y + all.height - 1.0),
+    );
     assert_eq!(copies(screen, from, end), WORDS, "{id}");
     let part = copies(screen, from, (all.x + 120.0, from.1));
-    assert!(part.len() > 3 && part.len() < WORDS.len() && WORDS.starts_with(&part), "{id}: {part:?}");
+    assert!(
+      part.len() > 3 && part.len() < WORDS.len() && WORDS.starts_with(&part),
+      "{id}: {part:?}"
+    );
   }
 
   let reply = screen.ids("reply-").pop().expect("there is a reply above");
   let (above, words) = (screen.bounds(&reply), screen.bounds(&below));
   let end = (words.x + words.width - 1.0, words.y + words.height - 1.0);
   let copied = copies(screen, (above.x + 1.0, above.y + 10.0), end);
-  assert!(copied.starts_with("The server is running") && copied.ends_with(WORDS), "{copied:?}");
+  assert!(
+    copied.starts_with("The server is running") && copied.ends_with(WORDS),
+    "{copied:?}"
+  );
 
   screen.desk.side.close(&simpleharness::place::Pane::Browser);
   screen.settle();
   assert!(!screen.is_there("browser-page"));
-  screen.click(below.trim_end_matches("-below"));
+  screen.click(below.trim_end_matches("-asks"));
   screen.settle();
   assert!(screen.is_there("browser-page"));
 }
