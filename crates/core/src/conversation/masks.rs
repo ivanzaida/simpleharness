@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::mem::take;
 use std::sync::Arc;
 
@@ -29,6 +29,12 @@ struct Stream {
   covered: Covered,
   /// The beginning of a letter that was cut.
   half: Vec<u8>,
+  /// Something else came behind this end, so it was shown or hidden, and a secret can still go on from it.
+  end: Vec<u8>,
+  /// What of `end` comes out of `covered` once more.
+  again: VecDeque<u8>,
+  /// The `end` with which the text since the last call began.
+  before: Vec<u8>,
   /// Since the last call, as the agent has written it and as it is shown: what it takes back is counted in its own bytes.
   written: String,
   shown: String,
@@ -36,18 +42,51 @@ struct Stream {
 
 impl Stream {
   fn new(hidden: &Hidden) -> Self {
-    Self {
+    Self::behind(hidden, Vec::new())
+  }
+
+  fn behind(hidden: &Hidden, before: Vec<u8>) -> Self {
+    let mut stream = Self {
       hidden: hidden.clone(),
       covered: Covered::new(hidden.clone()),
       half: Vec::new(),
+      end: Vec::new(),
+      again: VecDeque::new(),
+      before: before.clone(),
       written: String::new(),
       shown: String::new(),
+    };
+    stream.goes_on_behind(before);
+    stream
+  }
+
+  fn goes_on_behind(&mut self, end: Vec<u8>) {
+    self.covered = Covered::new(self.hidden.clone());
+    self.again = end.iter().copied().collect();
+    let out = self.covered.add(&end);
+    self.half = self.without_what_was_shown(out);
+    self.end = end;
+  }
+
+  fn without_what_was_shown(&mut self, mut out: Vec<u8>) -> Vec<u8> {
+    let same = out.iter().zip(&self.again).take_while(|(new, old)| new == old).count();
+    self.again.drain(..same);
+    out.drain(..same);
+    if !out.is_empty() {
+      self.again.clear();
     }
+    out
   }
 
   fn add(&mut self, piece: &str) -> String {
+    if piece.is_empty() {
+      return String::new();
+    }
+    self.end.clear();
     self.written.push_str(piece);
-    self.half.extend(self.covered.add(piece.as_bytes()));
+    let out = self.covered.add(piece.as_bytes());
+    let out = self.without_what_was_shown(out);
+    self.half.extend(out);
     let whole = match std::str::from_utf8(&self.half) {
       Err(error) if error.error_len().is_none() => error.valid_up_to(),
       _ => self.half.len(),
@@ -57,8 +96,16 @@ impl Stream {
   }
 
   fn end(&mut self) -> String {
-    self.half.extend(self.covered.end());
-    self.show(Vec::new())
+    if self.covered.waiting() == self.end {
+      return self.show(Vec::new());
+    }
+    let end = self.covered.waiting().to_vec();
+    let out = self.covered.end();
+    let out = self.without_what_was_shown(out);
+    self.half.extend(out);
+    let text = self.show(Vec::new());
+    self.goes_on_behind(end);
+    text
   }
 
   fn show(&mut self, half: Vec<u8>) -> String {
@@ -68,16 +115,21 @@ impl Stream {
     text
   }
 
+  fn is_called(&mut self) {
+    *self = Self::behind(&self.hidden, take(&mut self.end));
+  }
+
   /// How much of what is shown goes, and what then stands there again.
   fn take_back(&mut self, mut bytes: u64) -> (u64, String) {
-    let before = std::mem::replace(self, Self::new(&self.hidden));
-    let mut written = before.written;
+    let new = Self::behind(&self.hidden, self.before.clone());
+    let old = std::mem::replace(self, new);
+    let mut written = old.written;
     take_back(&mut written, &mut bytes);
     let shown = self.add(&written);
-    let letters = shown.chars().zip(before.shown.chars());
+    let letters = shown.chars().zip(old.shown.chars());
     let same = letters.take_while(|(new, old)| new == old);
     let same: usize = same.map(|(letter, _)| letter.len_utf8()).sum();
-    ((before.shown.len() - same) as u64 + bytes, shown[same..].to_owned())
+    ((old.shown.len() - same) as u64 + bytes, shown[same..].to_owned())
   }
 }
 
@@ -95,6 +147,7 @@ impl Writer {
 
   fn hear(&mut self, step: Step, hidden: &Hidden) -> Vec<Step> {
     match step {
+      _ if is_nothing(&step) => Vec::new(),
       Step::Text(piece) => vec![Step::Thought(self.thought.end()), Step::Text(self.text.add(&piece))],
       Step::Thought(piece) => vec![Step::Text(self.text.end()), Step::Thought(self.thought.add(&piece))],
       Step::TakenBack(bytes) => {
@@ -105,7 +158,8 @@ impl Writer {
       Step::ToolCall(mut call) => {
         hidden.json(&mut call.arguments);
         let mut steps = self.rest();
-        *self = Self::new(hidden);
+        self.thought.is_called();
+        self.text.is_called();
         steps.push(Step::ToolCall(call));
         steps
       }
@@ -238,5 +292,148 @@ fn of(helper: Option<u32>, step: Step) -> What {
       what: HelperNews::Step(step),
     }),
     None => What::Step(step),
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use serde_json::json;
+  use simpleharness_link::turn::ToolCall;
+
+  use super::*;
+  use crate::secret::Secret;
+
+  const SECRET: &str = "made-up/T\u{f6}ken.4711";
+
+  fn masks() -> Masks {
+    let hidden = Hidden::default();
+    hidden.add_any(&Secret::new(SECRET));
+    let mut masks = Masks::default();
+    masks.hides(hidden);
+    masks
+  }
+
+  fn text(piece: &str) -> Step {
+    Step::Text(piece.into())
+  }
+
+  fn call() -> Step {
+    Step::ToolCall(ToolCall {
+      id: "a".into(),
+      tool: "read_file".into(),
+      arguments: json!({"path": SECRET}),
+    })
+  }
+
+  /// All that was ever shown of the texts and of the thoughts, and what is left of the texts at the end.
+  fn shown(helper: Option<u32>, steps: impl IntoIterator<Item = Step>) -> (String, String, String) {
+    let mut masks = masks();
+    let ended = match helper {
+      Some(helper) => What::Helped(Helped {
+        helper,
+        what: HelperNews::Ended(simpleharness_link::turn::Ended::Done),
+      }),
+      None => What::Ended(simpleharness_link::turn::Ended::Done),
+    };
+    let entries = steps.into_iter().map(|step| of(helper, step)).chain([ended]);
+    let (mut texts, mut thoughts, mut left) = (String::new(), String::new(), String::new());
+    for what in entries.flat_map(|what| masks.entries(what, false)) {
+      let (of, step) = match what {
+        What::Step(step) => (None, step),
+        What::Helped(Helped {
+          helper,
+          what: HelperNews::Step(step),
+        }) => (Some(helper), step),
+        _ => continue,
+      };
+      assert_eq!(of, helper);
+      match step {
+        Step::Text(piece) => {
+          texts += &piece;
+          left += &piece;
+        }
+        Step::Thought(piece) => thoughts += &piece,
+        Step::TakenBack(mut bytes) => {
+          take_back(&mut left, &mut bytes);
+          assert_eq!(bytes, 0);
+        }
+        Step::ToolCall(call) => {
+          assert_eq!(call.arguments, json!({"path": "[hidden]"}));
+          left += "|";
+        }
+        _ => {}
+      }
+    }
+    (texts, thoughts, left)
+  }
+
+  fn splits(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    text.char_indices().map(|(at, _)| text.split_at(at))
+  }
+
+  #[test]
+  fn secrets_an_agent_writes_are_masked_wherever_its_pieces_are_cut() {
+    let said = format!("I take {SECRET}, made of made-up \u{f6}.");
+    let is = "I take [hidden], made of made-up \u{f6}.";
+    for helper in [None, Some(2)] {
+      for (one, other) in splits(&said) {
+        assert_eq!(shown(helper, [text(one), text(other)]).0, is, "{one}");
+        let thoughts = [one, other].map(|piece| Step::Thought(piece.into()));
+        assert_eq!(shown(helper, thoughts).1, is, "{one}");
+        let between = [
+          text(one),
+          Step::Context(5),
+          text(""),
+          Step::Thought(String::new()),
+          text(other),
+        ];
+        assert_eq!(shown(helper, between).0, is, "{one}");
+      }
+      let letters = said.chars().map(|letter| text(&letter.to_string()));
+      assert_eq!(shown(helper, letters).0, is);
+    }
+  }
+
+  #[test]
+  fn text_without_a_secret_waits_only_where_one_could_begin() {
+    let mut masks = masks();
+    let mut shows = |piece: &str| masks.entries(What::Step(text(piece)), false);
+    assert_eq!(shows("I see a"), [What::Step(text("I see a"))]);
+    assert_eq!(shows(" m"), [What::Step(text(" "))]);
+    assert_eq!(shows("ap."), [What::Step(text("map."))]);
+  }
+
+  #[test]
+  fn secrets_that_go_on_behind_something_else_are_not_shown() {
+    for (one, other) in splits(SECRET) {
+      for between in [call(), Step::Thought("Hm.".into())] {
+        let (texts, ..) = shown(None, [text(one), between, text(other), text(" is it.")]);
+        let seen = texts.replace("[hidden]", "");
+        let seen = seen.strip_suffix(" is it.").expect("the rest");
+        assert!(texts.contains("[hidden]"), "{one}: {texts}");
+        assert!(one.starts_with(seen) && seen.len() < 9, "{one}: {texts}");
+      }
+    }
+    let goes_on = |other: &str| shown(None, [text("Take made-up/T"), call(), text(other)]).2;
+    assert_eq!(goes_on(" things."), "Take [hidden]| things.");
+    assert_eq!(shown(None, [text("a m"), call(), text("b")]).2, "a m|b");
+  }
+
+  #[test]
+  fn what_is_taken_back_is_counted_as_it_is_shown() {
+    let all = format!("One {SECRET} two {SECRET}.");
+    for (stays, goes) in splits(&all) {
+      let taken_back = Step::TakenBack(goes.len() as u64);
+      let steps = [text("First."), call(), text(&all), taken_back, text(goes)];
+      assert_eq!(shown(None, steps).2, "First.|One [hidden] two [hidden].", "{stays}");
+      let steps = [
+        text(&all),
+        Step::Thought("Hm.".into()),
+        Step::TakenBack(goes.len() as u64),
+        text(" End."),
+      ];
+      let left = shown(None, steps).2;
+      assert!(!left.contains("ken.4711") && left.ends_with(" End."), "{stays}: {left}");
+    }
   }
 }

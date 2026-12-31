@@ -757,6 +757,10 @@ impl Covered {
     covered.unwrap_or(shown)
   }
 
+  pub fn waiting(&self) -> &[u8] {
+    &self.waiting
+  }
+
   /// The program can have been ended in the middle of a value.
   pub fn end(&mut self) -> Vec<u8> {
     let mut rest = std::mem::take(&mut self.waiting);

@@ -91,6 +91,11 @@ the words of those that they can use here, and never a value.
   too where an agent or a helper repeats the value in a call, as in a command or its `description`: the call runs as it was given, and the
   chat shows and keeps it with `[hidden]`. What stood in the chat before the value was first used stays there as it is. An agent
   cannot save such a file with the word `[hidden]` in it.
+- **What an agent writes itself has none of your secrets in the chat**, neither those of the project nor those for every project, also if no
+  command has had them yet: its text, its thoughts, the task of a helper, what a helper says, a question, a plan, a planned message and
+  what is written between agents show and keep `[hidden]`. While an agent writes, only the end of its text waits, and only if a secret could
+  begin there, until the next letters show that it is none. If the value of a secret cannot be read, the text comes all the same without
+  that one being hidden, and the log of the app says so. What stood in the chat before you added a secret stays there as it is.
 - **What the app tells a model of a chat has none of your secrets in it**, neither those of the project nor those for every project, also
   if no command has had them yet or you have added them only after it was said. That is so for an agent that joins the chat or has lost
   its session, for the [model that judges a goal](later.md), for a task, a message or a question between an agent and its

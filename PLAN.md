@@ -1270,8 +1270,11 @@ and its helpers is on the page `Worktrees and Helpers`.
   secret was added: when an agent joins or has lost its session, for the judge of a goal, for a helper and back from it, for another
   chat, in the list of planned messages, and for a command of one's own that reads the chat. If the secrets cannot be read, that is not
   sent, and it says why. A helper that waits for its place gets its task without those that were added meanwhile. What the person writes
-  goes to the agent that they write to as it is, but not to another one that tries it again, and the chat shows and keeps its text as
-  before.
+  goes to the agent that they write to as it is, but not to another one that tries it again, and the chat shows and keeps it as they
+  wrote it.
+- What an agent or a helper writes itself, its text, its thoughts, a task, a question or a plan, stands in the chat with `[hidden]` for each
+  of these secrets, and is saved so. While it writes, the end of its text waits only as long as a secret could begin there. If a secret
+  cannot be read, the text is shown without hiding that one, and the log says so.
 - A secret of the project goes before one of the same name for every project.
 - A command of one's own names its secrets in its manifest, `uses: { secrets: { GITHUB_TOKEN: "publishes releases" } }`, and gives them to
   a program with `project.run(program, args, { secrets: ["GITHUB_TOKEN"] })`. It never gets the value itself. The question before its first run

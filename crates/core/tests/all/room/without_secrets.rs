@@ -135,6 +135,8 @@ async fn no_secret_goes_to_the_judge_of_a_goal() {
   let goes_on = &given[2].prompt;
   has(goes_on, "[hidden] is not used yet.");
   is_hidden(goes_on);
+  let last = room.chat().goal().and_then(|goal| goal.last).expect("a last check");
+  assert_eq!(last.said, "[hidden] is used.");
   drop(follows);
 }
 
@@ -466,4 +468,96 @@ async fn no_secret_that_is_added_while_a_helper_waits_names_its_worktree() {
   let cut = format!("{}-hidden", "w".repeat(30));
   let last = format!("helper-{}", MOST_AT_WORK + 3);
   assert_eq!(names, ["remove-hidden-from-a-txt".to_owned(), cut, last].into());
+}
+
+fn in_pieces(text: &str, piece: impl Fn(String) -> Step) -> Vec<Step> {
+  let letters: Vec<_> = both(text).chars().collect();
+  letters.chunks(5).map(|part| piece(part.iter().collect())).collect()
+}
+
+async fn is_nowhere_saved(office: &Office, room: &Room) {
+  room.chat().all_saved().await;
+  for file in ["a.db", "a.db-wal"] {
+    let bytes = std::fs::read(office.path(file)).unwrap_or_default();
+    assert!(!String::from_utf8_lossy(&bytes).contains("made-up"), "{file}");
+  }
+}
+
+#[tokio::test]
+async fn no_secret_that_an_agent_or_its_helper_writes_is_shown_or_saved() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office).await;
+  let helps = scene(async |stage: Stage| {
+    for step in in_pieces("The helper took {2}.", Step::Text) {
+      stage.step(step).await;
+    }
+  });
+  office.cast.plays(CODEX, helps);
+  knows_both(&office).await;
+  let works = scene(async |stage: Stage| {
+    for step in in_pieces("I think of {1}.", Step::Thought) {
+      stage.step(step).await;
+    }
+    for step in in_pieces("I take {1} and {2}.", Step::Text) {
+      stage.step(step).await;
+    }
+    let order = json!({"agent": "Codex", "name": FOR_ALL, "task": both("{1} is to be used.")});
+    succeeds(stage.uses("delegate", order).await);
+  });
+  office.cast.plays(CLAUDE, works);
+  let seen = screen.say(&room, "Use it.", CLAUDE).await;
+  is_hidden(&format!("{seen:?}"));
+  let (mut text, mut thought, mut task, mut of_helper) = Default::default();
+  for what in &seen {
+    let (into, said): (&mut String, _) = match what {
+      What::Step(Step::Text(said)) => (&mut text, said),
+      What::Step(Step::Thought(said)) => (&mut thought, said),
+      What::Helped(Helped {
+        what: HelperNews::Begun { task: said, .. },
+        ..
+      }) => (&mut task, said),
+      What::Helped(Helped {
+        what: HelperNews::Step(Step::Text(said)),
+        ..
+      }) => (&mut of_helper, said),
+      _ => continue,
+    };
+    into.push_str(said);
+  }
+  assert_eq!(text, "I take [hidden] and [hidden].");
+  assert_eq!(thought, "I think of [hidden].");
+  assert_eq!(task, "[hidden] is to be used.");
+  assert_eq!(of_helper, "The helper took [hidden].");
+  has(&given_to(&office, CODEX)[0].prompt, "[hidden] is to be used.");
+  is_nowhere_saved(&office, &room).await;
+}
+
+#[tokio::test]
+async fn no_secret_is_in_a_question_of_an_agent_and_its_answer_still_fits() {
+  let office = Office::new(&[]).await;
+  knows_both(&office).await;
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let asks = scene(async |stage: Stage| {
+    let options = json!([{"label": both("Take {1}")}, {"label": "Neither"}]);
+    let question = json!({"questions": [{"question": both("Is it {2}?"), "options": options}]});
+    has(&succeeds(stage.uses("ask_user", question).await), "Take [hidden]");
+  });
+  office.cast.plays(CLAUDE, asks);
+  room
+    .say(message("Ask me."), &with(CLAUDE), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  let (number, Question::Choices(choices)) = screen.asked().await else {
+    panic!("no choices")
+  };
+  assert_eq!(choices[0].question, "Is it [hidden]?");
+  assert_eq!(choices[0].options[0].label, "Take [hidden]");
+  let picked = Picked {
+    labels: vec!["Take [hidden]".into()],
+    ..Picked::default()
+  };
+  room.answer(number, Reply::Picked(vec![picked])).await.unwrap();
+  screen.done().await;
+  is_nowhere_saved(&office, &room).await;
 }
