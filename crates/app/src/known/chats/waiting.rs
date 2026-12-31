@@ -192,7 +192,8 @@ pub fn put_back(chat: &OpenChat, place: InQueue, taken: TakenOut) {
 }
 
 /// Refused, the runner itself puts it back as it was. It cannot if it has never heard of the change, or has begun or lost this
-/// window since the message was taken out.
+/// window since the message was taken out. Whether it did before the connection was lost, only the runner knows: if so, it does
+/// nothing when it is asked once more.
 pub fn put_back_changed(chat: &OpenChat, place: InQueue, changed: TakenOut, as_it_was: TakenOut) {
   let ask = |chat, waiting, message, with| Ask::PutBackChanged {
     chat,
@@ -257,8 +258,12 @@ fn gives_back(
   };
   until_answered(&known, ask, when_lost, move |known, answer| {
     let _kept_open = kept_open;
-    stand(&chat).change(|stand| stand.went_back(number, answer.is_ok()));
+    let has_entered = stand(&chat).change(|stand| {
+      stand.went_back(number, answer.is_ok());
+      stand.has_entered(number)
+    });
     match answer {
+      Ok(_) if has_entered => chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&number)),
       // If an agent has read it meanwhile, it is not there any more.
       Ok(_) => chat.given_back.update(|all| {
         if let Some(given) = Arc::make_mut(all).get_mut(&number) {

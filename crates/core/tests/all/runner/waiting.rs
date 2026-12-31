@@ -956,3 +956,111 @@ fn runner_puts_a_message_back_as_it_was_before_it_refuses_its_change() {
     });
   }
 }
+
+enum Breaks {
+  BeforeItWasHeard,
+  WhileItWaits,
+  OnceItWasRead,
+}
+
+/// What the window asks over the next connection is what it asks if no answer to its change has come.
+#[test]
+fn runner_keeps_a_message_once_wherever_the_connection_of_its_window_breaks_off() {
+  for breaks in [Breaks::OnceItWasRead, Breaks::WhileItWaits, Breaks::BeforeItWasHeard] {
+    for change in ["refused", "taken", "none"] {
+      for ends in [false, true] {
+        breaks_off_and_asks_again(&breaks, change, ends);
+      }
+    }
+  }
+}
+
+fn breaks_off_and_asks_again(breaks: &Breaks, change: &str, ends: bool) {
+  let folder = tempfile::tempdir().unwrap();
+  let desk = Desk::new();
+  let mut left = None;
+  near_in(folder.path(), means(Arc::new(Seats(desk.clone()))), async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.say(chat, &account, "One").await;
+    one.say(chat, &account, "Two").await;
+    until_rows(&mut one, chat, &[("Two", after_it())]).await;
+    let two = number(&one, chat, "Two");
+    let TakenOut { message, with, .. } = take_out(&one, chat, two).await.unwrap();
+    let back = Ask::PutBack {
+      chat,
+      waiting: two,
+      message: message.clone(),
+      with: with.clone(),
+    };
+    let changed = |text: &str| Ask::PutBackChanged {
+      chat,
+      waiting: two,
+      message: Message {
+        text: text.into(),
+        ..message
+      },
+      with,
+    };
+    let asked = match change {
+      "refused" => changed(" "),
+      "taken" => changed("Two, and"),
+      _ => back.clone(),
+    };
+    let words = if change == "taken" { "Two, and" } else { "Two" };
+    if !matches!(breaks, Breaks::BeforeItWasHeard) {
+      let answer = one.ask(asked.clone()).await;
+      assert_eq!(answer.is_err(), change == "refused");
+      until_rows(&mut one, chat, &[(words, after_it())]).await;
+    }
+    if matches!(breaks, Breaks::OnceItWasRead) {
+      desk.ends(2);
+      one.until_ended(chat, 2).await;
+      until(|| !near.work.works()).await;
+    }
+    if !ends {
+      let mut one = one.back(near).await;
+      asks_again(&mut one, chat, breaks, change, [asked, back], words, after_it()).await;
+      one.done(Ask::Stop(chat)).await;
+      return;
+    }
+    one.done(Ask::Stop(chat)).await;
+    left = Some((chat, asked, back, words));
+  });
+  if let Some((chat, asked, back, words)) = left {
+    near_in(folder.path(), means(Arc::new(Seats(desk))), async |near| {
+      let mut one = Screen::following(near).await;
+      one.open(chat).await;
+      asks_again(&mut one, chat, breaks, change, [asked, back], words, NOT_SENT).await;
+    });
+  }
+}
+
+async fn asks_again(
+  one: &mut Screen,
+  chat: ChatId,
+  breaks: &Breaks,
+  change: &str,
+  [asked, back]: [Ask; 2],
+  words: &str,
+  goes: Goes,
+) {
+  match change {
+    "refused" => {
+      assert_eq!(one.refused(asked).await.told.key, "chat.empty_message");
+      one.done(back).await;
+    }
+    _ => one.done(asked).await,
+  }
+  match breaks {
+    Breaks::OnceItWasRead => {
+      until_rows(one, chat, &[]).await;
+      assert_eq!(said(one, chat), ["One", words]);
+    }
+    Breaks::WhileItWaits | Breaks::BeforeItWasHeard => {
+      until_rows(one, chat, &[(words, goes)]).await;
+      assert_eq!(said(one, chat), ["One"]);
+    }
+  }
+}

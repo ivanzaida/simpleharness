@@ -338,6 +338,9 @@ impl World {
         message,
         with,
       } => {
+        if self.chat_mut(*chat)?.was_put_back(*waiting).is_some() {
+          return Ok(Reply::Done);
+        }
         let by = match self.chat_mut(*chat)?.was_for(*waiting) {
           Some(by) => by,
           None => self.begun(with)?,
@@ -357,7 +360,16 @@ impl World {
         message,
         with,
       } => {
-        let by = self.begun(with)?;
+        if let Some(answer) = self.chat_mut(*chat)?.was_put_back(*waiting) {
+          return answer.map(|()| Reply::Done);
+        }
+        let by = match self.begun(with) {
+          Ok(by) => by,
+          Err(refusal) => {
+            self.chat_mut(*chat)?.put_back_as_it_was(*waiting, &refusal);
+            return Err(refusal);
+          }
+        };
         let taken = TakenOut {
           message: message.clone(),
           with: with.clone(),

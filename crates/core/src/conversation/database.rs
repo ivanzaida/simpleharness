@@ -21,7 +21,7 @@ use super::pieces;
 use super::scripts;
 use super::suggestion;
 use super::turns::{self, Turn};
-use super::waiting::{self, Slot, ToSave};
+use super::waiting::{self, Entered, Slot, ToSave};
 use super::woken;
 use crate::tools::Image;
 use crate::tools::change::Meant;
@@ -636,6 +636,7 @@ pub(super) struct Found {
   pub outcome: Option<Outcome>,
   pub files: Files,
   pub waiting: Vec<Slot>,
+  pub entered: Vec<Entered>,
   pub untold: Vec<woken::Slot>,
   pub later: Vec<Plan>,
   pub goal: Option<Kept>,
@@ -654,6 +655,7 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<F
     outcome,
     files: files(look, chat)?,
     waiting: waiting::find(look, chat)?,
+    entered: waiting::find_entered(look, chat)?,
     untold: woken::find(look, chat)?,
     later: later::find(look, chat)?,
     goal: goal::find(look, chat)?,
@@ -764,19 +766,20 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
       run,
       what: ScriptNews::Ended(ScriptEnded::Interrupted),
     });
-    let given = given.into_iter().map(|letter| {
+    let given = given.into_iter().map(|(waited_as, letter)| {
       let of_plan = (letter.planned_by(), letter.planned.is_some());
       let what = What::SaidMeanwhile(letter.text);
-      (letter.sent_at.unwrap_or(heard), what, letter.pictures, of_plan)
+      let waited = Some((waited_as, letter.change_refused));
+      (letter.sent_at.unwrap_or(heard), what, letter.pictures, of_plan, waited)
     });
-    let alone = |(at, what)| (at, what, Vec::new(), (None, false));
-    let with_time = |what| (heard, what, Vec::new(), (None, false));
+    let alone = |(at, what)| (at, what, Vec::new(), (None, false), None);
+    let with_time = |what| (heard, what, Vec::new(), (None, false), None);
     let before_helpers = calls.chain(questions).chain(woken).map(with_time).chain(given);
     let ends = before_helpers
       .chain(ended.into_iter().map(alone))
       .chain(turn.map(with_time))
       .chain(runs.map(with_time));
-    for ((at, what, pictures, (planned_by, was_planned)), number) in ends.zip(first..) {
+    for ((at, what, pictures, (planned_by, was_planned), waited), number) in ends.zip(first..) {
       let entry = Entry {
         thinking_since: None,
         number,
@@ -788,6 +791,14 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
         command: None,
       };
       insert(change, chat, &entry)?;
+      if let Some((waited_as, change_refused)) = waited {
+        let entered = Entered {
+          waited_as,
+          entry: number,
+          change_refused,
+        };
+        waiting::save_entered(change, chat, &entered)?;
+      }
     }
   }
   change.execute("UPDATE chats SET open = NULL", [])?;

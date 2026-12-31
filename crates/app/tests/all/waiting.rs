@@ -2530,3 +2530,99 @@ fn waiting_message_that_was_taken_back_or_put_back_holds_up_nothing_any_more() {
     assert_eq!(comes_back, how == "given up");
   }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum GotIt {
+  No,
+  AndHeard,
+  AndNotHeard,
+}
+
+fn is_put_back_changed(ask: &Ask) -> bool {
+  matches!(ask, Ask::PutBackChanged { .. })
+}
+
+fn is_only_in_one_place(screen: &mut Screen<'_>, case: &str) {
+  let is_said = screen.text("lines").contains(KEEP);
+  let waits = rows(screen).iter().any(|(_, says)| says.contains(KEEP));
+  assert!(!(is_said && waits), "it is in the chat and waits: {case}");
+}
+
+#[test]
+fn waiting_message_is_never_in_the_chat_and_not_sent_wherever_the_connection_breaks_off() {
+  for is_refused in [true, false] {
+    for got_it in [GotIt::AndNotHeard, GotIt::AndHeard, GotIt::No] {
+      for crashes in [false, true] {
+        breaks_off_before_the_answer(is_refused, got_it, crashes);
+      }
+    }
+  }
+}
+
+fn breaks_off_before_the_answer(is_refused: bool, got_it: GotIt, crashes: bool) {
+  let case = format!("{is_refused} {got_it:?} {crashes}");
+  let stage = working();
+  let mut screen = opened(&stage);
+  sends(&mut screen, KEEP, with_the_same());
+  screen.key("Up");
+  has_in_the_box(&mut screen, KEEP);
+  screen.write("Please. ");
+  shown(&screen).chosen.set(Some(with(CODEX)));
+  let (ask, answer) = (
+    stage.holds(is_put_back_changed),
+    stage.holds_replies(is_put_back_changed),
+  );
+  screen.key("Down");
+  screen.settle();
+  if is_refused {
+    stage.change(|world| world.settings.accounts.retain(|account| account.id != CODEX));
+  }
+  let news = (got_it != GotIt::AndHeard).then(|| stage.holds_news());
+  ask.go();
+  stage.rests();
+  if got_it != GotIt::No {
+    stage.chat(CSV, |chat| chat.ends(Ended::Done));
+  }
+  if got_it == GotIt::AndHeard {
+    screen.until("it is in the chat", |screen| screen.text("lines").contains(KEEP));
+  }
+  is_only_in_one_place(&mut screen, &case);
+
+  stage.reach(Reach::Waits);
+  if crashes {
+    stage.crash();
+  } else {
+    stage.cut();
+  }
+  drop((answer, news));
+  screen.until("the runner is gone", |screen| !screen.desk.known.is_there());
+  is_only_in_one_place(&mut screen, &case);
+  stage.reach(Reach::Works);
+  screen.until("the runner is there again", |screen| {
+    is_only_in_one_place(screen, &case);
+    screen.desk.known.is_there()
+  });
+  screen.until("it was asked again", |screen| {
+    is_only_in_one_place(screen, &case);
+    stage.asked(|ask| is_put_back_changed(ask).then_some(())).len() == 2
+  });
+  stage.rests();
+  is_only_in_one_place(&mut screen, &case);
+  screen.settle();
+
+  let changed = format!("Please. {KEEP}");
+  let words = if is_refused { KEEP } else { &changed };
+  let is_it = |text: &String| text.contains(KEEP);
+  let said: Vec<_> = got(&stage).into_iter().filter(is_it).collect();
+  if got_it == GotIt::No {
+    let goes = if crashes { NOT_SENT } else { AFTER_CLAUDE };
+    waits(&mut screen, &[(words, goes)]);
+    assert!(said.is_empty(), "{case}");
+  } else {
+    waits(&mut screen, &[]);
+    assert_eq!(said, [words], "{case}");
+    assert!(shown(&screen).given_back.get_untracked().is_empty(), "{case}");
+  }
+  let in_box = if is_refused { &*changed } else { "" };
+  assert_eq!(screen.value(TEXT), in_box, "{case}");
+}

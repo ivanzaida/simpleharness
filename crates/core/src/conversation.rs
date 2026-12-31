@@ -95,7 +95,7 @@ pub(crate) use servers::{Moved, TABLES as SERVERS};
 pub(crate) use suggestion::TABLES as SUGGESTIONS;
 pub use suggestion::{Spent, SuggestionDue};
 pub(crate) use turns::TABLES as TURNS;
-pub(crate) use waiting::{TABLES as WAITING, size};
+pub(crate) use waiting::{ENTERED, TABLES as WAITING, size};
 pub use watch::Watch;
 pub(crate) use woken::TABLES as UNTOLD;
 pub(crate) use woken::asking::Answered;
@@ -676,9 +676,21 @@ impl Chat {
     self.shared.put_back(waiting, message, by).await
   }
 
-  /// Only one that this window has got with [`Self::take_into_box`] and has not given back.
-  pub async fn put_back_as_it_was(&self, waiting: u64, window: u64) -> Result<(), ChatError> {
-    self.shared.put_back_as_it_was(waiting, window).await
+  /// `None` as long as somebody still has to put it back. Otherwise what they were told of it, which a connection that broke off
+  /// can have kept from them.
+  pub async fn was_put_back(&self, waiting: u64) -> Option<Result<(), Refusal>> {
+    self.shared.was_put_back(waiting).await
+  }
+
+  /// If the change is refused, it is back as it was, but only if this window has got it with [`Self::take_into_box`] and has not
+  /// given it back.
+  pub async fn put_back_changed(
+    &self,
+    waiting: u64,
+    window: u64,
+    changed: Result<(Message, Begun), Refusal>,
+  ) -> Result<Result<(), Refusal>, ChatError> {
+    self.shared.put_back_changed(waiting, window, changed).await
   }
 
   /// `true` if nobody works in the chat, so that somebody has to begin its turn now, as after [`Self::follows`].

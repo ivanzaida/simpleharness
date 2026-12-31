@@ -40,6 +40,18 @@ pub(crate) const TABLES: &str = "
   ) STRICT;
 ";
 
+pub(crate) const ENTERED: &str = "
+  -- Which messages that waited are in the chat: a window that has lost its connection can put one back once more.
+  CREATE TABLE chat_entered (
+    chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
+    waited_as INTEGER NOT NULL,
+    entry INTEGER NOT NULL,
+    -- JSON: why it went as it was and not as the person had changed it.
+    change_refused TEXT,
+    PRIMARY KEY (chat, waited_as)
+  ) STRICT;
+";
+
 pub(super) const MOST: usize = 50;
 const MOST_PLACES_KEPT: usize = 50;
 /// Between two pieces of a text no number may be left out, so an entry never shares its counting with what waits.
@@ -67,6 +79,9 @@ pub(super) struct Letter {
   /// `None` of one that was planned, and of one that a runner before this one has kept without.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub sent_at: Option<u64>,
+  /// Then it is back as it was, and the window may not have heard why.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub change_refused: Option<Refusal>,
 }
 
 struct Count(usize);
@@ -206,6 +221,7 @@ pub(super) struct ToSave {
   slots: Vec<Slot>,
   pub images: Vec<(Picture, Image)>,
   gone: Vec<(u64, Arc<Letter>)>,
+  entered: Vec<Entered>,
 }
 
 impl ToSave {
@@ -221,9 +237,11 @@ impl ToSave {
   }
 }
 
-struct Entered {
-  waited_as: u64,
-  entry: u64,
+#[derive(Clone)]
+pub(super) struct Entered {
+  pub waited_as: u64,
+  pub entry: u64,
+  pub change_refused: Option<Refusal>,
 }
 
 pub(super) enum Fate {
@@ -243,12 +261,15 @@ pub(super) struct Queue {
   images: Vec<(Picture, Image)>,
   gone: Vec<(u64, Arc<Letter>)>,
   entered: Vec<Entered>,
+  entered_saved: usize,
 }
 
 impl Queue {
-  pub fn new(base: u64, slots: Vec<Slot>) -> Self {
+  pub fn new(base: u64, slots: Vec<Slot>, entered: Vec<Entered>) -> Self {
     Self {
       slots,
+      entered_saved: entered.len(),
+      entered,
       last: base + FIRST,
       ..Self::default()
     }
@@ -273,6 +294,7 @@ impl Queue {
       slots: here.cloned().collect(),
       images: self.images.clone(),
       gone: self.gone.clone(),
+      entered: self.entered[self.entered_saved..].to_vec(),
     }
   }
 
@@ -346,6 +368,7 @@ impl Queue {
     self.saved = saved.version;
     self.images.drain(..saved.images.len());
     self.gone.drain(..saved.gone.len());
+    self.entered_saved += saved.entered.len();
   }
 
   pub fn picture(&self, name: &str) -> Option<Image> {
@@ -551,6 +574,7 @@ impl Queue {
       script,
       size,
       sent_at,
+      change_refused: None,
     })
   }
 
@@ -575,8 +599,20 @@ impl Queue {
     true
   }
 
+  /// `None` as long as somebody still has to put it back, and otherwise what they were told of their change.
+  fn was_put_back(&self, number: u64) -> Option<Result<(), Refusal>> {
+    let change_refused = match self.find(number) {
+      Some(slot) => &slot.letter.change_refused,
+      None => {
+        let mut entered = self.entered.iter();
+        &entered.find(|entered| entered.waited_as == number)?.change_refused
+      }
+    };
+    Some(change_refused.clone().map_or(Ok(()), Err))
+  }
+
   /// Without a place of its own, after a new start, it stands where its number says and is not sent.
-  fn put_back(&mut self, number: u64, message: Message, by: Begun) {
+  fn put_back(&mut self, number: u64, message: Message, by: Begun, change_refused: Option<Refusal>) {
     let at = self.slots.iter().position(|slot| slot.number == number);
     let (at, is_sent, is_sent_alone, steered, why, before) = match at {
       Some(at) => {
@@ -600,7 +636,8 @@ impl Queue {
       Some(before) => (before.planned.clone(), before.script.clone(), before.sent_at),
       None => (None, None, Some(since_1970())),
     };
-    let letter = self.keep(message, by, planned, script, sent_at);
+    let mut letter = self.keep(message, by, planned, script, sent_at);
+    Arc::make_mut(&mut letter).change_refused = change_refused;
     // Changed, it can be for another agent, or a command.
     let steers = steered.as_ref().is_some_and(|by| letter.goes_into_a_turn_of(by));
     let at = match steered.is_some() && !steers {
@@ -893,12 +930,18 @@ impl State {
     Ok(!is_answering)
   }
 
-  fn put_back(&mut self, number: u64, message: Message, by: Begun) -> Result<(), ChatError> {
+  fn put_back(
+    &mut self,
+    number: u64,
+    message: Message,
+    by: Begun,
+    change_refused: Option<Refusal>,
+  ) -> Result<(), ChatError> {
     self.can_be_saved()?;
-    if self.queue.find(number).is_some() {
+    if self.queue.was_put_back(number).is_some() {
       return Ok(());
     }
-    self.change_queue(|queue| queue.put_back(number, message, by));
+    self.change_queue(|queue| queue.put_back(number, message, by, change_refused));
     // Whoever goes back in the chat meanwhile can begin a turn at the same moment.
     if self.goes_back {
       self.hold_back();
@@ -918,23 +961,28 @@ impl State {
       return false;
     };
     let entry = self.append(New::of(&letter, what));
-    self.has_entered(number, entry);
+    self.has_entered(number, entry, letter.change_refused.clone());
     true
   }
 
-  pub fn has_entered(&mut self, waited_as: u64, entry: u64) {
-    self.queue.entered.push(Entered { waited_as, entry });
+  pub fn has_entered(&mut self, waited_as: u64, entry: u64, change_refused: Option<Refusal>) {
+    self.queue.entered.push(Entered {
+      waited_as,
+      entry,
+      change_refused,
+    });
+    self.queue.version += 1;
   }
 
   /// `None` if it is not the next one any more.
-  pub fn take_compact(&mut self, number: u64) -> Option<(String, bool)> {
+  pub fn take_compact(&mut self, number: u64) -> Option<(String, Arc<Letter>)> {
     if !self.follows || self.queue.next() != Some(number) || !self.queue.is_compact(number) {
       return None;
     }
     let letter = self.queue.enter(number)?;
     self.save_queue();
     let keep = Command::Compact.words(&letter.text).unwrap_or_default().to_owned();
-    Some((keep, letter.planned.is_some()))
+    Some((keep, letter))
   }
 
   pub fn enter_as_next(&mut self, number: u64) -> bool {
@@ -1124,18 +1172,40 @@ impl Shared {
   }
 
   pub async fn put_back(&self, number: u64, message: Message, by: Begun) -> Result<(), ChatError> {
-    self.change(|state| state.put_back(number, message, by))?;
+    self.change(|state| state.put_back(number, message, by, None))?;
     self.queue_saved().await;
     Ok(())
   }
 
-  pub async fn put_back_as_it_was(&self, number: u64, window: u64) -> Result<(), ChatError> {
-    self.change(|state| match state.queue.as_it_was(number, window) {
-      Some((message, by)) => state.put_back(number, message, by),
-      None => Ok(()),
+  /// Whoever is told that it is back forgets it, so it has to be saved first.
+  pub async fn was_put_back(&self, number: u64) -> Option<Result<(), Refusal>> {
+    let answer = self.state().queue.was_put_back(number)?;
+    self.queue_saved().await;
+    Some(answer)
+  }
+
+  pub async fn put_back_changed(
+    &self,
+    number: u64,
+    window: u64,
+    changed: Result<(Message, Begun), Refusal>,
+  ) -> Result<Result<(), Refusal>, ChatError> {
+    let answer = self.change(|state| {
+      // The same change can have come over another connection while this one was looked at.
+      if let Some(answer) = state.queue.was_put_back(number) {
+        return Ok(answer);
+      }
+      let refusal = match changed {
+        Ok((message, by)) => return state.put_back(number, message, by, None).map(Ok),
+        Err(refusal) => refusal,
+      };
+      if let Some((message, by)) = state.queue.as_it_was(number, window) {
+        state.put_back(number, message, by, Some(refusal.clone()))?;
+      }
+      Ok(Err(refusal))
     })?;
     self.queue_saved().await;
-    Ok(())
+    Ok(answer)
   }
 
   pub fn send_now(&self, number: u64) -> Result<bool, ChatError> {
@@ -1226,7 +1296,31 @@ pub(super) fn save(change: &Transaction, chat: ChatId, new: &ToSave) -> rusqlite
       add.execute(params![id, sql(slot.number), place, letter, why, slot.is_given])?;
     }
   }
+  new
+    .entered
+    .iter()
+    .try_for_each(|entered| save_entered(change, chat, entered))
+}
+
+pub(super) fn save_entered(change: &Transaction, chat: ChatId, entered: &Entered) -> rusqlite::Result<()> {
+  let refused = entered.change_refused.as_ref().map(json).transpose()?;
+  let mut add = change.prepare_cached("INSERT OR REPLACE INTO chat_entered VALUES (?, ?, ?, ?)")?;
+  add.execute(params![sql(chat), sql(entered.waited_as), sql(entered.entry), refused])?;
   Ok(())
+}
+
+pub(super) fn find_entered(look: &Connection, chat: ChatId) -> rusqlite::Result<Vec<Entered>> {
+  let find = "SELECT waited_as, entry, change_refused FROM chat_entered WHERE chat = ? ORDER BY entry";
+  let mut find = look.prepare_cached(find)?;
+  let entered = find.query_map([sql(chat)], |row| {
+    let refused = row.get_ref(2)?.as_str_or_null()?;
+    Ok(Entered {
+      waited_as: row.get::<_, i64>(0)?.unsigned_abs(),
+      entry: row.get::<_, i64>(1)?.unsigned_abs(),
+      change_refused: refused.and_then(|refused| serde_json::from_str(refused).ok()),
+    })
+  })?;
+  entered.collect()
 }
 
 pub(super) fn remove_pictures_without_a_name(
@@ -1265,10 +1359,12 @@ pub(super) fn remove_pictures_without_a_name(
 }
 
 /// From here on only the chat has them.
-pub(super) fn take_given(change: &Transaction, chat: ChatId) -> rusqlite::Result<Vec<Letter>> {
-  let mut find = change.prepare("SELECT message FROM chat_waiting WHERE chat = ? AND given ORDER BY place")?;
+pub(super) fn take_given(change: &Transaction, chat: ChatId) -> rusqlite::Result<Vec<(u64, Letter)>> {
+  let mut find = change.prepare("SELECT number, message FROM chat_waiting WHERE chat = ? AND given ORDER BY place")?;
   let letters = find.query_map([sql(chat)], |row| {
-    Ok(serde_json::from_str(row.get_ref(0)?.as_str()?).ok())
+    let number = row.get::<_, i64>(0)?.unsigned_abs();
+    let letter = serde_json::from_str(row.get_ref(1)?.as_str()?).ok();
+    Ok(letter.map(|letter| (number, letter)))
   })?;
   let letters = letters.filter_map(Result::transpose).collect::<Result<_, _>>()?;
   change.execute("DELETE FROM chat_waiting WHERE chat = ? AND given", [sql(chat)])?;
