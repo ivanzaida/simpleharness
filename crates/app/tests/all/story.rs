@@ -4838,7 +4838,6 @@ fn story_steps_are_one_line_on_each_side_of_what_has_a_line_of_its_own() {
     ("helpers", json!({"stop":1}), "Stopped"),
     ("helpers", json!({}), "Helpers"),
     ("present_plan", json!({"plan":"A plan"}), "Done"),
-    ("task_output", json!({"task":4}), "ok"),
   ] {
     let mut chat = begun();
     let pair = |chat: &mut Conversation, id: &str| {
@@ -4853,6 +4852,204 @@ fn story_steps_are_one_line_on_each_side_of_what_has_a_line_of_its_own() {
     assert_eq!(&all[0], &all[2]);
     assert_eq!(told_of(&chat.entries, 1, &[]), told(&chat));
   }
+}
+
+fn serves(chat: &mut Conversation, task: u32, command: &str) {
+  chat.uses(
+    &format!("serve-{task}"),
+    "run_command",
+    json!({"command": command, "run_in_background": true}),
+    &format!("It runs in the background, as task {task}. `task_output` reads what it prints."),
+  );
+}
+
+fn reads_output(chat: &mut Conversation, id: &str, task: u32) {
+  chat.uses(id, "task_output", json!({"task": task}), &format!("Printed for {id}."));
+}
+
+fn inside(step: &Shown) -> Arc<[Arc<Line>]> {
+  match &step.opens {
+    Opens::Steps(inside) => inside.clone(),
+    other => panic!("{other:?}"),
+  }
+}
+
+#[test]
+fn story_reading_an_output_again_and_again_is_one_line_with_the_steps_around_it() {
+  let mut chat = begun();
+  chat.text("I measure it.");
+  serves(&mut chat, 4, "screenbench.py 1280 3");
+  let started = "Started `screenbench.py 1280 3` (in the background)";
+  for id in ["a", "b", "c"] {
+    reads_output(&mut chat, id, 4);
+  }
+  chat.calls("e", "edit_file", json!({"path": "bench.py"}));
+  chat.edits("e", edited("bench.py", 47, 7, who("Codex")));
+  chat.gives("e", "Done");
+  for id in ["d", "f"] {
+    reads_output(&mut chat, id, 4);
+  }
+  chat.uses("l", "list_files", json!({"path": "src"}), "a.rs");
+  reads_output(&mut chat, "g", 4);
+  for path in ["a.rs", "b.rs"] {
+    chat.uses(path, "read_file", json!({"path": path}), "1\tx");
+  }
+  chat.calls("h", "task_output", json!({"task": 4, "wait_seconds": 60}));
+  chat.wait(5);
+
+  let works = told(&chat);
+  assert_eq!(read(&works.lines)[2..], ["I measure it.", started]);
+  let work = works.work.as_ref().unwrap();
+  assert_eq!(
+    read(&work.running),
+    ["running: Reading the output of `screenbench.py 1280 3`"]
+  );
+  assert_eq!(work.made.steps, 10);
+  let listed = [
+    "Read the output of `screenbench.py 1280 3` (3 times, 3 s)",
+    "Edited [bench.py] +47 -7",
+    "Read the output of `screenbench.py 1280 3` (2 times, 2 s)",
+    "Listed src",
+    "Read the output of `screenbench.py 1280 3` (1 s)",
+    "Explored 2 files",
+  ];
+  assert_eq!(read(&work.made.lines), listed);
+  let three = inside(step_of(&work.made.lines[0]));
+  assert_eq!(three.len(), 3);
+  for (line, id) in three.iter().zip(["a", "b", "c"]) {
+    let Opens::Sent(sent) = &step_of(line).opens else {
+      panic!("{line:?}")
+    };
+    assert_eq!(sent.back.as_ref().unwrap().text, format!("Printed for {id}."));
+  }
+
+  chat.gives("h", "Printed for h.");
+  chat.text("It is fast.");
+  let over = [
+    "I measure it.",
+    started,
+    "Edited 1 file, explored 2 files, 1 folder, read output 7 times +47 -7 (12 s)",
+    "It is fast.",
+  ];
+  assert_eq!(read(&told(&chat).lines)[2..], over);
+  chat.ends(Ended::Done);
+  assert_eq!(read(&told(&chat).lines)[2..], over);
+  assert_eq!(told_of(&chat.entries, 1, &[]), told(&chat));
+}
+
+#[test]
+fn story_only_readings_name_their_task_or_count_the_output() {
+  let mut chat = begun();
+  for (task, command) in [(4, "serve"), (5, "watch"), (6, "serve")] {
+    serves(&mut chat, task, command);
+  }
+  chat.text("Now I look.");
+  let last = |chat: &Conversation| {
+    let step = last_step(chat);
+    (step_says(&step), step)
+  };
+  reads_output(&mut chat, "a", 4);
+  let (said, only) = last(&chat);
+  assert_eq!(said, "Read the output of `serve` (1 s)");
+  assert!(matches!(only.opens, Opens::Sent(_)), "{:?}", only.opens);
+
+  chat.step(Step::Thought("Not yet.".into()));
+  reads_output(&mut chat, "b", 4);
+  let (said, twice) = last(&chat);
+  assert_eq!(said, "Read the output of `serve` (2 times, 2 s)");
+  let one = "Read the output of `serve` (1 s)";
+  assert_eq!(read(&inside(&twice)), [one, "Not yet.", one]);
+
+  reads_output(&mut chat, "c", 5);
+  let (said, both) = last(&chat);
+  assert_eq!(said, "Read output 3 times (3 s)");
+  let lines = read(&inside(&both));
+  assert_eq!(lines, [one, "Not yet.", one, "Read the output of `watch` (1 s)"]);
+
+  chat.text("And the others.");
+  for (id, task) in [("d", 4), ("e", 4), ("f", 5), ("g", 6), ("h", 4)] {
+    reads_output(&mut chat, id, task);
+  }
+  let (said, all) = last(&chat);
+  assert_eq!(said, "Read output 5 times (5 s)");
+  assert_eq!(
+    read(&inside(&all)),
+    [
+      "Read the output of `serve` (2 times, 2 s)",
+      "Read the output of `watch` (1 s)",
+      one,
+      one,
+    ],
+    "the same words are another task"
+  );
+}
+
+#[test]
+fn story_a_folded_line_counts_how_often_an_output_was_read() {
+  let mut chat = begun();
+  serves(&mut chat, 4, "serve");
+  chat.uses("r", "read_file", json!({"path": "a.rs"}), "1\tx");
+  reads_output(&mut chat, "a", 4);
+  assert_eq!(
+    step_says(&last_step(&chat)),
+    "Explored 1 file, read output once (1 s)"
+  );
+  chat.uses("s", "skill", json!({"skill": "deploy"}), "Do it.");
+  reads_output(&mut chat, "b", 4);
+  assert_eq!(
+    step_says(&last_step(&chat)),
+    "Explored 1 file, read output 2 times, used 1 tool (2 s)"
+  );
+  chat.text("Next.");
+  reads_output(&mut chat, "c", 4);
+  chat.uses("i", "multica__get_issue", json!({}), "ok");
+  assert_eq!(
+    step_says(&last_step(&chat)),
+    "Read output once, used multica (2 s)"
+  );
+}
+
+#[test]
+fn story_a_reading_that_failed_is_orange_only_as_the_last_one() {
+  let mut chat = begun();
+  serves(&mut chat, 4, "serve");
+  reads_output(&mut chat, "a", 4);
+  chat.calls("b", "task_output", json!({"task": 4}));
+  chat.fails("b", "There is no task 4.");
+  let step = last_step(&chat);
+  assert_eq!(
+    step_says(&step),
+    "failed: Read the output of `serve` (1 failed, 2 times, 1 s)"
+  );
+  let failed = "failed: Read the output of `serve` (failed, 0 s)";
+  assert_eq!(read(&inside(&step)), ["Read the output of `serve` (1 s)", failed]);
+  chat.uses("r", "read_file", json!({"path": "a.rs"}), "1\tx");
+  let step = last_step(&chat);
+  assert_eq!(step_says(&step), "Explored 1 file, read output 2 times (1 s)");
+  assert_eq!(says(&inside(&step)[1]), failed);
+}
+
+#[test]
+fn story_a_helper_folds_its_readings_too() {
+  let mut chat = begun();
+  chat.calls("h", "delegate", json!({"agent": "DeepSeek", "name": "docs", "task": "Do it"}));
+  hands(&mut chat, 1, "h", "docs");
+  chat.as_helper(1, |chat| {
+    serves(chat, 4, "serve");
+    for id in ["a", "b"] {
+      reads_output(chat, id, 4);
+    }
+    chat.text("It runs.");
+  });
+  let lines = read(&of_helper(&told(&chat)));
+  assert_eq!(
+    lines[lines.len() - 3..],
+    [
+      "Started `serve` (in the background)",
+      "Read the output of `serve` (2 times, 2 s)",
+      "It runs."
+    ]
+  );
 }
 
 #[test]

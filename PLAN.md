@@ -594,13 +594,15 @@ What the screens share:
   and stays folded until you open it. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
   - The steps between two texts of an agent are one folded line. While they are the last, they are in the line at work. A single
     step says what it was, two or more what was done, with the lines changed and the time:
-    "Edited 2 files, ran 3 commands +41 −8 1 min 12 s". What changed files comes first, then commands, what was read, and the servers
-    used; where there is no room, servers are cut first. When the last step failed, the line says so in orange and stays folded.
-    Opened, it has each step as a line of its own, a failed one in orange and folded as well. One tool used several times in a row is
-    one line there, "3 times". The only step of the line at work, while it runs, is said by that line already: opened, it has its
-    command and output right below it, and no line of its own in between.
-  - Never put together are a question, a plan, a helper, a pipeline and a background task: each stands alone and divides the
-    steps around it.
+    "Edited 2 files, ran 3 commands +41 −8 1 min 12 s". What changed files comes first, then commands, what was read, how often
+    the output of a background task was read, "read output 8 times", and the servers used; where there is no room, servers are cut
+    first. When the last step failed, the line says so in orange and stays folded. Opened, it has each step as a line of its own,
+    a failed one in orange and folded as well. One tool used several times in a row is one line there, "3 times", and so is the
+    output of one background task; of two tasks it is two lines. If nothing was done but to read the output of one task, the
+    folded line names it, "Read the output of `npm run dev` 3 times". The only step of the line at work, while it runs, is said by
+    that line already: opened, it has its command and output right below it, and no line of its own in between.
+  - Never put together are a question, a plan, a helper, a pipeline and a command in the background: each stands alone and
+    divides the steps around it. To read the output of that command is a step like any other.
 - A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
   with the exit code if that was not 0, and the time; or the line that it has printed. A click opens its output. The agent goes on below
   it under its name.

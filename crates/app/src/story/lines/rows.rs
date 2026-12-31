@@ -329,13 +329,22 @@ fn folded(group: &Summary, places: &[usize], items: &[Item]) -> Line {
   let (first, only) = steps
     .find_map(|item| Some((item.number, item.step()?)))
     .expect("the row has a step");
-  let inside = each(group, places, items);
+  let reads_one_task = group.only_reads_outputs()
+    && places
+      .iter()
+      .filter_map(|at| items[*at].step())
+      .all(|(call, _)| call.same_tool(only.0));
+  let inside = match reads_one_task {
+    // The folded line says "3 times" already, and a line below it would only say so again.
+    true => places.iter().filter_map(|at| items[*at].line.clone()).collect(),
+    false => each(group, places, items),
+  };
   let step = match group.len() {
     1 => Step {
       opens: Opens::Steps(inside),
       ..only.1.clone()
     },
-    _ => group.step(inside, None),
+    _ => group.step(inside, reads_one_task.then_some(only)),
   };
   Line {
     key: Key::Several(first),
