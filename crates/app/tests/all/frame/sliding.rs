@@ -810,6 +810,44 @@ fn sliding_takes_the_line_of_the_changes_along_with_a_pane_over_the_chat() {
   assert_eq!(screen.seen(LINE), 1.0, "its words are there with the room");
 }
 
+fn words_of_line(screen: &mut Screen<'_>) -> f32 {
+  let (lines, message) = (screen.bounds("lines-in-sight"), screen.bounds("message"));
+  let list = screen.drawn();
+  let letters = list.glyphs.iter().filter(|glyph| {
+    (message.x..message.x + message.width).contains(&glyph.x) && (lines.y + lines.height..message.y).contains(&glyph.y)
+  });
+  let seen = letters.map(|glyph| {
+    let around = list.layers.iter();
+    let around = around.filter(|layer| (layer.start_order..layer.end_order).contains(&glyph.order));
+    glyph.color[3] * around.map(|layer| layer.opacity).product::<f32>()
+  });
+  seen.fold(0.0, f32::max)
+}
+
+#[test]
+fn sliding_fades_the_line_of_the_changes_that_its_chat_came_with() {
+  let stage = Stage::drawn();
+  for width in [800, 1100] {
+    let mut screen = Screen::on(&stage);
+    screen.resize(width, SIZE.1);
+    screen.settle();
+    screen.hold_still();
+    screen.open(CSV);
+    screen.rest();
+    assert_eq!((room_of_line(&mut screen), words_of_line(&mut screen)), (HIGH, 1.0));
+    presses(&mut screen, "title-bar-changes");
+    let mut before = 1.0;
+    for _ in 0..2 {
+      screen.after(FRAME);
+      let seen = words_of_line(&mut screen);
+      assert!(seen > 0.0 && seen < before, "{width}: {seen} after {before}");
+      before = seen;
+    }
+    screen.rest();
+    assert_eq!((room_of_line(&mut screen), words_of_line(&mut screen)), (0.0, 0.0));
+  }
+}
+
 #[test]
 fn sliding_brings_the_line_of_the_first_change_in_its_own_time() {
   let stage = Stage::drawn();

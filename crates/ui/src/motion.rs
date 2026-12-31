@@ -635,6 +635,7 @@ struct Unfolding {
   now: Option<ShownNow>,
   folds_from: Mutex<Option<f32>>,
   has_folded: AtomicBool,
+  can_fade: AtomicBool,
   is_out_of_view: Arc<AtomicBool>,
   held_at_its_end: Option<ElementRefMut>,
   tells: Option<Turns>,
@@ -704,6 +705,7 @@ impl Component for Unfolding {
       now,
       folds_from: Mutex::default(),
       has_folded: AtomicBool::new(false),
+      can_fade: AtomicBool::new(true),
       is_out_of_view,
       held_at_its_end,
       tells: shown.folds.map(|folds| Turns::of(ctx, folds.now)),
@@ -737,6 +739,8 @@ impl Component for Unfolding {
       self.is_out_of_view.store(!turns, Ordering::Relaxed);
     }
     let is_out_of_view = self.is_out_of_view.load(Ordering::Relaxed);
+    let is_cut_short = is_open && was_open == Some(true) && is_still && self.moved.moves();
+    let could_fade = self.can_fade.swap(!is_cut_short, Ordering::Relaxed);
     if turns {
       let from = match (is_open, was_open) {
         (true, None) => self.comes.unwrap_or_default().high,
@@ -746,6 +750,9 @@ impl Component for Unfolding {
       if !is_open && !self.has_folded.swap(true, Ordering::Relaxed) {
         let seen = self.comes.and(self.now.as_ref()).map(|now| now.get().seen);
         *self.folds_from() = seen.filter(|seen| *seen < 1.0);
+      }
+      if !is_open && !could_fade {
+        *self.folds_from() = Some(1.0);
       }
       let folds = folds_within.or(within).unwrap_or(FOLDS);
       let lasts = if is_open { within.unwrap_or(OPENS) } else { folds };
@@ -777,8 +784,11 @@ impl Component for Unfolding {
       }
       false => fades().duration(GOES),
     };
-    let room = if is_still || is_out_of_view {
+    // lurq fades only from what a transition was there for before, but ends one on its way only without any.
+    let room = if is_cut_short {
       room
+    } else if is_still || is_out_of_view {
+      room.transition(fades.duration(Duration::ZERO).delay(Duration::ZERO))
     } else {
       room.presence().transition(fades)
     };
@@ -806,7 +816,8 @@ impl Component for Unfolding {
         .padding_top(above)
         .ref_element(self.inside.clone())
         .with_children(inside);
-      if !is_still {
+      // One that is there at once can still fold later, and lurq asks what was drawn before how that leaves.
+      if !ctx.reduced_motion() {
         let stays = if folds_within.is_some() { OPENS } else { FOLDS };
         held = held.exit_animation(Animation::new(STAYS).duration(stays));
       }
