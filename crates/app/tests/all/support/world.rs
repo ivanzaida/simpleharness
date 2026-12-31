@@ -18,6 +18,7 @@ use simpleharness_link::project::{Folder, FolderKind, Found, Page, Surroundings}
 use simpleharness_link::question::PlanReply;
 use simpleharness_link::server::{Server, ServerPlace, ServerState, ServerStatus, ServerTool};
 use simpleharness_link::settings::{Account, AgentKind, CrashReports, Settings, deepseek};
+use simpleharness_link::storage::{self, Storage, Target};
 use simpleharness_link::task::Printed;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Failure, FailureKind, Image};
@@ -50,6 +51,9 @@ pub struct World {
   pub quotas: BTreeMap<String, Quota>,
   pub usage: Vec<AccountUsage>,
   pub update: Update,
+  /// `None`: on a Mac nothing is moved.
+  pub storage: Option<Storage>,
+  pub room_there: Option<Target>,
   pub crash: Option<Box<Crash>>,
   pub chats: Vec<Conversation>,
   pub trees: Vec<Tree>,
@@ -111,6 +115,12 @@ pub(super) fn refused<T>(sentence: &str) -> Result<T, Refusal> {
 }
 
 impl World {
+  pub fn stores(&mut self, stands: storage::Stands) {
+    if let Some(storage) = &mut self.storage {
+      storage.stands = stands;
+    }
+  }
+
   pub fn first() -> Self {
     let account = |id: &str, agent| Account {
       id: id.to_owned(),
@@ -128,6 +138,8 @@ impl World {
         ],
         ..Settings::default()
       },
+      storage: None,
+      room_there: None,
       crash: None,
       update: Update {
         version: "1.0.0".to_owned(),
@@ -508,6 +520,15 @@ impl World {
           version: version.clone(),
         };
       }
+      Ask::CountData | Ask::LeavesData => {}
+      Ask::LookAtFolder(folder) => {
+        return match &self.room_there {
+          Some(target) => Ok(Reply::Target(target.clone())),
+          None => refused(&format!("{folder} is on a network drive.")),
+        };
+      }
+      Ask::MoveData { to, .. } => self.stores(storage::Stands::WhenDone { to: to.clone() }),
+      Ask::DoNotMove | Ask::SawNotMoved => self.stores(storage::Stands::AtRest),
       Ask::DoNotUpdate => self.update.stands = Stands::AtRest,
       Ask::Importable { at_start } => {
         let found = match *at_start && self.saw_import {

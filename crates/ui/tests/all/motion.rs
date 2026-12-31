@@ -4,15 +4,15 @@ use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row, Text};
-use lurq::core::{ElementRef, Signal};
+use lurq::core::{ElementRect, ElementRef, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::at_work::{self as drawn, AtWork, Does};
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::motion::{
-  FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shift, Shown, TAKES_A_PLACE, folds_away, grows, reaches,
-  room_above, room_beside, takes_a_place, unfolds,
+  FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shift, Shown, TAKES_A_PLACE, comes_behind, fades_away,
+  folds_away, glides, grows, reaches, room_above, room_beside, takes_a_place, unfolds,
 };
 use simpleharness_ui::plan::{self, Plan, PlanState, PlanStep};
 use simpleharness_ui::step::{Opens, State, Word, step};
@@ -887,4 +887,104 @@ fn motion_of_what_reaches_further_keeps_what_is_in_it_until_it_is_there() {
   assert_eq!(there.load(Ordering::Relaxed), 3);
   turns(&mut screen, &now, (4, LESS, LESS));
   assert_eq!(room_between(&mut screen), LESS);
+}
+
+#[test]
+fn motion_of_what_grows_waits_for_no_window_that_gets_lower() {
+  let high = Signal::new(HIGH);
+  let shown = high.clone();
+  let (mut screen, _) = between(SIZE, (), move |_, ()| grows("it", bar("inside", shown.get())).into());
+  screen.resize(400, 300);
+  high.set(LESS);
+  screen.turn();
+  assert_eq!(room_between(&mut screen), LESS);
+}
+
+fn pages() -> (Screen, Signal<bool>) {
+  const MIDDLE: f32 = 100.0;
+  const BELOW: f32 = 500.0;
+  let (is_below, mark) = (Signal::new(false), ElementRef::new());
+  let shown = is_below.clone();
+  let mut screen = Screen::of(SIZE, move |ctx| {
+    let is_below = shown.get();
+    let bar = Column::new()
+      .width(ALL)
+      .ref_element(mark.clone())
+      .child(bar("bar", BAR));
+    let top = Column::new().height(if is_below { BELOW } else { MIDDLE });
+    let page = Column::new().key(format!("{is_below}")).width(ALL).child(top);
+    if !is_below {
+      return page.child(bar).into();
+    }
+    let at = ElementRect {
+      x: 0.0,
+      y: 0.0,
+      width: 200.0,
+      height: BAR,
+      ..ElementRect::default()
+    };
+    page
+      .child(glides("glides", (0.0, MIDDLE), &mark, bar))
+      .child(comes_behind(ctx, Column::new()).child(self::bar("behind", BAR)))
+      .child(fades_away("fades", at, self::bar("heading", BAR)))
+      .into()
+  });
+  screen.settle();
+  screen.hold_still();
+  (screen, is_below)
+}
+
+/// Where it is drawn, for it is laid out at its end already.
+fn top_of(screen: &mut Screen, letters_of: usize) -> f32 {
+  let list = screen.drawn();
+  let mut tops: Vec<_> = list.glyphs.iter().map(|glyph| (glyph.order, glyph.y)).collect();
+  tops.sort_by_key(|(order, _)| *order);
+  tops[letters_of].1
+}
+
+#[test]
+fn motion_glides_from_where_it_stood_on_the_page_before() {
+  let (mut screen, is_below) = pages();
+  let from = top_of(&mut screen, 0);
+  turns(&mut screen, &is_below, true);
+  let begins = top_of(&mut screen, 0);
+  assert!((begins - from).abs() < 1.0, "it only begins at {from}: {begins}");
+  assert_eq!(screen.bounds("bar").y, 500.0);
+  screen.after(LONGEST / 2);
+  let half = top_of(&mut screen, 0);
+  screen.after(LONGEST / 2);
+  let to = top_of(&mut screen, 0);
+  assert!(is_on_its_way(half, from, to), "{half}");
+  assert!((to - from - 400.0).abs() < 1.0, "{to}");
+  screen.draws_in(SECOND);
+  assert_eq!(screen.draws_in(SECOND), 0);
+}
+
+#[test]
+fn motion_of_a_page_fades_one_out_and_the_other_in_behind_it() {
+  let (mut screen, is_below) = pages();
+  turns(&mut screen, &is_below, true);
+  assert!(screen.seen("heading-text") > 0.9 && screen.seen("behind-text") == 0.0);
+  screen.after(GOES / 2);
+  let half = screen.seen("heading-text");
+  assert!(half > 0.0 && half < 0.9, "{half}");
+  screen.after(GOES / 2);
+  screen.after(Duration::ZERO);
+  assert!(!screen.shows("heading"));
+  screen.after(OPENS / 2 - Duration::from_millis(20));
+  let half = screen.seen("behind-text");
+  assert!(half > 0.0 && half < 1.0, "{half}");
+  screen.after(OPENS / 2);
+  assert_eq!(screen.seen("behind-text"), 1.0);
+}
+
+#[test]
+fn motion_of_a_page_is_none_with_less_of_it() {
+  let (mut screen, is_below) = pages();
+  let from = top_of(&mut screen, 0);
+  screen.reduce_motion();
+  turns(&mut screen, &is_below, true);
+  assert!((top_of(&mut screen, 0) - from - 400.0).abs() < 1.0);
+  assert!(!screen.shows("heading"));
+  assert_eq!(screen.seen("behind-text"), 1.0);
 }

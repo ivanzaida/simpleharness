@@ -115,6 +115,14 @@ fn lines() -> Shown {
     )
     .within(
       CARD,
+      "With a value",
+      row("From")
+        .symbol("folder")
+        .value(r"D:\apps\simpleharness\data")
+        .note("640 MB"),
+    )
+    .within(
+      CARD,
       "A command that runs",
       row("cargo run -- serve")
         .symbol("square-terminal")

@@ -1,16 +1,16 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row, Text};
-use lurq::core::{ElementRef, Signal};
+use lurq::core::{ElementRect, ElementRef, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::motion::{
-  self, FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shift, TAKES_A_PLACE, folds_away, grows, reaches,
-  room_above, room_beside, takes_a_place, unfolds,
+  self, FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shift, TAKES_A_PLACE, comes_behind, fades_away,
+  folds_away, glides, grows, reaches, room_above, room_beside, takes_a_place, unfolds,
 };
 use simpleharness_ui::step::{Opens, State, step};
 use simpleharness_ui::theme::{Radius, Shade, Space, Type, height};
@@ -77,6 +77,24 @@ fn draw(ctx: &mut Ctx) -> Element {
       "A list shows more, and then less",
       Part::Reaches,
     ),
+    part(
+      ctx,
+      "motion::glides",
+      "On another page it glides from where it stood on the one before",
+      Part::Glides,
+    ),
+    part(
+      ctx,
+      "motion::comes_behind",
+      "What stands on that page comes as it makes way",
+      Part::Behind,
+    ),
+    part(
+      ctx,
+      "motion::fades_away",
+      "What stood on the one before goes, and takes no room",
+      Part::Fades,
+    ),
   ];
   Column::new()
     .width(ALL)
@@ -100,6 +118,9 @@ enum Part {
   Away,
   Places,
   Reaches,
+  Glides,
+  Behind,
+  Fades,
 }
 
 #[derive(Clone, PartialEq)]
@@ -110,6 +131,8 @@ struct Tried {
   times: Signal<u64>,
   are_all_there: Signal<bool>,
   on_there: Arc<dyn Fn() + Send + Sync>,
+  sheet: ElementRef,
+  stood: Arc<Mutex<(f32, f32)>>,
 }
 
 fn line(says: &str) -> Element {
@@ -143,6 +166,8 @@ impl Component for Tried {
         Arc::new(move || all.set(false))
       },
       are_all_there,
+      sheet: ElementRef::new(),
+      stood: Arc::default(),
     }
   }
 
@@ -150,7 +175,10 @@ impl Component for Tried {
     let (Shows(part), is_on) = (ctx.props::<Shows>().clone(), self.is_on.get());
     let turns = {
       let (is_on, times, all) = (self.is_on.clone(), self.times.clone(), self.are_all_there.clone());
+      let (sheet, stood) = (self.sheet.clone(), self.stood.clone());
       move || {
+        let at = sheet.bounds();
+        *stood.lock().unwrap_or_else(PoisonError::into_inner) = (at.x, at.y);
         is_on.update(|is_on| *is_on = !*is_on);
         times.update(|times| *times += 1);
         all.set(true);
@@ -212,6 +240,46 @@ impl Component for Tried {
           .with_children((0..lines).map(|_| line("A line")));
         let high = if is_on { 6.0 } else { 2.0 } * LINE;
         reaches("it", self.times.get(), high, list, self.on_there.clone())
+      }
+      Part::Glides => {
+        let moved = Column::new()
+          .width(ALL)
+          .ref_element(self.sheet.clone())
+          .child(sheet("It glides", 0.0));
+        let page = Column::new().key(format!("page-{is_on}")).width(ALL);
+        match is_on {
+          true => {
+            let stood = *self.stood.lock().unwrap_or_else(PoisonError::into_inner);
+            page
+              .padding_top(HIGH)
+              .child(glides("it", stood, &self.sheet, moved))
+              .into()
+          }
+          false => page.padding_bottom(HIGH).child(moved).into(),
+        }
+      }
+      Part::Behind => {
+        let page = Column::new().key(format!("page-{is_on}")).width(ALL).min_height(HIGH);
+        match is_on {
+          true => comes_behind(ctx, page).child(sheet("It comes", HIGH)).into(),
+          false => page.into(),
+        }
+      }
+      Part::Fades => {
+        let page = Column::new().width(ALL).height(HIGH);
+        match is_on {
+          true => {
+            let at = ElementRect {
+              x: 0.0,
+              y: 0.0,
+              width: COLUMN,
+              height: HIGH,
+              ..ElementRect::default()
+            };
+            page.child(fades_away("it", at, sheet("It goes", HIGH))).into()
+          }
+          false => page.child(sheet("It goes", HIGH)).into(),
+        }
       }
     };
     let column = Column::new().width(ALL).overflow_visible();

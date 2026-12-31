@@ -33,6 +33,7 @@ use crate::to_the_end::dots;
 const ALL: Dimension = Dimension::Pct(100.0);
 const HIGH: f32 = 20.0;
 const AROUND: f32 = 2.0;
+pub const PICTURES_REACH: f32 = (SMALL_HIGH - HIGH) / 2.0;
 const SECOND: u64 = 1000;
 
 const PART_BYTES: usize = 4096;
@@ -232,8 +233,8 @@ impl From<Step> for Element {
     let at_end = step.at_end.map(|at_end| {
       let at_end = Row::new().flex_shrink(0.0).child(at_end);
       match step.keeps_its_height {
-        // lurq puts at the top what is higher than the row it is to be in the middle of.
-        true => at_end.relative(0.0, (HIGH - SMALL_HIGH) / 2.0),
+        // Else lurq makes it as low as the line, and it is cut there.
+        true => at_end.height(SMALL_HIGH),
         false => at_end,
       }
     });

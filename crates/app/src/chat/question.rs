@@ -19,7 +19,7 @@ use simpleharness_ui::keys::{self, Listening};
 use simpleharness_ui::question::{End, Press, Question, Round};
 use simpleharness_ui::theme::{NOT_NOW, Radius};
 
-use crate::chat::asking::asked_by;
+use crate::chat::asking::{asked_by, is_asked, stays_for_the_next, stays_no_more};
 use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::place::{Dialog, SecretIs};
@@ -112,7 +112,7 @@ impl Component for Answering {
       let (desk, round, sending) = (desk.clone(), round.clone(), sending.clone());
       let wants = wants.clone();
       Arc::new(move |press| {
-        if sending.with_untracked(Sending::is_on_its_way) || desk.known.is_away() {
+        if sending.with_untracked(Sending::is_on_its_way) || desk.known.is_away() || !is_asked(&chat, asked.number) {
           return;
         }
         let mut end = None;
@@ -141,10 +141,7 @@ impl Component for Answering {
           Some(End::Closed) => Reply::Dropped,
           None => return,
         };
-        if let Some(chat) = chat.number.get_untracked() {
-          let question = asked.number;
-          send(&desk, &sending, Ask::Answer { chat, question, reply });
-        }
+        send(&desk, &chat, &sending, asked.number, reply);
       })
     };
     let answers = {
@@ -235,11 +232,16 @@ impl Answering {
   }
 }
 
-fn send(desk: &Desk, sending: &Signal<Sending>, answer: Ask) {
+fn send(desk: &Desk, open: &OpenChat, sending: &Signal<Sending>, question: u64, reply: Reply) {
+  let Some(chat) = open.number.get_untracked() else {
+    return;
+  };
   sending.set(Sending::OnItsWay);
-  let (known, sending) = (desk.known.clone(), sending.clone());
+  stays_for_the_next(desk, open, question);
+  let (known, open, sending) = (desk.known.clone(), open.clone(), sending.clone());
   desk.spawn(async move {
-    if let Err(refusal) = known.ask(answer).await {
+    if let Err(refusal) = known.ask(Ask::Answer { chat, question, reply }).await {
+      stays_no_more(&open);
       sending.set(Sending::Refused(refusal));
     }
   });
@@ -283,8 +285,7 @@ fn leads_to(
     }
     let is_open = open.iter().any(|opened| *opened.dialog() == dialog);
     let was_closed = was_open.swap(is_open, Ordering::Relaxed) && open.is_empty();
-    let (Dialog::Secret(SecretIs::Wanted { project, name, .. }), Some(number)) = (&dialog, chat.number.get_untracked())
-    else {
+    let Dialog::Secret(SecretIs::Wanted { project, name, .. }) = &dialog else {
       return;
     };
     let is_there = || {
@@ -295,16 +296,7 @@ fn leads_to(
         .any(|secret| is_same_variable(&secret.name, name))
     };
     if was_closed && !is_there() && !sending.with_untracked(Sending::is_on_its_way) {
-      let reply = Reply::Dropped;
-      send(
-        &desk,
-        &sending,
-        Ask::Answer {
-          chat: number,
-          question,
-          reply,
-        },
-      );
+      send(&desk, &chat, &sending, question, Reply::Dropped);
     }
   }
 }

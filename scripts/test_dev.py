@@ -243,6 +243,39 @@ class Ui(unittest.TestCase):
         self.assertEqual(self.window.begun, 1)
 
 
+class Practice(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.data = self.folder / "practice/data"
+        self.data.mkdir(parents=True)
+        for name, value in (("PRACTICE_DATA", self.data), ("APP_STATE", self.folder / "app.json")):
+            patched = mock.patch.object(dev, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def test_practice_data_are_found_where_they_were_moved(self):
+        self.assertEqual(dev.practice_data(), self.data)
+        moved = self.folder / "elsewhere"
+        (self.data / "data-folder.json").write_text(json.dumps({"folder": str(moved)}), encoding="utf-8")
+        self.assertEqual(dev.practice_data(), moved)
+
+    def test_practice_runner_is_known_wherever_its_data_are(self):
+        lines = {1: f'runner --home "{self.data}" "E:\\data"', 2: f"runner {self.data}", 3: f"runner {self.data}-of-a-test"}
+        with mock.patch.object(dev.system, "processes", return_value=lines):
+            self.assertEqual(dev.practice_runners(), [1, 2])
+
+    def test_window_that_opened_again_is_the_one_to_drive(self):
+        dev.APP_STATE.write_text(json.dumps({"pid": 1, "url": "old", "token": "t", "session": "s"}))
+        (self.folder / "2.json").write_text(json.dumps({"url": "new", "token": "u"}))
+        with mock.patch.object(dev.system, "OF_LURQ", self.folder):
+            for there, url in (([1, 2], "old"), ([], "old"), ([2], "new")):
+                with mock.patch.object(dev.system, "processes", return_value=dict.fromkeys(there, "")):
+                    dev.follow_the_window()
+                self.assertEqual(json.loads(dev.APP_STATE.read_text())["url"], url)
+
+
 class Open(unittest.TestCase):
     def test_open_puts_all_that_the_program_needs_beside_it(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(dev, "TARGET", Path(folder)), mock.patch.object(dev, "cargo"):
@@ -256,6 +289,24 @@ class Open(unittest.TestCase):
             symbol = program.with_name("simpleharness.png").read_bytes()
             self.assertTrue(all(program.with_name(f"{other}{dev.system.EXE}").exists() for other in programs))
         self.assertEqual(symbol, (dev.ROOT / "designs/icon/256.png").read_bytes())
+
+    def test_open_leaves_data_that_were_moved_into_an_earlier_copy(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(dev, "TARGET", Path(folder)), mock.patch.object(dev, "cargo"):
+            programs = [f"{program}{dev.system.EXE}" for program in ("simpleharness", "simpleharness-runner", "simpleharness-pdf", "simpleharness-hands")]
+            copies = Path(folder) / "open"
+            kept = [copies / place / "simpleharness.db" for place in ("simpleharness/data", "with/data", "with/simpleharness/data")]
+            for file in [*kept, *(Path(folder) / "debug" / program for program in programs)]:
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("chats")
+            for copy in ("with", "without"):
+                (copies / copy).mkdir(exist_ok=True)
+                for program in [*programs, "simpleharness.png"]:
+                    (copies / copy / program).touch()
+            with mock.patch.object(dev.subprocess, "Popen"), contextlib.redirect_stdout(io.StringIO()):
+                dev.open_app()
+            self.assertEqual([file.read_text() for file in kept], ["chats"] * 3)
+            self.assertFalse((copies / "without").exists())
+            self.assertFalse(any((copies / "with" / program).exists() for program in programs))
 
 
 class Stacks(unittest.TestCase):
