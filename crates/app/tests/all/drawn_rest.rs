@@ -213,6 +213,18 @@ fn drawn_rest_the_panes() {
   shows(csv(Far::Fixed), SIZE, &step("Delegated"), "helper-finished");
   let tasks = step("Starts the server");
   shows(csv_server_runs(), SIZE, &tasks, "background-tasks-open");
+  let several = |screen: &mut Screen<'_>| {
+    let paths = ["src/import/arrivals_and_departures.rs", panes::CSV_RS];
+    let files = paths.map(panes::file);
+    let [changes, tasks] = [Pane::Changes { file: None }, Pane::Tasks { task: None }];
+    for pane in [changes.clone(), tasks].into_iter().chain(files).chain([changes]) {
+      screen.desk.side.open(pane);
+    }
+    screen.settle();
+  };
+  shows(csv_server_runs(), SIZE, &several, "side-pane-several-tabs");
+  let empty = |screen: &mut Screen<'_>| click(screen, "title-bar-panes");
+  shows(csv_server_runs(), SIZE, &empty, "side-pane-empty");
 
   let mut world = scene::world_with(arrival_times());
   let other = world.chats.iter_mut().find(|chat| chat.listed.id == ROUTES);
