@@ -55,7 +55,7 @@ pub fn told(all: &[&Became], to_helper: bool) -> String {
 fn mail(of: &Mail) -> String {
   if let Some(why) = &of.unread {
     let whom = match &of.to {
-      Party::Chat { chat, title } => format!("chat {chat}, \"{title}\""),
+      Party::Chat { chat, title, .. } => format!("chat {chat}, \"{title}\""),
       Party::Helper { helper, name } => format!("helper {helper}, `{name}`"),
       Party::Agent(name) => name.clone(),
     };
@@ -77,10 +77,10 @@ fn mail(of: &Mail) -> String {
         "Ask the helper to say it again.",
       )
     }
-    Party::Chat { chat, title } if of.is_task => {
+    Party::Chat { chat, title, .. } if of.is_task => {
       prompt!("woken/task-from-chat", chat, title, write = WRITE, text = of.text)
     }
-    Party::Chat { chat, title } => {
+    Party::Chat { chat, title, .. } => {
       let said = prompt!("woken/from-chat", chat, title, write = WRITE);
       marked(
         said,
@@ -125,7 +125,7 @@ fn retold_mail(of: &Mail) -> String {
   let text = &of.text;
   match (&of.unread, &of.from) {
     (Some(why), _) => format!("(the app said: this was not read, {why}: {text})"),
-    (None, Party::Chat { chat, title }) => {
+    (None, Party::Chat { chat, title, .. }) => {
       format!("(the agent of another chat, {chat}, \"{title}\", wrote, and not the user: {text})")
     }
     (None, Party::Helper { helper, name }) => format!("(helper {helper}, `{name}`, asked: {text})"),

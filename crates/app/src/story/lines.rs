@@ -12,7 +12,7 @@ use serde_json::Value;
 use simpleharness_link::approval::{Decision, Need};
 use simpleharness_link::chat::{Begun, Entry, Next, Picture, Question, Reply};
 use simpleharness_link::commands::Command;
-use simpleharness_link::mail::Mail;
+use simpleharness_link::mail::{Mail, NotRead};
 use simpleharness_link::scripts::ScriptNews;
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::ToolAnswer;
@@ -36,6 +36,7 @@ pub struct SoFar {
   chat: Chat,
   tasks: Vec<Task>,
   untold: Vec<Untold>,
+  not_read_there: Vec<NotRead>,
   untold_lines: Vec<Arc<Line>>,
   has_broken_off: bool,
   told: Told,
@@ -70,6 +71,10 @@ impl SoFar {
       }
       Next::Back(to) => self.go_back(to),
     }
+    // It can be known before the call that has written it.
+    if !self.not_read_there.is_empty() {
+      self.chat.mail_waits(&self.untold, &self.not_read_there);
+    }
     self.tell();
   }
 
@@ -82,7 +87,17 @@ impl SoFar {
   fn untold(&mut self, untold: Vec<Untold>) {
     self.untold_lines = woken::keep(&self.untold_lines, woken::lines(&untold));
     self.untold = untold;
-    self.chat.mail_waits(&self.untold);
+    self.chat.mail_waits(&self.untold, &self.not_read_there);
+  }
+
+  pub fn is_not_read_there(&mut self, all: Vec<NotRead>) -> bool {
+    let is_new = self.not_read_there != all;
+    if is_new {
+      self.not_read_there = all;
+      self.chat.mail_waits(&self.untold, &self.not_read_there);
+      self.tell();
+    }
+    is_new
   }
 
   pub fn tasks(&mut self, tasks: &[Task]) {
@@ -141,7 +156,7 @@ impl SoFar {
       chat.take(event);
     }
     chat.runs(&self.tasks);
-    chat.mail_waits(&self.untold);
+    chat.mail_waits(&self.untold, &self.not_read_there);
     chat.thinking.sending(self.chat.thinking.pending);
     chat.remember(&self.chat);
     self.chat = chat;
@@ -312,6 +327,9 @@ impl Chat {
     if let News::Woken { mail, .. } = &event.news {
       mail.iter().for_each(|mail| self.has_mail(mail));
     }
+    if let News::Read { written_by, .. } = &event.news {
+      written_by.iter().for_each(|(call, at)| self.lane.is_read(call, *at));
+    }
     if let Some(deciding) = &mut self.deciding {
       deciding.hears(event);
     }
@@ -330,9 +348,12 @@ impl Chat {
           task,
           call,
           terms,
-          is_message: self.lane.has_message(call),
+          is_message: helper.is_some_and(|helper| self.lane.has_message(call, helper)),
         };
         self.hands(helper, number, at, &order);
+        if order.is_message {
+          self.lane.is_read(call, at);
+        }
       }
       News::Stage(stage) => self.helps(helper, |helping| helping.is_at(*stage, at)),
       News::StoppedBy(stopper) => self.helps(helper, |helping| helping.stopped_by(*stopper)),
@@ -444,9 +465,9 @@ impl Chat {
           false => lane.said(number, says),
         }
       }
-      News::Read(all) => {
+      News::Read { texts, .. } => {
         lane.goes_on();
-        lane.says(number, Key::Entry(number), Says::Written(all.clone()));
+        lane.says(number, Key::Entry(number), Says::Written(texts.clone()));
       }
       News::Woken { woken: None, .. } => lane.goes_on(),
       News::Woken {
@@ -553,13 +574,15 @@ impl Chat {
     }
   }
 
-  fn mail_waits(&mut self, untold: &[Untold]) {
+  fn mail_waits(&mut self, untold: &[Untold], there: &[NotRead]) {
     let mail = || untold.iter().filter_map(|untold| untold.of.mail());
     for mail in mail().filter(|mail| mail.unread.is_some()) {
       self.has_mail(mail);
     }
     let to_helpers = mail().filter(|mail| mail.unread.is_none() && mail.to.helper().is_some());
-    self.lane.is_not_read_yet(&to_helpers.collect::<Vec<_>>());
+    let to_helpers = to_helpers.map(|mail| (mail.written_by.as_str(), mail.at));
+    let there = there.iter().map(|mail| (mail.written_by.as_str(), mail.at));
+    self.lane.is_not_read_yet(to_helpers.chain(there));
   }
 
   fn helps(&mut self, helper: Option<u32>, does: impl FnOnce(&mut Helping)) {

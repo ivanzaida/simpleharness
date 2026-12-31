@@ -255,6 +255,7 @@ impl Window {
       News::Chat(_)
       | News::Gone(_)
       | News::Held(_)
+      | News::NotRead(_)
       | News::Limits(_)
       | News::Usage(_)
       | News::Update(_)

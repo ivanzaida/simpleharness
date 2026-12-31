@@ -97,6 +97,7 @@ pub enum About {
   },
   MessageTo {
     to: String,
+    leads: bool,
     words: String,
     warns: Option<String>,
   },
@@ -677,6 +678,10 @@ impl Asking {
           .align_items(Alignment::Start)
           .child(verb)
           .child(message(words, texts, text, end.as_deref()));
+      }
+      About::MessageTo { to, leads: false, .. } => {
+        let name = says(&look, words, to, Shade::Text).flex_shrink(1.0);
+        (name.into(), Type::Label)
       }
       About::Link(name) | About::MessageTo { to: name, .. } => {
         let (guard, own) = (self.guard.clone(), texts.ctx.element_ref());
