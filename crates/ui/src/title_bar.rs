@@ -39,8 +39,8 @@ pub enum Button {
   Sidebar,
   Back,
   Forward,
-  Changes,
   Details,
+  Panes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -253,7 +253,7 @@ impl<D: Dialog> Component for Bar<D> {
     let renaming = ctx.children().to_vec();
     let mut drawn = |button| drawn::<D>(ctx, &shown, button, &self.buttons[button as usize]);
     let start = [Button::Sidebar, Button::Back, Button::Forward].map(&mut drawn);
-    let end = [Button::Changes, Button::Details].map(drawn);
+    let end = [Button::Details, Button::Panes].map(drawn);
     let title = shown.title.map(|title| {
       let id = format!("{}-name", shown.id).into();
       drawn_with::<Named<D>>(Titled { id, title }, renaming).key("title")
@@ -306,8 +306,8 @@ fn drawn<D: Dialog>(ctx: &mut Ctx, shown: &Shown, button: Button, at: &ElementRe
     Button::Sidebar => ("panel-left", "sidebar", "title_bar.show_sidebar"),
     Button::Back => ("arrow-left", "back", "title_bar.back"),
     Button::Forward => ("arrow-right", "forward", "title_bar.forward"),
-    Button::Changes => ("file-diff", "changes", "common.changes"),
-    Button::Details => ("panel-right", "details", "title_bar.details"),
+    Button::Details => ("layout-list", "details", "title_bar.details"),
+    Button::Panes => ("panel-right", "panes", "title_bar.panes"),
   };
   let on_press = shown.on_press.clone();
   (state != State::NotThere).then(|| {

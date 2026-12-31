@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::Duration;
 
 use lurq::app::events::MouseButton;
@@ -6,7 +5,7 @@ use lurq::components::Column;
 use lurq::node::dimension::Dimension;
 use serde_json::json;
 use simpleharness::desk::Desk;
-use simpleharness::place::{OpenPane, Pane, Place};
+use simpleharness::place::{Pane, Place};
 use simpleharness::side::helpers::{HelperTask, HelperTaskProps, Helpers, HelpersProps};
 use simpleharness::side::tasks::{Tasks, TasksProps};
 use simpleharness_link::helper::Terms;
@@ -14,7 +13,7 @@ use simpleharness_link::messages::{Ask, Reply, ReplyPicture};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews};
-use simpleharness_ui::pane::{self, Heading, Pin};
+use simpleharness_ui::pane::{self, Sum};
 use simpleharness_ui::presses::TO_SEE_IT;
 
 use crate::support::conversation::{Conversation, helper, who};
@@ -32,33 +31,16 @@ const SERVER: &str = "cargo run -- serve";
 fn page_with(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
   Screen::of(stage, size, |ctx| {
     let desk = Desk::of(ctx);
-    let (chat, panes) = (desk.known.shown().get(), desk.side.panes().get());
-    let shown = panes.iter().map(|open| {
-      let (chat, key) = (chat.clone(), chat.identity.to_string());
-      let (title, works) = match open.pane {
-        Pane::Helpers { helper } => (
-          "Helpers",
-          ctx.mount_keyed::<Helpers>(&key, HelpersProps { chat, helper }),
-        ),
-        Pane::Tasks { task } => (
-          "Background tasks",
-          ctx.mount_keyed::<Tasks>(&key, TasksProps { chat, task }),
-        ),
+    let (chat, opened) = (desk.known.shown().get(), desk.side.opened().get());
+    let shown = opened.shown().map(|open| {
+      let key = chat.identity.to_string();
+      let works = match *open {
+        Pane::Helpers { helper } => ctx.mount_keyed::<Helpers>(&key, HelpersProps { chat, helper }),
+        Pane::Tasks { task } => ctx.mount_keyed::<Tasks>(&key, TasksProps { chat, task }),
         _ => unreachable!("no other pane is opened here"),
       };
-      pane::pane(Heading {
-        id: "pane".into(),
-        title: title.to_owned(),
-        note: None,
-        lines: None,
-        adds: None,
-        pin: Pin::Off,
-        is_large: false,
-        on_press: Arc::new(|_| {}),
-      })
-      .holds(works)
+      pane::pane(Sum::default()).holds(works)
     });
-    let shown: Vec<_> = shown.collect();
     Column::new().id("side").size(ALL, ALL).with_children(shown).into()
   })
 }
@@ -409,8 +391,7 @@ fn helpers_show_the_first_until_one_is_chosen() {
   screen.wait(TO_SEE_IT);
   screen.click("pane-helper-1");
   assert!(is_chosen(&mut screen, "pane-helper-1") && !is_chosen(&mut screen, "pane-helper-2"));
-  let open = |pane| OpenPane { pane, pinned: false };
-  assert_eq!(*screen.desk.side.panes().get_untracked(), [open(helpers(Some(1)))]);
+  assert_eq!(*screen.desk.side.opened().get_untracked().tabs, [helpers(Some(1))]);
   opens(&mut screen, helpers(Some(3)));
   assert!(is_chosen(&mut screen, "pane-helper-3"), "as from its step in the chat");
 }
@@ -452,14 +433,12 @@ fn helpers_and_tasks_say_that_there_are_none() {
   });
   let stage = stage_with(chat);
   let mut screen = page(&stage, helpers(None));
-  screen.desk.side.pin(&helpers(None), true);
-  screen.settle();
   assert!(screen.shows("No helpers yet"));
   opens(&mut screen, tasks(None));
-  assert!(screen.shows("No helpers yet") && screen.shows("Nothing runs in the background"));
+  assert!(screen.shows("Nothing runs in the background"));
   assert!(!screen.shows("cargo test"), "an agent waited for this one");
   screen.desk.places.go(Place::NewChat { project: None });
-  screen.settle();
+  opens(&mut screen, helpers(None));
   assert!(screen.shows("No helpers yet"));
 }
 
@@ -598,7 +577,7 @@ fn helpers_and_agents_say_what_their_commands_do() {
     assert!(screen.shows(command), "{row}");
     assert!(said.is_none_or(|said| screen.shows(said)), "{row}");
     screen.leave();
-    screen.hover("close-pane");
+    screen.hover("output-of-task-1-command-copy");
     screen.wait(SECOND);
   }
 }
@@ -801,7 +780,7 @@ fn helpers_scroll_their_list_and_what_is_below_by_themselves() {
   screen.until("the last is seen", |screen| screen.shows("This is thought number 60."));
   let (side, edge) = (screen.bounds("side"), screen.bounds("lines-of-1").y);
   assert!(edge < side.height * 0.6, "what is below has its room: {edge}");
-  assert!(screen.bounds("pane-helper-1").y > 0.0 && screen.bounds("pane-helper-20").y > edge);
+  assert!(screen.bounds("pane-helper-1").y >= 0.0 && screen.bounds("pane-helper-20").y > edge);
   screen.scroll("pane-helper-1", 10_000.0);
   screen.settle();
   assert!(screen.bounds("pane-helper-1").y < 0.0 && screen.bounds("pane-helper-20").y < edge);
