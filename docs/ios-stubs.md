@@ -18,12 +18,11 @@ What each of them has to do in the end is written in `PLAN.md`, "On an iPhone".
 | `connect` | Connecting | waits a moment and is connected, or refused by what the code stands for | exchange the keys over the relay, and say why it did not work |
 | `load-chats` | Chats, after connecting | waits a moment, then all chats are there at once | fill the list as each computer answers |
 | `try-again` | Chat of a computer that is offline | the computer is there at once | look for it again, and by itself too, as its text promises |
-| `open-settings` | No Access to the Camera | nothing | open the settings of the iPhone for this app; the same for the photos and the microphone, where nothing asks yet |
+| `open-settings` | No Access to the Camera | nothing | open the settings of the iPhone for this app; the same for the photos, where nothing asks yet |
 | `rename-chat` | Menu of a chat, Rename | changes the name in the app only; one longer than 40 characters is refused with a made-up reason, to show how that looks | have the runner save it, and show its reason if it refuses |
 | `archive-chat` | Menu of a chat, Archive and Bring Back | the chat leaves the list and is found by the search, until the app ends; "a command runs" is never the reason why it cannot be archived, for no made-up chat has only a command | have the runner archive it or bring it back, and know of commands |
 | `delete-chat` | Delete This Chat? | the chat leaves the list and the search, until the app ends; worktrees, commits and files that would be lost are from `made_up/world.json` | ask the runner what would be lost, also while it still looks or cannot say it, and delete the chat with its worktrees; planned messages and commands that stop are not said yet |
 | `attach` | Message box and New Chat, plus | photo library, camera and file each put in a made-up picture | choose from photos, camera and files, and send them; needs words for `Info.plist` |
-| `dictate` | Message box and New Chat, microphone | writes made-up words one after the other | dictate into the field; needs words for `Info.plist` |
 | `share-picture` | Pictures | nothing | open the sheet of iOS for sharing |
 | `agent-choice` | Agent | takes the choice for this chat, until the app ends; agents, accounts, limits and models are made up | tell the runner, and get agents, accounts and models from it |
 | `chat-mode` | Agent and New Chat, mode | the same | tell the runner |

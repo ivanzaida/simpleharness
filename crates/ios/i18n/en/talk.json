@@ -22,7 +22,6 @@
   "attach": "Add a picture",
   "picture": "Remove the picture",
   "agent": "Agent and model",
-  "dictate": "Dictate",
   "send": "Send",
   "stop": "Stop",
   "from": {
@@ -62,7 +61,5 @@
   "has_plan": "{{agent}} has a plan",
   "review": "Review",
   "answer": "Answer",
-  "waits_for_your_answer": "{{agent}} waits for your answer",
-  "listening": "Listening",
-  "dictate_ends": "Stop dictating"
+  "waits_for_your_answer": "{{agent}} waits for your answer"
 }

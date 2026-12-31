@@ -14,7 +14,6 @@ pub enum Stub {
   ArchiveChat,
   DeleteChat,
   Attach,
-  Dictate,
   SharePicture,
   AgentChoice,
   ChatMode,
@@ -38,7 +37,7 @@ pub enum Stub {
 }
 
 impl Stub {
-  pub const ALL: [Self; 33] = [
+  pub const ALL: [Self; 32] = [
     Self::World,
     Self::Scan,
     Self::Torch,
@@ -51,7 +50,6 @@ impl Stub {
     Self::ArchiveChat,
     Self::DeleteChat,
     Self::Attach,
-    Self::Dictate,
     Self::SharePicture,
     Self::AgentChoice,
     Self::ChatMode,
@@ -88,7 +86,6 @@ impl Stub {
       Self::ArchiveChat => "archive-chat",
       Self::DeleteChat => "delete-chat",
       Self::Attach => "attach",
-      Self::Dictate => "dictate",
       Self::SharePicture => "share-picture",
       Self::AgentChoice => "agent-choice",
       Self::ChatMode => "chat-mode",

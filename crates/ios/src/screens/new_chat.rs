@@ -4,7 +4,6 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
-use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use simpleharness_link::approval::Mode;
 use simpleharness_ui::i18n::Words;
@@ -16,7 +15,6 @@ use crate::made_up::{Choice, Project};
 use crate::parts::attach::{Attach, To, attached};
 use crate::parts::buttons::prominent_if;
 use crate::parts::card::Card;
-use crate::parts::dictate::{Dictate, Heard};
 use crate::parts::menu::{Choosing, ChoosingRow, Offer};
 use crate::parts::rows::{INSET, ListRow, divided};
 use crate::parts::sheet::{Inside, sheet};
@@ -51,7 +49,6 @@ struct Chat {
   draft: Draft,
   is_focused: Signal<bool>,
   leaves_the_field: Signal<bool>,
-  listens: Signal<bool>,
 }
 
 impl PartialEq for Chat {
@@ -81,7 +78,6 @@ impl Component for NewChatSheet {
       },
       is_focused: Signal::new(false),
       leaves_the_field: Signal::new(false),
-      listens: Signal::new(false),
       phone,
       open,
     })
@@ -146,7 +142,6 @@ impl Chat {
     live.is_listed.set(true);
     text.set(String::new());
     pictures.set(Vec::new());
-    self.listens.set(false);
     self.open.set(false);
     opens
   }
@@ -294,29 +289,25 @@ impl Component for FirstMessage {
     let hint = words.t("sheets.what");
     let (focused, left) = (chat.is_focused.clone(), chat.is_focused.clone());
     let stays = chat.leaves_the_field.clone();
-    let text = chat.draft.text.clone();
-    let field = field(ctx, "first-message", text.clone(), &hint, Size::Body.wrapped())
-      .multiline()
-      .size(ALL, ALL)
-      .on_focus(move || {
-        stays.set(false);
-        focused.set(true);
-      })
-      .on_blur(move || left.set(false));
+    let field = field(
+      ctx,
+      "first-message",
+      chat.draft.text.clone(),
+      &hint,
+      Size::Body.wrapped(),
+    )
+    .multiline()
+    .size(ALL, ALL)
+    .on_focus(move || {
+      stays.set(false);
+      focused.set(true);
+    })
+    .on_blur(move || left.set(false));
     let attach = To {
       pictures: chat.draft.pictures.clone(),
       can_be_sent: true,
     };
-    let dictate = Heard {
-      text,
-      listens: chat.listens.clone(),
-      hears: chat.phone.world.dictated.clone(),
-    };
-    let tools = Row::new()
-      .width(ALL)
-      .justify(Justify::SpaceBetween)
-      .child(ctx.mount_keyed::<Attach>("attach", attach))
-      .child(ctx.mount_keyed::<Dictate>("dictate", dictate));
+    let tools = Row::new().width(ALL).child(ctx.mount_keyed::<Attach>("attach", attach));
     let words_of_it = Column::new()
       .width(ALL)
       .flex(1.0)

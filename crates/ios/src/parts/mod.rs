@@ -3,7 +3,6 @@ pub mod bar;
 pub mod buttons;
 pub mod card;
 pub mod code;
-pub mod dictate;
 pub mod menu;
 pub mod message_box;
 pub mod rows;

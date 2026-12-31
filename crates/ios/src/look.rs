@@ -24,7 +24,6 @@ const CODE_WRAPPED: f32 = 1.5;
 
 const SYMBOLS: &str = "lucide";
 const SYMBOL: &[(&str, char)] = &[
-  ("audio-lines", '\u{e55a}'),
   ("bell", '\u{e059}'),
   ("camera", '\u{e064}'),
   ("camera-off", '\u{e065}'),
@@ -35,7 +34,6 @@ const SYMBOL: &[(&str, char)] = &[
   ("images", '\u{e5c4}'),
   ("loader", '\u{e109}'),
   ("message-square", '\u{e117}'),
-  ("mic", '\u{e118}'),
   ("monitor", '\u{e11d}'),
   ("monitor-smartphone", '\u{e3a2}'),
   ("moon", '\u{e11e}'),

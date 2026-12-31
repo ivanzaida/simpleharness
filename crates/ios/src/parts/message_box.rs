@@ -9,7 +9,6 @@ use simpleharness_ui::theme::Shade;
 
 use super::attach::{Attach, To, attached};
 use super::buttons::{round_plain, round_strong, stop};
-use super::dictate::{Dictate, Heard};
 use super::{ALL, agent_mark, field, on_glass};
 use crate::look::{GROUP, NOT_NOW, PRESSED, Size, TOUCH, line, symbol, wrapped};
 use crate::phone::Changes;
@@ -20,7 +19,6 @@ const ROWS: usize = 6;
 
 pub struct MessageBox {
   is_focused: Signal<bool>,
-  listens: Signal<bool>,
 }
 
 impl Component for MessageBox {
@@ -29,7 +27,6 @@ impl Component for MessageBox {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       is_focused: ctx.signal(false),
-      listens: ctx.signal(false),
     }
   }
 
@@ -44,23 +41,14 @@ impl Component for MessageBox {
     let has_text = draft.text.with(|text| !text.trim().is_empty());
     let has_pictures = draft.pictures.with(|pictures| !pictures.is_empty());
     let changes = draft.changes.get();
-    let (is_focused, listens) = (self.is_focused.get(), self.listens.get());
-    let has_more = has_pictures || listens || changes.is_some();
-    let is_writing = is_focused || has_more || (has_text && !is_offline);
+    let has_more = has_pictures || changes.is_some();
+    let is_writing = self.is_focused.get() || has_more || (has_text && !is_offline);
 
     let attach = ctx.mount_keyed::<Attach>(
       "attach",
       To {
         pictures: draft.pictures.clone(),
         can_be_sent: !is_offline,
-      },
-    );
-    let dictate = ctx.mount_keyed::<Dictate>(
-      "dictate",
-      Heard {
-        text: draft.text.clone(),
-        listens: self.listens.clone(),
-        hears: shown.phone.world.dictated.clone(),
       },
     );
     let nothing_to_send = !has_text && !has_pictures;
@@ -70,12 +58,12 @@ impl Component for MessageBox {
         shown.phone.stops(shown.chat().1);
       })
     };
-    let mut ends = vec![dictate];
+    let mut ends = Vec::new();
     if works && !is_offline {
       ends.push(stops(nothing_to_send));
     }
     if !works || is_offline || !nothing_to_send {
-      ends.push(self.send(&shown, &words, is_offline));
+      ends.push(send(&shown, &words, is_offline));
     }
 
     let needs_you = shown.phone.now(chat).needs_the_person();
@@ -101,16 +89,12 @@ impl Component for MessageBox {
       .padding_horizontal(beside)
       .child(field);
     let (first, tools) = if is_writing {
-      let middle = match listens {
-        true => listening(&words),
-        false => agent_choice(ctx, &shown, &words, &agents),
-      };
       let tools = Row::new()
         .key("tools")
         .width(ALL)
         .align_items(Alignment::Center)
         .child(attach)
-        .child(middle)
+        .child(agent_choice(ctx, &shown, &words, &agents))
         .child(Row::new().flex(1.0))
         .child(Row::new().spacing(2.0).with_children(ends));
       (Row::new().child(field), Some(tools))
@@ -131,21 +115,18 @@ impl Component for MessageBox {
   }
 }
 
-impl MessageBox {
-  fn send(&self, shown: &Shown, words: &Words, is_offline: bool) -> Element {
-    let (shown, listens) = (shown.clone(), self.listens.clone());
-    let send = round_strong("send", words.t("talk.send"), "arrow-up", TOUCH, move || {
-      if !is_offline {
-        listens.set(false);
-        shown.phone.live(&shown.id).sends();
-      }
-    });
-    Row::new()
-      .key("send")
-      .opacity(if is_offline { NOT_NOW } else { 1.0 })
-      .child(send)
-      .into()
-  }
+fn send(shown: &Shown, words: &Words, is_offline: bool) -> Element {
+  let shown = shown.clone();
+  let send = round_strong("send", words.t("talk.send"), "arrow-up", TOUCH, move || {
+    if !is_offline {
+      shown.phone.live(&shown.id).sends();
+    }
+  });
+  Row::new()
+    .key("send")
+    .opacity(if is_offline { NOT_NOW } else { 1.0 })
+    .child(send)
+    .into()
 }
 
 fn note(shown: &Shown, words: &Words, changes: Changes) -> Element {
@@ -171,18 +152,6 @@ fn note(shown: &Shown, words: &Words, changes: Changes) -> Element {
     .child(symbol("pencil").size(16.0).color(Shade::Soft))
     .child(wrapped(&says, Size::Footnote, Shade::Soft).flex(1.0).min_width(0.0))
     .child(away)
-    .into()
-}
-
-fn listening(words: &Words) -> Element {
-  Row::new()
-    .id("listening")
-    .height(TOUCH)
-    .padding_horizontal(8.0)
-    .spacing(6.0)
-    .align_items(Alignment::Center)
-    .child(symbol("audio-lines").size(18.0).color(Shade::Link))
-    .child(line(&words.t("talk.listening"), Size::Subhead, Shade::Link))
     .into()
 }
 

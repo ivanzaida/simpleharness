@@ -61,7 +61,6 @@
   ],
   "new": { "project": "ferry-times", "computer": "Mini PC", "mode": "write", "opens": "stop-search" },
   "refuses_names": { "longer_than": 40, "says": "The chat cannot be saved: database or disk is full." },
-  "dictated": "The page still ends at 17:20, please build it again",
   "projects": [
     {
       "name": "ferry-times",

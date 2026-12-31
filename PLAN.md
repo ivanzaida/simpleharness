@@ -481,7 +481,7 @@ movement stays where it is.
 | `Side Pane` | the details and their states, the context of each agent; the side pane with its tabs: changes, files, background tasks, helpers, pages of the browser and the terminal, empty, being widened, together with the details and in a narrow window; the rules for both on `Item Sidebar`; the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 | `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
-| `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, the menu of a chat with renaming and deleting, its settings, two screens in the light theme; choosing agent, model, effort, mode, project and computer; several questions, an answer of your own, a plan sent back, an approval put away; opened steps, messages that wait, a turn that failed, stopped or met a limit, a computer that is offline, pictures, dictation, code in a reply; the search, no chats yet and chats of two computers |
+| `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, the menu of a chat with renaming and deleting, its settings, two screens in the light theme; choosing agent, model, effort, mode, project and computer; several questions, an answer of your own, a plan sent back, an approval put away; opened steps, messages that wait, a turn that failed, stopped or met a limit, a computer that is offline, pictures, code in a reply; the search, no chats yet and chats of two computers |
 | `Relay` | the relay, see "Relay": on the phone who works on what, a chat to look at, a notice, and what comes later; in the settings the page `Devices`, connecting to a relay and setting one up, adding and removing a device |
 | `Another Computer` | working on another computer, see "On another computer": projects of two computers in one list, choosing where a chat works, choosing and cloning a folder there, a chat there and the same one seen at that computer, a computer that is away or has an older version, a relay that doesn't answer, the agents of two computers |
 
@@ -1488,8 +1488,8 @@ allowing, answering and planning are what its second step is made from. There is
     or the line is typed.
 - **Ending it:** "Remove" on a computer, or "Disconnect This iPhone" in the settings of the phone, which asks first: to come back it needs
   a new code from a computer.
-- **What it can do:** see all chats, with those that need you at the top; read one, with its steps and its plan; write, add photos and
-  dictate; stop an agent; allow or deny a command or a change; answer a question; start a plan or say what should be different; begin
+- **What it can do:** see all chats, with those that need you at the top; read one, with its steps and its plan; write and add photos;
+  stop an agent; allow or deny a command or a change; answer a question; start a plan or say what should be different; begin
   a chat in a project that is there. Face ID is asked before something is allowed or a plan started, unless you turn that off.
 - **Menu of a chat:** the three dots at the top right of a chat open the same one as on the computer: Rename, Archive, Delete. It hangs
   below its button, and a touch beside it closes it. Where a chat cannot be archived, Archive is grey, with the reason
@@ -1527,8 +1527,8 @@ allowing, answering and planning are what its second step is made from. There is
 - **A turn that broke off** says why in one card at its end, with "Try Again" or what mends the reason. At a limit it offers the next
   account that is free: "Use Client" goes on with that one at once. A turn that you stopped has the same card in grey.
 - **Pictures** come from the photo library, the camera or a file. In the box each has a cross that takes it away, in the chat they stand
-  above the message and open with a touch. While you dictate, the words appear in the box, and the microphone ends it. If the app may not
-  use the photos or the microphone, it says so and leads to the settings of the iPhone, as with the camera.
+  above the message and open with a touch. If the app may not use the photos, it says so and leads to the settings of the iPhone, as with
+  the camera.
 - **A computer that is offline:** its chat says since when and shows what it knew then, without a turning mark. "Try Again" doesn't wait
   for the next attempt. What is written stays in the box and can't be sent.
 - **The list** fills as each computer answers; before the first one it says that it loads. Without a project it says that one is added at
@@ -1540,7 +1540,7 @@ allowing, answering and planning are what its second step is made from. There is
   on the iPhone; touch targets of at least 44 by 44; glass only for bars, the message box and other controls above the content; sheets
   from below for approvals, questions, plans and a new chat; words on buttons with capitals, as Apple writes them. lurq has none of
   Apple's own controls, so glass, sheets and switches are drawn by us.
-- **Before building:** a short trial of lurq on a real iPhone, with the keyboard, scrolling a long chat, dictation and the glass. It
+- **Before building:** a short trial of lurq on a real iPhone, with the keyboard, scrolling a long chat and the glass. It
   needs a Mac and an Apple developer account.
 
 ## Relay

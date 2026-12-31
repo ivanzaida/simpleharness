@@ -169,17 +169,6 @@ fn iphone_shows_code_and_pictures() {
 }
 
 #[test]
-fn iphone_writes_what_it_hears() {
-  let (mut screen, _) = opens("search-in-header");
-  presses(&mut screen, "dictate");
-  assert!(screen.is_there("listening"));
-  screen.picture_of_a_moment("iphone-dictating");
-  assert!(screen.value("message").starts_with("The page still"));
-  presses(&mut screen, "dictate");
-  assert!(!screen.is_there("listening"));
-}
-
-#[test]
 fn iphone_keeps_what_was_written_for_a_computer_that_is_offline() {
   let (mut screen, phone) = opens_with(ALL_OFFLINE, "csv-row-missing");
   assert!(screen.shows("STUDIO has been offline since 9:25."));

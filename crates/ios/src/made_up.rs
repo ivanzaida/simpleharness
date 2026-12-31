@@ -9,7 +9,6 @@ pub struct World {
   pub used_last: Vec<Choice>,
   pub new: New,
   pub refuses_names: Refuses,
-  pub dictated: String,
   pub projects: Vec<Project>,
 }
 
