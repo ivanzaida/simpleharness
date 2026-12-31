@@ -18,6 +18,9 @@ use crate::story::Key;
 /// As much as is free below the last block at the end. The button that leads there is lower.
 const BELOW_WHAT_OPENS: f32 = 72.0;
 
+/// So often lurq lays a frame out again before it paints it.
+const LAID_OUT_AGAIN: u8 = 4;
+
 #[derive(Clone)]
 pub struct Reading(Arc<Inner>);
 
@@ -31,6 +34,7 @@ struct Inner {
   within: WheelWithin,
   turned: Mutex<Option<Turned>>,
   turns: Signal<u64>,
+  placed: Signal<u64>,
   frames: Mutex<Option<FrameCallback>>,
   kept: Mutex<Kept>,
   plan_seen: ShownNow,
@@ -116,8 +120,15 @@ struct Folded {
 
 struct Glides {
   way: WayToTheEnd,
+  begins: Option<Begins>,
   /// Where the last layout has left it: what has scrolled since then is a person.
   y: f32,
+}
+
+/// How high the last lines are is only estimated until they are laid out, and one view before the end could be past it.
+struct Begins {
+  not_above: f32,
+  tries_left: u8,
 }
 
 impl PartialEq for Reading {
@@ -141,6 +152,7 @@ impl Default for Reading {
       within: WheelWithin::default(),
       turned: Mutex::default(),
       turns: Signal::new(0),
+      placed: Signal::new(0),
       frames: Mutex::default(),
       kept: Mutex::new(Kept {
         heights: HashMap::new(),
@@ -269,17 +281,48 @@ impl Reading {
     }
     (kept.opened, kept.folded, kept.stays) = (None, None, None);
     scroll.set_sticks_to_end(true);
+    let y = scroll.scroll_y();
+    scroll.set_scroll(scroll.scroll_x(), y);
     // What lies further up is neither built nor waited for.
-    let skipped = (left - scroll.viewport_height()).max(0.0);
-    scroll.set_scroll(scroll.scroll_x(), scroll.scroll_y() + skipped);
+    let begins = (left > scroll.viewport_height()).then_some(Begins {
+      not_above: y,
+      tries_left: LAID_OUT_AGAIN,
+    });
+    if begins.is_some() {
+      scroll.scroll_to_bottom_pending();
+    }
     kept.glides = Some(Glides {
       way: WayToTheEnd::default(),
-      y: scroll.scroll_y(),
+      begins,
+      y,
     });
     drop(kept);
+    self.0.placed.update(|times| *times += 1);
     if let Some(frames) = &*lock(&self.0.frames) {
       frames.start();
     }
+  }
+
+  /// In the first layout it stands at the end, so that the last lines are measured.
+  fn begins_to_glide(&self) {
+    let scroll = &self.scrolled().scroll;
+    let mut kept = self.lock();
+    let Some(glides) = &mut kept.glides else { return };
+    let Some(begins) = &mut glides.begins else { return };
+    let y = scroll.scroll_y();
+    let to = (y - self.missing_below() - scroll.viewport_height()).max(begins.not_above);
+    if (to - y).abs() <= NEAR || begins.tries_left == 0 {
+      glides.begins = None;
+      return;
+    }
+    begins.tries_left -= 1;
+    scroll.set_scroll(scroll.scroll_x(), to);
+    drop(kept);
+    self.0.placed.update(|times| *times += 1);
+  }
+
+  pub fn placed(&self) -> &Signal<u64> {
+    &self.0.placed
   }
 
   pub fn stops_gliding(&self) {
@@ -294,6 +337,9 @@ impl Reading {
     if scroll.is_dragging() || (y - glides.y).abs() > NEAR / 2.0 || goes_to != y {
       kept.glides = None;
       return false;
+    }
+    if glides.begins.is_some() {
+      return true;
     }
     let left = -self.missing_below();
     let Some(still_left) = glides.way.passes(time).filter(|_| left > 0.0) else {
@@ -648,6 +694,7 @@ impl Reading {
     let has_revealed = self.follows_what_was_opened();
     let is_in_place = self.puts_back_in_place();
     self.keeps_the_end_of_what_was_folded();
+    self.begins_to_glide();
     let missing = self.missing_below();
     if is_in_place {
       self.takes_room_back(missing);

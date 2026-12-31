@@ -501,7 +501,10 @@ fn measures_of_the_frames_of_what_opens_in_a_long_chat() {
   let glides = (0..TIMES).map(|_| {
     screen.scroll("lines", -100_000_000.0);
     screen.rest();
-    let mut frames = vec![took(|| screen.click("lines-end"))];
+    // It has its turn before the press is measured.
+    screen.hover("lines-end");
+    screen.rest();
+    let mut frames = vec![took(|| screen.press_without_a_pointer("lines-end"))];
     frames.extend((0..2 * FRAMES).map(|_| took(|| screen.after(FRAME))));
     screen.rest();
     assert!(!screen.is_there("lines-end"));
@@ -509,4 +512,14 @@ fn measures_of_the_frames_of_what_opens_in_a_long_chat() {
   });
   let glides = glides.collect();
   says("it glides to the end", glides);
+  let far = (0..TIMES).map(|_| {
+    screen.scroll("lines", -100_000_000.0);
+    screen.rest();
+    let there = took(|| screen.scroll("lines", 20_000.0));
+    let frames = vec![there, took(|| screen.after(FRAME))];
+    screen.rest();
+    frames
+  });
+  let far = far.collect();
+  says("one scrolls far at once", far);
 }

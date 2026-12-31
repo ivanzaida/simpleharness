@@ -30,7 +30,6 @@ fn long(turns: usize) -> Stage {
   Stage::with(world)
 }
 
-/// Where the lines are, by an answer that is built all the way.
 struct Lines {
   answer: String,
   at_the_end: f32,
@@ -128,6 +127,64 @@ fn gliding_to_the_end_begins_near_it_from_far_up() {
   screen.after(TO_THE_END);
   screen.after(Duration::ZERO);
   assert_eq!(screen.bounds(&topmost).y, at_the_end);
+}
+
+#[test]
+fn gliding_begins_one_view_before_an_end_that_was_never_seen() {
+  let code = format!("```\n{}```", format!("{}\n", "x".repeat(60)).repeat(100));
+  let words = "A line.\n\n".repeat(60);
+  for (what, reply) in [("higher than it is", &code), ("lower than it is", &words)] {
+    for by in ["the button", "the key"] {
+      let stage = long(TURNS);
+      let mut screen = Screen::on(&stage);
+      screen.resize(1536, 900);
+      screen.open(CSV);
+      screen.settle();
+      screen.hold_still();
+      screen.scroll(LINES, -1_000_000.0);
+      screen.rest();
+      stage.chat(CSV, |chat| {
+        chat.said("Show all of it.");
+        chat.begins(&scene::codex());
+        chat.text(reply);
+        chat.ends(Ended::Done);
+      });
+      screen.settle();
+      screen.rest();
+      assert!(screen.shows("Answer 1,"));
+      match by {
+        "the button" => screen.click(END),
+        _ => {
+          screen.click(LINES);
+          screen.key("End");
+        }
+      }
+      screen.after(Duration::ZERO);
+      let ids = screen.ids("reply-").into_iter();
+      let last = ids.rev().find(|id| id["reply-".len()..].parse::<u64>().is_ok());
+      let last = last.expect("the reply is built");
+      let bottom = |screen: &mut Screen<'_>| {
+        let of = screen.bounds(&last);
+        of.y + of.height
+      };
+      let begins = bottom(&mut screen);
+      assert!(screen.is_there(END), "{what}, {by}");
+      screen.after(TO_THE_END / 5);
+      let on_its_way = bottom(&mut screen);
+      screen.after(TO_THE_END);
+      screen.after(Duration::ZERO);
+      screen.rest();
+      let ends = bottom(&mut screen);
+      let view = screen.bounds(LINES).height;
+      assert!(
+        (begins - ends - view).abs() < 3.0,
+        "{what}, {by}: {begins} to {ends} in {view}"
+      );
+      let left = (on_its_way - ends) / view;
+      assert!(left > 0.1 && left < 0.95, "{what}, {by}: {left}");
+      assert!(!screen.is_there(END));
+    }
+  }
 }
 
 #[test]
@@ -262,41 +319,37 @@ fn gliding_the_button_fades_in_and_out_and_turns_round_on_its_way() {
   assert!(!screen.is_there(END));
 }
 
+fn most(costs: &[Cost]) -> (usize, u32) {
+  let rendered = costs.iter().map(|of| of.renders.values().sum()).max();
+  let laid_out = costs.iter().map(|of| of.nodes_laid_out).max();
+  (rendered.unwrap(), laid_out.unwrap())
+}
+
 #[test]
-fn gliding_in_twenty_thousand_entries_costs_no_more_than_to_scroll() {
-  const FRAMES: u32 = 20;
+fn gliding_in_twenty_thousand_entries_costs_no_more_in_any_frame_than_to_scroll() {
+  const FRAMES: usize = 20;
   let costs = [200, 6_700].map(|turns| {
     let stage = long(turns);
     let mut screen = Screen::on(&stage);
     screen.open(CSV);
     screen.settle();
     screen.hold_still();
-    let scrolls = screen.cost(|screen| {
-      (0..FRAMES).for_each(|_| screen.scroll(LINES, -100.0));
-    });
-    screen.scroll(LINES, -5_000.0);
+    let scrolls: Vec<_> = (0..FRAMES)
+      .map(|_| screen.cost(|screen| screen.scroll(LINES, -100.0)))
+      .collect();
+    let far = screen.cost(|screen| screen.scroll(LINES, -5_000.0));
     screen.rest();
-    let jumps = screen.cost(|screen| screen.scroll(LINES, 5_000.0));
-    screen.scroll(LINES, -5_000.0);
-    screen.rest();
-    screen.hover(END);
-    screen.rest();
-    let begins = screen.cost(|screen| {
-      screen.click(END);
-      screen.after(Duration::ZERO);
-    });
-    let glides = screen.cost(|screen| (0..FRAMES).for_each(|_| screen.after(FRAME)));
-    [scrolls, jumps, begins, glides]
+    let begins = screen.cost(|screen| screen.press_without_a_pointer(END));
+    let glides: Vec<_> = (0..FRAMES).map(|_| screen.cost(|screen| screen.after(FRAME))).collect();
+    [most(&scrolls), most(&[far]), most(&[begins]), most(&glides)]
   });
-  let [[.., few_begin, few], [scrolls, jumps, begins, many]] = &costs;
-  assert_eq!((&few_begin.renders, &few.renders), (&begins.renders, &many.renders));
-  let is_as_much = |few: &Cost, many: &Cost| few.nodes_laid_out.abs_diff(many.nodes_laid_out) <= 1;
-  assert!(is_as_much(few_begin, begins) && is_as_much(few, many), "{costs:?}");
-  let rendered = |of: &Cost| of.renders.values().sum::<usize>();
-  let is_no_more = |of: &Cost, than: &Cost| rendered(of) <= rendered(than) && of.nodes_laid_out <= than.nodes_laid_out;
-  assert!(is_no_more(many, scrolls), "{many:?} and {scrolls:?}");
+  let [few, many] = costs;
+  assert_eq!(few, many);
+  let [scrolls, far, begins, glides] = many;
   assert!(
-    begins.nodes_laid_out <= jumps.nodes_laid_out,
-    "{begins:?} and {jumps:?}"
+    glides.0 <= scrolls.0 && glides.1 <= scrolls.1,
+    "{glides:?} and {scrolls:?}"
   );
+  // What a press renders is counted in another way than what a wheel does.
+  assert!(begins.1 <= far.1, "{begins:?} and {far:?}");
 }

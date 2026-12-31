@@ -6,7 +6,6 @@ use lurq::core::Signal;
 use super::LONGEST;
 use super::veil::Fade;
 
-/// For what comes and goes in its place, and turns round from as bright as it is.
 pub struct Appears {
   fade: Arc<Mutex<Fade>>,
   moved: Signal<u32>,

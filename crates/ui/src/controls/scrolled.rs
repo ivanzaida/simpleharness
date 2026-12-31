@@ -67,7 +67,6 @@ impl Scrolled {
     self.around_with_end(column, label, move |end| scroll.set_scroll(scroll.scroll_x(), end))
   }
 
-  /// `to_the_end` is what the End key does, and is told where that is.
   pub fn around_with_end(
     &self,
     column: Column,

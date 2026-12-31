@@ -5,7 +5,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::{KeyboardEvent, MouseEvent, ScrollEvent};
 use lurq::components::{Column, Stack};
-use lurq::core::Memo;
+use lurq::core::{ElementRef, Memo, RectObserver};
 use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use simpleharness_link::chat::{Goes, Waiting};
@@ -858,18 +858,28 @@ impl Lines {
 }
 
 /// By itself, so that a wheel that turns over what covers the lines renders nothing else.
-struct GoesWithTheWheel;
+struct GoesWithTheWheel {
+  mark: ElementRef,
+  _watches: RectObserver,
+}
 
 impl Component for GoesWithTheWheel {
   type Props = Reading;
 
   fn create(_: &mut Ctx) -> Self {
-    Self
+    let mark = ElementRef::new();
+    let watches = mark.add_rect_observer_before_paint(|_| {});
+    Self {
+      mark,
+      _watches: watches,
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let reading = ctx.props::<Reading>().clone();
     reading.goes_with_the_wheel(ctx);
-    Column::new()
+    // lurq lays a frame out again before it paints it only if something that is watched has changed.
+    let wide = if reading.placed().get() % 2 == 1 { 1.0 } else { 2.0 };
+    Column::new().size(wide, 0.0).ref_element(self.mark.clone())
   }
 }
