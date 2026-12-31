@@ -323,6 +323,24 @@ fn known_leaves_out_the_longest_texts_if_there_is_no_room() {
 }
 
 #[test]
+fn known_keeps_the_shorter_texts_with_an_empty_pane_open_in_a_new_chat() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  open(&stage, &desk, HEIC).draft.text.set("a".repeat(70_000));
+  open(&stage, &desk, ROUTES).draft.text.set("Half a sent".to_owned());
+  new_chat(&desk).draft.text.set("For later".to_owned());
+  desk.side.bring_back();
+  let opened = desk.side.opened().get_untracked();
+  assert!(opened.is_open && opened.tabs.is_empty());
+  stage.block_on(desk.known.leave());
+  let last = stage.asked(saved).pop().unwrap();
+  assert!(last.to_string().len() < 64 * 1024);
+  assert_eq!(last["unsent"], json!({"5": "Half a sent"}));
+  assert_eq!(last["unsent_new"], json!("For later"));
+  assert_eq!(last["tabs_new"]["is_open"], json!(true));
+}
+
+#[test]
 fn known_keeps_what_was_being_changed_in_a_chat_that_nobody_opens() {
   let with = With {
     account: CLAUDE.to_owned(),

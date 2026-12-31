@@ -157,7 +157,8 @@ impl Kept {
 
   fn length_of_tabs(&self) -> usize {
     let length = |tabs: &BTreeMap<ChatId, Tabs>, of_new: &Tabs| json!([tabs, of_new]).to_string().len();
-    length(&self.tabs, &self.tabs_new) - length(&BTreeMap::new(), &Tabs::default())
+    // An empty pane that is open is written with a letter less than one that is closed.
+    length(&self.tabs, &self.tabs_new).saturating_sub(length(&BTreeMap::new(), &Tabs::default()))
   }
 
   fn leave_out_a_tab(&mut self) -> bool {
