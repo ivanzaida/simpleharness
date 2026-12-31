@@ -3,6 +3,7 @@ mod keyboard;
 use std::sync::Arc;
 use std::time::Duration;
 
+use lurq::app::events::ClipboardContent;
 use serde_json::json;
 use simpleharness::closing;
 use simpleharness::known::OpenChat;
@@ -625,6 +626,42 @@ fn browser_agent_asks_the_person_in_the_page() {
     window.screen.settle();
     assert_eq!(window.screen.focus().as_deref(), Some("message-text"));
   }
+}
+
+#[test]
+fn browser_agent_lets_what_it_asks_be_copied() {
+  let stage = codex_works_with(OFFICE);
+  let (mut window, _, number) = Beside::with_a_page_of_codex(&stage, OFFICE);
+  window.asks_the_person((number, OFFICE), WORDS);
+  let screen = &mut window.screen;
+  let copies = |screen: &mut Screen<'_>, from: (f32, f32), to: (f32, f32)| {
+    screen.paste(ClipboardContent::text("nothing yet"));
+    screen.drag(from, to);
+    screen.key("Ctrl+C");
+    screen.copied().expect("the clipboard has a text")
+  };
+  let below = screen.ids("").into_iter().find(|id| id.ends_with("-below") && screen.text(id) == WORDS);
+  let below = below.expect("the words stand below the step");
+  for id in [&*below, "browser-asks"] {
+    let all = screen.bounds(id);
+    let (from, end) = ((all.x + 1.0, all.y + 14.0), (all.x + all.width - 1.0, all.y + all.height - 1.0));
+    assert_eq!(copies(screen, from, end), WORDS, "{id}");
+    let part = copies(screen, from, (all.x + 120.0, from.1));
+    assert!(part.len() > 3 && part.len() < WORDS.len() && WORDS.starts_with(&part), "{id}: {part:?}");
+  }
+
+  let reply = screen.ids("reply-").pop().expect("there is a reply above");
+  let (above, words) = (screen.bounds(&reply), screen.bounds(&below));
+  let end = (words.x + words.width - 1.0, words.y + words.height - 1.0);
+  let copied = copies(screen, (above.x + 1.0, above.y + 10.0), end);
+  assert!(copied.starts_with("The server is running") && copied.ends_with(WORDS), "{copied:?}");
+
+  screen.desk.side.close(&simpleharness::place::Pane::Browser);
+  screen.settle();
+  assert!(!screen.is_there("browser-page"));
+  screen.click(below.trim_end_matches("-below"));
+  screen.settle();
+  assert!(screen.is_there("browser-page"));
 }
 
 #[test]
