@@ -420,7 +420,7 @@ fn motion_fades_in_place_over_what_comes() {
 const FRAME: Duration = Duration::from_millis(16);
 
 fn wrapped(is_open: bool) -> (Screen, Signal<bool>) {
-  let long = "All that is said here takes one line more once there is less room for it. ".repeat(4);
+  let long = "All that is said here takes one line more once there is less room for it. ".repeat(8);
   between(SIZE, is_open, move |_, is_open| {
     let inside = is_open.then(|| Text::new(&long).id("inside").width(ALL).into());
     unfolds("it", inside).into()
@@ -430,7 +430,7 @@ fn wrapped(is_open: bool) -> (Screen, Signal<bool>) {
 #[test]
 fn motion_of_what_unfolds_goes_on_to_the_end_that_another_width_gives() {
   let (begins, goes_on) = (OPENS / 4, OPENS / 8);
-  for wide in [200, 800] {
+  for wide in [300, 800] {
     let (mut alone, is_open) = wrapped(false);
     turns(&mut alone, &is_open, true);
     alone.after(begins);
@@ -493,12 +493,19 @@ fn motion_of_what_unfolds_ends_in_time_while_an_edge_of_the_window_is_dragged() 
     let now = room_between(&mut screen);
     let whole = screen.bounds("inside").height;
     if frame <= frames / 2 {
-      assert!(now > before && now < whole, "frame {frame}: {now} after {before} of {whole}");
+      assert!(
+        now > before && now < whole,
+        "frame {frame}: {now} after {before} of {whole}"
+      );
     }
     assert!(now >= before, "frame {frame}: {now} after {before}");
     if frame < frames {
       screen.resize(SIZE.0 - 20 * frame, SIZE.1);
-      assert_eq!(room_between(&mut screen), now, "frame {frame}: another width moves nothing");
+      assert_eq!(
+        room_between(&mut screen),
+        now,
+        "frame {frame}: another width moves nothing"
+      );
     }
     before = now;
   }
@@ -512,7 +519,7 @@ fn motion_of_what_unfolds_ends_in_time_while_an_edge_of_the_window_is_dragged() 
 fn motion_of_what_grows_ends_at_once_with_another_width() {
   let long = "All that is said here takes one line more once there is less room for it. ".repeat(2);
   let (mut screen, times) = between(SIZE, 1, move |_, times: usize| {
-    grows("it", Text::new(long.repeat(times)).id("inside").width(ALL)).into()
+    grows("it", Text::new(&long.repeat(times)).id("inside").width(ALL)).into()
   });
   let from = room_between(&mut screen);
   turns(&mut screen, &times, 3);

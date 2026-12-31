@@ -504,6 +504,7 @@ fn around_the_box_the_line_of_the_changes_goes_on_as_the_sidebar_comes_or_goes()
   let mut screen = Screen::on(&stage);
   screen.resize(1100, 900);
   screen.open(CSV);
+  screen.desk.side.details().set(false);
   screen.settle();
   screen.hold_still();
   let files = shown(&screen).files.clone();
