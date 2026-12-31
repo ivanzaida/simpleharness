@@ -133,9 +133,25 @@ fn headings(answer: &str) -> Vec<String> {
   let lines = answer
     .lines()
     .filter_map(|line| line.strip_prefix('[')?.split_once("] "));
-  let is_code = |code: &str| code.len() == 12 && code.chars().all(|letter| letter.is_ascii_hexdigit());
   let headings = lines.filter(|(code, _)| is_code(code));
   headings.map(|(_, heading)| heading.to_owned()).collect()
+}
+
+fn is_code(word: &str) -> bool {
+  word.len() == 12 && word.chars().all(|letter| letter.is_ascii_hexdigit())
+}
+
+fn assert_shows_no_piece_of(secret: &str, answer: &str) {
+  const PIECE: usize = 4;
+  // A code is random, so it can hold the digits of the secret.
+  let words = answer.split_inclusive(|letter: char| !letter.is_ascii_alphanumeric());
+  let shown: String = words
+    .filter(|word| !is_code(word.trim_end_matches(|letter: char| !letter.is_ascii_alphanumeric())))
+    .collect();
+  for begin in 0..=secret.len() - PIECE {
+    let piece = &secret[begin..begin + PIECE];
+    assert!(!shown.contains(piece), "{piece}\n\n{answer}");
+  }
 }
 
 fn a_small_chat() -> Vec<What> {
@@ -701,7 +717,9 @@ async fn chat_history_hides_secrets_that_were_said_before_they_were_known() {
   ];
   let answers = asks(&office, &room, calls).await;
   let read = &answers[0].text;
-  assert!(!format!("{answers:?}").contains("4711"), "{answers:?}");
+  for answer in &answers {
+    assert_shows_no_piece_of(value, &answer.text);
+  }
   for part in [
     "The key is [hidden], use it.",
     "So it is [hidden] then.",
@@ -805,7 +823,7 @@ async fn chat_history_hides_a_secret_where_a_long_text_is_cut() {
   for (answer, cuts) in answers.iter().zip([2, 1, 0, 1, 1]) {
     let read = &answer.text;
     assert_eq!(read.matches(" left out here").count(), cuts, "{read}");
-    assert!(!read.contains("made-up") && !read.contains("4711"), "{read}");
+    assert_shows_no_piece_of(value, read);
     assert_eq!(read.contains("[hidden]"), cuts > 0, "{read}");
   }
 }
