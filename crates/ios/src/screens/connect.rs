@@ -12,17 +12,18 @@ use simpleharness_ui::theme::Shade;
 
 use crate::look::{Size, symbol, wrapped};
 use crate::parts::ALL;
-use crate::parts::buttons::{only_words, prominent};
-use crate::phone::Phone;
-use crate::stubs::Stub;
+use crate::parts::buttons::{prominent, quiet};
 
-const SIDE: f32 = 32.0;
-const UNDER: f32 = 12.0;
+pub const SIDE: f32 = 32.0;
+const SYMBOL: f32 = 56.0;
+/// From the lower edge of the status bar.
+const OVER: f32 = 168.0;
+const UNDER: f32 = 6.0;
 
 pub struct Connect;
 
 impl Component for Connect {
-  type Props = Phone;
+  type Props = ();
 
   fn create(_ctx: &mut Ctx) -> Self {
     Self
@@ -30,52 +31,75 @@ impl Component for Connect {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
-    let [scan, address] = std::array::from_fn(|_| ctx.navigator());
-    let buttons = [
-      prominent("scan", &words.t("connect.scan"), move || {
-        if let Some(navigator) = &scan {
-          navigator.push("/scan");
-        }
-      }),
-      only_words("address", &words.t("connect.by_hand"), move || {
-        Stub::Address.stands_in();
-        if let Some(navigator) = &address {
-          navigator.push("/not-found");
-        }
-      }),
+    let buttons = vec![
+      prominent("scan", &words.t("connect.scan"), goes(ctx, "/scan")),
+      quiet(
+        "by-hand",
+        &words.t("connect.by_hand"),
+        Shade::Text,
+        goes(ctx, "/by-hand"),
+      ),
     ];
     let says = Says {
-      symbol: ("monitor-smartphone", 64.0),
+      symbol: "monitor-smartphone",
       title: words.t("connect.title"),
       text: words.t("connect.text"),
     };
-    alone(ctx, says, 150.0, buttons)
+    alone(ctx, &says, buttons)
+  }
+}
+
+pub fn goes(ctx: &mut Ctx, path: &'static str) -> impl Fn() + Send + Sync + use<> {
+  let navigator = ctx.navigator();
+  move || {
+    if let Some(navigator) = &navigator {
+      navigator.push(path);
+    }
+  }
+}
+
+pub fn goes_instead(ctx: &mut Ctx, path: &'static str) -> impl Fn() + Send + Sync + use<> {
+  let navigator = ctx.navigator();
+  move || {
+    if let Some(navigator) = &navigator {
+      navigator.replace(path);
+    }
+  }
+}
+
+pub fn goes_back(ctx: &mut Ctx) -> impl Fn() + Send + Sync + use<> {
+  let navigator = ctx.navigator();
+  move || {
+    if let Some(navigator) = &navigator {
+      navigator.back();
+    }
   }
 }
 
 pub struct Says {
-  pub symbol: (&'static str, f32),
+  pub symbol: &'static str,
   pub title: Arc<str>,
   pub text: Arc<str>,
 }
 
-fn centred(text: Text) -> Text {
-  text.width(ALL).text_align(TextAlign::Center)
+impl Says {
+  pub fn draw(&self) -> Element {
+    let centred = |text: Text| text.width(ALL).text_align(TextAlign::Center);
+    Column::new()
+      .width(ALL)
+      .spacing(12.0)
+      .align_items(Alignment::Center)
+      .child(symbol(self.symbol).size(SYMBOL).color(Shade::Soft))
+      .child(Row::new().height(8.0))
+      .child(centred(wrapped(&self.title, Size::Title2, Shade::Text)))
+      .child(centred(wrapped(&self.text, Size::Body, Shade::Soft)))
+      .into()
+  }
 }
 
-/// `over` is from the lower edge of the status bar.
-pub fn alone(ctx: &mut Ctx, says: Says, over: f32, buttons: [Element; 2]) -> Element {
+pub fn alone(ctx: &mut Ctx, says: &Says, buttons: Vec<Element>) -> Element {
   let safe = ctx.safe_area();
-  let (name, size) = says.symbol;
-  let words = Column::new()
-    .width(ALL)
-    .padding_top(safe.top + over)
-    .spacing(12.0)
-    .align_items(Alignment::Center)
-    .child(symbol(name).size(size).color(Shade::Soft))
-    .child(Row::new().height(0.0))
-    .child(centred(wrapped(&says.title, Size::Title2, Shade::Text)))
-    .child(centred(wrapped(&says.text, Size::Body, Shade::Soft)));
+  let words = Column::new().width(ALL).padding_top(safe.top + OVER).child(says.draw());
   let buttons = Column::new()
     .width(ALL)
     .padding_bottom(safe.bottom + UNDER)

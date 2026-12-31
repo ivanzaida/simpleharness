@@ -1,8 +1,13 @@
 {
   "title": "Settings",
   "connected": "Connected",
-  "another": "Connect Another",
-  "network": "Works in the same Wi-Fi. What is sent is encrypted, and nothing goes over a server.",
+  "offline": "Offline",
+  "notices": "Notices",
+  "notices_text": "When an agent needs you or is done.",
+  "relay": "Relay",
+  "this_iphone": "This iPhone",
+  "may_look_and_act": "May look and act",
+  "chosen_on_a_computer": "What this iPhone may do is chosen on a computer, in Settings, Devices.",
   "face": "Face ID to allow",
   "face_text": "Asked before a command is allowed or a plan accepted.",
   "appearance": "Appearance",
@@ -10,5 +15,9 @@
   "light": "Light",
   "dark": "Dark",
   "size": "Size of text comes from Settings of the iPhone.",
-  "disconnect": "Disconnect"
+  "disconnect": "Disconnect This iPhone",
+  "leaves": "Disconnect This iPhone?",
+  "leaves_text": "It no longer sees your computers, and what it has loaded is deleted here. The agents go on. To come back it needs a new code from a computer.",
+  "cancel": "Cancel",
+  "leave": "Disconnect"
 }

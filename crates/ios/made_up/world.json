@@ -1,29 +1,92 @@
 {
-  "computer": "STUDIO",
-  "new": { "project": "ferry-times", "agent": "Opus 5.6", "mode": "Workspace write", "opens": "stop-search" },
+  "relay": "relay.kim.dev",
+  "computers": [{ "name": "STUDIO" }, { "name": "Mini PC" }],
+  "agents": [
+    {
+      "id": "claude",
+      "name": "Claude Code",
+      "says": "Claude",
+      "accounts": [{ "name": "Work" }, { "name": "Client" }],
+      "efforts": ["Default", "Low", "Medium", "High", "Extra high", "Max"],
+      "models": ["Opus 5.6", "Sonnet 5.6", "Haiku 5.5", "Fable 5.2", "Opus 5.5"]
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "says": "Codex",
+      "accounts": [{ "name": "Work" }, { "name": "Client", "back_at": "16:00" }, { "name": "Home", "is_signed_out": true }],
+      "efforts": ["Default", "Low", "Medium", "High", "Extra high"],
+      "models": [
+        "GPT-6.3-Astra",
+        "GPT-6.2-Astra",
+        "GPT-6.2-Sol",
+        "GPT-6.1 Terra",
+        "GPT-6.1-Sol",
+        "GPT-6",
+        "GPT-6 mini",
+        "GPT-5.9",
+        "GPT-5.9 mini"
+      ]
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "says": "DeepSeek",
+      "accounts": [{ "name": "Main" }],
+      "efforts": ["Default", "High"],
+      "models": ["deepseek-flash", "V4 Pro"]
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "says": "OpenRouter",
+      "accounts": [{ "name": "OpenRouter" }],
+      "efforts": [],
+      "models": ["claude-sonnet-5.6", "claude-sonnet-5.5", "gpt-6.3-astra", "kimi-k3", "qwen-4-coder", "mistral-large-4", "llama-5-70b"]
+    },
+    {
+      "id": "ollama",
+      "name": "Ollama in the studio",
+      "says": "Ollama",
+      "accounts": [{ "name": "Ollama" }],
+      "efforts": [],
+      "models": [],
+      "takes_any_name": true
+    }
+  ],
+  "used_last": [
+    { "agent": "claude", "account": "Work", "model": "Opus 5.6", "effort": "High" },
+    { "agent": "codex", "account": "Work", "model": "GPT-6.3-Astra", "effort": "Medium" },
+    { "agent": "deepseek", "account": "Main", "model": "deepseek-flash" }
+  ],
+  "new": { "project": "ferry-times", "computer": "Mini PC", "mode": "write", "opens": "stop-search" },
   "refuses_names": { "longer_than": 40, "says": "The chat cannot be saved: database or disk is full." },
+  "dictated": "The page still ends at 17:20, please build it again",
   "projects": [
     {
       "name": "ferry-times",
+      "on": [{ "computer": "Mini PC", "says": "On main" }, { "computer": "STUDIO", "says": "On main, 3 files not committed" }],
       "chats": [
         {
           "id": "winter-timetable",
           "title": "Winter timetable",
-          "agent": { "id": "codex", "name": "Codex", "says": "Codex", "model": "GPT-6" },
+          "agent": "codex",
           "when": "2m",
           "state": "at_work",
           "says": "Brings in the winter timetable",
           "worktrees": [
-            { "branch": "winter-timetable", "commits": 2, "lost": ["src/time.rs", "data/timetables/2026/winter/rows.rs", "data/timetables/2026/winter/days.csv"] },
+            {
+              "branch": "winter-timetable",
+              "commits": 2,
+              "lost": ["src/time.rs", "data/timetables/2026/winter/rows.rs", "data/timetables/2026/winter/days.csv"]
+            },
             { "branch": "routes", "commits": 1, "lost": ["src/routes/shortest.rs", "tests/routes.rs", "notes.md"] },
-            { "branch": "harbours", "commits": 0, "is_merged": true, "lost": ["src/harbours.rs", "tests/harbours.rs", "todo.md"] }
-          ],
-          "talk": [
-            { "yours": "Bring in the winter timetable. It starts on Monday." },
-            { "reply": "The new file has 48 sailings, six more than in the summer.", "begins": true },
-            { "steps": { "says": "Explored 6 files, 3 searches", "after": "14 s" } },
-            { "reply": "Every line can be read. Next I bring them into the database." },
-            { "steps": { "says": "Edited 2 files, ran 1 command", "after": "19 s" } }
+            {
+              "branch": "harbours",
+              "commits": 0,
+              "is_merged": true,
+              "lost": ["src/harbours.rs", "tests/harbours.rs", "todo.md"]
+            }
           ],
           "asks": [
             {
@@ -50,39 +113,171 @@
                 ]
               }
             }
-          ]
-        },
-        {
-          "id": "speed-up-search",
-          "title": "Speed up search",
-          "agent": { "id": "claude", "name": "Claude Code", "says": "Claude", "model": "Opus 5.6" },
-          "when": "9m",
-          "state": "at_work",
-          "says": "Changes the search",
-          "talk": [
-            { "yours": "The search takes two seconds. Make it faster." },
-            { "reply": "It reads the whole timetable again with every letter you type.", "begins": true },
-            { "steps": { "says": "Explored 6 files, 3 searches", "after": "14 s" } },
-            { "reply": "Before I change it I need to know one thing." },
-            { "steps": { "says": "Edited 2 files, ran 1 command", "after": "19 s" } }
           ],
-          "asks": [
+          "model": "GPT-6",
+          "computer": "Mini PC",
+          "then": [
             {
-              "question": {
-                "question": "What should the search find?",
-                "choices": [
-                  { "says": "Stops only", "note": "The shortest list, and the fastest." },
-                  { "says": "Stops and routes", "note": "A route shows all of its stops." },
-                  { "says": "In your own words", "note": "Write your answer." }
+              "at_work": {
+                "says": "Brings 48 sailings into the database",
+                "after": "3 s",
+                "inner": [{ "verb": "Runs", "what": "cargo run -- import data/winter.csv --write" }]
+              }
+            }
+          ],
+          "talk": [
+            { "yours": "Bring in the winter timetable. It starts on Monday." },
+            { "reply": "The new file has 48 sailings, six more than in the summer.", "begins": true },
+            {
+              "steps": {
+                "says": "Explored 6 files, 3 searches",
+                "after": "14 s",
+                "inner": [
+                  { "verb": "Read", "what": "import.rs" },
+                  { "verb": "Read", "what": "time.rs" },
+                  { "verb": "Read", "what": "rows.rs" },
+                  { "verb": "Read", "what": "winter.csv" },
+                  { "verb": "Read", "what": "summer.csv" },
+                  { "verb": "Read", "what": "README.md" },
+                  { "verb": "Searched", "what": "“ends_with”", "result": "4 found" },
+                  { "verb": "Searched", "what": "“lines()”", "result": "11 found" },
+                  { "verb": "Searched", "what": "“newline”", "result": "7 found" }
+                ]
+              }
+            },
+            { "reply": "Every line can be read. Next I bring them into the database." },
+            {
+              "steps": {
+                "says": "Edited 2 files, ran 1 command",
+                "after": "19 s",
+                "inner": [
+                  {
+                    "verb": "Edited",
+                    "what": "csv.rs",
+                    "change": {
+                      "file": "src/csv.rs",
+                      "added": 2,
+                      "removed": 3,
+                      "lines": [
+                        { "number": 42, "kind": "same", "code": "for line in text.lines() {" },
+                        { "number": 43, "kind": "removed", "code": "  if !line.ends_with('\\n') {" },
+                        { "number": 44, "kind": "removed", "code": "    continue;" },
+                        { "number": 45, "kind": "removed", "code": "  }" },
+                        { "number": 43, "kind": "added", "code": "  let line = line.trim_end();" },
+                        { "number": 44, "kind": "added", "code": "  if line.is_empty() { continue }" },
+                        { "number": 45, "kind": "same", "code": "  rows.push(parse(line)?);" },
+                        { "number": 46, "kind": "same", "code": "}" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Edited",
+                    "what": "csv_rows.rs",
+                    "change": {
+                      "file": "tests/csv_rows.rs",
+                      "added": 13,
+                      "removed": 2,
+                      "lines": [
+                        { "number": 58, "kind": "same", "code": "  assert_eq!(rows.len(), 48);" },
+                        { "number": 59, "kind": "same", "code": "}" },
+                        { "number": 60, "kind": "same", "code": "" },
+                        { "number": 61, "kind": "removed", "code": "// TODO: a file that ends" },
+                        { "number": 62, "kind": "removed", "code": "// without a newline" },
+                        { "number": 61, "kind": "added", "code": "#[test]" },
+                        { "number": 62, "kind": "added", "code": "fn no_newline() {" },
+                        { "number": 63, "kind": "added", "code": "  let text = include_str!(\"without-newline.csv\");" },
+                        { "number": 64, "kind": "added", "code": "  let rows = rows(text);" },
+                        { "number": 65, "kind": "added", "code": "  assert_eq!(rows.len(), 49);" },
+                        { "number": 66, "kind": "added", "code": "  assert_eq!(rows[48].route, \"Skerry-North\");" },
+                        { "number": 67, "kind": "added", "code": "}" },
+                        { "number": 68, "kind": "added", "code": "" },
+                        { "number": 69, "kind": "added", "code": "#[test]" },
+                        { "number": 70, "kind": "added", "code": "fn only_a_header() {" },
+                        { "number": 71, "kind": "added", "code": "  assert!(rows(\"route,leaves\").is_empty());" },
+                        { "number": 72, "kind": "added", "code": "}" },
+                        { "number": 73, "kind": "added", "code": "" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Ran",
+                    "what": "cargo test import",
+                    "result": "1 failed, 9 s",
+                    "failed": true,
+                    "output": "running 3 tests\ntest import::empty_file ... ok\ntest import::header_only ... ok\ntest import::no_newline ... FAILED\n\nassertion `left == right` failed\n  left: 48\n right: 49\n\ntest result: FAILED. 2 passed; 1 failed",
+                    "ended": "1 failed, after 9 s in ferry-times"
+                  }
                 ]
               }
             }
           ]
         },
         {
+          "id": "speed-up-search",
+          "title": "Speed up search",
+          "agent": "claude",
+          "when": "9m",
+          "state": "at_work",
+          "says": "Changes the search",
+          "asks": [
+            {
+              "questions": [
+                {
+                  "question": "What should the search find?",
+                  "choices": [
+                    { "says": "Stops only", "note": "The shortest list, and the fastest." },
+                    { "says": "Stops and routes", "note": "A route shows all of its stops." }
+                  ]
+                },
+                {
+                  "question": "Which cases should the tests cover?",
+                  "several": true,
+                  "choices": [
+                    { "says": "Names with a hyphen", "note": "Such as Skerry-North" },
+                    { "says": "Names with accents", "note": "Typed with them or without" },
+                    { "says": "Two stops of the same name" }
+                  ]
+                },
+                {
+                  "question": "Should old links go on working?",
+                  "choices": [
+                    { "says": "Yes, all of them", "note": "They lead to the new search." },
+                    { "says": "No", "note": "Nobody has saved one, as far as the log says." }
+                  ]
+                }
+              ]
+            }
+          ],
+          "model": "Opus 5.6",
+          "computer": "STUDIO",
+          "then": [{ "at_work": { "says": "Edits search.rs", "after": "4 s", "inner": [{ "verb": "Edits", "what": "search.rs" }] } }],
+          "talk": [
+            { "yours": "The search takes two seconds. Make it faster." },
+            { "reply": "It reads the whole timetable again with every letter you type.", "begins": true },
+            {
+              "steps": {
+                "says": "Explored 6 files, 3 searches",
+                "after": "14 s",
+                "inner": [
+                  { "verb": "Read", "what": "search.rs" },
+                  { "verb": "Read", "what": "stops.rs" },
+                  { "verb": "Read", "what": "routes.rs" },
+                  { "verb": "Read", "what": "page.rs" },
+                  { "verb": "Read", "what": "stops.json" },
+                  { "verb": "Read", "what": "README.md" },
+                  { "verb": "Searched", "what": "“ends_with”", "result": "4 found" },
+                  { "verb": "Searched", "what": "“lines()”", "result": "11 found" },
+                  { "verb": "Searched", "what": "“newline”", "result": "7 found" }
+                ]
+              }
+            },
+            { "reply": "Before I change it I need to know a few things." }
+          ]
+        },
+        {
           "id": "csv-row-missing",
           "title": "CSV row missing",
-          "agent": { "id": "claude", "name": "Claude Code", "says": "Claude", "model": "Opus 5.6" },
+          "agent": "claude",
           "when": "now",
           "state": "at_work",
           "says": "Running the tests",
@@ -90,16 +285,118 @@
             {
               "branch": "csv-row-missing",
               "commits": 2,
-              "lost": ["src/import/csv.rs", "tests/csv_rows.rs", "notes.md", "README.md", "data/short.csv", "data/without-newline.csv", "src/import/line.rs"]
+              "lost": [
+                "src/import/csv.rs",
+                "tests/csv_rows.rs",
+                "notes.md",
+                "README.md",
+                "data/short.csv",
+                "data/without-newline.csv",
+                "src/import/line.rs"
+              ]
             }
           ],
+          "model": "Opus 5.6",
+          "computer": "Mini PC",
           "talk": [
             { "yours": "The import loses the last row. Find out why and fix it." },
             { "reply": "I’ll read the issue and see how the import goes through its lines.", "begins": true },
-            { "steps": { "says": "Explored 6 files, 3 searches", "after": "14 s" } },
+            {
+              "steps": {
+                "says": "Explored 6 files, 3 searches",
+                "after": "14 s",
+                "inner": [
+                  { "verb": "Read", "what": "csv.rs" },
+                  { "verb": "Read", "what": "csv_rows.rs" },
+                  { "verb": "Read", "what": "import.rs" },
+                  { "verb": "Read", "what": "main.rs" },
+                  { "verb": "Read", "what": "short.csv" },
+                  { "verb": "Read", "what": "README.md" },
+                  { "verb": "Searched", "what": "“ends_with”", "result": "4 found" },
+                  { "verb": "Searched", "what": "“lines()”", "result": "11 found" },
+                  { "verb": "Searched", "what": "“newline”", "result": "7 found" }
+                ]
+              }
+            },
             { "reply": "The loop only keeps lines that end with a newline. I’ll take that check out and add a test." },
-            { "steps": { "says": "Edited 2 files, ran 1 command", "after": "19 s" } },
-            { "at_work": { "says": "Runs the tests of the import", "after": "7 s" } },
+            {
+              "steps": {
+                "says": "Edited 2 files, ran 1 command",
+                "after": "19 s",
+                "inner": [
+                  {
+                    "verb": "Edited",
+                    "what": "csv.rs",
+                    "change": {
+                      "file": "src/csv.rs",
+                      "added": 2,
+                      "removed": 3,
+                      "lines": [
+                        { "number": 42, "kind": "same", "code": "for line in text.lines() {" },
+                        { "number": 43, "kind": "removed", "code": "  if !line.ends_with('\\n') {" },
+                        { "number": 44, "kind": "removed", "code": "    continue;" },
+                        { "number": 45, "kind": "removed", "code": "  }" },
+                        { "number": 43, "kind": "added", "code": "  let line = line.trim_end();" },
+                        { "number": 44, "kind": "added", "code": "  if line.is_empty() { continue }" },
+                        { "number": 45, "kind": "same", "code": "  rows.push(parse(line)?);" },
+                        { "number": 46, "kind": "same", "code": "}" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Edited",
+                    "what": "csv_rows.rs",
+                    "change": {
+                      "file": "tests/csv_rows.rs",
+                      "added": 13,
+                      "removed": 2,
+                      "lines": [
+                        { "number": 58, "kind": "same", "code": "  assert_eq!(rows.len(), 48);" },
+                        { "number": 59, "kind": "same", "code": "}" },
+                        { "number": 60, "kind": "same", "code": "" },
+                        { "number": 61, "kind": "removed", "code": "// TODO: a file that ends" },
+                        { "number": 62, "kind": "removed", "code": "// without a newline" },
+                        { "number": 61, "kind": "added", "code": "#[test]" },
+                        { "number": 62, "kind": "added", "code": "fn no_newline() {" },
+                        { "number": 63, "kind": "added", "code": "  let text = include_str!(\"without-newline.csv\");" },
+                        { "number": 64, "kind": "added", "code": "  let rows = rows(text);" },
+                        { "number": 65, "kind": "added", "code": "  assert_eq!(rows.len(), 49);" },
+                        { "number": 66, "kind": "added", "code": "  assert_eq!(rows[48].route, \"Skerry-North\");" },
+                        { "number": 67, "kind": "added", "code": "}" },
+                        { "number": 68, "kind": "added", "code": "" },
+                        { "number": 69, "kind": "added", "code": "#[test]" },
+                        { "number": 70, "kind": "added", "code": "fn only_a_header() {" },
+                        { "number": 71, "kind": "added", "code": "  assert!(rows(\"route,leaves\").is_empty());" },
+                        { "number": 72, "kind": "added", "code": "}" },
+                        { "number": 73, "kind": "added", "code": "" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Ran",
+                    "what": "cargo test import",
+                    "result": "1 failed, 9 s",
+                    "failed": true,
+                    "output": "running 3 tests\ntest import::empty_file ... ok\ntest import::header_only ... ok\ntest import::no_newline ... FAILED\n\nassertion `left == right` failed\n  left: 48\n right: 49\n\ntest result: FAILED. 2 passed; 1 failed",
+                    "ended": "1 failed, after 9 s in ferry-times"
+                  }
+                ]
+              }
+            },
+            {
+              "at_work": {
+                "says": "Runs the tests of the import",
+                "after": "7 s",
+                "inner": [
+                  {
+                    "verb": "Runs",
+                    "what": "cargo test import",
+                    "output": "running 3 tests\ntest import::empty_file ... ok",
+                    "ended": "Has run for 7 s in ferry-times"
+                  }
+                ]
+              }
+            },
             {
               "plan": [
                 { "says": "Keep the last line", "state": "done" },
@@ -113,25 +410,179 @@
         {
           "id": "broken-links",
           "title": "Broken links",
-          "agent": { "id": "codex", "name": "Codex", "says": "Codex", "model": "GPT-6" },
+          "agent": "codex",
           "when": "1h",
           "state": "answered",
+          "model": "GPT-6",
+          "computer": "STUDIO",
           "talk": [
             { "yours": "Some links on the page of the harbours lead nowhere." },
-            { "steps": { "says": "Edited 2 files, ran 4 commands", "after": "41 s" } },
-            { "reply": "Four links were broken. Three pages have moved, and one is gone for good, so I took that link out.", "begins": true }
+            {
+              "steps": {
+                "says": "Edited 2 files, ran 4 commands",
+                "after": "41 s",
+                "inner": [
+                  {
+                    "verb": "Edited",
+                    "what": "harbours.html",
+                    "change": {
+                      "file": "pages/harbours.html",
+                      "added": 3,
+                      "removed": 4,
+                      "lines": [
+                        { "number": 30, "kind": "same", "code": "<ul>" },
+                        { "number": 31, "kind": "removed", "code": "  <li><a href=\"/skerry\">Skerry</a></li>" },
+                        { "number": 32, "kind": "removed", "code": "  <li><a href=\"/north\">North</a></li>" },
+                        { "number": 33, "kind": "removed", "code": "  <li><a href=\"/old-quay\">Old Quay</a></li>" },
+                        { "number": 34, "kind": "removed", "code": "  <li><a href=\"/isle\">Isle</a></li>" },
+                        { "number": 31, "kind": "added", "code": "  <li><a href=\"/harbours/skerry\">Skerry</a></li>" },
+                        { "number": 32, "kind": "added", "code": "  <li><a href=\"/harbours/north\">North</a></li>" },
+                        { "number": 33, "kind": "added", "code": "  <li><a href=\"/harbours/isle\">Isle</a></li>" },
+                        { "number": 34, "kind": "same", "code": "</ul>" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Edited",
+                    "what": "links.rs",
+                    "change": {
+                      "file": "tests/links.rs",
+                      "added": 1,
+                      "removed": 1,
+                      "lines": [
+                        { "number": 12, "kind": "same", "code": "pub fn rows(text: &str) -> Vec<Row> {" },
+                        { "number": 13, "kind": "removed", "code": "  let old_0 = before(text);" },
+                        { "number": 13, "kind": "added", "code": "  let new_0 = after(text);" },
+                        { "number": 14, "kind": "same", "code": "}" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Ran",
+                    "what": "cargo test links",
+                    "result": "1 passed, 6 s",
+                    "failed": false,
+                    "output": "running 1 test\ntest links::all_lead_somewhere ... ok",
+                    "ended": "1 passed, after 6 s in ferry-times"
+                  },
+                  {
+                    "verb": "Ran",
+                    "what": "cargo test",
+                    "result": "214 passed, 31 s",
+                    "failed": false,
+                    "output": "running 214 tests\n....................................\n\ntest result: ok. 214 passed; 0 failed",
+                    "ended": "214 passed, after 31 s in ferry-times"
+                  },
+                  {
+                    "verb": "Ran",
+                    "what": "cargo clippy",
+                    "result": "22 s",
+                    "failed": false,
+                    "output": "    Checking ferry-times v0.4.0\n    Finished `dev` profile in 21.60s",
+                    "ended": "Done after 22 s in ferry-times"
+                  },
+                  {
+                    "verb": "Ran",
+                    "what": "cargo fmt",
+                    "result": "1 s",
+                    "failed": false,
+                    "output": "",
+                    "ended": "Done after 1 s in ferry-times"
+                  }
+                ]
+              }
+            },
+            {
+              "reply": "Four links were broken. Three pages have moved, and one is gone for good, so I took that link out.",
+              "begins": true
+            }
           ]
         },
         {
           "id": "search-in-header",
           "title": "Search in header",
-          "agent": { "id": "deepseek", "name": "DeepSeek", "says": "DeepSeek", "model": "V4 Pro" },
+          "agent": "deepseek",
           "when": "2d",
           "state": "quiet",
           "says": "Moved, and the tests pass",
+          "model": "V4 Pro",
+          "computer": "STUDIO",
           "talk": [
             { "yours": "Move the search into the header." },
-            { "steps": { "says": "Edited 3 files, ran 2 commands", "after": "52 s" } },
+            {
+              "steps": {
+                "says": "Edited 3 files, ran 2 commands",
+                "after": "52 s",
+                "inner": [
+                  {
+                    "verb": "Edited",
+                    "what": "header.html",
+                    "change": {
+                      "file": "pages/header.html",
+                      "added": 3,
+                      "removed": 1,
+                      "lines": [
+                        { "number": 12, "kind": "same", "code": "pub fn rows(text: &str) -> Vec<Row> {" },
+                        { "number": 13, "kind": "removed", "code": "  let old_0 = before(text);" },
+                        { "number": 13, "kind": "added", "code": "  let new_0 = after(text);" },
+                        { "number": 14, "kind": "added", "code": "  let new_1 = after(text);" },
+                        { "number": 15, "kind": "added", "code": "  let new_2 = after(text);" },
+                        { "number": 16, "kind": "same", "code": "}" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Edited",
+                    "what": "start.html",
+                    "change": {
+                      "file": "pages/start.html",
+                      "added": 0,
+                      "removed": 3,
+                      "lines": [
+                        { "number": 12, "kind": "same", "code": "pub fn rows(text: &str) -> Vec<Row> {" },
+                        { "number": 13, "kind": "removed", "code": "  let old_0 = before(text);" },
+                        { "number": 14, "kind": "removed", "code": "  let old_1 = before(text);" },
+                        { "number": 15, "kind": "removed", "code": "  let old_2 = before(text);" },
+                        { "number": 13, "kind": "same", "code": "}" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Edited",
+                    "what": "page.rs",
+                    "change": {
+                      "file": "src/page.rs",
+                      "added": 2,
+                      "removed": 2,
+                      "lines": [
+                        { "number": 12, "kind": "same", "code": "pub fn rows(text: &str) -> Vec<Row> {" },
+                        { "number": 13, "kind": "removed", "code": "  let old_0 = before(text);" },
+                        { "number": 14, "kind": "removed", "code": "  let old_1 = before(text);" },
+                        { "number": 13, "kind": "added", "code": "  let new_0 = after(text);" },
+                        { "number": 14, "kind": "added", "code": "  let new_1 = after(text);" },
+                        { "number": 15, "kind": "same", "code": "}" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Ran",
+                    "what": "cargo test",
+                    "result": "214 passed, 31 s",
+                    "failed": false,
+                    "output": "running 214 tests\n....................................\n\ntest result: ok. 214 passed; 0 failed",
+                    "ended": "214 passed, after 31 s in ferry-times"
+                  },
+                  {
+                    "verb": "Ran",
+                    "what": "cargo clippy",
+                    "result": "22 s",
+                    "failed": false,
+                    "output": "    Checking ferry-times v0.4.0\n    Finished `dev` profile in 21.60s",
+                    "ended": "Done after 22 s in ferry-times"
+                  }
+                ]
+              }
+            },
             { "reply": "Moved, and the tests pass. On a narrow page it is a symbol that opens the field.", "begins": true }
           ]
         },
@@ -139,14 +590,10 @@
           "id": "stop-search",
           "title": "Stop search",
           "is_new": true,
-          "agent": { "id": "claude", "name": "Claude Code", "says": "Claude", "model": "Opus 5.6" },
+          "agent": "claude",
           "when": "now",
           "state": "at_work",
           "says": "Writes the list of stops",
-          "talk": [
-            { "yours": "Let people find a stop while they type." },
-            { "steps": { "says": "Explored 9 files, 2 searches", "after": "21 s" } }
-          ],
           "asks": [
             {
               "plan": {
@@ -160,24 +607,508 @@
                 ]
               }
             }
+          ],
+          "model": "Opus 5.6",
+          "computer": "Mini PC",
+          "then": [
+            {
+              "at_work": { "says": "Writes the list of stops", "after": "2 s", "inner": [{ "verb": "Edits", "what": "stops.json" }] }
+            }
+          ],
+          "talk": [
+            { "yours": "Let people find a stop while they type." },
+            {
+              "steps": {
+                "says": "Explored 9 files, 2 searches",
+                "after": "21 s",
+                "inner": [
+                  { "verb": "Read", "what": "search.rs" },
+                  { "verb": "Read", "what": "stops.rs" },
+                  { "verb": "Read", "what": "routes.rs" },
+                  { "verb": "Read", "what": "page.rs" },
+                  { "verb": "Read", "what": "stops.json" },
+                  { "verb": "Read", "what": "harbours.rs" },
+                  { "verb": "Read", "what": "time.rs" },
+                  { "verb": "Read", "what": "main.rs" },
+                  { "verb": "Read", "what": "README.md" },
+                  { "verb": "Searched", "what": "“fn find”", "result": "2 found" },
+                  { "verb": "Searched", "what": "“stops”", "result": "31 found" }
+                ]
+              }
+            }
           ]
         }
       ]
     },
     {
       "name": "photo-sorter",
+      "on": [{ "computer": "STUDIO", "says": "On main" }],
       "chats": [
         {
           "id": "heic-photo-dates",
           "title": "HEIC photo dates",
-          "agent": { "id": "claude", "name": "Claude Code", "says": "Claude", "model": "Opus 5.6" },
+          "agent": "claude",
           "when": "1d",
           "state": "quiet",
           "says": "Reads the dates of 212 photos",
+          "model": "Opus 5.6",
+          "computer": "STUDIO",
           "talk": [
             { "yours": "Photos of the iPhone are sorted by the wrong date." },
-            { "steps": { "says": "Edited 1 file, ran 2 commands", "after": "33 s" } },
-            { "reply": "It reads the dates of 212 photos from the pictures themselves now, and no longer from the files.", "begins": true }
+            {
+              "steps": {
+                "says": "Edited 1 file, ran 2 commands",
+                "after": "33 s",
+                "inner": [
+                  {
+                    "verb": "Edited",
+                    "what": "dates.py",
+                    "change": {
+                      "file": "sorter/dates.py",
+                      "added": 4,
+                      "removed": 2,
+                      "lines": [
+                        { "number": 18, "kind": "same", "code": "def taken(path):" },
+                        { "number": 19, "kind": "removed", "code": "  stat = os.stat(path)" },
+                        { "number": 20, "kind": "removed", "code": "  return stat.st_mtime" },
+                        { "number": 19, "kind": "added", "code": "  with open_heif(path) as picture:" },
+                        { "number": 20, "kind": "added", "code": "    exif = picture.getexif()" },
+                        { "number": 21, "kind": "added", "code": "  said = exif.get(DATE_TAKEN)" },
+                        { "number": 22, "kind": "added", "code": "  return parse(said) if said else None" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Ran",
+                    "what": "pytest",
+                    "result": "20 passed, 4 s",
+                    "failed": false,
+                    "output": "....................\n20 passed in 4.11s",
+                    "ended": "20 passed, after 4 s in photo-sorter"
+                  },
+                  {
+                    "verb": "Ran",
+                    "what": "ruff check",
+                    "result": "1 s",
+                    "failed": false,
+                    "output": "All checks passed!",
+                    "ended": "Done after 1 s in photo-sorter"
+                  }
+                ]
+              }
+            },
+            {
+              "reply": "It reads the dates of 212 photos from the pictures themselves now, and no longer from the files.",
+              "begins": true
+            }
+          ]
+        },
+        {
+          "id": "skip-duplicate-photos",
+          "title": "Skip duplicate photos",
+          "agent": "codex",
+          "model": "GPT-6",
+          "computer": "STUDIO",
+          "when": "3d",
+          "state": "quiet",
+          "says": "Compares what is in the pictures",
+          "talk": [
+            { "yours": "The same photo is copied twice if its name differs." },
+            {
+              "steps": {
+                "says": "Edited 2 files, ran 1 command",
+                "after": "24 s",
+                "inner": [
+                  {
+                    "verb": "Edited",
+                    "what": "copy.py",
+                    "change": {
+                      "file": "sorter/copy.py",
+                      "added": 3,
+                      "removed": 1,
+                      "lines": [
+                        { "number": 12, "kind": "same", "code": "pub fn rows(text: &str) -> Vec<Row> {" },
+                        { "number": 13, "kind": "removed", "code": "  let old_0 = before(text);" },
+                        { "number": 13, "kind": "added", "code": "  let new_0 = after(text);" },
+                        { "number": 14, "kind": "added", "code": "  let new_1 = after(text);" },
+                        { "number": 15, "kind": "added", "code": "  let new_2 = after(text);" },
+                        { "number": 16, "kind": "same", "code": "}" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Edited",
+                    "what": "test_copy.py",
+                    "change": {
+                      "file": "tests/test_copy.py",
+                      "added": 6,
+                      "removed": 0,
+                      "lines": [
+                        { "number": 12, "kind": "same", "code": "pub fn rows(text: &str) -> Vec<Row> {" },
+                        { "number": 13, "kind": "added", "code": "  let new_0 = after(text);" },
+                        { "number": 14, "kind": "added", "code": "  let new_1 = after(text);" },
+                        { "number": 15, "kind": "added", "code": "  let new_2 = after(text);" },
+                        { "number": 16, "kind": "added", "code": "  let new_3 = after(text);" },
+                        { "number": 17, "kind": "added", "code": "  let new_4 = after(text);" },
+                        { "number": 18, "kind": "added", "code": "  let new_5 = after(text);" },
+                        { "number": 19, "kind": "same", "code": "}" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Ran",
+                    "what": "pytest",
+                    "result": "22 passed, 4 s",
+                    "failed": false,
+                    "output": "......................\n22 passed in 4.30s",
+                    "ended": "22 passed, after 4 s in photo-sorter"
+                  }
+                ]
+              }
+            },
+            { "reply": "It compares what is in the pictures now. 31 of your 212 were there twice.", "begins": true }
+          ]
+        },
+        {
+          "id": "rename-photos-by-date",
+          "title": "Rename photos by date",
+          "agent": "claude",
+          "model": "Sonnet 5.6",
+          "computer": "STUDIO",
+          "when": "3w",
+          "state": "quiet",
+          "says": "Names are days now",
+          "is_archived": true,
+          "talk": [
+            { "yours": "Name each photo after the day it was taken." },
+            {
+              "steps": {
+                "says": "Edited 1 file, ran 1 command",
+                "after": "18 s",
+                "inner": [
+                  {
+                    "verb": "Edited",
+                    "what": "names.py",
+                    "change": {
+                      "file": "sorter/names.py",
+                      "added": 5,
+                      "removed": 2,
+                      "lines": [
+                        { "number": 12, "kind": "same", "code": "pub fn rows(text: &str) -> Vec<Row> {" },
+                        { "number": 13, "kind": "removed", "code": "  let old_0 = before(text);" },
+                        { "number": 14, "kind": "removed", "code": "  let old_1 = before(text);" },
+                        { "number": 13, "kind": "added", "code": "  let new_0 = after(text);" },
+                        { "number": 14, "kind": "added", "code": "  let new_1 = after(text);" },
+                        { "number": 15, "kind": "added", "code": "  let new_2 = after(text);" },
+                        { "number": 16, "kind": "added", "code": "  let new_3 = after(text);" },
+                        { "number": 17, "kind": "added", "code": "  let new_4 = after(text);" },
+                        { "number": 18, "kind": "same", "code": "}" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Ran",
+                    "what": "pytest",
+                    "result": "15 passed, 3 s",
+                    "failed": false,
+                    "output": "...............\n15 passed in 3.02s",
+                    "ended": "15 passed, after 3 s in photo-sorter"
+                  }
+                ]
+              }
+            },
+            { "reply": "A photo is called 2026-12-01-1 now, and the next one of that day 2026-12-01-2.", "begins": true }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "notes-site",
+      "on": [{ "computer": "STUDIO", "says": "On main" }],
+      "chats": [
+        {
+          "id": "feed-breaks-off",
+          "title": "Feed breaks off",
+          "agent": "claude",
+          "model": "Opus 5.6",
+          "computer": "STUDIO",
+          "when": "3h",
+          "state": "quiet",
+          "says": "Gave up after an error",
+          "then": [{ "at_work": { "says": "Tries it once more", "after": "1 s", "inner": [] } }],
+          "talk": [
+            { "yours": "The feed ends after ten notes. Find out why and fix it." },
+            { "reply": "I’ll read how the feed is written.", "begins": true },
+            {
+              "steps": {
+                "says": "Explored 3 files",
+                "after": "8 s",
+                "inner": [
+                  { "verb": "Read", "what": "feed.js" },
+                  { "verb": "Read", "what": "notes.js" },
+                  { "verb": "Read", "what": "feed.xml" }
+                ]
+              }
+            },
+            { "reply": "It stops at the first note without a date. I’ll let it go on and add a test." },
+            {
+              "steps": {
+                "says": "Edited 2 files, ran 1 command",
+                "after": "19 s",
+                "inner": [
+                  {
+                    "verb": "Edited",
+                    "what": "feed.js",
+                    "change": {
+                      "file": "src/feed.js",
+                      "added": 2,
+                      "removed": 3,
+                      "lines": [
+                        { "number": 12, "kind": "same", "code": "pub fn rows(text: &str) -> Vec<Row> {" },
+                        { "number": 13, "kind": "removed", "code": "  let old_0 = before(text);" },
+                        { "number": 14, "kind": "removed", "code": "  let old_1 = before(text);" },
+                        { "number": 15, "kind": "removed", "code": "  let old_2 = before(text);" },
+                        { "number": 13, "kind": "added", "code": "  let new_0 = after(text);" },
+                        { "number": 14, "kind": "added", "code": "  let new_1 = after(text);" },
+                        { "number": 15, "kind": "same", "code": "}" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Edited",
+                    "what": "feed.js",
+                    "change": {
+                      "file": "test/feed.js",
+                      "added": 9,
+                      "removed": 0,
+                      "lines": [
+                        { "number": 12, "kind": "same", "code": "pub fn rows(text: &str) -> Vec<Row> {" },
+                        { "number": 13, "kind": "added", "code": "  let new_0 = after(text);" },
+                        { "number": 14, "kind": "added", "code": "  let new_1 = after(text);" },
+                        { "number": 15, "kind": "added", "code": "  let new_2 = after(text);" },
+                        { "number": 16, "kind": "added", "code": "  let new_3 = after(text);" },
+                        { "number": 17, "kind": "added", "code": "  let new_4 = after(text);" },
+                        { "number": 18, "kind": "added", "code": "  let new_5 = after(text);" },
+                        { "number": 19, "kind": "added", "code": "  let new_6 = after(text);" },
+                        { "number": 20, "kind": "added", "code": "  let new_7 = after(text);" },
+                        { "number": 21, "kind": "added", "code": "  let new_8 = after(text);" },
+                        { "number": 22, "kind": "same", "code": "}" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Ran",
+                    "what": "npm test",
+                    "result": "41 passed, 6 s",
+                    "failed": false,
+                    "output": "tests 41\npass 41\nfail 0",
+                    "ended": "41 passed, after 6 s in notes-site"
+                  }
+                ]
+              }
+            },
+            { "broke": { "failed": "API Error: Repeated 529 Overloaded errors." } }
+          ]
+        },
+        {
+          "id": "old-notes",
+          "title": "Old notes as pages",
+          "agent": "claude",
+          "model": "Opus 5.6",
+          "computer": "STUDIO",
+          "when": "5h",
+          "state": "quiet",
+          "says": "At its limit until 16:00",
+          "then": [
+            {
+              "at_work": { "says": "Goes on with the titles", "after": "1 s", "inner": [{ "verb": "Edits", "what": "titles.js" }] }
+            }
+          ],
+          "talk": [
+            { "yours": "Make a page of each old note, with its first line as the title." },
+            { "reply": "There are 340 of them, and 12 have no first line.", "begins": true },
+            {
+              "steps": {
+                "says": "Edited 2 files, ran 1 command",
+                "after": "19 s",
+                "inner": [
+                  {
+                    "verb": "Edited",
+                    "what": "pages.js",
+                    "change": {
+                      "file": "src/pages.js",
+                      "added": 7,
+                      "removed": 1,
+                      "lines": [
+                        { "number": 12, "kind": "same", "code": "pub fn rows(text: &str) -> Vec<Row> {" },
+                        { "number": 13, "kind": "removed", "code": "  let old_0 = before(text);" },
+                        { "number": 13, "kind": "added", "code": "  let new_0 = after(text);" },
+                        { "number": 14, "kind": "added", "code": "  let new_1 = after(text);" },
+                        { "number": 15, "kind": "added", "code": "  let new_2 = after(text);" },
+                        { "number": 16, "kind": "added", "code": "  let new_3 = after(text);" },
+                        { "number": 17, "kind": "added", "code": "  let new_4 = after(text);" },
+                        { "number": 18, "kind": "added", "code": "  let new_5 = after(text);" },
+                        { "number": 19, "kind": "added", "code": "  let new_6 = after(text);" },
+                        { "number": 20, "kind": "same", "code": "}" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Edited",
+                    "what": "titles.js",
+                    "change": {
+                      "file": "src/titles.js",
+                      "added": 4,
+                      "removed": 0,
+                      "lines": [
+                        { "number": 12, "kind": "same", "code": "pub fn rows(text: &str) -> Vec<Row> {" },
+                        { "number": 13, "kind": "added", "code": "  let new_0 = after(text);" },
+                        { "number": 14, "kind": "added", "code": "  let new_1 = after(text);" },
+                        { "number": 15, "kind": "added", "code": "  let new_2 = after(text);" },
+                        { "number": 16, "kind": "added", "code": "  let new_3 = after(text);" },
+                        { "number": 17, "kind": "same", "code": "}" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Ran",
+                    "what": "npm run build",
+                    "result": "3 s",
+                    "failed": false,
+                    "output": "340 pages in 2.1 s",
+                    "ended": "Done after 3 s in notes-site"
+                  }
+                ]
+              }
+            },
+            { "broke": { "limit": { "until": "16:00", "next": "Client" } } }
+          ]
+        },
+        {
+          "id": "print-departures",
+          "title": "Print departures",
+          "agent": "codex",
+          "model": "GPT-6.3-Astra",
+          "computer": "STUDIO",
+          "when": "4d",
+          "state": "quiet",
+          "says": "Shows how to print them",
+          "talk": [
+            { "yours": "How do I print the first departures myself?" },
+            { "reply": "read_rows takes any buffered reader. This prints the first five of harbour.csv:", "begins": true },
+            {
+              "code": "let file = BufReader::new(File::open(\"harbour.csv\")?);\nfor row in read_rows(file)?.iter().take(5) {\n    println!(\"{} leaves at {}\", row.route, row.leaves);\n}",
+              "language": "rust"
+            },
+            { "reply": "Save it as examples/departures.rs and run it in the project folder:" },
+            { "code": "cargo run --example departures", "language": "sh" }
+          ]
+        },
+        {
+          "id": "harbour-page",
+          "title": "Harbour page",
+          "agent": "claude",
+          "model": "Opus 5.6",
+          "computer": "STUDIO",
+          "when": "5d",
+          "state": "quiet",
+          "says": "Found where the row gets lost",
+          "talk": [
+            {
+              "yours": "Left the printed one, right our page. The last ferry at 19:05 is missing.",
+              "pictures": ["printed", "page"]
+            },
+            { "begins": true },
+            {
+              "steps": {
+                "says": "Explored 3 files",
+                "after": "8 s",
+                "inner": [
+                  { "verb": "Read", "what": "harbour.html" },
+                  { "verb": "Read", "what": "rows.js" },
+                  { "verb": "Read", "what": "harbour.csv" }
+                ]
+              }
+            },
+            { "reply": "The page stops at 17:20. The row for 19:05 is in the file, so it gets lost when the page is built." }
+          ]
+        },
+        {
+          "id": "photos-on-the-start-page",
+          "title": "Photos on the start page",
+          "agent": "deepseek",
+          "model": "V4 Pro",
+          "computer": "STUDIO",
+          "when": "6w",
+          "state": "quiet",
+          "says": "They stand below the newest note",
+          "is_archived": true,
+          "talk": [
+            { "yours": "Show the last three photos on the start page." },
+            {
+              "steps": {
+                "says": "Edited 2 files, ran 1 command",
+                "after": "27 s",
+                "inner": [
+                  {
+                    "verb": "Edited",
+                    "what": "start.js",
+                    "change": {
+                      "file": "src/start.js",
+                      "added": 8,
+                      "removed": 2,
+                      "lines": [
+                        { "number": 12, "kind": "same", "code": "pub fn rows(text: &str) -> Vec<Row> {" },
+                        { "number": 13, "kind": "removed", "code": "  let old_0 = before(text);" },
+                        { "number": 14, "kind": "removed", "code": "  let old_1 = before(text);" },
+                        { "number": 13, "kind": "added", "code": "  let new_0 = after(text);" },
+                        { "number": 14, "kind": "added", "code": "  let new_1 = after(text);" },
+                        { "number": 15, "kind": "added", "code": "  let new_2 = after(text);" },
+                        { "number": 16, "kind": "added", "code": "  let new_3 = after(text);" },
+                        { "number": 17, "kind": "added", "code": "  let new_4 = after(text);" },
+                        { "number": 18, "kind": "added", "code": "  let new_5 = after(text);" },
+                        { "number": 19, "kind": "added", "code": "  let new_6 = after(text);" },
+                        { "number": 20, "kind": "added", "code": "  let new_7 = after(text);" },
+                        { "number": 21, "kind": "same", "code": "}" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Edited",
+                    "what": "start.css",
+                    "change": {
+                      "file": "src/start.css",
+                      "added": 11,
+                      "removed": 0,
+                      "lines": [
+                        { "number": 12, "kind": "same", "code": "pub fn rows(text: &str) -> Vec<Row> {" },
+                        { "number": 13, "kind": "added", "code": "  let new_0 = after(text);" },
+                        { "number": 14, "kind": "added", "code": "  let new_1 = after(text);" },
+                        { "number": 15, "kind": "added", "code": "  let new_2 = after(text);" },
+                        { "number": 16, "kind": "added", "code": "  let new_3 = after(text);" },
+                        { "number": 17, "kind": "added", "code": "  let new_4 = after(text);" },
+                        { "number": 18, "kind": "added", "code": "  let new_5 = after(text);" },
+                        { "number": 19, "kind": "added", "code": "  let new_6 = after(text);" },
+                        { "number": 20, "kind": "added", "code": "  let new_7 = after(text);" },
+                        { "number": 21, "kind": "added", "code": "  let new_8 = after(text);" },
+                        { "number": 22, "kind": "added", "code": "  let new_9 = after(text);" },
+                        { "number": 23, "kind": "added", "code": "  let new_10 = after(text);" },
+                        { "number": 24, "kind": "same", "code": "}" }
+                      ]
+                    }
+                  },
+                  {
+                    "verb": "Ran",
+                    "what": "npm run build",
+                    "result": "3 s",
+                    "failed": false,
+                    "output": "341 pages in 2.2 s",
+                    "ended": "Done after 3 s in notes-site"
+                  }
+                ]
+              }
+            },
+            { "reply": "They stand below the newest note, and on a phone one above the other.", "begins": true }
           ]
         }
       ]

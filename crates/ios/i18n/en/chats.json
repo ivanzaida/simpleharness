@@ -2,9 +2,27 @@
   "title": "Chats",
   "needs_you": "Needs You",
   "search": "Search",
+  "close_search": "Close the search",
   "settings": "Settings",
   "new": "New Chat",
-  "nothing": "No chat has this name.",
+  "nothing": "No chat or project has these words in its name. What was said in chats isn’t searched.",
+  "archived": "{{project}}, archived",
+  "place": "{{project}} · {{computer}}",
+  "computers": {
+    "one": "{{count}} computer",
+    "other": "{{count}} computers"
+  },
+  "loading": "Loading Chats",
+  "from_one": "From {{computer}}.",
+  "from_two": "From {{first}} and {{second}}.",
+  "from_many": {
+    "one": "From {{count}} computer.",
+    "other": "From {{count}} computers."
+  },
+  "no_chats": "No Chats Yet",
+  "no_chats_text": "Begin one here with the button below, or at your computer.",
+  "no_projects": "No Projects Yet",
+  "no_projects_text": "Add a project at your computer first. Then you can begin a chat here.",
   "wants_command": "Wants to run a command",
   "wants_change": "Wants to change a file",
   "has_question": "Has a question",

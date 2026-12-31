@@ -693,6 +693,24 @@ impl Screen {
     self.tap_at(x, y);
   }
 
+  /// For a field in a sheet, whose bounds are not where it stands.
+  #[track_caller]
+  pub fn begins_to_write_in(&mut self, id: &str) {
+    match self.tree.get_element_by_id_mut(id) {
+      Some(mut element) => element.focus(),
+      None => self.lacks(id),
+    }
+    self.turn();
+    self.key("End");
+  }
+
+  #[track_caller]
+  pub fn hold_with_finger(&mut self, id: &str) {
+    let (x, y) = self.bounds(id).center();
+    self.tree.touch_long_press(x, y);
+    self.turn();
+  }
+
   pub fn tap_at(&mut self, x: f32, y: f32) {
     self.pressed += Duration::from_secs(2);
     self.tree.set_press_clock(Some(self.pressed));

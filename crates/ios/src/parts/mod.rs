@@ -1,9 +1,16 @@
+pub mod attach;
 pub mod bar;
 pub mod buttons;
+pub mod card;
+pub mod code;
+pub mod dictate;
+pub mod menu;
 pub mod message_box;
 pub mod rows;
 pub mod sheet;
+pub mod steps;
 pub mod talk;
+pub mod waiting;
 
 use lurq::app::ctx::Ctx;
 use lurq::app::theme::TypographyStyle;
@@ -17,8 +24,8 @@ use lurq::ui::{Picture, PictureFit};
 use simpleharness_ui::theme::Shade;
 
 use crate::look::{glass, is_dark, symbol};
+use crate::made_up::Photo;
 
-const PICTURE: &[u8] = include_bytes!("../../made_up/picture.jpg");
 pub const ALL: Dimension = Dimension::Pct(100.0);
 
 pub trait OnGlass: Into<Element> {
@@ -66,13 +73,24 @@ pub fn field(ctx: &Ctx, id: &str, text: Signal<String>, hint: &str, size: impl I
     .id(id)
 }
 
-pub fn made_up_picture(side: f32) -> Element {
-  let picture = Picture::from_bytes(PICTURE)
+pub fn photo(of: Photo, width: f32, height: f32) -> Picture {
+  let bytes: &'static [u8] = match of {
+    Photo::Printed => include_bytes!("../../made_up/printed.jpg"),
+    Photo::Page => include_bytes!("../../made_up/page.jpg"),
+  };
+  Picture::from_bytes(bytes)
     .bare(true)
     .decorative(true)
     .fit(PictureFit::Cover)
-    .size_px(side, side);
-  Row::new().size(side, side).rounded(12.0).clip().child(picture).into()
+    .size_px(width, height)
+}
+
+/// Wide and high, in points.
+pub fn size_of(of: Photo) -> (f32, f32) {
+  match of {
+    Photo::Printed => (804.0, 1072.0),
+    Photo::Page => (696.0, 1000.0),
+  }
 }
 
 pub fn agent_mark(ctx: &Ctx, agent: &str, size: f32) -> Element {
@@ -81,7 +99,7 @@ pub fn agent_mark(ctx: &Ctx, agent: &str, size: f32) -> Element {
     "deepseek" => "deepseek",
     "codex" if is_dark(ctx) => "codex-on-dark",
     "codex" => "codex-on-light",
-    _ => "bot",
+    _ => return symbol("globe").size(size).color(Shade::Soft).into(),
   };
   symbol(name).size(size).color(Shade::Text).into()
 }

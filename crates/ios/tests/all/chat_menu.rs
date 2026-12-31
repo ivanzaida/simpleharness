@@ -1,6 +1,6 @@
 use simpleharness_ui::screen::Screen;
 
-use crate::support::{keyboard_comes, opens, presses};
+use crate::support::{keyboard_comes, last_sent, opens, presses, searches};
 
 const TOO_LONG: &str = " in the header of every page of the ferry times";
 
@@ -64,9 +64,7 @@ fn iphone_renames_a_chat() {
 
   presses(&mut screen, "back");
   assert!(screen.shows("Search in header again!!"));
-  screen.click("search");
-  screen.write("again!!");
-  screen.settle();
+  searches(&mut screen, "again!!");
   assert!(screen.is_there("chat-search-in-header"));
 }
 
@@ -78,8 +76,7 @@ fn iphone_keeps_what_was_begun_to_write_while_a_chat_is_renamed() {
   renames(&mut screen);
   presses(&mut screen, "rename-cancel");
   presses(&mut screen, "send");
-  let sent = phone.live("search-in-header").sent.get_untracked();
-  assert_eq!(sent[0].text, "Make it wider.");
+  assert_eq!(last_sent(&phone, "search-in-header"), "Make it wider.");
 }
 
 #[test]
@@ -103,9 +100,7 @@ fn iphone_archives_a_chat_and_brings_it_back() {
   presses(&mut screen, "menu-archive");
   assert!(screen.shows("Chats"));
   assert!(!screen.is_there("chat-search-in-header"));
-  screen.click("search");
-  screen.write("header");
-  screen.settle();
+  searches(&mut screen, "header");
   presses(&mut screen, "chat-search-in-header");
   presses(&mut screen, "more");
   assert!(!screen.is_there("menu-archive"));
@@ -152,9 +147,7 @@ fn iphone_asks_before_it_deletes_a_chat() {
   presses(&mut screen, "delete-chat");
   assert!(screen.shows("Chats"));
   assert!(!screen.is_there("chat-search-in-header"));
-  screen.click("search");
-  screen.write("header");
-  screen.settle();
+  searches(&mut screen, "header");
   assert!(!screen.is_there("chat-search-in-header"));
 }
 

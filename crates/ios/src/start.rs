@@ -7,7 +7,7 @@ use tokio::runtime::Builder;
 
 use crate::frame::Frame;
 use crate::look;
-use crate::phone::Phone;
+use crate::phone::Connection;
 
 pub const TEXTS: Texts = texts!("en": "chats", "connect", "phone_settings", "sheets", "talk");
 
@@ -29,6 +29,6 @@ pub fn window() {
   i18n::fall_back_on_english(&app, |fault| tracing::warn!("{fault}"));
   let mut tree = Tree::new();
   tree.set_render_engine_factory(|| Box::new(WgpuRenderEngine::new()));
-  tree.mount_root::<Frame>(&mut app, Phone::new());
+  tree.mount_root::<Frame>(&mut app, Connection::new());
   WinitWindow::new(app, tree).run();
 }

@@ -17,24 +17,34 @@ pub const BUBBLE: f32 = 20.0;
 pub const GROUP: f32 = 26.0;
 pub const SHEET: f32 = 38.0;
 pub const PRESSED: f32 = 0.6;
+pub const NOT_NOW: f32 = 0.5;
 pub const WHITE: Color = Color::new(255, 255, 255, 255);
 const WRAPPED: f32 = 1.3;
 const CODE_WRAPPED: f32 = 1.5;
 
 const SYMBOLS: &str = "lucide";
 const SYMBOL: &[(&str, char)] = &[
-  ("archive-restore", '\u{e2cd}'),
+  ("audio-lines", '\u{e55a}'),
+  ("bell", '\u{e059}'),
+  ("camera", '\u{e064}'),
+  ("camera-off", '\u{e065}'),
   ("circle-help", '\u{e082}'),
+  ("corner-up-left", '\u{e0a7}'),
   ("flashlight", '\u{e0d3}'),
+  ("hand", '\u{e1d7}'),
+  ("images", '\u{e5c4}'),
+  ("loader", '\u{e109}'),
+  ("message-square", '\u{e117}'),
   ("mic", '\u{e118}'),
   ("monitor", '\u{e11d}'),
   ("monitor-smartphone", '\u{e3a2}'),
   ("moon", '\u{e11e}'),
+  ("qr-code", '\u{e1df}'),
   ("scan-face", '\u{e371}'),
-  ("scan-line", '\u{e258}'),
+  ("server", '\u{e153}'),
+  ("server-off", '\u{e1ea}'),
+  ("share", '\u{e155}'),
   ("shield-question", '\u{e40e}'),
-  ("unplug", '\u{e45d}'),
-  ("wifi-off", '\u{e1af}'),
 ];
 /// The theme follows the iPhone by itself, and its one `codex` would keep the colour of the other look.
 const LOGO: &[(&str, &str)] = &[
@@ -56,11 +66,12 @@ pub enum Size {
   SubheadStrong,
   Footnote,
   Command,
+  CommandSmall,
   Code,
 }
 
 impl Size {
-  pub const ALL: [Self; 12] = [
+  pub const ALL: [Self; 13] = [
     Self::LargeTitle,
     Self::Title2,
     Self::Title3,
@@ -72,6 +83,7 @@ impl Size {
     Self::SubheadStrong,
     Self::Footnote,
     Self::Command,
+    Self::CommandSmall,
     Self::Code,
   ];
 
@@ -88,6 +100,7 @@ impl Size {
       Self::SubheadStrong => ["phone-subhead-strong", "phone-subhead-strong-wrapped"],
       Self::Footnote => ["phone-footnote", "phone-footnote-wrapped"],
       Self::Command => ["phone-command", "phone-command-wrapped"],
+      Self::CommandSmall => ["phone-command-small", "phone-command-small-wrapped"],
       Self::Code => ["phone-code", "phone-code-wrapped"],
     }
   }
@@ -100,7 +113,7 @@ impl Size {
       Self::Body | Self::BodyMedium | Self::BodyStrong => 17.0,
       Self::Command => 16.0,
       Self::Subhead | Self::SubheadMedium | Self::SubheadStrong => 15.0,
-      Self::Footnote => 13.0,
+      Self::Footnote | Self::CommandSmall => 13.0,
       Self::Code => 12.0,
     }
   }
@@ -109,13 +122,15 @@ impl Size {
     match self {
       Self::LargeTitle | Self::Title2 | Self::Title3 | Self::BodyStrong | Self::SubheadStrong => FontWeight::SemiBold,
       Self::BodyMedium | Self::SubheadMedium => FontWeight::Medium,
-      Self::Body | Self::Subhead | Self::Footnote | Self::Command | Self::Code => FontWeight::Normal,
+      Self::Body | Self::Subhead | Self::Footnote | Self::Command | Self::CommandSmall | Self::Code => {
+        FontWeight::Normal
+      }
     }
   }
 
   fn of_the_desktop(self) -> Type {
     match self {
-      Self::Command | Self::Code => Type::Code,
+      Self::Command | Self::CommandSmall | Self::Code => Type::Code,
       _ => Type::Body,
     }
   }

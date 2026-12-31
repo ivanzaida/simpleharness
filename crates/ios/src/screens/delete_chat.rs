@@ -7,12 +7,12 @@ use lurq::node::Element;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::theme::Shade;
 
-use super::chat_menu::Menu;
+use super::chat::Opened;
 use crate::look::{BUBBLE, MARGIN, PRESSED, Size, TOUCH, line, symbol, wrapped};
 use crate::made_up::Worktree;
 use crate::parts::ALL;
 use crate::parts::buttons::{prominent, quiet};
-use crate::parts::sheet::sheet;
+use crate::parts::sheet::{Inside, most, sheet};
 use crate::phone::Now;
 use crate::stubs::Stub;
 
@@ -26,7 +26,7 @@ pub struct DeleteSheet {
 }
 
 impl Component for DeleteSheet {
-  type Props = Menu;
+  type Props = Opened;
 
   fn create(_ctx: &mut Ctx) -> Self {
     Self {
@@ -35,11 +35,10 @@ impl Component for DeleteSheet {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Menu { shown, deletes, .. } = ctx.props::<Menu>().clone();
+    let Opened { shown, deletes, .. } = ctx.props::<Opened>().clone();
     let shows_all = self.shows_all.clone();
     let navigator = ctx.navigator();
-    let title = |ctx: &mut Ctx| Words::of(ctx).t("sheets.delete.title");
-    sheet(ctx, deletes.clone(), false, title, move |ctx| {
+    sheet(ctx, deletes.clone(), false, move |ctx| {
       let words = Words::of(ctx);
       let (_, chat) = shown.chat();
       let now = shown.phone.now(chat);
@@ -53,7 +52,7 @@ impl Component for DeleteSheet {
       let goes = what_goes(&words, worktrees, works);
       parts.push(wrapped(&goes, Size::Subhead, Shade::Soft).width(ALL).into());
       parts.extend(lost(&words, worktrees, &shows_all));
-      let most = (ctx.window().logical_height() - AROUND_THE_MIDDLE).max(TOUCH);
+      let most = most(ctx, AROUND_THE_MIDDLE);
       let middle = Column::new().width(ALL).spacing(12.0).with_children(parts);
       let middle = ScrollVertical::new(middle)
         .id("delete-middle")
@@ -73,7 +72,12 @@ impl Component for DeleteSheet {
         }
       });
       let both = Column::new().width(ALL).spacing(10.0).child(cancel).child(delete);
-      (vec![middle.into()], both.into())
+      Inside {
+        title: words.t("sheets.delete.title"),
+        back: None,
+        parts: vec![middle.into()],
+        last: both.into(),
+      }
     })
   }
 }

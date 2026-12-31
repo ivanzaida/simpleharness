@@ -1471,7 +1471,7 @@ permissions by the app's signature and its name `dev.lurq.simpleharness`, so nei
 Not in the first version, and drawn on the pages `iPhone - Components` and `iPhone - Screens`. The app is one more window onto the
 runner of your computer, built with lurq: agents, files and keys stay on the computer.
 
-The crate `ios` has these screens, in the simulator only and with made-up chats, but those for connecting as they were before the relay.
+The crate `ios` has these screens, in the simulator only and with made-up chats.
 Whatever does nothing in them yet is listed in `docs/ios-stubs.md`.
 
 The app connects over the relay, see "Relay", which also says how notices come. It only looks at first, and the screens for writing,
