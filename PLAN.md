@@ -1410,9 +1410,9 @@ permissions by the app's signature and its name `dev.lurq.simpleharness`, so nei
 Not in the first version, and drawn on the pages `iPhone - Components` and `iPhone - Screens`. The app is one more window onto the
 runner of your computer, built with lurq: agents, files and keys stay on the computer.
 
-The phone begins with the page that the relay gives it, see "Relay". That takes the place of what is said here of the Wi-Fi, of connecting
-and of notices. The screens for writing, allowing, answering and planning are what its second step is made from. Whether there is an
-app of its own after that is open.
+The app connects over the relay, see "Relay". That takes the place of what is said here of the Wi-Fi, of connecting and of notices. It only
+looks at first, and the screens for writing, allowing, answering and planning are what its second step is made from. There is no page in a
+browser beside it.
 
 - **Only in your own Wi-Fi.** Nothing goes over a server of ours. What is sent is encrypted there as well. The page `Phone` in the
   settings of the computer turns it on; it is off at first, and then the runner does not listen on the network.
@@ -1438,10 +1438,10 @@ everywhere: to see on the phone who works on what while they are away from the P
 - **It only passes on.** Each device connects to it by itself, so no port is opened at home. What the devices say is encrypted from one to
   the other: the relay sees which device is there, when, and how much it says, but no chat, no code and no name of a project.
 - **The encryption is post-quantum**, so that what somebody records today can't be read with a quantum computer later. X25519 and ML-KEM-768
-  are used together, and both have to be broken. Two devices that can't do both don't connect: there is no way back to X25519 alone. The text
-  of a notice is encrypted once more by us, for the encryption of web push is not post-quantum.
-- **What that leaves open:** the phone gets its page from the relay, so whoever has taken over the server could give it another page. That is
-  accepted for a server of one's own, and only an app would close it.
+  are used together, and both have to be broken. Two devices that can't do both don't connect: there is no way back to X25519 alone. The same
+  holds for the TLS around it. The text of a notice is encrypted by us as well.
+- **Only our own programs connect.** The phone has an app of its own. The relay gives out no page and refuses a browser, so whoever has taken
+  over the server can't give the phone anything that runs there.
 - **It keeps no chat.** What was said lies on the computer where the chat works, and is read from there each time: the last entries first,
   older ones as one scrolls up, the output of a command and pictures only when they are opened. After a break only what is new comes. The
   relay keeps the devices, their public keys and where their notices go, and whoever loses that only connects the devices anew.
@@ -1450,8 +1450,7 @@ everywhere: to see on the phone who works on what while they are away from the P
   first device, and a new one whenever that has expired, as long as no device is connected. A command on the server makes one at any
   time, for whoever has lost all devices.
 - **The address** is typed nowhere twice. A line such as `relay.kim.dev/418206` holds the address and a code. It is pasted on the page
-  `Devices` of a computer, together with a name for that computer. A phone scans a QR code, which only opens the page, and types the
-  code there, for a page on the Home Screen of an iPhone knows nothing of what was open in the browser.
+  `Devices` of a computer, together with a name for that computer. The app on a phone scans it as a QR code, or it is typed there.
 - **A code** works once and for 10 minutes, and the relay lets nobody try many. The two devices make their keys from it in such a way that the
   relay learns neither the code nor the keys, with a known method for short codes and none of our own.
   That method need not be post-quantum: whoever breaks it later learns a code that is used up, and no chat.
@@ -1467,8 +1466,9 @@ everywhere: to see on the phone who works on what while they are away from the P
 - **It may only look at first.** What a phone may do is chosen on a computer and kept by each runner, so neither the phone nor the relay can
   get around it. Allowing, answering, stopping and writing are the second step.
   Until then a chat that waits shows what the agent wants, and says that it is answered at a computer.
-- **Notices** on the phone say that an agent needs you or is done. They go over the service of the maker of the phone, encrypted. On an
-  iPhone they need the page on the Home Screen, so it asks for that first, and for notices once it is connected.
+- **Notices** on the phone say that an agent needs you or is done. They go over the service of the maker of the phone, encrypted, and the app
+  opens them there. Apple takes them only from whoever has the key of the app's maker, which can't be on everybody's relay: who sends
+  them is still open.
 - **What it says to the phone is a format of its own**, small and able to grow, for a window and a runner have to be of the same version, and a
   phone must not break with every update.
 - **When the relay doesn't answer**, each computer works on as before, and only the others are out of sight.
