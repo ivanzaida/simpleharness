@@ -179,7 +179,7 @@ impl Component for Middle {
     };
     let panel = panel.child(now.chat(holds)).child(now.details(ctx, details));
     // Nobody misses those that come and go while there is no room for them, so nothing renders with them then.
-    let has_panes = desk.side.panes().with_untracked(|panes| !panes.is_empty());
+    let has_panes = desk.side.opened().with_untracked(|opened| opened.is_open);
     let has_hidden = has_panes && view == View::NewChat;
     let panes = mount_panes(ctx, &chat, stands, has_hidden);
     let over = [

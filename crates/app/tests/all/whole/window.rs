@@ -226,6 +226,14 @@ impl Window {
   }
 
   #[track_caller]
+  pub fn closes_the_file(&mut self) {
+    let crosses = self.ids("close-file-");
+    // What is drawn in it is named after it.
+    let cross = crosses.into_iter().min_by_key(String::len).expect("a file has a tab");
+    self.press(&cross);
+  }
+
+  #[track_caller]
   pub fn picks(&mut self, menu: &str, line: &str) {
     self.press(menu);
     self.picks_in_it(line);

@@ -27,6 +27,8 @@ fn held(stage: &Stage, width: u32) -> Screen<'_> {
   let mut screen = Screen::on(stage);
   screen.resize(width, SIZE.1);
   screen.open(CSV);
+  screen.desk.side.open(CHANGES);
+  screen.desk.side.put_away();
   screen.settle();
   screen.hold_still();
   screen
@@ -117,7 +119,7 @@ fn sliding_brings_a_pane_from_the_right_over_the_cards() {
   let stage = Stage::drawn();
   let mut screen = held(&stage, SIZE.0);
   let cards = screen.bounds("place-of-details");
-  presses(&mut screen, "title-bar-changes");
+  presses(&mut screen, "title-bar-panes");
   let begins = screen.bounds("place-of-panes");
   assert_eq!((begins.x, begins.width), (SIZE.0 as f32, 520.0));
   let mut before = page(&mut screen).1;
@@ -136,7 +138,7 @@ fn sliding_brings_a_pane_from_the_right_over_the_cards() {
   screen.after(Duration::ZERO);
   assert_eq!(at(&mut screen, "place-of-panes"), Some((1008.0, 1528.0)));
 
-  presses(&mut screen, "title-bar-changes");
+  presses(&mut screen, "title-bar-panes");
   assert!(!screen.is_there("place-of-panes"));
   assert_eq!(page(&mut screen).1, 1000.0);
   screen.after(LONG_ENOUGH);
@@ -155,7 +157,7 @@ fn sliding_brings_a_pane_from_the_right_over_the_cards() {
   assert_eq!(screen.bounds("place-of-details"), cards);
 
   let mut screen = held(&stage, SIZE.0);
-  presses(&mut screen, "title-bar-changes");
+  presses(&mut screen, "title-bar-panes");
   screen.after(LONG_ENOUGH);
   screen.picture_of_a_moment("sliding-pane");
 }
@@ -164,7 +166,7 @@ fn sliding_brings_a_pane_from_the_right_over_the_cards() {
 fn sliding_turns_round_from_where_it_is() {
   let stage = Stage::drawn();
   let mut screen = held(&stage, SIZE.0);
-  for (button, at_rest) in [(SIDEBAR, page(&mut screen)), ("title-bar-changes", page(&mut screen))] {
+  for (button, at_rest) in [(SIDEBAR, page(&mut screen)), ("title-bar-panes", page(&mut screen))] {
     presses(&mut screen, button);
     screen.after(LONG_ENOUGH);
     let before = page(&mut screen);
@@ -186,7 +188,7 @@ fn sliding_moves_both_sides_at_once() {
   presses(&mut screen, SIDEBAR);
   screen.after(FRAME * 2);
   let left = page(&mut screen).0;
-  presses(&mut screen, "title-bar-changes");
+  presses(&mut screen, "title-bar-panes");
   screen.after(FRAME * 2);
   let now = page(&mut screen);
   assert!(
@@ -199,7 +201,7 @@ fn sliding_moves_both_sides_at_once() {
 
   // Without room for the sidebar the pane takes its place, in one go.
   let mut screen = held(&stage, 1180);
-  presses(&mut screen, "title-bar-changes");
+  presses(&mut screen, "title-bar-panes");
   screen.after(LONG_ENOUGH);
   let now = page(&mut screen);
   assert!(
@@ -217,7 +219,7 @@ fn sliding_ends_and_draws_no_frame_more() {
   let stage = Stage::drawn();
   let mut screen = held(&stage, SIZE.0);
   screen.draws_in(SECOND);
-  for button in [SIDEBAR, DETAILS, "title-bar-changes", "title-bar-changes"] {
+  for button in [SIDEBAR, DETAILS, "title-bar-panes", "title-bar-panes"] {
     screen.click(button);
     let frames = screen.draws_in(SECOND);
     assert!(frames > 8, "{button}: {frames}");
@@ -249,7 +251,7 @@ fn sliding_over_the_page_moves_nothing_in_it() {
   for (width, button, over) in [
     (800, SIDEBAR, "sidebar-over"),
     (800, DETAILS, "details-over"),
-    (800, "title-bar-changes", "place-of-panes"),
+    (800, "title-bar-panes", "place-of-panes"),
   ] {
     let mut screen = held(&stage, width);
     let before = (page(&mut screen), screen.bounds("message-text"));
@@ -335,9 +337,9 @@ fn sliding_is_none_with_less_motion() {
   screen.reduce_motion();
   for (button, then) in [
     (SIDEBAR, (8.0, 1528.0)),
-    ("title-bar-changes", (8.0, 1000.0)),
+    ("title-bar-panes", (8.0, 1000.0)),
     (SIDEBAR, (268.0, 1000.0)),
-    ("title-bar-changes", (268.0, 1528.0)),
+    ("title-bar-panes", (268.0, 1528.0)),
   ] {
     screen.click(button);
     assert_eq!(page(&mut screen), then, "{button}");
@@ -413,7 +415,7 @@ fn sliding_wraps_the_text_once_and_keeps_the_line_one_reads() {
     screen.hold_still();
     let before = rows(&mut screen);
     assert!(!before.is_empty());
-    presses(&mut screen, "title-bar-changes");
+    presses(&mut screen, "title-bar-panes");
     let first = rows(&mut screen);
     let mut frames = Vec::new();
     for _ in 0..16 {
@@ -576,7 +578,10 @@ fn sliding_moves_nothing_for_a_pane_that_takes_the_place_of_another_over_the_cha
     stays(&mut screen, before, "one more");
     screen.desk.side.close(&CHANGES);
     screen.after(Duration::ZERO);
-    stays(&mut screen, before, "the last one closes");
+    stays(&mut screen, before, "the one from before");
+    screen.desk.side.put_away();
+    screen.after(Duration::ZERO);
+    stays(&mut screen, before, "all is put away");
     assert!(!screen.is_there("place-of-panes"));
 
     let stage = Stage::drawn();
@@ -599,6 +604,7 @@ fn sliding_moves_nothing_for_a_pane_that_takes_the_place_of_another_over_the_cha
 fn sliding_takes_a_page_of_the_browser_along() {
   let stage = Stage::with(scene::world_with(scene::csv_server_runs()));
   let mut screen = held(&stage, SIZE.0);
+  screen.desk.side.close(&CHANGES);
   let times = Url::parse("http://localhost:8080/").unwrap();
   screen.desk.show_beside(&times);
   screen.after(Duration::ZERO);

@@ -34,6 +34,7 @@ mod named;
 mod own_message;
 mod page;
 mod pane;
+mod pane_tabs;
 mod parts;
 mod pictures;
 mod plan;

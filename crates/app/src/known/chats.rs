@@ -129,10 +129,7 @@ pub fn show(known: &Known, place: Place, first_project: Option<String>) {
     Place::Chat(id) => list(known).change(|list| list.chat(*id, known)),
   };
   let number = chat.number.get_untracked();
-  known
-    .0
-    .side
-    .turn(before.here(), chat.here(), chat.project.get_untracked());
+  known.0.side.turn(before.here(), chat.here());
   if chat != before {
     let left = before.number.get_untracked();
     list(known).change(|list| list.turn(left, number));

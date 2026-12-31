@@ -12,7 +12,7 @@ use simpleharness_ui::theme::Space;
 
 use crate::desk::Desk;
 use crate::known::OpenChat;
-use crate::place::{OpenPane, Pane, Side};
+use crate::place::{Pane, Side};
 
 #[derive(Clone, PartialEq)]
 pub struct ChangesLineProps {
@@ -63,8 +63,8 @@ impl Component for ChangesLine {
 }
 
 fn is_said_beside(side: &Side) -> bool {
-  let (is_wanted, has_room, panes) = (side.details().get(), side.room().get().details, side.panes().get());
+  let (is_wanted, has_room, opened) = (side.details().get(), side.room().get().details, side.opened().get());
   // A proposed change stands in the same pane.
-  let is_open = |open: &OpenPane| matches!(open.pane, Pane::Changes { .. } | Pane::Proposed { .. });
-  (is_wanted && has_room && panes.is_empty()) || panes.iter().any(is_open)
+  let is_one = |shown: &Pane| matches!(shown, Pane::Changes { .. } | Pane::Proposed { .. });
+  (is_wanted && has_room && !opened.is_open) || opened.shown().is_some_and(is_one)
 }
