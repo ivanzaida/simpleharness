@@ -468,7 +468,7 @@ movement stays where it is.
 | `Side Pane` | the details and their states, the context of each agent; the side pane with its tabs: changes, files, background tasks, helpers, pages of the browser and the terminal, empty, being widened, together with the details and in a narrow window; the rules for both on `Item Sidebar`; the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 | `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
-| `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, the menu of a chat with renaming and deleting, its settings, two screens in the light theme |
+| `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, the menu of a chat with renaming and deleting, its settings, two screens in the light theme; choosing agent, model, effort, mode, project and computer; several questions, an answer of your own, a plan sent back, an approval put away; opened steps, messages that wait, a turn that failed, stopped or met a limit, a computer that is offline, pictures, dictation, code in a reply; the search, no chats yet and chats of two computers |
 | `Relay` | the relay, see "Relay": on the phone who works on what, a chat to look at, a notice, and what comes later; in the settings the page `Devices`, connecting to a relay and setting one up, adding and removing a device |
 | `Another Computer` | working on another computer, see "On another computer": projects of two computers in one list, choosing where a chat works, choosing and cloning a folder there, a chat there and the same one seen at that computer, a computer that is away or has an older version, a relay that doesn't answer, the agents of two computers |
 
@@ -1473,6 +1473,41 @@ allowing, answering and planning are what its second step is made from. There is
     be lost as there. If they are many, they scroll and the two buttons stay. A long path is cut at its start, so its file can be read,
     and a long name of a branch at its end.
   - After archiving or deleting you are back in the list. An archived chat is found with the search, and its menu has "Bring Back".
+- **Choosing agent and model** is a sheet: a search, what was used last, then all agents, and behind each its account, effort and models.
+  A touch on a model takes it and closes the sheet; another account only changes what stands there. Another effort counts at once for the
+  model that the chat has, and for any other with the touch on it. In a chat the sheet also has its mode; a new chat asks for that itself.
+  An agent that lists no models has a field for the name in their place. The search finds the models of all accounts, and its last row
+  takes the name as it was typed. An account that is signed out says so and has no models; one at its limit says when it is back, and its
+  models are grey. Whatever has only a few choices is a menu at its row: effort, mode, project, computer, edits of a plan, appearance. A
+  long one scrolls, and a long name in it is cut at its end.
+- **A new chat** asks for the computer only if the project is on more than one. If that one is offline, it says so and offers another; if
+  there is no other, it only says so. While you write, the choices fold into one row, in which a long name of the project is cut, and a
+  touch on it brings them back. "Start" is dimmed as long as nothing is written. If it fails, the reason stands above it and the text
+  stays.
+- **Several questions** come one at a time, with "2 of 3" in the title and "Back", "Skip" and "Next". A long one scrolls, and the buttons
+  stay. Where several answers fit, each has a box to tick. "In your own words" opens a field; there it goes on with "Done", what is ticked
+  stays, and your words stand in its row. With words in the field of a plan, "Start" becomes "Send Back". A field grows to six lines.
+- **Put away with the X**, an approval, a question or a plan is not answered: the agent waits, and a card above the message box leads back
+  to it. Only "Stop" ends it for good. If it is answered at a computer meanwhile, the sheet closes and the chat shows the answer.
+- **Steps** open in the chat as on the computer. A command with its output, or the change of a file, comes in a sheet. A long command is
+  cut at its end, its result never.
+- **While an agent works** what you send waits above the message box, and more than three of them scroll. The dots of a message have
+  "Steer", "Change" and "Don't Send"; "Steer" is missing if it is for another agent. A steered one says in the chat that the agent hasn't
+  read it yet, with "Change" and "Don't Send" behind its dots. "Change" takes a message into the box, and the X there leaves it as it was.
+  While you write, the box has "Stop" beside "Send".
+- **A message held down** has "Copy", and one of yours also "Change". Then the box says that all that came after it is removed once it is
+  sent, and what goes is dimmed. While an agent works, "Change" is dimmed with "Stop the agent first", as on the computer.
+- **A turn that broke off** says why in one card at its end, with "Try Again" or what mends the reason. At a limit it offers the next
+  account that is free: "Use Client" goes on with that one at once. A turn that you stopped has the same card in grey.
+- **Pictures** come from the photo library, the camera or a file. In the box each has a cross that takes it away, in the chat they stand
+  above the message and open with a touch. While you dictate, the words appear in the box, and the microphone ends it. If the app may not
+  use the photos or the microphone, it says so and leads to the settings of the iPhone, as with the camera.
+- **A computer that is offline:** its chat says since when and shows what it knew then, without a turning mark. "Try Again" doesn't wait
+  for the next attempt. What is written stays in the box and can't be sent.
+- **The list** fills as each computer answers; before the first one it says that it loads. Without a project it says that one is added at
+  a computer.
+- **The search** opens with the chats used last and finds chats and projects by their names, archived chats as well.
+- **With several computers** each chat names its own. A name or an address without room is cut at its end, never the label before it.
 - **What it cannot:** large changes, the browser, computer use, accounts, secrets, new projects.
 - **How it looks:** by Apple's Human Interface Guidelines, with our colours. Its text styles at their sizes, growing with the size set
   on the iPhone; touch targets of at least 44 by 44; glass only for bars, the message box and other controls above the content; sheets
@@ -1501,7 +1536,9 @@ everywhere: to see on the phone who works on what while they are away from the P
   first device, and a new one whenever that has expired, as long as no device is connected. A command on the server makes one at any
   time, for whoever has lost all devices.
 - **The address** is typed nowhere twice. A line such as `relay.kim.dev/418206` holds the address and a code. It is pasted on the page
-  `Devices` of a computer, together with a name for that computer. The app on a phone scans it as a QR code, or it is typed there.
+  `Devices` of a computer, together with a name for that computer. The app on a phone scans it as a QR code, or it is typed there. The phone
+  gets its name on the computer that added it, once it is connected, for iOS tells an app only "iPhone". Its menu on the page `Devices` has
+  "Rename".
 - **A code** works once and for 10 minutes, and the relay lets nobody try many. The two devices make their keys from it in such a way that the
   relay learns neither the code nor the keys, with a known method for short codes and none of our own.
   That method need not be post-quantum: whoever breaks it later learns a code that is used up, and no chat.
