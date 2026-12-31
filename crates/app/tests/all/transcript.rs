@@ -1964,6 +1964,9 @@ fn transcript_keeps_a_selection_while_a_long_message_unfolds() {
     while screen.focus().as_ref() != Some(&more) {
       screen.key("Tab");
     }
+    // Tab has led to what stands further up, and only at the end does the view go along.
+    screen.scroll("lines", 9000.0);
+    screen.settle();
     screen.key("Enter");
     screen.settle();
     let moved = stood.y - screen.bounds(&message).y;
