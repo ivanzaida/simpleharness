@@ -132,6 +132,7 @@ struct Plan {
   aim: Option<Aim>,
   marks: fn(&Hands, (f32, f32)),
   takes: Takes,
+  within: Duration,
   /// One after the other. Before the last there is nothing that counts as done.
   acts: Box<dyn Fn(Option<Spot>) -> Vec<Act> + Send + Sync>,
 }
@@ -139,14 +140,17 @@ struct Plan {
 impl Plan {
   fn of(does: &Does) -> Option<Self> {
     let types = |hands: &Hands, at| hands.does(marks::Does::Types, at);
+    let long = |within: Option<u64>| within.map_or(ACTING, Duration::from_millis);
     Some(match does.clone() {
-      Does::Click { on, twice } => Self {
+      Does::Click { on, twice, within } => Self {
+        within: long(within),
         aim: Some(Aim::Press(on)),
         marks: Hands::presses,
         takes: Takes::TheFocus,
         acts: Box::new(move |spot| spot.map(|spot| Act::Press { spot, twice }).into_iter().collect()),
       },
-      Does::Fill { on, text } => Self {
+      Does::Fill { on, text, within } => Self {
+        within: long(within),
         aim: Some(Aim::Field(on)),
         marks: types,
         takes: Takes::TheFocus,
@@ -157,7 +161,8 @@ impl Plan {
           presses.into_iter().chain([Act::Write { number, text }]).collect()
         }),
       },
-      Does::Press { on, keys } => Self {
+      Does::Press { on, keys, within } => Self {
+        within: long(within),
         aim: on.map(Aim::Focus),
         marks: types,
         takes: Takes::TheFocus,
@@ -166,7 +171,8 @@ impl Plan {
           vec![Act::Key { on, keys: keys.clone() }]
         }),
       },
-      Does::Choose { on, choice } => Self {
+      Does::Choose { on, choice, within } => Self {
+        within: long(within),
         aim: Some(Aim::List(on)),
         marks: Hands::presses,
         takes: Takes::TheFocus,
@@ -179,6 +185,7 @@ impl Plan {
         }),
       },
       Does::Scroll { right, down } => Self {
+        within: ACTING,
         aim: Some(Aim::Middle),
         marks: |hands, at| hands.does(marks::Does::Scrolls, at),
         takes: Takes::Nothing,
@@ -190,6 +197,12 @@ impl Plan {
       _ => return None,
     })
   }
+}
+
+#[derive(Clone, Copy)]
+struct Since {
+  began: Duration,
+  waited_for_person: Duration,
 }
 
 enum Tried {
@@ -422,16 +435,27 @@ impl Work {
     }
   }
 
+  fn begins_to_wait(&self) -> Since {
+    Since {
+      began: self.clock.passed(),
+      waited_for_person: self.waited_for_person,
+    }
+  }
+
+  fn left_of(&self, within: Duration, since: Since) -> Duration {
+    let waited = self.waited_for_person - since.waited_for_person;
+    let passed = (self.clock.passed() - since.began).saturating_sub(waited);
+    within.saturating_sub(passed)
+  }
+
   async fn awaits(&mut self, at: &At, reading: Reading, within: u64, is_so: impl Fn(&Read) -> bool) -> PageAnswer {
-    let (began, waited_before) = (self.clock.passed(), self.waited_for_person);
+    let since = self.begins_to_wait();
     loop {
       let read = self.reads(at, reading.clone()).await?;
       if is_so(&read) {
         return Ok(Said::Done(self.now(at, &read)));
       }
-      let waited = self.waited_for_person - waited_before;
-      let passed = (self.clock.passed() - began).saturating_sub(waited);
-      let left = Duration::from_millis(within).saturating_sub(passed);
+      let left = self.left_of(Duration::from_millis(within), since);
       if left.is_zero() {
         return Err(WhyNot::TooLate);
       }
@@ -440,16 +464,20 @@ impl Work {
   }
 
   async fn acts(&mut self, at: &At, plan: &Plan) -> PageAnswer {
-    let mut left = ACTING.as_millis() / AGAIN.as_millis();
+    // The first try can have waited for another agent.
+    let mut since = None;
     loop {
       match self.tries_to_act(at, plan).await? {
         Tried::Done => break,
         Tried::PersonCame => {}
-        Tried::NotYet(_) if left > 0 => {
-          left -= 1;
-          self.clock.after(AGAIN).await;
+        Tried::NotYet(why) => {
+          let since = *since.get_or_insert_with(|| self.begins_to_wait());
+          let left = self.left_of(plan.within, since);
+          if left.is_zero() {
+            return Err(self.has_failed(at, &why).await);
+          }
+          self.clock.after(AGAIN.min(left)).await;
         }
-        Tried::NotYet(why) => return Err(self.has_failed(at, &why).await),
       }
     }
     // It is done, wherever the page is now. What is there now is for the agent only once the person has left it.

@@ -386,22 +386,27 @@ fn all_that_is_done_in_a_page() -> Vec<Does> {
     Does::Click {
       on: words(),
       twice: true,
+      within: None,
     },
     Does::Fill {
       on: number(),
       text: "Ada \u{202e}\n".into(),
+      within: None,
     },
     Does::Press {
       on: None,
       keys: "Control+a".into(),
+      within: None,
     },
     Does::Press {
       on: Some(number()),
       keys: "Enter".into(),
+      within: None,
     },
     Does::Choose {
       on: number(),
       choice: "Blue".into(),
+      within: None,
     },
     Does::Scroll {
       right: 0.0,

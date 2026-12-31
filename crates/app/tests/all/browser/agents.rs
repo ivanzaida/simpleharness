@@ -45,6 +45,7 @@ fn click(number: u64) -> Does {
   Does::Click {
     on: On::Number(number),
     twice: false,
+    within: None,
   }
 }
 
@@ -368,6 +369,7 @@ fn browser_agent_moves_its_cursor_there_before_it_presses() {
   let fills = Does::Fill {
     on: On::Number(12),
     text: "Ada".into(),
+    within: None,
   };
   window.does((number, IMPORT), fills).unwrap();
   let writes = Act::Write {
@@ -556,6 +558,7 @@ fn browser_agent_does_nothing_more_of_a_fill_that_is_taken_over_in_the_middle() 
   let fill = Does::Fill {
     on: On::Number(12),
     text: "Ada".into(),
+    within: None,
   };
   page.pauses(true);
   let call = window.asks(&who("Codex"), Some((number, IMPORT)), fill);
@@ -856,6 +859,69 @@ fn browser_agent_says_why_nothing_was_done() {
   done(window.answers(waits));
 
   assert_eq!(window.does((number + 1000, IMPORT), look()), Err(WhyNot::Closed));
+}
+
+#[test]
+fn browser_agent_tries_for_as_long_as_the_script_wants() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  let all = |within: Option<u64>| {
+    let on = || On::Number(3);
+    [
+      Does::Click {
+        on: on(),
+        twice: false,
+        within,
+      },
+      Does::Fill {
+        on: on(),
+        text: "Ada".into(),
+        within,
+      },
+      Does::Press {
+        on: Some(on()),
+        keys: "Enter".into(),
+        within,
+      },
+      Does::Choose {
+        on: on(),
+        choice: "Blue".into(),
+        within,
+      },
+    ]
+  };
+  let covered = || Some(NotDone::NotYet("It is covered.".into()));
+  let is_covered = Err(WhyNot::Failed("It is covered.".into()));
+  page.finds_nothing(covered());
+  for within in [1_000, 15_000] {
+    for does in all(Some(within)) {
+      let began = stage.clock.passed();
+      assert_eq!(window.does((number, IMPORT), does.clone()), is_covered);
+      let passed = stage.clock.passed() - began;
+      let within = Duration::from_millis(within);
+      assert!(
+        (within..within + Duration::from_secs(1)).contains(&passed),
+        "{does:?}: {passed:?}"
+      );
+    }
+  }
+
+  for does in all(Some(15_000)) {
+    page.finds_nothing(covered());
+    let call = window.asks(&who("Codex"), Some((number, IMPORT)), does.clone());
+    window.screen.wait(Duration::from_secs(10));
+    window.has_no_answer(call);
+    window.screen.click("browser-take-over");
+    window.screen.wait(Duration::from_secs(1));
+    window.waits_for_the_person(call);
+    window.screen.wait(Duration::from_secs(100));
+    window.has_no_answer(call);
+    window.screen.click("browser-take-over");
+    window.screen.wait(Duration::from_secs(1));
+    window.has_no_answer(call);
+    page.finds_nothing(None);
+    done(window.answers(call));
+  }
 }
 
 #[test]

@@ -16,7 +16,8 @@ pub struct AllowedPage {
   pub site: String,
 }
 
-/// Each is done whole or not at all, and is answered once the page has come to rest.
+/// Each is done whole or not at all, and is answered once the page has come to rest. Times are in milliseconds. Where `within` can
+/// be left out, the window decides how long it tries, and answers after that with what was in the way.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Does {
@@ -31,27 +32,35 @@ pub enum Does {
   Click {
     on: On,
     twice: bool,
+    #[serde(default)]
+    within: Option<u64>,
   },
   Fill {
     on: On,
     text: String,
+    #[serde(default)]
+    within: Option<u64>,
   },
   /// As Playwright writes them: `Enter`, `Control+a`.
   Press {
     on: Option<On>,
     keys: String,
+    #[serde(default)]
+    within: Option<u64>,
   },
   /// By the words of the choice, or by its value.
   Choose {
     on: On,
     choice: String,
+    #[serde(default)]
+    within: Option<u64>,
   },
   /// In pixels of CSS.
   Scroll {
     right: f64,
     down: f64,
   },
-  /// Times are in milliseconds, and what does not come within them is [`WhyNot::TooLate`].
+  /// What does not come within its time is [`WhyNot::TooLate`].
   WaitForText {
     text: String,
     is_there: bool,
