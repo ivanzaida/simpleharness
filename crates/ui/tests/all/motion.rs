@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row, Text};
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::at_work::{self as drawn, AtWork, Does};
@@ -816,7 +816,7 @@ fn motion_is_none_in_a_line_whose_time_goes_on() {
 
 fn placed() -> (Screen, Signal<Shift>) {
   between(SIZE, Shift::default(), |_, shift| {
-    takes_a_place("it", shift, 0, bar("inside", BAR))
+    takes_a_place("it", shift, 0, &ElementRef::new(), bar("inside", BAR))
   })
 }
 

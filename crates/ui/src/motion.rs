@@ -420,10 +420,17 @@ struct Unfolded {
   is_still: bool,
   comes: Option<Shown>,
   shows_its_end: bool,
+  moves_unseen: bool,
   now: Option<ShownNow>,
 }
 
 impl Unfolds {
+  /// For what stands above the view, and moves what is in it.
+  pub fn moves_unseen(mut self) -> Self {
+    self.shown.moves_unseen = true;
+    self
+  }
+
   pub fn above(mut self, above: f32) -> Self {
     self.shown.above = above;
     self
@@ -520,7 +527,12 @@ impl Component for Unfolding {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let &Unfolded { above, is_still, .. } = ctx.props::<Unfolded>();
+    let &Unfolded {
+      above,
+      is_still,
+      moves_unseen,
+      ..
+    } = ctx.props::<Unfolded>();
     let is_still = is_still || ctx.reduced_motion();
     let inside = ctx.children().to_vec();
     let is_open = !inside.is_empty();
@@ -530,7 +542,7 @@ impl Component for Unfolding {
       .unwrap_or_else(PoisonError::into_inner)
       .replace(is_open);
     let turns = match was_open {
-      Some(was_open) => was_open != is_open && !is_still && self.moved.is_in_view(),
+      Some(was_open) => was_open != is_open && !is_still && (moves_unseen || self.moved.is_in_view()),
       None => self.comes.is_some() && is_open,
     };
     if turns {
@@ -925,10 +937,11 @@ pub struct Shift {
 }
 
 /// What is `inside` is taken anew only with another `version` or `shift`.
-pub fn takes_a_place(id: &str, shift: Shift, version: u64, inside: impl Into<Element>) -> Element {
+pub fn takes_a_place(id: &str, shift: Shift, version: u64, room: &ElementRef, inside: impl Into<Element>) -> Element {
   let place = Place {
     shift,
     version,
+    room: room.clone(),
     inside: inside.into(),
   };
   Element::component_keyed::<Placed>(id, place)
@@ -938,6 +951,7 @@ pub fn takes_a_place(id: &str, shift: Shift, version: u64, inside: impl Into<Ele
 struct Place {
   shift: Shift,
   version: u64,
+  room: ElementRef,
   inside: Element,
 }
 
@@ -986,7 +1000,9 @@ impl Component for Placed {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Place { shift, inside, .. } = ctx.props::<Place>().clone();
+    let Place {
+      shift, room, inside, ..
+    } = ctx.props::<Place>().clone();
     let Shift { times, by } = shift;
     let mut way = self.way.lock().unwrap_or_else(PoisonError::into_inner);
     let mut heard = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
@@ -998,6 +1014,7 @@ impl Component for Placed {
     Column::new()
       .width(ALL)
       .overflow_visible()
+      .ref_element(room)
       .offset(0.0, self.pixels.whole(way.shown))
       .child(inside)
   }
@@ -1032,6 +1049,7 @@ impl Fade {
 pub struct Fades {
   now: Arc<Mutex<Fade>>,
   frames: FrameCallback,
+  theme: Theme,
 }
 
 impl Fades {
@@ -1049,7 +1067,8 @@ impl Fades {
       !now.is_over()
     });
     frames.cancel();
-    Self { now, frames }
+    let theme = ctx.app_ref().theme().clone();
+    Self { now, frames, theme }
   }
 
   pub fn is_over(&self) -> bool {
@@ -1068,16 +1087,24 @@ impl Fades {
       times: now.times + 1,
       from,
       comes,
-      passed: Duration::ZERO,
+      passed: if self.theme.reduced_motion() {
+        LONGEST
+      } else {
+        Duration::ZERO
+      },
     };
-    self.frames.start();
+    if now.is_over() {
+      self.frames.cancel();
+    } else {
+      self.frames.start();
+    }
   }
 
-  pub(crate) fn on(&self, rows: Column, is_still: bool) -> Column {
+  pub(crate) fn on(&self, rows: Column) -> Column {
     let Fade { times, from, comes, .. } = *self.now.lock().unwrap_or_else(PoisonError::into_inner);
     // An animation begins with its element, so another one takes another element.
     let rows = rows.key(format!("fades:{times}")).inert(!comes);
-    if times == 0 || is_still {
+    if times == 0 || self.theme.reduced_motion() {
       return rows;
     }
     rows.animation(match comes {

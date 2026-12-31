@@ -166,6 +166,91 @@ fn sidebar_moves_nothing_under_the_pointer_by_what_happens_in_a_project_above() 
   assert_eq!(place(&mut screen, 1), 0.0, "the person has asked for it");
 }
 
+fn half_scrolled(stage: &Stage, down: f32) -> Screen<'_> {
+  let mut screen = held(stage);
+  screen.click(&format!("{}-show-more", project(PHOTO_SORTER)));
+  screen.settle();
+  screen.rest();
+  screen.scroll("sidebar", -10_000.0);
+  screen.scroll("sidebar", down);
+  screen.leave();
+  screen.rest();
+  screen
+}
+
+fn ferry_times_above_many() -> World {
+  let mut world = scene::world();
+  world.chats = many(FERRY_TIMES, 12).collect();
+  let below = |number| done(2000 + number, PHOTO_SORTER, "Below", DAY + number * MINUTE);
+  world.chats.extend((0..60).map(below));
+  world.seen.as_mut().unwrap().all_before = now();
+  world
+}
+
+#[test]
+fn sidebar_glides_in_sight_as_a_chat_comes_above_the_view() {
+  let stage = Stage::with(ferry_times_above_many());
+  let mut screen = half_scrolled(&stage, 6.0 * LINE);
+  let seen = [6, 7, 8].map(|place| chat(FIRST + place));
+  let places = |screen: &mut Screen| {
+    let rows = seen.each_ref().map(|id| screen.bounds(id).y);
+    (rows, screen.bounds(&project(PHOTO_SORTER)).y)
+  };
+  let (rows, below) = places(&mut screen);
+  assert!(screen.bounds(&chat(FIRST)).y < screen.bounds("sidebar-add").y);
+  writes(&stage, &mut screen, FIRST + 11);
+  assert_eq!(places(&mut screen), (rows, below), "it only begins");
+  screen.after(OPENS / 2);
+  let (half, _) = places(&mut screen);
+  is_between(half[0], rows[0], rows[0] + LINE);
+  stage.change(|world| world.chats.retain(|chat| chat.listed.id != FIRST + 11));
+  begins(&mut screen);
+  assert_eq!(places(&mut screen).0, half, "from where they are");
+  screen.rest();
+  assert_eq!(places(&mut screen), (rows, below));
+  rests(&mut screen);
+}
+
+#[test]
+fn sidebar_glides_in_sight_as_a_chat_far_above_the_view_goes_or_comes() {
+  let stage = Stage::with(ferry_times_above_many());
+  let mut screen = half_scrolled(&stage, 45.0 * LINE);
+  assert!(!screen.is_there(&chat(2003)) && !screen.is_there(&chat(2010)));
+  let seen = chat(2045);
+  let before = screen.bounds(&seen).y;
+  stage.change(|world| world.chats.retain(|chat| chat.listed.id != 2010));
+  begins(&mut screen);
+  assert_eq!(screen.bounds(&seen).y, before, "it only begins");
+  screen.after(FOLDS / 2);
+  is_between(screen.bounds(&seen).y, before, before - LINE);
+  screen.rest();
+  assert_eq!(screen.bounds(&seen).y, before - LINE);
+  let new = done(1, PHOTO_SORTER, "A new one", DAY + 3 * MINUTE + 1);
+  stage.change(|world| world.chats.push(new));
+  begins(&mut screen);
+  assert_eq!(screen.bounds(&seen).y, before - LINE, "it only begins");
+  screen.after(OPENS / 2);
+  is_between(screen.bounds(&seen).y, before - LINE, before);
+  screen.rest();
+  assert_eq!(screen.bounds(&seen).y, before);
+}
+
+#[test]
+fn sidebar_moves_a_chat_over_a_new_one_from_where_it_is() {
+  let stage = few(4);
+  let mut screen = held(&stage);
+  stage.wait(SECOND);
+  stage.change(|world| world.chats.push(done(1, FERRY_TIMES, "A new one", 0)));
+  begins(&mut screen);
+  screen.after(OPENS / 2);
+  let half = places(&mut screen, ALL);
+  writes(&stage, &mut screen, FOURTH);
+  let now = places(&mut screen, ALL);
+  assert!((now[3] - half[3]).abs() < 0.05, "{half:?} and then {now:?}");
+  screen.rest();
+  assert_eq!(places(&mut screen, ALL), [2.0, 3.0, 4.0, 0.0]);
+}
+
 #[test]
 fn sidebar_draws_no_frame_for_what_moves_out_of_sight() {
   let mut world = scene::world();
@@ -365,12 +450,15 @@ fn sidebar_moves_nothing_with_less_motion() {
   begins(&mut screen);
   assert_eq!([SECOND_ONE, THIRD].map(|id| place(&mut screen, id)), [1.0, 2.0]);
   let folder = project(FERRY_TIMES);
+  rests(&mut screen);
   screen.click(&format!("{folder}-show-more"));
   begins(&mut screen);
   assert_eq!(below(&mut screen), 14.0 * LINE);
+  assert!(screen.draws_in(SECOND) <= 1);
   screen.click(&format!("{folder}-show-less"));
   begins(&mut screen);
   assert_eq!(below(&mut screen), 11.0 * LINE);
+  assert!(screen.draws_in(SECOND) <= 1);
   screen.press_without_a_pointer(&folder);
   begins(&mut screen);
   assert_eq!((below(&mut screen), screen.turned(&folder)), (0.0, 0.0));

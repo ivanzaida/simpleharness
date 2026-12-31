@@ -4,7 +4,7 @@ use std::time::Duration;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row, Text};
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::controls::quiet;
@@ -202,7 +202,7 @@ impl Component for Tried {
           lines = [("Second", LINE), ("First", -LINE)];
         }
         let times = self.times.get();
-        let lines = lines.map(|(says, by)| takes_a_place(says, Shift { times, by }, 0, line(says)));
+        let lines = lines.map(|(says, by)| takes_a_place(says, Shift { times, by }, 0, &ElementRef::new(), line(says)));
         Column::new().width(ALL).with_children(lines).into()
       }
       Part::Reaches => {
