@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use simpleharness_link::chat::ChatId;
 
 use crate::known::lock;
+use crate::web::rules::OF_A_PROJECT;
 
 const FOLDER: &str = "chats";
 const BOOK: &str = "book.json";
@@ -31,24 +32,36 @@ pub struct Profiles {
 struct Own {
   /// What was last read, for a folder in which nothing can be read or written.
   book: Book,
+  /// What could not be written, until it can be.
+  missed: OfChats,
   /// Of all that this window has asked for. As long as one has the file, no other window deletes the profile.
   held: HashMap<String, Option<File>>,
   is_over: bool,
 }
 
+type OfChats = BTreeMap<String, Option<OfRunner>>;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 struct Book {
   /// By the name of the profile. A chat that has not begun has no number yet.
-  chats: BTreeMap<String, Option<OfRunner>>,
+  chats: OfChats,
   to_delete: BTreeSet<String>,
-  has_none_of_projects: bool,
+  /// All that were ever to be deleted, or each window would clear them again.
+  of_projects: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct OfRunner {
   computer: String,
   chat: ChatId,
+}
+
+#[derive(Clone, Copy)]
+struct Place<'a> {
+  folder: Option<&'a Path>,
+  /// Not while there is a book that cannot be read: a chat can stand in it that seems to have no profile.
+  may_delete: bool,
 }
 
 impl Profiles {
@@ -67,10 +80,9 @@ impl Profiles {
     }
   }
 
-  /// Without a number always a new one.
   pub fn of(&self, chat: Option<ChatId>) -> String {
     let chat = chat.map(|chat| self.numbered(chat));
-    self.change(|own, folder| {
+    self.change(|own, place| {
       let is_it = |of: &Option<OfRunner>| chat.is_some() && *of == chat;
       let there = own.book.chats.iter().find(|(_, of)| is_it(of));
       let name = match there {
@@ -81,7 +93,7 @@ impl Profiles {
           name
         }
       };
-      own.holds(&name, folder);
+      own.holds(&name, place.folder);
       name
     })
   }
@@ -103,7 +115,10 @@ impl Profiles {
 
   /// Those that nobody needs any more, also from before: a window can have been closed before they were deleted.
   pub fn without_a_chat(&self, is_there: impl Fn(ChatId) -> bool) -> Vec<String> {
-    self.change(|own, folder| {
+    self.change(|own, place| {
+      if !place.may_delete {
+        return Vec::new();
+      }
       let is_over = |(name, of): (&String, &Option<OfRunner>)| match of {
         Some(of) => of.computer == self.computer && !is_there(of.chat),
         None => !own.held.contains_key(name),
@@ -112,7 +127,7 @@ impl Profiles {
       let over: Vec<String> = over.into_iter().map(|(name, _)| name.clone()).collect();
       for name in over {
         own.held.remove(&name);
-        if folder.is_none_or(|folder| is_free(folder, &name)) {
+        if place.folder.is_none_or(|folder| is_free(folder, &name)) {
           own.book.chats.remove(&name);
           own.book.to_delete.insert(name);
         }
@@ -122,35 +137,39 @@ impl Profiles {
   }
 
   pub fn to_delete(&self) -> Vec<String> {
-    self.change(|own, _| own.book.to_delete.iter().cloned().collect())
+    self.change(|own, place| match place.may_delete {
+      true => own.book.to_delete.iter().cloned().collect(),
+      false => Vec::new(),
+    })
   }
 
   pub fn is_deleted(&self, name: &str) {
-    self.change(|own, folder| {
+    self.change(|own, place| {
       if own.book.to_delete.remove(name)
-        && let Some(folder) = folder
+        && let Some(folder) = place.folder
       {
         let _ = fs::remove_file(file_of(folder, name));
       }
     });
   }
 
-  /// One of a chat that stands nowhere, such as after somebody has deleted the book.
   pub fn is_nobodys(&self, name: &str) -> bool {
-    self.change(|own, folder| {
-      name.starts_with(OF_A_CHAT)
+    self.change(|own, place| {
+      place.may_delete
+        && is_of_a_chat(name)
         && !own.book.chats.contains_key(name)
         && !own.held.contains_key(name)
-        && folder.is_none_or(|folder| is_free(folder, name))
+        && place.folder.is_none_or(|folder| is_free(folder, name))
     })
   }
 
-  /// Where nobody can see which are there. It is done once.
+  /// Where nobody can see which are there. It is done once for each.
   pub fn deletes_those_of_projects(&self, names: impl IntoIterator<Item = String>) {
     self.change(|own, _| {
-      if !own.book.has_none_of_projects {
-        own.book.has_none_of_projects = true;
-        own.book.to_delete.extend(names);
+      for name in names {
+        if own.book.of_projects.insert(name.clone()) {
+          own.book.to_delete.insert(name);
+        }
       }
     });
   }
@@ -164,40 +183,53 @@ impl Profiles {
 
   pub fn begins_again(&self) {
     lock(&self.own).is_over = false;
-    self.change(|own, folder| {
+    self.change(|own, place| {
       let names: Vec<_> = own.held.keys().cloned().collect();
-      names.iter().for_each(|name| own.holds(name, folder));
+      names.iter().for_each(|name| own.holds(name, place.folder));
     });
   }
 
-  fn change<T>(&self, change: impl FnOnce(&mut Own, Option<&Path>) -> T) -> T {
+  fn change<T>(&self, change: impl FnOnce(&mut Own, Place<'_>) -> T) -> T {
     let mut own = lock(&self.own);
-    let folder = (self.folder)()
-      .filter(|_| !own.is_over)
-      .map(|folder| folder.join(FOLDER));
-    let locked = folder.as_deref().and_then(|folder| {
-      let locked = is_locked(folder);
-      locked
+    let folder = (self.folder)().map(|folder| folder.join(FOLDER));
+    let is_nowhere = folder.is_none();
+    let folder = folder.filter(|_| !own.is_over);
+    let there = folder.as_deref().and_then(|folder| {
+      let there = is_locked(folder).and_then(|locked| Ok((locked, read(&folder.join(BOOK))?)));
+      there
         .map_err(|error| tracing::warn!("the profiles of the chats cannot be kept: {error}"))
         .ok()
     });
-    let folder = folder.filter(|_| locked.is_some());
-    let mut before = None;
-    if let Some(folder) = &folder {
-      match read(&folder.join(BOOK)) {
-        Ok(book) => {
-          before = book.clone();
-          own.book = book.unwrap_or_default();
-        }
-        Err(error) => tracing::warn!("the profiles of the chats cannot be read: {error}"),
+    let before = match &there {
+      Some((_, book)) => {
+        own.book = book.clone().unwrap_or_default();
+        own.book.keeps_to_our_names();
+        let missed = std::mem::take(&mut own.missed);
+        own.book.takes(missed);
+        book.as_ref().map(|book| book.chats.clone()).unwrap_or_default()
       }
-    }
-    let answer = change(&mut own, folder.as_deref());
-    if let Some(folder) = &folder
-      && before.as_ref() != Some(&own.book)
-      && let Err(error) = write(folder, &own.book)
-    {
-      tracing::warn!("the profiles of the chats cannot be written: {error}");
+      None => own.book.chats.clone(),
+    };
+    let place = Place {
+      folder: folder.as_deref(),
+      may_delete: is_nowhere || there.is_some(),
+    };
+    let answer = change(&mut own, place);
+    let is_written = match (&folder, &there) {
+      (Some(_), Some((_, book))) if book.as_ref() == Some(&own.book) => true,
+      (Some(folder), Some(_)) => write(folder, &own.book)
+        .map_err(|error| tracing::warn!("the profiles of the chats cannot be written: {error}"))
+        .is_ok(),
+      _ => false,
+    };
+    if !is_written {
+      let own = &mut *own;
+      let changed = own
+        .book
+        .chats
+        .iter()
+        .filter(|(name, of)| before.get(*name) != Some(*of));
+      own.missed.extend(changed.map(|(name, of)| (name.clone(), of.clone())));
     }
     answer
   }
@@ -217,6 +249,25 @@ impl Own {
 }
 
 impl Book {
+  /// Whoever can write in the file must not give a chat the sign-ins of the person, or have another folder deleted.
+  fn keeps_to_our_names(&mut self) {
+    self.chats.retain(|name, _| is_of_a_chat(name));
+    let chats = &self.chats;
+    self
+      .to_delete
+      .retain(|name| is_of_a_project(name) || is_of_a_chat(name) && !chats.contains_key(name));
+  }
+
+  /// A chat that has got another profile meanwhile, from another window, keeps that one.
+  fn takes(&mut self, missed: OfChats) {
+    for (name, of) in missed {
+      let has_another = |(other, its): (&String, &Option<OfRunner>)| *other != name && *its == of;
+      let of = of.clone().filter(|_| !self.chats.iter().any(has_another));
+      self.to_delete.remove(&name);
+      self.chats.insert(name, of);
+    }
+  }
+
   /// No other one ever gets it, or a new chat would find what is left of an old one.
   fn new_name(&self) -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
@@ -229,6 +280,18 @@ impl Book {
       number += 1;
     }
   }
+}
+
+fn is_of_a_chat(name: &str) -> bool {
+  name.strip_prefix(OF_A_CHAT).is_some_and(is_a_number)
+}
+
+fn is_of_a_project(name: &str) -> bool {
+  name.strip_prefix(OF_A_PROJECT).is_some_and(is_a_number)
+}
+
+fn is_a_number(text: &str) -> bool {
+  (1..=32).contains(&text.len()) && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn file_of(folder: &Path, name: &str) -> PathBuf {
@@ -255,7 +318,6 @@ fn is_free(folder: &Path, name: &str) -> bool {
   opened(&file_of(folder, name)).is_ok_and(|file| file.try_lock().is_ok())
 }
 
-/// Of one that nobody can make sense of nothing can be kept either.
 fn read(file: &Path) -> io::Result<Option<Book>> {
   match fs::read(file) {
     Ok(text) => Ok(serde_json::from_slice(&text).ok()),
@@ -356,6 +418,83 @@ mod tests {
     fs::rename(&moved, &folder).unwrap();
     window.begins_again();
     assert_eq!(window_in(&folder).without_a_chat(|_| false), [""; 0], "it has it again");
+  }
+
+  /// Nothing can be opened or read where a folder has its name.
+  fn while_nobody_can_read(file: &Path, then: impl FnOnce()) {
+    let aside = file.with_extension("aside");
+    fs::rename(file, &aside).unwrap();
+    fs::create_dir(file).unwrap();
+    then();
+    fs::remove_dir(file).unwrap();
+    fs::rename(aside, file).unwrap();
+  }
+
+  #[test]
+  fn browser_profiles_are_neither_deleted_nor_forgotten_while_the_book_cannot_be_read() {
+    for file in [LOCK, BOOK] {
+      let folder = tempfile::tempdir().unwrap();
+      let book = folder.path().join(FOLDER).join(BOOK);
+      let (name, over) = {
+        let before = window_in(folder.path());
+        (before.of(Some(7)), before.of(Some(8)))
+      };
+      let written = fs::read(&book).unwrap();
+      let window = window_in(folder.path());
+      let mut meanwhile = Vec::new();
+      while_nobody_can_read(&folder.path().join(FOLDER).join(file), || {
+        assert!(!window.is_nobodys(&name), "{file}");
+        assert_eq!(window.without_a_chat(|_| false), [""; 0], "{file}");
+        assert_eq!(window.to_delete(), [""; 0], "{file}");
+        meanwhile.extend([window.of(Some(7)), window.of(Some(9)), window.of(None)]);
+        window.belongs_to(&meanwhile[2], Some(10));
+        assert_eq!(window.of(Some(9)), meanwhile[1], "{file}");
+      });
+      assert_eq!(fs::read(&book).unwrap(), written, "{file}");
+
+      assert_eq!(window.without_a_chat(|chat| chat != 8), [over.as_str()], "{file}");
+      let other = window_in(folder.path());
+      assert_eq!(other.of(Some(7)), name, "{file}");
+      assert_eq!(other.of(Some(9)), meanwhile[1], "{file}");
+      assert_eq!(other.of(Some(10)), meanwhile[2], "{file}");
+      assert!(!other.is_nobodys(&meanwhile[0]), "a page can still be open with it");
+    }
+  }
+
+  #[test]
+  fn browser_profiles_of_a_changed_book_are_only_those_that_we_have_named() {
+    let folder = tempfile::tempdir().unwrap();
+    let kept = window_in(folder.path()).of(Some(9));
+    let changed = serde_json::json!({
+      "chats": {
+        "yours": { "computer": THIS_COMPUTER, "chat": 7 },
+        "chat-../../yours": { "computer": THIS_COMPUTER, "chat": 8 },
+        &kept: { "computer": THIS_COMPUTER, "chat": 9 },
+      },
+      "to_delete": ["yours", "../Default", "chat-", "chat-1/../../..", "project-..", "C:\\", &kept, "chat-1f", "project-0a"],
+    });
+    fs::write(folder.path().join(FOLDER).join(BOOK), changed.to_string()).unwrap();
+    let window = window_in(folder.path());
+    assert_eq!(window.to_delete(), ["chat-1f", "project-0a"]);
+    for chat in [7, 8] {
+      assert!(is_of_a_chat(&window.of(Some(chat))));
+    }
+    assert_eq!(window.of(Some(9)), kept);
+  }
+
+  #[test]
+  fn browser_profiles_of_projects_go_for_each_computer_and_only_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let here = window_in(folder.path());
+    let elsewhere = window_onto(folder.path(), "0123456789abcdef0123456789abcdef");
+    let [one, other, later] = ["project-1", "project-2", "project-3"];
+    here.deletes_those_of_projects([one.to_owned()]);
+    elsewhere.deletes_those_of_projects([other.to_owned()]);
+    assert_eq!(here.to_delete(), [one, other]);
+    here.is_deleted(one);
+    elsewhere.is_deleted(other);
+    here.deletes_those_of_projects([one, other, later].map(str::to_owned));
+    assert_eq!(here.to_delete(), [later]);
   }
 
   #[test]

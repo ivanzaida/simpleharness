@@ -70,7 +70,6 @@ struct Running {
   pages: usize,
   opened: u64,
   is_over: bool,
-  /// Those that the engine has had a page of since it was started.
   of_chats: HashMap<String, InUse>,
 }
 

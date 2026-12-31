@@ -467,15 +467,42 @@ impl Pages {
       Effect::new(move || web.tells_the_theme(settings.with(|settings| settings.general.theme)))
     };
     let profiles_go_with_their_chat = {
-      let (pages, there, begun) = (Arc::downgrade(&pages.0), known.there().clone(), AtomicBool::new(false));
+      let (pages, there) = (Arc::downgrade(&pages.0), known.there().clone());
       Effect::new(move || {
         let is_told = there.with(Option::is_some);
         if let Some(pages) = pages.upgrade().map(Self).filter(|_| is_told) {
-          pages.deletes_the_profiles_without_a_chat(!begun.swap(true, Ordering::Relaxed));
+          pages.deletes_the_profiles_without_a_chat();
         }
       })
     };
-    lock(&pages.0.rules).extend([go_with_their_chat, profiles_go_with_their_chat, look_like_the_window]);
+    let profiles_of_projects_go = {
+      let (pages, there) = (Arc::downgrade(&pages.0), known.there().clone());
+      let (settings, chats) = (known.settings().clone(), known.chats().clone());
+      let named = Mutex::new(BTreeSet::new());
+      Effect::new(move || {
+        let mut projects: BTreeSet<String> = settings.with(|settings| {
+          let folders = settings.projects.iter().map(|project| project.folder.clone());
+          folders.collect()
+        });
+        chats.with(|chats| projects.extend(chats.iter().map(|shown| shown.chat.project.clone())));
+        let is_told = there.with(Option::is_some);
+        let Some(pages) = pages.upgrade().map(Self).filter(|_| is_told) else {
+          return;
+        };
+        let new: Vec<_> = projects.difference(&lock(&named)).cloned().collect();
+        if !new.is_empty() {
+          lock(&named).extend(new.iter().cloned());
+          pages.0.web.deletes_those_of_projects(new);
+          pages.deletes_the_profiles_without_a_chat();
+        }
+      })
+    };
+    lock(&pages.0.rules).extend([
+      go_with_their_chat,
+      profiles_go_with_their_chat,
+      profiles_of_projects_go,
+      look_like_the_window,
+    ]);
     known.hears_of_pages({
       let pages = Arc::downgrade(&pages.0);
       move |wanted| {
@@ -540,21 +567,8 @@ impl Pages {
     }
   }
 
-  fn deletes_the_profiles_without_a_chat(&self, is_the_first_time: bool) {
+  fn deletes_the_profiles_without_a_chat(&self) {
     let (web, there) = (self.0.web.clone(), self.0.known.there().clone());
-    if is_the_first_time {
-      let of_settings = self.0.known.settings().get_untracked();
-      let of_settings = of_settings.projects.iter().map(|project| project.folder.clone());
-      let of_chats = self.0.known.chats().get_untracked();
-      let of_chats = of_chats.iter().map(|shown| shown.chat.project.clone());
-      web.deletes_those_of_projects(
-        of_settings
-          .chain(of_chats)
-          .collect::<BTreeSet<_>>()
-          .into_iter()
-          .collect(),
-      );
-    }
     self.0.runtime.spawn_blocking(move || {
       // Looked up only now: one that has begun meanwhile can have a profile already.
       let is_there = |chat| there.with_untracked(|there| there.as_ref().is_none_or(|there| there.contains(&chat)));

@@ -1,11 +1,9 @@
 use std::fs;
 use std::path::PathBuf;
 
-use simpleharness::web::rules::profile_of_project;
-
 use super::*;
 use crate::browser::{beside, closes_all};
-use crate::support::scene::{FERRY_TIMES, HEIC};
+use crate::support::scene::HEIC;
 
 fn kept_in(folder: &Folder) -> PathBuf {
   folder.path().join("web").join("EBWebView")
@@ -79,9 +77,43 @@ fn browser_real_sign_in_is_kept_for_a_chat_and_goes_with_it() {
   window.ends();
 }
 
+#[test]
+fn browser_real_sign_in_outlasts_a_book_that_cannot_be_opened() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.shows(&site.page("/sign-in"), "Sign in");
+  window.taps_in_this_tab((50.0, 50.0), "one is signed in", |screen| {
+    title(screen) == "Signed in as Kim"
+  });
+  window.ends();
+  has_ended(folder.path());
+
+  let book = folder.path().join("web").join("chats").join("book.lock");
+  fs::remove_file(&book).unwrap();
+  fs::create_dir(&book).unwrap();
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.shows(&site.page("/berths?meanwhile"), "Nobody is signed in");
+  window.rests();
+  window.ends();
+  has_ended(folder.path());
+
+  fs::remove_dir(&book).unwrap();
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.shows(&site.page("/berths?later"), "Signed in as Kim");
+  window.ends();
+}
+
 #[cfg(windows)]
 #[test]
 fn browser_real_profiles_of_projects_are_removed() {
+  use simpleharness::web::rules::profile_of_project;
+
+  use crate::support::scene::FERRY_TIMES;
+
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
   let old = [

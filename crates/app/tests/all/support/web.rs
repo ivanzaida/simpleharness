@@ -39,6 +39,7 @@ pub struct Played {
   runtime: Handle,
   profiles: Profiles,
   deleted: Mutex<Vec<String>>,
+  projects_before: Mutex<Vec<String>>,
   pages: Mutex<Vec<Weak<PlayedPage>>>,
   cannot_start: AtomicBool,
   is_not_installed: AtomicBool,
@@ -94,6 +95,7 @@ impl Played {
       runtime,
       profiles: Profiles::new(|| None, THIS_COMPUTER),
       deleted: Mutex::default(),
+      projects_before: Mutex::default(),
       pages: Mutex::default(),
       cannot_start: AtomicBool::new(false),
       is_not_installed: AtomicBool::new(false),
@@ -139,6 +141,10 @@ impl Played {
 
   pub fn deleted(&self) -> Vec<String> {
     lock(&self.deleted).clone()
+  }
+
+  pub fn projects_before(&self) -> Vec<String> {
+    lock(&self.projects_before).clone()
   }
 
   pub fn theme(&self) -> Option<Theme> {
@@ -367,7 +373,9 @@ impl Web for Played {
     self.profiles.is_deleted(profile);
   }
 
-  fn deletes_those_of_projects(&self, _: Vec<String>) {}
+  fn deletes_those_of_projects(&self, folders: Vec<String>) {
+    lock(&self.projects_before).extend(folders);
+  }
 
   fn tells_the_theme(&self, theme: Theme) {
     *lock(&self.theme) = Some(theme);

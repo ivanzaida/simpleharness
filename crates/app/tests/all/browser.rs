@@ -794,6 +794,24 @@ fn browser_has_one_profile_for_all_pages_of_a_chat() {
 }
 
 #[test]
+fn browser_looks_for_the_old_profiles_of_projects_that_come_later() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  let before = stage.web().projects_before();
+  assert!(before.iter().any(|folder| folder == FERRY_TIMES), "{before:?}");
+  let later = r"E:\code\harbour-office";
+  stage.change(|world| {
+    let mut project = world.settings.projects[0].clone();
+    project.folder = later.to_owned();
+    world.settings.projects.push(project);
+  });
+  screen.until("it is looked for", |_| {
+    stage.web().projects_before().len() > before.len()
+  });
+  assert_eq!(stage.web().projects_before()[before.len()..], [later]);
+}
+
+#[test]
 fn browser_keeps_the_pages_of_a_chat_that_begins() {
   let stage = stage();
   let mut screen = Screen::on(&stage);
