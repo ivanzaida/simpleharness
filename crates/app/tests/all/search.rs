@@ -582,7 +582,7 @@ fn search_menu_of_a_chat_is_the_same_wherever_it_is_opened() {
   for (at, open) in OPENS {
     open(&mut screen);
     screen.settle();
-    assert_eq!(screen.text("chat-menu"), "Rename Archive Delete");
+    assert_eq!(words(&screen, "chat-menu"), "Rename Archive Delete");
     assert_eq!(screen.bounds("chat-menu").width, 200.0);
     screen.click("chat-rename");
     screen.settle();
@@ -885,7 +885,7 @@ fn search_puts_a_chat_away_and_brings_it_back() {
 
   screen.right_click("chat-7");
   screen.settle();
-  assert_eq!(screen.text("chat-menu"), "Rename Bring back Delete");
+  assert_eq!(words(&screen, "chat-menu"), "Rename Bring back Delete");
   screen.click("chat-bring-back");
   screen.until("it is back", |screen| listed(screen, "archive").is_empty());
   assert_eq!(put_away(&stage), [(CSV, true), (CSV, false)]);
@@ -907,7 +907,7 @@ fn search_menu_stays_as_it_was_until_the_runner_has_answered() {
     screen.click(id);
     screen.until("the news are there", |screen| listed(screen, list).contains(&CSV));
     screen.settle();
-    assert_eq!(screen.text("chat-menu"), says);
+    assert_eq!(words(&screen, "chat-menu"), says);
     held.go();
     screen.until("it is answered", |screen| {
       !screen.is_there("chat-menu") && (place(screen) == Place::Chat(CSV)) != away
@@ -928,7 +928,7 @@ fn search_menu_says_why_a_chat_cannot_be_archived() {
     (Now::Waiting, "Rename Archive waits for you Delete"),
   ] {
     stage.chat(CSV, |chat| stands(chat, stand, None));
-    screen.until("the menu says so", |screen| screen.text("chat-menu") == says);
+    screen.until("the menu says so", |screen| words(screen, "chat-menu") == says);
     screen.click("chat-archive");
     screen.settle();
     assert_eq!(put_away(&stage), []);
@@ -947,7 +947,7 @@ fn search_menu_says_what_the_runner_refuses() {
     assert!(!screen.shows(FULL), "what was refused before is not said again");
     screen.click("chat-archive");
     screen.until("it is refused", |screen| screen.shows(FULL));
-    assert_eq!(screen.text("chat-menu"), format!("Rename Archive {FULL} Delete"));
+    assert_eq!(words(&screen, "chat-menu"), format!("Rename Archive {FULL} Delete"));
     screen.key("Esc");
     screen.settle();
     assert!(!screen.is_there("chat-menu"));

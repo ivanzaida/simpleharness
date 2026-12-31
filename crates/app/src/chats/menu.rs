@@ -77,7 +77,9 @@ impl Component for ChatMenu {
       move || dialogs.open(Dialog::DeleteChat { chat })
     };
     let put = if shown.chat.put_away {
-      item(&words.t("search.menu.bring_back")).id("chat-bring-back")
+      item(&words.t("search.menu.bring_back"))
+        .id("chat-bring-back")
+        .icon("archive-restore")
     } else {
       let why = match busy(known, &shown) {
         Some(Busy::Waits) => words.t("search.menu.waits_for_you"),
@@ -87,6 +89,7 @@ impl Component for ChatMenu {
       };
       item(&words.t("search.menu.archive"))
         .id("chat-archive")
+        .icon("archive")
         .unavailable(&why)
     };
     let refused = self.errand.refused().map(|refusal| trouble(&words.told(&refusal.told)));
@@ -94,6 +97,7 @@ impl Component for ChatMenu {
       .item(
         item(&words.t("common.rename"))
           .id("chat-rename")
+          .icon("pencil")
           .disabled(is_away)
           .on_select(rename),
       )
@@ -107,6 +111,7 @@ impl Component for ChatMenu {
     menu.separator().item(
       item(&words.t("common.delete"))
         .id("chat-delete")
+        .icon("trash-2")
         .disabled(is_away)
         .on_select(delete),
     )

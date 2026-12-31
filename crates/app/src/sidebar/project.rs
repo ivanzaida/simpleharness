@@ -162,17 +162,20 @@ impl ListedProject {
       .item(
         item(&words.t("sidebar.new_chat"))
           .id(format!("{id}-menu-new-chat"))
+          .icon("square-pen")
           .on_select(self.new_chat(folder)),
       )
       .item(
         item(&words.t("sidebar.project_settings"))
           .id(format!("{id}-settings"))
+          .icon("settings-2")
           .on_select(self.leaves_over_the_page(move |desk| desk.places.go(Place::Settings(page.clone())))),
       )
       .separator()
       .item(
         item(&words.t("sidebar.remove_from_list"))
           .id(format!("{id}-remove"))
+          .icon("x")
           .on_select(self.leaves_over_the_page(move |desk| {
             desk.dialogs.open(Dialog::RemoveProject {
               project: removed.clone(),
