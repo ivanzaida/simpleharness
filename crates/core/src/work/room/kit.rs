@@ -18,6 +18,7 @@ use simpleharness_link::told::Told;
 use simpleharness_link::worktree::{Beginning, Worktree, WorktreeId};
 use tokio::sync::{Mutex, watch};
 use tokio::task::spawn_blocking;
+use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use super::refusal::{fault, of_chat, of_settings, refused};
@@ -25,11 +26,12 @@ use super::scripts::tool::Catalog;
 use super::{Parts, begun, system};
 use crate::agent::{Agent, Browser};
 use crate::commands::{self, OfProject};
-use crate::conversation::{Chat, Chats, Reach};
+use crate::conversation::{Chat, Chats, Cover, Reach};
 use crate::helpers::models::{Agents, Labels, Named};
 use crate::helpers::rights::{Allowed, Rights};
 use crate::helpers::{Equipment, Grounds, Seat, Staff, looks_too_long};
 use crate::instructions::{self, About, Worktree as InWorktree};
+use crate::mcp::servers::OfChat;
 use crate::mcp::{ListMcpResources, ReadMcpResource};
 use crate::question::Questions;
 use crate::scripts::trust::Trust;
@@ -48,22 +50,25 @@ use crate::tools::computer;
 use crate::tools::find_tools::Finding;
 use crate::tools::list_files::ListFiles;
 use crate::tools::log::ToolLog;
+use crate::tools::path::MadeWorktree;
 use crate::tools::replacement::is_held;
 use crate::tools::search::Search;
 use crate::tools::skill::Skill;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::update_plan::UpdatePlan;
 use crate::tools::web_fetch::WebFetch;
+use crate::tools::worktree::NoneForHelpers;
 use crate::tools::write_file::WriteFile;
 use crate::tools::{Desk, Door, EditFile, ReadFile, Setup};
 use crate::work::pages::Pages;
 use crate::worktrees::git::GitError;
-use crate::worktrees::table::Row;
+use crate::worktrees::table::{Row, Stage};
 use crate::worktrees::{WorktreeError, is_place};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(20);
 const LONGEST_LOOK: Duration = Duration::from_secs(10);
+const LONGEST_CONNECTING: Duration = Duration::from_secs(15);
 
 /// Without `delegate`, `helpers`, `present_plan`, `schedule` and `chat_history`, for helpers have these too.
 fn tools(
@@ -93,18 +98,23 @@ fn tools(
     Arc::new(AskUser::new(questions)),
     Arc::new(UpdatePlan),
     skill.clone(),
-    Arc::new(ListMcpResources::new(parts.servers.clone())),
-    Arc::new(ReadMcpResource::new(parts.servers.clone())),
+  ]
+}
+
+fn documents(servers: &Arc<OfChat>) -> [Arc<dyn Tool>; 2] {
+  [
+    Arc::new(ListMcpResources::new(servers.clone())),
+    Arc::new(ReadMcpResource::new(servers.clone())),
   ]
 }
 
 /// It must not hold the helpers, for they hold it: neither would ever go.
 pub struct Kit {
   parts: Arc<Parts>,
-  chat: ChatId,
+  pub(super) chat: ChatId,
   pub project: String,
   pub folder: String,
-  worktree: Option<Worktree>,
+  pub(super) worktree: Option<Worktree>,
   pub desk: Arc<Desk>,
   pub tasks: Tasks,
   pub secrets: Secrets,
@@ -117,11 +127,14 @@ pub struct Kit {
   pub(super) scripts: Arc<Catalog>,
   roles: RwLock<Roles>,
   labels: RwLock<(Weak<Settings>, Arc<Labels>)>,
+  servers: Arc<OfChat>,
   tools: Arc<dyn Shelf>,
   /// Not among the tools, for it depends on the model, and on the settings at the beginning of a turn.
   pub computer: Arc<computer::Chat>,
   /// Of the folders trusted in this chat, those that the settings have. Held while they are saved.
   saved: Mutex<Vec<PathBuf>>,
+  /// Held until the desk has what the database says, so that an older answer never comes last.
+  made: Mutex<()>,
 }
 
 impl Kit {
@@ -162,7 +175,8 @@ impl Kit {
       let skill = Arc::new(Skill::new(skills::Found::default()));
       let pane = Pane::new(parts.pages.clone(), chat.id, turn_of, questions.clone());
       let browser = Arc::new(UseBrowser::new(parts.browser.clone(), pane, works));
-      let tools = tools(
+      let servers = parts.servers.of_chat(chat.id);
+      let mut tools = tools(
         &parts,
         questions.clone(),
         &tasks,
@@ -171,6 +185,7 @@ impl Kit {
         &browser,
         &skill,
       );
+      tools.extend(documents(&servers));
       let computer = Arc::new(computer::Chat::new(parts.computer.clone(), chat.id, programs));
       Ok(Arc::new(Self {
         chat: chat.id,
@@ -189,9 +204,11 @@ impl Kit {
         scripts: Arc::default(),
         roles: RwLock::default(),
         labels: RwLock::default(),
+        servers,
         tools: Arc::new(tools),
         computer,
         saved: Mutex::default(),
+        made: Mutex::default(),
         parts,
       }))
     })
@@ -279,7 +296,7 @@ impl Kit {
       self.tools.clone(),
       self.scripts.clone(),
       not_for_helpers,
-      self.parts.servers.clone(),
+      self.servers.clone(),
     ])
   }
 
@@ -295,13 +312,14 @@ impl Kit {
       allowed(tools, rights.clone()),
       allowed(scripts, rights.clone()),
       allowed(Arc::new(Vec::from_iter(computer)), rights.clone()),
-      allowed(self.parts.servers.clone(), rights.clone()),
+      allowed(self.servers.clone(), rights.clone()),
     ];
     // They find and call only what is on the others, so the helper has them unless its role names them.
     let finding = Finding::new(shelves.clone());
     shelves.push(allowed(Arc::new(finding), rights.only_without()));
     let own_work: Vec<Arc<dyn Tool>> = vec![self.history_of_helpers.clone()];
     shelves.push(allowed(Arc::new(own_work), rights.only_without()));
+    shelves.push(Arc::new(NoneForHelpers));
     shelves
   }
 
@@ -331,6 +349,12 @@ impl Kit {
     Ok(())
   }
 
+  pub async fn has_its_servers(&self, given_up: &CancellationToken) {
+    let connected = timeout(LONGEST_CONNECTING, self.servers.are_connected());
+    // Without one that takes longer it still works.
+    let _ = given_up.run_until_cancelled(connected).await;
+  }
+
   pub async fn has_its_folder(&self) -> Result<(), Refusal> {
     if let Some(worktree) = &self.worktree {
       self.parts.worktrees.still_there(worktree.id).await?;
@@ -339,12 +363,26 @@ impl Kit {
     blocking(move || is_there(&folder)).await
   }
 
+  pub async fn knows_what_it_made(&self) -> Result<(), Refusal> {
+    let _made = self.made.lock().await;
+    let rows = self.parts.worktrees.of_chat(self.chat).await?.into_iter();
+    let was_made = |row: &Row| matches!(row.stage, Stage::Made | Stage::Removing | Stage::Removed);
+    let made = rows.filter(was_made).map(|row| MadeWorktree {
+      folder: row.shown().folder.into(),
+      top: row.top.into(),
+      mark: row.mark,
+    });
+    self.desk.workspace().set_made(made.collect());
+    Ok(())
+  }
+
   /// Also in the middle of a turn, for a command in JavaScript: the agent that works then asks about a folder that is no longer
   /// trusted.
   pub async fn renew_folders(&self) -> Result<(), Refusal> {
     let mut saved = self.saved.lock().await;
     self.save_folders(&mut saved).await;
     self.has_its_folder().await?;
+    self.knows_what_it_made().await?;
     let gone = mem::take(&mut *saved);
     let (parts, desk, project) = (self.parts.clone(), self.desk.clone(), self.project.clone());
     let now = move || trusted(&parts.settings.now(), &project);
@@ -382,7 +420,7 @@ impl Kit {
     let shells: Vec<_> = shells.collect();
     let (is_helper, only_reads) = (helper.is_some(), helper.is_some_and(|rights| rights.read_only));
     let (trusted, mode) = (self.desk.workspace().trusted(), self.desk.approval().mode());
-    let (data, servers) = (self.parts.data.clone(), self.parts.servers.words());
+    let (data, servers) = (self.parts.data.clone(), self.servers.words());
     blocking(move || {
       let from = worktree.as_ref().map(|(_, worktree)| from(&worktree.from));
       let worktree = worktree.as_ref().zip(from.as_ref());
@@ -448,6 +486,10 @@ impl Kit {
 }
 
 impl Staff for Kit {
+  fn cover(&self) -> BoxFuture<'_, Result<Cover, String>> {
+    Box::pin(self.chat_history.cover())
+  }
+
   fn programs(&self) -> Option<computer::Access> {
     self.computer.access()
   }
@@ -478,11 +520,7 @@ impl Staff for Kit {
 
   fn role(&self, name: &str) -> Result<RoleFile, String> {
     let roles = self.roles.read().unwrap_or_else(PoisonError::into_inner).clone();
-    let shelves = with_finding(vec![
-      self.tools.clone(),
-      self.scripts.clone(),
-      self.parts.servers.clone(),
-    ]);
+    let shelves = with_finding(vec![self.tools.clone(), self.scripts.clone(), self.servers.clone()]);
     let known = shelves.iter().flat_map(|shelf| shelf.tools());
     let known = known.flat_map(|tool| tool.names_in_roles());
     let computer = self.parts.computer.is_on().then(|| computer::NAME.to_owned());
@@ -636,7 +674,7 @@ impl Kit {
     });
     let (desk, skill) = made.await?;
     let (questions, shells) = (self.questions.clone(), self.shells.clone());
-    let tools = tools(
+    let mut tools = tools(
       &self.parts,
       questions,
       &self.tasks,
@@ -645,6 +683,7 @@ impl Kit {
       &self.browser,
       &skill,
     );
+    tools.extend(documents(&self.servers));
     Ok(Workplace {
       desk,
       worktree,

@@ -5,16 +5,19 @@ use std::sync::{Arc, Mutex, PoisonError};
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FocusHandle};
 use lurq::app::events::MouseEvent;
+use lurq::app::window::WindowHandle;
 use lurq::components::{Column, Row, ScrollVertical};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use lurq::node::padding::Padding;
 use lurq::ui::{DialogPart, DialogView, Length};
 
 use crate::controls::{focus, icon_button};
 use crate::keys::Keys;
+use crate::motion::{before_the_dark, whole_pixels};
 use crate::signals::set;
 use crate::theme::Space;
 
@@ -131,26 +134,33 @@ impl Component for Cross {
 
 struct Ground {
   keys: Keys,
+  window: Option<WindowHandle>,
 }
 
 impl Component for Ground {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    Self { keys: Keys::of(ctx) }
+    Self {
+      keys: Keys::of(ctx),
+      window: ctx.use_context(),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let keys = self.keys.clone();
-    Column::new()
+    // As much is left free below as the bar takes above, so that the panel stands in the middle of the window.
+    let bar = self.window.as_ref().map_or(0.0, WindowHandle::title_bar_inset);
+    let ground = Column::new()
       .size(ALL, ALL)
       .align_items(Alignment::Center)
       .justify(Justify::Center)
-      .padding(Space::Section)
+      .padding(Padding::all(Space::Section).bottom(Space::Section.px() + bar))
       // Without it a press beside the dialog, or on a text in it, takes the focus out of the dialog.
       .focusable(false)
       .on_mouse_down(move |event: MouseEvent| keys.pressed(&event, &[]))
-      .with_children(ctx.children().to_vec())
+      .with_children(ctx.children().to_vec());
+    before_the_dark(ground)
   }
 }
 
@@ -165,9 +175,11 @@ struct White(ElementRef);
 
 struct Drawn {
   content: ElementRef,
-  view: ElementRef,
+  body: ElementRef,
+  room: ElementRef,
   white: ElementRef,
-  scrolls: Signal<bool>,
+  /// How much of the room at each end is there. It comes with what no longer fits, so that nothing is pushed down at once.
+  at_the_ends: Signal<f32>,
   focus: FocusHandle,
   begins: AtomicBool,
   has_begun: Arc<AtomicBool>,
@@ -177,17 +189,26 @@ impl Component for Drawn {
   type Props = Sheet;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (content, view, scrolls) = (ElementRef::new(), ElementRef::new(), Signal::new(false));
+    let (content, body, room) = (ElementRef::new(), ElementRef::new(), ElementRef::new());
+    let at_the_ends = Signal::new(0.0);
+    let window = ctx
+      .use_context::<WindowHandle>()
+      .expect("the outermost component provides what is around the page");
     let heights = Arc::new(Mutex::new([0.0, 0.0]));
-    for (at, watched) in [&content, &view].into_iter().enumerate() {
-      let (heights, scrolls) = (heights.clone(), scrolls.clone());
+    for (at, watched) in [&body, &room].into_iter().enumerate() {
+      let (heights, at_the_ends, window) = (heights.clone(), at_the_ends.clone(), window.clone());
       watched.observe_rect_before_paint(move |element| {
-        let [content, view] = {
+        let [body, room] = {
           let mut heights = heights.lock().unwrap_or_else(PoisonError::into_inner);
           heights[at] = element.height;
           *heights
         };
-        set(&scrolls, content > view + 0.5);
+        let too_much = body - room;
+        let high = match too_much > 0.5 {
+          true => whole_pixels(&window, (too_much / 2.0).clamp(1.0, Space::Lg.px())),
+          false => 0.0,
+        };
+        set(&at_the_ends, high);
       });
     }
     let white = ElementRef::new();
@@ -199,9 +220,10 @@ impl Component for Drawn {
     ctx.focus(begins);
     Self {
       content,
-      view,
+      body,
+      room,
       white,
-      scrolls,
+      at_the_ends,
       focus: ctx.focus_handle(),
       begins: AtomicBool::new(true),
       has_begun: Arc::default(),
@@ -217,22 +239,33 @@ impl Component for Drawn {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Sheet { is_question, has_lines } = *ctx.props::<Sheet>();
-    let scrolls = self.scrolls.get();
+    let high = self.at_the_ends.get();
+    let scrolls = high > 0.0;
     let mut parts = ctx.children().to_vec().into_iter();
     let (heading, above, body, below) = (parts.next(), parts.next(), parts.next(), parts.next());
-    let line = |line: Option<Element>| line.filter(|_| scrolls && has_lines);
+    let line = |line: Option<Element>| {
+      let line = line.filter(|_| scrolls && has_lines);
+      line.map(|line| Column::new().width(ALL).opacity(high / Space::Lg.px()).child(line))
+    };
     let has_begun = self.has_begun.clone();
     let content = Column::new()
       .width(ALL)
-      .padding_vertical(if scrolls { Space::Lg.px() } else { 0.0 })
+      .padding_vertical(high)
       .ref_element(self.content.clone())
       .on_focus(move || has_begun.store(true, Ordering::Relaxed))
-      .with_children(body);
+      .child(
+        Column::new()
+          .width(ALL)
+          .flex_shrink(0.0)
+          .ref_element(self.body.clone())
+          .with_children(body),
+      );
     let mut middle = ScrollVertical::new(content)
       .width(ALL)
       .flex_full(0.0, 1.0, None)
       .middle_button_autoscroll(true)
-      .ref_element(self.view.clone());
+      // It would be made anew once a line stands above it, and the focus gone with it.
+      .key("middle");
     if is_question && scrolls {
       // Nothing else in it takes the focus, and the keys scroll only what has it.
       middle = middle.tab_index(0).focus_visible(|style| style.outline(focus()));
@@ -242,9 +275,16 @@ impl Component for Drawn {
       .flex_full(0.0, 1.0, None)
       .min_height(0.0)
       .with_children(heading)
-      .with_children(line(above))
-      .child(middle)
-      .with_children(line(below))
+      .child(
+        Column::new()
+          .width(ALL)
+          .flex_full(0.0, 1.0, None)
+          .min_height(0.0)
+          .ref_element(self.room.clone())
+          .with_children(line(above))
+          .child(middle)
+          .with_children(line(below)),
+      )
       .with_children(parts)
   }
 }

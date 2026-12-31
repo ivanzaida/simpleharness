@@ -1,7 +1,7 @@
 use simpleharness_core::agent::AgentError;
 use simpleharness_core::scripts::trust::Owner;
 use simpleharness_link::approval::{FileChange, Part};
-use simpleharness_link::chat::{ChatId, Message};
+use simpleharness_link::chat::{ChatId, Message, Now};
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::scripts::{
@@ -531,6 +531,43 @@ async fn script_shows_the_person_something_and_no_agent_hears_of_it() {
 }
 
 #[tokio::test]
+async fn script_that_works_alone_has_the_chat_name_no_agent() {
+  let office = Office::new(&[]).await;
+  let (uses, body) = if cfg!(windows) {
+    (
+      "project: { run: ['ping'] }",
+      "await project.run('ping', ['-n', '60', '127.0.0.1']);",
+    )
+  } else {
+    ("project: { run: ['sleep'] }", "await project.run('sleep', ['60']);")
+  };
+  write(&office, "waits", &script(uses, body));
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  office.cast.plays(CODEX, says("a", "Done."));
+  room
+    .say(message("Work."), &with(CODEX), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  screen.done().await;
+  starts(&office, &room, "/waits").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  let has_called = |what: &What| {
+    matches!(
+      what,
+      What::OfScript {
+        what: ScriptNews::Step(_),
+        ..
+      }
+    )
+  };
+  screen.until(has_called).await;
+  let listed = office.parts.chats.all().await.unwrap().remove(0);
+  assert_eq!((listed.now, listed.agent_at_work), (Now::Working, None));
+  in_time(room.stop()).await;
+}
+
+#[tokio::test]
 async fn script_waits_with_its_message_until_the_agent_is_done() {
   let office = Office::new(&[]).await;
   write(
@@ -778,17 +815,17 @@ async fn script_may_do_everything_again_once_the_plan_was_closed_and_nobody_wait
   let office = Office::new(&[]).await;
   write(&office, "tidy", &script(TIDY, WRITES));
   let waits = here(
-    "await project.run('cmd', ['/c', 'wait.cmd']);\nconst { args } = app;\n",
+    "await project.run('cmd', ['/c', '.\\\\wait.cmd']);\nconst { args } = app;\n",
     "await project.run('sh', ['wait.cmd']);\nconst { args } = app;\n",
   );
   let uses = here(
-    "project: { write: ['out.txt'], run: ['cmd /c wait.cmd'] }",
+    "project: { write: ['out.txt'], run: ['cmd /c .\\\\wait.cmd'] }",
     "project: { write: ['out.txt'], run: ['sh wait.cmd'] }",
   );
   write(&office, "waits", &script(uses, &(waits.to_owned() + WRITES)));
   let wait = here(
-    ":wait\r\nif exist go.txt exit /b\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n",
-    "until [ -e go.txt ]; do sleep 0.02; done\n",
+    "echo. >runs.txt\r\n:wait\r\nif exist go.txt exit /b\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n",
+    ": > runs.txt\nuntil [ -e go.txt ]; do sleep 0.02; done\n",
   );
   fs::write(office.path("app/wait.cmd"), wait).unwrap();
   let closes = async |stage: Stage| {
@@ -812,17 +849,8 @@ async fn script_may_do_everything_again_once_the_plan_was_closed_and_nobody_wait
   // One that has run since before the plan.
   starts(&office, &room, "/waits a").await.unwrap();
   allows(&room, &mut screen, Allows::Once).await;
-  screen
-    .until(|what| {
-      matches!(
-        what,
-        What::OfScript {
-          what: ScriptNews::Step(_),
-          ..
-        }
-      )
-    })
-    .await;
+  // Its step is in the chat before anybody has looked at whether the program may run, and a plan in between refuses it.
+  until(|| office.path("app/runs.txt").exists()).await;
   office.cast.plays(CODEX, scene(closes));
   says(plan()).await;
   let (number, _) = screen.asked().await;
@@ -2161,4 +2189,76 @@ async fn script_shows_either_markdown_or_a_picture_and_only_so_much() {
     assert_eq!(fault.kind, kind, "{body}: {fault:?}");
     assert!(fault.words.contains(says), "{body}: {fault:?}");
   }
+}
+
+#[tokio::test]
+async fn script_gets_no_secret_in_what_an_agent_has_answered() {
+  const FOR_ALL: &str = "made-up-4711";
+  let office = Office::new(&[]).await;
+  let of_project = format!("{VALUE}/of-the-project");
+  let body = "const sent = await chat.send('Which one?');
+    show(sent.text);
+    show((await chat.last()).text);
+    show(sent.text === (await chat.last()).text);";
+  write(&office, "ask", &script("chat: 'send'", body));
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  let (one, other) = (of_project.clone(), FOR_ALL);
+  let play = async move |stage: Stage| {
+    stage.step(Step::Text(format!("It is {one} or {}", &other[..4]))).await;
+    stage.step(Step::Text(other[4..].into())).await;
+  };
+  office.cast.plays(CODEX, scene(play));
+  add_secret_with(&office, "ALL", FOR_ALL).await;
+  let secret = Change::AddSecret(NewSecret {
+    name: "HERE".into(),
+    value: Typed::new(&of_project),
+    purpose: String::new(),
+    project: Some(office.project.clone()),
+  });
+  office.change(secret).await;
+  starts(&office, &room, "/ask").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  let told = "It is [hidden] or [hidden]";
+  assert_eq!(shows(&mut screen).await, [told, told, "true"]);
+}
+
+#[tokio::test]
+async fn script_gets_no_secret_in_the_name_of_the_chat_or_in_its_changed_files() {
+  const OF_PROJECT: &str = "made-up-project-4711";
+  const FOR_ALL: &str = "made-up-everywhere-0815";
+  let office = Office::new(&[]).await;
+  let body = "show(chat.name); for (const file of await chat.changes()) show(file.path);";
+  write(&office, "look", &for_agent("chat: 'read'", body));
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let writes = scene(async |stage: Stage| {
+    let file = json!({"path": format!("{FOR_ALL}.txt"), "content": "a"});
+    succeeds(stage.uses("write_file", file).await);
+  });
+  office.cast.plays(CLAUDE, writes);
+  screen
+    .say(&room, &format!("Use {OF_PROJECT} and {FOR_ALL}"), CLAUDE)
+    .await;
+  add_secret_with(&office, "ALL", FOR_ALL).await;
+  let secret = Change::AddSecret(NewSecret {
+    name: "HERE".into(),
+    value: Typed::new(OF_PROJECT),
+    purpose: String::new(),
+    project: Some(office.project.clone()),
+  });
+  office.change(secret).await;
+  let uses = scene(async |stage: Stage| {
+    let answer = succeeds(use_command(&stage, "look").await);
+    assert!(answer.contains("Use [hidden] and [hidden]"), "{answer}");
+    assert!(answer.contains("[hidden].txt"), "{answer}");
+    assert!(!answer.contains("made-up"), "{answer}");
+  });
+  office.cast.plays(CODEX, uses);
+  room
+    .say(message("Look."), &with(CODEX), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  screen.done().await;
 }

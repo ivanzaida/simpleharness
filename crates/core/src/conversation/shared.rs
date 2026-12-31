@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -35,11 +35,11 @@ use super::database::{self, Batch, Ends, Found, Session};
 use super::goal::Own as OwnGoal;
 use super::kind::Kind;
 use super::later::{Later, Timetable};
-use super::list::{Happened, List};
+use super::list::{Happened, List, Open};
 use super::scripts::Runs;
 use super::suggestion::Own as OwnSuggestion;
 use super::turns::Turn;
-use super::waiting::{Letter, Queue};
+use super::waiting::{self, Letter, Queue};
 use super::woken::News;
 use super::woken::asking::Asks;
 use super::{Answerer, ChatError, pieces};
@@ -49,6 +49,7 @@ use crate::tools::Image;
 use crate::tools::approval::{Decision, Request};
 use crate::tools::change::Meant;
 use crate::tools::log::hash;
+use crate::tools::send_message;
 use crate::tools::steered::{Steered, Steering};
 
 const LONGEST_UNSAVED: Duration = Duration::from_millis(500);
@@ -74,6 +75,8 @@ pub(super) struct State {
   base: u64,
   last: u64,
   pub saved: u64,
+  /// As the list was told.
+  written: Option<u64>,
   /// The last entry that somebody who follows the chat gets. After a start `last` is already further, at `base`.
   pub newest: u64,
   unsaved: Vec<Unsaved>,
@@ -100,6 +103,8 @@ pub(super) struct State {
   unsaved_files: bool,
   /// Since the last turn began, for a helper goes on after its end.
   this_turn: Turn,
+  /// The last entry of its agent for each ID of a call that sends a message.
+  pub messages_of_turn: HashMap<String, u64>,
   pub goes_back: bool,
   backs: Vec<Back>,
   pub went_back: u64,
@@ -175,16 +180,19 @@ struct Unsaved {
 pub(super) struct Running {
   pub begun: u64,
   pub by: Begun,
+  /// `None` if it tries again, for then that is as with the turn before it.
+  pub is_begun_by_a_message_of_the_person: Option<bool>,
   pub takes_messages: bool,
   pub stop: CancellationToken,
   pub trouble: Option<told::Told>,
 }
 
 impl Running {
-  pub fn new(begun: u64, by: &Answerer, stop: CancellationToken) -> Self {
+  pub fn new(begun: u64, by: &Answerer, by_a_message_of_the_person: Option<bool>, stop: CancellationToken) -> Self {
     Self {
       begun,
       by: by.begun(),
+      is_begun_by_a_message_of_the_person: by_a_message_of_the_person,
       takes_messages: by.agent.takes_messages(),
       stop,
       trouble: None,
@@ -194,7 +202,7 @@ impl Running {
   pub fn compacting(begun: u64, by: &Answerer, stop: CancellationToken) -> Self {
     Self {
       takes_messages: false,
-      ..Self::new(begun, by, stop)
+      ..Self::new(begun, by, Some(false), stop)
     }
   }
 }
@@ -231,6 +239,10 @@ pub(super) enum Waiting {
 
 fn is_word_of_the_person(entry: &Entry) -> bool {
   entry.planned_by.is_none() && matches!(entry.what, What::Said(_) | What::SaidMeanwhile(_))
+}
+
+fn is_written_by_the_person(entry: &Entry) -> bool {
+  is_word_of_the_person(entry) || matches!(entry.what, What::Runs { called: None, .. })
 }
 
 pub struct AskedOnTheScreen {
@@ -380,10 +392,13 @@ impl Instead {
     };
     let mut begins = entry(begun, What::Begun(self.by.begun()), Vec::new(), None);
     begins.thinking_since = thinking_since;
+    let pictures_with_images = pictures.iter().cloned().zip(images).collect();
+    let said = entry(said, what, pictures, command);
     Batch {
       chat,
-      pictures: pictures.iter().cloned().zip(images).collect(),
-      entries: vec![entry(said, what, pictures, command), begins],
+      written: is_written_by_the_person(&said).then_some(at),
+      pictures: pictures_with_images,
+      entries: vec![said, begins],
       session: None,
       open: Some(begun),
       files: None,
@@ -426,6 +441,8 @@ impl Shared {
       outcome,
       files,
       waiting,
+      entered,
+      went_back,
       untold,
       later,
       goal,
@@ -442,6 +459,7 @@ impl Shared {
         base,
         last: base,
         saved,
+        written: None,
         newest,
         unsaved: Vec::new(),
         over: Vec::new(),
@@ -464,10 +482,11 @@ impl Shared {
         files: Arc::new(files),
         unsaved_files: false,
         this_turn: Turn::begun(saved),
+        messages_of_turn: HashMap::new(),
         goes_back: false,
         backs: Vec::new(),
         went_back: 0,
-        queue: Queue::new(base, waiting),
+        queue: Queue::new(base, waiting, entered, went_back),
         follows: false,
         later: Later::new(base, later),
         alone: Alone::default(),
@@ -489,9 +508,8 @@ impl Shared {
 
   pub fn change<T>(&self, work: impl FnOnce(&mut State) -> T) -> T {
     let mut state = self.state();
-    let what_is_open = |state: &State| (state.now(), state.outcome, state.ended, state.go_on_after_the_turn());
-    let (save_at, before) = (state.save_at, what_is_open(&state));
-    let later = state.later.version();
+    let (save_at, before) = (state.save_at, state.what_is_open());
+    let (later, news) = (state.later.version(), state.news.version());
     let goal = state.goal.shown().map(|goal| goal.state.clone());
     let known = state.unsaved.len();
     let made = work(&mut state);
@@ -508,9 +526,15 @@ impl Shared {
     if now.map(|now| &now.state) != goal.as_ref() {
       self.list.tells(self.chat, Happened::Goal(now.cloned().map(Box::new)));
     }
-    let after = what_is_open(&state);
+    let after = state.what_is_open();
     if after != before {
       self.list.set_now(self.chat, after);
+    }
+    if state.news.version() != news {
+      self
+        .list
+        .between
+        .has_not_read(self.chat, state.news.not_read(self.chat));
     }
     if state.later.version() != later {
       self.tell_timetable(&state);
@@ -801,7 +825,7 @@ impl Shared {
           state.goal_begins(condition, begun - 1);
         }
         state.begins(Reason::Person);
-        state.turn = Some(Running::new(begun, &by, stop));
+        state.turn = Some(Running::new(begun, &by, Some(true), stop));
       }
       state.files = Arc::new(put.files);
       self.list.mark(self.chat);
@@ -948,6 +972,7 @@ impl Shared {
       pictures: Vec::new(),
       session: session.clone(),
       open,
+      written: waiting.as_ref().and_then(waiting::ToSave::last_of_the_person),
       files: files.clone(),
       texts: Texts::new(),
       turns: Vec::new(),
@@ -966,6 +991,9 @@ impl Shared {
       turn,
     } in unsaved
     {
+      if is_written_by_the_person(&entry) {
+        batch.written = batch.written.max(Some(entry.at));
+      }
       pieces::join(&mut batch.entries, &entry);
       batch.pictures.extend(entry.pictures.iter().cloned().zip(images));
       if let What::Changed(_) = &entry.what {
@@ -980,6 +1008,7 @@ impl Shared {
       _ => false,
     });
     let is_told = is_told || mode.is_some() || later.is_some();
+    let written = batch.written;
     let done = self.store.write(move |change| database::save(change, &batch)).await;
     self.change(|state| {
       if state.gone {
@@ -998,7 +1027,9 @@ impl Shared {
         suggestion.iter().for_each(|new| state.suggestion.was_saved(new));
         state.saved = last;
         state.trouble = None;
-        if is_told {
+        let is_written_anew = written > state.written;
+        state.written = state.written.max(written);
+        if is_told || is_written_anew {
           self.list.mark(self.chat);
         }
         return;
@@ -1140,12 +1171,18 @@ impl State {
     self.newest = self.last;
     if let What::Begun(_) = &what {
       self.this_turn = Turn::begun(self.last);
+      self.messages_of_turn.clear();
+    }
+    if let What::Step(Step::ToolCall(call)) = &what
+      && call.tool == send_message::NAME
+    {
+      self.messages_of_turn.insert(call.id.clone(), self.last);
     }
     if let What::Helped(Helped { helper, what }) = &what {
       match what {
-        HelperNews::Begun { call, .. } => {
+        HelperNews::Begun { call, terms, .. } => {
           self.helpers.insert(*helper, self.last);
-          self.helper_begins_with(*helper, call);
+          self.helper_begins_with(*helper, call, terms.message);
         }
         HelperNews::Woken(all) => self.helper_has_news(*helper, all),
         HelperNews::Read(all) => self.helper_has_read(*helper, all),
@@ -1217,7 +1254,7 @@ impl State {
     }
     Some(ToldOfQueue {
       at,
-      waiting: self.queue.shown(turn),
+      waiting: self.queue.shown(turn, self.is_enough_by_itself()),
       takes_messages: turn.is_some_and(|turn| turn.takes_messages),
       untold: self.untold(),
       planned: self.later.shown(),
@@ -1361,6 +1398,7 @@ impl State {
     self.ended = self.ended.min(last);
     self.outcome = left.outcome;
     self.this_turn = Turn::begun(last);
+    self.messages_of_turn.clear();
   }
 
   pub fn back_since(&self, heard: u64) -> Option<u64> {
@@ -1414,6 +1452,26 @@ impl State {
       None if !self.follows => Now::Idle,
       _ => Now::Working,
     }
+  }
+
+  fn what_is_open(&self) -> Open {
+    let now = self.now();
+    Open {
+      now,
+      agent: self.agent_at_work().filter(|_| now != Now::Idle).map(str::to_owned),
+      outcome: self.outcome,
+      last_end: self.ended,
+      still_open: self.go_on_after_the_turn(),
+    }
+  }
+
+  fn agent_at_work(&self) -> Option<&str> {
+    let of_the_newest_helper = || {
+      let (helper, _) = self.helpers.iter().max_by_key(|(_, begun)| **begun)?;
+      self.helpers_work_for.get(helper)
+    };
+    let by = self.turn.as_ref().map(|turn| &turn.by).or_else(of_the_newest_helper);
+    by.map(|by| by.agent.as_str())
   }
 
   pub fn works(&self) -> bool {
@@ -1501,6 +1559,11 @@ impl State {
 
   pub fn save_mode(&mut self, mode: Option<Mode>) {
     self.unsaved_mode = mode;
+  }
+
+  pub fn has_just_heard_the_person(&self) -> bool {
+    let newest = self.unsaved.last().map(|new| &*new.entry);
+    newest.is_some_and(|entry| entry.planned_by.is_none() && matches!(entry.what, What::Said(_)))
   }
 
   pub fn end(&mut self, ended: Ended) {

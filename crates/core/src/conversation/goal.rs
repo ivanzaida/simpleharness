@@ -9,6 +9,7 @@ use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, 
 
 use super::alone::Reason;
 use super::database::{self, json, sql};
+use super::memory::Cover;
 use super::shared::{State, since_1970};
 use super::{Answerer, Chat, ChatError};
 use crate::clock::Clock;
@@ -435,12 +436,12 @@ impl Chat {
     });
   }
 
-  pub async fn told_to_a_judge(&self) -> Result<String, ChatError> {
+  pub async fn told_to_a_judge(&self, cover: Cover) -> Result<String, ChatError> {
     self.shared.all_saved().await;
     let begun = self.shared.state().goal.kept.as_ref().map_or(0, |kept| kept.begun);
     let chat = self.id();
     let told = self.shared.store.read(move |look| {
-      let mut transcript = Transcript::default();
+      let mut transcript = Transcript::for_a_judge(cover);
       database::between(look, chat, begun.saturating_sub(1), u64::MAX, |entry| {
         transcript.add(entry)
       })?;

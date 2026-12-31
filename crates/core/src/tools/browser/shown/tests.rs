@@ -2,7 +2,7 @@ use std::fs;
 
 use simpleharness_link::approval::{self as asked_for, Decision, Need, Offer};
 use simpleharness_link::messages::{Ask, News};
-use simpleharness_link::pages::{Happened, Problem};
+use simpleharness_link::pages::{Happened, Problem, Within};
 use simpleharness_link::turn::Image;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
@@ -181,6 +181,7 @@ fn elsewhere(address: Url, by_way_of: &[&str]) -> PageAnswer {
   Err(WhyNot::Elsewhere {
     address,
     by_way_of: by_way_of.iter().map(|site| (*site).to_owned()).collect(),
+    left: None,
   })
 }
 
@@ -254,6 +255,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Click {
         on: On::Number(12),
         twice: false,
+        within: None,
       },
     ),
     (
@@ -261,6 +263,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Click {
         on: text("Save"),
         twice: true,
+        within: None,
       },
     ),
     (
@@ -268,6 +271,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Fill {
         on: text("\"Name\""),
         text: "7".into(),
+        within: None,
       },
     ),
     (
@@ -275,6 +279,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Press {
         on: None,
         keys: "Control+a".into(),
+        within: None,
       },
     ),
     (
@@ -282,6 +287,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Press {
         on: Some(On::Number(12)),
         keys: "Enter".into(),
+        within: None,
       },
     ),
     (
@@ -289,6 +295,47 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Choose {
         on: On::Number(15),
         choice: "Blue".into(),
+        within: None,
+      },
+    ),
+    (
+      json!([1, "click", [12, {"button": "left", "timeout": 15_000}]]),
+      Does::Click {
+        on: On::Number(12),
+        twice: false,
+        within: Some(Within::new(15_000)),
+      },
+    ),
+    (
+      json!([1, "fill", [12, "Ada", {"timeout": 15_000}]]),
+      Does::Fill {
+        on: On::Number(12),
+        text: "Ada".into(),
+        within: Some(Within::new(15_000)),
+      },
+    ),
+    (
+      json!([1, "press", ["Enter", {"timeout": 1_500}]]),
+      Does::Press {
+        on: None,
+        keys: "Enter".into(),
+        within: Some(Within::new(1_500)),
+      },
+    ),
+    (
+      json!([1, "press", [12, "Enter", {"timeout": 90_000}]]),
+      Does::Press {
+        on: Some(On::Number(12)),
+        keys: "Enter".into(),
+        within: Some(Within::new(60_000)),
+      },
+    ),
+    (
+      json!([1, "selectOption", [15, "Blue", {"timeout": 0}]]),
+      Does::Choose {
+        on: On::Number(15),
+        choice: "Blue".into(),
+        within: Some(Within::new(60_000)),
       },
     ),
     (
@@ -316,8 +363,8 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
     window.says(asked.call, done(HOME)).await;
   }
   let said = said(calls).await;
-  assert_eq!(said[..8], ["null"; 8]);
-  assert_eq!(said[8..], ["[]", AT_HOME]);
+  assert_eq!(said[..13], ["null"; 13]);
+  assert_eq!(said[13..], ["[]", AT_HOME]);
 }
 
 #[tokio::test]
@@ -328,14 +375,25 @@ async fn browser_pane_says_what_to_do_instead_of_what_is_only_for_hidden_pages()
     (json!([1, "look", ["nav a"]]), ONLY_THESE),
     (json!([1, "waitForSelector", ["#done"]]), ONLY_THESE),
     (json!([1, "screenshot", [1, "main"]]), ONLY_THESE),
-    (json!([1, "click", [1, {"button": "right"}]]), "with the left button"),
-    (json!([1, "click", [1, {"timeout": 100}]]), "with the left button"),
+    (
+      json!([1, "click", [1, {"button": "right", "timeout": 100}]]),
+      "`{ button: \"right\" }` is only for `page`",
+    ),
+    (
+      json!([1, "click", [1, {"modifiers": ["Control"]}]]),
+      "`{ modifiers: [\"Control\"] }` is only for `page`",
+    ),
+    (
+      json!([1, "click", [1, {"clickCount": 3}]]),
+      "`{ clickCount: 3 }` is only for `page`",
+    ),
+    (json!([1, "click", [1, {"force": true}]]), "unknown field `force`"),
     (json!([1, "selectOption", [1, ["Blue", "Red"]]]), "one choice is taken"),
     (json!([1, "selectOption", [1, {"index": 0}]]), "one choice is taken"),
     (json!([1, "press", ["Return"]]), "`Return` is no key"),
     (
-      json!([1, "fill", [1, "a", {"timeout": 100}]]),
-      "unknown field `timeout`",
+      json!([1, "fill", [1, "a", {"force": true}]]),
+      "unknown field `force`, expected `timeout`",
     ),
     (json!([1, "screenshot", [1, {"path": "a.png"}]]), "no file is written"),
     (json!([1, "evaluate", [{"expression": "1"}]]), "is only for `page`"),
@@ -528,6 +586,55 @@ async fn browser_pane_asks_again_before_it_does_anything_at_another_site() {
     !said.concat().contains("secret") && !said.concat().contains("Ferry times"),
     "{said:?}"
   );
+}
+
+#[tokio::test]
+async fn browser_pane_goes_on_with_the_time_that_is_left_at_another_site() {
+  let gone_on = |to: &str, left: u32| {
+    Err(WhyNot::Elsewhere {
+      address: url(to),
+      by_way_of: Vec::new(),
+      left: Some(left),
+    })
+  };
+  let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([
+    [1, "click", [12]],
+    [1, "waitForSelector", ["text=Saved", {"timeout": 9_000}]],
+  ]));
+  let call = window.is_asked().await.call;
+  window.says(call, gone_on(FAR, 1_000)).await;
+  chat.is_asked_for(YES).await;
+  let asked = window.is_asked().await;
+  let click = Does::Click {
+    on: On::Number(12),
+    twice: false,
+    within: Some(Within {
+      left: 1_000,
+      runs: true,
+    }),
+  };
+  assert_eq!(asked.does, click);
+  window.says(asked.call, gone_on("https://third.example/", 0)).await;
+
+  let call = window.is_asked().await;
+  assert!(
+    matches!(call.does, Does::List),
+    "nobody was asked for an act without time"
+  );
+  window.says(call.call, Ok(Said::Pages(vec![there(3, FAR)]))).await;
+  let asked = window.is_asked().await;
+  assert!(matches!(asked.does, Does::WaitForText { within: 9_000, .. }));
+  window.says(asked.call, gone_on(HOME, 0)).await;
+  let asked = window.is_asked().await;
+  assert!(matches!(asked.does, Does::WaitForText { within: 0, .. }));
+  window.says(asked.call, done(HOME)).await;
+  let said = said(calls).await;
+  assert!(
+    said[0].starts_with("! `click` could not be done in time, so nothing was done."),
+    "{said:?}"
+  );
+  assert_eq!(said[1], "null");
 }
 
 #[tokio::test]

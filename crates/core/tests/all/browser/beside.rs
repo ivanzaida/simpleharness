@@ -60,6 +60,7 @@ async fn live_browser_uses_hidden_pages_and_those_beside_the_chat_in_one_script(
     let save = Does::Click {
       on: On::Text("Save".into()),
       twice: false,
+      within: None,
     };
     assert_eq!(click.does, save, "no script has reached the window");
     let mut now = there(3, &here);
