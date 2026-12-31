@@ -2748,7 +2748,7 @@ async fn conversation_chats_from_before_know_when_the_person_has_last_written() 
       .execute(add, (waits as i64, number as i64, letter))
       .unwrap();
   }
-  let older = "DROP TABLE chat_entered; ALTER TABLE chats DROP COLUMN written; PRAGMA user_version = 16;";
+  let older = "DROP TABLE chat_entered; DROP TABLE worktrees_of_chats; ALTER TABLE chats DROP COLUMN written; PRAGMA user_version = 16;";
   drop(window);
   let look = runner.look();
   let folder = {
