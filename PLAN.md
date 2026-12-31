@@ -452,7 +452,7 @@ movement stays where it is.
 | `Side Pane` | the details column and its states, the context of each agent, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 | `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
-| `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, its settings, two screens in the light theme, and the page `Phone` in the settings of the computer |
+| `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, the menu of a chat with renaming and deleting, its settings, two screens in the light theme, and the page `Phone` in the settings of the computer |
 | `Relay` | the relay, see "Relay": on the phone who works on what, a chat to look at, a notice, and what comes later; in the settings the page `Devices`, connecting to a relay and setting one up, adding and removing a device |
 | `Another Computer` | working on another computer, see "On another computer": projects of two computers in one list, choosing where a chat works, choosing and cloning a folder there, a chat there and the same one seen at that computer, a computer that is away or has an older version, a relay that doesn't answer, the agents of two computers |
 
@@ -1421,6 +1421,15 @@ app of its own after that is open.
 - **What it can do:** see all chats, with those that need you at the top; read one, with its steps and its plan; write, add photos and
   dictate; stop an agent; allow or deny a command or a change; answer a question; start a plan or say what should be different; begin
   a chat in a project that is there. Face ID is asked before something is allowed or a plan started, unless you turn that off.
+- **Menu of a chat:** the three dots at the top right of a chat open the same one as on the computer: Rename, Archive, Delete. It hangs
+  below its button, and a touch beside it closes it. Where a chat cannot be archived, Archive is grey, with the reason
+  below it.
+  - A name is changed in the bar. The tick, Return or a touch elsewhere saves it, the X does not. If the runner refuses it, the field stays
+    open with the reason below it.
+  - Deleting asks in a sheet, with the words of the computer and with "Cancel" as the white button. It lists worktrees and files that would
+    be lost as there. If they are many, they scroll and the two buttons stay. A long path is cut at its start, so its file can be read,
+    and a long name of a branch at its end.
+  - After archiving or deleting you are back in the list. An archived chat is found with the search, and its menu has "Bring Back".
 - **What it cannot:** large changes, the browser, computer use, accounts, secrets, new projects.
 - **No notices while it is closed**, for those need a server. It shows what has happened as soon as it is opened.
 - **How it looks:** by Apple's Human Interface Guidelines, with our colours. Its text styles at their sizes, growing with the size set

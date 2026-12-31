@@ -224985,7 +224985,7 @@
           "y": -292,
           "name": "Ground",
           "width": 908,
-          "height": 1156,
+          "height": 1678,
           "fill": "$frame",
           "cornerRadius": "$phone-radius-group"
         },
@@ -226259,6 +226259,1007 @@
               "fill": "$text"
             }
           ]
+        },
+        {
+          "type": "text",
+          "id": "scJSO",
+          "x": 0,
+          "y": 860,
+          "name": "Caption",
+          "fill": "$soft",
+          "fontFamily": "$font-ui",
+          "fontSize": "$phone-footnote",
+          "fontWeight": "$weight-regular",
+          "content": "Row of a menu, and the menu below the button it belongs to"
+        },
+        {
+          "type": "text",
+          "id": "q6JLI",
+          "x": 440,
+          "y": 860,
+          "name": "Caption",
+          "fill": "$soft",
+          "fontFamily": "$font-ui",
+          "fontSize": "$phone-footnote",
+          "fontWeight": "$weight-regular",
+          "content": "Keyboard of the iPhone, only drawn"
+        },
+        {
+          "type": "frame",
+          "id": "x8GLas",
+          "x": 0,
+          "y": 884,
+          "name": "Phone Menu Row",
+          "width": 250,
+          "height": 44,
+          "reusable": true,
+          "gap": "$space-md",
+          "padding": [
+            0,
+            "$phone-margin"
+          ],
+          "alignItems": "center",
+          "children": [
+            {
+              "type": "icon",
+              "id": "P1nuR1",
+              "name": "Menu Symbol",
+              "width": 20,
+              "height": 20,
+              "library": "lucide",
+              "icon": "pencil",
+              "fill": "$soft"
+            },
+            {
+              "type": "frame",
+              "id": "F9UvJO",
+              "name": "Menu Words",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 1,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "G8EUUQ",
+                  "name": "Menu Label",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-body",
+                  "fontWeight": "$weight-regular",
+                  "content": "Rename"
+                },
+                {
+                  "type": "text",
+                  "id": "Xu090",
+                  "x": 0,
+                  "y": 0,
+                  "name": "Menu Note",
+                  "enabled": false,
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-footnote",
+                  "fontWeight": "$weight-regular",
+                  "content": "still working"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "Ym2mO",
+          "x": 0,
+          "y": 944,
+          "name": "Phone Menu",
+          "width": 250,
+          "effect": {
+            "type": "shadow",
+            "shadowType": "outer",
+            "color": "$shadow",
+            "offset": {
+              "x": 0,
+              "y": 8
+            },
+            "blur": 24
+          },
+          "stroke": "$line",
+          "strokeWidth": 1,
+          "strokeAlignment": "inner",
+          "fill": "$raised",
+          "cornerRadius": "$phone-radius-group",
+          "reusable": true,
+          "layout": "vertical",
+          "padding": [
+            "$space-sm",
+            0
+          ],
+          "children": [
+            {
+              "id": "dgM69",
+              "type": "ref",
+              "ref": "x8GLas",
+              "name": "Rename",
+              "width": "fill_container",
+              "descendants": {
+                "P1nuR1": {
+                  "icon": "pencil"
+                },
+                "G8EUUQ": {
+                  "content": "Rename"
+                }
+              }
+            },
+            {
+              "id": "tzs9A",
+              "type": "ref",
+              "ref": "x8GLas",
+              "name": "Archive",
+              "width": "fill_container",
+              "descendants": {
+                "P1nuR1": {
+                  "icon": "archive"
+                },
+                "G8EUUQ": {
+                  "content": "Archive"
+                }
+              }
+            },
+            {
+              "type": "frame",
+              "id": "Ls54i",
+              "name": "Menu Line Area",
+              "width": "fill_container",
+              "padding": [
+                "$space-xs",
+                "$phone-margin"
+              ],
+              "children": [
+                {
+                  "type": "rectangle",
+                  "id": "n1MS5s",
+                  "name": "Menu Line",
+                  "width": "fill_container",
+                  "height": 1,
+                  "fill": "$edge"
+                }
+              ]
+            },
+            {
+              "id": "cEG4p",
+              "type": "ref",
+              "ref": "x8GLas",
+              "name": "Delete",
+              "width": "fill_container",
+              "descendants": {
+                "P1nuR1": {
+                  "icon": "trash-2",
+                  "fill": "$soft"
+                },
+                "G8EUUQ": {
+                  "content": "Delete",
+                  "fill": "$removed"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "FC8my",
+          "x": 440,
+          "y": 884,
+          "name": "Phone Keyboard",
+          "width": 402,
+          "height": 332,
+          "fill": "$raised",
+          "cornerRadius": [
+            "$phone-radius-group",
+            "$phone-radius-group",
+            0,
+            0
+          ],
+          "reusable": true,
+          "layout": "vertical",
+          "gap": 11,
+          "padding": [
+            12,
+            4,
+            0,
+            4
+          ],
+          "children": [
+            {
+              "type": "frame",
+              "id": "DEXo9",
+              "name": "Key Row",
+              "width": "fill_container",
+              "gap": 6,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "I15zv",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "CmGzM",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "q"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "KwloB",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "neXOh",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "w"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "c8FLc",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "O8p53N",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "e"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "eR0xE",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "mIENN",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "r"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "gXoL8",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "yC4eh",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "t"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "LrfGa",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "HeSIv",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "y"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "MbZBh",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "gaFyf",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "u"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "VJ8iG",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "j3sck",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "i"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "X3DxeD",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "ToLhh",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "o"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "zrPOn",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "sQoF4",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "p"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "s2ZRjl",
+              "name": "Key Row",
+              "width": "fill_container",
+              "gap": 6,
+              "padding": [
+                0,
+                20
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "hDiA0",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "UO3Ze",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "a"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "IVtbd",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "kdaVV",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "s"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "MrGZX",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "eKrBQ",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "d"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "w1240T",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "Q5f5NQ",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "f"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "CDom1",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "Lo2Sv",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "g"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "HSzIO",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "f56NL",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "h"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "WrGMa",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "qT19j",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "j"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "Vhl7G",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "qVlt6",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "k"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "qBqyO",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "TwnmS",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "l"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "Hswx3",
+              "name": "Key Row",
+              "width": "fill_container",
+              "gap": 6,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "dtzxZ",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$edge",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "E9f5e",
+                      "name": "Shift",
+                      "width": 20,
+                      "height": 20,
+                      "library": "lucide",
+                      "icon": "arrow-big-up",
+                      "fill": "$text"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "KpVau",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "y2ZapU",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "z"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "avEur",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "mmRdQ",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "x"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "II6rb",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "wMgLp",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "c"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "ODxG9",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "WB4f0",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "v"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "S2e8IY",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "QaUrg",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "b"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "Q3POk",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "CGz6v",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "n"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "kyrAE",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "fZEzd",
+                      "name": "Key Letter",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-title-2",
+                      "fontWeight": "$weight-regular",
+                      "content": "m"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "F0JEMk",
+                  "name": "Key",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$edge",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "SFvr3",
+                      "name": "Erase",
+                      "width": 20,
+                      "height": 20,
+                      "library": "lucide",
+                      "icon": "delete",
+                      "fill": "$text"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "TtjrA",
+              "name": "Key Row",
+              "width": "fill_container",
+              "gap": 6,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "EjVa2",
+                  "name": "Numbers",
+                  "width": 92,
+                  "height": 43,
+                  "fill": "$edge",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "xnn57",
+                      "name": "Key Word",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-callout",
+                      "fontWeight": "$weight-regular",
+                      "content": "123"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "WkTb3",
+                  "name": "Space",
+                  "width": "fill_container",
+                  "height": 43,
+                  "fill": "$raised-2",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "G9cTL",
+                      "name": "Key Word",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-callout",
+                      "fontWeight": "$weight-regular",
+                      "content": "space"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "YqDPC",
+                  "name": "Return",
+                  "width": 92,
+                  "height": 43,
+                  "fill": "$edge",
+                  "cornerRadius": "$radius-lg",
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "e9OlO",
+                      "name": "Key Word",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-callout",
+                      "fontWeight": "$weight-regular",
+                      "content": "return"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "a8hc8",
+          "type": "ref",
+          "ref": "Ym2mO",
+          "name": "Phone Menu of an archived chat",
+          "x": 0,
+          "y": 1121,
+          "descendants": {
+            "tzs9A/P1nuR1": {
+              "icon": "archive-restore"
+            },
+            "tzs9A/G8EUUQ": {
+              "content": "Bring Back"
+            }
+          }
+        },
+        {
+          "id": "EnOvP",
+          "type": "ref",
+          "ref": "x8GLas",
+          "name": "Phone Menu Row with a reason",
+          "x": 0,
+          "y": 1298,
+          "height": 56,
+          "descendants": {
+            "P1nuR1": {
+              "icon": "archive"
+            },
+            "G8EUUQ": {
+              "content": "Archive",
+              "fill": "$soft"
+            },
+            "Xu090": {
+              "enabled": true,
+              "content": "a command runs"
+            }
+          }
         }
       ]
     },
@@ -227524,783 +228525,12 @@
               "y": 344
             },
             {
-              "type": "frame",
               "id": "NRdrH",
-              "x": 0,
-              "y": 542,
+              "type": "ref",
+              "ref": "FC8my",
               "name": "Keyboard",
-              "width": 402,
-              "height": 332,
-              "fill": "$raised",
-              "cornerRadius": [
-                "$phone-radius-group",
-                "$phone-radius-group",
-                0,
-                0
-              ],
-              "layout": "vertical",
-              "gap": 11,
-              "padding": [
-                12,
-                4,
-                0,
-                4
-              ],
-              "children": [
-                {
-                  "type": "frame",
-                  "id": "A48F6k",
-                  "name": "Key Row",
-                  "width": "fill_container",
-                  "gap": 6,
-                  "children": [
-                    {
-                      "type": "frame",
-                      "id": "kSGpu",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "Yk6Z2",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "q"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "uwPJm",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "pIvrx",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "w"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "OHw8V",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "BVLXz",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "e"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "GgiWq",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "z5oc3",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "r"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "NsSHd",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "DDS1Q",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "t"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "lB70H",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "BoBFE",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "y"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "STfqy",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "d93o4H",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "u"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "S8tJjF",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "rqouP",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "i"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "AeytJ",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "t4Ib2",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "o"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "cOZ7B",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "s6Hv9C",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "p"
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "hpuxP",
-                  "name": "Key Row",
-                  "width": "fill_container",
-                  "gap": 6,
-                  "padding": [
-                    0,
-                    20
-                  ],
-                  "children": [
-                    {
-                      "type": "frame",
-                      "id": "WgLRb",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "WWjO8",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "a"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "XEHFZ",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "jwaSG",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "s"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "Cz6Mz",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "SjjNc",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "d"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "nKI4B",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "Ccgyn",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "f"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "uZ2eD",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "U0Sma",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "g"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "bkQNl",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "VlXdz",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "h"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "ALIdm",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "H0i4B",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "j"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "Y0vdz",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "siq7a",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "k"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "r6ZII",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "u3Mx26",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "l"
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "O12cOH",
-                  "name": "Key Row",
-                  "width": "fill_container",
-                  "gap": 6,
-                  "children": [
-                    {
-                      "type": "frame",
-                      "id": "qWhKh",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$edge",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "icon",
-                          "id": "L47Ym",
-                          "name": "Shift",
-                          "width": 20,
-                          "height": 20,
-                          "library": "lucide",
-                          "icon": "arrow-big-up",
-                          "fill": "$text"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "o65w0J",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "k6g3s",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "z"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "VMzTw",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "YPG28",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "x"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "XPVco",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "SMvNl",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "c"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "O769gZ",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "I790Va",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "v"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "o7z6qr",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "D9zfR",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "b"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "kY2zm",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "LmMXR",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "n"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "mEgwm",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "h2DDGx",
-                          "name": "Key Letter",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-title-2",
-                          "fontWeight": "$weight-regular",
-                          "content": "m"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "ilBv1",
-                      "name": "Key",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$edge",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "icon",
-                          "id": "ZOXjL",
-                          "name": "Erase",
-                          "width": 20,
-                          "height": 20,
-                          "library": "lucide",
-                          "icon": "delete",
-                          "fill": "$text"
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "JwQGA",
-                  "name": "Key Row",
-                  "width": "fill_container",
-                  "gap": 6,
-                  "children": [
-                    {
-                      "type": "frame",
-                      "id": "R4etqD",
-                      "name": "Numbers",
-                      "width": 92,
-                      "height": 43,
-                      "fill": "$edge",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "BtQGC",
-                          "name": "Key Word",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-callout",
-                          "fontWeight": "$weight-regular",
-                          "content": "123"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "LtTJs",
-                      "name": "Space",
-                      "width": "fill_container",
-                      "height": 43,
-                      "fill": "$raised-2",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "Dwwem",
-                          "name": "Key Word",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-callout",
-                          "fontWeight": "$weight-regular",
-                          "content": "space"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "W77Zy",
-                      "name": "Return",
-                      "width": 92,
-                      "height": 43,
-                      "fill": "$edge",
-                      "cornerRadius": "$radius-lg",
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "dOrwr",
-                          "name": "Key Word",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$phone-callout",
-                          "fontWeight": "$weight-regular",
-                          "content": "return"
-                        }
-                      ]
-                    }
-                  ]
-                }
-              ]
+              "x": 0,
+              "y": 542
             },
             {
               "id": "k3UL5S",
@@ -232613,6 +232843,2525 @@
             },
             {
               "id": "maRkV",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "cYL9y",
+          "x": 0,
+          "y": 3000,
+          "name": "Chat Menu",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$panel",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "mZslj",
+              "x": 16,
+              "y": 132,
+              "name": "Talk",
+              "width": 370,
+              "layout": "vertical",
+              "gap": 8,
+              "children": [
+                {
+                  "id": "NmNUz",
+                  "type": "ref",
+                  "ref": "g7AyyD",
+                  "name": "Your Message",
+                  "descendants": {
+                    "cdtaj": {
+                      "content": "Move the search into the header."
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "ErJHM",
+                  "name": "Air",
+                  "width": 1,
+                  "height": 8
+                },
+                {
+                  "id": "BNrfv",
+                  "type": "ref",
+                  "ref": "TtqD8",
+                  "name": "Byline",
+                  "descendants": {
+                    "T8969G": {
+                      "variant": {
+                        "agent": "deepseek"
+                      }
+                    },
+                    "VcS1t": {
+                      "content": "DeepSeek"
+                    },
+                    "m5mdq": {
+                      "content": "V4 Pro"
+                    }
+                  }
+                },
+                {
+                  "id": "d6Pcrt",
+                  "type": "ref",
+                  "ref": "pU5rI",
+                  "name": "Steps",
+                  "descendants": {
+                    "uFK42": {
+                      "content": "Edited 3 files, ran 2 commands"
+                    },
+                    "EisSh": {
+                      "content": "52 s"
+                    }
+                  }
+                },
+                {
+                  "id": "WRT5s",
+                  "type": "ref",
+                  "ref": "D1cPL",
+                  "name": "Reply",
+                  "descendants": {
+                    "I7QG9": {
+                      "content": "Moved, and the tests pass. On a narrow page it is a symbol that opens the field."
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "v8ZcZy",
+              "type": "ref",
+              "ref": "T3JX7",
+              "name": "Navigation Bar",
+              "x": 0,
+              "y": 62,
+              "descendants": {
+                "Xt5wa/Cv1LV": {
+                  "icon": "chevron-left"
+                },
+                "LMlV2": {
+                  "content": "Search in header"
+                },
+                "fPIKt": {
+                  "content": "ferry-times"
+                }
+              }
+            },
+            {
+              "id": "ESpyy",
+              "type": "ref",
+              "ref": "c3FOEW",
+              "name": "Message Box",
+              "x": 16,
+              "y": 782
+            },
+            {
+              "id": "KV5JY",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "Goqpf",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            },
+            {
+              "id": "CawrI",
+              "type": "ref",
+              "ref": "Ym2mO",
+              "name": "Chat Menu Box",
+              "x": 136,
+              "y": 119
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "U1VDms",
+          "x": 482,
+          "y": 3000,
+          "name": "Chat Menu at Work",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$panel",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "V0Y0xL",
+              "x": 16,
+              "y": 132,
+              "name": "Talk",
+              "width": 370,
+              "layout": "vertical",
+              "gap": 8,
+              "children": [
+                {
+                  "id": "Q8FaN",
+                  "type": "ref",
+                  "ref": "g7AyyD",
+                  "name": "Your Message",
+                  "descendants": {
+                    "cdtaj": {
+                      "content": "The import loses the last row. Find out why and fix it."
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "f590Bb",
+                  "name": "Air",
+                  "width": 1,
+                  "height": 8
+                },
+                {
+                  "id": "gdxef",
+                  "type": "ref",
+                  "ref": "TtqD8",
+                  "name": "Byline"
+                },
+                {
+                  "id": "PCttK",
+                  "type": "ref",
+                  "ref": "D1cPL",
+                  "name": "Reply",
+                  "descendants": {
+                    "I7QG9": {
+                      "content": "I’ll read the issue and see how the import goes through its lines."
+                    }
+                  }
+                },
+                {
+                  "id": "O1nXy",
+                  "type": "ref",
+                  "ref": "pU5rI",
+                  "name": "Steps",
+                  "descendants": {
+                    "uFK42": {
+                      "content": "Explored 6 files, 3 searches"
+                    },
+                    "EisSh": {
+                      "content": "14 s"
+                    }
+                  }
+                },
+                {
+                  "id": "Sss48",
+                  "type": "ref",
+                  "ref": "D1cPL",
+                  "name": "Reply",
+                  "descendants": {
+                    "I7QG9": {
+                      "content": "The loop only keeps lines that end with a newline. I’ll take that check out and add a test."
+                    }
+                  }
+                },
+                {
+                  "id": "cklZB",
+                  "type": "ref",
+                  "ref": "pU5rI",
+                  "name": "Steps",
+                  "descendants": {
+                    "uFK42": {
+                      "content": "Edited 2 files, ran 1 command"
+                    },
+                    "EisSh": {
+                      "content": "19 s"
+                    }
+                  }
+                },
+                {
+                  "id": "q3ABzh",
+                  "type": "ref",
+                  "ref": "pU5rI",
+                  "name": "Line at Work",
+                  "descendants": {
+                    "Z11CRn": {
+                      "enabled": true
+                    },
+                    "uFK42": {
+                      "fill": "$text",
+                      "content": "Runs the tests of the import"
+                    },
+                    "EisSh": {
+                      "content": "7 s"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "xKEyP",
+                  "name": "Plan",
+                  "width": "fill_container",
+                  "stroke": "$line",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "cornerRadius": "$phone-radius-bubble",
+                  "layout": "vertical",
+                  "gap": 10,
+                  "padding": 14,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "H91Fw",
+                      "name": "Plan Head",
+                      "gap": "$space-sm",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "lpFoR",
+                          "name": "Plan Title",
+                          "fill": "$text",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-semibold",
+                          "content": "Plan"
+                        },
+                        {
+                          "type": "text",
+                          "id": "adrAq",
+                          "name": "Plan Count",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "content": "2 of 4 done"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "QjtyM",
+                      "name": "Plan Step",
+                      "gap": "$space-sm",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "iYsWH",
+                          "name": "Plan Mark",
+                          "width": 16,
+                          "height": 16,
+                          "library": "lucide",
+                          "icon": "check",
+                          "fill": "$soft"
+                        },
+                        {
+                          "type": "text",
+                          "id": "S7BMA",
+                          "name": "Plan Words",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "content": "Keep the last line"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "TCUwR",
+                      "name": "Plan Step",
+                      "gap": "$space-sm",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "BXLKi",
+                          "name": "Plan Mark",
+                          "width": 16,
+                          "height": 16,
+                          "library": "lucide",
+                          "icon": "check",
+                          "fill": "$soft"
+                        },
+                        {
+                          "type": "text",
+                          "id": "h4yAr",
+                          "name": "Plan Words",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "content": "Add a test for it"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "P6gcQ",
+                      "name": "Plan Step",
+                      "gap": "$space-sm",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "IVrig",
+                          "name": "Plan Mark",
+                          "width": 16,
+                          "height": 16,
+                          "library": "lucide",
+                          "icon": "loader-circle",
+                          "fill": "$text"
+                        },
+                        {
+                          "type": "text",
+                          "id": "msRAV",
+                          "name": "Plan Words",
+                          "fill": "$text",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "content": "Run the tests"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "xp19I",
+                      "name": "Plan Step",
+                      "gap": "$space-sm",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "Jz3y5",
+                          "name": "Plan Mark",
+                          "width": 16,
+                          "height": 16,
+                          "library": "lucide",
+                          "icon": "circle",
+                          "fill": "$soft"
+                        },
+                        {
+                          "type": "text",
+                          "id": "TniAK",
+                          "name": "Plan Words",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "content": "Say it in the README"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "CjOK3",
+              "type": "ref",
+              "ref": "T3JX7",
+              "name": "Navigation Bar",
+              "x": 0,
+              "y": 62,
+              "descendants": {
+                "Xt5wa/Cv1LV": {
+                  "icon": "chevron-left"
+                },
+                "LMlV2": {
+                  "content": "CSV row missing"
+                },
+                "fPIKt": {
+                  "content": "ferry-times"
+                }
+              }
+            },
+            {
+              "id": "AMzBn",
+              "type": "ref",
+              "ref": "c3FOEW",
+              "name": "Message Box",
+              "x": 16,
+              "y": 782,
+              "descendants": {
+                "b1857": {
+                  "type": "rectangle",
+                  "id": "T4cBp",
+                  "name": "Stop Mark",
+                  "width": 14,
+                  "height": 14,
+                  "fill": "$on-strong",
+                  "cornerRadius": 3
+                }
+              }
+            },
+            {
+              "id": "Eqvz9",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "A15TEJ",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            },
+            {
+              "id": "NMOs8",
+              "type": "ref",
+              "ref": "Ym2mO",
+              "name": "Chat Menu Box",
+              "x": 136,
+              "y": 119,
+              "descendants": {
+                "tzs9A": {
+                  "height": 56
+                },
+                "tzs9A/P1nuR1": {
+                  "fill": "$soft"
+                },
+                "tzs9A/G8EUUQ": {
+                  "fill": "$soft"
+                },
+                "tzs9A/Xu090": {
+                  "enabled": true
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "NnWw1",
+          "x": 964,
+          "y": 3000,
+          "name": "Rename Chat",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$panel",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "E7TWW",
+              "x": 16,
+              "y": 132,
+              "name": "Talk",
+              "width": 370,
+              "layout": "vertical",
+              "gap": 8,
+              "children": [
+                {
+                  "id": "VSQlt",
+                  "type": "ref",
+                  "ref": "g7AyyD",
+                  "name": "Your Message",
+                  "descendants": {
+                    "cdtaj": {
+                      "content": "Move the search into the header."
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "f53ti",
+                  "name": "Air",
+                  "width": 1,
+                  "height": 8
+                },
+                {
+                  "id": "YEIN1",
+                  "type": "ref",
+                  "ref": "TtqD8",
+                  "name": "Byline",
+                  "descendants": {
+                    "T8969G": {
+                      "variant": {
+                        "agent": "deepseek"
+                      }
+                    },
+                    "VcS1t": {
+                      "content": "DeepSeek"
+                    },
+                    "m5mdq": {
+                      "content": "V4 Pro"
+                    }
+                  }
+                },
+                {
+                  "id": "VFbCv",
+                  "type": "ref",
+                  "ref": "pU5rI",
+                  "name": "Steps",
+                  "descendants": {
+                    "uFK42": {
+                      "content": "Edited 3 files, ran 2 commands"
+                    },
+                    "EisSh": {
+                      "content": "52 s"
+                    }
+                  }
+                },
+                {
+                  "id": "S7lPL7",
+                  "type": "ref",
+                  "ref": "D1cPL",
+                  "name": "Reply",
+                  "descendants": {
+                    "I7QG9": {
+                      "content": "Moved, and the tests pass. On a narrow page it is a symbol that opens the field."
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "rb2iV",
+              "type": "ref",
+              "ref": "T3JX7",
+              "name": "Navigation Bar",
+              "x": 0,
+              "y": 62,
+              "descendants": {
+                "Xt5wa/Cv1LV": {
+                  "icon": "x"
+                },
+                "qTyJv": {
+                  "type": "frame",
+                  "id": "t0hysO",
+                  "name": "Name Field",
+                  "width": "fill_container",
+                  "height": 44,
+                  "stroke": "$focus",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "fill": "$frame",
+                  "cornerRadius": "$radius-full",
+                  "gap": 1,
+                  "padding": [
+                    0,
+                    "$phone-margin"
+                  ],
+                  "alignItems": "center",
+                  "clip": true,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "oLSl9",
+                      "name": "Name Text",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-body",
+                      "fontWeight": "$weight-regular",
+                      "content": "Search in header"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "Dv9b9",
+                      "name": "Name Cursor",
+                      "width": 2,
+                      "height": 22,
+                      "fill": "$link",
+                      "cornerRadius": "$radius-full"
+                    }
+                  ]
+                },
+                "snNhu": {
+                  "id": "wr3s3",
+                  "type": "ref",
+                  "ref": "lrt5u",
+                  "name": "Save Name",
+                  "descendants": {
+                    "yYsyE": {
+                      "icon": "check"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "gaxo1",
+              "type": "ref",
+              "ref": "FC8my",
+              "name": "Keyboard",
+              "x": 0,
+              "y": 542
+            },
+            {
+              "id": "K1ftM",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "s2p0Ea",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "uZBo9",
+          "x": 1446,
+          "y": 3000,
+          "name": "Delete Chat on the iPhone",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$panel",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "OvRzl",
+              "x": 16,
+              "y": 132,
+              "name": "Talk",
+              "width": 370,
+              "layout": "vertical",
+              "gap": 8,
+              "children": [
+                {
+                  "id": "ZCj8p",
+                  "type": "ref",
+                  "ref": "g7AyyD",
+                  "name": "Your Message",
+                  "descendants": {
+                    "cdtaj": {
+                      "content": "Move the search into the header."
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "HcTML",
+                  "name": "Air",
+                  "width": 1,
+                  "height": 8
+                },
+                {
+                  "id": "xsjPV",
+                  "type": "ref",
+                  "ref": "TtqD8",
+                  "name": "Byline",
+                  "descendants": {
+                    "T8969G": {
+                      "variant": {
+                        "agent": "deepseek"
+                      }
+                    },
+                    "VcS1t": {
+                      "content": "DeepSeek"
+                    },
+                    "m5mdq": {
+                      "content": "V4 Pro"
+                    }
+                  }
+                },
+                {
+                  "id": "gbFJz",
+                  "type": "ref",
+                  "ref": "pU5rI",
+                  "name": "Steps",
+                  "descendants": {
+                    "uFK42": {
+                      "content": "Edited 3 files, ran 2 commands"
+                    },
+                    "EisSh": {
+                      "content": "52 s"
+                    }
+                  }
+                },
+                {
+                  "id": "bkL5g",
+                  "type": "ref",
+                  "ref": "D1cPL",
+                  "name": "Reply",
+                  "descendants": {
+                    "I7QG9": {
+                      "content": "Moved, and the tests pass. On a narrow page it is a symbol that opens the field."
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "vs6DX",
+              "type": "ref",
+              "ref": "T3JX7",
+              "name": "Navigation Bar",
+              "x": 0,
+              "y": 62,
+              "descendants": {
+                "Xt5wa/Cv1LV": {
+                  "icon": "chevron-left"
+                },
+                "LMlV2": {
+                  "content": "Search in header"
+                },
+                "fPIKt": {
+                  "content": "ferry-times"
+                }
+              }
+            },
+            {
+              "id": "fim3P",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "x": 0,
+              "y": 0
+            },
+            {
+              "type": "rectangle",
+              "id": "z3bSdO",
+              "x": 0,
+              "y": 0,
+              "name": "Scrim",
+              "width": 402,
+              "height": 874,
+              "fill": "$scrim"
+            },
+            {
+              "type": "frame",
+              "id": "Iengk",
+              "x": 0,
+              "y": 568,
+              "name": "Sheet",
+              "width": 402,
+              "height": 306,
+              "fill": "$raised",
+              "cornerRadius": [
+                "$phone-radius-sheet",
+                "$phone-radius-sheet",
+                55,
+                55
+              ],
+              "layout": "vertical",
+              "gap": "$space-lg",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "aTijn",
+                  "type": "ref",
+                  "ref": "DPK7F",
+                  "name": "Sheet Head",
+                  "descendants": {
+                    "ac5P2/Cv1LV": {
+                      "icon": "x"
+                    },
+                    "T0g1e": {
+                      "content": "Delete This Chat?"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "t7D1vz",
+                  "name": "Sheet Content",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "layout": "vertical",
+                  "gap": "$space-md",
+                  "padding": [
+                    0,
+                    "$phone-margin",
+                    50,
+                    "$phone-margin"
+                  ],
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "MszeL",
+                      "name": "Says",
+                      "width": "fill_container",
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-subhead",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "All that was said in it is gone for good. The files it changed stay as they are.",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "ZDNXo",
+                      "name": "Rest",
+                      "width": 1,
+                      "height": "fill_container"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "sErjZ",
+                      "name": "Sheet Buttons",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 10,
+                      "children": [
+                        {
+                          "id": "r8lmQv",
+                          "type": "ref",
+                          "ref": "bg2Tq",
+                          "name": "Cancel",
+                          "width": "fill_container",
+                          "descendants": {
+                            "KCJoH": {
+                              "content": "Cancel"
+                            }
+                          }
+                        },
+                        {
+                          "id": "giHLL",
+                          "type": "ref",
+                          "ref": "e9dFDP",
+                          "name": "Delete",
+                          "width": "fill_container",
+                          "descendants": {
+                            "KPnXY": {
+                              "content": "Delete",
+                              "fill": "$removed"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sXUNA",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "xWr3q",
+          "x": 1928,
+          "y": 3000,
+          "name": "Delete Chat with a Worktree",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$panel",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "p8sNr",
+              "x": 16,
+              "y": 132,
+              "name": "Talk",
+              "width": 370,
+              "layout": "vertical",
+              "gap": 8,
+              "children": [
+                {
+                  "id": "k321b",
+                  "type": "ref",
+                  "ref": "g7AyyD",
+                  "name": "Your Message",
+                  "descendants": {
+                    "cdtaj": {
+                      "content": "The import loses the last row. Find out why and fix it."
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "fbp3a",
+                  "name": "Air",
+                  "width": 1,
+                  "height": 8
+                },
+                {
+                  "id": "zclHD",
+                  "type": "ref",
+                  "ref": "TtqD8",
+                  "name": "Byline"
+                },
+                {
+                  "id": "fX1Hs",
+                  "type": "ref",
+                  "ref": "D1cPL",
+                  "name": "Reply",
+                  "descendants": {
+                    "I7QG9": {
+                      "content": "I’ll read the issue and see how the import goes through its lines."
+                    }
+                  }
+                },
+                {
+                  "id": "x6hfv",
+                  "type": "ref",
+                  "ref": "pU5rI",
+                  "name": "Steps",
+                  "descendants": {
+                    "uFK42": {
+                      "content": "Explored 6 files, 3 searches"
+                    },
+                    "EisSh": {
+                      "content": "14 s"
+                    }
+                  }
+                },
+                {
+                  "id": "lburV",
+                  "type": "ref",
+                  "ref": "D1cPL",
+                  "name": "Reply",
+                  "descendants": {
+                    "I7QG9": {
+                      "content": "The loop only keeps lines that end with a newline. I’ll take that check out and add a test."
+                    }
+                  }
+                },
+                {
+                  "id": "Qj7dM",
+                  "type": "ref",
+                  "ref": "pU5rI",
+                  "name": "Steps",
+                  "descendants": {
+                    "uFK42": {
+                      "content": "Edited 2 files, ran 1 command"
+                    },
+                    "EisSh": {
+                      "content": "19 s"
+                    }
+                  }
+                },
+                {
+                  "id": "K5jWEf",
+                  "type": "ref",
+                  "ref": "pU5rI",
+                  "name": "Line at Work",
+                  "descendants": {
+                    "Z11CRn": {
+                      "enabled": true
+                    },
+                    "uFK42": {
+                      "fill": "$text",
+                      "content": "Runs the tests of the import"
+                    },
+                    "EisSh": {
+                      "content": "7 s"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "lSF7a",
+                  "name": "Plan",
+                  "width": "fill_container",
+                  "stroke": "$line",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "cornerRadius": "$phone-radius-bubble",
+                  "layout": "vertical",
+                  "gap": 10,
+                  "padding": 14,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "pOtjw",
+                      "name": "Plan Head",
+                      "gap": "$space-sm",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "Rwn1T",
+                          "name": "Plan Title",
+                          "fill": "$text",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-semibold",
+                          "content": "Plan"
+                        },
+                        {
+                          "type": "text",
+                          "id": "BXQxT",
+                          "name": "Plan Count",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "content": "2 of 4 done"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "wMSxJ",
+                      "name": "Plan Step",
+                      "gap": "$space-sm",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "i3DhsO",
+                          "name": "Plan Mark",
+                          "width": 16,
+                          "height": 16,
+                          "library": "lucide",
+                          "icon": "check",
+                          "fill": "$soft"
+                        },
+                        {
+                          "type": "text",
+                          "id": "rGdRE",
+                          "name": "Plan Words",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "content": "Keep the last line"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "ZCE1I",
+                      "name": "Plan Step",
+                      "gap": "$space-sm",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "uC2xe",
+                          "name": "Plan Mark",
+                          "width": 16,
+                          "height": 16,
+                          "library": "lucide",
+                          "icon": "check",
+                          "fill": "$soft"
+                        },
+                        {
+                          "type": "text",
+                          "id": "W4TvRK",
+                          "name": "Plan Words",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "content": "Add a test for it"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "VCo2e",
+                      "name": "Plan Step",
+                      "gap": "$space-sm",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "PGe3w",
+                          "name": "Plan Mark",
+                          "width": 16,
+                          "height": 16,
+                          "library": "lucide",
+                          "icon": "loader-circle",
+                          "fill": "$text"
+                        },
+                        {
+                          "type": "text",
+                          "id": "V9qiVx",
+                          "name": "Plan Words",
+                          "fill": "$text",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "content": "Run the tests"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "SO1x2",
+                      "name": "Plan Step",
+                      "gap": "$space-sm",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "faPik",
+                          "name": "Plan Mark",
+                          "width": 16,
+                          "height": 16,
+                          "library": "lucide",
+                          "icon": "circle",
+                          "fill": "$soft"
+                        },
+                        {
+                          "type": "text",
+                          "id": "pQqCV",
+                          "name": "Plan Words",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "content": "Say it in the README"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "JSv1b",
+              "type": "ref",
+              "ref": "T3JX7",
+              "name": "Navigation Bar",
+              "x": 0,
+              "y": 62,
+              "descendants": {
+                "Xt5wa/Cv1LV": {
+                  "icon": "chevron-left"
+                },
+                "LMlV2": {
+                  "content": "CSV row missing"
+                },
+                "fPIKt": {
+                  "content": "ferry-times"
+                }
+              }
+            },
+            {
+              "id": "DIQty",
+              "type": "ref",
+              "ref": "c3FOEW",
+              "name": "Message Box",
+              "x": 16,
+              "y": 782,
+              "descendants": {
+                "b1857": {
+                  "type": "rectangle",
+                  "id": "IG89h",
+                  "name": "Stop Mark",
+                  "width": 14,
+                  "height": 14,
+                  "fill": "$on-strong",
+                  "cornerRadius": 3
+                }
+              }
+            },
+            {
+              "id": "EUoOx",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "zHj41",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            },
+            {
+              "type": "rectangle",
+              "id": "FoxkU",
+              "x": 0,
+              "y": 0,
+              "name": "Scrim",
+              "width": 402,
+              "height": 874,
+              "fill": "$scrim"
+            },
+            {
+              "type": "frame",
+              "id": "BZx87",
+              "x": 0,
+              "y": 312,
+              "name": "Sheet",
+              "width": 402,
+              "height": 562,
+              "fill": "$raised",
+              "cornerRadius": [
+                "$phone-radius-sheet",
+                "$phone-radius-sheet",
+                55,
+                55
+              ],
+              "layout": "vertical",
+              "gap": "$space-lg",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "MxXm0",
+                  "type": "ref",
+                  "ref": "DPK7F",
+                  "name": "Sheet Head",
+                  "descendants": {
+                    "ac5P2/Cv1LV": {
+                      "icon": "x"
+                    },
+                    "T0g1e": {
+                      "content": "Delete This Chat?"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "L46iOT",
+                  "name": "Sheet Content",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "layout": "vertical",
+                  "gap": "$space-md",
+                  "padding": [
+                    0,
+                    "$phone-margin",
+                    50,
+                    "$phone-margin"
+                  ],
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "xiV9p",
+                      "name": "Says",
+                      "width": "fill_container",
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-subhead",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "The agent in it is stopped. All that was said in it is gone for good, and the folder of its worktree is deleted, also what git ignores there, such as .env. Its 2 commits stay on the branch csv-row-missing.",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "text",
+                      "id": "dsRpe",
+                      "name": "Says",
+                      "width": "fill_container",
+                      "fill": "$attention",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$phone-subhead",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": 1.3,
+                      "content": "7 files are not committed and will be lost:",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "qpBep",
+                      "name": "Lost Files",
+                      "width": "fill_container",
+                      "fill": "$frame",
+                      "cornerRadius": "$phone-radius-bubble",
+                      "layout": "vertical",
+                      "clip": true,
+                      "children": [
+                        {
+                          "id": "aiUIP",
+                          "type": "ref",
+                          "ref": "MHxdv",
+                          "name": "Lost File",
+                          "width": "fill_container",
+                          "height": 44,
+                          "descendants": {
+                            "WYpCc": {
+                              "icon": "file"
+                            },
+                            "cTvGu": {
+                              "content": "src/import/csv.rs",
+                              "fontSize": "$phone-subhead"
+                            },
+                            "vDTwt": {
+                              "enabled": false
+                            },
+                            "Nv9WC": {
+                              "enabled": false
+                            }
+                          }
+                        },
+                        {
+                          "id": "oTeJF",
+                          "type": "ref",
+                          "ref": "MHxdv",
+                          "name": "Lost File",
+                          "width": "fill_container",
+                          "height": 44,
+                          "descendants": {
+                            "WYpCc": {
+                              "icon": "file"
+                            },
+                            "cTvGu": {
+                              "content": "tests/csv_rows.rs",
+                              "fontSize": "$phone-subhead"
+                            },
+                            "vDTwt": {
+                              "enabled": false
+                            },
+                            "Nv9WC": {
+                              "enabled": false
+                            }
+                          }
+                        },
+                        {
+                          "id": "O51KaL",
+                          "type": "ref",
+                          "ref": "MHxdv",
+                          "name": "Lost File",
+                          "width": "fill_container",
+                          "height": 44,
+                          "descendants": {
+                            "WYpCc": {
+                              "icon": "file"
+                            },
+                            "cTvGu": {
+                              "content": "notes.md",
+                              "fontSize": "$phone-subhead"
+                            },
+                            "vDTwt": {
+                              "enabled": false
+                            },
+                            "Nv9WC": {
+                              "enabled": false
+                            }
+                          }
+                        },
+                        {
+                          "id": "YHtRI",
+                          "type": "ref",
+                          "ref": "MHxdv",
+                          "name": "Show More",
+                          "width": "fill_container",
+                          "height": 44,
+                          "descendants": {
+                            "WYpCc": {
+                              "icon": "chevron-down"
+                            },
+                            "cTvGu": {
+                              "content": "Show More",
+                              "fontSize": "$phone-subhead"
+                            },
+                            "vDTwt": {
+                              "content": "4",
+                              "fontSize": "$phone-subhead"
+                            },
+                            "Nv9WC": {
+                              "enabled": false
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "latE7",
+                      "name": "Rest",
+                      "width": 1,
+                      "height": "fill_container"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "bjCAY",
+                      "name": "Sheet Buttons",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 10,
+                      "children": [
+                        {
+                          "id": "hhmZQ",
+                          "type": "ref",
+                          "ref": "bg2Tq",
+                          "name": "Cancel",
+                          "width": "fill_container",
+                          "descendants": {
+                            "KCJoH": {
+                              "content": "Cancel"
+                            }
+                          }
+                        },
+                        {
+                          "id": "T0ecV",
+                          "type": "ref",
+                          "ref": "e9dFDP",
+                          "name": "Delete",
+                          "width": "fill_container",
+                          "descendants": {
+                            "KPnXY": {
+                              "content": "Delete",
+                              "fill": "$removed"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "VUBbG",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "XXsXN",
+          "x": 2410,
+          "y": 3000,
+          "name": "Rename Chat Refused",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$panel",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "YeXtS",
+              "x": 16,
+              "y": 132,
+              "name": "Talk",
+              "width": 370,
+              "layout": "vertical",
+              "gap": 8,
+              "children": [
+                {
+                  "id": "Somtc",
+                  "type": "ref",
+                  "ref": "g7AyyD",
+                  "name": "Your Message",
+                  "descendants": {
+                    "cdtaj": {
+                      "content": "Move the search into the header."
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "vYNcx",
+                  "name": "Air",
+                  "width": 1,
+                  "height": 8
+                },
+                {
+                  "id": "CYiRg",
+                  "type": "ref",
+                  "ref": "TtqD8",
+                  "name": "Byline",
+                  "descendants": {
+                    "T8969G": {
+                      "variant": {
+                        "agent": "deepseek"
+                      }
+                    },
+                    "VcS1t": {
+                      "content": "DeepSeek"
+                    },
+                    "m5mdq": {
+                      "content": "V4 Pro"
+                    }
+                  }
+                },
+                {
+                  "id": "hyhhF",
+                  "type": "ref",
+                  "ref": "pU5rI",
+                  "name": "Steps",
+                  "descendants": {
+                    "uFK42": {
+                      "content": "Edited 3 files, ran 2 commands"
+                    },
+                    "EisSh": {
+                      "content": "52 s"
+                    }
+                  }
+                },
+                {
+                  "id": "PMI4u",
+                  "type": "ref",
+                  "ref": "D1cPL",
+                  "name": "Reply",
+                  "descendants": {
+                    "I7QG9": {
+                      "content": "Moved, and the tests pass. On a narrow page it is a symbol that opens the field."
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "A5T7e",
+              "type": "ref",
+              "ref": "T3JX7",
+              "name": "Navigation Bar",
+              "x": 0,
+              "y": 62,
+              "descendants": {
+                "Xt5wa/Cv1LV": {
+                  "icon": "x"
+                },
+                "qTyJv": {
+                  "type": "frame",
+                  "id": "mv47S",
+                  "name": "Name Field",
+                  "width": "fill_container",
+                  "height": 44,
+                  "stroke": "$attention",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "fill": "$frame",
+                  "cornerRadius": "$radius-full",
+                  "padding": [
+                    0,
+                    "$phone-margin"
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "V0YIaJ",
+                      "name": "Name Shown",
+                      "width": "fill_container",
+                      "height": 24,
+                      "gap": 1,
+                      "justifyContent": "end",
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "qhMB3",
+                          "name": "Name Text",
+                          "fill": "$text",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-body",
+                          "fontWeight": "$weight-regular",
+                          "content": "Search in the header of every page"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "mMlFI",
+                          "name": "Name Cursor",
+                          "width": 2,
+                          "height": 22,
+                          "fill": "$link",
+                          "cornerRadius": "$radius-full"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "snNhu": {
+                  "id": "ypOAT",
+                  "type": "ref",
+                  "ref": "lrt5u",
+                  "name": "Save Name",
+                  "descendants": {
+                    "yYsyE": {
+                      "icon": "check"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "bGIIZ",
+              "type": "ref",
+              "ref": "FC8my",
+              "name": "Keyboard",
+              "x": 0,
+              "y": 542
+            },
+            {
+              "id": "EZEO1",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "J6yg8X",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            },
+            {
+              "type": "frame",
+              "id": "p9bB6C",
+              "x": 72,
+              "y": 119,
+              "name": "Name Refusal",
+              "width": 258,
+              "effect": {
+                "type": "shadow",
+                "shadowType": "outer",
+                "color": "$shadow",
+                "offset": {
+                  "x": 0,
+                  "y": 8
+                },
+                "blur": 24
+              },
+              "stroke": "$line",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "fill": "$raised",
+              "cornerRadius": "$phone-radius-bubble",
+              "padding": [
+                "$space-md",
+                "$phone-margin"
+              ],
+              "children": [
+                {
+                  "type": "text",
+                  "id": "q7nE2W",
+                  "name": "Name Refusal Text",
+                  "width": "fill_container",
+                  "fill": "$attention",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$phone-subhead",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": 1.3,
+                  "content": "The chat cannot be saved: database or disk is full.",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "foyID",
+          "x": 2892,
+          "y": 3000,
+          "name": "Delete Chat with Several Worktrees",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 402,
+          "height": 874,
+          "fill": "$panel",
+          "cornerRadius": 55,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "rfPl2",
+              "x": 16,
+              "y": 132,
+              "name": "Talk",
+              "width": 370,
+              "layout": "vertical",
+              "gap": 8,
+              "children": [
+                {
+                  "id": "HLMeJ",
+                  "type": "ref",
+                  "ref": "g7AyyD",
+                  "name": "Your Message",
+                  "descendants": {
+                    "cdtaj": {
+                      "content": "The import loses the last row. Find out why and fix it."
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "pkDBU",
+                  "name": "Air",
+                  "width": 1,
+                  "height": 8
+                },
+                {
+                  "id": "BllYu",
+                  "type": "ref",
+                  "ref": "TtqD8",
+                  "name": "Byline"
+                },
+                {
+                  "id": "SF3D7",
+                  "type": "ref",
+                  "ref": "D1cPL",
+                  "name": "Reply",
+                  "descendants": {
+                    "I7QG9": {
+                      "content": "I’ll read the issue and see how the import goes through its lines."
+                    }
+                  }
+                },
+                {
+                  "id": "wflgd",
+                  "type": "ref",
+                  "ref": "pU5rI",
+                  "name": "Steps",
+                  "descendants": {
+                    "uFK42": {
+                      "content": "Explored 6 files, 3 searches"
+                    },
+                    "EisSh": {
+                      "content": "14 s"
+                    }
+                  }
+                },
+                {
+                  "id": "gtUOV",
+                  "type": "ref",
+                  "ref": "D1cPL",
+                  "name": "Reply",
+                  "descendants": {
+                    "I7QG9": {
+                      "content": "The loop only keeps lines that end with a newline. I’ll take that check out and add a test."
+                    }
+                  }
+                },
+                {
+                  "id": "c1tf3i",
+                  "type": "ref",
+                  "ref": "pU5rI",
+                  "name": "Steps",
+                  "descendants": {
+                    "uFK42": {
+                      "content": "Edited 2 files, ran 1 command"
+                    },
+                    "EisSh": {
+                      "content": "19 s"
+                    }
+                  }
+                },
+                {
+                  "id": "V3guA",
+                  "type": "ref",
+                  "ref": "pU5rI",
+                  "name": "Line at Work",
+                  "descendants": {
+                    "Z11CRn": {
+                      "enabled": true
+                    },
+                    "uFK42": {
+                      "fill": "$text",
+                      "content": "Runs the tests of the import"
+                    },
+                    "EisSh": {
+                      "content": "7 s"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "gVVQR",
+                  "name": "Plan",
+                  "width": "fill_container",
+                  "stroke": "$line",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "cornerRadius": "$phone-radius-bubble",
+                  "layout": "vertical",
+                  "gap": 10,
+                  "padding": 14,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "PsvcX",
+                      "name": "Plan Head",
+                      "gap": "$space-sm",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "wueFk",
+                          "name": "Plan Title",
+                          "fill": "$text",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-semibold",
+                          "content": "Plan"
+                        },
+                        {
+                          "type": "text",
+                          "id": "HFuYM",
+                          "name": "Plan Count",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "content": "2 of 4 done"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "pdVLx",
+                      "name": "Plan Step",
+                      "gap": "$space-sm",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "m3E2Dy",
+                          "name": "Plan Mark",
+                          "width": 16,
+                          "height": 16,
+                          "library": "lucide",
+                          "icon": "check",
+                          "fill": "$soft"
+                        },
+                        {
+                          "type": "text",
+                          "id": "whLAm",
+                          "name": "Plan Words",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "content": "Keep the last line"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "Nbk46",
+                      "name": "Plan Step",
+                      "gap": "$space-sm",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "LOyVZ",
+                          "name": "Plan Mark",
+                          "width": 16,
+                          "height": 16,
+                          "library": "lucide",
+                          "icon": "check",
+                          "fill": "$soft"
+                        },
+                        {
+                          "type": "text",
+                          "id": "vP7MK",
+                          "name": "Plan Words",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "content": "Add a test for it"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "R9OCn",
+                      "name": "Plan Step",
+                      "gap": "$space-sm",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "p2RtIZ",
+                          "name": "Plan Mark",
+                          "width": 16,
+                          "height": 16,
+                          "library": "lucide",
+                          "icon": "loader-circle",
+                          "fill": "$text"
+                        },
+                        {
+                          "type": "text",
+                          "id": "WzAnL",
+                          "name": "Plan Words",
+                          "fill": "$text",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "content": "Run the tests"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "hibTk",
+                      "name": "Plan Step",
+                      "gap": "$space-sm",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "dUTzI",
+                          "name": "Plan Mark",
+                          "width": 16,
+                          "height": 16,
+                          "library": "lucide",
+                          "icon": "circle",
+                          "fill": "$soft"
+                        },
+                        {
+                          "type": "text",
+                          "id": "PkEBz",
+                          "name": "Plan Words",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "content": "Say it in the README"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "s2Zzb5",
+              "type": "ref",
+              "ref": "T3JX7",
+              "name": "Navigation Bar",
+              "x": 0,
+              "y": 62,
+              "descendants": {
+                "Xt5wa/Cv1LV": {
+                  "icon": "chevron-left"
+                },
+                "LMlV2": {
+                  "content": "CSV row missing"
+                },
+                "fPIKt": {
+                  "content": "ferry-times"
+                }
+              }
+            },
+            {
+              "id": "O6dvZi",
+              "type": "ref",
+              "ref": "c3FOEW",
+              "name": "Message Box",
+              "x": 16,
+              "y": 782,
+              "descendants": {
+                "b1857": {
+                  "type": "rectangle",
+                  "id": "GLIcm",
+                  "name": "Stop Mark",
+                  "width": 14,
+                  "height": 14,
+                  "fill": "$on-strong",
+                  "cornerRadius": 3
+                }
+              }
+            },
+            {
+              "id": "ipPKP",
+              "type": "ref",
+              "ref": "djfFD",
+              "name": "Status Bar",
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "AQAe3",
+              "type": "ref",
+              "ref": "vLiVh",
+              "name": "Home Indicator",
+              "x": 0,
+              "y": 840
+            },
+            {
+              "type": "rectangle",
+              "id": "Tflug",
+              "x": 0,
+              "y": 0,
+              "name": "Scrim",
+              "width": 402,
+              "height": 874,
+              "fill": "$scrim"
+            },
+            {
+              "type": "frame",
+              "id": "Y88Jl3",
+              "x": 0,
+              "y": 130,
+              "name": "Sheet",
+              "width": 402,
+              "height": 744,
+              "fill": "$raised",
+              "cornerRadius": [
+                "$phone-radius-sheet",
+                "$phone-radius-sheet",
+                55,
+                55
+              ],
+              "layout": "vertical",
+              "gap": "$space-lg",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "M4q01q",
+                  "type": "ref",
+                  "ref": "DPK7F",
+                  "name": "Sheet Head",
+                  "descendants": {
+                    "ac5P2/Cv1LV": {
+                      "icon": "x"
+                    },
+                    "T0g1e": {
+                      "content": "Delete This Chat?"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "l3rupe",
+                  "name": "Sheet Content",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "layout": "vertical",
+                  "gap": "$space-md",
+                  "padding": [
+                    0,
+                    "$phone-margin",
+                    50,
+                    "$phone-margin"
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "fzd0p",
+                      "name": "Scrolls",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-md",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "h8CgM",
+                          "name": "Worktrees",
+                          "width": "fill_container",
+                          "fill": "$frame",
+                          "cornerRadius": "$phone-radius-bubble",
+                          "layout": "vertical",
+                          "clip": true,
+                          "children": [
+                            {
+                              "id": "ruJlC",
+                              "type": "ref",
+                              "ref": "MHxdv",
+                              "name": "Worktrees",
+                              "width": "fill_container",
+                              "height": 44,
+                              "descendants": {
+                                "WYpCc": {
+                                  "icon": "git-branch"
+                                },
+                                "cTvGu": {
+                                  "content": "winter-timeta…",
+                                  "fontSize": "$phone-subhead"
+                                },
+                                "vDTwt": {
+                                  "content": "still working · 2 commits",
+                                  "fontSize": "$phone-subhead"
+                                },
+                                "Nv9WC": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "id": "epIST",
+                              "type": "ref",
+                              "ref": "MHxdv",
+                              "name": "Worktrees",
+                              "width": "fill_container",
+                              "height": 44,
+                              "descendants": {
+                                "WYpCc": {
+                                  "icon": "git-branch"
+                                },
+                                "cTvGu": {
+                                  "content": "routes",
+                                  "fontSize": "$phone-subhead"
+                                },
+                                "vDTwt": {
+                                  "content": "still working · 1 commit",
+                                  "fontSize": "$phone-subhead"
+                                },
+                                "Nv9WC": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "id": "EDV2p",
+                              "type": "ref",
+                              "ref": "MHxdv",
+                              "name": "Worktrees",
+                              "width": "fill_container",
+                              "height": 44,
+                              "descendants": {
+                                "WYpCc": {
+                                  "icon": "git-branch"
+                                },
+                                "cTvGu": {
+                                  "content": "csv-row-missing",
+                                  "fontSize": "$phone-subhead"
+                                },
+                                "vDTwt": {
+                                  "content": "merged",
+                                  "fontSize": "$phone-subhead"
+                                },
+                                "Nv9WC": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "rfi88",
+                          "name": "Says",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": 1.3,
+                          "content": "The agent in it and its 2 helpers are stopped. All that was said in it is gone for good. The folders of these 3 worktrees are deleted, also what git ignores there, such as .env. Commits that are merged nowhere stay on their branches.",
+                          "textGrowth": "fixed-width"
+                        },
+                        {
+                          "type": "text",
+                          "id": "sbsEb",
+                          "name": "Says",
+                          "width": "fill_container",
+                          "fill": "$attention",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$phone-subhead",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": 1.3,
+                          "content": "9 files are not committed and will be lost:",
+                          "textGrowth": "fixed-width"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "zvFsp",
+                          "name": "Lost Files",
+                          "width": "fill_container",
+                          "fill": "$frame",
+                          "cornerRadius": "$phone-radius-bubble",
+                          "layout": "vertical",
+                          "clip": true,
+                          "children": [
+                            {
+                              "id": "t3Joae",
+                              "type": "ref",
+                              "ref": "MHxdv",
+                              "name": "Lost Files",
+                              "width": "fill_container",
+                              "height": 44,
+                              "descendants": {
+                                "WYpCc": {
+                                  "icon": "file"
+                                },
+                                "cTvGu": {
+                                  "content": "winter-timeta…: src/time.rs",
+                                  "fontSize": "$phone-subhead"
+                                },
+                                "vDTwt": {
+                                  "enabled": false
+                                },
+                                "Nv9WC": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "id": "El37w",
+                              "type": "ref",
+                              "ref": "MHxdv",
+                              "name": "Lost Files",
+                              "width": "fill_container",
+                              "height": 44,
+                              "descendants": {
+                                "WYpCc": {
+                                  "icon": "file"
+                                },
+                                "cTvGu": {
+                                  "content": "winter-timeta…: …/winter/rows.rs",
+                                  "fontSize": "$phone-subhead"
+                                },
+                                "vDTwt": {
+                                  "enabled": false
+                                },
+                                "Nv9WC": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "id": "pefUI",
+                              "type": "ref",
+                              "ref": "MHxdv",
+                              "name": "Lost Files",
+                              "width": "fill_container",
+                              "height": 44,
+                              "descendants": {
+                                "WYpCc": {
+                                  "icon": "file"
+                                },
+                                "cTvGu": {
+                                  "content": "winter-timeta…: …/winter/days.csv",
+                                  "fontSize": "$phone-subhead"
+                                },
+                                "vDTwt": {
+                                  "enabled": false
+                                },
+                                "Nv9WC": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "id": "evhAK",
+                              "type": "ref",
+                              "ref": "MHxdv",
+                              "name": "Lost Files",
+                              "width": "fill_container",
+                              "height": 44,
+                              "descendants": {
+                                "WYpCc": {
+                                  "icon": "file"
+                                },
+                                "cTvGu": {
+                                  "content": "routes: src/routes/shortest.rs",
+                                  "fontSize": "$phone-subhead"
+                                },
+                                "vDTwt": {
+                                  "enabled": false
+                                },
+                                "Nv9WC": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "id": "famLq",
+                              "type": "ref",
+                              "ref": "MHxdv",
+                              "name": "Lost Files",
+                              "width": "fill_container",
+                              "height": 44,
+                              "descendants": {
+                                "WYpCc": {
+                                  "icon": "file"
+                                },
+                                "cTvGu": {
+                                  "content": "routes: tests/routes.rs",
+                                  "fontSize": "$phone-subhead"
+                                },
+                                "vDTwt": {
+                                  "enabled": false
+                                },
+                                "Nv9WC": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "id": "z8VDU",
+                              "type": "ref",
+                              "ref": "MHxdv",
+                              "name": "Lost Files",
+                              "width": "fill_container",
+                              "height": 44,
+                              "descendants": {
+                                "WYpCc": {
+                                  "icon": "file"
+                                },
+                                "cTvGu": {
+                                  "content": "routes: notes.md",
+                                  "fontSize": "$phone-subhead"
+                                },
+                                "vDTwt": {
+                                  "enabled": false
+                                },
+                                "Nv9WC": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "id": "cIvak",
+                              "type": "ref",
+                              "ref": "MHxdv",
+                              "name": "Lost Files",
+                              "width": "fill_container",
+                              "height": 44,
+                              "descendants": {
+                                "WYpCc": {
+                                  "icon": "file"
+                                },
+                                "cTvGu": {
+                                  "content": "csv-row-missing: src/import/csv.rs",
+                                  "fontSize": "$phone-subhead"
+                                },
+                                "vDTwt": {
+                                  "enabled": false
+                                },
+                                "Nv9WC": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "id": "W7JSx",
+                              "type": "ref",
+                              "ref": "MHxdv",
+                              "name": "Lost Files",
+                              "width": "fill_container",
+                              "height": 44,
+                              "descendants": {
+                                "WYpCc": {
+                                  "icon": "file"
+                                },
+                                "cTvGu": {
+                                  "content": "csv-row-missing: tests/csv_rows.rs",
+                                  "fontSize": "$phone-subhead"
+                                },
+                                "vDTwt": {
+                                  "enabled": false
+                                },
+                                "Nv9WC": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "id": "i3sEh",
+                              "type": "ref",
+                              "ref": "MHxdv",
+                              "name": "Lost Files",
+                              "width": "fill_container",
+                              "height": 44,
+                              "descendants": {
+                                "WYpCc": {
+                                  "icon": "file"
+                                },
+                                "cTvGu": {
+                                  "content": "csv-row-missing: notes.md",
+                                  "fontSize": "$phone-subhead"
+                                },
+                                "vDTwt": {
+                                  "enabled": false
+                                },
+                                "Nv9WC": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "BMu26",
+                      "name": "Sheet Buttons",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 10,
+                      "children": [
+                        {
+                          "id": "FNrvZ",
+                          "type": "ref",
+                          "ref": "bg2Tq",
+                          "name": "Cancel",
+                          "width": "fill_container",
+                          "descendants": {
+                            "KCJoH": {
+                              "content": "Cancel"
+                            }
+                          }
+                        },
+                        {
+                          "id": "dfaSi",
+                          "type": "ref",
+                          "ref": "e9dFDP",
+                          "name": "Delete",
+                          "width": "fill_container",
+                          "descendants": {
+                            "KPnXY": {
+                              "fill": "$removed",
+                              "content": "Delete"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "q0fGKY",
               "type": "ref",
               "ref": "vLiVh",
               "name": "Home Indicator",
