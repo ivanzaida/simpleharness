@@ -483,7 +483,11 @@ fn items(
       Some(_) if mail_before && is_block => BETWEEN_BLOCKS,
       Some(_) if woken_before && matches!(line.says, Says::Agent { .. }) => Space::Lg.px(),
       Some(_) if woken_before && is_woken && !begins_with_mail(line) => Space::Sm.px(),
-      Some(item) if is_block => item.below_its_row().unwrap_or(BETWEEN_BLOCKS),
+      Some(item) if is_block => item.below_its_row().unwrap_or(match &line.says {
+        // The reply above it goes on, so it has no row that the room would be for.
+        Says::OwnMessage(own) if own.is_meanwhile => BETWEEN_PARTS,
+        _ => BETWEEN_BLOCKS,
+      }),
       Some(_) => BETWEEN_PARTS,
     };
     match (&line.says, reply.as_mut()) {
