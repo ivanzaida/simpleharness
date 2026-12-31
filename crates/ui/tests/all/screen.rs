@@ -198,7 +198,7 @@ fn screen_holds_down_what_was_just_clicked_without_a_double_press() {
 }
 
 #[test]
-fn screen_that_holds_still_goes_on_for_as_long_as_one_waits() {
+fn screen_with_its_clock_stopped_goes_on_for_as_long_as_one_waits() {
   let mut screen = Screen::in_theme(Theme::Light, (400, 300), |ctx| {
     let button = icon_button("panel-right", "Details").id("details").mount(ctx);
     Row::new().child(button).into()
@@ -222,7 +222,7 @@ fn screen_that_holds_still_goes_on_for_as_long_as_one_waits() {
 
 #[test]
 #[should_panic(expected = "a picture lets time pass")]
-fn screen_that_holds_still_is_in_no_picture() {
+fn screen_with_its_clock_stopped_is_in_no_picture() {
   let mut screen = Screen::of((400, 300), |_| Row::new().into());
   screen.hold_still();
   screen.picture("never");
