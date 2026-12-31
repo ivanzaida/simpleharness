@@ -142,9 +142,13 @@ struct Looking {
 
 impl Looking {
   fn new(window: Window) -> Self {
+    Self::within(window, PATIENT)
+  }
+
+  fn within(window: Window, limits: Limits) -> Self {
     // SAFETY: it lasts as long as the program.
     unsafe { CoIncrementMTAUsage() }.unwrap();
-    let eyes = Eyes::new(PATIENT).unwrap();
+    let eyes = Eyes::new(limits).unwrap();
     let mut looking = Self { eyes, window };
     let began = Instant::now();
     loop {
@@ -289,6 +293,30 @@ impl Looking {
   fn aim_at(&mut self, number: u32) -> Result<Aim, Trouble> {
     self.aim(Target::Control(number))
   }
+
+  /// `prepare` runs before each try, for what is to happen during one happens only once.
+  fn aim_prepared(&mut self, target: Target, prepare: impl Fn(&mut Eyes)) -> Result<Aim, Trouble> {
+    self.until_it_is_captured(|eyes, window| {
+      prepare(eyes);
+      eyes.aim(window, target)
+    })
+  }
+
+  fn has_read_all(&self) -> bool {
+    self.eyes.read[&self.window.handle].tree.tells(None) != Tells::Part
+  }
+
+  /// What was not read is refused as well, and that says nothing of whether it has changed.
+  fn aim_with_all_read(&mut self, target: Target) -> Result<Aim, Trouble> {
+    let began = Instant::now();
+    loop {
+      let aim = self.aim(target);
+      if self.has_read_all() {
+        return aim;
+      }
+      assert!(began.elapsed() < MINUTE, "it is never read to its end: {:?}", aim.err());
+    }
+  }
 }
 
 #[test]
@@ -314,8 +342,11 @@ fn look_rejects_a_canvas_repaint_during_the_control_read() {
   };
   looking.aim(target).unwrap();
   let tree = looking.eyes.read[&canvas].tree.clone();
-  looking.eyes.during_read = Some(Box::new(move || made::colour(canvas, made::GREEN)));
-  assert!(matches!(looking.aim(target), Err(Trouble::LooksDifferent(_))));
+  let aim = looking.aim_prepared(target, |eyes| {
+    made::colour(canvas, made::RED);
+    eyes.during_read = Some(Box::new(move || made::colour(canvas, made::GREEN)));
+  });
+  assert!(matches!(aim, Err(Trouble::LooksDifferent(_))));
   assert!(Rc::ptr_eq(&tree, &looking.eyes.read[&canvas].tree));
 }
 
@@ -341,8 +372,11 @@ fn look_checks_the_button_after_capture_even_when_brought_forward() {
     .unwrap();
   then.is_front = !then.is_front;
   assert_eq!(looking.aim(target).unwrap().control.unwrap().name, "Save");
-  looking.eyes.camera.during_capture = Some(Box::new(move || send(button, WM_SETTEXT, "Delete")));
-  assert!(looking.aim(target).is_err());
+  let aim = looking.aim_prepared(target, |eyes| {
+    send(button, WM_SETTEXT, "Save");
+    eyes.camera.during_capture = Some(Box::new(move || send(button, WM_SETTEXT, "Delete")));
+  });
+  assert!(matches!(aim, Err(Trouble::Changed | Trouble::LooksDifferent(_))));
 }
 
 #[test]
@@ -1051,9 +1085,23 @@ fn look_notices_other_rows_in_a_table_whose_names_only_count() {
   // SAFETY: this process has asked nothing of Windows yet that would depend on it.
   unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }.unwrap();
   let script = made::script(made::OF_FORMS);
-  let mut looking = Looking::new(whose::window(script.window, &power_shell()));
-  looking.eyes.asker.limits.controls = 1000;
-  let seen = looking.look_with_a_picture();
+  let limits = Limits {
+    controls: 1000,
+    // Step by step the table takes many times as long, so there has to be time to ask for all at once.
+    at_once: Duration::from_secs(10),
+    one_by_one: Duration::from_secs(10),
+    whole_reading: Duration::from_secs(30),
+    slow_for: Duration::from_secs(1),
+  };
+  let mut looking = Looking::within(whose::window(script.window, &power_shell()), limits);
+  let began = Instant::now();
+  let seen = loop {
+    let seen = looking.look_with_a_picture();
+    if seen.tells != Tells::Part {
+      break seen;
+    }
+    assert!(began.elapsed() < MINUTE, "it is never read to its end:\n{}", seen.text);
+  };
   let third = seen.controls.iter().filter(|control| control.name == "Row 2");
   let those: Vec<_> = third.cloned().collect();
   let kinds: Vec<_> = those.iter().map(|control| &*control.kind).collect();
@@ -1063,22 +1111,24 @@ fn look_notices_other_rows_in_a_table_whose_names_only_count() {
     seen: seen.mark,
   };
   for control in &those {
-    assert!(looking.aim_at(control.number).unwrap().is_in_sight);
-    assert!(looking.aim(point(control)).is_ok());
+    let by_number = looking.aim_with_all_read(Target::Control(control.number));
+    assert!(by_number.unwrap().is_in_sight);
+    assert!(looking.aim_with_all_read(point(control)).is_ok());
   }
   let sort = looking.number("Sort").unwrap();
-  made::press(&looking.aim_at(sort).unwrap());
+  made::press(&looking.aim_with_all_read(Target::Control(sort)).unwrap());
   let began = Instant::now();
   loop {
     let since = looking.since(&seen);
-    if since.contains("\"Person 9\"") {
+    if since.contains("\"Person 9\"") && looking.has_read_all() {
       break;
     }
     assert!(began.elapsed() < MINUTE, "the table is not sorted:\n{since}");
   }
   for control in &those {
-    assert_eq!(looking.aim(point(control)).unwrap_err(), looks_different());
-    let trouble = looking.aim_at(control.number).unwrap_err();
+    let by_point = looking.aim_with_all_read(point(control));
+    assert_eq!(by_point.unwrap_err(), looks_different());
+    let trouble = looking.aim_with_all_read(Target::Control(control.number)).unwrap_err();
     assert!(matches!(trouble, Trouble::Renumbered(_)), "{trouble}");
   }
 }
