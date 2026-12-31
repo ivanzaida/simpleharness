@@ -3,6 +3,7 @@ use std::sync::Arc;
 use lurq::node::Element;
 
 use crate::i18n::Words;
+use crate::motion::FoldsWithin;
 use crate::step::{self, Opens, State, Word, attempt_of, step, summing_up};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +24,7 @@ pub enum Does {
   },
 }
 
+#[derive(Clone)]
 pub struct AtWork {
   pub id: Arc<str>,
   /// `None` as long as nobody knows which one it will be.
@@ -39,6 +41,7 @@ pub struct AtWork {
   pub below: Option<Element>,
   pub moves: bool,
   pub words_pass_over: bool,
+  pub folds: Option<FoldsWithin>,
 }
 
 impl Does {
@@ -82,6 +85,7 @@ pub fn at_work(words: &Words, work: AtWork) -> Element {
     .link_in_pane(work.link_in_pane)
     .keeps_the_focus()
     .moves(work.moves)
+    .folds_within(work.folds)
     .on_link(work.on_link);
   if let Some(below) = work.below {
     line = line.below(below);
