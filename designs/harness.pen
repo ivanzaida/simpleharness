@@ -14872,7 +14872,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "The steps between two texts of an agent are one folded line from the first one on: a single step says what it was, two or more what was done, the lines changed and the time. When the last step failed it says so in orange and stays folded. Opened, one tool used several times in a row is one line too. Pictures that a step brought stand small at the right end of its line, three at most and then a number; a click opens one over the window. A question, a plan, a helper, a workflow and a background task stand alone. Thoughts between the steps divide nothing and are not named; opened, they stand where they were.",
+                  "content": "The steps between two texts of an agent are one folded line from the first one on: a single step says what it was, two or more what was done, the lines changed and the time. When the last step failed it says so in orange and stays folded. Opened, one tool used several times in a row is one line too. Pictures that a step brought stand small at the right end of its line, three at most and then a number; a click opens one over the window. A question, a plan, a helper, a pipeline and a background task stand alone. Thoughts between the steps divide nothing and are not named; opened, they stand where they were.",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -128846,7 +128846,7 @@
     {
       "type": "page",
       "id": "K7lG8",
-      "name": "V2 - Workflows",
+      "name": "V2 - Pipelines",
       "children": [
         {
           "type": "frame",
@@ -129066,7 +129066,7 @@
                                   "id": "v2qhgn",
                                   "type": "ref",
                                   "ref": "I3FemW",
-                                  "name": "Workflow Approval",
+                                  "name": "Pipeline Approval",
                                   "width": "fill_container",
                                   "descendants": {
                                     "GQl0f": {
@@ -129080,7 +129080,7 @@
                                     "bP7df": {
                                       "type": "frame",
                                       "id": "viTbc",
-                                      "name": "Workflow Summary",
+                                      "name": "Pipeline Summary",
                                       "width": "fill_container",
                                       "layout": "vertical",
                                       "gap": "$space-xs",
@@ -129092,13 +129092,13 @@
                                         {
                                           "type": "frame",
                                           "id": "uIDMv",
-                                          "name": "Workflow Title",
+                                          "name": "Pipeline Title",
                                           "gap": "$space-xs",
                                           "children": [
                                             {
                                               "type": "text",
                                               "id": "bMtUB",
-                                              "name": "Workflow Title Text",
+                                              "name": "Pipeline Title Text",
                                               "fill": "$text",
                                               "fontFamily": "$font-ui",
                                               "fontSize": "$size-label",
@@ -129109,7 +129109,7 @@
                                             {
                                               "type": "text",
                                               "id": "e1WRV",
-                                              "name": "Workflow Title Detail",
+                                              "name": "Pipeline Title Detail",
                                               "fill": "$soft",
                                               "fontFamily": "$font-ui",
                                               "fontSize": "$size-label",
@@ -129142,7 +129142,7 @@
                                             {
                                               "type": "text",
                                               "id": "O1TPGa",
-                                              "name": "Workflow Input",
+                                              "name": "Pipeline Input",
                                               "width": "fill_container",
                                               "fill": "$text",
                                               "fontFamily": "$font-ui",
@@ -129385,7 +129385,7 @@
                                             {
                                               "type": "text",
                                               "id": "fz5AF",
-                                              "name": "Workflow Commands",
+                                              "name": "Pipeline Commands",
                                               "width": "fill_container",
                                               "fill": "$text",
                                               "fontFamily": "$font-code",
@@ -129420,7 +129420,7 @@
                                             {
                                               "type": "text",
                                               "id": "JFxCt",
-                                              "name": "Workflow Branch",
+                                              "name": "Pipeline Branch",
                                               "width": "fill_container",
                                               "fill": "$text",
                                               "fontFamily": "$font-ui",
@@ -129455,13 +129455,13 @@
                                             {
                                               "type": "text",
                                               "id": "X6t683",
-                                              "name": "Workflow Script",
+                                              "name": "Pipeline Script",
                                               "fill": "$link",
                                               "fontFamily": "$font-ui",
                                               "fontSize": "$size-label",
                                               "fontWeight": "$weight-regular",
                                               "lineHeight": "$leading",
-                                              "content": ".simpleharness/workflows/build-module.js"
+                                              "content": ".simpleharness/pipelines/build-module.js"
                                             }
                                           ]
                                         }
@@ -129860,7 +129860,7 @@
                         {
                           "type": "frame",
                           "id": "Polyc",
-                          "name": "Workflows Pane",
+                          "name": "Pipelines Pane",
                           "width": "fill_container",
                           "height": "fill_container",
                           "fill": "$panel",
@@ -129872,11 +129872,11 @@
                               "id": "yiJpZ",
                               "type": "ref",
                               "ref": "KCbcG",
-                              "name": "Workflows Pane Heading",
+                              "name": "Pipelines Pane Heading",
                               "width": "fill_container",
                               "descendants": {
                                 "N8tM6": {
-                                  "content": "Workflows"
+                                  "content": "Pipelines"
                                 },
                                 "YLYAL": {
                                   "content": "1 running"
@@ -129932,7 +129932,7 @@
                                       "enabled": true
                                     },
                                     "GArxe/Lfd5y": {
-                                      "content": "Stop workflow"
+                                      "content": "Stop pipeline"
                                     },
                                     "TmPjI": {
                                       "icon": "chevron-down",
@@ -130368,7 +130368,7 @@
           "id": "O6WiR",
           "x": 0,
           "y": 5880,
-          "name": "Project Skills and Workflows",
+          "name": "Project Skills and Pipelines",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -130448,14 +130448,14 @@
                               "id": "h8LLFa",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -131005,7 +131005,7 @@
                             {
                               "type": "frame",
                               "id": "LLUII",
-                              "name": "Workflows Section",
+                              "name": "Pipelines Section",
                               "width": "fill_container",
                               "layout": "vertical",
                               "gap": "$space-xs",
@@ -131014,11 +131014,11 @@
                                   "id": "hYdFG",
                                   "type": "ref",
                                   "ref": "lI8qU",
-                                  "name": "Workflows Heading",
+                                  "name": "Pipelines Heading",
                                   "width": "fill_container",
                                   "descendants": {
                                     "d15lTV": {
-                                      "content": "Workflows"
+                                      "content": "Pipelines"
                                     },
                                     "G8ZfLZ": {
                                       "enabled": false
@@ -131028,7 +131028,7 @@
                                 {
                                   "type": "frame",
                                   "id": "tJNoE",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -131470,7 +131470,7 @@
           "id": "FmCDY",
           "x": 0,
           "y": 1960,
-          "name": "Two Workflows",
+          "name": "Two Pipelines",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -131804,7 +131804,7 @@
                                 "mTxpB": {
                                   "type": "frame",
                                   "id": "R2LLx",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -131815,11 +131815,11 @@
                                       "id": "z14RB",
                                       "type": "ref",
                                       "ref": "F5SGW",
-                                      "name": "Workflows Heading",
+                                      "name": "Pipelines Heading",
                                       "width": "fill_container",
                                       "descendants": {
                                         "dEeKa": {
-                                          "content": "Workflows"
+                                          "content": "Pipelines"
                                         }
                                       }
                                     },
@@ -131897,7 +131897,7 @@
           "id": "ITYWt",
           "x": 1616,
           "y": 1960,
-          "name": "Two Workflows Open",
+          "name": "Two Pipelines Open",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -132224,7 +132224,7 @@
                         {
                           "type": "frame",
                           "id": "k2CDIs",
-                          "name": "Workflows Pane",
+                          "name": "Pipelines Pane",
                           "width": "fill_container",
                           "height": "fill_container",
                           "fill": "$panel",
@@ -132236,11 +132236,11 @@
                               "id": "q4Q5o",
                               "type": "ref",
                               "ref": "KCbcG",
-                              "name": "Workflows Pane Heading",
+                              "name": "Pipelines Pane Heading",
                               "width": "fill_container",
                               "descendants": {
                                 "N8tM6": {
-                                  "content": "Workflows"
+                                  "content": "Pipelines"
                                 },
                                 "YLYAL": {
                                   "content": "2 running"
@@ -132296,7 +132296,7 @@
                                       "enabled": true
                                     },
                                     "GArxe/Lfd5y": {
-                                      "content": "Stop workflow"
+                                      "content": "Stop pipeline"
                                     },
                                     "TmPjI": {
                                       "icon": "chevron-down",
@@ -132450,7 +132450,7 @@
                                       "enabled": true
                                     },
                                     "GArxe/Lfd5y": {
-                                      "content": "Stop workflow"
+                                      "content": "Stop pipeline"
                                     },
                                     "TmPjI": {
                                       "icon": "chevron-down",
@@ -132722,7 +132722,7 @@
           "id": "Yuv2v",
           "x": 3232,
           "y": 1960,
-          "name": "Two Workflows One Finished",
+          "name": "Two Pipelines One Finished",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -133157,7 +133157,7 @@
                                 "mTxpB": {
                                   "type": "frame",
                                   "id": "smOxe",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -133168,11 +133168,11 @@
                                       "id": "f5Ows4",
                                       "type": "ref",
                                       "ref": "F5SGW",
-                                      "name": "Workflows Heading",
+                                      "name": "Pipelines Heading",
                                       "width": "fill_container",
                                       "descendants": {
                                         "dEeKa": {
-                                          "content": "Workflows"
+                                          "content": "Pipelines"
                                         }
                                       }
                                     },
@@ -133669,7 +133669,7 @@
                                 "mTxpB": {
                                   "type": "frame",
                                   "id": "nhwHS",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -133680,11 +133680,11 @@
                                       "id": "Ay3Bt",
                                       "type": "ref",
                                       "ref": "F5SGW",
-                                      "name": "Workflows Heading",
+                                      "name": "Pipelines Heading",
                                       "width": "fill_container",
                                       "descendants": {
                                         "dEeKa": {
-                                          "content": "Workflows"
+                                          "content": "Pipelines"
                                         }
                                       }
                                     },
@@ -133729,7 +133729,7 @@
           "id": "Bl49x",
           "x": 0,
           "y": 0,
-          "name": "Workflow Approval",
+          "name": "Pipeline Approval",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -133861,7 +133861,7 @@
                                       },
                                       "descendants": {
                                         "k4FKWd": {
-                                          "content": "Use a workflow to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
+                                          "content": "Use a pipeline to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
                                         }
                                       }
                                     },
@@ -133970,7 +133970,7 @@
                                   "id": "p6eEt",
                                   "type": "ref",
                                   "ref": "I3FemW",
-                                  "name": "Workflow Approval",
+                                  "name": "Pipeline Approval",
                                   "width": "fill_container",
                                   "descendants": {
                                     "GQl0f": {
@@ -133984,7 +133984,7 @@
                                     "bP7df": {
                                       "type": "frame",
                                       "id": "jaQ6v",
-                                      "name": "Workflow Summary",
+                                      "name": "Pipeline Summary",
                                       "width": "fill_container",
                                       "layout": "vertical",
                                       "gap": "$space-xs",
@@ -133996,13 +133996,13 @@
                                         {
                                           "type": "frame",
                                           "id": "U64Liy",
-                                          "name": "Workflow Title",
+                                          "name": "Pipeline Title",
                                           "gap": "$space-xs",
                                           "children": [
                                             {
                                               "type": "text",
                                               "id": "sMaUv",
-                                              "name": "Workflow Title Text",
+                                              "name": "Pipeline Title Text",
                                               "fill": "$text",
                                               "fontFamily": "$font-ui",
                                               "fontSize": "$size-label",
@@ -134013,7 +134013,7 @@
                                             {
                                               "type": "text",
                                               "id": "pLH60",
-                                              "name": "Workflow Title Detail",
+                                              "name": "Pipeline Title Detail",
                                               "fill": "$soft",
                                               "fontFamily": "$font-ui",
                                               "fontSize": "$size-label",
@@ -134046,7 +134046,7 @@
                                             {
                                               "type": "text",
                                               "id": "Ix3Gi",
-                                              "name": "Workflow Input",
+                                              "name": "Pipeline Input",
                                               "width": "fill_container",
                                               "fill": "$text",
                                               "fontFamily": "$font-ui",
@@ -134237,7 +134237,7 @@
                                             {
                                               "type": "text",
                                               "id": "Lewfj",
-                                              "name": "Workflow Commands",
+                                              "name": "Pipeline Commands",
                                               "width": "fill_container",
                                               "fill": "$text",
                                               "fontFamily": "$font-code",
@@ -134272,7 +134272,7 @@
                                             {
                                               "type": "text",
                                               "id": "osTCs",
-                                              "name": "Workflow Script",
+                                              "name": "Pipeline Script",
                                               "fill": "$link",
                                               "fontFamily": "$font-ui",
                                               "fontSize": "$size-label",
@@ -134378,7 +134378,7 @@
           "id": "w91dHg",
           "x": 1616,
           "y": 0,
-          "name": "Workflow Script",
+          "name": "Pipeline Script",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -134510,7 +134510,7 @@
                                       },
                                       "descendants": {
                                         "k4FKWd": {
-                                          "content": "Use a workflow to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
+                                          "content": "Use a pipeline to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
                                         }
                                       }
                                     },
@@ -134619,7 +134619,7 @@
                                   "id": "vgUWA",
                                   "type": "ref",
                                   "ref": "I3FemW",
-                                  "name": "Workflow Approval",
+                                  "name": "Pipeline Approval",
                                   "width": "fill_container",
                                   "descendants": {
                                     "GQl0f": {
@@ -134633,7 +134633,7 @@
                                     "bP7df": {
                                       "type": "frame",
                                       "id": "K14jp",
-                                      "name": "Workflow Summary",
+                                      "name": "Pipeline Summary",
                                       "width": "fill_container",
                                       "layout": "vertical",
                                       "gap": "$space-xs",
@@ -134645,13 +134645,13 @@
                                         {
                                           "type": "frame",
                                           "id": "I0mcCF",
-                                          "name": "Workflow Title",
+                                          "name": "Pipeline Title",
                                           "gap": "$space-xs",
                                           "children": [
                                             {
                                               "type": "text",
                                               "id": "NdPP4",
-                                              "name": "Workflow Title Text",
+                                              "name": "Pipeline Title Text",
                                               "fill": "$text",
                                               "fontFamily": "$font-ui",
                                               "fontSize": "$size-label",
@@ -134662,7 +134662,7 @@
                                             {
                                               "type": "text",
                                               "id": "PnOaZ",
-                                              "name": "Workflow Title Detail",
+                                              "name": "Pipeline Title Detail",
                                               "fill": "$soft",
                                               "fontFamily": "$font-ui",
                                               "fontSize": "$size-label",
@@ -134695,7 +134695,7 @@
                                             {
                                               "type": "text",
                                               "id": "d6WL7",
-                                              "name": "Workflow Input",
+                                              "name": "Pipeline Input",
                                               "width": "fill_container",
                                               "fill": "$text",
                                               "fontFamily": "$font-ui",
@@ -134886,7 +134886,7 @@
                                             {
                                               "type": "text",
                                               "id": "XNqFC",
-                                              "name": "Workflow Commands",
+                                              "name": "Pipeline Commands",
                                               "width": "fill_container",
                                               "fill": "$text",
                                               "fontFamily": "$font-code",
@@ -134921,7 +134921,7 @@
                                             {
                                               "type": "text",
                                               "id": "o0KaeR",
-                                              "name": "Workflow Script",
+                                              "name": "Pipeline Script",
                                               "fill": "$link",
                                               "fontFamily": "$font-ui",
                                               "fontSize": "$size-label",
@@ -137037,7 +137037,7 @@
           "id": "g3aCpN",
           "x": 3232,
           "y": 0,
-          "name": "Workflow Working",
+          "name": "Pipeline Working",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -137169,7 +137169,7 @@
                                       },
                                       "descendants": {
                                         "k4FKWd": {
-                                          "content": "Use a workflow to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
+                                          "content": "Use a pipeline to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
                                         }
                                       }
                                     },
@@ -137449,7 +137449,7 @@
                                 "mTxpB": {
                                   "type": "frame",
                                   "id": "vrkqU",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -137460,11 +137460,11 @@
                                       "id": "qEf3H",
                                       "type": "ref",
                                       "ref": "F5SGW",
-                                      "name": "Workflows Heading",
+                                      "name": "Pipelines Heading",
                                       "width": "fill_container",
                                       "descendants": {
                                         "dEeKa": {
-                                          "content": "Workflows"
+                                          "content": "Pipelines"
                                         }
                                       }
                                     },
@@ -137516,7 +137516,7 @@
           "id": "W05gS",
           "x": 4848,
           "y": 0,
-          "name": "Workflow Open",
+          "name": "Pipeline Open",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -137648,7 +137648,7 @@
                                       },
                                       "descendants": {
                                         "k4FKWd": {
-                                          "content": "Use a workflow to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
+                                          "content": "Use a pipeline to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
                                         }
                                       }
                                     },
@@ -137918,7 +137918,7 @@
                         {
                           "type": "frame",
                           "id": "c4DZVk",
-                          "name": "Workflows Pane",
+                          "name": "Pipelines Pane",
                           "width": "fill_container",
                           "height": "fill_container",
                           "fill": "$panel",
@@ -137930,11 +137930,11 @@
                               "id": "UPDR0",
                               "type": "ref",
                               "ref": "KCbcG",
-                              "name": "Workflows Pane Heading",
+                              "name": "Pipelines Pane Heading",
                               "width": "fill_container",
                               "descendants": {
                                 "N8tM6": {
-                                  "content": "Workflows"
+                                  "content": "Pipelines"
                                 },
                                 "YLYAL": {
                                   "content": "1 running"
@@ -137990,7 +137990,7 @@
                                       "enabled": true
                                     },
                                     "GArxe/Lfd5y": {
-                                      "content": "Stop workflow"
+                                      "content": "Stop pipeline"
                                     },
                                     "TmPjI": {
                                       "icon": "chevron-down",
@@ -138462,7 +138462,7 @@
           "id": "CNaaU",
           "x": 6464,
           "y": 0,
-          "name": "Workflow Finished",
+          "name": "Pipeline Finished",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -138593,7 +138593,7 @@
                                       },
                                       "descendants": {
                                         "k4FKWd": {
-                                          "content": "Use a workflow to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
+                                          "content": "Use a pipeline to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
                                         }
                                       }
                                     },
@@ -138946,7 +138946,7 @@
                                 "mTxpB": {
                                   "type": "frame",
                                   "id": "eyz6E",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -138957,11 +138957,11 @@
                                       "id": "J39THh",
                                       "type": "ref",
                                       "ref": "F5SGW",
-                                      "name": "Workflows Heading",
+                                      "name": "Pipelines Heading",
                                       "width": "fill_container",
                                       "descendants": {
                                         "dEeKa": {
-                                          "content": "Workflows"
+                                          "content": "Pipelines"
                                         }
                                       }
                                     },
@@ -139006,7 +139006,7 @@
           "id": "TtvUB",
           "x": 8080,
           "y": 0,
-          "name": "Workflow Save Menu",
+          "name": "Pipeline Save Menu",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -139137,7 +139137,7 @@
                                       },
                                       "descendants": {
                                         "k4FKWd": {
-                                          "content": "Use a workflow to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
+                                          "content": "Use a pipeline to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
                                         }
                                       }
                                     },
@@ -139483,7 +139483,7 @@
                         {
                           "type": "frame",
                           "id": "wCSrU",
-                          "name": "Workflows Pane",
+                          "name": "Pipelines Pane",
                           "width": "fill_container",
                           "height": "fill_container",
                           "fill": "$panel",
@@ -139495,11 +139495,11 @@
                               "id": "LSuC4",
                               "type": "ref",
                               "ref": "KCbcG",
-                              "name": "Workflows Pane Heading",
+                              "name": "Pipelines Pane Heading",
                               "width": "fill_container",
                               "descendants": {
                                 "N8tM6": {
-                                  "content": "Workflows"
+                                  "content": "Pipelines"
                                 },
                                 "YLYAL": {
                                   "content": "1 finished"
@@ -139552,7 +139552,7 @@
                                       "enabled": true
                                     },
                                     "GArxe/Lfd5y": {
-                                      "content": "Save workflow"
+                                      "content": "Save pipeline"
                                     },
                                     "TmPjI": {
                                       "icon": "chevron-down",
@@ -139753,7 +139753,7 @@
                               "content": "For this project"
                             },
                             "bp4ui": {
-                              "content": ".simpleharness/workflows",
+                              "content": ".simpleharness/pipelines",
                               "enabled": true
                             }
                           }
@@ -139772,7 +139772,7 @@
                               "content": "For all projects"
                             },
                             "bp4ui": {
-                              "content": "~/.simpleharness/workflows",
+                              "content": "~/.simpleharness/pipelines",
                               "enabled": true
                             }
                           }
@@ -139790,7 +139790,7 @@
           "id": "FRKY0",
           "x": 9696,
           "y": 0,
-          "name": "Workflow Now Saved",
+          "name": "Pipeline Now Saved",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -139921,7 +139921,7 @@
                                       },
                                       "descendants": {
                                         "k4FKWd": {
-                                          "content": "Use a workflow to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
+                                          "content": "Use a pipeline to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
                                         }
                                       }
                                     },
@@ -140267,7 +140267,7 @@
                         {
                           "type": "frame",
                           "id": "r5rjuA",
-                          "name": "Workflows Pane",
+                          "name": "Pipelines Pane",
                           "width": "fill_container",
                           "height": "fill_container",
                           "fill": "$panel",
@@ -140279,11 +140279,11 @@
                               "id": "AkHC4",
                               "type": "ref",
                               "ref": "KCbcG",
-                              "name": "Workflows Pane Heading",
+                              "name": "Pipelines Pane Heading",
                               "width": "fill_container",
                               "descendants": {
                                 "N8tM6": {
-                                  "content": "Workflows"
+                                  "content": "Pipelines"
                                 },
                                 "YLYAL": {
                                   "content": "1 finished"
@@ -140336,7 +140336,7 @@
                                       "enabled": false
                                     },
                                     "GArxe/Lfd5y": {
-                                      "content": "Save workflow"
+                                      "content": "Save pipeline"
                                     },
                                     "TmPjI": {
                                       "icon": "chevron-down",
@@ -140504,7 +140504,7 @@
           "id": "QyPZ1",
           "x": 0,
           "y": 980,
-          "name": "Workflow Agent Waits",
+          "name": "Pipeline Agent Waits",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -140636,7 +140636,7 @@
                                       },
                                       "descendants": {
                                         "k4FKWd": {
-                                          "content": "Use a workflow to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
+                                          "content": "Use a pipeline to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
                                         }
                                       }
                                     },
@@ -140922,7 +140922,7 @@
                         {
                           "type": "frame",
                           "id": "s5yG0E",
-                          "name": "Workflows Pane",
+                          "name": "Pipelines Pane",
                           "width": "fill_container",
                           "height": "fill_container",
                           "fill": "$panel",
@@ -140934,11 +140934,11 @@
                               "id": "l7VgM5",
                               "type": "ref",
                               "ref": "KCbcG",
-                              "name": "Workflows Pane Heading",
+                              "name": "Pipelines Pane Heading",
                               "width": "fill_container",
                               "descendants": {
                                 "N8tM6": {
-                                  "content": "Workflows"
+                                  "content": "Pipelines"
                                 },
                                 "YLYAL": {
                                   "content": "1 running"
@@ -140994,7 +140994,7 @@
                                       "enabled": true
                                     },
                                     "GArxe/Lfd5y": {
-                                      "content": "Stop workflow"
+                                      "content": "Stop pipeline"
                                     },
                                     "TmPjI": {
                                       "icon": "chevron-down",
@@ -141387,7 +141387,7 @@
           "id": "I6A7R",
           "x": 1616,
           "y": 980,
-          "name": "Workflow Agent Failed",
+          "name": "Pipeline Agent Failed",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -141518,7 +141518,7 @@
                                       },
                                       "descendants": {
                                         "k4FKWd": {
-                                          "content": "Use a workflow to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
+                                          "content": "Use a pipeline to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
                                         }
                                       }
                                     },
@@ -141864,7 +141864,7 @@
                         {
                           "type": "frame",
                           "id": "qbiNi",
-                          "name": "Workflows Pane",
+                          "name": "Pipelines Pane",
                           "width": "fill_container",
                           "height": "fill_container",
                           "fill": "$panel",
@@ -141876,11 +141876,11 @@
                               "id": "dr8W3",
                               "type": "ref",
                               "ref": "KCbcG",
-                              "name": "Workflows Pane Heading",
+                              "name": "Pipelines Pane Heading",
                               "width": "fill_container",
                               "descendants": {
                                 "N8tM6": {
-                                  "content": "Workflows"
+                                  "content": "Pipelines"
                                 },
                                 "YLYAL": {
                                   "content": "1 finished"
@@ -141933,7 +141933,7 @@
                                       "enabled": true
                                     },
                                     "GArxe/Lfd5y": {
-                                      "content": "Save workflow"
+                                      "content": "Save pipeline"
                                     },
                                     "TmPjI": {
                                       "icon": "chevron-down",
@@ -142302,7 +142302,7 @@
           "id": "AlhQA",
           "x": 3232,
           "y": 980,
-          "name": "Workflow at the Limit",
+          "name": "Pipeline at the Limit",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -142434,7 +142434,7 @@
                                       },
                                       "descendants": {
                                         "k4FKWd": {
-                                          "content": "Use a workflow to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
+                                          "content": "Use a pipeline to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
                                         }
                                       }
                                     },
@@ -142637,7 +142637,7 @@
                                       "id": "Mcu4V",
                                       "type": "ref",
                                       "ref": "a42pzj",
-                                      "name": "Workflow Notice",
+                                      "name": "Pipeline Notice",
                                       "width": "fill_container",
                                       "variant": {
                                         "kind": "failed"
@@ -142741,7 +142741,7 @@
                                 "mTxpB": {
                                   "type": "frame",
                                   "id": "t89N3c",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -142752,11 +142752,11 @@
                                       "id": "hIEue",
                                       "type": "ref",
                                       "ref": "F5SGW",
-                                      "name": "Workflows Heading",
+                                      "name": "Pipelines Heading",
                                       "width": "fill_container",
                                       "descendants": {
                                         "dEeKa": {
-                                          "content": "Workflows"
+                                          "content": "Pipelines"
                                         }
                                       }
                                     },
@@ -142805,7 +142805,7 @@
           "id": "nu7HE",
           "x": 4848,
           "y": 980,
-          "name": "Workflow Interrupted",
+          "name": "Pipeline Interrupted",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -142937,7 +142937,7 @@
                                       },
                                       "descendants": {
                                         "k4FKWd": {
-                                          "content": "Use a workflow to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
+                                          "content": "Use a pipeline to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
                                         }
                                       }
                                     },
@@ -143140,7 +143140,7 @@
                                       "id": "j8q0pR",
                                       "type": "ref",
                                       "ref": "a42pzj",
-                                      "name": "Workflow Notice",
+                                      "name": "Pipeline Notice",
                                       "width": "fill_container",
                                       "variant": {
                                         "kind": "failed"
@@ -143235,7 +143235,7 @@
                                 "mTxpB": {
                                   "type": "frame",
                                   "id": "ZH1Zd",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -143246,11 +143246,11 @@
                                       "id": "CFe8P",
                                       "type": "ref",
                                       "ref": "F5SGW",
-                                      "name": "Workflows Heading",
+                                      "name": "Pipelines Heading",
                                       "width": "fill_container",
                                       "descendants": {
                                         "dEeKa": {
-                                          "content": "Workflows"
+                                          "content": "Pipelines"
                                         }
                                       }
                                     },
@@ -143299,7 +143299,7 @@
           "id": "QBe3V",
           "x": 6464,
           "y": 980,
-          "name": "Workflow Stopped",
+          "name": "Pipeline Stopped",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -143431,7 +143431,7 @@
                                       },
                                       "descendants": {
                                         "k4FKWd": {
-                                          "content": "Use a workflow to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
+                                          "content": "Use a pipeline to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
                                         }
                                       }
                                     },
@@ -143640,7 +143640,7 @@
                                       "id": "j9SG1",
                                       "type": "ref",
                                       "ref": "a42pzj",
-                                      "name": "Workflow Notice",
+                                      "name": "Pipeline Notice",
                                       "variant": {
                                         "kind": "stopped"
                                       },
@@ -143718,7 +143718,7 @@
                         {
                           "type": "frame",
                           "id": "jF3WK",
-                          "name": "Workflows Pane",
+                          "name": "Pipelines Pane",
                           "width": "fill_container",
                           "height": "fill_container",
                           "fill": "$panel",
@@ -143730,11 +143730,11 @@
                               "id": "M5DKG",
                               "type": "ref",
                               "ref": "KCbcG",
-                              "name": "Workflows Pane Heading",
+                              "name": "Pipelines Pane Heading",
                               "width": "fill_container",
                               "descendants": {
                                 "N8tM6": {
-                                  "content": "Workflows"
+                                  "content": "Pipelines"
                                 },
                                 "YLYAL": {
                                   "content": "1 stopped"
@@ -144168,7 +144168,7 @@
           "id": "RN0qG",
           "x": 8080,
           "y": 980,
-          "name": "Workflow Script Broke Off",
+          "name": "Pipeline Script Broke Off",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -144299,7 +144299,7 @@
                                       },
                                       "descendants": {
                                         "k4FKWd": {
-                                          "content": "Use a workflow to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
+                                          "content": "Use a pipeline to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
                                         }
                                       }
                                     },
@@ -144586,7 +144586,7 @@
                                   "id": "lfoQW",
                                   "type": "ref",
                                   "ref": "I3FemW",
-                                  "name": "Workflow Approval",
+                                  "name": "Pipeline Approval",
                                   "width": "fill_container",
                                   "descendants": {
                                     "GQl0f": {
@@ -144600,7 +144600,7 @@
                                     "bP7df": {
                                       "type": "frame",
                                       "id": "D5qYjm",
-                                      "name": "Workflow Summary",
+                                      "name": "Pipeline Summary",
                                       "width": "fill_container",
                                       "layout": "vertical",
                                       "gap": "$space-xs",
@@ -144612,13 +144612,13 @@
                                         {
                                           "type": "frame",
                                           "id": "oROGW",
-                                          "name": "Workflow Title",
+                                          "name": "Pipeline Title",
                                           "gap": "$space-xs",
                                           "children": [
                                             {
                                               "type": "text",
                                               "id": "oW7sb",
-                                              "name": "Workflow Title Text",
+                                              "name": "Pipeline Title Text",
                                               "fill": "$text",
                                               "fontFamily": "$font-ui",
                                               "fontSize": "$size-label",
@@ -144629,7 +144629,7 @@
                                             {
                                               "type": "text",
                                               "id": "jlEAJ",
-                                              "name": "Workflow Title Detail",
+                                              "name": "Pipeline Title Detail",
                                               "fill": "$soft",
                                               "fontFamily": "$font-ui",
                                               "fontSize": "$size-label",
@@ -144662,7 +144662,7 @@
                                             {
                                               "type": "text",
                                               "id": "D6lo2",
-                                              "name": "Workflow Input",
+                                              "name": "Pipeline Input",
                                               "width": "fill_container",
                                               "fill": "$text",
                                               "fontFamily": "$font-ui",
@@ -144752,7 +144752,7 @@
                                             {
                                               "type": "text",
                                               "id": "h7bzS",
-                                              "name": "Workflow Commands",
+                                              "name": "Pipeline Commands",
                                               "width": "fill_container",
                                               "fill": "$text",
                                               "fontFamily": "$font-code",
@@ -144787,7 +144787,7 @@
                                             {
                                               "type": "text",
                                               "id": "zP3lE",
-                                              "name": "Workflow Script",
+                                              "name": "Pipeline Script",
                                               "fill": "$link",
                                               "fontFamily": "$font-ui",
                                               "fontSize": "$size-label",
@@ -144873,7 +144873,7 @@
                                 "mTxpB": {
                                   "type": "frame",
                                   "id": "YUXDA",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -144884,11 +144884,11 @@
                                       "id": "EQyL5",
                                       "type": "ref",
                                       "ref": "F5SGW",
-                                      "name": "Workflows Heading",
+                                      "name": "Pipelines Heading",
                                       "width": "fill_container",
                                       "descendants": {
                                         "dEeKa": {
-                                          "content": "Workflows"
+                                          "content": "Pipelines"
                                         }
                                       }
                                     },
@@ -144937,7 +144937,7 @@
           "id": "KM8nC",
           "x": 0,
           "y": 3920,
-          "name": "Workflow Saved Again",
+          "name": "Pipeline Saved Again",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -145129,7 +145129,7 @@
                                           "ref": "Tphgc",
                                           "name": "Reply Text",
                                           "width": "fill_container",
-                                          "content": "The workflow is saved in this project, so I only tell it what to look at: 17 commits in three areas."
+                                          "content": "The pipeline is saved in this project, so I only tell it what to look at: 17 commits in three areas."
                                         }
                                       ]
                                     }
@@ -145149,7 +145149,7 @@
                                   "id": "vVVsC",
                                   "type": "ref",
                                   "ref": "I3FemW",
-                                  "name": "Workflow Approval",
+                                  "name": "Pipeline Approval",
                                   "width": "fill_container",
                                   "descendants": {
                                     "GQl0f": {
@@ -145163,7 +145163,7 @@
                                     "bP7df": {
                                       "type": "frame",
                                       "id": "LDZDc",
-                                      "name": "Workflow Summary",
+                                      "name": "Pipeline Summary",
                                       "width": "fill_container",
                                       "layout": "vertical",
                                       "gap": "$space-xs",
@@ -145175,13 +145175,13 @@
                                         {
                                           "type": "frame",
                                           "id": "jd1UO",
-                                          "name": "Workflow Title",
+                                          "name": "Pipeline Title",
                                           "gap": "$space-xs",
                                           "children": [
                                             {
                                               "type": "text",
                                               "id": "ZLQJ3",
-                                              "name": "Workflow Title Text",
+                                              "name": "Pipeline Title Text",
                                               "fill": "$text",
                                               "fontFamily": "$font-ui",
                                               "fontSize": "$size-label",
@@ -145192,7 +145192,7 @@
                                             {
                                               "type": "text",
                                               "id": "MMAK1",
-                                              "name": "Workflow Title Detail",
+                                              "name": "Pipeline Title Detail",
                                               "fill": "$soft",
                                               "fontFamily": "$font-ui",
                                               "fontSize": "$size-label",
@@ -145225,7 +145225,7 @@
                                             {
                                               "type": "text",
                                               "id": "KRQ4t",
-                                              "name": "Workflow Input",
+                                              "name": "Pipeline Input",
                                               "width": "fill_container",
                                               "fill": "$text",
                                               "fontFamily": "$font-ui",
@@ -145416,7 +145416,7 @@
                                             {
                                               "type": "text",
                                               "id": "FFs6B",
-                                              "name": "Workflow Commands",
+                                              "name": "Pipeline Commands",
                                               "width": "fill_container",
                                               "fill": "$text",
                                               "fontFamily": "$font-code",
@@ -145451,13 +145451,13 @@
                                             {
                                               "type": "text",
                                               "id": "XZ43u",
-                                              "name": "Workflow Script",
+                                              "name": "Pipeline Script",
                                               "fill": "$link",
                                               "fontFamily": "$font-ui",
                                               "fontSize": "$size-label",
                                               "fontWeight": "$weight-regular",
                                               "lineHeight": "$leading",
-                                              "content": ".simpleharness/workflows/release-review.js"
+                                              "content": ".simpleharness/pipelines/release-review.js"
                                             }
                                           ]
                                         }
@@ -145639,7 +145639,7 @@
           "id": "lgzhW",
           "x": 4848,
           "y": 1960,
-          "name": "Two Workflows One Finished Open",
+          "name": "Two Pipelines One Finished Open",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -146037,7 +146037,7 @@
                         {
                           "type": "frame",
                           "id": "nohY6",
-                          "name": "Workflows Pane",
+                          "name": "Pipelines Pane",
                           "width": "fill_container",
                           "height": "fill_container",
                           "fill": "$panel",
@@ -146049,11 +146049,11 @@
                               "id": "HnH2R",
                               "type": "ref",
                               "ref": "KCbcG",
-                              "name": "Workflows Pane Heading",
+                              "name": "Pipelines Pane Heading",
                               "width": "fill_container",
                               "descendants": {
                                 "N8tM6": {
-                                  "content": "Workflows"
+                                  "content": "Pipelines"
                                 },
                                 "YLYAL": {
                                   "content": "1 running, 1 finished"
@@ -146109,7 +146109,7 @@
                                       "enabled": true
                                     },
                                     "GArxe/Lfd5y": {
-                                      "content": "Stop workflow"
+                                      "content": "Stop pipeline"
                                     },
                                     "TmPjI": {
                                       "icon": "chevron-down",
@@ -146399,7 +146399,7 @@
           "id": "wHtc0",
           "x": 0,
           "y": 4900,
-          "name": "Skills and Workflows",
+          "name": "Skills and Pipelines",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -146479,7 +146479,7 @@
                               "id": "a5587",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "fill": "$raised",
                               "descendants": {
@@ -146487,7 +146487,7 @@
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -146556,7 +146556,7 @@
                               "width": "fill_container",
                               "descendants": {
                                 "RLhgv": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 },
                                 "K1fJWB": {
                                   "content": "On this computer, for every project. They are kept in ~/.simpleharness."
@@ -146875,7 +146875,7 @@
                             {
                               "type": "frame",
                               "id": "r7szz",
-                              "name": "Workflows Section",
+                              "name": "Pipelines Section",
                               "width": "fill_container",
                               "layout": "vertical",
                               "gap": "$space-xs",
@@ -146884,11 +146884,11 @@
                                   "id": "u9n494",
                                   "type": "ref",
                                   "ref": "lI8qU",
-                                  "name": "Workflows Heading",
+                                  "name": "Pipelines Heading",
                                   "width": "fill_container",
                                   "descendants": {
                                     "d15lTV": {
-                                      "content": "Workflows"
+                                      "content": "Pipelines"
                                     },
                                     "G8ZfLZ": {
                                       "enabled": false
@@ -146898,7 +146898,7 @@
                                 {
                                   "type": "frame",
                                   "id": "ES48w",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -147128,7 +147128,7 @@
                                       "id": "AjNLm",
                                       "type": "ref",
                                       "ref": "DJs6c",
-                                      "name": "Let agents run workflows Row",
+                                      "name": "Let agents run pipelines Row",
                                       "width": "fill_container",
                                       "height": 32,
                                       "padding": [
@@ -147154,7 +147154,7 @@
                                               "fontSize": "$size-label",
                                               "fontWeight": "$weight-regular",
                                               "lineHeight": "$leading",
-                                              "content": "Let agents run workflows"
+                                              "content": "Let agents run pipelines"
                                             }
                                           ]
                                         },
@@ -147213,7 +147213,7 @@
                                           ]
                                         },
                                         "l44cJv": {
-                                          "content": "In all workflows together"
+                                          "content": "In all pipelines together"
                                         },
                                         "n8v7n": {
                                           "enabled": false
@@ -147245,7 +147245,7 @@
           "id": "I24WI",
           "x": 9696,
           "y": 5880,
-          "name": "Project Skills and Workflows New",
+          "name": "Project Skills and Pipelines New",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -147325,14 +147325,14 @@
                               "id": "c8BfhE",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -147720,7 +147720,7 @@
                             {
                               "type": "frame",
                               "id": "d6bE9",
-                              "name": "Workflows Section",
+                              "name": "Pipelines Section",
                               "width": "fill_container",
                               "layout": "vertical",
                               "gap": "$space-xs",
@@ -147729,11 +147729,11 @@
                                   "id": "SEEpu",
                                   "type": "ref",
                                   "ref": "lI8qU",
-                                  "name": "Workflows Heading",
+                                  "name": "Pipelines Heading",
                                   "width": "fill_container",
                                   "descendants": {
                                     "d15lTV": {
-                                      "content": "Workflows"
+                                      "content": "Pipelines"
                                     },
                                     "G8ZfLZ": {
                                       "enabled": false
@@ -147743,7 +147743,7 @@
                                 {
                                   "type": "frame",
                                   "id": "djXuZ",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -148271,7 +148271,7 @@
                   "width": 480,
                   "descendants": {
                     "u7Pytl/U9PJy": {
-                      "content": "Import skills and workflows?"
+                      "content": "Import skills and pipelines?"
                     },
                     "l82tcp": {
                       "type": "frame",
@@ -148384,7 +148384,7 @@
                                 },
                                 "bp4ui": {
                                   "enabled": true,
-                                  "content": "workflow, .claude"
+                                  "content": "pipeline, .claude"
                                 }
                               }
                             }
@@ -148906,7 +148906,7 @@
                                 },
                                 "bp4ui": {
                                   "enabled": true,
-                                  "content": "updated workflow, you changed yours too",
+                                  "content": "updated pipeline, you changed yours too",
                                   "fill": "$attention"
                                 }
                               }
@@ -148945,7 +148945,7 @@
           "id": "y0jul",
           "x": 1616,
           "y": 4900,
-          "name": "Skills and Workflows Row Menu",
+          "name": "Skills and Pipelines Row Menu",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -149025,7 +149025,7 @@
                               "id": "E0b9I5",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "fill": "$raised",
                               "descendants": {
@@ -149033,7 +149033,7 @@
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -149102,7 +149102,7 @@
                               "width": "fill_container",
                               "descendants": {
                                 "RLhgv": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 },
                                 "K1fJWB": {
                                   "content": "On this computer, for every project. They are kept in ~/.simpleharness."
@@ -149421,7 +149421,7 @@
                             {
                               "type": "frame",
                               "id": "dO5j6",
-                              "name": "Workflows Section",
+                              "name": "Pipelines Section",
                               "width": "fill_container",
                               "layout": "vertical",
                               "gap": "$space-xs",
@@ -149430,11 +149430,11 @@
                                   "id": "CPOsB",
                                   "type": "ref",
                                   "ref": "lI8qU",
-                                  "name": "Workflows Heading",
+                                  "name": "Pipelines Heading",
                                   "width": "fill_container",
                                   "descendants": {
                                     "d15lTV": {
-                                      "content": "Workflows"
+                                      "content": "Pipelines"
                                     },
                                     "G8ZfLZ": {
                                       "enabled": false
@@ -149444,7 +149444,7 @@
                                 {
                                   "type": "frame",
                                   "id": "JZMWl",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -149677,7 +149677,7 @@
                                       "id": "bAneS",
                                       "type": "ref",
                                       "ref": "DJs6c",
-                                      "name": "Let agents run workflows Row",
+                                      "name": "Let agents run pipelines Row",
                                       "width": "fill_container",
                                       "height": 32,
                                       "padding": [
@@ -149703,7 +149703,7 @@
                                               "fontSize": "$size-label",
                                               "fontWeight": "$weight-regular",
                                               "lineHeight": "$leading",
-                                              "content": "Let agents run workflows"
+                                              "content": "Let agents run pipelines"
                                             }
                                           ]
                                         },
@@ -149762,7 +149762,7 @@
                                           ]
                                         },
                                         "l44cJv": {
-                                          "content": "In all workflows together"
+                                          "content": "In all pipelines together"
                                         },
                                         "n8v7n": {
                                           "enabled": false
@@ -149792,7 +149792,7 @@
               "id": "secrl",
               "x": 1088,
               "y": 431,
-              "name": "Workflow Menu Layer",
+              "name": "Pipeline Menu Layer",
               "width": 200,
               "layout": "vertical",
               "children": [
@@ -149800,7 +149800,7 @@
                   "id": "ZvJhh",
                   "type": "ref",
                   "ref": "Kgdsy",
-                  "name": "Workflow Menu",
+                  "name": "Pipeline Menu",
                   "width": "fill_container",
                   "descendants": {
                     "b1Dblz": {
@@ -149880,7 +149880,7 @@
           "id": "a0kJe",
           "x": 3232,
           "y": 4900,
-          "name": "Skills and Workflows Copy",
+          "name": "Skills and Pipelines Copy",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -149960,7 +149960,7 @@
                               "id": "wL1PQ",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "fill": "$raised",
                               "descendants": {
@@ -149968,7 +149968,7 @@
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -150037,7 +150037,7 @@
                               "width": "fill_container",
                               "descendants": {
                                 "RLhgv": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 },
                                 "K1fJWB": {
                                   "content": "On this computer, for every project. They are kept in ~/.simpleharness."
@@ -150356,7 +150356,7 @@
                             {
                               "type": "frame",
                               "id": "C7TmH",
-                              "name": "Workflows Section",
+                              "name": "Pipelines Section",
                               "width": "fill_container",
                               "layout": "vertical",
                               "gap": "$space-xs",
@@ -150365,11 +150365,11 @@
                                   "id": "oNSf9",
                                   "type": "ref",
                                   "ref": "lI8qU",
-                                  "name": "Workflows Heading",
+                                  "name": "Pipelines Heading",
                                   "width": "fill_container",
                                   "descendants": {
                                     "d15lTV": {
-                                      "content": "Workflows"
+                                      "content": "Pipelines"
                                     },
                                     "G8ZfLZ": {
                                       "enabled": false
@@ -150379,7 +150379,7 @@
                                 {
                                   "type": "frame",
                                   "id": "vfNBn",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -150612,7 +150612,7 @@
                                       "id": "wFwcg",
                                       "type": "ref",
                                       "ref": "DJs6c",
-                                      "name": "Let agents run workflows Row",
+                                      "name": "Let agents run pipelines Row",
                                       "width": "fill_container",
                                       "height": 32,
                                       "padding": [
@@ -150638,7 +150638,7 @@
                                               "fontSize": "$size-label",
                                               "fontWeight": "$weight-regular",
                                               "lineHeight": "$leading",
-                                              "content": "Let agents run workflows"
+                                              "content": "Let agents run pipelines"
                                             }
                                           ]
                                         },
@@ -150697,7 +150697,7 @@
                                           ]
                                         },
                                         "l44cJv": {
-                                          "content": "In all workflows together"
+                                          "content": "In all pipelines together"
                                         },
                                         "n8v7n": {
                                           "enabled": false
@@ -150825,7 +150825,7 @@
           "id": "P1dd4",
           "x": 4848,
           "y": 4900,
-          "name": "Skills and Workflows Copied",
+          "name": "Skills and Pipelines Copied",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -150905,7 +150905,7 @@
                               "id": "A8GP6",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "fill": "$raised",
                               "descendants": {
@@ -150913,7 +150913,7 @@
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -150982,7 +150982,7 @@
                               "width": "fill_container",
                               "descendants": {
                                 "RLhgv": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 },
                                 "K1fJWB": {
                                   "content": "On this computer, for every project. They are kept in ~/.simpleharness."
@@ -151301,7 +151301,7 @@
                             {
                               "type": "frame",
                               "id": "eVsGW",
-                              "name": "Workflows Section",
+                              "name": "Pipelines Section",
                               "width": "fill_container",
                               "layout": "vertical",
                               "gap": "$space-xs",
@@ -151310,11 +151310,11 @@
                                   "id": "wsSkr",
                                   "type": "ref",
                                   "ref": "lI8qU",
-                                  "name": "Workflows Heading",
+                                  "name": "Pipelines Heading",
                                   "width": "fill_container",
                                   "descendants": {
                                     "d15lTV": {
-                                      "content": "Workflows"
+                                      "content": "Pipelines"
                                     },
                                     "G8ZfLZ": {
                                       "enabled": false
@@ -151324,7 +151324,7 @@
                                 {
                                   "type": "frame",
                                   "id": "ALxN7",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -151562,7 +151562,7 @@
                                       "id": "raOk1",
                                       "type": "ref",
                                       "ref": "DJs6c",
-                                      "name": "Let agents run workflows Row",
+                                      "name": "Let agents run pipelines Row",
                                       "width": "fill_container",
                                       "height": 32,
                                       "padding": [
@@ -151588,7 +151588,7 @@
                                               "fontSize": "$size-label",
                                               "fontWeight": "$weight-regular",
                                               "lineHeight": "$leading",
-                                              "content": "Let agents run workflows"
+                                              "content": "Let agents run pipelines"
                                             }
                                           ]
                                         },
@@ -151647,7 +151647,7 @@
                                           ]
                                         },
                                         "l44cJv": {
-                                          "content": "In all workflows together"
+                                          "content": "In all pipelines together"
                                         },
                                         "n8v7n": {
                                           "enabled": false
@@ -151679,7 +151679,7 @@
           "id": "Dq6hi",
           "x": 6464,
           "y": 4900,
-          "name": "Skills and Workflows Empty",
+          "name": "Skills and Pipelines Empty",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -151759,7 +151759,7 @@
                               "id": "RzCXc",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "fill": "$raised",
                               "descendants": {
@@ -151767,7 +151767,7 @@
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -151836,7 +151836,7 @@
                               "width": "fill_container",
                               "descendants": {
                                 "RLhgv": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 },
                                 "K1fJWB": {
                                   "content": "On this computer, for every project. They are kept in ~/.simpleharness."
@@ -151944,7 +151944,7 @@
                             {
                               "type": "frame",
                               "id": "qapF4",
-                              "name": "Workflows Section",
+                              "name": "Pipelines Section",
                               "width": "fill_container",
                               "layout": "vertical",
                               "gap": "$space-xs",
@@ -151953,11 +151953,11 @@
                                   "id": "sCHXC",
                                   "type": "ref",
                                   "ref": "lI8qU",
-                                  "name": "Workflows Heading",
+                                  "name": "Pipelines Heading",
                                   "width": "fill_container",
                                   "descendants": {
                                     "d15lTV": {
-                                      "content": "Workflows"
+                                      "content": "Pipelines"
                                     },
                                     "G8ZfLZ": {
                                       "enabled": false
@@ -151967,7 +151967,7 @@
                                 {
                                   "type": "frame",
                                   "id": "N1OCC6",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -152003,7 +152003,7 @@
                                               "fontSize": "$size-label",
                                               "fontWeight": "$weight-regular",
                                               "lineHeight": "$leading",
-                                              "content": "None yet. Ask for one in a chat. When it is finished, choose “Save workflow” and then “For all projects”."
+                                              "content": "None yet. Ask for one in a chat. When it is finished, choose “Save pipeline” and then “For all projects”."
                                             }
                                           ]
                                         },
@@ -152047,7 +152047,7 @@
                                       "id": "VEbxD",
                                       "type": "ref",
                                       "ref": "DJs6c",
-                                      "name": "Let agents run workflows Row",
+                                      "name": "Let agents run pipelines Row",
                                       "width": "fill_container",
                                       "height": 32,
                                       "padding": [
@@ -152073,7 +152073,7 @@
                                               "fontSize": "$size-label",
                                               "fontWeight": "$weight-regular",
                                               "lineHeight": "$leading",
-                                              "content": "Let agents run workflows"
+                                              "content": "Let agents run pipelines"
                                             }
                                           ]
                                         },
@@ -152132,7 +152132,7 @@
                                           ]
                                         },
                                         "l44cJv": {
-                                          "content": "In all workflows together"
+                                          "content": "In all pipelines together"
                                         },
                                         "n8v7n": {
                                           "enabled": false
@@ -152164,7 +152164,7 @@
           "id": "hae6c",
           "x": 1616,
           "y": 5880,
-          "name": "Project Workflow Menu",
+          "name": "Project Pipeline Menu",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -152244,14 +152244,14 @@
                               "id": "KtYNq",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -152801,7 +152801,7 @@
                             {
                               "type": "frame",
                               "id": "UA1B9",
-                              "name": "Workflows Section",
+                              "name": "Pipelines Section",
                               "width": "fill_container",
                               "layout": "vertical",
                               "gap": "$space-xs",
@@ -152810,11 +152810,11 @@
                                   "id": "Khi7C",
                                   "type": "ref",
                                   "ref": "lI8qU",
-                                  "name": "Workflows Heading",
+                                  "name": "Pipelines Heading",
                                   "width": "fill_container",
                                   "descendants": {
                                     "d15lTV": {
-                                      "content": "Workflows"
+                                      "content": "Pipelines"
                                     },
                                     "G8ZfLZ": {
                                       "enabled": false
@@ -152824,7 +152824,7 @@
                                 {
                                   "type": "frame",
                                   "id": "TylaO",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -153267,7 +153267,7 @@
               "id": "o3W9p",
               "x": 1088,
               "y": 661,
-              "name": "Project Workflow Menu Layer",
+              "name": "Project Pipeline Menu Layer",
               "width": 200,
               "layout": "vertical",
               "children": [
@@ -153275,7 +153275,7 @@
                   "id": "j3NRDq",
                   "type": "ref",
                   "ref": "Kgdsy",
-                  "name": "Project Workflow Menu",
+                  "name": "Project Pipeline Menu",
                   "width": "fill_container",
                   "descendants": {
                     "b1Dblz": {
@@ -153352,7 +153352,7 @@
           "id": "kew29",
           "x": 3232,
           "y": 5880,
-          "name": "Project Computer Workflow Menu",
+          "name": "Project Computer Pipeline Menu",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -153432,14 +153432,14 @@
                               "id": "TU3Dq",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -153989,7 +153989,7 @@
                             {
                               "type": "frame",
                               "id": "M1QGO",
-                              "name": "Workflows Section",
+                              "name": "Pipelines Section",
                               "width": "fill_container",
                               "layout": "vertical",
                               "gap": "$space-xs",
@@ -153998,11 +153998,11 @@
                                   "id": "eqmiD",
                                   "type": "ref",
                                   "ref": "lI8qU",
-                                  "name": "Workflows Heading",
+                                  "name": "Pipelines Heading",
                                   "width": "fill_container",
                                   "descendants": {
                                     "d15lTV": {
-                                      "content": "Workflows"
+                                      "content": "Pipelines"
                                     },
                                     "G8ZfLZ": {
                                       "enabled": false
@@ -154012,7 +154012,7 @@
                                 {
                                   "type": "frame",
                                   "id": "xwekN",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -154455,7 +154455,7 @@
               "id": "U0jLn",
               "x": 1088,
               "y": 725,
-              "name": "PC Workflow Menu Layer",
+              "name": "PC Pipeline Menu Layer",
               "width": 200,
               "layout": "vertical",
               "children": [
@@ -154463,7 +154463,7 @@
                   "id": "iuAHf",
                   "type": "ref",
                   "ref": "Kgdsy",
-                  "name": "PC Workflow Menu",
+                  "name": "PC Pipeline Menu",
                   "width": "fill_container",
                   "descendants": {
                     "b1Dblz": {
@@ -154598,14 +154598,14 @@
                               "id": "F5Qam",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -155158,7 +155158,7 @@
                             {
                               "type": "frame",
                               "id": "S2OJI",
-                              "name": "Workflows Section",
+                              "name": "Pipelines Section",
                               "width": "fill_container",
                               "layout": "vertical",
                               "gap": "$space-xs",
@@ -155167,11 +155167,11 @@
                                   "id": "sjp4H",
                                   "type": "ref",
                                   "ref": "lI8qU",
-                                  "name": "Workflows Heading",
+                                  "name": "Pipelines Heading",
                                   "width": "fill_container",
                                   "descendants": {
                                     "d15lTV": {
-                                      "content": "Workflows"
+                                      "content": "Pipelines"
                                     },
                                     "G8ZfLZ": {
                                       "enabled": false
@@ -155181,7 +155181,7 @@
                                 {
                                   "type": "frame",
                                   "id": "ark6I",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -155711,7 +155711,7 @@
           "id": "Yf17u",
           "x": 6464,
           "y": 5880,
-          "name": "Project Workflow Copied",
+          "name": "Project Pipeline Copied",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
@@ -155791,14 +155791,14 @@
                               "id": "XjpZO",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -156348,7 +156348,7 @@
                             {
                               "type": "frame",
                               "id": "o6WQAg",
-                              "name": "Workflows Section",
+                              "name": "Pipelines Section",
                               "width": "fill_container",
                               "layout": "vertical",
                               "gap": "$space-xs",
@@ -156357,11 +156357,11 @@
                                   "id": "xIBaR",
                                   "type": "ref",
                                   "ref": "lI8qU",
-                                  "name": "Workflows Heading",
+                                  "name": "Pipelines Heading",
                                   "width": "fill_container",
                                   "descendants": {
                                     "d15lTV": {
-                                      "content": "Workflows"
+                                      "content": "Pipelines"
                                     },
                                     "G8ZfLZ": {
                                       "enabled": false
@@ -156371,7 +156371,7 @@
                                 {
                                   "type": "frame",
                                   "id": "rKmz3",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -156893,14 +156893,14 @@
                               "id": "HlNip",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -157553,7 +157553,7 @@
                             {
                               "type": "frame",
                               "id": "v0MvpL",
-                              "name": "Workflows Section",
+                              "name": "Pipelines Section",
                               "width": "fill_container",
                               "layout": "vertical",
                               "gap": "$space-xs",
@@ -157562,11 +157562,11 @@
                                   "id": "R1SYSG",
                                   "type": "ref",
                                   "ref": "lI8qU",
-                                  "name": "Workflows Heading",
+                                  "name": "Pipelines Heading",
                                   "width": "fill_container",
                                   "descendants": {
                                     "d15lTV": {
-                                      "content": "Workflows"
+                                      "content": "Pipelines"
                                     },
                                     "G8ZfLZ": {
                                       "enabled": false
@@ -157576,7 +157576,7 @@
                                 {
                                   "type": "frame",
                                   "id": "WNfsV",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -158268,7 +158268,7 @@
                   "width": 480,
                   "descendants": {
                     "u7Pytl/U9PJy": {
-                      "content": "Import skills and workflows?"
+                      "content": "Import skills and pipelines?"
                     },
                     "l82tcp": {
                       "type": "frame",
@@ -158543,7 +158543,7 @@
                                 },
                                 "bp4ui": {
                                   "enabled": true,
-                                  "content": "workflow, .claude"
+                                  "content": "pipeline, .claude"
                                 }
                               }
                             },
@@ -158563,7 +158563,7 @@
                                 },
                                 "bp4ui": {
                                   "enabled": true,
-                                  "content": "workflow, ~/.claude"
+                                  "content": "pipeline, ~/.claude"
                                 }
                               }
                             }
@@ -158675,14 +158675,14 @@
                               "id": "UWqym",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -159233,14 +159233,14 @@
                               "id": "Nj4ue",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -160218,14 +160218,14 @@
                               "id": "DKv5C",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -161320,14 +161320,14 @@
                               "id": "WO7Fb",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -162282,14 +162282,14 @@
                               "id": "fzQ91",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -162825,14 +162825,14 @@
                               "id": "C1JG1u",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -163424,14 +163424,14 @@
                               "id": "b1IH6T",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -164020,14 +164020,14 @@
                               "id": "gCarz",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -164588,14 +164588,14 @@
                               "id": "SCI97",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -164848,14 +164848,14 @@
                               "id": "lCVwd",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and Workflows Link",
+                              "name": "Skills and Pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -168100,14 +168100,14 @@
                               "id": "RBpch",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -168666,14 +168666,14 @@
                               "id": "veAOW",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -169623,14 +169623,14 @@
                               "id": "F5puGn",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -169876,14 +169876,14 @@
                               "id": "SxoK0",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -170478,14 +170478,14 @@
                               "id": "WPLYm",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -171256,14 +171256,14 @@
                               "id": "d9kfoF",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -173729,14 +173729,14 @@
                               "id": "h5V46w",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -174329,14 +174329,14 @@
                               "id": "ya5Q1",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -174901,14 +174901,14 @@
                               "id": "ChOZ1",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -175510,14 +175510,14 @@
                               "id": "GWhSr",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -176112,14 +176112,14 @@
                               "id": "KpVps",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -178054,14 +178054,14 @@
                               "id": "SEHjJ",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -178620,14 +178620,14 @@
                               "id": "nsypz",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -179497,14 +179497,14 @@
                               "id": "xgJp2",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -180261,14 +180261,14 @@
                               "id": "zS3ux",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -180989,14 +180989,14 @@
                               "id": "mPZLO",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -181878,14 +181878,14 @@
                               "id": "TKBhc",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -182767,14 +182767,14 @@
                               "id": "z5YzbD",
                               "type": "ref",
                               "ref": "LA8P9",
-                              "name": "Skills and workflows Link",
+                              "name": "Skills and pipelines Link",
                               "width": "fill_container",
                               "descendants": {
                                 "gosdx": {
                                   "icon": "book-open"
                                 },
                                 "ZSZAk": {
-                                  "content": "Skills and workflows"
+                                  "content": "Skills and pipelines"
                                 }
                               }
                             },
@@ -218294,7 +218294,7 @@
                       "fontSize": "$size-label",
                       "fontWeight": "normal",
                       "lineHeight": "$leading",
-                      "content": "Every account that worked here, helpers and workflows too. The one in the message box shows its limits.",
+                      "content": "Every account that worked here, helpers and pipelines too. The one in the message box shows its limits.",
                       "textGrowth": "fixed-width"
                     },
                     {
@@ -219354,7 +219354,7 @@
                       "fontSize": "$size-label",
                       "fontWeight": "normal",
                       "lineHeight": "$leading",
-                      "content": "By who used them. A helper and a workflow open their pane.",
+                      "content": "By who used them. A helper and a pipeline open their pane.",
                       "textGrowth": "fixed-width"
                     },
                     {
@@ -220213,7 +220213,7 @@
                                       },
                                       "descendants": {
                                         "k4FKWd": {
-                                          "content": "Use a workflow to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
+                                          "content": "Use a pipeline to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
                                         }
                                       }
                                     },
@@ -220840,7 +220840,7 @@
                                 "mTxpB": {
                                   "type": "frame",
                                   "id": "AnmuK",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -220851,11 +220851,11 @@
                                       "id": "sLcHU",
                                       "type": "ref",
                                       "ref": "F5SGW",
-                                      "name": "Workflows Heading",
+                                      "name": "Pipelines Heading",
                                       "width": "fill_container",
                                       "descendants": {
                                         "dEeKa": {
-                                          "content": "Workflows"
+                                          "content": "Pipelines"
                                         }
                                       }
                                     },
@@ -221089,7 +221089,7 @@
                                       },
                                       "descendants": {
                                         "k4FKWd": {
-                                          "content": "Use a workflow to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
+                                          "content": "Use a pipeline to review everything since 1.4 before I release 1.5. One agent for each area, and let Codex check what they find."
                                         }
                                       }
                                     },
@@ -221589,7 +221589,7 @@
                                 "mTxpB": {
                                   "type": "frame",
                                   "id": "S4yfqy",
-                                  "name": "Workflows Card",
+                                  "name": "Pipelines Card",
                                   "width": "fill_container",
                                   "fill": "$raised",
                                   "cornerRadius": "$radius-xl",
@@ -221600,11 +221600,11 @@
                                       "id": "lgWbO",
                                       "type": "ref",
                                       "ref": "F5SGW",
-                                      "name": "Workflows Heading",
+                                      "name": "Pipelines Heading",
                                       "width": "fill_container",
                                       "descendants": {
                                         "dEeKa": {
-                                          "content": "Workflows"
+                                          "content": "Pipelines"
                                         }
                                       }
                                     },
