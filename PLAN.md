@@ -455,7 +455,7 @@ movement stays where it is.
   to decide any more.
 - Nothing that opens by itself takes the keyboard. While you write in the terminal or in a page, and where the side pane would lie over the
   chat, it stays behind: a dot stands at its tab, or at the arrows if the tab is among those, orange for a change that waits for you and
-  blue for a page.
+  blue for a page. If the side pane is put away, the dot stands at its button in the title bar, orange before blue.
 - Chats in the sidebar stand in the order in which you last wrote in them, or began them. A message that waits counts from when you sent
   it, a planned one of yours once it goes. What agents, helpers and other chats write changes no order: it shows in the mark and in the time
   beside the chat, which is still that of the last thing that happened there. So a chat can say "now" below one that says "2h".
@@ -479,8 +479,8 @@ movement stays where it is.
 | `Components` | every shared part, once |
 | `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; messages that wait for the agent; questions of an agent and their answers, its plan, and one that waits for your yes; an agent that thinks, a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses; the window on a Mac, also without the sidebar and in full screen |
 | `Side Pane` | the details and their states, the context of each agent; the side pane with its tabs: changes, files, background tasks, helpers, pages of the browser and the terminal, empty, being widened, together with the details and in a narrow window; the rules for both on `Item Sidebar`; the servers menu |
-| `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
-| `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
+| `Settings` | general, agents, MCP servers, worktrees and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
+| `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, a chat that has made some beside it and deleting that, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
 | `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, the menu of a chat with renaming and deleting, its settings, two screens in the light theme; choosing agent, model, effort, mode, project and computer; several questions, an answer of your own, a plan sent back, an approval put away; opened steps, messages that wait, a turn that failed, stopped or met a limit, a computer that is offline, pictures, dictation, code in a reply; the search, no chats yet and chats of two computers |
 | `Relay` | the relay, see "Relay": on the phone who works on what, a chat to look at, a notice, and what comes later; in the settings the page `Devices`, connecting to a relay and setting one up, adding and removing a device |
 | `Another Computer` | working on another computer, see "On another computer": projects of two computers in one list, choosing where a chat works, choosing and cloning a folder there, a chat there and the same one seen at that computer, a computer that is away or has an older version, a relay that doesn't answer, the agents of two computers |
@@ -539,18 +539,28 @@ What the screens share:
   - Where a chat or its helpers have worktrees, the question names each with its commits, and every file that is not committed and would
     be lost, three of them and then "Show more". It says that what git ignores there goes too. Commits that are merged nowhere stay on
     their branches. Archiving a chat keeps its worktrees.
+    Drawn, not built: "Its worktree is deleted too", or "Its 3 worktrees are deleted too", stands apart from what was said in the chat,
+    above their names: the one it works in, those that its agents have made beside it, and those of its helpers with the name of the
+    helper. Three are named and then "Show more". Before a file stands its branch if there are several, and a long branch is cut before
+    the name of the file is.
   - If the open chat was archived or deleted, you are back where you were before it.
 - Where the window asks before it deletes, removes or closes something, the white button is one that does no harm, such as "Cancel".
   Removing a project in which nothing runs loses nothing, so there "Remove" is white. A chat in such a question has its state beside
   it: "waits for you", "working" or "1 command". If the runner refuses, the question stays open with the reason in orange. "Stop"
   stops at once, without a question.
-- Settings: takes the place of the chat, with its own sidebar: General, Agents, Usage, MCP servers, then one page per project
+- Settings: takes the place of the chat, with its own sidebar: General, Agents, Usage, MCP servers, Worktrees, then one page per project
   with its trusted folders and what its new chats start with.
   - "Usage" has the agents and accounts in the order of the page "Agents": each limit with a bar and when it resets, extra usage,
     credits and the money left. What keeps an account from telling it stands in its place with the button that helps, as on
     "Agents". Numbers from before stay above it. "Add money" opens the page of DeepSeek or OpenRouter in the browser.
   - "Refresh" asks all of them again. Below the list stands when the oldest of its numbers was said, and which APIs say nothing;
     those are not in the list. Without an account the page leads to "Agents".
+  - "Worktrees", drawn and not built, has those of all projects, for each project six at first and then "Show more". A line has the
+    branch, the chat or the helper that it belongs to, and what is in it and nowhere else: "1 commit, 2 files not committed", or "merged",
+    or "still working". Its menu has "Open chat", "Open folder", "Copy path" and "Remove worktree", which asks and names the files as
+    in the chat, and is grey while somebody works in it. The newest stand first, but those whose folder is gone before them, with
+    "Restore" and with "Remove worktree", which then only takes the line away; one that you have removed is not in the list. One that
+    was made with git says so, and has only its folder and its path.
 - Chat: one reading column. Your messages sit in a bubble, replies are plain text under the agent's name, and tool calls
   and delegated work are single quiet lines that open for details.
   - Under each of your messages, and under each reply once it has ended, a quiet row says when that was: "3 minutes ago", and
@@ -864,6 +874,10 @@ What the screens share:
   opens a menu with the folder, its path and "Remove worktree", which is grey while somebody works in it. If the folder is gone, the chat
   can still be read, and "Restore" makes it again from its branch. One that you have removed yourself says "removed", and has "Restore" in
   its menu.
+  - Drawn, not built: below that branch stand the worktrees that agents of the chat have made beside it, "csv-crate · worktree", each with
+    the same menu. Three are named, the newest first, but one whose folder is gone before the others, and then "Show more". The first
+    branch is always the one that the chat works on. In the card Helpers one in a worktree says so in place of its agent, which its icon
+    shows: "winter · worktree", or the branch if that has another name than the helper, "tests · quoted-commas".
 - Code wraps instead of scrolling sideways. A diff shows three lines around each change and folds the rest.
 - Code has five quiet colours by its language, in replies, files and changes. What a command prints keeps its own.
 - Side pane: stands beside the chat and holds what needs room, each thing in a tab. Opening something again leads to its tab. The step that
