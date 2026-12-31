@@ -215,11 +215,10 @@ impl<D: Dialog> Dialogs<D> {
     &self.0.veils
   }
 
-  /// Whether the dark behind them is on its way.
-  pub(crate) fn dim(&self, ctx: &Ctx, open: &[Opened<D>]) -> bool {
+  pub(crate) fn dims_and_moves(&self, ctx: &Ctx, open: &[Opened<D>]) -> bool {
     let dimming = open.iter().filter(|opened| opened.dialog.dims());
     let dimming: Vec<_> = dimming.map(Opened::number).collect();
-    self.0.veils.follow(ctx, &dimming)
+    self.0.veils.follow_and_move(ctx, &dimming)
   }
 
   fn drawn(&self) -> MutexGuard<'_, Open<D>> {
@@ -254,7 +253,7 @@ impl<D: Dialog> Component for Host<D> {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let open = self.dialogs.all().get();
     self.dialogs.drawn().clone_from(&open);
-    self.dialogs.dim(ctx, &open);
+    self.dialogs.dims_and_moves(ctx, &open);
     Column::new().with_children(
       open
         .iter()

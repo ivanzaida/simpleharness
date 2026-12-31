@@ -222,7 +222,7 @@ impl<D: Dialog> Component for Dimmed<D> {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let open = self.dialogs.all().get();
-    if self.dialogs.dim(ctx, &open) && !self.frames.is_active() {
+    if self.dialogs.dims_and_moves(ctx, &open) && !self.frames.is_active() {
       self.frames.start();
     }
     let veils = self.dialogs.veils();

@@ -45,7 +45,6 @@ use crate::settings::usage::UsagePage;
 const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 800.0;
 
-/// For a [`simpleharness_ui::rows::card`].
 fn or_none<'k>(rows: impl IntoIterator<Item = (&'k str, Element)>, none: &str) -> ComeAndGo {
   let mut rows = rows.into_iter().peekable();
   let none = rows.peek().is_none().then(|| {

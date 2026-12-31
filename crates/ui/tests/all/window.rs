@@ -281,7 +281,6 @@ fn passes(screen: &mut Screen<Asks>, time: Duration) {
   screen.after(Duration::ZERO);
 }
 
-/// How much is seen of what dims the page, and of what dims the title bar.
 fn dark(screen: &Screen<Asks>) -> [f32; 2] {
   [300.0, TITLE_BAR / 2.0].map(|at| {
     let over = screen.scrims().into_iter();

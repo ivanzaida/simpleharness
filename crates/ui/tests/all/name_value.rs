@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use simpleharness_ui::controls::CODE;
+use simpleharness_ui::motion::{FOLDS, OPENS};
 use simpleharness_ui::name_value::{NameAndValue, Pair, Pairs, Press, Secret, Value, line, more};
 use simpleharness_ui::screen::REDO;
 use simpleharness_ui::theme::Shade;
@@ -306,6 +307,17 @@ fn name_value_says_below_it_what_is_wrong() {
     shown.screen.said("name-header", "a11y_invalid").as_deref(),
     Some("true")
   );
+}
+
+#[test]
+fn name_value_opens_and_folds_what_is_wrong() {
+  let mut shown = Shown::of(Value::Locked, "Authorization", SECRET);
+  let pair = shown.pair.clone();
+  let high = |screen: &mut simpleharness_ui::screen::Screen| screen.bounds("header").height;
+  for (lasts, wrong) in [(OPENS, Some(REFUSED)), (FOLDS, None)] {
+    let says = |_: &mut _| pair.update(|pair| pair.wrong_value = wrong.map(str::to_owned));
+    shown.screen.glides(lasts, high, says);
+  }
 }
 
 #[test]

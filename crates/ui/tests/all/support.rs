@@ -84,7 +84,6 @@ impl<D: Dialog> Screen<D> {
     screen::renders(self, does)
   }
 
-  /// From above, how high and how much of each is seen.
   #[track_caller]
   pub fn scrims(&self) -> Vec<(f32, f32, f32)> {
     let rgb = |color: Color| [color.r(), color.g(), color.b()];

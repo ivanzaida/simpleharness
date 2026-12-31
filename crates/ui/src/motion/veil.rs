@@ -88,8 +88,7 @@ impl Veiled {
   }
 }
 
-/// The dark behind the dialogs of a window. It stays longer than a dialog, and lies over the title bar as well, which lurq's
-/// dialogs leave alone.
+/// The dark stays longer than its dialog, and lies over the title bar as well, which lurq's dialogs leave alone.
 #[derive(Clone)]
 pub(crate) struct Veils {
   veiled: Arc<Mutex<Veiled>>,
@@ -123,8 +122,7 @@ impl Veils {
     frames
   }
 
-  /// Whether they are on their way.
-  pub fn follow(&self, ctx: &Ctx, open: &[u64]) -> bool {
+  pub fn follow_and_move(&self, ctx: &Ctx, open: &[u64]) -> bool {
     self.with(|veiled| {
       veiled.follow(open);
       if ctx.reduced_motion() {
@@ -159,7 +157,6 @@ pub(crate) fn dark(seen: f32) -> Column {
   if seen < 1.0 { dark.opacity(seen) } else { dark }
 }
 
-/// Which dialog a component stands in.
 #[derive(Clone)]
 pub(crate) struct Behind {
   pub number: u64,
@@ -183,7 +180,6 @@ impl Component for Veil {
   }
 }
 
-/// Only the dark comes slowly: what stands before it is there at once.
 pub(crate) fn before_the_dark(content: impl Into<Element>) -> Stack {
   Stack::new()
     .size(ALL, ALL)

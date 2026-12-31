@@ -123,7 +123,6 @@ pub struct Pairs {
   pub label: Arc<str>,
   pub add: Arc<str>,
   pub note: Arc<str>,
-  /// Each with its key.
   pub pairs: Vec<(Arc<str>, Element)>,
   pub is_busy: bool,
   pub adds: ElementRef,

@@ -479,7 +479,6 @@ struct Unfolding {
   is_open: Arc<Mutex<Option<bool>>>,
   comes: Option<Shown>,
   now: Option<ShownNow>,
-  /// How bright what [`Self::comes`] was when it was folded on its way.
   folds_from: Mutex<Option<f32>>,
   has_folded: AtomicBool,
   held_at_its_end: Option<ElementRefMut>,

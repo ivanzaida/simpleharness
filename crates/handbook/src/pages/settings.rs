@@ -125,8 +125,16 @@ fn cards() -> Shown {
 }
 
 fn by_name() -> Shown {
-  let command = |name: &'static str| (name.into(), setting(name, "It reads the files of the project.", quiet("Take back")));
-  component("page::settings_by_name").wide("One that comes opens", settings_by_name(["/tidy", "/release"].map(command)))
+  let command = |name: &'static str| {
+    (
+      name.into(),
+      setting(name, "It reads the files of the project.", quiet("Take back")),
+    )
+  };
+  component("page::settings_by_name").wide(
+    "One that comes opens",
+    settings_by_name(["/tidy", "/release"].map(command)),
+  )
 }
 
 fn rows() -> Shown {

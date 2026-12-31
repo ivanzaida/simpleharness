@@ -50,7 +50,6 @@ pub fn settings(settings: impl IntoIterator<Item = impl Into<Element>>) -> Colum
   card().padding(0.0).with_children(rows)
 }
 
-/// For settings that come and go, each with its key.
 pub fn settings_by_name(settings: impl IntoIterator<Item = (Arc<str>, impl Into<Element>)>) -> Column {
   lined(
     settings

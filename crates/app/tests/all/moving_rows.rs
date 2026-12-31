@@ -123,7 +123,12 @@ fn moving_rows_of_an_account_that_is_added_open_and_fold() {
     screen.glides(lasts, &high, |screen| screen.click(agent));
   }
 
-  let mut screen = shows(&stage, Dialog::EditApi { name: "OpenRouter".to_owned() });
+  let mut screen = shows(
+    &stage,
+    Dialog::EditApi {
+      name: "OpenRouter".to_owned(),
+    },
+  );
   screen.click("api-address");
   screen.key("Ctrl+A");
   screen.write("nowhere");
@@ -193,7 +198,7 @@ fn moving_rows_that_reach_below_the_edge_take_the_view_along() {
 #[test]
 fn moving_rows_of_what_is_wrong_open_and_fold() {
   let stage = Stage::drawn();
-  let mut secrets = shows(
+  let mut screen = shows(
     &stage,
     Dialog::RemoveServer {
       server: "GitHub".to_owned(),
@@ -201,8 +206,8 @@ fn moving_rows_of_what_is_wrong_open_and_fold() {
   );
   stage.refuses(|ask| matches!(ask, Ask::Change(_)), WHY);
   let high = |screen: &mut screen::Screen| screen.bounds("remove-server").height;
-  secrets.glides(OPENS, high, |screen| screen.click("remove"));
-  assert!(secrets.shows(WHY));
+  screen.glides(OPENS, high, |screen| screen.click("remove"));
+  assert!(screen.shows(WHY));
 }
 
 fn moves_the_data() -> Stage {
