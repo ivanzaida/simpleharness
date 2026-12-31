@@ -25,7 +25,7 @@ use simpleharness_link::visible::written_out;
 use crate::clock::Clock;
 use crate::controls::scrolled::WheelWithin;
 use crate::controls::{dimmed_if, focus, plain, split_button, tip};
-use crate::explained::Explained;
+use crate::explained::{Explained, Holder, KeptClear};
 use crate::i18n::Words;
 use crate::keys::{CTRL_ENTER, Keys, Listening, on_page};
 use crate::menu::{self, Handle, Line, Menu, item, note};
@@ -298,6 +298,7 @@ struct Asking {
   guard: Guard,
   _key: Listening,
   focus: FocusHandle,
+  frame: ElementRef,
   menu: Handle,
   has_focus: Arc<AtomicBool>,
   comes_back: Arc<AtomicBool>,
@@ -328,6 +329,8 @@ impl Component for Asking {
         true
       })
     };
+    let high = ctx.signal(window.info().logical_height());
+    let frame = KeptClear::provide(ctx, window);
     let (menu, comes_back) = (Handle::new(ctx), Arc::new(AtomicBool::new(false)));
     ctx.on_effect({
       let (arrow, comes_back) = (menu.button.focus_signal(), comes_back.clone());
@@ -341,10 +344,11 @@ impl Component for Asking {
       guard,
       _key: key,
       focus: ctx.focus_handle(),
+      frame,
       menu,
       has_focus: Arc::default(),
       comes_back,
-      high: ctx.signal(window.info().logical_height()),
+      high,
       scrolls: ctx.signal(false),
       unseen: Signal::new(Unseen::default()),
       unfolded: ctx.signal(Unfolded::default()),
@@ -429,6 +433,7 @@ impl Component for Asking {
     let [comes, goes] = [(); 2].map(|()| self.has_focus.clone());
     Column::new()
       .id(&*approval.id)
+      .ref_element(self.frame.clone())
       .on_focus(move || comes.store(true, Ordering::Relaxed))
       .on_blur(move || goes.store(false, Ordering::Relaxed))
       .width(ALL)
@@ -454,6 +459,18 @@ impl Component for Asking {
       on_lost_focus(number);
     }
   }
+}
+
+pub(crate) fn holder(id: &str, name: &str) -> Row {
+  Row::new()
+    .flex_full(1.0, 0.0, Some(LEAST_BESIDE_THE_VERB))
+    .align_items(Alignment::Start)
+    .id(id)
+    .rounded(Radius::Sm)
+    .focus_visible(|style| style.outline(focus()))
+    .tab_index(0)
+    .describe("a11y_role", "group")
+    .describe("a11y_name", name)
 }
 
 impl Asking {
@@ -728,14 +745,8 @@ impl Asking {
     let about = match &want.explained {
       Some(explained) => {
         let id = approval.part(&format!("command-{at}"));
-        let about = about
-          .id(&*id)
-          .rounded(Radius::Sm)
-          .focus_visible(|style| style.outline(focus()))
-          .tab_index(0)
-          .describe("a11y_role", "group")
-          .describe("a11y_name", &*written_out(&explained.command));
-        explained.mount(texts.ctx, &id, true, about)
+        let name = written_out(&explained.command).into();
+        explained.mount(texts.ctx, &id, Holder::Asked { name }, about)
       }
       None => about.into(),
     };
