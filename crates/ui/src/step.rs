@@ -23,7 +23,7 @@ use crate::controls::{focus, tip};
 use crate::explained::{self, Explained};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
-use crate::motion::{PassesOver, passes_over, turned, unfolds};
+use crate::motion::{FoldsWithin, PassesOver, passes_over, turned, unfolds};
 use crate::pane::joined;
 use crate::picture::SMALL_HIGH;
 use crate::rows::changed;
@@ -131,6 +131,7 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
     keeps_its_height: false,
     on_room: None,
     below: None,
+    folds: None,
   }
 }
 
@@ -141,6 +142,7 @@ pub struct Step {
   keeps_its_height: bool,
   on_room: Option<Box<dyn Fn(MouseEvent) + Send + Sync>>,
   below: Option<Element>,
+  folds: Option<FoldsWithin>,
 }
 
 impl Step {
@@ -156,6 +158,11 @@ impl Step {
 
   pub fn result(mut self, result: Option<String>) -> Self {
     self.line.result = result;
+    self
+  }
+
+  pub(crate) fn folds_within(mut self, folds: Option<FoldsWithin>) -> Self {
+    self.folds = folds;
     self
   }
 
@@ -231,6 +238,7 @@ impl From<Step> for Element {
       unfolds(&format!("{}-below", step.line.id), step.below)
         .above(Space::Sm.px())
         .moves(step.line.moves)
+        .folds_within(step.folds)
     });
     let at_end = step.at_end.map(|at_end| {
       let at_end = Row::new().flex_shrink(0.0).child(at_end);

@@ -423,6 +423,22 @@ fn motion_folds_away_what_is_gone_and_says_so_once() {
 }
 
 #[test]
+fn motion_of_what_folds_away_is_over_once_the_window_has_another_size() {
+  for size in [(SIZE.0, SIZE.1 - 50), (SIZE.0 - 50, SIZE.1)] {
+    let (mut screen, now, gone) = leaves();
+    turns(&mut screen, &now, true);
+    screen.after(FOLDS / 8);
+    assert!(room_between(&mut screen) > 0.0);
+    screen.resize(size.0, size.1);
+    for _ in 0..3 {
+      screen.after(Duration::from_millis(1));
+    }
+    assert_eq!(room_between(&mut screen), 0.0, "{size:?}");
+    assert_eq!(gone.load(Ordering::Relaxed), 1, "{size:?}");
+  }
+}
+
+#[test]
 fn motion_ends_and_draws_no_frame_more() {
   let (mut unfolding, is_open) = opens(false);
   for to in [true, false] {
@@ -714,6 +730,7 @@ fn at_work(says: &'static str, time: &'static str) -> (Screen, Signal<Now>) {
       below: None,
       moves: now.moves,
       words_pass_over: now.moves,
+      folds: None,
     };
     drawn::at_work(&Words::of(ctx), line)
   })
@@ -792,6 +809,7 @@ fn words_at_work(first: Does) -> (Screen, Signal<Does>) {
       below: None,
       moves: true,
       words_pass_over: true,
+      folds: None,
     };
     drawn::at_work(&Words::of(ctx), line)
   })

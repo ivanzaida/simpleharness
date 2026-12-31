@@ -177,7 +177,7 @@ pub(crate) fn turned(points_right: impl Into<Element>, is_open: bool, moves: boo
 #[derive(Clone)]
 pub(crate) struct Pixels(Arc<Mutex<Measures>>);
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Measures {
   scale: f32,
   high: f32,
@@ -218,6 +218,7 @@ struct Way {
   shown: f32,
   goal: f32,
   leg: Option<Leg>,
+  begun_in: Option<Measures>,
 }
 
 impl Way {
@@ -324,6 +325,7 @@ impl Moved {
     }
     way.shown = way.shown.max(least.min(goal));
     way.goes(goal, lasts);
+    way.begun_in = Some(self.pixels.get());
     let shown = way.shown;
     drop(way);
     self.takes(shown);
@@ -350,7 +352,8 @@ impl Moved {
   fn passes(&self, time: Duration, goal: Option<f32>) -> bool {
     let mut way = self.way();
     let Some(leg) = way.leg else { return false };
-    let Some(goal) = goal.filter(|_| !self.is_still()) else {
+    let is_resized = way.begun_in != Some(self.pixels.get());
+    let Some(goal) = goal.filter(|_| !self.is_still() && !is_resized) else {
       drop(way);
       self.ends();
       return false;
@@ -420,6 +423,42 @@ impl ShownNow {
   }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Folding {
+  pub seen: f32,
+  /// Nothing once it is folded.
+  pub left: Duration,
+}
+
+impl Folding {
+  const OPEN: Self = Self { seen: 1.0, left: OPENS };
+}
+
+#[derive(Clone, Default)]
+pub struct FoldingNow(Arc<Mutex<Folding>>);
+
+impl PartialEq for FoldingNow {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.0, &other.0)
+  }
+}
+
+impl FoldingNow {
+  pub fn get(&self) -> Folding {
+    *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  fn is(&self, now: Folding) {
+    *self.0.lock().unwrap_or_else(PoisonError::into_inner) = now;
+  }
+}
+
+#[derive(Clone, PartialEq)]
+pub struct FoldsWithin {
+  pub lasts: Duration,
+  pub now: FoldingNow,
+}
+
 /// It is there at once where it comes together with what it stands in, and has to be drawn with nothing `inside` as well.
 pub fn unfolds(id: &str, inside: Option<Element>) -> Unfolds {
   Unfolds {
@@ -443,6 +482,7 @@ struct Unfolded {
   comes: Option<Shown>,
   shows_its_end: bool,
   now: Option<ShownNow>,
+  folds: Option<FoldsWithin>,
 }
 
 impl Unfolds {
@@ -472,6 +512,74 @@ impl Unfolds {
     self.shown.now = now;
     self
   }
+
+  /// No longer than [`OPENS`], for its content stays that long.
+  pub fn folds_within(mut self, folds: Option<FoldsWithin>) -> Self {
+    self.shown.folds = folds;
+    self
+  }
+}
+
+struct Turning {
+  from: f32,
+  /// `None` while it opens.
+  folds_within: Option<Duration>,
+  passed: Duration,
+}
+
+struct Turns {
+  turning: Arc<Mutex<Turning>>,
+  now: FoldingNow,
+  frames: FrameCallback,
+}
+
+impl Turns {
+  fn of(ctx: &mut Ctx, now: FoldingNow) -> Self {
+    let turning = Arc::new(Mutex::new(Turning {
+      from: 0.0,
+      folds_within: None,
+      passed: Duration::ZERO,
+    }));
+    let (turns, tells) = (turning.clone(), now.clone());
+    let frames = ctx.on_frame(move |frame| {
+      let mut turning = turns.lock().unwrap_or_else(PoisonError::into_inner);
+      turning.passed += frame.delta;
+      let (from, passed) = (turning.from, turning.passed);
+      match turning.folds_within {
+        Some(lasts) => {
+          let left = lasts.saturating_sub(passed);
+          let seen = from * (1.0 - faded(passed, GOES));
+          tells.is(Folding { seen, left });
+          !left.is_zero()
+        }
+        None => {
+          let part = faded(passed.saturating_sub(CONTENT_COMES_AFTER), PASSES_OVER);
+          let seen = from + (1.0 - from) * part;
+          tells.is(Folding { seen, ..Folding::OPEN });
+          part < 1.0
+        }
+      }
+    });
+    frames.cancel();
+    Self { turning, now, frames }
+  }
+
+  fn begins(&self, folds_within: Option<Duration>) {
+    let seen = self.now.get().seen;
+    *self.turning.lock().unwrap_or_else(PoisonError::into_inner) = Turning {
+      from: seen,
+      folds_within,
+      passed: Duration::ZERO,
+    };
+    let left = folds_within.unwrap_or(OPENS);
+    self.now.is(Folding { seen, left });
+    self.frames.start();
+  }
+
+  fn is_there(&self, is_open: bool) {
+    self.frames.cancel();
+    self.now.is(if is_open { Folding::OPEN } else { Folding::default() });
+  }
 }
 
 impl From<Unfolds> for Element {
@@ -488,6 +596,7 @@ struct Unfolding {
   is_open: Arc<Mutex<Option<bool>>>,
   comes: Option<Shown>,
   held_at_its_end: Option<ElementRefMut>,
+  tells: Option<Turns>,
 }
 
 impl Component for Unfolding {
@@ -538,11 +647,13 @@ impl Component for Unfolding {
       is_open,
       comes,
       held_at_its_end,
+      tells: shown.folds.map(|folds| Turns::of(ctx, folds.now)),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let &Unfolded { above, is_still, .. } = ctx.props::<Unfolded>();
+    let folds_within = ctx.props::<Unfolded>().folds.as_ref().map(|folds| folds.lasts);
     let is_still = is_still || ctx.reduced_motion();
     let inside = ctx.children().to_vec();
     let is_open = !inside.is_empty();
@@ -561,11 +672,18 @@ impl Component for Unfolding {
         (true, _) => 0.0,
         (false, _) => self.moved.room.height(),
       };
-      let lasts = if is_open { OPENS } else { FOLDS };
+      let folds = folds_within.unwrap_or(FOLDS);
+      let lasts = if is_open { OPENS } else { folds };
       self.moved.begins(from.min(self.moved.most_that_is_seen()), 0.0, lasts);
       self.frames.start();
+      if let Some(tells) = &self.tells {
+        tells.begins((!is_open).then_some(folds));
+      }
     } else if was_open != Some(is_open) || is_still && self.moved.moves() {
       self.moved.is_there();
+      if let Some(tells) = &self.tells {
+        tells.is_there(is_open);
+      }
     }
     let room = Column::new().width(ALL).opacity(if is_open { 1.0 } else { 0.0 });
     let room = match self.held_at_its_end {
@@ -596,7 +714,8 @@ impl Component for Unfolding {
         .ref_element(self.inside.clone())
         .with_children(inside);
       if !is_still {
-        held = held.exit_animation(Animation::new(STAYS).duration(FOLDS));
+        let stays = if folds_within.is_some() { OPENS } else { FOLDS };
+        held = held.exit_animation(Animation::new(STAYS).duration(stays));
       }
       if let Some(from) = self.comes {
         let comes = Animation::new(from_seen(COMES_FROM, from.seen))
@@ -685,13 +804,11 @@ impl Grows {
     self
   }
 
-  /// From nothing, each time that the number is another one.
   pub fn comes(mut self, number: Option<u64>) -> Self {
     self.grown.comes = number;
     self
   }
 
-  /// What is in it moves by itself once it is there.
   pub fn only_comes(mut self) -> Self {
     self.grown.only_comes = true;
     self
@@ -1015,14 +1132,18 @@ impl Component for Leaving {
     let (held, inside) = (ElementRefMut::new(), ElementRef::new());
     let (of, holds, measured) = (moved.clone(), held.clone(), inside.clone());
     let (mut passed, mut has_folded) = (Duration::ZERO, false);
+    let (fades_within, mut wide) = (folds.lasts.min(GOES), None);
     ctx.on_frame(move |frame| {
       // In a room that is less high it would be cut off to that, and end there.
       holds.set_size(None, Some(Dimension::Px(measured.height())));
-      let goes_on = of.passes(frame.delta, Some(0.0));
+      let now = Some(of.room.width()).filter(|wide| *wide > 0.0);
+      let is_as_wide = wide.is_none() || wide == now;
+      wide = now;
+      let goes_on = of.passes(frame.delta, is_as_wide.then_some(0.0));
       passed += frame.delta;
       *folds.now.lock() = Shown {
         high: if goes_on { of.way().shown } else { 0.0 },
-        seen: folds.from.seen * (1.0 - faded(passed, GOES)),
+        seen: folds.from.seen * (1.0 - faded(passed, fades_within)),
       };
       // It stays for one frame without a height. A frame out of which it went would not be laid out once more, see `Moved::of`.
       if !goes_on && (has_folded || of.is_still()) {
@@ -1038,7 +1159,7 @@ impl Component for Leaving {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (folds, inside) = (ctx.props::<Folds>().clone(), ctx.children().to_vec());
     let fades = Animation::new(from_seen(GOES_FROM, folds.from.seen))
-      .duration(GOES)
+      .duration(folds.lasts.min(GOES))
       .easing(STANDARD)
       .fill_mode(AnimationFillMode::Forwards);
     Stack::new()
@@ -1064,7 +1185,6 @@ impl Component for Leaving {
   }
 }
 
-/// It lies over what comes in its place, and takes no room.
 pub fn fades_away(id: &str, inside: impl Into<Element>) -> Element {
   Element::component_with::<Fading>((), vec![inside.into()]).key(id)
 }

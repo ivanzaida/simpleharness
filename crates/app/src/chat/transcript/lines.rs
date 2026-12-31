@@ -357,7 +357,7 @@ impl PartialEq for Item {
 
 /// The line at work is as high as what stands under a reply, with the room that is left below each of them.
 const BELOW_THE_WORK: f32 = BETWEEN_BLOCKS - ROW_OF_A_STEP;
-const ABOVE_A_BUTTON: f32 = Space::Xs.px();
+pub const ABOVE_A_BUTTON: f32 = Space::Xs.px();
 
 fn items_of_helper(lines: &[Arc<Line>], abouts: &[f32], works: bool) -> Vec<Item> {
   let rows = lines.iter().enumerate().map(|(at, line)| Item::Line {

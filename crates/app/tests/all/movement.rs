@@ -6,10 +6,10 @@ use serde_json::json;
 use simpleharness::place::Place;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::turn::Ended;
-use simpleharness_ui::motion::{FOLDS, LINE_GROWS, PASSES_OVER, TAKES_A_PLACE};
+use simpleharness_ui::motion::{GOES, LINE_GROWS, OPENS, PASSES_OVER, STANDARD, TAKES_A_PLACE};
 
 use crate::support::conversation::Conversation;
-use crate::support::scene::{self, CSV, FERRY_TIMES, ROUTES};
+use crate::support::scene::{self, CSV, FERRY_TIMES, PARSER, ROUTES};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
@@ -267,6 +267,33 @@ fn movement_of_a_plan_opens_its_frame_above_the_line_at_work() {
   assert_eq!(screen.bounds(&block), stood);
 }
 
+#[test]
+fn movement_of_a_plan_shows_what_is_in_it_only_once_there_is_room() {
+  let stage = at_work(filled(), |chat| chat.text("I look."));
+  let mut screen = opened(&stage);
+  goes_on(&mut screen, |chat| plans(chat, "p", 1));
+  let head = block(&screen).replace("-block", "");
+  screen.after(TAKES_A_PLACE / 5);
+  assert_eq!(screen.seen(&head), 0.0);
+  screen.after(TAKES_A_PLACE * 3 / 10);
+  let half = screen.seen(&head);
+  assert!(half > 0.0 && half < 1.0, "{half}");
+  screen.after(TAKES_A_PLACE / 2);
+  assert_eq!(screen.seen(&head), 1.0);
+}
+
+#[test]
+fn movement_of_a_plan_is_none_with_less_of_it() {
+  let stage = at_work(filled(), |chat| chat.text("I look."));
+  let mut screen = opened(&stage);
+  screen.reduce_motion();
+  goes_on(&mut screen, |chat| plans(chat, "p", 1));
+  let (stands, block) = (room(&mut screen), block(&screen));
+  assert_eq!(screen.seen(&block), 1.0);
+  screen.after(SECOND);
+  assert_eq!(room(&mut screen), stands);
+}
+
 fn block(screen: &Screen<'_>) -> String {
   let blocks = screen.ids("plan-").into_iter();
   let blocks: Vec<_> = blocks.filter(|id| id.ends_with("-block")).collect();
@@ -352,6 +379,69 @@ fn movement_at_the_end_of_a_turn_closes_the_frame_while_its_line_opens() {
   draws_nothing_more(&mut screen);
 }
 
+fn letters_from(screen: &Screen<'_>, top: f32) -> Vec<(i32, i32, f32)> {
+  let list = screen.drawn();
+  let is_there = |glyph: &&GlyphCmd| glyph.y >= top - 2.0 && glyph.y < top + 20.0 && (300.0..1000.0).contains(&glyph.x);
+  let seen = list.glyphs.iter().filter(is_there).map(|glyph| {
+    let around = list.layers.iter();
+    let around = around.filter(|layer| (layer.start_order..layer.end_order).contains(&glyph.order));
+    let seen = glyph.color[3] * around.map(|layer| layer.opacity).product::<f32>();
+    (glyph.x.round() as i32, glyph.y.round() as i32, seen)
+  });
+  seen.filter(|(_, _, seen)| *seen > 0.01).collect()
+}
+
+#[test]
+fn movement_of_the_line_at_work_fades_over_the_reason_why_a_turn_broke_off() {
+  for how in [Ended::Stopped, Ended::Interrupted] {
+    let stage = at_work(filled(), |chat| chat.text("I look."));
+    let mut screen = opened(&stage);
+    let stood = Still::of(&mut screen);
+    let before = letters_from(&screen, stood.work);
+    let ends = |chat: &mut Conversation| {
+      chat.ends(how.clone());
+      chat.ends_at(scene::now());
+    };
+    goes_on(&mut screen, ends);
+    assert!(!screen.is_there("at-work"));
+    let begins = letters_from(&screen, stood.work);
+    let stays = |letter: &(i32, i32, f32)| begins.iter().any(|now| (now.0, now.1) == (letter.0, letter.1));
+    assert!(
+      !before.is_empty() && before.iter().all(stays),
+      "{before:?}, then {begins:?}"
+    );
+    screen.after(PASSES_OVER / 2);
+    let half = letters_from(&screen, stood.work);
+    assert!(half.iter().any(|(_, _, seen)| *seen < 0.95), "{how:?}: {half:?}");
+    screen.after(PASSES_OVER / 2);
+    let end = letters_from(&screen, stood.work);
+    assert!(end.len() < begins.len(), "{how:?}: {end:?}");
+    assert!(end.iter().all(|(_, _, seen)| *seen > 0.95), "{how:?}: {end:?}");
+    assert_eq!(screen.bounds("message-text"), stood.message_box);
+    draws_nothing_more(&mut screen);
+    assert_eq!(letters_from(&screen, stood.work), end);
+  }
+}
+
+#[test]
+fn movement_at_the_end_of_a_turn_is_over_once_the_window_has_another_size() {
+  for (wide, high) in [(1280, 700), (1100, 800)] {
+    let stage = with_plan_and_text();
+    let mut screen = opened(&stage);
+    goes_on(&mut screen, is_done);
+    screen.after(TAKES_A_PLACE / 8);
+    assert!(!screen.ids("leaving-plan-").is_empty());
+    screen.resize(wide, high);
+    screen.after(Duration::from_millis(1));
+    screen.after(Duration::from_millis(1));
+    screen.after(Duration::from_millis(1));
+    assert!(screen.ids("leaving-plan-").is_empty(), "{wide} x {high}");
+    let stands = asked(&mut screen);
+    screen.after(SECOND);
+    assert_eq!(asked(&mut screen), stands, "{wide} x {high}");
+  }
+}
+
 #[test]
 fn movement_at_the_end_of_a_turn_goes_on_from_where_the_plan_was() {
   let stage = at_work(filled(), |chat| chat.text("I look."));
@@ -413,14 +503,53 @@ fn movement_of_opened_steps_folds_them_when_a_text_comes() {
   let open = screen.bounds("at-work").y;
   goes_on(&mut screen, |chat| chat.text("There it is."));
   let begins = screen.bounds("at-work").y;
-  screen.after(FOLDS / 2);
+  screen.after(OPENS / 2);
   let half = screen.bounds("at-work").y;
-  screen.after(FOLDS);
+  screen.after(OPENS / 2);
   let end = screen.bounds("at-work").y;
-  assert!(is_between(half, begins, end), "{open}: {begins}, {half}, {end}");
+  let expected = begins + (end - begins) * STANDARD.evaluate(0.5) as f32;
+  assert!((half - expected).abs() <= 1.5, "{begins}, {half}, {end}: {expected}");
   assert!((end - open - high).abs() <= 1.0, "{open} to {end}, by {high}");
   screen.after(SECOND);
   assert_eq!(screen.bounds("at-work").y, end);
+}
+
+#[test]
+fn movement_of_opened_steps_goes_on_when_the_turn_ends_on_the_way() {
+  let stage = with_open_steps();
+  let mut screen = opened(&stage);
+  opens_the_steps(&mut screen);
+  goes_on(&mut screen, |chat| chat.text("There it is."));
+  let on_its_way = Duration::from_millis(40);
+  screen.after(on_its_way);
+  let below = screen.bounds("at-work").y + 22.0;
+  let (stood, seen) = (asked(&mut screen).y, last_letter_of(&screen, below));
+  assert!(seen.is_some_and(|seen| seen > 0.0 && seen < 1.0), "{seen:?}");
+  goes_on(&mut screen, is_done);
+  let (begins, still_seen) = (asked(&mut screen).y, last_letter_of(&screen, below));
+  assert!((begins - stood).abs() <= 1.0, "{stood}, then {begins}");
+  let (seen, still_seen) = (seen.unwrap_or_default(), still_seen.unwrap_or_default());
+  assert!((seen - still_seen).abs() < 0.06, "{seen}, then {still_seen}");
+  let left = OPENS - on_its_way;
+  screen.after(left / 3);
+  let half = asked(&mut screen).y;
+  screen.after(GOES);
+  let end = asked(&mut screen).y;
+  assert!(is_between(half, begins, end), "{begins}, {half}, {end}");
+  screen.after(SECOND);
+  assert_eq!(asked(&mut screen).y, end);
+  draws_nothing_more(&mut screen);
+}
+
+#[test]
+fn movement_of_opened_steps_is_none_with_less_of_it() {
+  let stage = with_open_steps();
+  let mut screen = opened(&stage);
+  let high = opens_the_steps(&mut screen);
+  let open = screen.bounds("at-work").y;
+  screen.reduce_motion();
+  goes_on(&mut screen, |chat| chat.text("There it is."));
+  assert!((screen.bounds("at-work").y - open - high).abs() <= 1.0);
 }
 
 #[test]
@@ -435,9 +564,9 @@ fn movement_of_opened_steps_folds_them_at_the_end_of_a_turn() {
     (stood - begins - A_ROW).abs() <= 1.0,
     "only the line of the steps comes: {stood}, then {begins}"
   );
-  screen.after(FOLDS / 2);
+  screen.after(OPENS / 2);
   let half = asked(&mut screen).y;
-  screen.after(FOLDS);
+  screen.after(OPENS / 2);
   let end = asked(&mut screen).y;
   assert!(is_between(half, begins, end), "{begins}, {half}, {end}");
   screen.after(SECOND);
@@ -482,4 +611,56 @@ fn movement_to_another_chat_keeps_the_one_before_until_it_is_read_or_for_a_momen
   screen.awaits_id("lines");
   screen.settle();
   assert!(!screen.shows("Answer 20,") && !screen.is_there("chat-waits"));
+}
+
+#[test]
+fn movement_through_chats_that_are_not_read_yet_keeps_the_first_one_no_longer() {
+  let stage = Stage::with(scene::world_with(filled()));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.settle();
+  let _held = stage.holds(|ask| {
+    matches!(
+      ask,
+      Ask::Open {
+        chat: ROUTES | PARSER,
+        ..
+      }
+    )
+  });
+  screen.desk.places.go(Place::Chat(ROUTES));
+  screen.settle();
+  screen.wait(Duration::from_millis(100));
+  screen.desk.places.go(Place::Chat(PARSER));
+  screen.settle();
+  assert!(screen.shows("Answer 20,"), "it is not over yet");
+  screen.wait(Duration::from_millis(60));
+  assert!(!screen.shows("Answer 20,"), "that is 160 ms after it was left");
+
+  screen.open(CSV);
+  screen.settle();
+  screen.desk.places.go(Place::Chat(ROUTES));
+  screen.settle();
+  screen.wait(Duration::from_millis(200));
+  screen.desk.places.go(Place::Chat(PARSER));
+  screen.settle();
+  assert!(!screen.shows("Answer 20,"), "it was gone already");
+}
+
+#[test]
+fn movement_from_a_chat_that_cannot_be_read_does_not_bring_back_the_one_before() {
+  let stage = Stage::with(scene::world_with(filled()));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.settle();
+  stage.refuses(
+    |ask| matches!(ask, Ask::Open { chat: ROUTES, .. }),
+    "The file is broken.",
+  );
+  let _held = stage.holds(|ask| matches!(ask, Ask::Open { chat: PARSER, .. }));
+  screen.desk.places.go(Place::Chat(ROUTES));
+  screen.awaits("The file is broken.");
+  screen.desk.places.go(Place::Chat(PARSER));
+  screen.settle();
+  assert!(!screen.shows("Answer 20,") && !screen.shows("The file is broken."));
 }

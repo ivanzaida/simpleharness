@@ -12,6 +12,7 @@ use lurq::node::dimension::Dimension;
 use simpleharness_ui::at_work::{self as drawn, Does};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::{FOLDS, FoldingNow, FoldsWithin, OPENS};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::step::Opens as Marks;
 use simpleharness_ui::theme::Space;
@@ -55,6 +56,12 @@ fn step_of(line: &Line) -> Option<&Step> {
   }
 }
 
+#[derive(Clone, Default)]
+pub struct OpenSteps {
+  pub lines: Vec<Arc<Line>>,
+  pub is_said_above: bool,
+}
+
 #[derive(Default)]
 struct Shown {
   work: Option<Arc<AtWork>>,
@@ -75,6 +82,8 @@ pub struct AtWorkLine {
   is_of_the_chat: bool,
   reading: Option<Reading>,
   pressed: Ref<Option<bool>>,
+  opened_last: Mutex<OpenSteps>,
+  folding: FoldingNow,
   element: ElementRef,
   on_press: Arc<dyn Fn() + Send + Sync>,
   on_link: Arc<dyn Fn(usize) + Send + Sync>,
@@ -163,6 +172,8 @@ impl Component for AtWorkLine {
       is_of_the_chat: of.helper.is_none(),
       reading,
       pressed,
+      opened_last: Mutex::default(),
+      folding: FoldingNow::default(),
       element,
       on_press,
       on_link,
@@ -215,6 +226,12 @@ impl Component for AtWorkLine {
         .map(|line| ctx.mount_keyed::<StepLine>(&line.key.to_string(), nested(&of, line, is_said_above)));
       column_of_steps(is_said_above, lines.collect())
     });
+    if !shown_below.is_empty() {
+      *lock(&self.opened_last) = OpenSteps {
+        lines: shown_below,
+        is_said_above,
+      };
+    }
     *lock(&self.shown) = Shown {
       work: Some(work.clone()),
       leads_to: match opens {
@@ -231,6 +248,7 @@ impl Component for AtWorkLine {
     });
     let is_away = |reading: &Reading| reading.is_away().get_untracked();
     let is_away = self.reading.as_ref().is_some_and(is_away);
+    let was_pressed = self.pressed.get() == Some(opens.is_open());
     let line = drawn::AtWork {
       id: match of.helper {
         None => "at-work".into(),
@@ -246,8 +264,12 @@ impl Component for AtWorkLine {
       on_press: self.on_press.clone(),
       on_link: self.on_link.clone(),
       below,
-      moves: self.pressed.get() == Some(opens.is_open()) || !is_away,
+      moves: was_pressed || !is_away,
       words_pass_over: !is_away,
+      folds: Some(FoldsWithin {
+        lasts: if was_pressed { FOLDS } else { OPENS },
+        now: self.folding.clone(),
+      }),
     };
     if let Some(reading) = &self.reading {
       reading.work_is(WorkShown {
@@ -256,10 +278,11 @@ impl Component for AtWorkLine {
           on_press: Arc::new(|| {}),
           on_link: Arc::new(|_| {}),
           below: None,
+          folds: None,
           ..line.clone()
         },
-        steps: shown_below,
-        is_said_above,
+        steps: lock(&self.opened_last).clone(),
+        folding: self.folding.clone(),
       });
     }
     Column::new()
@@ -310,15 +333,15 @@ pub fn line_that_goes(words: &Words, work: &WorkShown) -> Element {
 }
 
 pub fn steps_that_go(of: &TranscriptProps, work: &WorkShown) -> Element {
-  let lines = work.steps.iter().map(|line| {
-    let props = nested(of, line, work.is_said_above);
+  let lines = work.steps.lines.iter().map(|line| {
+    let props = nested(of, line, work.steps.is_said_above);
     Element::component_keyed::<StepLine>(line.key.to_string(), props)
   });
   Column::new()
     .width(ALL)
     .padding_top(Space::Sm)
     .describe("a11y_hidden", "true")
-    .child(column_of_steps(work.is_said_above, lines.collect()))
+    .child(column_of_steps(work.steps.is_said_above, lines.collect()))
     .into()
 }
 

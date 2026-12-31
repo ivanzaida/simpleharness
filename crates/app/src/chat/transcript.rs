@@ -150,7 +150,14 @@ fn has_the_same_steps(old: &Option<Arc<AtWork>>, new: &Option<Arc<AtWork>>) -> b
 }
 
 #[derive(Clone)]
-pub struct SeenLast(Ref<Option<OpenChat>>);
+struct Seen {
+  chat: OpenChat,
+  /// Of the first chat that is waited for after it, and also for those that are gone to meanwhile.
+  until: Option<u64>,
+}
+
+#[derive(Clone)]
+pub struct SeenLast(Ref<Option<Seen>>);
 
 impl Default for SeenLast {
   fn default() -> Self {
@@ -162,11 +169,29 @@ impl SeenLast {
   pub fn is_nothing(&self) {
     self.0.set(None);
   }
+
+  fn is(&self, chat: OpenChat) {
+    self.0.set(Some(Seen { chat, until: None }));
+  }
+
+  fn stays(&self, now: u64) -> Option<(OpenChat, Duration)> {
+    let mut seen = self.0.get()?;
+    let until = *seen.until.get_or_insert(now + KEEPS_THE_ONE_BEFORE.as_millis() as u64);
+    let left = Duration::from_millis(until.saturating_sub(now)).min(KEEPS_THE_ONE_BEFORE);
+    if left.is_zero() {
+      self.is_nothing();
+      return None;
+    }
+    let chat = seen.chat.clone();
+    self.0.set(Some(seen));
+    Some((chat, left))
+  }
 }
 
 pub struct Transcript {
   seen_last: Option<SeenLast>,
   before: Ref<Option<OpenChat>>,
+  stays: Option<Duration>,
   has_waited: Signal<bool>,
 }
 
@@ -174,10 +199,15 @@ impl Component for Transcript {
   type Props = TranscriptProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let is_of_the_page = ctx.props::<TranscriptProps>().helper.is_none();
-    let seen_last = ctx.use_context::<SeenLast>().filter(|_| is_of_the_page);
+    let of = ctx.props::<TranscriptProps>().clone();
+    let seen_last = ctx.use_context::<SeenLast>().filter(|_| of.helper.is_none());
+    let is_read = matches!(of.chat.opening.get_untracked(), Opening::Reading);
+    let now = Desk::of(ctx).clock.now();
+    let before = seen_last.as_ref().filter(|_| is_read).and_then(|last| last.stays(now));
+    let (before, stays) = before.unzip();
     Self {
-      before: Ref::new(seen_last.as_ref().and_then(|last| last.0.get())),
+      before: Ref::new(before),
+      stays,
       seen_last,
       has_waited: ctx.signal(false),
     }
@@ -194,22 +224,23 @@ impl Component for Transcript {
       Opening::There => {
         self.before.set(None);
         if let Some(last) = &self.seen_last {
-          last.0.set(Some(of.chat.clone()));
+          last.is(of.chat.clone());
         }
         lines(ctx, of)
       }
       Opening::Reading => {
         if self.has_waited.get() {
-          self.before.set(None);
+          self.shows_none_before();
         }
-        let has_waited = self.has_waited.clone();
-        waits = Some(ctx.mount_keyed::<Waits>(&format!("{chat} waits"), WaitsProps { of, has_waited }));
+        let before_is_gone = (self.stays, self.has_waited.clone());
+        waits = Some(ctx.mount_keyed::<Waits>(&format!("{chat} waits"), WaitsProps { of, before_is_gone }));
         match self.before.get() {
           Some(chat) => lines(ctx, TranscriptProps { chat, helper }),
           None => Column::new().into(),
         }
       }
       Opening::Lost { why } => {
+        self.shows_none_before();
         let why = Words::of(ctx).told(&why);
         stands(helper, Space::Xl.px(), notice::failed(ctx, &why, [])).into()
       }
@@ -223,15 +254,25 @@ impl Component for Transcript {
   }
 }
 
+impl Transcript {
+  fn shows_none_before(&self) {
+    self.before.set(None);
+    if let Some(last) = &self.seen_last {
+      last.is_nothing();
+    }
+  }
+}
+
 #[derive(Clone)]
 struct WaitsProps {
   of: TranscriptProps,
-  has_waited: Signal<bool>,
+  before_is_gone: (Option<Duration>, Signal<bool>),
 }
 
 impl PartialEq for WaitsProps {
   fn eq(&self, other: &Self) -> bool {
-    self.of == other.of && self.has_waited.id() == other.has_waited.id()
+    let ((after, is_gone), (other_after, other_is_gone)) = (&self.before_is_gone, &other.before_is_gone);
+    self.of == other.of && after == other_after && is_gone.id() == other_is_gone.id()
   }
 }
 
@@ -247,11 +288,14 @@ impl Component for Waits {
     let desk = Desk::of(ctx);
     let is_long = ctx.signal(false);
     let waiting = {
-      let (patience, moment) = (desk.clock.after(KEEPS_THE_ONE_BEFORE), desk.clock.after(MOMENT));
-      let (has_waited, is_long) = (ctx.props::<WaitsProps>().has_waited.clone(), is_long.clone());
+      let (stays, is_gone) = ctx.props::<WaitsProps>().before_is_gone.clone();
+      let (stays, moment) = (stays.map(|stays| desk.clock.after(stays)), desk.clock.after(MOMENT));
+      let is_long = is_long.clone();
       desk.runtime().spawn(async move {
-        patience.await;
-        has_waited.set(true);
+        if let Some(stays) = stays {
+          stays.await;
+          is_gone.set(true);
+        }
         moment.await;
         is_long.set(true);
       })

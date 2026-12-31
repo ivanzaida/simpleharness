@@ -25,7 +25,7 @@ use simpleharness_ui::words::is_on_this_pc;
 
 use super::acts::Standing;
 use super::goes_on::{GoesOn, GoesOnProps};
-use super::lines::{BELOW_UNREAD, Item, above_part, thought_of};
+use super::lines::{ABOVE_A_BUTTON, BELOW_UNREAD, Item, above_part, thought_of};
 use super::reading::{Reading, WorkGoes};
 use super::script::{FromScript, FromScriptProps, ScriptLine};
 use super::under::{Part, Pointed, ROW_BELOW, Under, UnderRow};
@@ -350,7 +350,7 @@ impl Component for LineRow {
       is_the_plan || reading.opening(key).is_some() || growing.get() == Some(key)
     });
     let work_goes = reading.takes_the_work_that_goes(&item.name());
-    let has_steps_that_go = ctx.signal(work_goes.as_ref().is_some_and(|goes| !goes.work.steps.is_empty()));
+    let has_steps_that_go = ctx.signal(work_goes.as_ref().is_some_and(|goes| !goes.steps.left.is_zero()));
     let on_steps_gone = {
       let has_steps_that_go = has_steps_that_go.clone();
       Arc::new(move || set(&has_steps_that_go, false))
@@ -451,13 +451,7 @@ impl Component for LineRow {
         return dims(Column::new().width(ALL).child(folds.within(TAKES_A_PLACE))).ref_element(self.element.clone());
       }
       Item::Under { above, under } => {
-        let goes = lock(&self.work_goes).as_ref().map(|goes| {
-          let line = line_that_goes(&Words::of(ctx), &goes.work);
-          fades_away(
-            "work-goes",
-            Column::new().width(ALL).padding_left(LEFT_OF_WORDS).child(line),
-          )
-        });
+        let goes = self.work_that_goes(ctx, |line| Column::new().padding_left(LEFT_OF_WORDS).child(line));
         let row = Column::new()
           .width(ALL)
           .max_width(WIDEST + LEFT_OF_WORDS)
@@ -546,12 +540,15 @@ impl Component for LineRow {
       None if matches!(line.says, Says::Agent { .. }) => {
         column.child(self.watched(Column::new().width(ALL).padding_bottom(below).child(said)))
       }
-      None => self.watched(column.padding_bottom(below).child(said)),
+      None => {
+        let goes = self.work_that_goes(ctx, |work| Column::new().padding_top(ABOVE_A_BUTTON).child(work));
+        self.watched(column.padding_bottom(below).with_children(goes).child(said))
+      }
     };
     let row = around(props.of.helper, column);
     let row = match self.opens {
       true => self.opening(row, &line, above + below),
-      false => self.with_the_steps_that_go(&props.of, above, row),
+      false => self.with_the_steps_that_go(&props.of, above + ABOVE_A_BUTTON, row),
     };
     dims(row).with_children(keeps_clear).ref_element(self.element.clone())
   }
@@ -591,15 +588,25 @@ impl LineRow {
     Column::new().width(ALL).overflow_visible().child(row)
   }
 
-  fn with_the_steps_that_go(&self, of: &TranscriptProps, above: f32, row: Column) -> Column {
+  fn work_that_goes(&self, ctx: &mut Ctx, placed: impl FnOnce(Element) -> Column) -> Option<Element> {
+    let goes = lock(&self.work_goes);
+    let line = line_that_goes(&Words::of(ctx), &goes.as_ref()?.work);
+    Some(fades_away("work-goes", placed(line).width(ALL)))
+  }
+
+  fn with_the_steps_that_go(&self, of: &TranscriptProps, above_the_work: f32, row: Column) -> Column {
     if !self.has_steps_that_go.get() {
       return row;
     }
     let goes = lock(&self.work_goes);
     let Some(goes) = goes.as_ref() else { return row };
     let steps = column(of.helper, 0.0).child(steps_that_go(of, &goes.work));
-    let from = Shown::whole((goes.high - above - ROW).max(0.0));
+    let from = Shown {
+      high: (goes.high - above_the_work - ROW).max(0.0),
+      seen: goes.steps.seen,
+    };
     let folds = folds_away("steps-go", from, around(of.helper, steps), self.on_steps_gone.clone());
+    let folds = folds.within(goes.steps.left);
     Column::new().width(ALL).overflow_visible().child(row).child(folds)
   }
 

@@ -8,11 +8,12 @@ use lurq::components::VirtualizedList;
 use lurq::core::{ElementRef, Signal};
 use simpleharness_ui::at_work::AtWork;
 use simpleharness_ui::controls::scrolled::{NEAR, Scrolled, WheelWithin};
-use simpleharness_ui::motion::{LEAST, LONGEST, Shown, ShownNow};
+use simpleharness_ui::motion::{Folding, FoldingNow, LEAST, LONGEST, Shown, ShownNow};
 use simpleharness_ui::signals::set;
 
+use crate::chat::at_work::OpenSteps;
 use crate::known::lock;
-use crate::story::{Key, Line};
+use crate::story::Key;
 
 /// As much as is free below the last block at the end. The button that leads there is lower.
 const BELOW_WHAT_OPENS: f32 = 72.0;
@@ -55,13 +56,14 @@ struct Kept {
 #[derive(Clone)]
 pub struct WorkShown {
   pub line: AtWork,
-  pub steps: Vec<Arc<Line>>,
-  pub is_said_above: bool,
+  pub steps: OpenSteps,
+  pub folding: FoldingNow,
 }
 
 pub struct WorkGoes {
   pub work: WorkShown,
   pub high: f32,
+  pub steps: Folding,
 }
 
 #[derive(Clone, Copy)]
@@ -282,12 +284,14 @@ impl Reading {
     self.lock().work = Some(work);
   }
 
-  /// `name` is that of the row which comes in its place.
-  pub fn work_goes(&self, name: String) {
+  pub fn work_goes(&self, row_in_its_place: String) {
     let high = self.row_in_view(Key::AtWork);
     let mut kept = self.lock();
     let work = kept.work.take();
-    kept.work_goes = work.zip(high).map(|(work, high)| (name, WorkGoes { work, high }));
+    kept.work_goes = work.zip(high).map(|(work, high)| {
+      let steps = work.folding.get();
+      (row_in_its_place, WorkGoes { work, high, steps })
+    });
   }
 
   pub fn takes_the_work_that_goes(&self, name: &str) -> Option<WorkGoes> {
