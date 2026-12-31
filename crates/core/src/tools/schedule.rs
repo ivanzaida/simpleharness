@@ -131,16 +131,22 @@ impl Tool for Schedule {
             message: message.clone(),
             times,
           }],
-          act: Act::run(plan(plans, clock, message, rule)),
+          act: Act::asking(move |asks| plan(plans, clock, message, rule, asks.has_said_yes())),
         })
       }
     }
   }
 }
 
-async fn plan(plans: Plans, clock: Arc<dyn Clock>, message: String, rule: Rule) -> Result<Answer, String> {
+async fn plan(
+  plans: Plans,
+  clock: Arc<dyn Clock>,
+  message: String,
+  rule: Rule,
+  said_yes: bool,
+) -> Result<Answer, String> {
   let now = clock.now();
-  match plans.plan(message, rule, &now).await {
+  match plans.plan(message, rule, said_yes, &now).await {
     Ok(planned) => {
       let Planned { number, times, .. } = planned;
       Ok(

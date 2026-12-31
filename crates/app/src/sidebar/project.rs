@@ -10,7 +10,7 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::ChatId;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Keys;
-use simpleharness_ui::menu::{Handle, Menu, item, menu};
+use simpleharness_ui::menu::{ByKey, Handle, Menu, item, menu};
 use simpleharness_ui::motion::{Fades, reaches, unfolds};
 use simpleharness_ui::rows::{Mark, ProjectRow, button, sidebar_link};
 use simpleharness_ui::sidebar::Near;
@@ -155,24 +155,34 @@ impl ListedProject {
 
   fn menu(&self, words: &Words, id: &str, folder: &str) -> Menu {
     let (page, removed) = (Page::Project(folder.to_owned()), folder.to_owned());
+    let settings = self.leaves_over_the_page(move |desk| desk.places.go(Place::Settings(page.clone())));
     menu(&self.menu)
       .id(format!("{id}-menu"))
       .width(MENU_WIDTH)
       .offset(Space::Sm.px(), Space::Sm.px())
-      .item(
-        item(&words.t("sidebar.new_chat"))
+      .by_key(ByKey {
+        item: item(&words.t("sidebar.new_chat"))
           .id(format!("{id}-menu-new-chat"))
-          .on_select(self.new_chat(folder)),
-      )
-      .item(
-        item(&words.t("sidebar.project_settings"))
+          .icon("square-pen"),
+        key: "N",
+        can_be: true,
+        keeps_open: false,
+        does: Arc::new(self.new_chat(folder)),
+      })
+      .by_key(ByKey {
+        item: item(&words.t("sidebar.project_settings"))
           .id(format!("{id}-settings"))
-          .on_select(self.leaves_over_the_page(move |desk| desk.places.go(Place::Settings(page.clone())))),
-      )
+          .icon("settings-2"),
+        key: "S",
+        can_be: true,
+        keeps_open: false,
+        does: Arc::new(settings),
+      })
       .separator()
       .item(
         item(&words.t("sidebar.remove_from_list"))
           .id(format!("{id}-remove"))
+          .icon("x")
           .on_select(self.leaves_over_the_page(move |desk| {
             desk.dialogs.open(Dialog::RemoveProject {
               project: removed.clone(),

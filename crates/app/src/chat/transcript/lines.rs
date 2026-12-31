@@ -9,6 +9,7 @@ use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use simpleharness_link::chat::{Goes, Waiting};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::HoldsStill;
 use simpleharness_ui::step::{PICTURES_REACH, Thought};
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::under_message::HIGH;
@@ -28,7 +29,8 @@ use crate::story::{Does, Key, Line, Says, Showed, Thinking, line_of_thought, tho
 
 pub const BELOW_UNREAD: f32 = Space::Sm.px();
 
-/// lurq asks for the height of every line of a chat in each frame in which one of them changes its own.
+/// While a row grows, lurq asks in each frame about every line below it that it has not measured itself. With the height in
+/// the item that takes no lock.
 #[derive(Clone, Copy)]
 pub struct About {
   content: f32,
@@ -44,6 +46,7 @@ impl From<f32> for About {
   }
 }
 
+/// lurq asks about every line that it has not measured whenever one of them comes or changes.
 #[derive(Default)]
 struct Estimates(Vec<(Arc<Line>, f32)>);
 
@@ -637,6 +640,10 @@ impl Component for Lines {
     reading.comes_back();
     reading.hears_frames(ctx);
     ctx.provide(reading.clone());
+    ctx.provide({
+      let (folds, opens) = (reading.clone(), reading.clone());
+      HoldsStill::with(move |button| folds.stays(button, true), move || opens.opens_below())
+    });
     let pointed = Pointed::new(ctx);
     ctx.provide(pointed);
     let standing = Standing::new(ctx, &desk, &of);

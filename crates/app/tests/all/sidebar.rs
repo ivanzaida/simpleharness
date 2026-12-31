@@ -217,6 +217,38 @@ fn says(screen: &Screen, id: &str) -> String {
 }
 
 #[test]
+fn sidebar_menu_of_a_project_hears_a_letter_for_its_lines() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  let photos = project(PHOTO_SORTER);
+  let menu = format!("{photos}-menu");
+  let opens = |screen: &mut Screen| {
+    screen.wait(DOUBLE);
+    screen.hover(&photos);
+    screen.click(&format!("{photos}-more"));
+    screen.settle();
+    assert!(screen.is_there(&menu));
+  };
+  opens(&mut screen);
+  assert_eq!(
+    says(&screen, &menu),
+    "New chat N Project settings S Remove from the list"
+  );
+  assert_eq!(screen.sticks_out_of(&menu), [""; 0]);
+  screen.key("N");
+  screen.settle();
+  assert_eq!(page(&screen), new_chat(PHOTO_SORTER));
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  assert_eq!(screen.value("message-text"), "", "the letter is not written there");
+
+  opens(&mut screen);
+  screen.key("S");
+  screen.settle();
+  assert_eq!(page(&screen), Place::Settings(Page::Project(PHOTO_SORTER.to_owned())));
+}
+
+#[test]
 fn sidebar_has_projects_in_their_order_and_the_last_used_chat_first() {
   let stage = Stage::drawn();
   let mut screen = alone(&stage);

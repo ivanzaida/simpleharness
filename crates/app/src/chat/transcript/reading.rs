@@ -88,8 +88,6 @@ pub struct RowInView {
 struct Folded {
   what: ElementRef,
   ended_at: f32,
-  /// Else only one that got shorter is moved back.
-  stays: bool,
   left: Duration,
   /// What has scrolled between two frames is a person, and nothing holds them back.
   y: f32,
@@ -253,6 +251,15 @@ impl Reading {
     self.follows(step, None);
   }
 
+  /// For what is long, and is read on from where it was cut: at the end of a chat one stays there, and else nothing scrolls.
+  pub fn opens_below(&self) {
+    let mut kept = self.lock();
+    kept.opened = None;
+    kept.folded = None;
+    drop(kept);
+    self.scrolled().scroll.set_sticks_to_end(true);
+  }
+
   pub fn opens_thought(&self, step: &ElementRef, thought: u64, from: Option<Shown>) {
     self.folds_thought(thought);
     if let Some(from) = from {
@@ -297,16 +304,6 @@ impl Reading {
   }
 
   /// For what is folded at its end: that stays where it was pressed, or all of it could be gone above the view.
-  pub fn folds(&self, what: &ElementRef) {
-    self.lock().folded = Some(Folded {
-      what: what.clone(),
-      ended_at: what.y() + what.height(),
-      stays: false,
-      left: Duration::ZERO,
-      y: self.scrolled().scroll.scroll_y(),
-    });
-  }
-
   pub fn stays(&self, what: &ElementRef, moves: bool) {
     if !what.is_attached() {
       return;
@@ -314,7 +311,6 @@ impl Reading {
     self.lock().folded = Some(Folded {
       what: what.clone(),
       ended_at: what.y() + what.height(),
-      stays: true,
       left: if moves { LONGEST } else { Duration::ZERO },
       y: self.scrolled().scroll.scroll_y(),
     });
@@ -381,7 +377,7 @@ impl Reading {
     Some(kept.rows.get(&line.to_string())?.element.clone())
   }
 
-  /// lurq leaves an element that is gone attached for a while, with the bounds that it had. Its place can be taken by then.
+  /// By its number, for a row with the same name can have come by then.
   pub fn row_leaves(&self, name: &str, number: u64) {
     let mut kept = self.lock();
     if kept.rows.get(name).is_some_and(|row| row.number == number) {
@@ -531,7 +527,7 @@ impl Reading {
     };
     let (what, scroll) = (&folded.what, &self.scrolled().scroll);
     let by = what.y() + what.height() - folded.ended_at;
-    if by < 0.0 || folded.stays && by > 0.0 {
+    if by != 0.0 {
       scroll.set_scroll(0.0, scroll.scroll_y() + by);
     }
     if !folded.left.is_zero() && what.is_attached() {
