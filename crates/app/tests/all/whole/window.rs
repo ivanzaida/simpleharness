@@ -39,6 +39,7 @@ pub struct Window {
   pub(super) backstage: Arc<Backstage>,
   hands: Hands,
   counted: window::Window,
+  #[cfg(windows)]
   web: Arc<dyn Web>,
   browsed: usize,
   moved: Instant,
@@ -125,6 +126,7 @@ impl Window {
       backstage,
       hands,
       counted,
+      #[cfg(windows)]
       web,
       browsed: 0,
       moved: Instant::now(),
