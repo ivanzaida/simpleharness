@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use simpleharness_core::tools::ToolAnswer;
 
 use super::commands::ALL_PASS;
 use crate::project::REVIEWER;
@@ -68,23 +69,37 @@ pub async fn pair(scene: &mut Scene<'_>) {
     order(other, "times", "plan how the times are read."),
   ];
   let answers = scene.call_at_once("delegate", both).await;
-  let mut done = 0;
-  let mut stands = Vec::new();
-  for (name, answer) in ["import", "times"].into_iter().zip(&answers) {
-    stands.push(if answer.failed {
-      format!("`{name}` did not get it done")
-    } else if still_works(&answer.text) {
-      format!("`{name}` still works")
-    } else {
-      done += 1;
-      format!("`{name}` is done")
-    });
+  let is_done = |answer: &&ToolAnswer| !answer.failed && !still_works(&answer.text);
+  let done = answers.iter().filter(is_done).count();
+  if done == answers.len() {
+    return scene.say("2 of 2 are done with it.").await;
   }
-  let said = match done {
-    2 => "2 of 2 are done with it.".into(),
-    _ => format!("{done} of 2 are done with it: {}.", stands.join(", ")),
+  let list = scene.call("helpers", json!({})).await.text;
+  let stands: Vec<_> = answers.iter().map(|answer| how_it_stands(answer, &list)).collect();
+  scene
+    .say(&format!("{done} of 2 are done with it: {}.", stands.join(", ")))
+    .await;
+}
+
+fn how_it_stands(answer: &ToolAnswer, list: &str) -> String {
+  let Some(helper) = number(&answer.text) else {
+    return "one could not begin".into();
   };
-  scene.say(&said).await;
+  let who = name_of(helper, list).map_or_else(|| format!("helper {helper}"), |name| format!("`{name}`"));
+  if answer.failed {
+    format!("{who} did not get it done")
+  } else if still_works(&answer.text) {
+    format!("{who} still works")
+  } else {
+    format!("{who} is done")
+  }
+}
+
+/// A chat that has a helper of the wanted name already gives the next one another.
+fn name_of(helper: u32, list: &str) -> Option<&str> {
+  let begins = format!("- Helper {helper}, `");
+  let rest = list.lines().find_map(|line| line.strip_prefix(&begins))?;
+  rest.split_once('`').map(|(name, _)| name)
 }
 
 /// Only the first line is the app's: what a helper says itself comes below.
