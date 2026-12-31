@@ -105,6 +105,7 @@ struct ListView<T: Item> {
   choice: Ref<Choice<T::Key>>,
   places: Places<T::Key>,
   folds: ElementRef,
+  first: ElementRef,
   holds: HoldsStill,
   /// Whether it is open, and whether somebody has pressed for that. What a choice opens is scrolled to, and is there at once.
   turned: Ref<(bool, bool)>,
@@ -168,13 +169,15 @@ impl<T: Item> Component for ListView<T> {
         tells(picked);
       })
     };
-    let scroll = ScrollState::new();
+    let (scroll, beside) = (ScrollState::new(), Beside::provide(ctx));
+    let holds = HoldsStill::in_scroll(ctx, &scroll, beside.frame());
     Self {
-      beside: Beside::provide(ctx),
+      beside,
       left,
       is_open,
       folds: ElementRef::new(),
-      holds: HoldsStill::in_scroll(ctx, &scroll),
+      first: ElementRef::new(),
+      holds,
       turned: Ref::new((false, false)),
       was_pressed: Ref::new(false),
       scroll,
@@ -228,24 +231,26 @@ impl<T: Item> Component for ListView<T> {
     let (first, rest) = items.split_at(items.len() - hidden);
     let spaced = |rows: &[T]| {
       let rows = rows.iter().map(row).collect::<Vec<_>>();
-      Column::new().width(ALL).spacing(Space::Xxs).with_children(rows).into()
+      Column::new().width(ALL).spacing(Space::Xxs).with_children(rows)
     };
-    let rows = unfolds("rows", is_open.then(|| spaced(rest)))
-      .below(vec![spaced(first)])
+    let rows = unfolds("rows", is_open.then(|| spaced(rest).into()))
+      .below(vec![spaced(first).ref_element(self.first.clone()).into()])
       .above(Space::Xxs.px())
       .moves(self.turned.get().1);
     let more = (hidden > 0).then(|| {
       let (left, id) = (self.left.clone(), format!("more-{}", list.id));
       let control = Keys::of(ctx).presses().control(&id);
-      let (holds, folds, was_pressed) = (self.holds.clone(), self.folds.clone(), self.was_pressed.clone());
+      let (holds, was_pressed) = (self.holds.clone(), self.was_pressed.clone());
+      let (folds, first) = (self.folds.clone(), self.first.clone());
       let more = show_more(&Words::of(ctx), &id, (!is_open).then_some(hidden), move || {
         let next = match is_open {
           true => Left::Folded { choice },
           false => Left::Open,
         };
         if control.hears() {
-          if is_open {
-            holds.holds(&folds);
+          match is_open {
+            true => holds.folds(&folds),
+            false => holds.opens(&folds, first.y() + first.height()),
           }
           was_pressed.set(true);
           left.set(Some(next));

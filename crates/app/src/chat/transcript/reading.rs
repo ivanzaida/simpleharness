@@ -251,6 +251,18 @@ impl Reading {
     self.follows(step, None);
   }
 
+  /// For what is long, and has its button at its end: at the end of a chat one stays there.
+  pub fn opens_below(&self, what: &ElementRef) {
+    let mut kept = self.lock();
+    if !kept.is_at_end {
+      drop(kept);
+      return self.opens(what);
+    }
+    kept.opened = None;
+    drop(kept);
+    self.scrolled().scroll.set_sticks_to_end(true);
+  }
+
   pub fn opens_thought(&self, step: &ElementRef, thought: u64, from: Option<Shown>) {
     self.folds_thought(thought);
     if let Some(from) = from {

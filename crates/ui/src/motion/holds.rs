@@ -9,32 +9,44 @@ use super::LONGEST;
 
 const AS_GOOD_AS_THERE: f32 = 1.0;
 
-/// What scrolls provides it. A button that folds what stands above it stays under the pointer with it, as far as there is
-/// something to scroll.
+type Holds = dyn Fn(&ElementRef, Turns) + Send + Sync;
+
 #[derive(Clone)]
 pub struct HoldsStill {
-  holds: Arc<dyn Fn(&ElementRef) + Send + Sync>,
+  holds: Arc<Holds>,
   corrected: Signal<u32>,
+}
+
+#[derive(Clone, Copy)]
+enum Turns {
+  Folds,
+  Opens { first_new_at: f32 },
 }
 
 struct Held {
   what: ElementRef,
   at: f32,
   y: f32,
+  farthest: f32,
   left: Duration,
   _watches: Option<RectObserver>,
 }
 
 impl HoldsStill {
-  pub fn with(holds: impl Fn(&ElementRef) + Send + Sync + 'static) -> Self {
+  /// For a view in which what one reads stays where it is when something opens below it.
+  pub fn with(folds: impl Fn(&ElementRef) + Send + Sync + 'static) -> Self {
     Self {
-      holds: Arc::new(holds),
+      holds: Arc::new(move |what, turns| {
+        if matches!(turns, Turns::Folds) {
+          folds(what);
+        }
+      }),
       corrected: Signal::new(0),
     }
   }
 
   /// Only in `create`, and its render calls [`Self::is_followed`].
-  pub(crate) fn in_scroll(ctx: &mut Ctx, scroll: &ScrollState) -> Self {
+  pub(crate) fn in_scroll(ctx: &mut Ctx, scroll: &ScrollState, view: ElementRef) -> Self {
     let held = Arc::new(Mutex::new(None::<Held>));
     let frames = {
       let held = held.clone();
@@ -58,7 +70,7 @@ impl HoldsStill {
     frames.cancel();
     let (scroll, corrected) = (scroll.clone(), Signal::new(0_u32));
     let tells = corrected.clone();
-    let holds = move |what: &ElementRef| {
+    let holds = move |what: &ElementRef, turns: Turns| {
       let watches = what.add_rect_observer_before_paint({
         let (held, scroll, corrected) = (Arc::downgrade(&held), scroll.clone(), tells.clone());
         move |now| {
@@ -70,10 +82,15 @@ impl HoldsStill {
           }
         }
       });
+      let y = scroll.scroll_y();
       let before = lock(&held).replace(Held {
         what: what.clone(),
         at: what.y(),
-        y: scroll.scroll_y(),
+        y,
+        farthest: match turns {
+          Turns::Folds => f32::INFINITY,
+          Turns::Opens { first_new_at } => y + (first_new_at - view.y()).max(0.0),
+        },
         left: LONGEST,
         _watches: Some(watches),
       });
@@ -91,8 +108,13 @@ impl HoldsStill {
     self.corrected.get();
   }
 
-  pub fn holds(&self, what: &ElementRef) {
-    (self.holds)(what);
+  pub fn folds(&self, what: &ElementRef) {
+    (self.holds)(what, Turns::Folds);
+  }
+
+  /// Not farther than to where the first of the new rows, now at `first_new_at` in the window, would leave the view.
+  pub fn opens(&self, what: &ElementRef, first_new_at: f32) {
+    (self.holds)(what, Turns::Opens { first_new_at });
   }
 }
 
@@ -111,7 +133,7 @@ fn goes_along(held: &mut Option<Held>, scroll: &ScrollState, now: ElementRect) -
     return false;
   }
   if by != 0.0 {
-    scroll.set_scroll(scroll.scroll_x(), y + by);
+    scroll.set_scroll(scroll.scroll_x(), (y + by).min(held.farthest));
   }
   held.y = scroll.scroll_y();
   held.y != y

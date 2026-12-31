@@ -224,7 +224,7 @@ impl Frame {
       .on_click(move |_| {
         if control.hears() {
           if let Some(holds) = &holds {
-            holds.holds(&folds);
+            holds.folds(&folds);
           }
           unfolded.update(turns);
         }

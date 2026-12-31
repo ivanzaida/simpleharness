@@ -57,6 +57,7 @@ const STAYS: KeyframesId = KeyframesId::new(7);
 const COMES_FROM: u16 = 100;
 const GOES_FROM: u16 = 200;
 const STEPS_OF_SEEN: u8 = 20;
+const AS_GOOD_AS_GONE: f32 = 0.001;
 
 pub(crate) fn look(look: &mut ThemeDefinition) {
   look.durations.set(MotionDuration::Fast, GOES);
@@ -226,6 +227,12 @@ struct Leg {
   lasts: Duration,
 }
 
+impl Leg {
+  fn part_gone(&self) -> f32 {
+    faded(self.passed, self.lasts)
+  }
+}
+
 #[derive(Debug, Default)]
 struct Way {
   shown: f32,
@@ -243,14 +250,23 @@ impl Way {
     });
   }
 
+  /// As if it had gone to there from the beginning, so that it arrives when it would have.
+  fn goes_on_to(&mut self, goal: f32) {
+    let Some(leg) = &mut self.leg else { return };
+    let left = 1.0 - leg.part_gone();
+    if left > AS_GOOD_AS_GONE {
+      leg.from = goal + (self.shown - goal) / left;
+    }
+    self.goal = goal;
+  }
+
   fn passes(&mut self, time: Duration) {
     let Some(leg) = &mut self.leg else { return };
     leg.passed += time;
-    let part = (leg.passed.as_secs_f64() / leg.lasts.as_secs_f64()).min(1.0);
-    self.shown = leg.from + (self.goal - leg.from) * STANDARD.evaluate(part) as f32;
+    self.shown = leg.from + (self.goal - leg.from) * leg.part_gone();
     // lurq has a view whose end is a pixel away go there, and back in the next frame.
     let is_as_good_as_gone = !leg.passed.is_zero() && self.goal == 0.0 && self.shown.abs() <= 1.0;
-    if part >= 1.0 || is_as_good_as_gone {
+    if leg.passed >= leg.lasts || is_as_good_as_gone {
       self.shown = self.goal;
       self.leg = None;
     }
@@ -338,18 +354,16 @@ impl Moved {
 
   fn passes(&self, time: Duration, goal: Option<f32>) -> bool {
     let mut way = self.way();
-    let Some(leg) = way.leg else { return false };
+    if way.leg.is_none() {
+      return false;
+    }
     let Some(goal) = goal.filter(|_| !self.is_still()) else {
       drop(way);
       self.ends();
       return false;
     };
     if goal != way.goal {
-      // What has only now come to know how high it is does not begin anew.
-      match leg.passed.is_zero() {
-        true => way.goal = goal,
-        false => way.goes(goal, leg.lasts),
-      }
+      way.goes_on_to(goal);
     }
     way.passes(time);
     let (goes_on, shown) = (way.leg.is_some(), way.shown);
@@ -1279,9 +1293,15 @@ impl Component for Reaching {
     let on_there = ctx.props::<Reach>().on_there.clone();
     let frames = {
       let (moved, goal, inside) = (moved.clone(), goal.clone(), inside.clone());
+      let mut wide = None;
       ctx.on_frame(move |frame| {
+        let (now, is_new) = (
+          moved.room.width(),
+          moved.way().leg.is_some_and(|leg| leg.passed.is_zero()),
+        );
+        let is_as_wide = wide.replace(now).is_none_or(|before| before == now || is_new);
         let goal = *goal.lock().unwrap_or_else(PoisonError::into_inner);
-        let goal = goal.map(|goal| goal.high(&inside));
+        let goal = goal.filter(|_| is_as_wide).map(|goal| goal.high(&inside));
         let goes_on = moved.passes(frame.delta, goal);
         if !goes_on {
           on_there();

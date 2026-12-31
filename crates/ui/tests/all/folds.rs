@@ -170,9 +170,11 @@ fn folds_do_not_begin_anew_for_a_row_that_comes_on_the_way() {
   rows.many.set(9);
   screen.turn();
   screen.after(Duration::ZERO);
-  assert!(high(&mut screen) >= before);
-  screen.after(OPENS * 2);
-  assert_eq!(high(&mut screen), 10.0 * ROW);
+  assert_eq!(high(&mut screen), before);
+  screen.after(OPENS / 4);
+  is_between(high(&mut screen), before, 10.0 * ROW);
+  screen.after(OPENS / 4);
+  assert_eq!(high(&mut screen), 10.0 * ROW, "it is there when it would have been");
 }
 
 fn helper(number: u32) -> Helper {
@@ -286,12 +288,12 @@ fn high_block(id: &str, height: f32) -> Element {
   Column::new().child(bar(id)).child(rest).into()
 }
 
-fn in_a_scrolled_column() -> Screen {
-  let is_open = Signal::new(true);
+fn in_a_scrolled_column(helps: u32, is_open: bool) -> Screen {
+  let is_open = Signal::new(is_open);
   let mut screen = held((300, 200), move || {
     let cards = [
       high_block("before", 900.0),
-      helpers(1..=20, &is_open),
+      helpers(1..=helps, &is_open),
       high_block("after", 600.0),
     ];
     column(cards.map(|card| card_if_any(Some(card))))
@@ -305,19 +307,54 @@ fn in_a_scrolled_column() -> Screen {
 
 #[test]
 fn folds_hold_the_button_in_each_frame() {
-  let mut screen = in_a_scrolled_column();
+  let mut screen = in_a_scrolled_column(20, true);
   screen.click("more-helpers");
-  for frame in 0..20 {
+  holds_the_button(&mut screen, 20);
+  assert_eq!(screen.ids("helper-").len(), 3);
+}
+
+#[track_caller]
+fn holds_the_button(screen: &mut Screen, frames: usize) {
+  for frame in 0..frames {
     screen.after(FRAME);
     let now = screen.bounds("more-helpers").y;
     assert!((now - 90.0).abs() < 0.75, "{now} in frame {frame}");
   }
-  assert_eq!(screen.ids("helper-").len(), 3);
+}
+
+#[test]
+fn folds_hold_the_button_while_they_open_and_when_they_are_turned_round() {
+  let mut screen = in_a_scrolled_column(4, false);
+  screen.click("more-helpers");
+  holds_the_button(&mut screen, 20);
+  assert_eq!(screen.ids("helper-").len(), 4);
+  assert!(screen.bounds("helper-4").y >= 0.0);
+  for frames in [5, 4, 5, 20] {
+    screen.click("more-helpers");
+    holds_the_button(&mut screen, frames);
+  }
+  assert_eq!(screen.ids("helper-").len(), 4);
+}
+
+#[test]
+fn folds_let_the_button_go_down_before_the_first_new_row_leaves_the_view() {
+  let mut screen = in_a_scrolled_column(20, false);
+  screen.click("more-helpers");
+  let mut button = 90.0;
+  for frame in 0..20 {
+    screen.after(FRAME);
+    let now = screen.bounds("more-helpers").y;
+    assert!(now >= button - 0.75, "{now} after {button} in frame {frame}");
+    button = now;
+    assert!(screen.bounds("helper-4").y >= -0.75, "frame {frame}");
+  }
+  assert!(screen.bounds("helper-4").y.abs() < 1.0);
+  assert!(button > 200.0, "{button}");
 }
 
 #[test]
 fn folds_let_go_of_the_button_once_somebody_scrolls() {
-  let mut screen = in_a_scrolled_column();
+  let mut screen = in_a_scrolled_column(20, true);
   screen.click("more-helpers");
   screen.after(FRAME * 2);
   screen.scroll("more-helpers", -50.0);
@@ -390,6 +427,51 @@ fn folds_what_a_tool_gave() {
   };
   let mut screen = held((600, 1200), move || between_bars(sent("call", of.clone())));
   opens_and_folds(&mut screen, |screen| screen.press_without_a_pointer("call-back-more"));
+}
+
+fn wide_answer() -> Sent {
+  let words = "word ".repeat(17);
+  let answer: Vec<_> = (1..=30).map(|line| format!("line {line} {words}")).collect();
+  Sent {
+    sent: Arc::new(Value::Null),
+    back: Some(Arc::new(ToolAnswer::ok(answer.join("\n")))),
+  }
+}
+
+#[test]
+fn folds_what_a_tool_gave_to_how_high_it_is_in_a_window_that_got_narrower() {
+  let of = wide_answer();
+  let mut screen = held((900, 3000), move || between_bars(sent("call", of.clone())));
+  let wide = high(&mut screen);
+  screen.press_without_a_pointer("call-back-more");
+  screen.rest();
+  screen.resize(400, 3000);
+  screen.rest();
+  let open = high(&mut screen);
+
+  begins(&mut screen, |screen| screen.press_without_a_pointer("call-back-more"));
+  screen.after(FOLDS - Duration::from_millis(2));
+  let nearly = high(&mut screen);
+  screen.after(SECOND);
+  let folded = high(&mut screen);
+  assert!(wide + 20.0 < folded && folded < open, "{wide}, {folded}, {open}");
+  assert!((nearly - folded).abs() < 2.0, "{nearly} jumps to {folded}");
+}
+
+#[test]
+fn folds_what_a_tool_gave_at_once_if_the_window_gets_narrower_on_the_way() {
+  let of = wide_answer();
+  let mut screen = held((900, 3000), move || between_bars(sent("call", of.clone())));
+  screen.press_without_a_pointer("call-back-more");
+  screen.rest();
+  begins(&mut screen, |screen| screen.press_without_a_pointer("call-back-more"));
+  screen.after(FOLDS / 2);
+  screen.resize(400, 3000);
+  screen.after(FRAME);
+  screen.after(FRAME);
+  let folded = high(&mut screen);
+  screen.after(SECOND);
+  assert_eq!(high(&mut screen), folded);
 }
 
 #[test]

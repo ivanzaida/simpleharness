@@ -79,13 +79,10 @@ impl Component for Drawn {
 
   fn create(ctx: &mut Ctx) -> Self {
     let scroll = ScrollState::new();
-    let holds = HoldsStill::in_scroll(ctx, &scroll);
+    let beside = Beside::provide(ctx);
+    let holds = HoldsStill::in_scroll(ctx, &scroll, beside.frame());
     ctx.provide(holds.clone());
-    Self {
-      beside: Beside::provide(ctx),
-      scroll,
-      holds,
-    }
+    Self { beside, scroll, holds }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {

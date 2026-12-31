@@ -42,8 +42,8 @@ fn with_a_long_plan(chat: &mut Conversation) {
   chat.uses("p1", "update_plan", json!({ "plan": steps }), "The user sees the plan.");
 }
 
-fn with_a_long_message(chat: &mut Conversation) {
-  let lines: Vec<_> = (1..=40).map(|line| format!("Line {line}")).collect();
+fn with_a_long_message(chat: &mut Conversation, lines: usize) {
+  let lines: Vec<_> = (1..=lines).map(|line| format!("Line {line}")).collect();
   chat.said(&lines.join("\n"));
   chat.begins(&codex());
   chat.text("I have read it.");
@@ -118,7 +118,7 @@ fn folds_a_plan_in_a_chat_and_leaves_the_button_under_the_pointer() {
 #[test]
 fn folds_a_long_message_in_a_chat_and_leaves_the_button_under_the_pointer() {
   let mut chat = chat_with(12);
-  with_a_long_message(&mut chat);
+  with_a_long_message(&mut chat, 40);
   (20..=32).for_each(|turn| answers(&mut chat, turn));
   let stage = stage_with(chat);
   let mut screen = opened(&stage);
@@ -151,6 +151,28 @@ fn folds_at_the_end_of_a_chat_stay_at_the_end() {
       assert!(is_at_the_end(&screen));
     }
   }
+}
+
+#[test]
+fn folds_a_message_higher_than_the_view_at_the_end_and_stays_at_the_end() {
+  let mut chat = chat_with(12);
+  with_a_long_message(&mut chat, 60);
+  let stage = stage_with(chat);
+  let mut screen = opened(&stage);
+  let button = only(&screen, "-more");
+  let message = button.trim_end_matches("-more").to_owned();
+  let folded = screen.bounds(&message).height;
+  let before = screen.bounds(&button).y;
+  for _ in ["more", "less", "more"] {
+    screen.click(&button);
+    for frame in 0..FRAMES {
+      screen.after(FRAME);
+      let now = screen.bounds(&button).y;
+      assert!((now - before).abs() < 1.0, "{now} and not {before} in frame {frame}");
+      assert!(is_at_the_end(&screen));
+    }
+  }
+  assert!(screen.bounds(&message).height > folded + screen.bounds("lines-in-sight").height);
 }
 
 #[test]

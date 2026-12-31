@@ -418,9 +418,10 @@ movement stays where it is.
   come below or above them. A list gets that from `rows::folding`, a card with an arrow from its heading, a card that is not always
   there from `details::card_if_any`, together with its distance, and a text that is only cut goes up and down with `motion::reaches`.
   Only a press moves them: a row that comes by itself into an open list, or a new number, is there at once.
-- "Show less" stays under the pointer while its rows go above it, as far as there is something to scroll: `motion::HoldsStill`, which
-  what scrolls provides, scrolls along with it in each frame until somebody scrolls. "Show more" goes down with its rows, for the first of
-  them comes where it was. At the end of a chat both stay at the end.
+- "Show more" and "Show less" of a list stay under the pointer while its rows come or go above them, as far as there is something to
+  scroll: `motion::HoldsStill`, which what scrolls provides, scrolls along with them in each frame until somebody scrolls. If more rows
+  come than there is room for above the button, it goes down once the first of them is at the top of the view. In a chat, and with a text
+  that was only cut, what one reads stays where it is instead, and "Show more" goes down. At the end of a chat both stay at the end.
 - Numbers that count have digits of even width, so that no line trembles. The words of the line at work pass over into the next ones,
   whether they are ours or those of the agent.
 - Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.

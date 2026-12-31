@@ -673,9 +673,17 @@ pub(crate) fn folding_away(
   let rest = rows.split_off(first.min(rows.len()));
   // Also where nothing is behind it yet: only a press opens it, and what comes later is there at once.
   let rest = is_open.then(|| Column::new().with_children(rest).into());
+  let first_hidden = ctx.element_ref();
+  rows.push(
+    Column::new()
+      .key("first-hidden")
+      .ref_element(first_hidden.clone())
+      .into(),
+  );
   let folds = (hidden > 0).then(|| {
     let folds = Folds {
       id: id.into(),
+      first_hidden,
       hidden: (!is_open).then_some(hidden),
       open: open.clone(),
     };
@@ -689,6 +697,7 @@ pub(crate) fn folding_away(
 #[derive(Clone)]
 struct Folds {
   id: Arc<str>,
+  first_hidden: ElementRef,
   hidden: Option<usize>,
   open: Signal<bool>,
 }
@@ -711,7 +720,12 @@ impl Component for FoldsRows {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Folds { id, hidden, open } = ctx.props::<Folds>().clone();
+    let Folds {
+      id,
+      first_hidden,
+      hidden,
+      open,
+    } = ctx.props::<Folds>().clone();
     let (control, holds, at) = (
       Keys::of(ctx).presses().control(&id),
       ctx.use_context::<HoldsStill>(),
@@ -722,8 +736,10 @@ impl Component for FoldsRows {
         return;
       }
       let is_open = hidden.is_none();
-      if let Some(holds) = holds.as_ref().filter(|_| is_open) {
-        holds.holds(&at);
+      match &holds {
+        Some(holds) if is_open => holds.folds(&at),
+        Some(holds) => holds.opens(&at, first_hidden.y()),
+        None => {}
       }
       open.set(!is_open);
     });

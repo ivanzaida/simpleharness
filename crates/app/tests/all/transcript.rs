@@ -1870,10 +1870,9 @@ fn transcript_folds_a_long_message_and_keeps_what_is_pressed_in_its_place() {
   assert!(presses_until.is_some(), "Tab leads to it");
   screen.key("Enter");
   screen.settle();
-  let view = screen.bounds("lines");
   let open = screen.bounds(&message);
   assert!(open.height > 60.0 * 18.0);
-  assert!(open.y >= view.y, "it goes on where one has read: {open:?} in {view:?}");
+  assert!(!screen.is_there("lines-end"), "at the end one stays at the end");
 
   screen.scroll("lines", -9000.0);
   screen.settle();
