@@ -1,5 +1,6 @@
 use std::path::PathBuf;
-use std::thread;
+use std::process::Command;
+use std::{env, thread};
 
 use futures_util::future::BoxFuture;
 use lurq::app::window::WindowHandle;
@@ -7,6 +8,7 @@ use lurq::files::{DroppedFile, FileDialog};
 use simpleharness_ui::i18n::Words;
 use url::Url;
 
+use crate::devices::Another;
 use crate::known::WindowPlace;
 
 #[cfg_attr(windows, path = "outside/windows.rs")]
@@ -34,6 +36,9 @@ pub trait Outside: Send + Sync + 'static {
 
   fn open_folder(&self, folder: &str);
   fn edit_script(&self, file: &str);
+
+  /// In a window of its own.
+  fn open_computer(&self, another: &Another);
 }
 
 const TOP: i32 = 32;
@@ -93,6 +98,14 @@ impl Outside for System {
   fn edit_script(&self, file: &str) {
     let file = file.to_owned();
     thread::spawn(move || system::edit_script(&file));
+  }
+
+  fn open_computer(&self, another: &Another) {
+    let own = env::current_exe();
+    let opened = own.and_then(|own| Command::new(own).args(another.arguments()).spawn());
+    if let Err(error) = opened {
+      tracing::warn!("a window for another computer cannot be opened: {error}");
+    }
   }
 }
 

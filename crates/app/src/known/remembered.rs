@@ -237,6 +237,7 @@ pub fn is_there(known: &Known, page: &Place) -> bool {
     Place::NewChat { project } => project.as_deref().is_none_or(has_project),
     Place::Settings(Page::Project(project)) => has_project(project),
     Place::Settings(Page::General | Page::Agents | Page::Usage | Page::Servers) => true,
+    Place::Settings(Page::Devices) => known.elsewhere().is_none(),
   }
 }
 
@@ -302,7 +303,8 @@ async fn save_now(known: Weak<Inner>) {
   let Some(known) = known.upgrade().map(Known) else {
     return;
   };
-  if !known.0.remembered.is_read.get_untracked() {
+  // What another computer remembers is how the windows there were left.
+  if !known.0.remembered.is_read.get_untracked() || known.elsewhere().is_some() {
     return;
   }
   let kept = Kept::of(&known);

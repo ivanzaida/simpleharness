@@ -249,7 +249,9 @@ fn worktree_menu_offers_what_can_be_done() {
     has_changes: Some(false),
     why_unseen: Some("Git knows a file “aux.c” in this repository.".into()),
     why_not_removed: Some("still working".into()),
+    is_elsewhere: true,
   });
+  assert!(!screen.is_there("branch-open"), "nobody here can open it");
   assert_eq!(says(&screen, "branch-remove"), "Remove worktree still working");
   assert!(says(&screen, "branch-menu").starts_with("Git knows a file “aux.c” in this repository."));
   screen.click("branch-remove");

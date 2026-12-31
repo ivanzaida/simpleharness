@@ -10,6 +10,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::data_folder::{can_be_chosen, is_missing};
 use simpleharness_link::told::Told;
+use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::notice::{failed, working};
@@ -55,10 +56,16 @@ fn failed_for(why: &Told, is_tried_again: bool) -> Stands {
   }
 }
 
-fn notice(ctx: &mut Ctx, stands: Stands, starts: &str) -> Option<Element> {
+fn notice(ctx: &mut Ctx, desk: &Desk, stands: Stands, starts: &str) -> Option<Element> {
   match stands {
     Stands::Well => None,
-    Stands::Starts => Some(working(&Words::of(ctx).t(starts))),
+    Stands::Starts => {
+      let words = Words::of(ctx);
+      Some(working(&match desk.known.elsewhere() {
+        Some(name) => words.t_args("devices.reaching", [("name", written_out(name))]),
+        None => words.t(starts),
+      }))
+    }
     Stands::Failed { why, is_tried_again } => {
       Some(ctx.mount_keyed::<Failed>("failed", FailedProps { why, is_tried_again }))
     }
@@ -106,7 +113,7 @@ impl Component for RunnerLine {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let crash = asks_or_crashed(ctx, &self.desk);
-    let stands = notice(ctx, self.stands.get(), "closing.runner_again");
+    let stands = notice(ctx, &self.desk, self.stands.get(), "closing.runner_again");
     let moves = moves_for_the_reader(&ctx.props::<RunnerLineProps>().chat);
     Column::new()
       .width(ALL)
@@ -132,7 +139,7 @@ impl Component for RunnerPage {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let notice = notice(ctx, self.stands.get(), "closing.runner_starting");
+    let notice = notice(ctx, &self.desk, self.stands.get(), "closing.runner_starting");
     // Without a notice this page is gone in a moment, and the card would only flicker.
     let crashed = notice.as_ref().and_then(|_| crashed(ctx, &self.desk));
     let middle = Column::new()
@@ -183,7 +190,7 @@ impl Component for Failed {
       .loading(is_tried_again)
       .on_click(move |_| desk.known.try_again());
     let told = words.told(&why);
-    if !can_be_chosen(&why) {
+    if !can_be_chosen(&why) || self.desk.known.elsewhere().is_some() {
       return failed(ctx, &told, [again]);
     }
     let told = match (self.choosing.refused(), is_missing(&why)) {

@@ -15,6 +15,10 @@ use crate::settings::accounts::{
   AddAccount, AddAccountProps, AddApi, AddApiProps, EditApi, EditApiProps, KeyOf, KeyOfProps,
 };
 use crate::settings::agents::{Install, RemoveAccount, RemoveAccountProps};
+use crate::settings::devices::{
+  AddDevice, AddDeviceProps, ConnectToRelay, ConnectToRelayProps, DisconnectRelay, OfRelay, RemoveDevice,
+  RemoveDeviceProps,
+};
 use crate::settings::secrets::{RemoveSecret, RemoveSecretProps, SecretForm, SecretFormProps};
 use crate::settings::server_form::{ServerForm, ServerFormProps};
 use crate::settings::servers::import::{ImportServers, ImportServersProps};
@@ -82,6 +86,15 @@ impl dialogs::Dialog for Dialog {
       Dialog::MoveDataWaits { to } => ctx.mount_keyed::<MoveDataWaits>(key, storage::OfWaiting { opened, to }),
       Dialog::MovingData => ctx.mount_keyed::<MovingData>(key, OfMoving { opened }),
       Dialog::DataNotMoved { why } => ctx.mount_keyed::<DataNotMoved>(key, OfNotMoved { opened, why }),
+      Dialog::ConnectToRelay { name } => ctx.mount_keyed::<ConnectToRelay>(key, ConnectToRelayProps { opened, name }),
+      Dialog::AddDevice => ctx.mount_keyed::<AddDevice>(key, AddDeviceProps { opened }),
+      Dialog::RemoveDevice { device, name } => {
+        let props = RemoveDeviceProps { opened, device, name };
+        ctx.mount_keyed::<RemoveDevice>(key, props)
+      }
+      Dialog::DisconnectRelay { relay, name } => {
+        ctx.mount_keyed::<DisconnectRelay>(key, OfRelay { opened, relay, name })
+      }
     }
   }
 }
