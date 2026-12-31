@@ -1,6 +1,7 @@
 mod appears;
 mod come_and_go;
 mod holds;
+mod slides;
 mod veil;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -22,6 +23,7 @@ use lurq::node::transform::Transform2D;
 pub use self::appears::Appears;
 pub use self::come_and_go::{ComeAndGo, come_and_go};
 pub use self::holds::HoldsStill;
+pub use self::slides::{DrawnUntil, Slides, slides_over};
 pub(crate) use self::veil::{Behind, Veils, before_the_dark, dark};
 use crate::signals::set;
 
