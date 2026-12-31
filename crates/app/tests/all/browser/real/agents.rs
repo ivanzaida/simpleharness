@@ -916,8 +916,11 @@ fn browser_real_agent_hears_no_name_of_a_control_at_a_site_where_it_may_not_be()
       twice: false,
       within: Some(Within::new(100)),
     });
-    let Err(WhyNot::Failed(why)) = old else {
-      panic!("{number}: {old:?}");
+    let why = match old {
+      Err(WhyNot::Failed(why)) => why,
+      // It is that of "Go", which this page has got after all those of the other one.
+      Ok(_) => break,
+      other => panic!("{number}: {other:?}"),
     };
     known += usize::from(why.contains("is from another page"));
     assert!(!why.contains(&format!("{number} was ")), "{why}");

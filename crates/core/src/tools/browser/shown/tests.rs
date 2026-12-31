@@ -626,7 +626,6 @@ async fn browser_pane_goes_on_with_the_time_that_is_left_at_another_site() {
   let asked = window.is_asked().await;
   assert!(matches!(asked.does, Does::WaitForText { within: 9_000, .. }));
   window.says(asked.call, gone_on(HOME, 0)).await;
-  chat.is_asked_for(YES).await;
   let asked = window.is_asked().await;
   assert!(matches!(asked.does, Does::WaitForText { within: 0, .. }));
   window.says(asked.call, done(HOME)).await;

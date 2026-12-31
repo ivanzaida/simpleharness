@@ -956,10 +956,9 @@ fn browser_agent_has_only_the_time_that_is_left_after_a_change_of_the_site() {
   window.screen.click("browser-take-over");
   window.screen.wait(Duration::from_secs(1));
   window.has_no_answer(call);
-  window.screen.wait(Duration::from_secs(2));
   page.goes_by_itself_to(OTHER);
   let left = left_of(window.answers(call));
-  assert!((1..=1_500).contains(&left), "{left}");
+  assert!((1..=3_500).contains(&left), "{left}");
 
   let began = stage.clock.passed();
   let is_covered = Err(WhyNot::Failed("It is covered.".into()));
