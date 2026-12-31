@@ -40,7 +40,9 @@ use crate::known::lock;
 use crate::web::agent::hands::{Because, Hands};
 use crate::web::agent::words;
 use crate::web::rules::{Whose, may_go_to, may_open};
-use crate::web::{Act, Aim, Asked, NotDone, OnWindow, Opened, Page, Read, Reading, Saved, Spot, Stands, Web, Working};
+use crate::web::{
+  Act, Aim, Asked, Leaves, NotDone, OnWindow, Opened, Page, Read, Reading, Saved, Spot, Stands, Web, Working,
+};
 
 const WITHOUT_PAGES: Duration = Duration::from_secs(5 * 60);
 /// Of the addresses that the browser tells while it loads, each is looked at as it comes, and none is kept.
@@ -344,6 +346,10 @@ impl Inner {
             arrivals.goes_to(&address);
             asks.goes_somewhere();
             reply.allow();
+          } else {
+            // Where a step was to lead, it has not even begun, and nothing else says that it is over.
+            heard.stays_after_all();
+            asks.has_come_or_stays();
           }
           return None;
         }
@@ -608,6 +614,27 @@ struct Led {
 }
 
 impl Led {
+  fn goes_there(&self, address: &Url) {
+    let is_at = self.page.address().with_untracked(|own| Url::parse(own));
+    let is_there = self.heard.missing_address().is_none() && is_at.is_ok_and(|own| own == *address);
+    // Without a place in the address the browser loads again by itself what is there already.
+    match is_there && address.fragment().is_some() {
+      true => {
+        self.heard.is_sent(Way::To(address.to_string()));
+        self.loads_again();
+      }
+      false => self.goes_to(address.as_str()),
+    }
+  }
+
+  fn back(&self) {
+    self.goes(Way::ThroughHistory, WebPage::back);
+  }
+
+  fn forward(&self) {
+    self.goes(Way::ThroughHistory, WebPage::forward);
+  }
+
   fn goes_to(&self, address: &str) {
     self.goes(Way::To(address.to_owned()), |page| page.go(address));
   }
@@ -656,6 +683,20 @@ struct Shown {
 }
 
 impl Shown {
+  fn is_led(&self, leads: impl FnOnce(&Led) + Send + 'static) -> Working<()> {
+    let (inside, led) = (self.inside.clone(), self.led.clone());
+    Box::pin(async move {
+      if !led.heard.hands().is_acting() {
+        return Err(NotDone::ByPerson);
+      }
+      inside.begins();
+      leads(&led);
+      // Answered only once the browser has heard of it, or it would be taken to rest already.
+      let _ = led.page.cdp("Page.getNavigationHistory", json!({})).await;
+      Ok(())
+    })
+  }
+
   /// Not only after a fall of the whole browser: a page that does not come back in the view that it had gets another one, and
   /// lurq_browser tells nobody.
   fn is_made_anew(&self) {
@@ -741,29 +782,19 @@ impl Page for Shown {
   }
 
   fn go(&self, address: &Url) {
-    let Led { page, heard, .. } = &self.led;
-    let is_at = page.address().with_untracked(|own| Url::parse(own));
-    let is_there = heard.missing_address().is_none() && is_at.is_ok_and(|own| own == *address);
-    // Without a place in the address the browser loads again by itself what is there already.
-    match is_there && address.fragment().is_some() {
-      true => {
-        heard.is_sent(Way::To(address.to_string()));
-        self.led.loads_again();
-      }
-      false => self.led.goes_to(address.as_str()),
-    }
+    self.led.goes_there(address);
   }
 
   // Where it can go nowhere, the engine does nothing and tells nobody, and what is covered would stay so.
   fn back(&self) {
     if self.can_go_back().get_untracked() {
-      self.led.goes(Way::ThroughHistory, WebPage::back);
+      self.led.back();
     }
   }
 
   fn forward(&self) {
     if self.can_go_forward().get_untracked() {
-      self.led.goes(Way::ThroughHistory, WebPage::forward);
+      self.led.forward();
     }
   }
 
@@ -840,19 +871,17 @@ impl Page for Shown {
 
   fn does(&self, act: Act) -> Working<()> {
     match act {
-      Act::Key { keys, .. } if loads_again(&keys) => {
-        let (inside, led) = (self.inside.clone(), self.led.clone());
-        Box::pin(async move {
-          if !led.heard.hands().is_acting() {
-            return Err(NotDone::ByPerson);
-          }
-          inside.begins();
-          led.loads_again();
-          // It goes only once the browser has said how it came here. This is answered after that.
-          let _ = led.page.cdp("Page.getNavigationHistory", json!({})).await;
-          Ok(())
-        })
+      // It goes only once the browser has said how it came here.
+      Act::Key { keys, .. } if loads_again(&keys) => self.is_led(Led::loads_again),
+      Act::Leave(Leaves::Back) if !self.can_go_back().get_untracked() => {
+        Box::pin(async { Err(NotDone::Never(words::NOTHING_BEFORE.into())) })
       }
+      Act::Leave(Leaves::Forward) if !self.can_go_forward().get_untracked() => {
+        Box::pin(async { Err(NotDone::Never(words::NOTHING_AFTER.into())) })
+      }
+      Act::Leave(Leaves::Back) => self.is_led(Led::back),
+      Act::Leave(Leaves::Forward) => self.is_led(Led::forward),
+      Act::Leave(Leaves::To(address)) => self.is_led(move |led| led.goes_there(&address)),
       act => Box::pin(self.inside.clone().does(act)),
     }
   }

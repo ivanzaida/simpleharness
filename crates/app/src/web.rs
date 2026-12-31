@@ -177,6 +177,14 @@ pub enum Act {
     right: f64,
     down: f64,
   },
+  Leave(Leaves),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Leaves {
+  Back,
+  Forward,
+  To(Url),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

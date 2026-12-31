@@ -164,6 +164,7 @@ async fn live_browser_says_why_a_control_cannot_be_used_and_what_is_there() {
     ),
     ("page.press('Entr')", &["Entr"]),
     ("page.press('Control+v')", &["Control+v"]),
+    ("page.press('Alt+ArrowLeft')", &["`page.evaluate(() => history.back())`"]),
     (
       "page.waitForSelector('text=Saved', QUICK)",
       &["Nothing in the page fits `text=Saved`. It was waited for 0.3 seconds."],

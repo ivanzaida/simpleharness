@@ -381,6 +381,14 @@ fn all_that_is_done_in_a_page() -> Vec<Does> {
   vec![
     Does::Show(address("http://localhost:8080/import")),
     Does::List,
+    Does::GoBack { within: None },
+    Does::GoForward {
+      within: Some(Within::new(15_000)),
+    },
+    Does::GoTo {
+      address: "/settings".into(),
+      within: None,
+    },
     Does::Look { of: None },
     Does::Look { of: Some(number()) },
     Does::Click {

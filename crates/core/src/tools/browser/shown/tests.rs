@@ -339,6 +339,27 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       },
     ),
     (
+      json!([1, "goBack", [{"timeout": 15_000, "waitUntil": "load"}]]),
+      Does::GoBack {
+        within: Some(Within::new(15_000)),
+      },
+    ),
+    (json!([1, "goForward", []]), Does::GoForward { within: None }),
+    (
+      json!([1, "goto", ["/settings?a=b#c"]]),
+      Does::GoTo {
+        address: "/settings?a=b#c".into(),
+        within: None,
+      },
+    ),
+    (
+      json!([1, "goto", ["http://localhost:8080/import"]]),
+      Does::GoTo {
+        address: "http://localhost:8080/import".into(),
+        within: None,
+      },
+    ),
+    (
       json!([1, "wheel", [0, 600]]),
       Does::Scroll {
         right: 0.0,
@@ -363,8 +384,8 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
     window.says(asked.call, done(HOME)).await;
   }
   let said = said(calls).await;
-  assert_eq!(said[..13], ["null"; 13]);
-  assert_eq!(said[13..], ["[]", AT_HOME]);
+  assert_eq!(said[..17], ["null"; 17]);
+  assert_eq!(said[17..], ["[]", AT_HOME]);
 }
 
 #[tokio::test]
@@ -391,6 +412,19 @@ async fn browser_pane_says_what_to_do_instead_of_what_is_only_for_hidden_pages()
     (json!([1, "selectOption", [1, ["Blue", "Red"]]]), "one choice is taken"),
     (json!([1, "selectOption", [1, {"index": 0}]]), "one choice is taken"),
     (json!([1, "press", ["Return"]]), "`Return` is no key"),
+    (json!([1, "press", ["Alt+ArrowLeft"]]), "Take `shown.goBack()`."),
+    (json!([1, "press", [3, "Alt+ArrowRight"]]), "Take `shown.goForward()`."),
+    (json!([1, "press", ["Control+l"]]), "Take `shown.goto` with an address"),
+    (
+      json!([1, "press", ["Control+t"]]),
+      "Take `browser.show` with the address.",
+    ),
+    (json!([1, "press", ["Control+w"]]), "Take `shown.close()`."),
+    (json!([1, "goto", ["http://localhost:9000/"]]), "take `browser.show`"),
+    (json!([1, "goto", ["https://localhost:8080/"]]), "take `browser.show`"),
+    (json!([1, "goto", ["//far.example/a"]]), "take `browser.show`"),
+    (json!([1, "goto", ["javascript:alert(1)"]]), "begin with http://"),
+    (json!([1, "goto", []]), "It is called as `shown.goto(\"/settings\")`."),
     (
       json!([1, "fill", [1, "a", {"force": true}]]),
       "unknown field `force`, expected `timeout`",
@@ -635,6 +669,26 @@ async fn browser_pane_goes_on_with_the_time_that_is_left_at_another_site() {
     "{said:?}"
   );
   assert_eq!(said[1], "null");
+}
+
+#[tokio::test]
+async fn browser_pane_asks_nobody_for_a_site_where_the_address_does_not_belong() {
+  let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([
+    [1, "goto", ["http://localhost:8080/import"]],
+    [1, "goto", ["/import"]],
+  ]));
+  let call = window.is_asked().await.call;
+  window.says(call, elsewhere(url(FAR), &[])).await;
+  lists(&mut window, vec![there(3, FAR)]).await;
+  chat.is_asked_for(YES).await;
+  let asked = window.is_asked().await;
+  assert_eq!(asked.page.unwrap().site, "https://far.example");
+  window.says(asked.call, done("https://far.example/import")).await;
+  let said = said(calls).await;
+  assert!(said[0].contains("The page is at https://far.example"), "{said:?}");
+  assert_eq!(said[1], "null");
+  chat.nobody_is_asked();
 }
 
 #[tokio::test]

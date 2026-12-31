@@ -16,6 +16,18 @@ pub struct Pressed {
   key: Key,
 }
 
+/// What a key does that a page does not get, or that a browser does with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OfTheBrowser {
+  Back,
+  Forward,
+  LoadAgain,
+  Address,
+  NewPage,
+  OtherPage,
+  Close,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Held(Vec<Key>);
 
@@ -240,6 +252,25 @@ impl Pressed {
     Ok(Self { held, key })
   }
 
+  pub fn of_the_browser(&self) -> Option<OfTheBrowser> {
+    const ALT: u32 = 1;
+    const CONTROL: u32 = 2;
+    const META: u32 = 4;
+    const SHIFT: u32 = 8;
+    let held = self.held.bits() & !SHIFT;
+    let has_shift = self.held.bits() & SHIFT > 0 || self.key.shifted;
+    Some(match (held, self.key.place.as_str()) {
+      (ALT, "ArrowLeft") | (META, "BracketLeft") if !has_shift => OfTheBrowser::Back,
+      (ALT, "ArrowRight") | (META, "BracketRight") if !has_shift => OfTheBrowser::Forward,
+      (0 | CONTROL, "F5") | (CONTROL | META, "KeyR") => OfTheBrowser::LoadAgain,
+      (CONTROL | META, "KeyL") if !has_shift => OfTheBrowser::Address,
+      (CONTROL | META, "KeyT" | "KeyN") => OfTheBrowser::NewPage,
+      (CONTROL, "Tab" | "PageUp" | "PageDown") => OfTheBrowser::OtherPage,
+      (CONTROL | META, "KeyW") | (CONTROL, "F4") => OfTheBrowser::Close,
+      _ => return None,
+    })
+  }
+
   pub fn events(&self) -> Vec<Value> {
     let mut held = self.held.clone();
     if self.key.shifted && !held.holds("Shift") {
@@ -320,6 +351,43 @@ mod tests {
       events("Shift"),
       ["rawKeyDown Shift ShiftLeft 16 8", "keyUp Shift ShiftLeft 16 0"]
     );
+  }
+
+  #[test]
+  fn web_keys_of_the_browser_are_told_from_those_of_a_page() {
+    let of = |keys: &str| Pressed::read(keys).unwrap().of_the_browser();
+    for (keys, does) in [
+      ("Alt+ArrowLeft", OfTheBrowser::Back),
+      ("Meta+[", OfTheBrowser::Back),
+      ("Alt+ArrowRight", OfTheBrowser::Forward),
+      ("F5", OfTheBrowser::LoadAgain),
+      ("Control+Shift+R", OfTheBrowser::LoadAgain),
+      ("ControlOrMeta+r", OfTheBrowser::LoadAgain),
+      ("Control+l", OfTheBrowser::Address),
+      ("Control+T", OfTheBrowser::NewPage),
+      ("Meta+n", OfTheBrowser::NewPage),
+      ("Control+Shift+Tab", OfTheBrowser::OtherPage),
+      ("Control+w", OfTheBrowser::Close),
+    ] {
+      assert_eq!(of(keys), Some(does), "{keys}");
+    }
+    for keys in [
+      "ArrowLeft",
+      "Alt+Shift+ArrowLeft",
+      "Control+ArrowLeft",
+      "Meta+ArrowLeft",
+      "Control+a",
+      "Control+s",
+      "Control+f",
+      "Control+k",
+      "Control+Enter",
+      "Tab",
+      "Shift+Tab",
+      "r",
+      "Alt+r",
+    ] {
+      assert_eq!(of(keys), None, "{keys}");
+    }
   }
 
   #[test]

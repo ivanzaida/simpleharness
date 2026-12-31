@@ -55,6 +55,22 @@ pub enum Does {
     #[serde(default)]
     within: Option<Within>,
   },
+  /// One step through what the page has shown. A form that has led to a page is not sent again for it.
+  GoBack {
+    #[serde(default)]
+    within: Option<Within>,
+  },
+  GoForward {
+    #[serde(default)]
+    within: Option<Within>,
+  },
+  /// In the same page, and only to its own site.
+  GoTo {
+    /// A whole one, or a part of one that begins where the page is.
+    address: String,
+    #[serde(default)]
+    within: Option<Within>,
+  },
   /// In pixels of CSS.
   Scroll {
     right: f64,
