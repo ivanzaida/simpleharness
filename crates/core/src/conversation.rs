@@ -82,7 +82,7 @@ pub(crate) use fill::TABLES as WINDOWS;
 pub use goal::Due;
 pub(crate) use goal::TABLES as GOALS;
 pub(crate) use goal::why_of;
-pub(crate) use helpers::{Again, LABELS, MailOfHelpers, Retold};
+pub(crate) use helpers::{Again, LABELS, MailOfHelpers, PastOfHelper};
 pub(crate) use history::Unfinished;
 pub(crate) use later::TABLES as LATER;
 pub use later::{MOST as MOST_PLANNED, Plans, TakenBack, ToPlan, Upcoming, stopped};

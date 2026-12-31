@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent, AgentError, Part, Turn};
 use crate::conversation::{
-  Again, Answered, Cover, Forgotten, MailOfHelpers, Retold, Unfinished, beginning, cover_or_why,
+  Again, Answered, Cover, Forgotten, MailOfHelpers, PastOfHelper, Unfinished, beginning, cover_or_why,
 };
 use crate::event::{Ended, Event, Failure, FailureKind, Step};
 use crate::process::ProcessError;
@@ -323,12 +323,50 @@ struct Ready {
   after: Option<u64>,
   seat: Seat,
   wanted: Option<Row>,
-  /// As the chat shows it. The model gets the prompt and the parts, without secrets.
+  /// As the chat shows it.
   task: String,
   name: Option<String>,
-  prompt: String,
-  parts: Vec<Part>,
+  telling: Telling,
   session: Option<String>,
+}
+
+/// With its secrets, for one can be added while the helper waits for its place.
+struct Telling {
+  task: String,
+  role: Option<String>,
+  before: Before,
+}
+
+enum Before {
+  Nothing,
+  CutOff { agent: String, steps: Unfinished },
+  All(PastOfHelper),
+}
+
+impl Telling {
+  fn told(self, cover: &Cover) -> (String, Vec<Part>) {
+    let task = cover(self.task);
+    let past = match self.before {
+      Before::Nothing => {
+        let prompt = match &self.role {
+          Some(role) => with_role(role, &task),
+          None => task,
+        };
+        return (prompt, Vec::new());
+      }
+      Before::CutOff { agent, steps } => return (steps.told_before(&agent, task, cover), Vec::new()),
+      Before::All(past) => past,
+    };
+    let mut parts = past.told(cover.clone());
+    if let (Some(role), Some(first)) = (&self.role, parts.first_mut()) {
+      first.text = match first.text == task {
+        true => with_role(role, &task),
+        false => format!("{}\n\n{}", role.trim(), first.text),
+      };
+    }
+    let texts: Vec<_> = parts.iter().map(|part| part.text.as_str()).collect();
+    (texts.join("\n\n"), parts)
+  }
 }
 
 struct Entered {
@@ -1213,9 +1251,12 @@ impl Helpers {
       to_agent: why.clone(),
       to_person: Told::said(why),
     })?;
-    let asked = cover(order.task.clone());
     let short = |text: &str| beginning(text, LONGEST_NAME);
-    let name = order.name.as_deref().and_then(short).or_else(|| short(&asked));
+    let name = order
+      .name
+      .as_deref()
+      .and_then(short)
+      .or_else(|| short(&cover(order.task.clone())));
     let known = order.helper.and_then(|number| {
       let known = self.known();
       let helper = known.get(&number)?;
@@ -1260,35 +1301,40 @@ impl Helpers {
           return Err(NotGiven::to_agent("There are no worktrees here. Leave out `worktree`."));
         }
       };
-      let prompt = match &order.role_file {
-        Some(RoleFile { role, .. }) => with_role(&role.text, &asked),
-        None => asked,
-      };
       return Ok(Ready {
         after,
         seat,
         wanted,
         task: order.task.clone(),
         name,
-        prompt,
-        parts: Vec::new(),
+        telling: Telling {
+          task: order.task.clone(),
+          role: order.role_file.as_ref().map(|file| file.role.text.clone()),
+          before: Before::Nothing,
+        },
         session: None,
       });
     };
     let session = session.filter(|_| last.account == seat.account);
-    let told = |prompt: String| match keeps {
-      true => prompt,
-      false => cut_off.told_before(&order.agent, prompt, &cover),
+    let goes_on_with = |task: String| Telling {
+      task,
+      role: None,
+      before: match keeps {
+        true => Before::Nothing,
+        false => Before::CutOff {
+          agent: order.agent.clone(),
+          steps: cut_off,
+        },
+      },
     };
     if session.is_some() && !is_from_person {
       return Ok(Ready {
         after,
-        prompt: told(asked),
+        telling: goes_on_with(order.task.clone()),
         name,
         seat,
         wanted: None,
         task: order.task.clone(),
-        parts: Vec::new(),
         session,
       });
     }
@@ -1302,44 +1348,35 @@ impl Helpers {
       has_its_own: session.is_some(),
       keeps_what_was_cut_off: keeps,
       message: (!is_from_person).then(|| order.task.clone()),
-      cover: cover.clone(),
     };
-    let Retold { task, mut parts } = mail.retold(again).await.map_err(|error| error.told())?;
+    let past = mail.past(again).await.map_err(|error| error.told())?;
     if session.is_some() && !has_begun {
       return Ok(Ready {
         after,
-        prompt: told(cover(task.clone())),
+        telling: goes_on_with(past.task.clone()),
         name,
         seat,
         wanted: None,
-        task,
-        parts: Vec::new(),
+        task: past.task,
         session,
       });
     }
     // Its conversation began with the text of its role, and it has none any more.
-    if session.is_none()
-      && let Some(role) = terms.role
-      && let Some(first) = parts.first_mut()
-    {
-      let is_only_the_task = first.text == cover(task.clone());
-      first.text = match is_only_the_task {
-        true => with_role(&role.text, &first.text),
-        false => format!("{}\n\n{}", role.text.trim(), first.text),
-      };
-    }
-    let texts: Vec<_> = parts.iter().map(|part| part.text.as_str()).collect();
+    let role = terms.role.filter(|_| session.is_none());
     Ok(Ready {
       after,
-      prompt: texts.join("\n\n"),
       name,
       seat,
       wanted: None,
       task: match is_from_person {
-        true => task,
+        true => past.task.clone(),
         false => order.task.clone(),
       },
-      parts,
+      telling: Telling {
+        task: past.task.clone(),
+        role: role.map(|role| role.text.clone()),
+        before: Before::All(past),
+      },
       session,
     })
   }
@@ -1486,11 +1523,7 @@ impl Helpers {
       self.tell(number, HelperNews::Stage(Stage::Works)).await;
     }
     let Ready {
-      seat,
-      prompt,
-      parts,
-      session,
-      ..
+      seat, telling, session, ..
     } = ready;
     let equipment = self
       .staff
@@ -1505,6 +1538,11 @@ impl Helpers {
       .unwrap_or_else(|| (self.desk.clone(), order.workspace.clone()));
     let tools = self.tools_of(number, &desk, &order.helper_of);
     let rights = Rights::of(&helper.terms);
+    let (prompt, parts) = match stop.run_until_cancelled(self.staff.cover()).await {
+      Some(Ok(cover)) => telling.told(&cover),
+      Some(Err(why)) => return failed(Told::said(why)),
+      None => return Ended::Stopped,
+    };
     tools.begin(
       equipment.shelves,
       crate::tools::log::By {
@@ -1769,7 +1807,12 @@ impl Helpers {
     known.iter().map(line).collect::<Vec<_>>().join("\n")
   }
 
-  pub(crate) async fn stop_for_agent(&self, number: u32) -> Result<String, String> {
+  pub(crate) async fn stop_for_agent(&self, number: u32) -> Result<Answer, String> {
+    let answer = self.stops_for_agent(number).await;
+    self.covered(answer.map(Into::into)).await
+  }
+
+  async fn stops_for_agent(&self, number: u32) -> Result<String, String> {
     if !self.known().contains_key(&number) {
       return Err(format!(
         "There is no helper {number} in this chat.\n\n{}",

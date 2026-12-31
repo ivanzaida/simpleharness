@@ -49,10 +49,7 @@ async fn conversation_told_after_a_lost_session_has_no_secret_but_in_the_new_mes
 async fn conversation_is_not_told_if_the_secrets_cannot_be_read_and_goes_on_where_nothing_is_told() {
   let runner = Runner::new().await;
   let mut window = Window::new(runner.chat().await, 0);
-  let agent = Script::new([
-    does(vec![session("s"), text("I use hunter2.")]),
-    answers("Again."),
-  ]);
+  let agent = Script::new([does(vec![session("s"), text("I use hunter2.")]), answers("Again.")]);
   window.ask("Take hunter2.", not_hiding(&agent)).await;
   window.ask("And again.", not_hiding(&agent)).await;
   assert_eq!(agent.prompts(), ["Take hunter2.", "And again."]);

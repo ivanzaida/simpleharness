@@ -1,6 +1,7 @@
 use simpleharness_link::chat::Message;
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::State;
+use simpleharness_link::helper::MOST_AT_WORK;
 use tokio_util::task::AbortOnDropHandle;
 
 use super::office::Given;
@@ -242,5 +243,146 @@ async fn no_secret_goes_to_a_helper_that_is_told_its_past_again() {
     !prompt.contains("Everywhere") && !prompt.contains("where.0815"),
     "{prompt}"
   );
+  until(|| !room.works()).await;
+}
+
+fn breaks() -> Scene {
+  Box::new(|_| {
+    Box::pin(async {
+      Err(simpleharness_core::agent::AgentError::Failed(
+        simpleharness_link::told::Told::said("The connection broke."),
+      ))
+    })
+  })
+}
+
+#[tokio::test]
+async fn no_secret_goes_to_another_agent_that_tries_a_message_again() {
+  let office = Office::new(&[]).await;
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let has_ended = |what: &What| matches!(what, What::Ended(_));
+  let said = both("Take {1} and {2}.");
+  let given_up = CancellationToken::new();
+  office.cast.plays(CLAUDE, breaks());
+  room.say(message(&said), &with(CLAUDE), None, &given_up).await.unwrap();
+  screen.until(has_ended).await;
+  knows_both(&office).await;
+
+  office.cast.plays(CODEX, breaks());
+  room.try_again(&with(CODEX), &given_up).await.unwrap();
+  screen.until(has_ended).await;
+  let prompt = office.cast.last().prompt;
+  has(&prompt, "Take [hidden] and [hidden].");
+  is_hidden(&prompt);
+
+  office.cast.plays(CLAUDE, answers("Done."));
+  room.try_again(&with(CLAUDE), &given_up).await.unwrap();
+  screen.done().await;
+  has(&office.cast.last().prompt, &said);
+}
+
+#[tokio::test]
+async fn no_secret_is_in_the_list_of_planned_messages_also_where_it_is_cut() {
+  let office = Office::new(&[]).await;
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let plans = scene(async |stage: Stage| {
+    for message in [both("Look at {1}."), format!("{}{FOR_ALL}", "a".repeat(190))] {
+      let plan = json!({"action": "plan", "at": "09:00", "message": message});
+      succeeds(stage.uses("schedule", plan).await);
+    }
+  });
+  office.cast.plays(CLAUDE, plans);
+  screen.say(&room, "Plan it.", CLAUDE).await;
+  knows_both(&office).await;
+  let lists = scene(async |stage: Stage| {
+    let list = succeeds(stage.uses("schedule", json!({"action": "list"})).await);
+    has(&list, "Look at [hidden].");
+    has(&list, "aaa[hidden]");
+    is_hidden(&list);
+  });
+  office.cast.plays(CODEX, lists);
+  screen.say(&room, "What is planned?", CODEX).await;
+}
+
+#[tokio::test]
+async fn no_secret_is_told_when_there_is_no_helper_to_stop() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office).await;
+  office.cast.plays(CODEX, answers("Done."));
+  office.cast.plays(CODEX, answers("Done."));
+  let gives = scene(async |stage: Stage| {
+    for task in ["{1} is to be used.", "{2} as well."] {
+      let order = json!({"agent": "Codex", "task": both(task)});
+      succeeds(stage.uses("delegate", order).await);
+    }
+  });
+  office.cast.plays(CLAUDE, gives);
+  screen.say(&room, "Use it.", CLAUDE).await;
+  knows_both(&office).await;
+  let stops = scene(async |stage: Stage| {
+    for (helper, says) in [(1, "does not work"), (9, "There is no helper 9")] {
+      let answer = stage.uses("helpers", json!({"stop": helper})).await;
+      assert!(answer.failed, "{}", answer.text);
+      has(&answer.text, says);
+      has(&answer.text, "`[hidden] is to be used");
+      has(&answer.text, "`[hidden] as well");
+      is_hidden(&answer.text);
+    }
+  });
+  office.cast.plays(CLAUDE, stops);
+  screen.say(&room, "Stop them.", CLAUDE).await;
+}
+
+#[tokio::test]
+async fn no_secret_that_is_added_while_a_helper_waits_for_its_place_goes_to_it() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office).await;
+  office.cast.plays(CODEX, breaks());
+  let go = CancellationToken::new();
+  for _ in 0..MOST_AT_WORK {
+    let go = go.clone();
+    let works = scene(async move |stage: Stage| {
+      go.cancelled().await;
+      stage.step(Step::Text("Done.".into())).await;
+    });
+    office.cast.plays_for(CODEX, "Keep a place.", works);
+  }
+  let gives = scene(async |stage: Stage| {
+    let first = json!({"agent": "Codex", "name": "first", "task": both("Begin with {1}.")});
+    assert!(stage.uses("delegate", first).await.failed);
+    for _ in 0..MOST_AT_WORK {
+      let keeps = json!({"agent": "Codex", "task": "Keep a place.", "background": true});
+      succeeds(stage.uses("delegate", keeps).await);
+    }
+    let new = json!({"agent": "Codex", "name": "new", "task": both("Now {1} and {2}."), "background": true});
+    let again = json!({"agent": "Codex", "helper": 1, "task": both("Once more, with {2}."), "background": true});
+    for waits in [new, again] {
+      has(&succeeds(stage.uses("delegate", waits).await), "waits");
+    }
+  });
+  office.cast.plays(CLAUDE, gives);
+  screen.say(&room, "Use it.", CLAUDE).await;
+  knows_both(&office).await;
+  let before = given_to(&office, CODEX).len();
+  assert_eq!(before, 1 + MOST_AT_WORK);
+  for _ in 0..2 {
+    office.cast.plays(CODEX, answers("Done."));
+  }
+  for _ in 0..=before {
+    office.cast.plays(CLAUDE, answers("Good."));
+  }
+  go.cancel();
+  until(|| given_to(&office, CODEX).len() == before + 2).await;
+  let given = given_to(&office, CODEX);
+  let told = |part: &str| {
+    let found = given[before..].iter().find(|given| given.prompt.contains(part));
+    let prompt = &found.unwrap_or_else(|| panic!("{part}: {given:?}")).prompt;
+    is_hidden(prompt);
+    prompt.clone()
+  };
+  told("Now [hidden] and [hidden].");
+  has(&told("Once more, with [hidden]."), "Begin with [hidden].");
   until(|| !room.works()).await;
 }

@@ -128,7 +128,7 @@ struct Item {
   said_first: Option<String>,
   is_check: bool,
   goes_alone: bool,
-  /// If it is new to the agent it stays as the person has written it, secrets as well.
+  /// Only for the agent that the person has written it to. That one gets it with its secrets if it is new to it.
   is_own_word: bool,
 }
 
@@ -413,7 +413,7 @@ impl History {
         self.app_said_last = Some(Item::of_check(&checked));
       }
       What::SaidMeanwhile(text) => {
-        let is_own_word = entry.planned_by.is_none();
+        let is_own_word = self.is_own_turn && entry.planned_by.is_none();
         let text = later::told(entry.planned_by.as_ref(), text);
         self.since.push(Item {
           is_own_word,
@@ -423,8 +423,11 @@ impl History {
       What::WokenMeanwhile(all) => self.since.push(Item::of_app(&all)),
       What::Begun(begun) => {
         self.is_about_what_the_app_said();
-        self.are_messages_open = false;
         self.is_own_turn = begun.agent == self.name && begun.account == self.account;
+        // Later turns only try again what was written to this one.
+        if mem::take(&mut self.are_messages_open) && !self.is_own_turn {
+          self.messages.iter_mut().for_each(|message| message.is_own_word = false);
+        }
         self.others |= !self.is_own_turn;
         (self.heard, self.named, self.is_done) = (false, false, false);
         self.anew = entry.number >= self.lost;
