@@ -245,7 +245,7 @@ fn approvals_show_the_oldest_question_and_then_the_next() {
   screen.click("approval-allow");
   screen.settle();
   assert_eq!(answers(&stage), [(last, ONCE)]);
-  assert!(!screen.is_there("approval"));
+  screen.until_gone("approval");
 }
 
 #[test]
@@ -1698,7 +1698,7 @@ fn approvals_stay_when_the_answer_does_not_reach_the_runner() {
   screen.click("approval-deny");
   screen.settle();
   assert_eq!(answers(&stage), [(question, DENIED)]);
-  assert!(!screen.is_there("approval"));
+  screen.until_gone("approval");
 }
 
 #[test]
@@ -1729,7 +1729,7 @@ fn approvals_take_one_answer_for_each_question() {
   assert_eq!(answers(&stage), [(question, ONCE)]);
   silent.go();
   screen.settle();
-  assert!(!screen.is_there("approval"));
+  screen.until_gone("approval");
 }
 
 #[test]
@@ -1785,14 +1785,14 @@ fn approvals_give_the_focus_to_the_message_box() {
   is_seen(&mut screen);
   screen.key("Enter");
   screen.settle();
-  assert!(!screen.is_there("approval"));
+  screen.until_gone("approval");
   assert_eq!(wanted(&screen), before + 1);
 
   asked(&mut screen, command("ls"));
   is_seen(&mut screen);
   screen.key("Ctrl+Enter");
   screen.settle();
-  assert!(!screen.is_there("approval"));
+  screen.until_gone("approval");
   assert_eq!(wanted(&screen), before + 1, "the focus was elsewhere");
 
   let withdraws = asked(&mut screen, command("ls"));

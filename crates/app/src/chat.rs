@@ -7,6 +7,7 @@ pub mod asking;
 pub mod asks_you;
 pub mod at_work;
 pub mod attached;
+pub mod comes;
 pub mod compacts;
 pub mod end;
 pub mod goal;
@@ -39,11 +40,14 @@ pub mod woken;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Stack};
-use lurq::core::{ElementRef, Memo, Signal};
+use lurq::core::{ElementRef, Memo};
 use lurq::layout::Alignment;
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, HitTestBehavior};
-use simpleharness_ui::message_box::Drops;
+use simpleharness_ui::chat::begins;
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::message_box::{Drops, SameBox};
+use simpleharness_ui::motion::{comes_behind, fades_away, glides};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Shade, Space};
 
@@ -51,7 +55,7 @@ use crate::chat::asking::{Asking, AskingProps};
 use crate::chat::goal::{GoalOfChat, GoalOfChatProps};
 use crate::chat::making::{MakesWorktree, MakesWorktreeProps, is_made_a_worktree};
 use crate::chat::message_box::{MessageBox, MessageBoxProps};
-use crate::chat::new::{NewChat, NewChatProps};
+use crate::chat::new::{Begins, NewChat, NewChatProps};
 use crate::chat::refused::{Refused, RefusedProps};
 use crate::chat::transcript::reading::Reading;
 use crate::chat::transcript::{Transcript, TranscriptProps, reading_of};
@@ -71,61 +75,6 @@ pub struct ChatProps {
   pub chat: OpenChat,
 }
 
-/// What it holds comes and goes, and does not say so. With the distance to the next one always there, nothing would still
-/// leave a gap.
-struct Part {
-  element: ElementRef,
-  is_there: Signal<bool>,
-}
-
-impl Part {
-  fn new() -> Self {
-    let (element, is_there) = (ElementRef::new(), Signal::new(false));
-    element.observe_rect_before_paint({
-      let is_there = is_there.clone();
-      move |rect| set(&is_there, rect.height > 0.0)
-    });
-    Self { element, is_there }
-  }
-
-  fn holds(&self, part: Element) -> Column {
-    let gap = GapProps {
-      is_there: self.is_there.clone(),
-    };
-    Column::new()
-      .width(ALL)
-      .child(Column::new().width(ALL).ref_element(self.element.clone()).child(part))
-      .child(Element::component::<Gap>(gap))
-  }
-}
-
-#[derive(Clone)]
-struct GapProps {
-  is_there: Signal<bool>,
-}
-
-impl PartialEq for GapProps {
-  fn eq(&self, other: &Self) -> bool {
-    self.is_there.id() == other.is_there.id()
-  }
-}
-
-/// Beside what is measured: whatever stands around that would render it a second time.
-struct Gap;
-
-impl Component for Gap {
-  type Props = GapProps;
-
-  fn create(_: &mut Ctx) -> Self {
-    Self
-  }
-
-  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let is_there = ctx.props::<GapProps>().is_there.get();
-    Column::new().height(if is_there { Space::Sm.px() } else { 0.0 })
-  }
-}
-
 pub struct Chat {
   desk: Desk,
   reading: Reading,
@@ -133,11 +82,8 @@ pub struct Chat {
   is_covered_whole: Memo<bool>,
   drops: Drops,
   makes_worktree: Memo<bool>,
-  waiting: Part,
-  asking: Part,
-  runner: Part,
-  refused: Part,
-  goal: Part,
+  message_box: ElementRef,
+  begins: Begins,
 }
 
 impl Component for Chat {
@@ -147,6 +93,7 @@ impl Component for Chat {
     let drops = Drops::default();
     ctx.provide(drops.clone());
     let chat = ctx.props::<ChatProps>().chat.clone();
+    ctx.provide(SameBox::new(chat.taken.clone()));
     picture::looks_at_files_again(&chat);
     let reading = reading_of(&TranscriptProps {
       chat: chat.clone(),
@@ -166,11 +113,8 @@ impl Component for Chat {
       desk: Desk::of(ctx),
       drops,
       makes_worktree: ctx.memo(move || is_made_a_worktree(&chat)),
-      waiting: Part::new(),
-      asking: Part::new(),
-      runner: Part::new(),
-      refused: Part::new(),
-      goal: Part::new(),
+      message_box: ElementRef::new(),
+      begins: Begins::default(),
     }
   }
 
@@ -178,8 +122,10 @@ impl Component for Chat {
     let chat = ctx.props::<ChatProps>().chat.clone();
     let page = self.drops.on(Column::new().flex(1.0).min_width(0.0));
     if chat.number.get().is_none() {
-      return page.child(ctx.mount_keyed::<NewChat>("new", NewChatProps { chat }));
+      let begins = self.begins.clone();
+      return page.child(ctx.mount_keyed::<NewChat>("new", NewChatProps { chat, begins }));
     }
+    let began = self.begins.stood();
     let lines = TranscriptProps {
       chat: chat.clone(),
       helper: None,
@@ -190,6 +136,10 @@ impl Component for Chat {
       .opacity(if self.is_covered_whole.get() { 0.0 } else { 1.0 })
       .ref_element(self.desk.side.lines().clone())
       .child(ctx.mount_keyed::<Transcript>("lines", lines));
+    let lines_in_view = match &began {
+      Some(_) => comes_behind(ctx, lines),
+      None => lines,
+    };
     // A pane that lies over the chat covers this, and nothing below it.
     let in_sight = Column::new()
       .id("lines-in-sight")
@@ -203,6 +153,11 @@ impl Component for Chat {
     let runner = ctx.mount_keyed::<RunnerLine>("runner", RunnerLineProps { chat: chat.clone() });
     let refused = ctx.mount_keyed::<Refused>("refused", RefusedProps { chat: chat.clone() });
     let goal = ctx.mount_keyed::<GoalOfChat>("goal", GoalOfChatProps { chat: chat.clone() });
+    let message_box = Column::new()
+      .width(ALL)
+      .flex_shrink(1.0)
+      .ref_element(self.message_box.clone())
+      .child(ctx.mount_keyed::<MessageBox>("message-box", MessageBoxProps { chat: chat.clone() }));
     let below = Column::new()
       .width(ALL)
       .max_width(WIDEST)
@@ -211,18 +166,22 @@ impl Component for Chat {
       .background(Shade::Panel)
       .ref_element(self.below.clone())
       .on_wheel(self.reading.hears_wheel())
-      .child(self.waiting.holds(waiting))
-      .child(self.asking.holds(asking))
-      .child(self.runner.holds(runner))
-      .child(self.refused.holds(refused))
-      .child(self.goal.holds(goal))
-      .child(ctx.mount_keyed::<MessageBox>("message-box", MessageBoxProps { chat: chat.clone() }))
+      .child(waiting)
+      .child(asking)
+      .child(runner)
+      .child(refused)
+      .child(goal)
+      .child(message_box)
       .child(
         Column::new()
           .width(ALL)
           .padding_top(Space::Sm)
           .child(ctx.mount_keyed::<UnderBox>("under-box", UnderBoxProps { chat })),
       );
+    let below = match &began {
+      Some(began) => glides("below", began.message_box, &self.message_box, below),
+      None => below.into(),
+    };
     let below = Column::new()
       .width(ALL)
       .flex_shrink(1.0)
@@ -230,22 +189,29 @@ impl Component for Chat {
       .padding_horizontal(BESIDE)
       .hit_test(HitTestBehavior::ContentOnly)
       .child(below);
-    let over = Column::new()
-      .size(ALL, ALL)
-      .hit_test(HitTestBehavior::ContentOnly)
-      .child(in_sight)
-      .child(below);
-    let lines = Stack::new()
-      .width(ALL)
-      .flex(1.0)
-      .min_height(0.0)
-      .child(lines)
-      .child(over);
+    let over = Column::new().size(ALL, ALL).hit_test(HitTestBehavior::ContentOnly);
+    // The box is seen around its place while it glides there, also where the details now stand beside the page.
+    let (page, below, over) = match &began {
+      Some(_) => (
+        page.overflow_visible(),
+        below.overflow_visible(),
+        over.overflow_visible(),
+      ),
+      None => (page, below, over),
+    };
+    let lines = Stack::new().width(ALL).flex(1.0).min_height(0.0);
+    let lines = match &began {
+      Some(_) => lines.overflow_visible(),
+      None => lines,
+    };
+    let lines = lines.child(lines_in_view).child(over.child(in_sight).child(below));
     let makes_worktree = self.makes_worktree.get();
     let makes_worktree = makes_worktree.then(|| {
       let chat = ctx.props::<ChatProps>().chat.clone();
       ctx.mount_keyed::<MakesWorktree>("makes-worktree", MakesWorktreeProps { chat })
     });
-    page.with_children(makes_worktree).child(lines)
+    let heading = began.and_then(|began| began.heading);
+    let heading = heading.map(|(name, at)| fades_away("heading", at, begins(&Words::of(ctx), &name)));
+    page.with_children(makes_worktree).child(lines).with_children(heading)
   }
 }

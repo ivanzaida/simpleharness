@@ -102,6 +102,10 @@ fn stand(chat: &OpenChat) -> Arc<Truth<Stand, View>> {
   stand.clone()
 }
 
+pub fn show_what_waited(chat: &OpenChat) {
+  stand(chat).change(|_| {});
+}
+
 /// Only an effect calls this, so it never runs twice at once. Everybody else asks for it with `show_again`.
 pub fn show(known: &Known, place: Place, first_project: Option<String>) {
   known.0.open.again.get();

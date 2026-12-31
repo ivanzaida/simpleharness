@@ -15,6 +15,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::notice::{failed, working};
 use simpleharness_ui::theme::Space;
 
+use crate::chat::comes::{comes, moves_for_the_reader};
 use crate::crashed::{AsksToReport, AsksToReportProps, Crashed};
 use crate::desk::Desk;
 use crate::errand::Errand;
@@ -104,11 +105,13 @@ impl Component for RunnerLine {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let crash = asks_or_crashed(ctx, &self.desk);
+    let stands = notice(ctx, self.stands.get(), "closing.runner_again");
+    let moves = moves_for_the_reader(&ctx.props::<RunnerLineProps>().chat);
     Column::new()
       .width(ALL)
-      .spacing(Space::Sm)
-      .with_children(asks_or_crashed(ctx, &self.desk))
-      .with_children(notice(ctx, self.stands.get(), "closing.runner_again"))
+      .child(comes("crash", crash, moves))
+      .child(comes("stands", stands, moves))
   }
 }
 

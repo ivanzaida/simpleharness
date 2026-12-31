@@ -919,7 +919,7 @@ fn panes_give_the_focus_back_when_what_they_propose_is_answered() {
   assert_eq!(screen.focus().as_deref(), Some("proposed-change"));
   screen.wait(Duration::from_millis(500));
   screen.key("Ctrl+Enter");
-  screen.until("it is answered", |screen| !screen.is_there("approval"));
+  screen.until_gone("approval");
   screen.settle();
   assert!(screen.is_there("close-proposed"));
   assert_eq!(asked(&screen), before + 1, "nothing in the pane hears what they type");

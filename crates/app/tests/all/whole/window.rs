@@ -354,7 +354,10 @@ impl Window {
     self.reads("approval");
     let asked = self.asked();
     answers(self);
-    self.until("the question is answered", |own| own.asked() != asked);
+    self.until("the question is answered", |own| {
+      let next = own.asked();
+      next != asked && (next.is_some() || !own.is_there("approval"))
+    });
   }
 
   fn asked(&self) -> Option<u64> {
