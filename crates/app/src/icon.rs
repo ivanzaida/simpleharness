@@ -34,7 +34,6 @@ pub fn at(scale: f32) -> &'static Drawn {
 }
 
 pub fn give_to(window: &Window) {
-  // A handle says for ever what the scale was when it was taken.
   let window = window.handle();
   match at(window.info().scale_factor).icon() {
     Ok(icon) => window.set_icon(icon),

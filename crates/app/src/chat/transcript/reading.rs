@@ -381,7 +381,7 @@ impl Reading {
     Some(kept.rows.get(&line.to_string())?.element.clone())
   }
 
-  /// lurq leaves an element that is gone attached for a while, with the bounds that it had. Its place can be taken by then.
+  /// By its number, for a row with the same name can have come by then.
   pub fn row_leaves(&self, name: &str, number: u64) {
     let mut kept = self.lock();
     if kept.rows.get(name).is_some_and(|row| row.number == number) {

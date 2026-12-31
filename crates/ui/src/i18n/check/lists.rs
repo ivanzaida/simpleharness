@@ -5,6 +5,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("app/src/chat/approval/words.rs", &["PowerShell"]),
   ("app/src/chat/transcript.rs", &["{chat} waits"]),
   ("app/src/chat/transcript/lines.rs", &["bottom", "covered", "lines"]),
+  ("app/src/chats/menu.rs", &["R", "A", "D"]),
   (
     "app/src/frame/shortcuts.rs",
     &["Ctrl+N", "Ctrl+K", "Ctrl+,", "BrowserBack", "BrowserForward", "F6"],
@@ -60,6 +61,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     "app/src/side/browser.rs",
     &["Ctrl+Enter", "Ctrl+V", "Ctrl+Shift+V", "Shift+Insert", "Ctrl+X"],
   ),
+  ("app/src/sidebar/project.rs", &["N", "S"]),
   (
     "app/src/start.rs",
     &["simpleharness (practice)", "Library/Application Support"],
