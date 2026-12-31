@@ -180,8 +180,11 @@ async fn later_message_begins_a_turn_at_its_time() {
       .clone()
       .all(|entry| entry.planned_by.is_none() && entry.was_planned)
   );
-  assert_eq!(said.count(), 2);
+  assert_eq!(said.clone().count(), 2);
   assert_eq!(last_words(&agent)[1], "Look at the log.");
+  let goes_last = said.last().unwrap().at;
+  runner.is_quiet().await;
+  assert_eq!(runner.chats.listed(chat.id()).await.unwrap().written, goes_last);
 }
 
 #[tokio::test]
@@ -742,6 +745,9 @@ async fn later_message_of_an_agent_brings_the_person_no_words_that_are_not_their
   shown.until_ended(2).await;
   let title = async || runner.chats.listed(chat.id()).await.unwrap().title;
   assert_eq!(title().await, "", "it would be found by words that nobody has written");
+  runner.is_quiet().await;
+  let written = runner.chats.listed(chat.id()).await.unwrap().written;
+  assert_eq!(written, shown.entries[0].at, "only the first is of the person");
   chat.say(message("Mend it."), by("Codex", &agent)).await.unwrap();
   shown.until_ended(3).await;
   assert_eq!(title().await, "Mend it.");

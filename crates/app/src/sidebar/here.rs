@@ -150,6 +150,12 @@ impl Asked {
     last.map(|(chat, _)| chat)
   }
 
+  pub fn is_waited_for(&self) -> bool {
+    self
+      .last
+      .with_untracked(|last| last.is_some_and(|(_, number)| self.is_news(number)))
+  }
+
   pub fn last_for(&self, ctx: &mut Ctx, chat: ChatId) -> Memo<u64> {
     let last = self.last.clone();
     ctx.memo(move || last.with(|last| last.filter(|(of, _)| *of == chat).map_or(0, |(_, number)| number)))

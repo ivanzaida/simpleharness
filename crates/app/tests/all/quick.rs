@@ -220,8 +220,8 @@ fn quick_200_chats_are_no_more_to_go_through_than_fit_into_the_sidebar() {
   let sizes = [Size { chats: 0, ..MANY }, MANY];
   let moves = |_: &Stage, screen: &mut Screen| screen.hover("message-text");
   let [none, many] = costs(sizes, &nothing, &moves).map(|cost| cost.nodes_in_tree);
-  // 21 rows of 16.
-  assert!(none > 0 && many <= none + 340, "{none} without them, {many} with them");
+  // 21 rows of 19.
+  assert!(none > 0 && many <= none + 400, "{none} without them, {many} with them");
 }
 
 #[test]

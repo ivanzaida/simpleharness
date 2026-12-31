@@ -19,7 +19,7 @@ use simpleharness_ui::sidebar::{self, Pressed, Shows, WIDTH};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::update::Line;
 
-use self::filed::{Filed, Files, most_urgent};
+use self::filed::{Filed, Files, Pointed, most_urgent};
 use self::here::Here;
 use self::onward::Onward;
 use self::project::{ListedProject, ProjectProps};
@@ -55,8 +55,21 @@ impl Component for Sidebar {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     let (settings, chats) = (desk.known.settings().clone(), desk.known.chats().clone());
-    let files: Files =
-      ctx.memo(move || settings.with(|settings| chats.with(|chats| Arc::new(Filed::of(settings, chats)))));
+    let pointed = Pointed::nowhere();
+    ctx.provide(pointed.clone());
+    let files: Files = {
+      let before: Ref<Option<Arc<Filed>>> = Ref::new(None);
+      ctx.memo(move || {
+        let at = pointed.at();
+        let now = settings.with(|settings| chats.with(|chats| Filed::of(settings, chats)));
+        let now = Arc::new(match (before.get(), at) {
+          (Some(before), Some(at)) => now.with_the_places_of(&before, &at),
+          _ => now,
+        });
+        before.set(Some(now.clone()));
+        now
+      })
+    };
     ctx.provide(files.clone());
     let is_archive = Signal::new(false);
     // Nobody would see it: a project that has just come mostly has no archived chats.

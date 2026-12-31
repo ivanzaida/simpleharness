@@ -416,8 +416,13 @@ movement stays where it is.
   down and up.
 - The pane with a proposed change opens by itself once and stays until the turn is over, you close it or open another one. A further
   change only changes what is in it.
-- Chats in the sidebar stand in the order in which you last wrote in them, or began them. What an agent does shows in the mark alone,
-  and under the pointer no row changes its place.
+- Chats in the sidebar stand in the order in which you last wrote in them, or began them. A message that waits counts from when you sent
+  it, a planned one of yours once it goes. What agents, helpers and other chats write changes no order: it shows in the mark and in the time
+  beside the chat, which is still that of the last thing that happened there. So a chat can say "now" below one that says "2h".
+- The chats of the project under the pointer keep their order until the pointer leaves it. Only a chat that begins or goes moves them then.
+- A chat that takes another place there glides to it with `motion::takes_a_place`, a new one opens its line and one that is gone folds it.
+  A project folds with `motion::unfolds`, and "Show more" and "Show less" go up and down with `motion::reaches`. A chat that you open
+  from elsewhere, in a project that is folded or behind "Show more", is there at once, for the list scrolls to it.
 - The message box of a new chat is as wide as that of any other, and glides down as the first message goes.
 - At once are what one types, another chat or page, tooltips, search, another theme and the size of the window. A dialog is there at
   once, only the dark behind it fades.

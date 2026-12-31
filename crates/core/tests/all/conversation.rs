@@ -2690,6 +2690,73 @@ async fn conversation_list_is_followed_from_one_change_to_the_next() {
 }
 
 #[tokio::test]
+async fn conversation_list_knows_when_the_person_has_last_written() {
+  let runner = Runner::new().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let id = window.chat.id();
+  sidebar.see(id, |chat| chat.written == chat.begun).await;
+  clock_moves_on();
+  let agent = Script::new([
+    part(async |steps: Steps| {
+      clock_moves_on();
+      steps.send(text("Done.")).await;
+      Ok(())
+    }),
+  ]);
+  let entries = window.ask("Fix it.", by("Codex", &agent)).await;
+  let said = entries[0].at;
+  sidebar.see(id, |chat| chat.changed > said).await;
+  assert_eq!(sidebar.chats[&id].written, said);
+}
+
+#[tokio::test]
+async fn conversation_chats_from_before_know_when_the_person_has_last_written() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let (id, empty) = (window.chat.id(), runner.chat().await.id());
+  let agent = Script::new([part(async |steps: Steps| {
+    clock_moves_on();
+    steps.send(text(r#"{"what":{"said":"Not I."}}"#)).await;
+    Ok(())
+  })]);
+  clock_moves_on();
+  let said = window.ask(r#"Look at "what":{"step"."#, by("Codex", &agent)).await[0].at;
+  runner.is_quiet().await;
+  let entry = |number: u64, at: u64, planned_by: Option<&str>| {
+    let agent = planned_by.map(|agent| json!({"agent": agent}));
+    json!({"number": number, "at": at, "what": {"said": "Look."}, "planned_by": agent}).to_string()
+  };
+  let add = "INSERT INTO chat_entries VALUES (?, ?, ?)";
+  let last = window.last;
+  let planned = entry(last + 1, said + 1_000_000, Some("Codex"));
+  runner.look().execute(add, (id as i64, last as i64 + 1, planned)).unwrap();
+  let older = "ALTER TABLE chats DROP COLUMN written; PRAGMA user_version = 16;";
+  drop(window);
+  let look = runner.look();
+  let folder = {
+    let Runner { store, chats, folder } = runner;
+    drop(chats);
+    in_time(async {
+      while Arc::strong_count(&store) > 1 {
+        tokio::task::yield_now().await;
+      }
+    })
+    .await;
+    drop(store);
+    look.execute_batch(older).unwrap();
+    drop(look);
+    folder
+  };
+  let runner = Runner::on(folder).await;
+  let listed = runner.chats.listed(id).await.unwrap();
+  assert_eq!(listed.written, said);
+  assert!(listed.changed > said);
+  let empty = runner.chats.listed(empty).await.unwrap();
+  assert_eq!(empty.written, empty.begun);
+}
+
+#[tokio::test]
 async fn conversation_list_tells_of_a_turn_and_not_of_each_step() {
   let runner = Runner::new().await;
   let mut sidebar = Sidebar::new(&runner.chats).await;

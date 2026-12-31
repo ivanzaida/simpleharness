@@ -1,16 +1,41 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use lurq::core::Memo;
+use lurq::core::{Memo, Signal};
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::Shown;
 use simpleharness_link::settings::Settings;
 use simpleharness_ui::rows::Mark;
+use simpleharness_ui::signals::set;
 
 use crate::apart::Apart;
 use crate::known::Known;
 
 pub type Files = Memo<Arc<Filed>>;
+
+/// The project under the pointer, whose chats keep their places.
+#[derive(Clone)]
+pub struct Pointed(Signal<Option<Arc<str>>>);
+
+impl Pointed {
+  pub fn nowhere() -> Self {
+    Self(Signal::new(None))
+  }
+
+  pub fn at(&self) -> Option<Arc<str>> {
+    self.0.get()
+  }
+
+  pub fn comes_to(&self, folder: &str) {
+    set(&self.0, Some(folder.into()));
+  }
+
+  pub fn leaves(&self, folder: &str) {
+    if self.0.with_untracked(|at| at.as_deref() == Some(folder)) {
+      self.0.set(None);
+    }
+  }
+}
 
 #[derive(Debug, PartialEq)]
 pub struct Filed {
@@ -48,6 +73,16 @@ impl Filed {
     }
   }
 
+  pub fn with_the_places_of(mut self, before: &Self, folder: &str) -> Self {
+    let was = before.projects.iter().find(|own| own.folder == folder);
+    let is = self.projects.iter_mut().find(|own| own.folder == folder);
+    if let (Some(was), Some(is)) = (was, is) {
+      is.chats = in_the_places_of(&was.chats, &is.chats);
+      is.archived = in_the_places_of(&was.archived, &is.archived);
+    }
+    self
+  }
+
   pub fn chat(&self, id: ChatId) -> Option<&Arc<Shown>> {
     self.chats.get(&id)
   }
@@ -62,6 +97,21 @@ impl OfProject {
   pub fn listed(&self, is_archive: bool) -> &Arc<[ChatId]> {
     if is_archive { &self.archived } else { &self.chats }
   }
+}
+
+fn in_the_places_of(before: &[ChatId], now: &[ChatId]) -> Arc<[ChatId]> {
+  let there: HashSet<ChatId> = now.iter().copied().collect();
+  let known: HashSet<ChatId> = before.iter().copied().collect();
+  let mut places: Vec<ChatId> = before.iter().copied().filter(|chat| there.contains(chat)).collect();
+  let mut above = None;
+  for chat in now {
+    if !known.contains(chat) {
+      let at = above.and_then(|above| places.iter().position(|place| *place == above));
+      places.insert(at.map_or(0, |at| at + 1), *chat);
+    }
+    above = Some(*chat);
+  }
+  places.into()
 }
 
 pub fn most_urgent<'c>(known: &Known, chats: impl Iterator<Item = &'c Arc<Shown>>) -> Option<Mark> {

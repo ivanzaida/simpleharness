@@ -189,6 +189,12 @@ pub(super) struct ToSave {
 }
 
 impl ToSave {
+  pub fn last_of_the_person(&self) -> Option<u64> {
+    let letters = self.slots.iter().map(|slot| &slot.letter);
+    let own = letters.filter(|letter| letter.script.is_none() && letter.command != Some(Command::Compact));
+    own.filter_map(|letter| letter.sent_at).max()
+  }
+
   pub fn pictures_let_go(&self) -> impl Iterator<Item = String> {
     let pictures = self.gone.iter().flat_map(|(_, letter)| &letter.pictures);
     pictures.map(|picture| picture.name.clone())

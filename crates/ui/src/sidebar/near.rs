@@ -1,5 +1,6 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
+use std::sync::{Mutex, PoisonError};
 
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -7,12 +8,15 @@ use lurq::core::{ElementRef, Memo, Ref, Signal};
 use lurq::node::Element;
 
 use super::ALL;
+use crate::motion::{Shift, Shown, Unfolds, takes_a_place, unfolds};
 use crate::signals::Watching;
 use crate::theme::height;
 
 const ROWS_BETWEEN_RENDERS: f32 = 4.0;
 /// Tab goes on to the next one.
 const BESIDE: f32 = 1.0;
+/// Those before them have folded long ago.
+const MOST_GONE: usize = 8;
 
 #[derive(Clone)]
 pub(super) struct View(pub ElementRef);
@@ -23,6 +27,7 @@ pub struct Near {
   rows: Ref<usize>,
   near: Signal<Range<isize>>,
   kept: Memo<BTreeSet<usize>>,
+  order: Mutex<Order>,
   _watching: Watching,
 }
 
@@ -56,29 +61,135 @@ impl Near {
       rows,
       near,
       kept,
+      order: Mutex::default(),
       _watching: watching,
     }
   }
 
-  pub fn list(&self, rows: usize, mut row: impl FnMut(usize) -> Element) -> Column {
+  /// A `row` has to follow by itself what changes in it: it is asked for again, and taken only if it moves. Of `all` that there are, it
+  /// shows the first `most`. With another `most` it is at once as it is to be: see [`crate::motion::reaches`].
+  pub fn list(&self, all: &[u64], most: usize, mut row: impl FnMut(u64) -> Element) -> Column {
+    let rows = all.len().min(most);
     self.rows.set(rows);
     let (near, kept) = (self.near.get(), self.kept.get());
     // Tab comes in at the ends.
     let is_end = |place| place == 0 || place + 1 == rows;
     let is_built = |place: &usize| near.contains(&(*place as isize)) || kept.contains(place) || is_end(*place);
-    let (mut list, mut next) = (Column::new().width(ALL).ref_element(self.list.clone()), 0);
+    let mut order = self.order.lock().unwrap_or_else(PoisonError::into_inner);
+    let moves = order.becomes(all, most);
+    let list = Column::new().width(ALL).ref_element(self.list.clone());
+    let (mut list, mut next) = (list.with_children(order.gone_behind(None)), 0);
+    let mut built = HashMap::new();
     for place in (0..rows).filter(is_built) {
-      list = list.with_children(room_of(place - next)).child(row(place));
+      let number = all[place];
+      let shift = match moves.by.get(&number) {
+        Some(by) => Shift {
+          times: moves.times,
+          by: *by,
+        },
+        None => order.built.get(&number).copied().unwrap_or_default(),
+      };
+      let comes = moves.new.contains(&number).then(Shown::default);
+      let inside = unfolds("row", Some(row(number))).comes(comes);
+      list = list
+        .with_children(room_of(place - next))
+        .child(standing(number, shift, true, inside))
+        .with_children(order.gone_behind(Some(number)));
+      built.insert(number, shift);
       next = place + 1;
     }
+    order.built = built;
     list.with_children(room_of(rows - next))
   }
+}
+
+/// What stands in a list, by numbers that are given only once in it.
+#[derive(Default)]
+struct Order {
+  all: Vec<u64>,
+  most: usize,
+  is_known: bool,
+  /// With the last movement that each was told of, for it is heard only once.
+  built: HashMap<u64, Shift>,
+  gone: Vec<Gone>,
+  changes: u64,
+}
+
+struct Gone {
+  row: u64,
+  shift: Shift,
+  behind: Option<u64>,
+}
+
+#[derive(Default)]
+struct Moves {
+  times: u64,
+  new: BTreeSet<u64>,
+  by: HashMap<u64, f32>,
+}
+
+impl Order {
+  fn becomes(&mut self, all: &[u64], most: usize) -> Moves {
+    let shown = |all: &[u64], most: usize| all[..all.len().min(most)].to_vec();
+    let (before, now) = (shown(&self.all, self.most), shown(all, most));
+    let moves = self.is_known && self.most == most && before != now;
+    let is_known = std::mem::replace(&mut self.is_known, true);
+    (self.all, self.most) = (all.to_vec(), most);
+    if !moves {
+      if is_known && before != now {
+        self.gone.clear();
+      }
+      return Moves::default();
+    }
+    let (was, is): (BTreeSet<u64>, BTreeSet<u64>) = (before.iter().copied().collect(), now.iter().copied().collect());
+    let mut behind = None;
+    for row in &before {
+      if is.contains(row) {
+        behind = Some(*row);
+        continue;
+      }
+      for other in self.gone.iter_mut().filter(|other| other.behind == Some(*row)) {
+        other.behind = behind;
+      }
+      if let Some(shift) = self.built.get(row) {
+        self.gone.push(Gone {
+          row: *row,
+          shift: *shift,
+          behind,
+        });
+      }
+    }
+    self.gone.retain(|gone| !is.contains(&gone.row));
+    let too_many = self.gone.len().saturating_sub(MOST_GONE);
+    self.gone.drain(..too_many);
+    self.changes += 1;
+    let stayed = before.iter().filter(|row| is.contains(row));
+    let places: HashMap<u64, usize> = stayed.enumerate().map(|(place, row)| (*row, place)).collect();
+    let stay = now.iter().filter(|row| was.contains(row)).enumerate();
+    Moves {
+      times: self.changes,
+      new: is.difference(&was).copied().collect(),
+      by: stay
+        .map(|(place, row)| (*row, (places[row] as f32 - place as f32) * height::LINE))
+        .filter(|(_, by)| *by != 0.0)
+        .collect(),
+    }
+  }
+
+  fn gone_behind(&self, row: Option<u64>) -> impl Iterator<Item = Element> {
+    let gone = self.gone.iter().filter(move |gone| gone.behind == row);
+    gone.map(|gone| standing(gone.row, gone.shift, false, unfolds("row", None)))
+  }
+}
+
+fn standing(row: u64, shift: Shift, is_there: bool, inside: Unfolds) -> Element {
+  takes_a_place(&row.to_string(), shift, u64::from(is_there), inside)
 }
 
 fn in_view(view: &ElementRef, list: &ElementRef, rows: usize) -> Range<isize> {
   let top = view.y() - list.y();
   // A row in which a name is written says below what is wrong with it.
-  let higher = list.height() - rows as f32 * height::LINE;
+  let higher = (list.height() - rows as f32 * height::LINE).max(0.0);
   let first = (top - higher) / height::LINE - BESIDE;
   let last = (top + view.height()) / height::LINE + BESIDE;
   let place = |steps: f32| (steps * ROWS_BETWEEN_RENDERS) as isize;

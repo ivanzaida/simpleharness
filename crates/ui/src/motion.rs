@@ -188,6 +188,12 @@ impl Pixels {
     *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Measures::of(window);
   }
 
+  /// A part of a pixel would have all that stands after it tremble.
+  fn whole(&self, long: f32) -> f32 {
+    let scale = self.get().scale;
+    (long * scale).round() / scale
+  }
+
   fn get(&self) -> Measures {
     *self.0.lock().unwrap_or_else(PoisonError::into_inner)
   }
@@ -232,7 +238,7 @@ impl Way {
     let part = (leg.passed.as_secs_f64() / leg.lasts.as_secs_f64()).min(1.0);
     self.shown = leg.from + (self.goal - leg.from) * STANDARD.evaluate(part) as f32;
     // lurq has a view whose end is a pixel away go there, and back in the next frame.
-    let is_as_good_as_gone = !leg.passed.is_zero() && self.goal == 0.0 && self.shown <= 1.0;
+    let is_as_good_as_gone = !leg.passed.is_zero() && self.goal == 0.0 && self.shown.abs() <= 1.0;
     if part >= 1.0 || is_as_good_as_gone {
       self.shown = self.goal;
       self.leg = None;
@@ -295,14 +301,8 @@ impl Moved {
     self.room.is_attached() && at.y <= self.most_that_is_seen() && at.y + at.height >= 0.0
   }
 
-  /// A part of a pixel would have all that stands after it tremble.
-  fn whole_pixels(&self, long: f32) -> f32 {
-    let scale = self.pixels.get().scale;
-    (long * scale).round() / scale
-  }
-
   fn takes(&self, long: f32) {
-    let long = Some(Dimension::Px(self.whole_pixels(long)));
+    let long = Some(Dimension::Px(self.pixels.whole(long)));
     match self.side {
       Side::High => self.room.set_size(None, long),
       Side::Wide => self.room.set_size(long, None),
@@ -914,6 +914,182 @@ impl Component for Leaving {
             .with_children(inside),
         ),
       )
+  }
+}
+
+/// `by` is how far from here it was, and is heard once for each number of `times` but 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shift {
+  pub times: u64,
+  pub by: f32,
+}
+
+/// What is `inside` is taken anew only with another `version` or `shift`.
+pub fn takes_a_place(id: &str, shift: Shift, version: u64, inside: impl Into<Element>) -> Element {
+  let place = Place {
+    shift,
+    version,
+    inside: inside.into(),
+  };
+  Element::component_keyed::<Placed>(id, place)
+}
+
+#[derive(Clone)]
+struct Place {
+  shift: Shift,
+  version: u64,
+  inside: Element,
+}
+
+impl PartialEq for Place {
+  fn eq(&self, other: &Self) -> bool {
+    (self.shift, self.version) == (other.shift, other.version)
+  }
+}
+
+struct Placed {
+  way: Arc<Mutex<Way>>,
+  frames: FrameCallback,
+  heard: Mutex<u64>,
+  pixels: Pixels,
+}
+
+impl Component for Placed {
+  type Props = Place;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let (way, redraws) = (Arc::new(Mutex::<Way>::default()), ctx.signal(0_u32));
+    let theme = ctx.app_ref().theme().clone();
+    let frames = {
+      let way = way.clone();
+      ctx.on_frame(move |frame| {
+        let mut way = way.lock().unwrap_or_else(PoisonError::into_inner);
+        match theme.reduced_motion() {
+          true => *way = Way::default(),
+          false => way.passes(frame.delta),
+        }
+        let goes_on = way.leg.is_some();
+        drop(way);
+        redraws.update(|times| *times = times.wrapping_add(1));
+        goes_on
+      })
+    };
+    frames.cancel();
+    Self {
+      way,
+      frames,
+      heard: Mutex::default(),
+      pixels: ctx
+        .use_context::<Pixels>()
+        .expect("the outermost component provides what is around the page"),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Place { shift, inside, .. } = ctx.props::<Place>().clone();
+    let Shift { times, by } = shift;
+    let mut way = self.way.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut heard = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
+    if times != 0 && std::mem::replace(&mut *heard, times) != times && by != 0.0 && !ctx.reduced_motion() {
+      way.shown += by;
+      way.goes(0.0, TAKES_A_PLACE);
+      self.frames.start();
+    }
+    Column::new()
+      .width(ALL)
+      .overflow_visible()
+      .offset(0.0, self.pixels.whole(way.shown))
+      .child(inside)
+  }
+}
+
+/// What is `inside` has to stay whole until `on_there`, also where it is cut off to be less high. It goes to `high` each time that
+/// `times` is another one, and is else as high as what is in it.
+pub fn reaches(
+  id: &str,
+  times: u64,
+  high: f32,
+  inside: impl Into<Element>,
+  on_there: Arc<dyn Fn() + Send + Sync>,
+) -> Element {
+  let reach = Reach { times, high, on_there };
+  Element::component_with::<Reaching>(reach, vec![inside.into()]).key(id)
+}
+
+#[derive(Clone)]
+struct Reach {
+  times: u64,
+  high: f32,
+  on_there: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl PartialEq for Reach {
+  fn eq(&self, other: &Self) -> bool {
+    (self.times, self.high) == (other.times, other.high) && Arc::ptr_eq(&self.on_there, &other.on_there)
+  }
+}
+
+struct Reaching {
+  moved: Arc<Moved>,
+  frames: FrameCallback,
+  times: Mutex<Option<u64>>,
+  goal: Arc<Mutex<Option<f32>>>,
+}
+
+impl Component for Reaching {
+  type Props = Reach;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let (moved, goal) = (Moved::of(ctx, Side::High), Arc::new(Mutex::new(None::<f32>)));
+    let on_there = ctx.props::<Reach>().on_there.clone();
+    let frames = {
+      let (moved, goal) = (moved.clone(), goal.clone());
+      ctx.on_frame(move |frame| {
+        let goal = *goal.lock().unwrap_or_else(PoisonError::into_inner);
+        let goes_on = moved.passes(frame.delta, goal);
+        if !goes_on {
+          on_there();
+        }
+        goes_on
+      })
+    };
+    frames.cancel();
+    Self {
+      moved,
+      frames,
+      times: Mutex::default(),
+      goal,
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Reach { times, high, .. } = *ctx.props::<Reach>();
+    let before = self.times.lock().unwrap_or_else(PoisonError::into_inner).replace(times);
+    let mut goal = self.goal.lock().unwrap_or_else(PoisonError::into_inner);
+    if before.is_some_and(|before| before != times) {
+      let (now, most) = (self.moved.room.height(), self.moved.most_that_is_seen());
+      let is_still = ctx.reduced_motion() || !self.moved.is_in_view();
+      let to = high.min(now + most);
+      *goal = (!is_still).then_some(to);
+      let from = if is_still { high } else { now.min(high + most) };
+      self.moved.is_there();
+      self.moved.begins(from, to, if high > now { OPENS } else { FOLDS });
+      self.frames.start();
+    } else if let Some(goal) = &mut *goal {
+      *goal = high.min(self.moved.room.height() + self.moved.most_that_is_seen());
+    }
+    let room = Column::new().width(ALL).ref_element(self.moved.room.clone());
+    let room = match self.moved.moves() {
+      true => room.clip(),
+      false => room.overflow_visible(),
+    };
+    room.child(
+      Column::new()
+        .width(ALL)
+        .flex_shrink(0.0)
+        .overflow_visible()
+        .with_children(ctx.children().to_vec()),
+    )
   }
 }
 

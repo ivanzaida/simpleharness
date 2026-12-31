@@ -9,11 +9,11 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::motion::{
-  self, FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, TAKES_A_PLACE, folds_away, grows, room_above,
-  room_beside, unfolds,
+  self, FOLDS, Shift, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, TAKES_A_PLACE, folds_away, grows, reaches,
+  room_above, room_beside, takes_a_place, unfolds,
 };
 use simpleharness_ui::step::{Opens, State, step};
-use simpleharness_ui::theme::{Radius, Shade, Space, Type};
+use simpleharness_ui::theme::{Radius, Shade, Space, Type, height};
 
 use crate::pages::Page;
 use crate::show::{Shown, all, component, group};
@@ -24,6 +24,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 const COLUMN: f32 = 480.0;
 const NAME: f32 = 280.0;
 const HIGH: f32 = 96.0;
+const LINE: f32 = height::LINE;
 
 const TIMES: [(&str, Duration); 7] = [
   ("Goes, or answers the pointer", GOES),
@@ -64,6 +65,18 @@ fn draw(ctx: &mut Ctx) -> Element {
     ),
     part(ctx, "motion::room_beside", "The same to the side", Part::Beside),
     part(ctx, "motion::folds_away", "What is gone folds away once", Part::Away),
+    part(
+      ctx,
+      "motion::takes_a_place",
+      "Two lines change their places, as chats do in the sidebar",
+      Part::Places,
+    ),
+    part(
+      ctx,
+      "motion::reaches",
+      "A list shows more, and then less",
+      Part::Reaches,
+    ),
   ];
   Column::new()
     .width(ALL)
@@ -85,6 +98,8 @@ enum Part {
   Above,
   Beside,
   Away,
+  Places,
+  Reaches,
 }
 
 #[derive(Clone, PartialEq)]
@@ -92,6 +107,16 @@ struct Shows(Part);
 
 struct Tried {
   is_on: Signal<bool>,
+  times: Signal<u64>,
+  are_all_there: Signal<bool>,
+  on_there: Arc<dyn Fn() + Send + Sync>,
+}
+
+fn line(says: &str) -> Element {
+  Row::new()
+    .height(LINE)
+    .child(Text::new(says).variant(Type::Label))
+    .into()
 }
 
 fn sheet(says: &str, high: f32) -> Element {
@@ -109,16 +134,27 @@ impl Component for Tried {
   type Props = Shows;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let are_all_there = ctx.signal(false);
     Self {
       is_on: ctx.signal(false),
+      times: ctx.signal(0),
+      on_there: {
+        let all = are_all_there.clone();
+        Arc::new(move || all.set(false))
+      },
+      are_all_there,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (Shows(part), is_on) = (ctx.props::<Shows>().clone(), self.is_on.get());
     let turns = {
-      let is_on = self.is_on.clone();
-      move || is_on.update(|is_on| *is_on = !*is_on)
+      let (is_on, times, all) = (self.is_on.clone(), self.times.clone(), self.are_all_there.clone());
+      move || {
+        is_on.update(|is_on| *is_on = !*is_on);
+        times.update(|times| *times += 1);
+        all.set(true);
+      }
     };
     let distance = if is_on { 48.0 } else { 0.0 };
     let shown: Element = match part {
@@ -160,6 +196,21 @@ impl Component for Tried {
         .into()
       }
       Part::Away => Column::new().into(),
+      Part::Places => {
+        let mut lines = [("First", LINE), ("Second", -LINE)];
+        if is_on {
+          lines = [("Second", LINE), ("First", -LINE)];
+        }
+        let times = self.times.get();
+        let lines = lines.map(|(says, by)| takes_a_place(says, Shift { times, by }, 0, line(says)));
+        Column::new().width(ALL).with_children(lines).into()
+      }
+      Part::Reaches => {
+        let lines = if is_on || self.are_all_there.get() { 6 } else { 2 };
+        let list = Column::new().width(ALL).with_children((0..lines).map(|_| line("A line")));
+        let high = if is_on { 6.0 } else { 2.0 } * LINE;
+        reaches("it", self.times.get(), high, list, self.on_there.clone())
+      }
     };
     let column = Column::new().width(ALL).overflow_visible();
     if part == Part::Step {

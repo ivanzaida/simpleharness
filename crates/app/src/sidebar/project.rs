@@ -11,12 +11,14 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::menu::{Handle, Menu, item, menu};
+use simpleharness_ui::motion::{reaches, unfolds};
 use simpleharness_ui::rows::{Mark, ProjectRow, button, sidebar_link};
 use simpleharness_ui::sidebar::Near;
-use simpleharness_ui::theme::Space;
+use simpleharness_ui::signals::set;
+use simpleharness_ui::theme::{Space, height};
 
 use super::chat::{ListedChat, WithFocusOrName};
-use super::filed::{Files, most_urgent};
+use super::filed::{Files, Pointed, most_urgent};
 use super::here::{Here, Row};
 use super::onward::Onward;
 use crate::desk::Desk;
@@ -36,18 +38,17 @@ pub struct ProjectProps {
   pub is_archive: bool,
 }
 
-#[derive(Clone)]
-struct ProjectWithChats(ElementRef);
-
 pub struct ListedProject {
   desk: Desk,
   layout: Option<Layout>,
   folded: Memo<Option<(usize, Option<Mark>)>>,
   hides_open: Memo<bool>,
-  place: ElementRef,
   menu: Handle,
   was_menu_open: Ref<bool>,
   on_click: Arc<dyn Fn() + Send + Sync>,
+  here: Here,
+  pointed: Pointed,
+  folder: String,
 }
 
 impl Component for ListedProject {
@@ -59,6 +60,7 @@ impl Component for ListedProject {
     let files = ctx.use_context::<Files>().expect("the sidebar provides them");
     let here = ctx.use_context::<Here>().expect("the sidebar provides it");
     let folds = folds(&desk, &here, is_archive);
+    let own = folder.clone();
     let folded = {
       let (known, folder, folds) = (desk.known.clone(), folder.clone(), folds.clone());
       ctx.memo(move || {
@@ -72,7 +74,7 @@ impl Component for ListedProject {
       })
     };
     let hides_open = {
-      let (folder, folded) = (folder.clone(), folded.clone());
+      let (here, folder, folded) = (here.clone(), folder.clone(), folded.clone());
       ctx.memo(move || {
         let is_folded = folded.with(Option::is_some);
         let is_in = |row: &Arc<Row>| row.project == folder && row.is_archived == is_archive;
@@ -83,17 +85,17 @@ impl Component for ListedProject {
       let folded = folded.clone();
       Arc::new(move || projects::fold_in(&folds, &folder, folded.with(Option::is_none)))
     };
-    let place = ElementRef::new();
-    ctx.provide(ProjectWithChats(place.clone()));
     Self {
       layout: ctx.use_context::<Layout>(),
       desk,
       folded,
       hides_open,
-      place,
       menu: Handle::new(ctx),
       was_menu_open: ctx.create_ref(false),
       on_click,
+      here,
+      pointed: ctx.use_context::<Pointed>().expect("the sidebar provides it"),
+      folder: own,
     }
   }
 
@@ -123,15 +125,25 @@ impl Component for ListedProject {
     };
     self.was_menu_open.update(|was_open| *was_open |= is_menu_open);
     let menu = self.was_menu_open.get().then(|| self.menu(&words, &id, &props.folder));
+    let folder = props.folder.clone();
     let chats = folded
       .is_none()
       .then(|| ctx.mount_keyed::<ChatsOfProject>("chats", props));
+    // Whoever is led to a chat needs its row where it will be: nothing scrolls to what is still folded.
+    let chats = unfolds("unfolds", chats).moves(!self.here.asked().is_waited_for());
+    let (comes, leaves) = (self.pointed.clone(), self.pointed.clone());
+    let left = folder.clone();
     Column::new()
       .width(ALL)
-      .ref_element(self.place.clone())
+      .on_mouse_enter(move || comes.comes_to(&folder))
+      .on_mouse_leave(move || leaves.leaves(&left))
       .child(heading.with_open_menu(is_menu_open))
-      .with_children(chats)
+      .child(chats)
       .with_children(menu)
+  }
+
+  fn on_unmounted(&self) {
+    self.pointed.leaves(&self.folder);
   }
 }
 
@@ -191,10 +203,16 @@ struct ChatsOfProject {
   chats: Memo<Arc<[ChatId]>>,
   least_with_shown: Memo<usize>,
   most: Signal<usize>,
+  /// So many are there until the list has folded.
+  folds_from: Signal<usize>,
+  turns: Signal<u64>,
+  first_new: Ref<Option<ChatId>>,
+  on_there: Arc<dyn Fn() + Send + Sync>,
   near: Near,
   has_shrunk: Ref<bool>,
   onward: Onward,
-  whole: ProjectWithChats,
+  /// As high as the project will be, for it folds only from now on.
+  folded: ElementRef,
   more: ElementRef,
 }
 
@@ -221,6 +239,18 @@ impl Component for ChatsOfProject {
     let with_focus_or_name = WithFocusOrName(Signal::new(BTreeSet::new()));
     ctx.provide(with_focus_or_name.clone());
     let most = Signal::new(FIRST);
+    let (folds_from, first_new) = (Signal::new(0), Ref::new(None));
+    let on_there = {
+      let (folds_from, first_new, asked) = (folds_from.clone(), first_new.clone(), here.asked().clone());
+      Arc::new(move || {
+        set(&folds_from, 0);
+        let led_to = first_new.get();
+        first_new.set(None);
+        if let Some(first_new) = led_to {
+          asked.asks_for(first_new);
+        }
+      })
+    };
     let are_kept = {
       let (chats, onward) = (chats.clone(), onward.clone());
       move || {
@@ -244,10 +274,14 @@ impl Component for ChatsOfProject {
       chats,
       least_with_shown,
       most,
+      folds_from,
+      turns: Signal::new(0),
+      first_new,
+      on_there,
       near,
       has_shrunk: Ref::new(false),
       onward,
-      whole: ctx.use_context::<ProjectWithChats>().expect("the project provides it"),
+      folded: ElementRef::new(),
       more: ElementRef::new(),
     }
   }
@@ -257,12 +291,13 @@ impl Component for ChatsOfProject {
     let folder = ctx.props::<ProjectProps>().folder.clone();
     let (chats, least_with_shown, most) = (self.chats.get(), self.least_with_shown.get(), self.most.get());
     if self.has_shrunk.get() {
-      ctx.scroll_into_view(&self.whole.0);
+      ctx.scroll_into_view(&self.folded);
       ctx.focus(&self.more);
     }
     let hidden = chats.len().saturating_sub(most);
     let more = (hidden > 0).then(|| {
       let (shown, onward, first_new) = (self.most.clone(), self.onward.clone(), chats[most]);
+      let (turns, leads_to) = (self.turns.clone(), self.first_new.clone());
       sidebar_link("chevron-down", &words.t("common.show_more"))
         .detail(&*words.number(hidden))
         .id(format!("project-{folder}-show-more"))
@@ -270,25 +305,40 @@ impl Component for ChatsOfProject {
         .ref_element(self.more.clone())
         .on_click(move |_| {
           onward.leads_to(first_new);
+          leads_to.set(Some(first_new));
           shown.update(|most| *most += MORE);
+          turns.update(|turns| *turns += 1);
         })
     });
     let less = (chats.len().min(most) > least_with_shown).then(|| {
-      let (most, has_shrunk) = (self.most.clone(), self.has_shrunk.clone());
+      let (shown, has_shrunk) = (self.most.clone(), self.has_shrunk.clone());
+      let (turns, folds_from, first_new) = (self.turns.clone(), self.folds_from.clone(), self.first_new.clone());
       sidebar_link("chevron-up", &words.t("common.show_less"))
         .id(format!("project-{folder}-show-less"))
         .key("less")
         .on_click(move |_| {
           has_shrunk.set(true);
-          most.set(least_with_shown);
+          first_new.set(None);
+          folds_from.set(most);
+          shown.set(least_with_shown);
+          turns.update(|turns| *turns += 1);
         })
     });
-    let list = self.near.list(chats.len().min(most), |place| {
-      let chat = chats[place];
+    let list = self.near.list(&chats, most.max(self.folds_from.get()), |chat| {
       ctx.mount_keyed::<ListedChat>(&chat.to_string(), chat)
     });
+    let high = chats.len().min(most) as f32 * height::LINE;
+    let list = reaches("list", self.turns.get(), high, list, self.on_there.clone());
+    let with_its_lines = height::LINE + high + if more.is_some() { height::LINE } else { 0.0 };
+    let folded = Column::new()
+      .absolute_position(0.0, -height::LINE)
+      .size(0.0, with_its_lines)
+      .pointer_events_none()
+      .ref_element(self.folded.clone());
     Column::new()
       .width(ALL)
+      .overflow_visible()
+      .child(folded)
       .child(list)
       .with_children(more)
       .with_children(less)

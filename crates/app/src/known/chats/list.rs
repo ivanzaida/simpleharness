@@ -104,7 +104,7 @@ impl List {
       .filter(is_seen)
       .map(|(_, shown)| shown.clone())
       .collect();
-    chats.sort_by_key(|shown| Reverse((shown.chat.changed, shown.chat.id)));
+    chats.sort_by_key(|shown| Reverse((shown.chat.written.max(shown.chat.begun), shown.chat.id)));
     self.chats = chats.into();
   }
 
