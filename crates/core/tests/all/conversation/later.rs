@@ -1013,7 +1013,11 @@ async fn later_message_that_nobody_has_allowed_is_not_read_in_a_turn_of_one_that
     for _ in 0..20 {
       alone.hears_of_a_task().await;
     }
-    assert_eq!(looks(&chat, &nth_time(0)).await, !has_goal, "a goal at work goes on already");
+    assert_eq!(
+      looks(&chat, &nth_time(0)).await,
+      !has_goal,
+      "a goal at work goes on already"
+    );
     begins_next(&chat, alone.by()).await;
     let goes = if has_goal { Goes::AfterStep } else { after("Codex") };
     alone.shown.until_waiting(&[("Not allowed.", goes)]).await;
