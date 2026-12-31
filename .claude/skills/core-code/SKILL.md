@@ -99,7 +99,8 @@ rule here prevents one of those and says why, so that you can judge a case it do
 - Each test has its own temporary folder; they run at the same time.
 - All tests of the core are one program, `tests/all/`. In its `support/` are a scripted model, a stand-in for our tool server,
   a door (`door`) and a project with files, log and tools (`project::Project`).
-- A fixed fault gets a test that fails without the fix.
+- A fixed fault gets a test that fails without the fix: a case of the test that holds its rule, if there is one. See "Tests" in
+  `AGENTS.md`.
 
 ## Before you call it done
 

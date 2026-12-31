@@ -417,6 +417,119 @@ fn motion_fades_in_place_over_what_comes() {
   }
 }
 
+const FRAME: Duration = Duration::from_millis(16);
+
+fn wrapped(is_open: bool) -> (Screen, Signal<bool>) {
+  let long = "All that is said here takes one line more once there is less room for it. ".repeat(8);
+  between(SIZE, is_open, move |_, is_open| {
+    let inside = is_open.then(|| Text::new(&long).id("inside").width(ALL).into());
+    unfolds("it", inside).into()
+  })
+}
+
+#[test]
+fn motion_of_what_unfolds_goes_on_to_the_end_that_another_width_gives() {
+  let (begins, goes_on) = (OPENS / 4, OPENS / 8);
+  for wide in [300, 800] {
+    let (mut alone, is_open) = wrapped(false);
+    turns(&mut alone, &is_open, true);
+    alone.after(begins);
+    let alone_before = room_between(&mut alone);
+    alone.after(goes_on);
+    let alone_then = room_between(&mut alone);
+    alone.rest();
+    let alone_part = (alone_then - alone_before) / (room_between(&mut alone) - alone_before);
+
+    let (mut screen, is_open) = wrapped(false);
+    turns(&mut screen, &is_open, true);
+    screen.after(begins);
+    let before = room_between(&mut screen);
+    screen.resize(wide, SIZE.1);
+    assert_eq!(room_between(&mut screen), before, "{wide}: it stays where it is");
+    let to = screen.bounds("inside").height;
+    screen.after(goes_on);
+    let then = room_between(&mut screen);
+    assert!(is_on_its_way(then, before, to), "{wide}: {then} from {before} to {to}");
+    let should = before + (to - before) * alone_part;
+    assert!((then - should).abs() <= 2.0, "{wide}: {then} and not {should}");
+    screen.after(OPENS - begins - goes_on);
+    assert_eq!(room_between(&mut screen), to, "{wide}: it takes no longer");
+    screen.draws_in(SECOND);
+    assert_eq!(room_between(&mut screen), to, "{wide}");
+    assert_eq!(screen.draws_in(SECOND), 0, "{wide}");
+  }
+}
+
+#[test]
+fn motion_of_what_folds_is_the_same_with_another_width() {
+  let (mut alone, alone_is_open) = wrapped(true);
+  let (mut screen, is_open) = wrapped(true);
+  turns(&mut alone, &alone_is_open, false);
+  turns(&mut screen, &is_open, false);
+  let mut on_its_way = 0;
+  for frame in 1..=9 {
+    alone.after(FRAME);
+    screen.after(FRAME);
+    let now = room_between(&mut screen);
+    assert_eq!(now, room_between(&mut alone), "frame {frame}");
+    screen.resize(SIZE.0 - 20 * frame, SIZE.1);
+    assert_eq!(room_between(&mut screen), now, "frame {frame}");
+    on_its_way += usize::from(now > 0.0);
+  }
+  assert!(on_its_way > 3, "{on_its_way}");
+  assert_eq!(room_between(&mut screen), 0.0);
+  screen.draws_in(SECOND);
+  assert_eq!(screen.draws_in(SECOND), 0);
+}
+
+#[test]
+fn motion_of_what_unfolds_ends_in_time_while_an_edge_of_the_window_is_dragged() {
+  let (mut screen, is_open) = wrapped(false);
+  turns(&mut screen, &is_open, true);
+  let mut before = 0.0;
+  let frames = OPENS.as_millis().div_ceil(FRAME.as_millis()) as u32;
+  for frame in 1..=frames {
+    screen.after(FRAME);
+    let now = room_between(&mut screen);
+    let whole = screen.bounds("inside").height;
+    if frame <= frames / 2 {
+      assert!(
+        now > before && now < whole,
+        "frame {frame}: {now} after {before} of {whole}"
+      );
+    }
+    assert!(now >= before, "frame {frame}: {now} after {before}");
+    if frame < frames {
+      screen.resize(SIZE.0 - 20 * frame, SIZE.1);
+      assert_eq!(
+        room_between(&mut screen),
+        now,
+        "frame {frame}: another width moves nothing"
+      );
+    }
+    before = now;
+  }
+  assert_eq!(before, screen.bounds("inside").height);
+  screen.resize(SIZE.0 - 20 * frames, SIZE.1);
+  screen.draws_in(SECOND);
+  assert_eq!(screen.draws_in(SECOND), 0);
+}
+
+#[test]
+fn motion_of_what_grows_ends_at_once_with_another_width() {
+  let long = "All that is said here takes one line more once there is less room for it. ".repeat(2);
+  let (mut screen, times) = between(SIZE, 1, move |_, times: usize| {
+    grows("it", Text::new(&long.repeat(times)).id("inside").width(ALL)).into()
+  });
+  let from = room_between(&mut screen);
+  turns(&mut screen, &times, 3);
+  screen.after(LINE_GROWS / 4);
+  let (now, to) = (room_between(&mut screen), screen.bounds("inside").height);
+  assert!(is_on_its_way(now, from, to), "{now} from {from} to {to}");
+  screen.resize(200, SIZE.1);
+  assert_eq!(room_between(&mut screen), screen.bounds("inside").height);
+}
+
 #[test]
 fn motion_of_what_grows_waits_for_no_window_that_gets_narrower() {
   let long = "All that is said here takes one line more once there is less room for it. ".repeat(4);
