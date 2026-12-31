@@ -1,36 +1,43 @@
-# Faults of lurq 0.90.0
+# Faults of lurq 0.90.2
 
-The faults listed for 0.89.0 are fixed in 0.90.0. The references below are to the source of `lurq` 0.90.0.
+The references below are to the source of `lurq` 0.90.2. `lurq_browser` 0.90.2 has the source of 0.90.0.
 
 ## What is still there
 
-Found with the older versions named below, and by reading still there in 0.90.0.
+### A list cuts what a row draws past its lower edge
 
-### A reference never says that its element is gone
+`VirtualizedList` puts each row into a `Column` of its own, which cuts what reaches out of it, also where the row and all in it are
+`overflow_visible()`. An app cannot reach that column.
 
-`ElementRef::is_attached` stays `true` once the element was laid out, also after it has left the tree, and `bounds` say where it was.
-Whoever asks it whether a row is still there, to lead the focus into it, leads it nowhere.
-
-Where: `attached` in `src/core/element_ref.rs` is set to `false` only by `detach_canvas` (line 246), so only for a canvas.
+Where: `let mut wrapper = Column::new()` in `src/components/virtualized_list.rs:1054`.
 
 ```rust
-let (is_there, row) = (Signal::new(true), ElementRef::new());
-let (shown, own) = (is_there.clone(), row.clone());
-let mut window = Window::of(200, 30, move |_| {
-  let row = shown.get().then(|| Row::new().size(10.0, 10.0).ref_element(own.clone()));
-  Column::new().with_children(row).into()
-});
-is_there.set(false);
-window.turn();
-assert!(!row.is_attached()); // today true
+// A row 20 high, in a list of several.
+let reaches_out = Row::new().absolute_position(0.0, 10.0).size(30.0, 30.0).background(RED);
+Row::new().height(20.0).overflow_visible().child(reaches_out) // the lower 20 of the 30 are not drawn
 ```
 
-Mend: `attached` to `false` as the element is taken out of the tree.
+Mend: a way to let rows draw past their edges, such as `.rows_overflow_visible()`. Until then a line has the room inside its own row.
+
+### A list with an estimate asks about every row whenever one item changes
+
+With `estimate_height`, each change of the items sums all rows up again from the first one, and asks for the estimate of each that was
+not measured, also of those whose items are the same. In a chat at work that is every change of its last line. A row that only changes
+its height asks about none any more.
+
+Where: `prefix_dirty_from(0)` in `change_items`, `src/components/virtualized_list/changes.rs`.
+
+```rust
+let list = VirtualizedList::new_shared(ctx, items.get()).estimate_height(move |_| { asked.fetch_add(1, Relaxed); 20.0 });
+// Of 10,000 rows only the last item is another one now: `asked` is 9,978.
+```
+
+Mend: keep the estimate of a row for as long as its item is the same.
 
 ## What `lurq_browser` is missing for agents
 
 Found while agents were let into the pages beside a chat. Paths are those of the crate `lurq_browser`. The first two were tried
-with WebView2 and 0.87.0, in a page with one password field in which a person has typed `Skerry-7731`; the code of 0.90.0 for them is the
+with WebView2 and 0.87.0, in a page with one password field in which a person has typed `Skerry-7731`; the code of 0.90.2 for them is the
 same. `desk` is a `Desk` with that page.
 
 ### An agent reads in a page while the person has it
@@ -127,7 +134,7 @@ Mend: set it back once another document has come. Until then the app writes `fal
 If a page's process ends and the browser does not bring the page back within ten seconds, the engine makes it anew in another view
 (`does_not_come` in `lurq_browser_engine`, `src/win/coming.rs`). That one runs the `start_scripts` again, but knows nothing of what the
 app has asked with `page.cdp`: scripts for each document in a world of their own, `Runtime.enable`. The journal has told only of the
-fall of `Part::Page`, after which all of this stays as a rule. Tried with 0.89.0, and read again in 0.90.0.
+fall of `Part::Page`, after which all of this stays as a rule. Tried with 0.89.0, and read again in 0.90.2.
 
 ```rust
 page.cdp("Page.addScriptToEvaluateOnNewDocument", json!({"source": "globalThis.isHere = true"})).await?;
@@ -157,7 +164,7 @@ Mend: let go of it with the last page of a temporary profile.
   but the documentation of `Text` does not say it.
 - A `ScrollArea` needs a height, and `.label(..)` for the keys: both are in its documentation
   (`src/ui/scroll_area.rs:121`, `:225`).
-- A dialog does not reach into the title bar: meant so (`src/app/runtime.rs:10515`); `WindowChrome::overlay` covers the
+- A dialog does not reach into the title bar: meant so (`src/app/runtime.rs:10542`); `WindowChrome::overlay` covers the
   bar.
 - A `HoverCard` without a title gives no description: it does not hold, its description alone is given
   (`src/ui/hover_card.rs:928`); only a card with neither has none.

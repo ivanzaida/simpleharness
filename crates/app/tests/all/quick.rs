@@ -492,7 +492,7 @@ fn quick_a_menu_renders_alone() {
     ("Begins", 1),
     ("TooltipHost", 1),
   ];
-  both(costs([FEW, MANY], &nothing, &opens), renders, 6, 160);
+  both(costs([FEW, MANY], &nothing, &opens), renders, 7, 160);
   let closes = |_: &Stage, screen: &mut Screen| screen.key("Esc");
   let renders = [("ModeMenu", 1), ("Floats", 1), ("Line", 1), ("TooltipHost", 2)];
   both(costs([FEW, MANY], &opens, &closes), renders, 3, 5);

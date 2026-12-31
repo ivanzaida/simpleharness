@@ -230,10 +230,6 @@ impl Reading {
     kept.heights.insert(line, height);
   }
 
-  pub fn heights(&self, tells: impl FnOnce(&HashMap<Key, f32>)) {
-    tells(&self.lock().heights);
-  }
-
   /// With another height than it had, a line that is not built yet would move all that stands below it.
   pub fn height(&self, line: Key) -> Option<f32> {
     self.lock().heights.get(&line).copied()
@@ -381,7 +377,7 @@ impl Reading {
     Some(kept.rows.get(&line.to_string())?.element.clone())
   }
 
-  /// lurq leaves an element that is gone attached for a while, with the bounds that it had. Its place can be taken by then.
+  /// By its number, for a row with the same name can have come by then.
   pub fn row_leaves(&self, name: &str, number: u64) {
     let mut kept = self.lock();
     if kept.rows.get(name).is_some_and(|row| row.number == number) {
