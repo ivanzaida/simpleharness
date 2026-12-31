@@ -92,9 +92,9 @@ fn menus(ctx: &mut Ctx) -> Shown {
       opens(ctx, "chat-menu", "Of a chat", |_, menu, _| {
         menu
           .width(LIST)
-          .items([item("Rename"), item("Archive")])
+          .items([item("Rename").icon("pencil"), item("Archive").icon("archive")])
           .separator()
-          .item(item("Delete"))
+          .item(item("Delete").icon("trash-2"))
       }),
     )
     .state(
@@ -121,7 +121,7 @@ fn menus(ctx: &mut Ctx) -> Shown {
         menu
           .width(LIST)
           .offset(Space::Sm.px(), Space::Md.px())
-          .items([item("Rename"), item("Archive")])
+          .items([item("Rename").icon("pencil"), item("Archive").icon("archive")])
       }),
     )
     .state(
@@ -153,10 +153,10 @@ fn items(ctx: &mut Ctx) -> Shown {
       opens(ctx, "working-menu", "Of a chat at work", |_, menu, _| {
         menu
           .width(LIST)
-          .item(item("Rename"))
-          .item(item("Archive").unavailable("still working"))
+          .item(item("Rename").icon("pencil"))
+          .item(item("Archive").icon("archive").unavailable("still working"))
           .separator()
-          .item(item("Delete"))
+          .item(item("Delete").icon("trash-2"))
       }),
     )
     .state(
