@@ -30,7 +30,7 @@ pub fn title_or_new(words: &Words, title: &str) -> Arc<str> {
 
 pub fn turns(reading: Option<&Reading>, element: &ElementRef, was_open: bool) {
   match reading {
-    Some(reading) if was_open => reading.folds(element),
+    Some(reading) if was_open => reading.stays(element, false),
     Some(reading) => reading.opens(element),
     None => {}
   }
