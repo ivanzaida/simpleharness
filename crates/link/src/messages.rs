@@ -20,7 +20,7 @@ use crate::project::{Folder, Found, Page, Surroundings};
 use crate::question::Who;
 use crate::runner::Talk;
 use crate::scripts::{ForWindow, Script, ScriptFolder};
-use crate::server::ServerStatus;
+use crate::server::{ServerStatus, Switches};
 use crate::settings::{Change, Settings};
 use crate::task::{Printed, Task};
 use crate::told::Told;
@@ -116,6 +116,15 @@ pub enum Ask {
   SignInToServer(String),
   CancelSignInToServer(String),
   SignOutOfServer(String),
+  /// For this chat alone. [`Change::SwitchServer`] is for all of them, and takes this back.
+  SwitchServer {
+    chat: ChatId,
+    server: String,
+    on: bool,
+  },
+  /// Those that are on in the chat that the window has not begun yet, so that they are connected. It takes the place of the last
+  /// one, and ends with the window.
+  ServersOfNewChat(Vec<String>),
 
   Folder(String),
   Surroundings(String),
@@ -169,11 +178,15 @@ pub enum Ask {
     project: String,
     /// Without one it is the mode that is set for new chats of this project.
     mode: Option<Mode>,
+    #[serde(default, skip_serializing_if = "Switches::is_empty")]
+    servers: Switches,
   },
   /// A script opening a draft has made no choice for future chats.
   BeginDraft {
     project: String,
     in_worktree: bool,
+    #[serde(default, skip_serializing_if = "Switches::is_empty")]
+    servers: Switches,
   },
   /// If nothing is left of the title on one line, the chat keeps the one it has.
   Rename {
@@ -202,6 +215,8 @@ pub enum Ask {
     mode: Option<Mode>,
     /// A commit, a branch or a tag. Without it, it is where the project is at when the first message makes the worktree.
     from: Option<String>,
+    #[serde(default, skip_serializing_if = "Switches::is_empty")]
+    servers: Switches,
   },
   LookAtWorktree(WorktreeId),
   /// That of the chat and those of its helpers. Deleting the chat takes all of them that no other chat has.

@@ -8,7 +8,7 @@ use simpleharness_link::chat::{ChatId, Listed, Now};
 use simpleharness_link::messages::Shown;
 use simpleharness_ui::signals::set;
 
-use super::Unsent;
+use super::{Marked, Unsent};
 use crate::known::changing::Changing;
 use crate::known::{Draft, Known, OpenChat};
 
@@ -337,6 +337,7 @@ impl List {
     Unsent {
       project_of_new: self.new.project.get_untracked().filter(|_| !in_new.is_empty()),
       in_new,
+      servers_of_new: Marked::default(),
       in_begun: begun.collect(),
       changing,
     }

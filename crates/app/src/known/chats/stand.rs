@@ -126,6 +126,9 @@ impl View {
     set(&chat.lines, told.lines);
     set(&chat.thinking, told.thinking);
     set(&chat.held, told.held);
+    // Before what is asked, for a pane goes on from the one to the other.
+    set(&chat.decided, told.decided);
+    set(&chat.turn, told.turn);
     set(&chat.asked, told.asked);
     set(&chat.who_helps, told.helpers.iter().map(WhoHelps::of).collect());
     set(&chat.helpers, told.helpers);

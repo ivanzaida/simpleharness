@@ -16,7 +16,7 @@ use simpleharness_ui::signals::{Truth, set, until};
 use tokio::sync::oneshot;
 
 use crate::known::connection::{No, another, asking, not_there, surely};
-use crate::known::{Known, Said, SignInTo, SigningIn, Trying, lock, remembered};
+use crate::known::{Known, Said, SignInTo, SigningIn, Trying, chats, lock, remembered};
 
 /// An answer can overtake the news that were told before it.
 const UNTIL_TOLD: Duration = Duration::from_secs(1);
@@ -482,6 +482,10 @@ fn settings(known: &Known) -> &Truth<Told, Arc<Settings>> {
 }
 
 pub fn told(known: &Known, new: Settings) {
+  let chosen = chats::marked(
+    &known.0.settings.get_untracked(),
+    chats::new_chat(known).chosen_servers.get_untracked(),
+  );
   let changed = settings(known).change(|told| told.take_and_find_changed(new));
   for account in changed.accounts {
     ask_again(known, &account);
@@ -489,6 +493,7 @@ pub fn told(known: &Known, new: Settings) {
   if !changed.servers.is_empty() {
     forget_why_not(known, &changed.servers);
   }
+  chats::switched_for_all(known, chosen);
   remembered::changed(known);
 }
 

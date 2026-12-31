@@ -64,6 +64,7 @@ enum LineAtWork {
 }
 
 struct Turn {
+  number: u64,
   by: Begun,
   at: u64,
   over: Option<Over>,
@@ -334,7 +335,7 @@ impl Lane {
     }
   }
 
-  pub fn begins(&mut self, by: &Begun, at: u64) {
+  pub fn begins(&mut self, number: u64, by: &Begun, at: u64) {
     self.cannot_be_tried();
     // Its end was lost.
     if self.turns.last().is_some_and(|turn| turn.over.is_none()) {
@@ -345,6 +346,7 @@ impl Lane {
     }
     self.ahead = Ahead::default();
     self.turns.push(Turn {
+      number,
       by: by.clone(),
       at,
       over: None,
@@ -352,6 +354,14 @@ impl Lane {
       plan: None,
       goes_on_after_check: false,
     });
+  }
+
+  pub fn turn(&self) -> Option<crate::story::Turn> {
+    let last = self.turns.last()?;
+    Some(crate::story::Turn {
+      number: last.number,
+      is_over: last.over.is_some(),
+    })
   }
 
   pub fn ends(&mut self, number: u64, at: u64, how: &Ended, can_be_tried: bool) {
