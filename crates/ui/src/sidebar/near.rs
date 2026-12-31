@@ -64,9 +64,14 @@ impl View {
     rows.ref_element(self.content.clone()).child(top)
   }
 
-  fn folds_above(&self, list: &ElementRef) -> f32 {
+  fn holds(&self, list: List) {
     let mut lists = self.lists.lock().unwrap_or_else(PoisonError::into_inner);
     lists.retain(|other| other.order.strong_count() > 0);
+    lists.push(list);
+  }
+
+  fn folds_above(&self, list: &ElementRef) -> f32 {
+    let lists = self.lists.lock().unwrap_or_else(PoisonError::into_inner);
     let above = lists
       .iter()
       .filter(|other| other.at.is_attached() && other.at.y() < list.y());
@@ -94,7 +99,7 @@ impl Near {
     // Where the list stands is known once it is laid out, which is still before anybody sees it.
     let (list, rows, near) = (ElementRef::new(), Ref::new(0), Signal::new(0..0));
     let (view, order) = (around.view.clone(), Arc::<Mutex<Order>>::default());
-    around.lists.lock().unwrap_or_else(PoisonError::into_inner).push(List {
+    around.holds(List {
       at: list.clone(),
       order: Arc::downgrade(&order),
     });
