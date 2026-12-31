@@ -6,7 +6,7 @@ use std::time::Duration;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{ElementRef, Memo, Signal};
+use lurq::core::{ElementRef, Memo, Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::at_work::{self as drawn, Does};
@@ -73,6 +73,8 @@ pub struct AtWorkLine {
   _asks: AbortOnDropHandle<()>,
   title: TitleNow,
   is_of_the_chat: bool,
+  reading: Option<Reading>,
+  pressed: Ref<Option<bool>>,
   element: ElementRef,
   on_press: Arc<dyn Fn() + Send + Sync>,
   on_link: Arc<dyn Fn(usize) + Send + Sync>,
@@ -89,8 +91,10 @@ impl Component for AtWorkLine {
       let of = of.clone();
       ctx.memo(move || of.work())
     };
+    let (pressed, look) = (Ref::new(None), ctx.app_ref().theme().clone());
     let on_press = {
       let (desk, of, shown, element) = (desk.clone(), of.clone(), shown.clone(), element.clone());
+      let (reading, pressed) = (reading.clone(), pressed.clone());
       Arc::new(move || {
         let (work, steps, leads_to) = {
           let shown = lock(&shown);
@@ -107,12 +111,14 @@ impl Component for AtWorkLine {
         }
         if steps.is_empty() {
           if let Some(thought) = of.chat.thinking.get_untracked().filter(|_| of.helper.is_none()) {
-            thought::toggle_live(&of.chat, &thought, reading.as_ref(), &element);
+            pressed.set(Some(!thought::is_open(&of.chat, &thought)));
+            thought::toggle_live(&of.chat, &thought, reading.as_ref(), &element, !look.reduced_motion());
           }
           return;
         }
         let Some(work) = work else { return };
         let was_open = is_unfolded(&of.chat, of.helper, &work);
+        pressed.set(Some(!was_open));
         if let Some(reading) = reading.as_ref().filter(|_| !was_open) {
           reading.opens(&element);
         }
@@ -155,6 +161,8 @@ impl Component for AtWorkLine {
       _asks: AbortOnDropHandle::new(asks),
       title: TitleNow::default(),
       is_of_the_chat: of.helper.is_none(),
+      reading,
+      pressed,
       element,
       on_press,
       on_link,
@@ -230,6 +238,8 @@ impl Component for AtWorkLine {
       let settings = self.desk.known.settings().get();
       Some(settings.account(&with.account)?.agent.name().into())
     });
+    let is_away = |reading: &Reading| reading.is_away().get_untracked();
+    let is_away = self.reading.as_ref().is_some_and(is_away);
     let line = drawn::AtWork {
       id: match of.helper {
         None => "at-work".into(),
@@ -245,6 +255,8 @@ impl Component for AtWorkLine {
       on_press: self.on_press.clone(),
       on_link: self.on_link.clone(),
       below,
+      moves: self.pressed.get() == Some(opens.is_open()) || !is_away,
+      words_pass_over: !is_away,
     };
     Column::new()
       .width(ALL)

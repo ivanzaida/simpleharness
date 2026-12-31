@@ -249,7 +249,7 @@ fn new_chat_goes_where_it_was_moved_once_its_message_comes_back() {
   stands_in(&screen, PHOTO_SORTER, TEXT, Mode::Write, "it came back");
   assert!(shown(&screen) == new);
   let begun = stage.asked(|ask| match ask {
-    Ask::Begin { project, mode } => Some((project.clone(), *mode)),
+    Ask::Begin { project, mode, .. } => Some((project.clone(), *mode)),
     _ => None,
   });
   assert_eq!(begun, [(FERRY_TIMES.to_owned(), Some(Mode::Autopilot))]);

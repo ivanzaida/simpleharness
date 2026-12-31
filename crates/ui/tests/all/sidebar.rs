@@ -8,15 +8,20 @@ use lurq::components::{Column, Row, Text};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
+use lurq::node::color::Color;
+use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::icon_button;
+use simpleharness_ui::marks::Colours;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::rows::{ChatRow, Mark, ProjectRow, button};
 use simpleharness_ui::screen::{time, written_with_ctrl, zone};
 use simpleharness_ui::sidebar::{Near, Pressed, Shows, Sidebar, WIDTH};
 use simpleharness_ui::signals::set;
+use simpleharness_ui::theme::Shade;
 use simpleharness_ui::update::{Line, Stands};
 
 use crate::controls::Paper;
+use crate::drawn::THEMES;
 use crate::support::Screen;
 
 const HEIGHT: f32 = 480.0;
@@ -113,6 +118,7 @@ fn chat_row(number: usize, name: &str) -> ChatRow {
     id: format!("chat-{number}").into(),
     name: name.to_owned(),
     mark: None,
+    agent: None,
     next_message: None,
     age: "3d".to_owned(),
     is_selected: false,
@@ -865,4 +871,165 @@ fn sidebar_builds_of_a_long_list_the_rows_near_the_view_and_those_it_keeps() {
   }
   assert_eq!(seen, 5, "it is at the top again");
   assert!(most_built <= 45, "{most_built}");
+}
+
+const AGENTS: [&str; 4] = ["Claude Code", "Codex", "DeepSeek", "OpenRouter"];
+
+fn at_work(number: usize, name: &str, agent: Option<&str>) -> ChatRow {
+  ChatRow {
+    mark: Some(Mark::Works),
+    agent: agent.map(Into::into),
+    ..chat_row(number, name)
+  }
+}
+
+/// `painted` gives a turned quad by its turned corner.
+fn middle(quad: &Quad) -> (f32, f32) {
+  let (right, down, turned) = (quad.width / 2.0, quad.height / 2.0, quad.transform);
+  let x = quad.x + turned.a * right + turned.c * down;
+  let y = quad.y + turned.b * right + turned.d * down;
+  (x, y)
+}
+
+fn quads(screen: &mut Screen, id: &str) -> Vec<Quad> {
+  let row = screen.bounds(id);
+  let mut quads = screen.painted();
+  quads.retain(|quad| {
+    let (x, y) = middle(quad);
+    quad.opacity > 0.0 && x >= row.x && (row.y..row.y + row.height).contains(&y)
+  });
+  quads
+}
+
+fn quarter(screen: &mut Screen, id: &str) -> Option<(Quad, Color)> {
+  quads(screen, id).into_iter().find_map(|quad| match &quad.content {
+    QuadContent::Svg { data } if quad.width == 20.0 => {
+      let colour = data.stroke_override()?;
+      Some((quad, colour))
+    }
+    _ => None,
+  })
+}
+
+#[test]
+fn sidebar_moves_nothing_sideways_when_one_end_of_a_chat_takes_the_place_of_another() {
+  let state = Signal::new(0);
+  let read = state.clone();
+  let mut stage = Stage::of(move |sidebar| {
+    let name = "Broken links on mobile ".repeat(4);
+    let row = |number| match read.get() {
+      0 => chat_row(number, &name),
+      1 => at_work(number, &name, Some("Codex")),
+      2 => at_work(number, &name, None),
+      state => ChatRow {
+        mark: Some(if state == 3 { Mark::Needs } else { Mark::New }),
+        ..chat_row(number, &name)
+      },
+    };
+    let next_message = Some(time("2026-03-12 18:30"));
+    let planned = ChatRow { next_message, ..row(0) };
+    Sidebar {
+      rows: vec![planned.into(), row(1).into()],
+      ..sidebar
+    }
+  });
+  let screen = &mut stage.screen;
+  let name = |screen: &mut Screen, id: &str| {
+    let texts = quads(screen, id).into_iter();
+    let mut names =
+      texts.filter(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text.starts_with("Broken")));
+    let name = names.next().expect("it has a name");
+    (name.x, name.x + name.width)
+  };
+  let row = screen.bounds("chat-1");
+  let stood = ["chat-0", "chat-1"].map(|id| name(screen, id));
+  let clock = screen.bounds("chat-0-next");
+  assert!(stood[0].1 <= clock.x && stood[1].1 <= row.x + row.width - 8.0 - 27.0 - 8.0);
+  for shown in 0..5 {
+    state.set(shown);
+    screen.settle();
+    assert_eq!(["chat-0", "chat-1"].map(|id| name(screen, id)), stood, "{shown}");
+    assert_eq!(screen.bounds("chat-0-next"), clock, "{shown}");
+    let ends = quads(screen, "chat-1");
+    let (right, half_way_down) = (row.x + row.width - 8.0, row.y + row.height / 2.0);
+    match shown {
+      0 => {
+        let age = ends
+          .iter()
+          .find(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text == "3d"));
+        let age = age.expect("it says how old it is");
+        assert_eq!((age.x + age.width, age.y + age.height / 2.0), (right, half_way_down));
+      }
+      2 => assert!(screen.text("chat-1").contains('\u{e10a}')),
+      _ => {
+        let size = if shown == 1 { 20.0 } else { 8.0 };
+        let marks: Vec<_> = ends
+          .iter()
+          .filter(|quad| (quad.width, quad.height) == (size, size))
+          .collect();
+        assert_eq!(marks.len(), if shown == 1 { 2 } else { 1 }, "{shown}");
+        for (x, y) in marks.into_iter().map(middle) {
+          let away = (x - right + 10.0).abs().max((y - half_way_down).abs());
+          assert!(away < 0.01, "{shown} is at {x}, {y}");
+        }
+        assert!(!screen.text("chat-1").contains("3d"), "it takes the place of the age");
+      }
+    }
+  }
+}
+
+#[test]
+fn sidebar_turns_a_ring_in_the_colour_of_the_agent_which_stands_still_without_motion() {
+  let mut stage = Stage::of(|sidebar| {
+    let rows = AGENTS.iter().enumerate();
+    Sidebar {
+      rows: rows
+        .map(|(number, agent)| at_work(number, "Last CSV row missing", Some(agent)).into())
+        .collect(),
+      ..sidebar
+    }
+  });
+  let screen = &mut stage.screen;
+  for theme in THEMES {
+    screen.theme.set(theme);
+    screen.settle();
+    for (number, agent) in AGENTS.iter().enumerate() {
+      let id = format!("chat-{number}");
+      let (_, colour) = quarter(screen, &id).expect("it has a ring");
+      assert_eq!(colour, Colours::of(agent, theme).agent, "{agent}, {theme:?}");
+      let edge = Shade::Edge.value(theme);
+      assert!(
+        quads(screen, &id).iter().any(|quad| quad.width == 20.0
+          && quad
+            .border
+            .is_some_and(|border| border.top.is_some_and(|line| line.color == edge))),
+        "{agent}, {theme:?}"
+      );
+    }
+  }
+  screen.theme.set(Theme::Dark);
+  screen.settle();
+  screen.hold_still();
+  let mut frames = 0;
+  let renders = screen.renders(|screen| frames = screen.draws_in(REST));
+  assert!(frames >= 20 && renders.is_empty(), "{frames}, {renders:?}");
+  screen.reduce_motion();
+  screen.rest();
+  assert_eq!(screen.draws_in(REST), 0);
+  assert!(quarter(screen, "chat-0").is_some());
+}
+
+#[test]
+fn sidebar_says_which_agent_works() {
+  let mut stage = Stage::of(|sidebar| Sidebar {
+    rows: vec![at_work(0, "One", Some("Codex")).into(), at_work(1, "Two", None).into()],
+    ..sidebar
+  });
+  for (id, says) in [
+    ("chat-0", "One"),
+    ("chat-0-mark", "Codex works"),
+    ("chat-1-mark", "Works"),
+  ] {
+    assert_eq!(stage.screen.label(id), says);
+  }
 }

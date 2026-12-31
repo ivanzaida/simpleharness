@@ -240,7 +240,7 @@ pub fn not_there() -> Refusal {
   refusal(told!("runner.not_there"))
 }
 
-fn refusal(told: Told) -> Refusal {
+pub fn refusal(told: Told) -> Refusal {
   Refusal {
     kind: FailureKind::Other,
     told,
@@ -250,6 +250,7 @@ fn refusal(told: Told) -> Refusal {
 fn why(error: &RunnerError) -> Told {
   match error {
     RunnerError::NotStarted { why, .. } => told!("runner.cannot_start", why),
+    RunnerError::NoData { why } => why.clone(),
     RunnerError::Lost { .. } => told!("runner.has_stopped"),
     RunnerError::OtherVersion { version, .. } => told!("runner.waits_for_older", version),
     other => other.told().whole(),
@@ -495,8 +496,8 @@ async fn together(heard: &mut Heard<Messages>) -> Option<Vec<News>> {
 
 fn hear(known: &Known, all: Vec<News>) {
   let Known(inner) = known;
-  let (mut settings, mut servers, mut held, mut limits, mut usage, mut update) = (None, None, None, None, None, None);
-  let mut crash = None;
+  let (mut settings, mut servers, mut held, mut limits) = (None, None, None, None);
+  let (mut usage, mut update, mut storage, mut crash) = (None, None, None, None);
   let (mut list, mut in_pages) = (Vec::new(), Vec::new());
   let mut looks: BTreeMap<(ChatId, u64), Vec<OfLook>> = BTreeMap::new();
   let mut of_look = |chat, look, news| looks.entry((chat, look)).or_default().push(news);
@@ -508,6 +509,7 @@ fn hear(known: &Known, all: Vec<News>) {
       News::Limits(new) => limits = Some(new),
       News::Usage(new) => usage = Some(new),
       News::Update(new) => update = Some(new),
+      News::Storage(new) => storage = Some(new),
       News::Crash(new) => crash = Some(new),
       News::Chats(all) => list.push(OfList::All(all)),
       News::Chat(chat) => list.push(OfList::One(chat)),
@@ -553,6 +555,9 @@ fn hear(known: &Known, all: Vec<News>) {
   }
   if let Some(update) = update {
     set(&inner.update, Arc::new(update));
+  }
+  if let Some(storage) = storage {
+    set(&inner.storage, Some(Arc::new(storage)));
   }
   if let Some(crash) = crash {
     set(&inner.crash, crash.map(Arc::from));

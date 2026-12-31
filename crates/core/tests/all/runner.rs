@@ -30,6 +30,8 @@ mod slash;
 #[allow(dead_code, unused_imports)]
 mod stage;
 mod standstill;
+mod storage;
+mod switched;
 mod updates;
 mod usage;
 mod waiting;
@@ -76,6 +78,7 @@ fn means_with(agents: Arc<dyn Agents>, keys: Arc<dyn Keys>) -> Means {
     git: None,
     computer: used_by_nobody(),
     updates: None,
+    storage: None,
     others: Others::default(),
     reports: None,
   }

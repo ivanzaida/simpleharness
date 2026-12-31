@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use simpleharness_core::conversation::{ChatError, Reach};
+use simpleharness_core::tools::path::OwnData;
 use simpleharness_link::changes::{Returning, Returns, Stays};
 use simpleharness_link::messages::Until;
 
@@ -35,7 +36,7 @@ impl Runner {
     Reach {
       project: self.path(""),
       trusted: trusted.iter().map(PathBuf::from).collect(),
-      data: self.folder.path().join("data"),
+      data: OwnData::new(self.folder.path().join("data"), Vec::new()),
     }
   }
 
