@@ -295,5 +295,8 @@ fn gliding_in_twenty_thousand_entries_costs_no_more_than_to_scroll() {
   let rendered = |of: &Cost| of.renders.values().sum::<usize>();
   let is_no_more = |of: &Cost, than: &Cost| rendered(of) <= rendered(than) && of.nodes_laid_out <= than.nodes_laid_out;
   assert!(is_no_more(many, scrolls), "{many:?} and {scrolls:?}");
-  assert!(begins.nodes_laid_out <= jumps.nodes_laid_out, "{begins:?} and {jumps:?}");
+  assert!(
+    begins.nodes_laid_out <= jumps.nodes_laid_out,
+    "{begins:?} and {jumps:?}"
+  );
 }

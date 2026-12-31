@@ -530,7 +530,8 @@ impl Reading {
     }
   }
 
-  /// From the topmost one down. None at the end, which has the view stay there, nor on the way to it or while something else is put in place.
+  /// From the topmost one down. None at the end, which has the view stay there, nor on the way to it, nor while something else is
+  /// put in place.
   pub fn rows_in_view(&self) -> Vec<RowInView> {
     let kept = self.lock();
     if kept.is_at_end || kept.glides.is_some() || kept.folded.is_some() || kept.stays.is_some() {
