@@ -13,7 +13,7 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{self, buttons, progress, question, says, whole_path};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::motion::come_and_go;
+use simpleharness_ui::motion::{come_and_go, grows};
 use simpleharness_ui::rows::{card, show_more};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
@@ -272,7 +272,7 @@ impl Component for MoveDataWaits {
         come_and_go("body")
           .gap(Space::Lg)
           .row_if("chats", waits_for)
-          .row("says", says(&words.t(what)))
+          .row("says", grows("says", says(&words.t(what))))
           .row_if("refused", refused(&words, self.asking.refused())),
       )
       .footer(buttons(take_back.into_iter().chain(stop).chain([wait])))

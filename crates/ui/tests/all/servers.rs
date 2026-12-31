@@ -9,6 +9,7 @@ use simpleharness_link::settings::General;
 use simpleharness_link::tools::on;
 use simpleharness_ui::accounts::Said;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::{FOLDS, OPENS};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::servers::{Press, ServerDetails, ServerRow, built_in_tools, card};
 use simpleharness_ui::theme::Shade;
@@ -606,4 +607,53 @@ fn servers_buttons_name_whose_they_are_and_look_as_before() {
   assert_eq!(shown.screen.label("switch-figma"), "Figma");
   shown.change(1, |server| server.busy = Some(Press::Reconnect));
   assert_eq!(shown.screen.label("reconnect-postgres"), "Reconnect Postgres");
+}
+
+#[test]
+fn servers_open_and_fold_without_a_jump() {
+  let mut shown = Shown::of(SETTINGS, [github(), figma()]);
+  let below = |screen: &mut simpleharness_ui::screen::Screen| screen.bounds("figma").y;
+  shown.screen.glides(OPENS, below, |screen| screen.click("github"));
+  shown.screen.glides(OPENS, below, |screen| screen.click("tools-github"));
+  shown.screen.glides(FOLDS, below, |screen| screen.click("github"));
+  let github = shown.servers[0].clone();
+  let refuses = |why: Option<&str>| github.update(|server| server.refused = why.map(str::to_owned));
+  shown
+    .screen
+    .glides(OPENS, below, |_| refuses(Some("It is not taken back.")));
+  shown.screen.glides(FOLDS, below, |_| refuses(None));
+}
+
+#[test]
+fn servers_turn_round_from_where_they_are_and_so_does_their_arrow() {
+  let mut shown = Shown::of(SETTINGS, [github(), figma()]);
+  let screen = &mut shown.screen;
+  screen.hold_still();
+  let folded = screen.bounds("figma").y;
+  assert_eq!(screen.turned("github"), 0.0);
+  screen.click("github");
+  screen.after(Duration::ZERO);
+  screen.after(OPENS / 2);
+  let (half, turned) = (screen.bounds("figma").y, screen.turned("github"));
+  assert!(half > folded && turned > 1.0 && turned < 89.0, "{half} {turned}");
+  screen.click("github");
+  screen.after(Duration::ZERO);
+  assert_eq!(screen.bounds("figma").y, half);
+  assert!((screen.turned("github") - turned).abs() < 1.0);
+  screen.after(OPENS);
+  assert_eq!((screen.bounds("figma").y, screen.turned("github")), (folded, 0.0));
+}
+
+#[test]
+fn servers_open_at_once_with_less_motion() {
+  let mut shown = Shown::of(SETTINGS, [github(), figma()]);
+  shown.screen.click("github");
+  shown.screen.settle();
+  let open = shown.screen.bounds("figma").y;
+  shown.screen.click("github");
+  shown.screen.hold_still();
+  shown.screen.reduce_motion();
+  shown.screen.click("github");
+  assert_eq!(shown.screen.bounds("figma").y, open);
+  assert_eq!(shown.screen.turned("github"), 90.0);
 }

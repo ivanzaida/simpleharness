@@ -520,7 +520,7 @@ impl Component for Unfolding {
         let mut wide = wide.lock().unwrap_or_else(PoisonError::into_inner);
         let (now, is_new) = (of.room.width(), of.way().leg.is_some_and(|leg| leg.passed.is_zero()));
         // Where it is, is known only once it was laid out.
-        if only_in_view && !of.is_in_view() {
+        if only_in_view && of.room.is_attached() && !of.is_in_view() {
           return None;
         }
         if wide.replace(now).is_some_and(|before| before != now && !is_new) {

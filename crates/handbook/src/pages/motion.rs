@@ -9,8 +9,8 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::motion::{
-  self, FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, TAKES_A_PLACE, folds_away, grows, room_above,
-  room_beside, unfolds,
+  self, FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, TAKES_A_PLACE, come_and_go, folds_away, grows,
+  room_above, room_beside, unfolds,
 };
 use simpleharness_ui::step::{Opens, State, step};
 use simpleharness_ui::theme::{Radius, Shade, Space, Type};
@@ -55,6 +55,12 @@ fn draw(ctx: &mut Ctx) -> Element {
         "A step opens with it",
         ctx.mount_keyed::<Tried>("step", of(Part::Step)),
       ),
+    part(
+      ctx,
+      "motion::come_and_go",
+      "A row that comes opens, one that goes folds",
+      Part::Rows,
+    ),
     part(ctx, "motion::grows", "It is as high as its text", Part::Grows),
     part(
       ctx,
@@ -81,6 +87,7 @@ fn part(ctx: &mut Ctx, name: &'static str, word: &str, shows: Part) -> Shown {
 enum Part {
   Unfolds,
   Step,
+  Rows,
   Grows,
   Above,
   Beside,
@@ -131,6 +138,12 @@ impl Component for Tried {
           false => line.into(),
         }
       }
+      Part::Rows => come_and_go("it")
+        .gap(Space::Sm)
+        .row("first", sheet("It was there before", 0.0))
+        .row_if("second", is_on.then(|| sheet("It comes and goes", 0.0)))
+        .row("third", sheet("It was there before", 0.0))
+        .into(),
       Part::Grows => {
         let says = if is_on {
           "One line, \nand another, \nand a third"
