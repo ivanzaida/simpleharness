@@ -487,7 +487,7 @@ What the screens share:
   dot until you have looked at it.
   - A click on a project folds its chats away. Then it shows how many there are and one mark: that a chat needs you, else that one
     is working, else that one has finished. Under the pointer it has a button for a new chat and a menu: new chat, project
-    settings, remove from the list.
+    settings, remove from the list. While the menu is open, N and S choose the first two.
   - Removing a project asks first. Its folder, files and chats stay, and the chats are back when you add it again; only its trusted
     folders and what its new chats start with are forgotten. The question lists the chats in which something still works, waits or
     runs. That is stopped: "The agent at work is stopped", "The command is stopped", or with several chats "What runs in these chats
@@ -497,7 +497,8 @@ What the screens share:
 - Search, Ctrl+K: a small box over the window. It begins with the chats you used last and finds others by their name or project,
   archived ones too. It does not look into what was said.
 - Menu of a chat: at the arrow beside its name, by a right click on it in the sidebar, or at the dots it has there under the
-  pointer. It has Rename, Archive and Delete.
+  pointer. It has Rename, Archive and Delete, which R, A and D choose while it is open. A letter stands at the end of its line, or
+  in its place why the line cannot be chosen now. The icons in menus are grey.
   - A name is changed where it stands. Enter or a click elsewhere saves it, Esc does not. If the runner refuses it, the field stays
     open with the reason below it.
   - An archived chat leaves the sidebar and can still be found, opened and read. Its menu has "Bring back", and a message in it
