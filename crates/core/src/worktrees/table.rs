@@ -184,10 +184,24 @@ pub fn unfinished(look: &Connection) -> rusqlite::Result<Vec<Row>> {
 
 pub fn chats(look: &Connection, id: WorktreeId) -> rusqlite::Result<Vec<ChatId>> {
   let find = "SELECT id FROM chats WHERE worktree = ?1
-              UNION SELECT chat FROM worktrees_of_helpers WHERE worktree = ?1 ORDER BY 1";
+              UNION SELECT chat FROM worktrees_of_helpers WHERE worktree = ?1
+              UNION SELECT chat FROM worktrees_of_chats WHERE worktree = ?1 ORDER BY 1";
   let mut find = look.prepare(find)?;
   let chats = find.query_map([sql(id)], |row| row.get::<_, i64>(0).map(i64::unsigned_abs))?;
   chats.collect()
+}
+
+pub fn of_chat(look: &Connection, chat: ChatId) -> rusqlite::Result<Vec<Row>> {
+  let mut find = look.prepare(&format!(
+    "{ALL} WHERE id IN (SELECT worktree FROM worktrees_of_chats WHERE chat = ?) ORDER BY id"
+  ))?;
+  find.query_map([sql(chat)], row)?.collect()
+}
+
+/// The newest first.
+pub fn there(look: &Connection) -> rusqlite::Result<Vec<Row>> {
+  let mut find = look.prepare(&format!("{ALL} WHERE stage IN ('making', 'made') ORDER BY id DESC"))?;
+  find.query_map([], row)?.collect()
 }
 
 pub fn project_of(look: &Connection, folder: &str) -> rusqlite::Result<Option<String>> {
@@ -261,7 +275,8 @@ pub fn forget_unused(change: &Transaction) -> rusqlite::Result<()> {
   change.execute(
     "DELETE FROM worktrees WHERE stage IN ('wanted', 'removed')
      AND id NOT IN (SELECT worktree FROM chats WHERE worktree IS NOT NULL)
-     AND id NOT IN (SELECT worktree FROM worktrees_of_helpers)",
+     AND id NOT IN (SELECT worktree FROM worktrees_of_helpers)
+     AND id NOT IN (SELECT worktree FROM worktrees_of_chats)",
     [],
   )?;
   Ok(())

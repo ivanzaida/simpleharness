@@ -220,7 +220,7 @@ pub enum Ask {
     servers: Switches,
   },
   LookAtWorktree(WorktreeId),
-  /// That of the chat and those of its helpers. Deleting the chat takes all of them that no other chat has.
+  /// That of the chat, those of its helpers and those that it has made. Deleting the chat takes all of them that no other chat has.
   WorktreesOfChat(ChatId),
   /// Its folder goes. Its branch goes too if the runner has made it and all of it is on another one.
   RemoveWorktree {

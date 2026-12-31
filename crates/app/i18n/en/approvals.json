@@ -16,6 +16,21 @@
   "cut": "a line is cut",
   "delete": "Delete {{file}}",
   "delete_files": "Delete {{files}}",
+  "delete_worktree": {
+    "commits": {
+      "one": "{{count}} commit stays on its branch",
+      "other": "{{count}} commits stay on their branch"
+    },
+    "ignored": "Ignored by git",
+    "more": {
+      "one": "and {{count}} more",
+      "other": "and {{count}} more"
+    },
+    "not_committed": "Not committed",
+    "not_merged": "Not merged",
+    "unseen": "What in it is not committed can’t be named. All of it will be lost.",
+    "wants": "Delete the worktree {{branch}}"
+  },
   "edit": "Edit {{file}}",
   "edit_files": "Edit {{files}}",
   "far": {

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::future::pending;
 use std::mem;
 use std::panic::AssertUnwindSafe;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -199,6 +199,7 @@ struct Works {
   /// Of the call that has ended with a question, for the one that answers it.
   left_waiting: Option<Waited>,
   has_asked: bool,
+  task: String,
   /// Not while it waits for an answer, or six that ask could keep the one from beginning that their agent waits for.
   place: Option<OwnedSemaphorePermit>,
 }
@@ -381,6 +382,16 @@ impl Drop for WorktreeInHand {
   }
 }
 
+/// However the path to it is written, it ends like this.
+fn names_worktree(task: &str, worktree: &Path) -> bool {
+  let small = |text: &str| text.replace('\\', "/").to_lowercase();
+  let name = small(&worktree.file_name().unwrap_or_default().to_string_lossy());
+  let place = format!(".simpleharness/worktrees/{name}");
+  let task = small(task);
+  let mut behind = task.match_indices(&place).map(|(at, _)| task[at + place.len()..].chars().next());
+  behind.any(|next| next.is_none_or(|next| !next.is_ascii_alphanumeric() && next != '-'))
+}
+
 impl Helpers {
   /// `news` has to be received also after the turn: a helper can go on after it, and the end of one that was stopped with it can come
   /// a moment later.
@@ -473,6 +484,17 @@ impl Helpers {
 
   pub(crate) fn is_at_work(&self, helper: u32) -> bool {
     self.at_work.borrow().contains(&helper)
+  }
+
+  /// As far as its calls show it, or its task before the first of them.
+  pub(crate) fn one_that_works_in(&self, worktree: &Path) -> Option<u32> {
+    let known = self.known();
+    let mut works = known.iter().filter_map(|(number, helper)| Some((number, helper, helper.works.as_ref()?)));
+    let found = works.find(|(_, helper, works)| {
+      let has_been_there = helper.tools.as_ref().is_some_and(|tools| tools.has_been_in(worktree));
+      has_been_there || names_worktree(&works.task, worktree)
+    });
+    found.map(|(number, ..)| *number)
   }
 
   /// `None` while it works. It gets no task before what comes back is dropped.
@@ -1318,6 +1340,7 @@ impl Helpers {
       awaited,
       left_waiting: None,
       has_asked: false,
+      task: ready.task.clone(),
       place: None,
     });
     let entered = Entered {

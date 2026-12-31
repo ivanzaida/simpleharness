@@ -12,7 +12,7 @@ use rusqlite::Transaction;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
-use simpleharness_link::worktree::{Beginning, Contents, Obstacle, Stand, WorktreeId, Worktrees as Possible};
+use simpleharness_link::worktree::{Beginning, Contents, Names, Obstacle, Stand, WorktreeId, Worktrees as Possible};
 use tokio::sync::OwnedMutexGuard;
 use tokio_util::sync::CancellationToken;
 
@@ -35,6 +35,7 @@ pub mod git;
 mod index;
 mod look;
 mod name;
+pub mod of_chats;
 pub mod of_helpers;
 mod repository;
 pub mod table;
@@ -61,6 +62,8 @@ pub enum WorktreeError {
   ChangedSince,
   #[error("{}", self.told())]
   HoldsAnother { folder: String },
+  #[error("{}", self.told())]
+  NameTaken { name: String },
   #[error(transparent)]
   Git(#[from] GitError),
   #[error(transparent)]
@@ -80,6 +83,7 @@ impl WorktreeError {
       Self::InUse { folder, why } => told!("worktree.in_use", folder, why),
       Self::ChangedSince => told!("worktree.changed_since"),
       Self::HoldsAnother { folder } => told!("worktree.holds_another", folder),
+      Self::NameTaken { name } => told!("worktree.name_taken", name),
       Self::Git(error) => error.told(),
       Self::Store(error) => error.told(),
     }
@@ -131,7 +135,7 @@ impl Worktrees {
             branch: start.branch,
             commit: start.commit,
           },
-          uncommitted,
+          uncommitted: uncommitted.count,
         },
         Err(error) => Possible::Impossible(error.into()),
       },
@@ -143,11 +147,11 @@ impl Worktrees {
     }
   }
 
-  async fn uncommitted(&self, start: &Start) -> Result<u64, GitError> {
+  async fn uncommitted(&self, start: &Start) -> Result<Names, GitError> {
     let index = Index::read(&self.git, &start.repository, &start.below).await?;
     let mut status = Status::read(&self.git, &start.repository, &index, Some(&start.below)).await?;
     status.uncommitted.extend(index.changed());
-    Ok(status.uncommitted.len() as u64)
+    Ok(look::names(status.uncommitted))
   }
 
   /// Refused at once if none can be made for this project. It is made with the first message, for its name comes from that.
@@ -285,6 +289,26 @@ impl Worktrees {
     given_up: &CancellationToken,
     on_making: &(dyn Fn(&Row) + Send + Sync),
   ) -> Result<Row, WorktreeError> {
+    let name = Name::OrNumbered(name::of(title, chat));
+    self.make_called(id, name, given_up, on_making).await
+  }
+
+  async fn make_exactly(
+    &self,
+    id: WorktreeId,
+    name: &str,
+    given_up: &CancellationToken,
+  ) -> Result<Row, WorktreeError> {
+    self.make_called(id, Name::Only(name.into()), given_up, &|_| {}).await
+  }
+
+  async fn make_called(
+    &self,
+    id: WorktreeId,
+    name: Name,
+    given_up: &CancellationToken,
+    on_making: &(dyn Fn(&Row) + Send + Sync),
+  ) -> Result<Row, WorktreeError> {
     let (mut row, _alone) = self.alone(id).await?;
     if row.stage == Stage::Made {
       return Ok(row);
@@ -300,7 +324,7 @@ impl Worktrees {
     let asked_for = Some(row.began.clone()).filter(|commit| !commit.is_empty());
     let start = self.start(&row.project, asked_for.as_deref()).await?;
     let wanted = Wanted {
-      name: name::of(title, chat),
+      name,
       commit: start.commit.clone(),
       existing_branch: None,
     };
@@ -359,7 +383,13 @@ impl Worktrees {
     .await?;
     let references = git.lines(repository, &["for-each-ref", "--format=%(refname)"]).await?;
     let taken = Taken::by(references.iter().map(String::as_str));
-    for name in numbered(&wanted.name) {
+    let mut names = wanted.name.tried();
+    loop {
+      let Some(name) = names.next() else {
+        return Err(WorktreeError::NameTaken {
+          name: wanted.name.first().into(),
+        });
+      };
       let is_free = wanted.existing_branch.is_some() || !taken.has(&name);
       let (place, free) = (place.clone(), name.clone());
       let reserved = async || blocking(move || folder::reserve(&place, &free)).await;
@@ -944,7 +974,7 @@ impl Worktrees {
     let is_free = on_branch && !self.is_in_use(&repository, &row.branch).await?;
     let wanted = Wanted {
       // An agent can have given it one with a slash, and that is no folder.
-      name: name::of(&row.branch, id),
+      name: Name::OrNumbered(name::of(&row.branch, id)),
       commit: commit.clone(),
       existing_branch: is_free.then(|| row.branch.clone()),
     };
@@ -1034,7 +1064,12 @@ impl Worktrees {
     match row.stage {
       Stage::Making => {
         let repository = Repository::around(&self.git, row.project.as_ref()).await?;
-        self.take_back(Some(&repository), row).await.map(drop)
+        let row = self.take_back(Some(&repository), row).await?;
+        // Nobody makes this one later: the call that wanted it is gone.
+        if row.stage == Stage::Wanted && !self.made_by_chats(id).await?.is_empty() {
+          self.store.write(move |change| table::forget(change, id)).await?;
+        }
+        Ok(())
       }
       Stage::Left if row.top == row.aside => {
         let repository = Repository::around(&self.git, row.project.as_ref()).await?;
@@ -1118,8 +1153,28 @@ async fn clear_left(store: Arc<Store>, id: WorktreeId, aside: String) {
   }
 }
 
+enum Name {
+  OrNumbered(String),
+  Only(String),
+}
+
+impl Name {
+  fn first(&self) -> &str {
+    let (Self::OrNumbered(name) | Self::Only(name)) = self;
+    name
+  }
+
+  fn tried(&self) -> impl Iterator<Item = String> {
+    let most = match self {
+      Self::OrNumbered(_) => usize::MAX,
+      Self::Only(_) => 1,
+    };
+    numbered(self.first()).take(most)
+  }
+}
+
 struct Wanted {
-  name: String,
+  name: Name,
   commit: String,
   existing_branch: Option<String>,
 }

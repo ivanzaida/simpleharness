@@ -5,7 +5,8 @@ use serde_json::Value;
 use simpleharness_link::approval::{Approval, FarReaching, FileChange, Need, Offer as Offered, Part, Special};
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
-use simpleharness_link::visible::name_read_back;
+use simpleharness_link::visible::{name_read_back, written_out};
+use simpleharness_link::worktree::{Look, Names, Stand};
 use simpleharness_ui::approval::{About, Listed, Offer, Want};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::explained::Explained;
@@ -245,9 +246,49 @@ pub fn wants(
         };
         wants.push(want(words, key, about, &values));
       }
+      Need::DeleteWorktree(look) => {
+        let about = About::ToolWith {
+          tool: written_out(&look.worktree.branch).into_owned(),
+          sent: lost_with(words, look),
+        };
+        wants.push(want(words, "approvals.delete_worktree.wants", about, &[]));
+      }
     }
   }
   wants
+}
+
+fn lost_with(words: &Words, look: &Look) -> Vec<Listed> {
+  let Stand::There(contents) = &look.stand else {
+    return vec![Listed {
+      name: String::new(),
+      text: words.t("approvals.delete_worktree.unseen").to_string(),
+      mark: None,
+    }];
+  };
+  let files = |key: &str, names: &Names| {
+    let more = names.count.saturating_sub(names.first.len() as u64);
+    let more = (more > 0).then(|| words.t_count("approvals.delete_worktree.more", more as usize).to_string());
+    let shown = names.first.iter().map(|name| written_out(name).into_owned());
+    (names.count > 0).then(|| Listed {
+      name: words.t(key).to_string(),
+      text: shown.chain(more).collect::<Vec<_>>().join("\n"),
+      mark: None,
+    })
+  };
+  let commits = (contents.unmerged > 0).then(|| Listed {
+    name: words.t("approvals.delete_worktree.not_merged").to_string(),
+    text: words
+      .t_count("approvals.delete_worktree.commits", contents.unmerged as usize)
+      .to_string(),
+    mark: None,
+  });
+  let lost = [
+    files("approvals.delete_worktree.not_committed", &contents.uncommitted),
+    files("approvals.delete_worktree.ignored", &contents.ignored),
+    commits,
+  ];
+  lost.into_iter().flatten().collect()
 }
 
 pub fn offers(words: &Words, approval: &Approval) -> Vec<Offer> {

@@ -211,6 +211,24 @@ impl Desk {
     }
   }
 
+  /// As with the one that an agent works in: git would take what is put there for a part of the project around it.
+  fn has_what_it_made(&self, needs: &[Need]) -> Result<(), String> {
+    let places = needs.iter().filter_map(|need| match need {
+      Need::Change(place) | Need::Program { folder: place, .. } => Some(place.full.as_path()),
+      Need::Command { folder, .. } => Some(folder.as_path()),
+      _ => None,
+    });
+    let mut made = places.filter_map(|place| self.workspace.made_around(place));
+    match made.find(|made| !worktrees::is_still(plain(&made.top).as_ref(), &made.mark)) {
+      Some(gone) => Err(format!(
+        "The worktree `{}` that this chat had made is no longer there, so nothing was done. Make a new one with `worktree_add` if \
+         you still need one.",
+        plain(&gone.top)
+      )),
+      None => Ok(()),
+    }
+  }
+
   fn changer(&self) -> Changer {
     let changer = Changer::default();
     let mut changers = self.changers();
@@ -728,6 +746,9 @@ impl Visit {
     }
     if let Some(held) = self.door.desk.held(&needs) {
       return Next::Answered(self.refuse(&about, held));
+    }
+    if let Err(gone) = self.door.desk.has_what_it_made(&needs) {
+      return Next::Answered(self.refuse(&about, gone));
     }
     let changes = Arc::new(changes);
     let is_all_allowed = |shown: &[Need]| {

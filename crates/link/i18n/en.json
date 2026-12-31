@@ -197,7 +197,8 @@
     "in_use": "Windows does not let go of the folder `{{folder}}`: {{why}}. Another program has something open in it. Close that and try again; nothing was removed",
     "in_use_on_a_mac": "This Mac does not let go of the folder `{{folder}}`: {{why}}. Mend that and try again; nothing was removed",
     "changed_since": "something was added to this worktree that you have not been told of. Nothing was removed: look at it again",
-    "holds_another": "another worktree lies in this one, `{{folder}}`, and would go with it. Remove that one first"
+    "holds_another": "another worktree lies in this one, `{{folder}}`, and would go with it. Remove that one first",
+    "name_taken": "a branch, a tag or a folder is called `{{name}}` already"
   },
   "helper": {
     "gone": "This helper is no longer there.",
@@ -431,6 +432,7 @@
       "other": "Wants to change {{count}} files"
     },
     "close_input": "Wants to close the input of {{command}}",
+    "delete_worktree": "Wants to delete the worktree {{branch}} with what is in it",
     "later": "Wants to go on later: {{message}}",
     "list_resources": "Wants to list the resources of {{server}}",
     "open": "Wants to open {{page}}",

@@ -27,6 +27,12 @@ use crate::worktrees::table::Row;
 /// The window that has begun a chat opens it a moment later. Without this its servers would be connected twice.
 const UNTIL_IT_IS_OPEN: Duration = Duration::from_secs(5);
 
+struct OfChat {
+  helper: Option<u32>,
+  made_by_chat: bool,
+  id: WorktreeId,
+}
+
 pub fn is_to_be_made(chat: &Listed) -> bool {
   let worktree = chat.worktree.as_deref();
   worktree.is_some_and(|worktree| matches!(worktree.stage, Stage::Wanted | Stage::Making))
@@ -160,8 +166,19 @@ impl Work {
     let Parts { chats, worktrees, .. } = &*self.parts;
     let (mut works, mut waits, mut commands) = (false, false, 0);
     let of_helpers = worktrees.helpers_with(row.id).await?;
+    let made_by = worktrees.made_by_chats(row.id).await?;
+    if !made_by.is_empty() {
+      works = self.rooms.helper_in(row.top.as_ref()).is_some();
+      commands = self.rooms.all_running_below(row.top.as_ref());
+    }
     for chat in worktrees.chats(row.id).await? {
       let listed = chats.listed(chat).await?;
+      if made_by.contains(&chat) {
+        // Its agent can turn to it at any moment.
+        works |= listed.now == Now::Working;
+        waits |= listed.now == Now::Waiting;
+        continue;
+      }
       if listed.worktree.is_some_and(|own| own.id == row.id) {
         works |= listed.now == Now::Working;
         waits |= listed.now == Now::Waiting;
@@ -199,6 +216,15 @@ impl Work {
     let worktrees = &self.parts.worktrees;
     let of_helpers = worktrees.helpers_with(id).await?;
     let chats = worktrees.chats(id).await?;
+    if !worktrees.made_by_chats(id).await?.is_empty() {
+      let if_free = async |given_up: &CancellationToken| match self.busy(&worktrees.row(id).await?).await? {
+        Some(Busy::Making) | None => work(given_up).await,
+        Some(_) => Err(busy()),
+      };
+      let done = self.rooms.while_nobody_begins(&chats, if_free).await?;
+      self.parts.chats.refresh_open_changes(&chats);
+      return Ok(done);
+    }
     if of_helpers.is_empty() {
       let done = self.rooms.without(&chats, work).await?;
       self.parts.chats.refresh_open_changes(&chats);
@@ -234,21 +260,34 @@ impl Work {
 
   pub(super) async fn worktrees_of_chat(&self, chat: ChatId) -> Result<Vec<WorktreeOfChat>, Refusal> {
     let all = self.all_there_of_chat(chat).await?.into_iter();
-    let looks = all.map(async |(helper, id)| {
-      let look = self.look_at_worktree(id).await?;
-      Ok(WorktreeOfChat { helper, look })
+    let looks = all.map(async |OfChat { helper, made_by_chat, id }| {
+      Ok(WorktreeOfChat {
+        helper,
+        made_by_chat,
+        look: self.look_at_worktree(id).await?,
+      })
     });
     join_all(looks).await.into_iter().collect()
   }
 
-  async fn all_there_of_chat(&self, chat: ChatId) -> Result<Vec<(Option<u32>, WorktreeId)>, Refusal> {
+  async fn all_there_of_chat(&self, chat: ChatId) -> Result<Vec<OfChat>, Refusal> {
     let Parts { chats, worktrees, .. } = &*self.parts;
-    let own = chats.listed(chat).await?.worktree.map(|own| (None, own.id));
+    let of = |id, helper| OfChat {
+      helper,
+      made_by_chat: false,
+      id,
+    };
+    let own = chats.listed(chat).await?.worktree.map(|own| of(own.id, None));
     let of_helpers = worktrees.of_helpers(chat).await?.into_iter();
+    let made = worktrees.of_chat(chat).await?.into_iter().map(|row| OfChat {
+      made_by_chat: true,
+      ..of(row.id, None)
+    });
+    let all = own.into_iter().chain(of_helpers.map(|own| of(own.worktree, own.helper)));
     let mut there = Vec::new();
-    for (helper, id) in own.into_iter().chain(of_helpers.map(|own| (own.helper, own.worktree))) {
-      if matches!(worktrees.row(id).await?.shown().stage, Stage::Making | Stage::Made) {
-        there.push((helper, id));
+    for of in all.chain(made) {
+      if matches!(worktrees.row(of.id).await?.shown().stage, Stage::Making | Stage::Made) {
+        there.push(of);
       }
     }
     Ok(there)
@@ -261,7 +300,7 @@ impl Work {
     seen: &'a BTreeMap<WorktreeId, String>,
   ) -> Result<Vec<(WorktreeId, &'a str)>, Refusal> {
     let mut go = Vec::new();
-    for (_, id) in self.all_there_of_chat(chat).await? {
+    for OfChat { id, .. } in self.all_there_of_chat(chat).await? {
       if self.parts.worktrees.chats(id).await?.len() == 1 {
         let seen = seen.get(&id).ok_or_else(|| refused(told!("worktree.goes_with_chat")))?;
         go.push((id, seen.as_str()));

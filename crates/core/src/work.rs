@@ -235,6 +235,9 @@ impl Work {
     let worktrees = Arc::new(Worktrees::new(store.clone(), folder.to_owned(), git));
     let listed = chats.clone();
     worktrees.tell(Box::new(move |chat| listed.mark(chat)));
+    if let Err(error) = worktrees.forget_unmade().await {
+      tracing::warn!(%error, "some worktrees that were never made are still known");
+    }
     let finishes = worktrees.clone();
     let finishes = tokio::spawn(async move { finishes.finish().await });
 

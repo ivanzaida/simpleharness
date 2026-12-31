@@ -34,6 +34,7 @@ pub mod tool;
 pub mod update_plan;
 pub mod web_fetch;
 pub mod web_search;
+pub mod worktree;
 pub mod write_file;
 pub mod written;
 
