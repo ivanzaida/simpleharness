@@ -126,20 +126,23 @@ impl<const N: usize> Sliding<N> {
   }
 }
 
-/// For what has a key and stands in a room with `presence`: it is drawn there until the room has closed over it.
-pub fn stays_until_closed(ctx: &Ctx, what: Column) -> Column {
-  stays(ctx, what, TAKES_A_PLACE)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrawnUntil {
+  Closed,
+  Faded,
 }
 
-/// As [`stays_until_closed`], in a room that [`slides_over`].
-pub fn stays_until_faded(ctx: &Ctx, what: Column) -> Column {
-  stays(ctx, what, GOES)
-}
-
-fn stays(ctx: &Ctx, what: Column, lasts: Duration) -> Column {
-  match ctx.reduced_motion() {
-    true => what,
-    false => what.exit_animation(Animation::new(STAYS).duration(lasts)),
+impl DrawnUntil {
+  /// For what has a key and stands in a room with `presence`, which closes or fades once it is gone.
+  pub fn holds(self, ctx: &Ctx, what: Column) -> Column {
+    let lasts = match self {
+      Self::Closed => TAKES_A_PLACE,
+      Self::Faded => GOES,
+    };
+    match ctx.reduced_motion() {
+      true => what,
+      false => what.exit_animation(Animation::new(STAYS).duration(lasts)),
+    }
   }
 }
 

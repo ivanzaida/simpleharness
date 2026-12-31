@@ -15,7 +15,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::node::transform::Transform2D;
 
-pub use self::slides::{Slides, slides_over, stays_until_closed, stays_until_faded};
+pub use self::slides::{DrawnUntil, Slides, slides_over};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 

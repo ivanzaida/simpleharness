@@ -1,3 +1,5 @@
+mod sliding;
+
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -710,12 +712,14 @@ fn frame_lays_over_the_page_what_has_no_place_beside_it() {
   let side = screen.desk.side.clone();
   screen.resize(800, 760);
   screen.settle();
+  screen.hold_still();
   for (button, over) in [
     ("title-bar-sidebar", "sidebar-over"),
     ("title-bar-details", "details-over"),
   ] {
     let opens = |screen: &mut Screen<'_>| {
       screen.click(button);
+      screen.rest();
       screen.settle();
       assert!(screen.is_there(over), "{over}");
       assert_eq!(at(screen, "page"), Some((8.0, 792.0)), "it moves nothing");
@@ -749,6 +753,7 @@ fn frame_lays_over_the_page_what_has_no_place_beside_it() {
   }
   assert!(side.sidebar().get_untracked() && side.details().get_untracked());
 
+  let mut screen = too_narrow(&stage, &Place::Chat(CSV));
   screen.click("title-bar-sidebar");
   screen.settle();
   assert_eq!(screen.label("title-bar-sidebar"), "Hide sidebar");

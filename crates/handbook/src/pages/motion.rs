@@ -3,14 +3,15 @@ use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::{Column, Row, Text};
+use lurq::components::{Column, Row, Stack, Text};
 use lurq::core::Signal;
+use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::motion::{
-  self, FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, TAKES_A_PLACE, folds_away, grows, room_above,
-  room_beside, unfolds,
+  self, DrawnUntil, FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, TAKES_A_PLACE, folds_away, grows, room_above,
+  room_beside, slides_over, unfolds,
 };
 use simpleharness_ui::step::{Opens, State, step};
 use simpleharness_ui::theme::{Radius, Shade, Space, Type};
@@ -64,6 +65,11 @@ fn draw(ctx: &mut Ctx) -> Element {
     ),
     part(ctx, "motion::room_beside", "The same to the side", Part::Beside),
     part(ctx, "motion::folds_away", "What is gone folds away once", Part::Away),
+    component("motion::slides_over").within(
+      COLUMN,
+      "It comes over what is there, and moves nothing",
+      ctx.mount_keyed::<Over>("slides-over", ()),
+    ),
   ];
   Column::new()
     .width(ALL)
@@ -173,5 +179,47 @@ impl Component for Tried {
       )
       .child(shown)
       .child(sheet("What stands below", 0.0))
+  }
+}
+
+const BESIDE: f32 = 160.0;
+
+struct Over {
+  is_on: Signal<bool>,
+}
+
+impl Component for Over {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      is_on: ctx.signal(false),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let is_on = self.is_on.get();
+    let over = is_on.then(|| {
+      let held = Column::new()
+        .key("over")
+        .width(BESIDE)
+        .child(sheet("It lies over", HIGH));
+      DrawnUntil::Faded.holds(ctx, held)
+    });
+    let room = slides_over(Column::new().width(ALL), -24.0, is_on, true).with_children(over);
+    let button = quiet("Move").id("motion-slides-over");
+    let button = button.on_click({
+      let is_on = self.is_on.clone();
+      move |_| is_on.update(|is_on| *is_on = !*is_on)
+    });
+    let stack = Stack::new()
+      .width(ALL)
+      .stack_align(StackAlignment::TopStart)
+      .child(sheet("", HIGH))
+      .child(room);
+    Column::new()
+      .width(ALL)
+      .child(Row::new().padding_bottom(Space::Sm).child(button))
+      .child(stack)
   }
 }

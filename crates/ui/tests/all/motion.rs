@@ -2,16 +2,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row, Text};
-use lurq::core::Signal;
+use lurq::core::{ElementRefMut, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::at_work::{self as drawn, AtWork, Does};
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::motion::{
-  FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shown, TAKES_A_PLACE, folds_away, grows, room_above,
+  FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shown, Slides, TAKES_A_PLACE, folds_away, grows, room_above,
   room_beside, unfolds,
 };
 use simpleharness_ui::plan::{self, Plan, PlanState, PlanStep};
@@ -811,5 +812,106 @@ fn motion_is_none_in_a_line_whose_time_goes_on() {
   let before = ends("11 s");
   for time in ["10 s", "44 s", "47 s", "88 s"] {
     assert!((ends(time) - before).abs() < 0.01, "{time}");
+  }
+}
+
+#[derive(Clone)]
+struct Wide(Signal<([f32; 2], bool)>);
+
+impl PartialEq for Wide {
+  fn eq(&self, other: &Self) -> bool {
+    self.0.id() == other.0.id()
+  }
+}
+
+struct TwoRooms {
+  rooms: [ElementRefMut; 2],
+  slides: Slides<2>,
+}
+
+impl Component for TwoRooms {
+  type Props = Wide;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let rooms = [ElementRefMut::new(), ElementRefMut::new()];
+    let take = rooms.clone();
+    let slides = Slides::of(ctx, move |now: Option<[f32; 2]>| {
+      for (at, room) in take.iter().enumerate() {
+        room.set_size(now.map(|now| Dimension::Px(now[at])), None);
+      }
+    });
+    Self { rooms, slides }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (goals, moves) = ctx.props::<Wide>().0.get();
+    self.slides.go(goals, moves);
+    let is_moving = self.slides.are_moving();
+    let rooms = ["one", "other"].into_iter().zip(goals).zip(&self.rooms);
+    let rooms = rooms.map(|((id, wide), room)| {
+      let room = Row::new().ref_element(room.clone()).width(wide).height(BAR);
+      room.id(id).flex_shrink(0.0)
+    });
+    let says = if is_moving { "On the way" } else { "There" };
+    Row::new().with_children(rooms).child(Text::new(says))
+  }
+}
+
+fn two_rooms(goals: [f32; 2]) -> (Screen, Signal<([f32; 2], bool)>) {
+  let now = Signal::new((goals, false));
+  let shown = Wide(now.clone());
+  let mut screen = Screen::of(SIZE, move |ctx| ctx.mount::<TwoRooms>(shown.clone()));
+  screen.settle();
+  screen.hold_still();
+  (screen, now)
+}
+
+#[test]
+fn motion_slides_several_rooms_each_from_where_it_is() {
+  let (mut screen, now) = two_rooms([8.0, 200.0]);
+  let wide = |screen: &mut Screen| [screen.bounds("one").width, screen.bounds("other").width];
+  turns(&mut screen, &now, ([108.0, 200.0], true));
+  assert_eq!(wide(&mut screen), [8.0, 200.0]);
+  screen.after(TAKES_A_PLACE / 4);
+  let first = wide(&mut screen);
+  assert!(is_on_its_way(first[0], 8.0, 108.0) && first[1] == 200.0, "{first:?}");
+  assert!(screen.shows("On the way"));
+  now.set(([8.0, 100.0], true));
+  screen.turn();
+  assert_eq!(wide(&mut screen), first, "it turns round there");
+  screen.after(TAKES_A_PLACE / 4);
+  let second = wide(&mut screen);
+  assert!(
+    second[0] < first[0] && is_on_its_way(second[1], 100.0, 200.0),
+    "{second:?}"
+  );
+  screen.after(TAKES_A_PLACE);
+  assert_eq!(wide(&mut screen), [8.0, 100.0]);
+  assert!(screen.shows("There"));
+  screen.draws_in(SECOND);
+  assert_eq!(screen.draws_in(SECOND), 0);
+  now.set(([50.0, 60.0], false));
+  screen.turn();
+  assert_eq!(wide(&mut screen), [50.0, 60.0], "at once");
+  screen.reduce_motion();
+  now.set(([8.0, 200.0], true));
+  screen.turn();
+  assert_eq!(wide(&mut screen), [8.0, 200.0], "with less motion");
+}
+
+#[test]
+fn motion_slides_on_whole_pixels_of_the_screen() {
+  for scale in SCALES {
+    let (mut screen, now) = two_rooms([8.0, 200.0]);
+    screen.scale(scale);
+    screen.rest();
+    turns(&mut screen, &now, ([108.0, 40.0], true));
+    for _ in 0..10 {
+      screen.after(Duration::from_millis(16));
+      for id in ["one", "other"] {
+        let wide = screen.bounds(id).width * scale;
+        assert!((wide - wide.round()).abs() < 0.01, "{wide} at {scale}");
+      }
+    }
   }
 }

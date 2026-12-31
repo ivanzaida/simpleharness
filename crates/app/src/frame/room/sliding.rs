@@ -8,9 +8,9 @@ use lurq::layout::StackAlignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, HitTestBehavior};
-use simpleharness_ui::motion::{Slides, slides_over, stays_until_closed, stays_until_faded};
+use simpleharness_ui::motion::{DrawnUntil, Slides, slides_over};
 use simpleharness_ui::sidebar;
-use simpleharness_ui::title_bar::room_before_title;
+use simpleharness_ui::title_bar::BeforeTitle;
 use simpleharness_ui::window::HasLights;
 
 use crate::frame::room::{DETAILS, GAP, Stands};
@@ -26,6 +26,7 @@ const FRAMES_AT_ONCE: u8 = 2;
 pub struct Sliding {
   rooms: Arc<Rooms>,
   slides: Slides<3>,
+  is_resized: AtomicBool,
   at_once: Arc<AtomicU8>,
   calms: FrameCallback,
 }
@@ -33,7 +34,7 @@ pub struct Sliding {
 #[derive(Default)]
 struct Rooms {
   sidebar: ElementRefMut,
-  before_title: ElementRefMut,
+  before_title: BeforeTitle,
   chat: ElementRefMut,
   details: ElementRefMut,
   /// The pane comes over the cards, and they stay where they are.
@@ -74,7 +75,6 @@ impl Rooms {
     let Some([sidebar, details, panes]) = now else {
       let all = [
         &self.sidebar,
-        &self.before_title,
         &self.chat,
         &self.details,
         &self.before_details,
@@ -82,12 +82,12 @@ impl Rooms {
         &self.panes,
       ];
       all.into_iter().for_each(|room| sets(room, None));
+      self.before_title.goes_with(None, has_lights.get());
       return;
     };
     sets(&self.sidebar, Some(sidebar));
     let part = (sidebar - GAP) / (sidebar::WIDTH - GAP);
-    let [without, with] = [false, true].map(|has_sidebar| room_before_title(has_sidebar, has_lights.get()));
-    sets(&self.before_title, Some(without + (with - without) * part));
+    self.before_title.goes_with(Some(part), has_lights.get());
     sets(&self.details, Some(details));
     sets(&self.before_details, Some((panes - GAP - (DETAILS - details)).max(0.0)));
     sets(&self.beside_panes, Some(panes));
@@ -115,23 +115,31 @@ impl Sliding {
     Self {
       rooms,
       slides,
+      is_resized: AtomicBool::new(false),
       at_once,
       calms,
     }
   }
 
-  pub fn before_title(&self) -> &ElementRefMut {
+  pub fn before_title(&self) -> &BeforeTitle {
     &self.rooms.before_title
   }
 
-  pub fn is_all_at_once(&self) {
+  pub fn is_resized(&self, is_resized: bool) {
+    self.is_resized.store(is_resized, Ordering::Relaxed);
+    if is_resized {
+      self.slides.stop();
+    }
+  }
+
+  pub fn comes_to_another_page(&self) {
     self.at_once.store(FRAMES_AT_ONCE, Ordering::Relaxed);
     self.calms.start();
     self.slides.stop();
   }
 
   pub fn goes(&self, ctx: &Ctx, beside: Beside, is_as_reckoned: bool) -> Now<'_> {
-    let is_calm = self.at_once.load(Ordering::Relaxed) == 0;
+    let is_calm = self.at_once.load(Ordering::Relaxed) == 0 && !self.is_resized.load(Ordering::Relaxed);
     let moves = is_calm && is_as_reckoned && !ctx.reduced_motion();
     if let Some(stands) = beside.panes {
       let are_beside = matches!(stands, Stands::Beside(_));
@@ -244,8 +252,8 @@ impl Now<'_> {
         .hit_test(HitTestBehavior::ContentOnly)
         .child(panes);
       match are_beside {
-        true => stays_until_closed(ctx, held.width(self.beside.panes())),
-        false => stays_until_faded(ctx, held.width(ALL)),
+        true => DrawnUntil::Closed.holds(ctx, held.width(self.beside.panes())),
+        false => DrawnUntil::Faded.holds(ctx, held.width(ALL)),
       }
     });
     layer().justify(Justify::End).child(room.with_children(panes))
@@ -255,7 +263,7 @@ impl Now<'_> {
     let is_there = over.is_some();
     let over = over.map(|over| {
       let held = Column::new().key("over").size(ALL, ALL);
-      stays_until_faded(ctx, held.hit_test(HitTestBehavior::ContentOnly).child(over))
+      DrawnUntil::Faded.holds(ctx, held.hit_test(HitTestBehavior::ContentOnly).child(over))
     });
     let room = Column::new()
       .key(key)
@@ -281,7 +289,7 @@ fn place(ctx: &Ctx, id: &str, wide: f32, holds: Element) -> Column {
     .size(wide, ALL)
     .flex_shrink(0.0)
     .child(holds);
-  stays_until_closed(ctx, place)
+  DrawnUntil::Closed.holds(ctx, place)
 }
 
 fn layer() -> Row {

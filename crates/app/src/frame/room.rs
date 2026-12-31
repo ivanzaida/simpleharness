@@ -128,13 +128,25 @@ struct AroundLines {
   below: f32,
 }
 
-/// With another one of these all is there at once.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct ReckonedFor {
   window: f32,
+  page: ShownPage,
+  panes: Panes,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ShownPage {
   view: View,
   chat: u64,
   is_told: bool,
+}
+
+impl ReckonedFor {
+  fn is_resized_from(&self, before: &Self) -> bool {
+    let is_there = self.panes != Panes::Closed && before.panes != Panes::Closed;
+    self.window != before.window || is_there && self.panes != before.panes
+  }
 }
 
 #[derive(Clone)]
@@ -144,7 +156,7 @@ struct Inner {
   desk: Desk,
   has_project: Memo<bool>,
   panes: Memo<Panes>,
-  reckoned_for: Mutex<Option<(ReckonedFor, Panes)>>,
+  reckoned_for: Mutex<Option<ReckonedFor>>,
   sliding: Sliding,
   fit: Signal<Fit>,
   laid_over: Signal<Option<Part>>,
@@ -265,13 +277,13 @@ impl Layout {
   }
 
   pub fn window(&self) -> f32 {
-    lock(&self.0.reckoned_for).map_or(0.0, |(reckoned_for, _)| reckoned_for.window)
+    lock(&self.0.reckoned_for).map_or(0.0, |reckoned_for| reckoned_for.window)
   }
 
   /// The runner's thread can lead to another chat before what fits beside it is reckoned anew.
   pub fn is_reckoned_for(&self, view: View, chat: &OpenChat) -> bool {
     let reckoned_for = *lock(&self.0.reckoned_for);
-    reckoned_for.is_some_and(|(now, _)| now.view == view && now.chat == chat.identity)
+    reckoned_for.is_some_and(|now| now.page.view == view && now.page.chat == chat.identity)
   }
 
   pub fn page(&self) -> &ElementRef {
@@ -448,22 +460,22 @@ impl Layout {
   }
 
   fn measure(&self, window: f32) {
+    // What the person wants of the details changes nothing of what fits, but is asked for in this window.
+    self.0.desk.side.details().get();
     let (side, known) = (&self.0.desk.side, &self.0.desk.known);
     let (view, panes, chat) = (self.view(), self.0.panes.get(), known.shown().get());
-    let now = ReckonedFor {
-      window,
+    let page = ShownPage {
       view,
       chat: chat.identity,
       is_told: known.remembered().is_read.get() && chat.opening.get() != Opening::Reading,
     };
-    let before = lock(&self.0.reckoned_for).replace((now, panes));
-    let is_same = before.is_some_and(|(before, had)| {
-      let is_as_large = had == panes || had == Panes::Closed || panes == Panes::Closed;
-      before == now && is_as_large
-    });
-    if !is_same {
-      self.0.sliding.is_all_at_once();
+    let now = ReckonedFor { window, page, panes };
+    let before = lock(&self.0.reckoned_for).replace(now);
+    if before.is_none_or(|before| before.page != page) {
+      self.0.sliding.comes_to_another_page();
     }
+    let is_resized = before.is_some_and(|before| now.is_resized_from(&before));
+    self.0.sliding.is_resized(is_resized);
     let fit = fit(window, view, side.sidebar().get(), panes);
     set(&self.0.fit, fit);
     set(side.has_room_beside(), window - 3.0 * GAP - NARROW_PANES >= CHAT);

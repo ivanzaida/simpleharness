@@ -75,7 +75,7 @@ struct Shown {
   is_beside_lights: bool,
   states: [State; 5],
   title: Option<Title>,
-  before_title: ElementRefMut,
+  before_title: Option<BeforeTitle>,
   on_press: OnPress,
 }
 
@@ -105,7 +105,7 @@ impl<D: Dialog> TitleBar<D> {
           State::NotThere,
         ],
         title: None,
-        before_title: ElementRefMut::new(),
+        before_title: None,
         on_press,
       },
       renaming: None,
@@ -131,8 +131,8 @@ impl<D: Dialog> TitleBar<D> {
   }
 
   /// For whoever moves the title along with the sidebar. It is made once.
-  pub fn before_title(mut self, room: &ElementRefMut) -> Self {
-    self.shown.before_title = room.clone();
+  pub fn before_title(mut self, room: &BeforeTitle) -> Self {
+    self.shown.before_title = Some(room.clone());
     self
   }
 
@@ -214,7 +214,20 @@ impl Title {
   }
 }
 
-pub fn room_before_title(is_beside_sidebar: bool, is_beside_lights: bool) -> f32 {
+/// Where the title stands while the sidebar comes or goes.
+#[derive(Clone, Default)]
+pub struct BeforeTitle(ElementRefMut);
+
+impl BeforeTitle {
+  /// `sidebar` is how much of it is open, from 0 to 1, or nothing for one that does not move.
+  pub fn goes_with(&self, sidebar: Option<f32>, is_beside_lights: bool) {
+    let [without, with] = [false, true].map(|is_open| room_before_title(is_open, is_beside_lights));
+    let wide = sidebar.map(|sidebar| Dimension::Px(without + (with - without) * sidebar));
+    self.0.set_size(wide, None);
+  }
+}
+
+fn room_before_title(is_beside_sidebar: bool, is_beside_lights: bool) -> f32 {
   match (is_beside_sidebar, is_beside_lights) {
     (true, true) => sidebar::WIDTH - Space::Sm.px() - LIGHTS,
     (true, false) => sidebar::WIDTH - Space::Sm.px(),
@@ -247,6 +260,15 @@ impl<D: Dialog> Component for Bar<D> {
       let id = format!("{}-name", shown.id).into();
       drawn_with::<Named<D>>(Titled { id, title }, renaming).key("title")
     });
+    let start_of_bar = Row::new()
+      .width(room_before_title(shown.is_beside_sidebar, shown.is_beside_lights))
+      .align_items(Alignment::Center)
+      .spacing(Space::Xxs)
+      .with_children(start.into_iter().flatten());
+    let start_of_bar = match shown.before_title {
+      Some(BeforeTitle(room)) => start_of_bar.ref_element(room),
+      None => start_of_bar,
+    };
     Row::new()
       .id(shown.id)
       .width(ALL)
@@ -254,14 +276,7 @@ impl<D: Dialog> Component for Bar<D> {
       .align_items(Alignment::Center)
       .spacing(Space::Xs)
       .padding_horizontal(Space::Sm)
-      .child(
-        Row::new()
-          .ref_element(shown.before_title.clone())
-          .width(room_before_title(shown.is_beside_sidebar, shown.is_beside_lights))
-          .align_items(Alignment::Center)
-          .spacing(Space::Xxs)
-          .with_children(start.into_iter().flatten()),
-      )
+      .child(start_of_bar)
       .child(
         Row::new()
           .flex(1.0)
