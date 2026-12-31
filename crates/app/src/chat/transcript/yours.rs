@@ -41,7 +41,7 @@ impl Component for Yours {
       Arc::new(move || {
         let was_open = fold.get_untracked() == Fold::Open;
         match &reading {
-          Some(reading) if was_open => reading.folds(&element),
+          Some(reading) if was_open => reading.stays(&element, true),
           Some(reading) => reading.opens(&element),
           None => {}
         }

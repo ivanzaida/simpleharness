@@ -10,10 +10,9 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
-use simpleharness_ui::details::{OnPress, Press, column};
+use simpleharness_ui::details::{OnPress, Press, card_if_any, column};
 use simpleharness_ui::i18n::Words;
 
 use self::browser::BrowserOfChat;
@@ -77,15 +76,6 @@ impl PartialEq for CardProps {
   fn eq(&self, other: &Self) -> bool {
     self.chat == other.chat && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
-}
-
-/// lurq leaves neither room nor a gap for what is placed over a column.
-fn no_card() -> Element {
-  Column::new().absolute_position(0.0, 0.0).into()
-}
-
-fn card_if_any(card: Option<impl Into<Element>>) -> Element {
-  card.map_or_else(no_card, Into::into)
 }
 
 /// A pane takes the place of the cards, and after it they are to be as they were.

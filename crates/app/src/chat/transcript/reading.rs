@@ -88,8 +88,6 @@ pub struct RowInView {
 struct Folded {
   what: ElementRef,
   ended_at: f32,
-  /// Else only one that got shorter is moved back.
-  stays: bool,
   left: Duration,
   /// What has scrolled between two frames is a person, and nothing holds them back.
   y: f32,
@@ -297,16 +295,6 @@ impl Reading {
   }
 
   /// For what is folded at its end: that stays where it was pressed, or all of it could be gone above the view.
-  pub fn folds(&self, what: &ElementRef) {
-    self.lock().folded = Some(Folded {
-      what: what.clone(),
-      ended_at: what.y() + what.height(),
-      stays: false,
-      left: Duration::ZERO,
-      y: self.scrolled().scroll.scroll_y(),
-    });
-  }
-
   pub fn stays(&self, what: &ElementRef, moves: bool) {
     if !what.is_attached() {
       return;
@@ -314,7 +302,6 @@ impl Reading {
     self.lock().folded = Some(Folded {
       what: what.clone(),
       ended_at: what.y() + what.height(),
-      stays: true,
       left: if moves { LONGEST } else { Duration::ZERO },
       y: self.scrolled().scroll.scroll_y(),
     });
@@ -531,7 +518,7 @@ impl Reading {
     };
     let (what, scroll) = (&folded.what, &self.scrolled().scroll);
     let by = what.y() + what.height() - folded.ended_at;
-    if by < 0.0 || folded.stays && by > 0.0 {
+    if by != 0.0 {
       scroll.set_scroll(0.0, scroll.scroll_y() + by);
     }
     if !folded.left.is_zero() && what.is_attached() {

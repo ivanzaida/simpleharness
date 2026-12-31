@@ -13,6 +13,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::ElementRef;
+use lurq::layout::layout_kind::ScrollState;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::node::padding::Padding;
@@ -26,6 +27,7 @@ pub use self::servers::{Server, ServerState, Servers};
 pub use self::usage::Usage;
 pub use self::work::{Changes, Helpers, Tasks};
 use crate::controls::{Beside, scroll};
+use crate::motion::{HoldsStill, unfolds};
 use crate::theme::Space;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -56,36 +58,51 @@ pub enum Press {
 /// Made once, in `create`, and the same for all cards: a new one in each `render` would render each card each time.
 pub type OnPress = Arc<dyn Fn(Press, &ElementRef) + Send + Sync>;
 
-/// It fills the room that it is given, which has to have a height, but gets no wider than it is drawn. It scrolls if the
-/// cards need more.
+pub fn card_if_any(card: Option<impl Into<Element>>) -> Element {
+  unfolds("card", card.map(Into::into)).above(Space::Sm.px()).into()
+}
+
+/// Each of the cards has to be of [`card_if_any`]. It fills the room that it is given, which has to have a height, but gets no
+/// wider than it is drawn. It scrolls if the cards need more.
 pub fn column(cards: impl IntoIterator<Item = impl Into<Element>>) -> Element {
   Element::component_with::<Drawn>((), cards.into_iter().map(Into::into).collect())
 }
 
 struct Drawn {
   beside: Beside,
+  scroll: ScrollState,
+  holds: HoldsStill,
 }
 
 impl Component for Drawn {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
+    let scroll = ScrollState::new();
+    let holds = HoldsStill::in_scroll(ctx, &scroll);
+    ctx.provide(holds.clone());
     Self {
       beside: Beside::provide(ctx),
+      scroll,
+      holds,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    self.holds.is_followed();
+    let above = Space::Md.px() - Space::Sm.px();
     let cards = Column::new()
       .width(ALL)
-      .spacing(Space::Sm)
-      .padding(Padding::new().top(Space::Md).right(Space::Md).bottom(Space::Md))
+      .padding(Padding::new().top(above).right(Space::Md).bottom(Space::Md))
       .ref_element(self.beside.content().clone())
       .with_children(ctx.children().to_vec());
     Column::new()
       .size(ALL, ALL)
       .max_width(WIDTH)
       .ref_element(self.beside.frame())
-      .child(scroll(cards).height(ALL).bar_in(ctx, Space::Md))
+      .child({
+        let cards = scroll(cards).height(ALL).scroll_state(self.scroll.clone());
+        cards.bar_in(ctx, Space::Md)
+      })
   }
 }

@@ -2,11 +2,12 @@ mod fold;
 mod json;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Text};
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Ref, Signal};
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
@@ -20,6 +21,7 @@ use crate::controls::plain;
 use crate::copy::copy;
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::motion::{HoldsStill, reaches};
 use crate::reply::block::{boxed, lines};
 use crate::theme::{Shade, Space, Type, height};
 
@@ -106,13 +108,39 @@ struct Half {
 
 struct HalfBox {
   rows: Signal<usize>,
+  /// So many are drawn until there is no more room for them.
+  folds_from: Arc<AtomicUsize>,
+  turns: Ref<u64>,
+  lines: ElementRef,
+  folded: Ref<f32>,
+  button: ElementRef,
+  holds: Option<HoldsStill>,
+  on_there: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Component for HalfBox {
   type Props = Half;
 
   fn create(ctx: &mut Ctx) -> Self {
-    Self { rows: ctx.signal(ROWS) }
+    let (folds_from, redraws) = (Arc::new(AtomicUsize::new(0)), ctx.signal(0_u32));
+    let on_there = {
+      let folds_from = folds_from.clone();
+      Arc::new(move || {
+        if folds_from.swap(0, Ordering::Relaxed) != 0 {
+          redraws.update(|times| *times = times.wrapping_add(1));
+        }
+      })
+    };
+    Self {
+      rows: ctx.signal(ROWS),
+      folds_from,
+      turns: Ref::new(0),
+      lines: ElementRef::new(),
+      folded: Ref::new(0.0),
+      button: ElementRef::new(),
+      holds: ctx.use_context(),
+      on_there,
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -128,7 +156,18 @@ impl Component for HalfBox {
     let copies = (!text.is_empty()).then(|| copy(&format!("{id}-copy"), text.clone()));
     let mut body = Vec::new();
     if !text.is_empty() {
-      body.extend(lines(&fold.shown));
+      let drawn = self.folds_from.load(Ordering::Relaxed);
+      let shown = match drawn > rows {
+        true => Fold::of(&text, drawn).shown,
+        false => fold.shown,
+      };
+      let all = Column::new()
+        .width(Dimension::Pct(100.0))
+        .align_items(Alignment::Start)
+        .ref_element(self.lines.clone())
+        .with_children(lines(&shown));
+      let high = (rows == ROWS).then(|| self.folded.get());
+      body.push(reaches("lines", self.turns.get(), high, all, self.on_there.clone()));
     }
     match pictures {
       0 if text.is_empty() => body.push(quiet(&words.t("sent.nothing")).into()),
@@ -137,10 +176,24 @@ impl Component for HalfBox {
     }
     let (keys, folding) = (Keys::of(ctx), format!("{id}-more"));
     let more = |label: &str, rows: usize| {
-      let shows = self.rows.clone();
+      let (shows, turns, folds_from) = (self.rows.clone(), self.turns.clone(), self.folds_from.clone());
+      let (all, folded) = (self.lines.clone(), self.folded.clone());
+      let (holds, button) = (self.holds.clone(), self.button.clone());
+      let turn = move || {
+        let before = shows.get_untracked();
+        let was_folding = folds_from.swap(if rows == ROWS { before } else { 0 }, Ordering::Relaxed) != 0;
+        if before == ROWS && !was_folding {
+          folded.set(all.height());
+        }
+        if let Some(holds) = holds.as_ref().filter(|_| rows == ROWS) {
+          holds.holds(&button);
+        }
+        turns.update(|turns| *turns += 1);
+        shows.set(rows);
+      };
       folds(&words.t(label))
         .id(&*folding)
-        .on_click(keys.presses().once(&folding, move || shows.set(rows)))
+        .on_click(keys.presses().once(&folding, turn))
     };
     let button = match fold.is_whole {
       false => Some(more("common.show_more", fold.rows_after_press)),
@@ -159,6 +212,7 @@ impl Component for HalfBox {
       Column::new()
         .padding_left(Space::Sm)
         .padding_top(Space::Xs)
+        .ref_element(self.button.clone())
         .child(button)
     });
     boxed(&words.t(heading), copies, body)

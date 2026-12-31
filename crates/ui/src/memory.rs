@@ -4,7 +4,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{self, Column, Row, Text};
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
@@ -16,6 +16,7 @@ use crate::controls::focus;
 use crate::copy::copy;
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::motion::{HoldsStill, unfolds};
 use crate::reply::{OnPress, Reply};
 use crate::theme::{Radius, Shade, Space, Type};
 
@@ -52,13 +53,21 @@ impl From<Opened> for Element {
   }
 }
 
-struct Frame;
+struct Frame {
+  words: ElementRef,
+  files: ElementRef,
+  holds: Option<HoldsStill>,
+}
 
 impl Component for Frame {
   type Props = Opened;
 
-  fn create(_: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      words: ElementRef::new(),
+      files: ElementRef::new(),
+      holds: ctx.use_context(),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -70,7 +79,14 @@ impl Component for Frame {
     if !memory.said.is_empty() || memory.left_out > 0 {
       parts.push(section(
         &words.t("memory.said"),
-        opened.said(&words, &keys, unfolded.words),
+        vec![opened.said(
+          &words,
+          |says| {
+            let turns = |unfolded: &mut Unfolded| unfolded.words = !unfolded.words;
+            self.folds(&opened, &keys, ("earlier", says), (unfolded.words, &self.words), turns)
+          },
+          unfolded.words,
+        )],
       ));
     }
     if let Some(ProposedPlan { title, plan }) = &memory.plan {
@@ -83,7 +99,14 @@ impl Component for Frame {
     if !memory.changed_files.is_empty() {
       parts.push(section(
         &words.t("memory.files"),
-        opened.files(&words, &keys, unfolded.files),
+        vec![opened.files(
+          &words,
+          |says| {
+            let turns = |unfolded: &mut Unfolded| unfolded.files = !unfolded.files;
+            self.folds(&opened, &keys, ("files", says), (unfolded.files, &self.files), turns)
+          },
+          unfolded.files,
+        )],
       ));
     }
     if !memory.background.is_empty() {
@@ -137,49 +160,56 @@ impl Opened {
     written.small()
   }
 
-  fn said(&self, words: &Words, keys: &Keys, is_unfolded: bool) -> Vec<Element> {
+  fn said(&self, words: &Words, folds: impl Fn(&str) -> Element, is_unfolded: bool) -> Element {
     let Memory { said, left_out, .. } = &*self.memory;
-    let earlier = said.len().saturating_sub(1) + left_out;
-    let folds = |says: &str| {
-      self.folds(keys, "earlier", says, is_unfolded, |unfolded| {
-        unfolded.words = !unfolded.words
-      })
+    let hidden = said.len().saturating_sub(1) + left_out;
+    let (last, earlier) = match said.split_last() {
+      Some((last, earlier)) => (Some(last), earlier),
+      None => (None, &said[..]),
     };
-    if !is_unfolded {
-      let last = said.last().map(|said| text(&message(words, said), Shade::Text));
-      let earlier = (earlier > 0).then(|| folds(&words.t_count("memory.said_earlier", earlier)));
-      return last.into_iter().chain(earlier).collect();
-    }
-    let left_out = (*left_out > 0).then(|| text(&words.t_count("memory.left_out", *left_out), Shade::Soft));
-    let all = said.iter().map(|said| text(&message(words, said), Shade::Text));
-    let less = folds(&words.t("common.show_less"));
-    left_out.into_iter().chain(all).chain([less]).collect()
+    let shown = |said: &SaidBefore| text(&message(words, said), Shade::Text);
+    let all = is_unfolded.then(|| {
+      let left_out = (*left_out > 0).then(|| text(&words.t_count("memory.left_out", *left_out), Shade::Soft));
+      left_out.into_iter().chain(earlier.iter().map(shown)).collect()
+    });
+    let button = match is_unfolded {
+      true => Some(folds(&words.t("common.show_less"))),
+      false => (hidden > 0).then(|| folds(&words.t_count("memory.said_earlier", hidden))),
+    };
+    behind(all, last.map(shown).into_iter().chain(button))
   }
 
-  fn files(&self, words: &Words, keys: &Keys, is_unfolded: bool) -> Vec<Element> {
+  fn files(&self, words: &Words, folds: impl Fn(&str) -> Element, is_unfolded: bool) -> Element {
     let files = &self.memory.changed_files;
+    let all = is_unfolded.then(|| files.iter().map(|path| text(path, Shade::Text)).collect());
     if is_unfolded {
-      let all = files.iter().map(|path| text(path, Shade::Text));
-      let less = self.folds(keys, "files", &words.t("common.show_less"), true, |unfolded| {
-        unfolded.files = false
-      });
-      return all.chain([less]).collect();
+      return behind(all, [folds(&words.t("common.show_less"))]);
     }
     let names: Vec<_> = files.iter().take(FIRST_FILES).map(|path| name_of(path)).collect();
     let names = names.join(", ");
-    match files.len().saturating_sub(FIRST_FILES) {
-      0 => vec![text(&names, Shade::Text)],
+    let shown = match files.len().saturating_sub(FIRST_FILES) {
+      0 => text(&names, Shade::Text),
       more => {
         let args = [("files", names), ("count", words.number(more).to_string())];
-        let says = words.t_args("memory.files_and_more", args);
-        vec![self.folds(keys, "files", &says, false, |unfolded| unfolded.files = true)]
+        folds(&words.t_args("memory.files_and_more", args))
       }
-    }
+    };
+    behind(all, [shown])
   }
+}
 
-  fn folds(&self, keys: &Keys, name: &str, says: &str, is_unfolded: bool, turns: fn(&mut Unfolded)) -> Element {
-    let (id, unfolded) = (self.part(name), self.unfolded.clone());
+impl Frame {
+  fn folds(
+    &self,
+    opened: &Opened,
+    keys: &Keys,
+    (name, says): (&str, &str),
+    (is_unfolded, at): (bool, &ElementRef),
+    turns: fn(&mut Unfolded),
+  ) -> Element {
+    let (id, unfolded) = (opened.part(name), opened.unfolded.clone());
     let control = keys.presses().control(&id);
+    let (holds, folds) = (self.holds.clone().filter(|_| is_unfolded), at.clone());
     let says = written_out(says);
     let line = components::Button::empty()
       .max_width(ALL)
@@ -193,12 +223,33 @@ impl Opened {
       .describe("a11y_expanded", if is_unfolded { "true" } else { "false" })
       .on_click(move |_| {
         if control.hears() {
+          if let Some(holds) = &holds {
+            holds.holds(&folds);
+          }
           unfolded.update(turns);
         }
       })
       .child(Text::new(&says).variant(Type::Label.wrapped()).flex_shrink(1.0));
-    Element::from(line).id(id)
+    let line = Element::from(line).id(id);
+    Column::new().max_width(ALL).ref_element(at.clone()).child(line).into()
   }
+}
+
+fn behind(all: Option<Vec<Element>>, always: impl IntoIterator<Item = Element>) -> Element {
+  let spaced = |rows: Vec<Element>| {
+    Column::new()
+      .width(ALL)
+      .spacing(Space::Xxs)
+      .align_items(Alignment::Start)
+      .with_children(rows)
+  };
+  let all = all.map(|all| spaced(all).padding_bottom(Space::Xxs).into());
+  Column::new()
+    .width(ALL)
+    .overflow_visible()
+    .child(unfolds("all", all))
+    .child(spaced(always.into_iter().collect()))
+    .into()
 }
 
 fn section(heading: &str, inside: Vec<Element>) -> Element {

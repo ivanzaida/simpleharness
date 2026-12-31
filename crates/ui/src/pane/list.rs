@@ -6,7 +6,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{Ref, Signal};
+use lurq::core::{ElementRef, Ref, Signal};
 use lurq::layout::layout_kind::{Justify, ScrollState};
 use lurq::node::padding::Padding;
 use lurq::node::{Element, FocusGroup};
@@ -18,6 +18,7 @@ use super::item::{Item, Room};
 use crate::controls::{Beside, scroll};
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::motion::{HoldsStill, unfolds};
 use crate::rows::show_more;
 use crate::signals::set;
 use crate::theme::{Space, height};
@@ -103,6 +104,11 @@ struct ListView<T: Item> {
   scroll: ScrollState,
   choice: Ref<Choice<T::Key>>,
   places: Places<T::Key>,
+  folds: ElementRef,
+  holds: HoldsStill,
+  /// Whether it is open, and whether somebody has pressed for that. What a choice opens is scrolled to, and is there at once.
+  turned: Ref<(bool, bool)>,
+  was_pressed: Ref<bool>,
   /// What the app has given last. The rows have one that stays the same, or each would render with the list.
   tells: Ref<OnPress<T::Key>>,
   on_press: OnPress<T::Key>,
@@ -162,11 +168,16 @@ impl<T: Item> Component for ListView<T> {
         tells(picked);
       })
     };
+    let scroll = ScrollState::new();
     Self {
       beside: Beside::provide(ctx),
       left,
       is_open,
-      scroll: ScrollState::new(),
+      folds: ElementRef::new(),
+      holds: HoldsStill::in_scroll(ctx, &scroll),
+      turned: Ref::new((false, false)),
+      was_pressed: Ref::new(false),
+      scroll,
       choice: ctx.create_ref(Choice {
         number: 0,
         of: None,
@@ -185,6 +196,7 @@ impl<T: Item> Component for ListView<T> {
       refused,
     } = ctx.props::<Shown<T>>().clone();
     self.tells.set(list.on_press);
+    self.holds.is_followed();
     let chosen = list.chosen.as_ref();
     let items = self.places.hold(list.items);
     let at = chosen.and_then(|chosen| items.iter().position(|item| item.key() == *chosen));
@@ -196,11 +208,12 @@ impl<T: Item> Component for ListView<T> {
     let is_open = hidden > 0 && self.is_open(choice, at);
     self.is_open.set(is_open);
     self.come_to(at);
-    let shown = match hidden == 0 || is_open {
-      true => &items[..],
-      false => &items[..FIRST],
-    };
-    let rows = shown.iter().map(|item| Listed {
+    let was_pressed = self.was_pressed.get();
+    self.was_pressed.set(false);
+    if self.turned.get().0 != is_open {
+      self.turned.set((is_open, was_pressed));
+    }
+    let row = |item: &T| Listed {
       item: item.clone(),
       id: list.id.clone(),
       room: Room::Pane,
@@ -211,22 +224,37 @@ impl<T: Item> Component for ListView<T> {
         .find(|(key, _)| *key == item.key())
         .map(|(_, why)| why.clone()),
       on_press: self.on_press.clone(),
-    });
+    };
+    let (first, rest) = items.split_at(items.len() - hidden);
+    let spaced = |rows: &[T]| {
+      let rows = rows.iter().map(row).collect::<Vec<_>>();
+      Column::new().width(ALL).spacing(Space::Xxs).with_children(rows).into()
+    };
+    let rows = unfolds("rows", is_open.then(|| spaced(rest)))
+      .below(vec![spaced(first)])
+      .above(Space::Xxs.px())
+      .moves(self.turned.get().1);
     let more = (hidden > 0).then(|| {
       let (left, id) = (self.left.clone(), format!("more-{}", list.id));
       let control = Keys::of(ctx).presses().control(&id);
+      let (holds, folds, was_pressed) = (self.holds.clone(), self.folds.clone(), self.was_pressed.clone());
       let more = show_more(&Words::of(ctx), &id, (!is_open).then_some(hidden), move || {
         let next = match is_open {
           true => Left::Folded { choice },
           false => Left::Open,
         };
         if control.hears() {
+          if is_open {
+            holds.holds(&folds);
+          }
+          was_pressed.set(true);
           left.set(Some(next));
         }
       });
       // Without a key it is another one after the rows that came before it, and the focus is gone.
       Column::new()
         .key("more")
+        .ref_element(self.folds.clone())
         .height(height::FIELD)
         .justify(Justify::Center)
         .child(more)
@@ -238,7 +266,7 @@ impl<T: Item> Component for ListView<T> {
       .focus_group(FocusGroup::vertical())
       .describe("a11y_role", "list")
       .describe("a11y_name", list.label)
-      .with_children(rows)
+      .child(rows)
       .with_children(more);
     let rows = Column::new()
       .width(ALL)
