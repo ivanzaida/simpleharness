@@ -236,6 +236,7 @@ struct Whole {
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
   text: Arc<Mutex<Signal<String>>>,
   is_sent: Arc<AtomicBool>,
+  has_made_way: Arc<AtomicBool>,
   came_with_a_key: Arc<AtomicBool>,
   lowers: Lowers,
 }
@@ -247,7 +248,7 @@ impl Component for Whole {
     let around = ctx.use_context::<Drops>();
     let naming = Naming::new(ctx);
     let SameBox(stood) = ctx.use_context::<SameBox>().unwrap_or_default();
-    let is_sent = stood.is_sent.clone();
+    let (is_sent, has_made_way) = (stood.is_sent.clone(), stood.has_made_way.clone());
     let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
       let (on_press, is_sent) = (ctx.props::<MessageBox>().on_press.clone(), is_sent.clone());
       Arc::new(move |press| {
@@ -270,6 +271,7 @@ impl Component for Whole {
       on_press,
       text,
       is_sent,
+      has_made_way,
       came_with_a_key: Arc::default(),
       lowers,
       on_later: Arc::new(move |when| sends_later(Press::SendLater(when))),
@@ -304,8 +306,17 @@ impl Component for Whole {
       self.goes_on_writing(ctx);
     }
     let draft = message.text.id();
-    *self.text.lock().unwrap_or_else(PoisonError::into_inner) = message.text.clone();
+    let sent = {
+      let mut text = self.text.lock().unwrap_or_else(PoisonError::into_inner);
+      std::mem::replace(&mut *text, message.text.clone())
+    };
     let is_another = self.draft.swap(draft, Ordering::Relaxed) != draft;
+    if is_another && self.is_sent.swap(false, Ordering::Relaxed) {
+      // What could not be sent as an edit any more goes into the draft below, and there it is still to be sent.
+      let is_kept =
+        sent.with_untracked(|sent| !sent.is_empty() && message.text.with_untracked(|text| text.starts_with(sent)));
+      self.has_made_way.store(!is_kept, Ordering::Relaxed);
+    }
     if is_another {
       let mut goes_to = self.caret_goes_to.lock().unwrap_or_else(PoisonError::into_inner);
       *goes_to = message.caret.with_untracked(|caret| *caret);
@@ -371,6 +382,7 @@ impl Component for Whole {
   }
 
   fn after_layout(&self) {
+    self.has_made_way.store(false, Ordering::Relaxed);
     let mut goes_to = self.caret_goes_to.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(caret) = *goes_to
       && self.naming.field.select(caret, caret) != Err(InputEditError::NotMounted)

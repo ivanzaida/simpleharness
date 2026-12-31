@@ -13,6 +13,7 @@ use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews};
 use simpleharness_ui::signals::set;
 
 use crate::chat::asking::holds_the_lines;
+use crate::chat::step::has_any;
 use crate::known::connection::No;
 use crate::known::{OpenChat, Opening, WhoHelps};
 use crate::story::{Line, Story, Told};
@@ -128,7 +129,7 @@ impl View {
     let stays = holds_the_lines(chat, &told.asked);
     if stays && comes_back && is_as_open {
       if is_moved_to_the_lines {
-        set(&chat.lines, with_new(&chat.lines.get_untracked(), &told.lines));
+        set(&chat.lines, with_steps_kept(&chat.lines.get_untracked(), &told));
       }
     } else {
       crate::chat::step::keep_open(chat, &told);
@@ -158,13 +159,25 @@ impl View {
   }
 }
 
-/// The steps that go into the line at work stay among the lines until that is shown.
-fn with_new(shown: &[Arc<Line>], told: &[Arc<Line>]) -> Arc<[Arc<Line>]> {
-  let now: HashMap<_, _> = told.iter().map(|line| (line.key, line)).collect();
-  let before: HashSet<_> = shown.iter().map(|line| line.key).collect();
-  let stay = shown.iter().map(|line| *now.get(&line.key).unwrap_or(&line));
-  let come = told.iter().filter(|line| !before.contains(&line.key));
-  stay.chain(come).cloned().collect()
+/// The steps that go into the line at work stay where they are among the lines until that is shown.
+fn with_steps_kept(shown: &[Arc<Line>], told: &Told) -> Arc<[Arc<Line>]> {
+  let is_told: HashSet<_> = told.lines.iter().map(|line| line.key).collect();
+  let at_work = told.work.as_ref().map_or(&[][..], |work| &work.made.lines);
+  let mut kept_behind = HashMap::<_, Vec<_>>::new();
+  let mut behind = None;
+  for line in shown {
+    if is_told.contains(&line.key) {
+      behind = Some(line.key);
+    } else if has_any(at_work, line) {
+      kept_behind.entry(behind).or_default().push(line.clone());
+    }
+  }
+  let mut lines = kept_behind.remove(&None).unwrap_or_default();
+  for line in told.lines.iter() {
+    lines.push(line.clone());
+    lines.extend(kept_behind.remove(&Some(line.key)).unwrap_or_default());
+  }
+  lines.into()
 }
 
 pub struct BrokeOff {

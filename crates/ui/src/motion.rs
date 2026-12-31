@@ -1067,6 +1067,7 @@ impl Component for FadingAway {
 #[derive(Clone, Default)]
 pub(crate) struct Stood {
   pub is_sent: Arc<AtomicBool>,
+  pub has_made_way: Arc<AtomicBool>,
   measured: Arc<Mutex<Option<(ElementRect, f32)>>>,
 }
 
@@ -1076,7 +1077,8 @@ pub(crate) struct Lowers {
 }
 
 impl Lowers {
-  /// It follows only once after a message was sent, as soon as `is_empty`, and only if it gets lower by more than `line`.
+  /// It follows only once after a message was sent, as soon as `is_empty` or another draft has its place, and only if it gets lower
+  /// by more than `line`.
   pub fn of(ctx: &mut Ctx, stood: Stood, line: f32, is_empty: impl Fn() -> bool + Send + Sync + 'static) -> Self {
     let (moved, content) = (Moved::of(ctx, Side::High), ElementRef::new());
     let frames = {
@@ -1097,7 +1099,8 @@ impl Lowers {
           return moved.is_there();
         }
         let less = before.height - now.height;
-        let is_taken = less != 0.0 && is_empty() && stood.is_sent.swap(false, Ordering::Relaxed);
+        let is_taken = less != 0.0
+          && (stood.has_made_way.load(Ordering::Relaxed) || is_empty() && stood.is_sent.swap(false, Ordering::Relaxed));
         let has_moved = moved.moves();
         let left = if has_moved { moved.way().shown + less } else { less };
         let moves = has_moved || is_taken && less > line + 0.5;

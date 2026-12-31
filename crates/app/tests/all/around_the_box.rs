@@ -263,6 +263,8 @@ fn around_the_box_the_line_at_work_waits_also_when_a_message_is_queued() {
   stage.chat(CSV, |chat| {
     chat.calls("r1", "run_command", json!({ "command": "cargo fmt" }));
     chat.gives("r1", "Done.");
+    let steps = json!({ "plan": [{ "step": "Read the files", "status": "in_progress" }] });
+    chat.uses("p1", "update_plan", steps, "Done.");
     chat.calls("a1", "run_command", json!({ "command": "cargo test" }));
   });
   asks(&mut screen, command("cargo test"));
@@ -283,13 +285,26 @@ fn around_the_box_the_line_at_work_waits_also_when_a_message_is_queued() {
   screen.settle();
   assert!(screen.is_there("approval") && !screen.is_there("at-work"));
   assert!(screen.shows("Also the night bus"), "it is among the lines at once");
+  let stands_at = |screen: &mut Screen<'_>, words: &str| {
+    let lines = screen.text("lines");
+    lines
+      .find(words)
+      .unwrap_or_else(|| panic!("`{words}` is not in {lines}"))
+  };
+  let is_above_the_plan = |screen: &mut Screen<'_>| {
+    let said = stands_at(screen, "Also the night bus");
+    assert!(said < stands_at(screen, "Read the files"));
+    said
+  };
+  let said = is_above_the_plan(&mut screen);
   assert!(
-    screen.text("lines").contains("cargo fmt"),
+    screen.text("lines")[..said].contains("cargo fmt"),
     "its steps are not in the line at work yet"
   );
   screen.wait(STAYS);
   screen.after(Duration::ZERO);
-  assert!(screen.is_there("at-work") && screen.shows("Also the night bus"));
+  assert!(screen.is_there("at-work"));
+  is_above_the_plan(&mut screen);
 }
 
 #[test]

@@ -9,6 +9,7 @@ use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::{Ended, Image};
 use simpleharness_ui::chat::SOON_REMOVED;
+use simpleharness_ui::motion::OPENS;
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Shade;
 
@@ -291,6 +292,53 @@ fn editing_ends_with_the_new_message_in_the_place_of_the_old_one() {
       .asked(|ask| matches!(ask, Ask::Say { .. }).then_some(()))
       .is_empty()
   );
+}
+
+#[test]
+fn editing_that_is_sent_lets_the_box_get_lower_by_and_by_to_the_draft_below() {
+  let long = ["Read the timetable"; 6].join("\n");
+  for (draft, moves) in [(DRAFT, true), (DRAFT, false), ("", true)] {
+    let stage = Stage::drawn();
+    let mut screen = opened(&stage);
+    screen.click(TEXT);
+    shown(&screen).draft.text.set(draft.to_owned());
+    screen.settle();
+    let low = screen.bounds("message").height;
+    edits(&mut screen, SECOND);
+    let own = shown(&screen).editing.get_untracked().unwrap();
+    own.draft.text.set(long.clone());
+    screen.settle();
+    screen.hold_still();
+    if !moves {
+      screen.reduce_motion();
+    }
+    let high = screen.bounds("message").height;
+    assert!(high > low + 1.0);
+    screen.key("Enter");
+    screen.until("it is taken", |screen| !screen.is_there(BANNER));
+    screen.after(Duration::ZERO);
+    assert_eq!(screen.value(TEXT), draft);
+    let begins = screen.bounds("message").height;
+    if !moves {
+      assert_eq!(begins, low);
+      continue;
+    }
+    assert!((begins - high).abs() < 2.0, "{begins} and not {high}");
+    screen.after(OPENS / 2);
+    let half = screen.bounds("message").height;
+    assert!(half > low + 1.0 && half < high - 1.0, "{low}, {half}, {high}");
+    screen.after(OPENS / 2);
+    assert_eq!(screen.bounds("message").height, low);
+
+    shown(&screen).draft.text.set(long.clone());
+    screen.turn();
+    screen.after(REST);
+    shown(&screen).draft.text.set(DRAFT.to_owned());
+    screen.turn();
+    screen.after(Duration::ZERO);
+    let now = screen.bounds("message").height;
+    assert!(now < high - 30.0, "it moves once for each message: {now}");
+  }
 }
 
 #[test]
