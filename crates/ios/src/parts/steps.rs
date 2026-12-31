@@ -13,7 +13,7 @@ use simpleharness_ui::theme::Shade;
 
 use super::ALL;
 use super::code::counts;
-use crate::look::{PRESSED, Size, TOUCH, line, symbol};
+use crate::look::{PRESSED, Size, TOUCH, line, short_line, symbol};
 use crate::says;
 use crate::screens::step::Looked;
 
@@ -77,7 +77,7 @@ impl Component for StepsLine {
       .justify(Justify::Start)
       .active(|style| style.opacity(PRESSED))
       .with_children(turns)
-      .child(line(&says, Size::Subhead, shade).max_lines(1).min_width(0.0))
+      .child(short_line(&says, Size::Subhead, shade))
       .with_children(after.map(|after| line(&after, Size::Subhead, Shade::Soft).flex_shrink(0.0)))
       .child(symbol(mark).size(14.0).color(Shade::Soft))
       .on_click(move |_| turned.set(!is_open));
@@ -103,17 +103,16 @@ fn step(words: &Words, id: &str, did: &Did, looked: &Looked) -> Element {
     (_, true) => (Size::Subhead, Shade::Link),
     (_, false) => (Size::Subhead, Shade::Text),
   };
-  let parts = says::parts(words, did).into_iter();
+  let described = did.described.as_deref();
+  let described = described.map(|says| short_line(&says.replace('\n', " "), Size::Subhead, Shade::Text));
+  let is_described = described.is_some();
+  let parts = says::parts(words, did).into_iter().filter(|_| !is_described);
   let parts = parts.filter_map(|part| match part {
     Part::Text(text) => {
       let text = text.trim();
       (!text.is_empty()).then(|| line(text, Size::Subhead, Shade::Soft).flex_shrink(0.0))
     }
-    Part::Place(_) => Some(
-      line(&did.what.replace('\n', " "), size, shade)
-        .max_lines(1)
-        .min_width(0.0),
-    ),
+    Part::Place(_) => Some(short_line(&did.what.replace('\n', " "), size, shade)),
   });
   let sums = did.lines.into_iter().flat_map(counts);
   let result = says::result(words, did).map(|result| {
@@ -132,7 +131,7 @@ fn step(words: &Words, id: &str, did: &Did, looked: &Looked) -> Element {
     .spacing(8.0)
     .align_items(Alignment::Center)
     .justify(Justify::Start)
-    .with_children(parts)
+    .with_children(described.into_iter().chain(parts))
     .with_children(sums.chain(result));
   if !did.opens {
     return row.into();

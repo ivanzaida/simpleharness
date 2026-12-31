@@ -2,7 +2,7 @@ use lurq::app::App;
 use lurq::app::ctx::Ctx;
 use lurq::app::theme::{IconGlyph, IconSvg, Theme, ThemeDefinition, TypographyStyle};
 use lurq::app::window::Appearance;
-use lurq::components::Text;
+use lurq::components::{Text, TextOverflow};
 use lurq::layout::glass::Glass;
 use lurq::layout::text_style::{FontWeight, TextStyle};
 use lurq::node::color::Color;
@@ -210,6 +210,13 @@ pub fn shows_in(look: &Theme, theme: Option<settings::Theme>) {
 
 pub fn line(text: &str, size: Size, shade: Shade) -> Text {
   Text::new(text).variant(size).color(shade)
+}
+
+pub fn short_line(text: &str, size: Size, shade: Shade) -> Text {
+  line(text, size, shade)
+    .text_overflow(TextOverflow::Elipsis)
+    .min_width(0.0)
+    .flex_shrink(1.0)
 }
 
 pub fn wrapped(text: &str, size: Size, shade: Shade) -> Text {

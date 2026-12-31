@@ -365,6 +365,9 @@ pub struct Did {
   pub does: Does,
   /// A command, a file, words that were looked for, or the name of a tool.
   pub what: String,
+  /// What a command is for, in the words of the agent.
+  #[serde(default)]
+  pub described: Option<String>,
   #[serde(default)]
   pub became: Became,
   /// Of a command that has ended.

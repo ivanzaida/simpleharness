@@ -8,7 +8,7 @@ use simpleharness_link::phone::Agent;
 use simpleharness_ui::theme::{Radius, Shade};
 
 use super::{ALL, agent_mark, divider};
-use crate::look::{GROUP, MARGIN, PRESSED, ROW, Size, WHITE, line, symbol, wrapped};
+use crate::look::{GROUP, MARGIN, PRESSED, ROW, Size, WHITE, line, short_line, symbol, wrapped};
 
 pub const INSET: f32 = 48.0;
 const SWITCH: (f32, f32) = (64.0, 28.0);
@@ -101,15 +101,13 @@ impl ListRow<'_> {
       .align_items(Alignment::Center)
       .active(|style| style.opacity(PRESSED))
       .with_children(mark)
-      .child(line(self.says, Size::Body, self.shade).max_lines(1))
+      .child(short_line(self.says, Size::Body, self.shade))
   }
 
   fn ends(&self, begins: Button, shade: Shade) -> Button {
     // The label is never cut, and what has no room beside it is.
-    let value = line(self.value.unwrap_or_default(), Size::Body, shade)
-      .max_lines(1)
+    let value = short_line(self.value.unwrap_or_default(), Size::Body, shade)
       .flex(1.0)
-      .min_width(0.0)
       .text_align(TextAlign::Right);
     let mark = self.ends_with.map(|mark| {
       let shade = if mark == "check" { Shade::Text } else { Shade::Soft };

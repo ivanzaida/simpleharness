@@ -12,7 +12,7 @@ use simpleharness_ui::theme::Shade;
 
 use super::rows::ListRow;
 use super::{ALL, divider};
-use crate::look::{GROUP, MARGIN, PRESSED, Size, TOUCH, line, symbol, wrapped};
+use crate::look::{GROUP, MARGIN, PRESSED, Size, TOUCH, short_line, symbol, wrapped};
 
 pub const WIDTH: f32 = 250.0;
 const WITH_A_NOTE: f32 = 56.0;
@@ -56,14 +56,12 @@ impl Does<'_> {
   }
 
   fn begins(&self) -> Button {
-    let note = self
-      .note
-      .map(|note| line(note, Size::Footnote, Shade::Soft).max_lines(1));
+    let note = self.note.map(|note| short_line(note, Size::Footnote, Shade::Soft));
     let height = if note.is_some() { WITH_A_NOTE } else { TOUCH };
     let both = Column::new()
       .flex(1.0)
       .min_width(0.0)
-      .child(line(self.says, Size::Body, self.shade).max_lines(1))
+      .child(short_line(self.says, Size::Body, self.shade))
       .with_children(note);
     Button::empty()
       .id(self.id)
@@ -177,7 +175,7 @@ impl Component for ChoosingRow {
         .flex(1.0)
         .min_width(0.0)
         .spacing(2.0)
-        .child(line(&offer.says, Size::Body, Shade::Text).max_lines(1))
+        .child(short_line(&offer.says, Size::Body, Shade::Text))
         .with_children(note);
       Button::empty()
         .id(format!("{}-{number}", of.id))

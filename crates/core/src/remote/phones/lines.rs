@@ -334,9 +334,11 @@ fn does(number: u64, call: &ToolCall) -> Did {
     "delegate" => (Does::Delegate, text("name")),
     tool => (Does::Use, written_out(&tool.replace("__", " ")).into_owned()),
   };
+  let described = given("description").filter(|says| does == Does::Run && !says.trim().is_empty());
   Did {
     id: number.to_string(),
     does,
+    described: described.map(|says| written_out(says).chars().take(MOST_OF_A_COMMAND).collect()),
     what: what.chars().take(MOST_OF_A_COMMAND).collect(),
     became: Became::Runs,
     exit: None,

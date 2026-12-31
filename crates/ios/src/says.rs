@@ -48,6 +48,9 @@ fn key(does: Does, form: Form, has_a_name: bool) -> &'static str {
 
 /// As one line, for a list of chats or the head of steps.
 pub fn step(words: &Words, did: &Did) -> Arc<str> {
+  if let Some(described) = &did.described {
+    return first_line(described).into();
+  }
   let form = if did.became == Became::Runs {
     Form::Goes
   } else {

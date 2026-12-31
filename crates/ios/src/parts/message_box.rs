@@ -11,7 +11,7 @@ use super::attach::{Attach, To, attached};
 use super::buttons::{round_plain, round_strong, stop};
 use super::{ALL, agent_mark, field, on_glass};
 use crate::live::{Changes, Here, needs_the_person, works};
-use crate::look::{GROUP, NOT_NOW, PRESSED, Size, TOUCH, line, symbol, wrapped};
+use crate::look::{GROUP, NOT_NOW, PRESSED, Size, TOUCH, short_line, symbol, wrapped};
 use crate::says;
 use crate::screens::chat::Opened;
 
@@ -173,7 +173,7 @@ fn agent_choice(ctx: &Ctx, here: &Here, words: &Words, agents: &Signal<bool>) ->
     .align_items(Alignment::Center)
     .active(|style| style.opacity(PRESSED))
     .with_children(mark)
-    .child(line(&says, Size::Subhead, Shade::Text).max_lines(1).min_width(0.0))
+    .child(short_line(&says, Size::Subhead, Shade::Text))
     .child(symbol("chevron-down").size(14.0).color(Shade::Soft))
     .on_click(move |_| opens.set(true));
   Some(button.into())

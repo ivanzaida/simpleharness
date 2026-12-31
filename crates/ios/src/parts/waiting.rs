@@ -12,7 +12,7 @@ use super::buttons::round_plain;
 use super::menu::{Does, WIDTH, line_between, panel};
 use super::{ALL, agent_mark};
 use crate::live::{Here, works};
-use crate::look::{GROUP, MARGIN, Size, line};
+use crate::look::{GROUP, MARGIN, Size, short_line};
 
 const ROW: f32 = 60.0;
 const IN_VIEW: f32 = 3.0;
@@ -105,8 +105,8 @@ impl Component for WaitingRow {
       .flex(1.0)
       .min_width(0.0)
       .spacing(2.0)
-      .child(line(&text, Size::Subhead, Shade::Text).max_lines(1))
-      .child(line(&when, Size::Footnote, Shade::Soft).max_lines(1));
+      .child(short_line(&text, Size::Subhead, Shade::Text))
+      .child(short_line(&when, Size::Footnote, Shade::Soft));
     let agent = here.computer.agent_named(&waiting.agent);
     let row = Row::new()
       .ref_element(self.row.clone())

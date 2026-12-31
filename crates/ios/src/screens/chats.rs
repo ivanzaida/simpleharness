@@ -17,7 +17,7 @@ use super::new_chat::{NewChat, NewChatSheet};
 use crate::computer::Computer;
 use crate::frame::path_of;
 use crate::live::needs_the_person;
-use crate::look::{BAR, MARGIN, NOT_NOW, PRESSED, Size, TOUCH, line, symbol};
+use crate::look::{BAR, MARGIN, NOT_NOW, PRESSED, Size, TOUCH, line, short_line, symbol};
 use crate::parts::bar::{over, screen};
 use crate::parts::buttons::{round_glass, round_strong};
 use crate::parts::card::Card;
@@ -411,7 +411,7 @@ impl Component for ChatRow {
     };
     let is_strong = !is_search && matches!(shade, Shade::Attention | Shade::Link);
     let title = if is_strong { Size::BodyStrong } else { Size::Body };
-    let title = line(&says::title(&words, chat), title, Shade::Text).max_lines(1);
+    let title = short_line(&says::title(&words, chat), title, Shade::Text);
     let when = says::ago(&words, of.phone.around(), chat.changed);
     let title_and_time = Row::new()
       .width(ALL)
@@ -424,7 +424,7 @@ impl Component for ChatRow {
       .spacing(6.0)
       .align_items(Alignment::Center)
       .with_children(sign)
-      .child(line(&says, Size::Subhead, shade).max_lines(1).flex(1.0).min_width(0.0));
+      .child(short_line(&says, Size::Subhead, shade).flex(1.0));
     let place = of.computer.as_deref().map(|computer| {
       let place = match of.names {
         Names::ProjectAndComputer => {
@@ -433,7 +433,7 @@ impl Component for ChatRow {
         }
         Names::Computer | Names::ProjectAsWords => computer.into(),
       };
-      line(&place, Size::Footnote, Shade::Soft).max_lines(1)
+      short_line(&place, Size::Footnote, Shade::Soft)
     });
     let all = Column::new()
       .flex(1.0)

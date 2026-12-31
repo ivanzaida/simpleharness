@@ -11,7 +11,7 @@ use simpleharness_ui::theme::Shade;
 
 use super::ALL;
 use super::buttons::round_glass;
-use crate::look::{BAR, MARGIN, SHEET, Size, TOUCH, line};
+use crate::look::{BAR, MARGIN, SHEET, Size, TOUCH, short_line};
 
 const OVER_THE_HEAD: f32 = 17.0;
 /// Over the room of the home indicator, which the sheet keeps clear itself.
@@ -116,7 +116,7 @@ fn head(ctx: &mut Ctx, title: &str, back: Option<Box<dyn Fn() + Send + Sync>>, o
     .flex(1.0)
     .min_width(0.0)
     .justify(Justify::Center)
-    .child(line(title, Size::BodyStrong, Shade::Text).max_lines(1));
+    .child(short_line(title, Size::BodyStrong, Shade::Text).max_width(ALL));
   Row::new()
     .width(ALL)
     .height(TOUCH)

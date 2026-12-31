@@ -21,7 +21,7 @@ use super::waiting::change_or_not_send;
 use super::{ALL, agent_mark, photo};
 use crate::computer::{Computer, Reached};
 use crate::live::{Changes, Here, Shown, works};
-use crate::look::{BUBBLE, NOT_NOW, PRESSED, Size, TOUCH, line, symbol, wrapped};
+use crate::look::{BUBBLE, NOT_NOW, PRESSED, Size, TOUCH, line, short_line, symbol, wrapped};
 use crate::screens::chat::{Opened, shows_older};
 use crate::screens::held::Held;
 use crate::screens::step::loads;
@@ -201,7 +201,7 @@ fn at_work(words: &Words, as_of: Option<Arc<str>>) -> Element {
     .spacing(8.0)
     .align_items(Alignment::Center)
     .with_children(turns)
-    .child(line(&says, Size::Subhead, shade).max_lines(1).min_width(0.0))
+    .child(short_line(&says, Size::Subhead, shade))
     .into()
 }
 
@@ -479,7 +479,7 @@ impl Component for Byline {
       .align_items(Alignment::Center)
       .child(agent_mark(ctx, agent, &name, 18.0))
       .child(line(&name, Size::SubheadStrong, Shade::Text))
-      .with_children(model.map(|model| line(&model, Size::Subhead, Shade::Soft).max_lines(1).min_width(0.0)))
+      .with_children(model.map(|model| short_line(&model, Size::Subhead, Shade::Soft)))
   }
 }
 
