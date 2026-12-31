@@ -74,6 +74,32 @@ show(await page.evaluate((name) => log.filter(([, , of]) => of === name).map(([,
 
 #[tokio::test]
 #[ignore = "needs a browser"]
+async fn live_browser_presses_what_stands_in_elements_without_a_box() {
+  let site = Site::of(&[("/", include_str!("boxless.html"))]).await;
+  let chat = Chat::new(Mode::Write);
+  chat.shows(&(goto(&site, "/") + "show(1);")).await;
+  for words in [
+    "Edit",
+    "Save it",
+    "Deeper",
+    "Slotted",
+    "Whole card",
+    "Far below",
+    "In a box",
+  ] {
+    let code = format!("await page.click('text={words}'); show(await page.evaluate(() => said.textContent));");
+    assert_eq!(shown(&chat.shows(&code).await), format!("Pressed {words}"));
+  }
+  for hidden in 1..=14 {
+    let why = chat
+      .fails(&format!("await page.click('text=Gone {hidden}', {{ timeout: 300 }});"))
+      .await;
+    assert!(why.contains("It is there but hidden"), "{hidden}: {why}");
+  }
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
 async fn live_browser_says_why_a_control_cannot_be_used_and_what_is_there() {
   let page = r##"<title>Traps</title><style>#over { position: fixed; inset: 0; background: #fff8 }
     #moves { position: absolute; animation: go 1s infinite linear } @keyframes go { to { transform: translateX(400px) } }</style>

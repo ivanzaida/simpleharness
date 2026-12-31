@@ -14,7 +14,7 @@ use simpleharness_link::turn::{FailureKind, ToolCall};
 use simpleharness_ui::motion::{FOLDS, GOES, LONGEST, OPENS};
 use simpleharness_ui::screen::STEERS;
 
-use crate::support::conversation::who;
+use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, HEIC};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
@@ -30,13 +30,17 @@ fn quiet_world(until: Far) -> Stage {
   Stage::with(world)
 }
 
-fn at_work() -> Stage {
+fn chat_at_work() -> Conversation {
   let mut chat = scene::csv(Far::Passed);
   chat.said("Look at the blank lines as well.");
   chat.begins(&scene::codex());
   chat.text("I look.");
   chat.ends_at(scene::now());
-  let mut world = scene::world_with(chat);
+  chat
+}
+
+fn at_work() -> Stage {
+  let mut world = scene::world_with(chat_at_work());
   world.chats.truncate(1);
   Stage::with(world)
 }
@@ -220,9 +224,6 @@ fn around_the_box_the_key_that_answers_writes_nothing_and_sends_nothing() {
 
 #[test]
 fn around_the_box_a_card_that_only_stays_takes_no_press() {
-  let stage = at_work();
-  let mut screen = opened(&stage);
-  let long = ["Is the feed done?"; 30].join("\n");
   let mail = Question::Approval(Approval {
     call: ToolCall {
       id: "s1".to_owned(),
@@ -232,27 +233,39 @@ fn around_the_box_a_card_that_only_stays_takes_no_press() {
     needs: vec![Need::Message {
       to: HEIC,
       title: "Photos".to_owned(),
-      text: long,
+      text: ["Is the feed done?"; 30].join("\n"),
       may_do_more: None,
     }],
     changes: Vec::new(),
     offers: Vec::new(),
   });
-  asks(&mut screen, mail);
-  screen.wait(SECOND);
-  screen.click("approval-deny");
-  screen.settle();
-  let (high, place) = (above_the_box(&mut screen), screen.desk.places.now().get_untracked());
-  let parts = screen.ids("approval-");
-  assert!(parts.iter().any(|id| id.contains("link")), "{parts:?}");
-  for part in &parts {
-    let at = screen.bounds(part);
-    screen.click_at(at.x + at.width / 2.0, at.y + at.height / 2.0, MouseButton::Left, 1);
+  let long = command(&["cargo test"; 30].join("\n"));
+  for (question, link) in [(mail, "approval-link-0"), (long, "approval-more-0")] {
+    let mut world = scene::world_with(chat_at_work());
+    // The name of a chat that is not there is no link.
+    world.chats.retain(|chat| [CSV, HEIC].contains(&chat.listed.id));
+    let stage = Stage::with(world);
+    let mut screen = opened(&stage);
+    asks(&mut screen, question);
+    screen.wait(SECOND);
+    screen.click("approval-deny");
     screen.settle();
-    assert!(screen.is_there("approval"), "{part}");
-    assert_eq!(screen.desk.places.now().get_untracked(), place, "{part}");
-    assert!(!screen.is_there("close-proposed"), "{part}");
-    assert_eq!(above_the_box(&mut screen), high, "{part}");
+    assert_eq!(answers(&stage), 1, "{link}");
+    let (high, place) = (above_the_box(&mut screen), screen.desk.places.now().get_untracked());
+    let says = screen.text("approval");
+    let parts = screen.ids("approval-");
+    assert!(parts.iter().any(|id| id == link), "{link} is not in {parts:?}");
+    for part in &parts {
+      let (x, y) = screen.bounds(part).center();
+      screen.click_at(x, y, MouseButton::Left, 1);
+      screen.settle();
+      assert_eq!(screen.desk.places.now().get_untracked(), place, "{part}");
+      assert!(screen.is_there("approval"), "{part}");
+      assert!(!screen.is_there("close-proposed"), "{part}");
+      assert_eq!(screen.text("approval"), says, "{part}");
+      assert_eq!(above_the_box(&mut screen), high, "{part}");
+    }
+    assert_eq!(answers(&stage), 1, "{link}");
   }
 }
 
