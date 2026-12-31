@@ -7,8 +7,10 @@ use simpleharness_core::conversation::{Sent, TakenBack, ToPlan};
 use simpleharness_core::times::{Last, Rule, Wrong, clock};
 use simpleharness_link::chat::Goes;
 use simpleharness_link::commands::{Command, Whose};
+use simpleharness_link::goal::{By, Checked, OfGoal};
 use simpleharness_link::later::{Every, First, OneOf, Planned, PlannedBy, When};
 use simpleharness_link::messages::{Refusal, Until};
+use simpleharness_link::scripts::ScriptNews;
 use simpleharness_link::turn::FailureKind as Kind;
 use simpleharness_link::woken::Held;
 use tokio_util::sync::CancellationToken;
@@ -864,9 +866,13 @@ struct Alone {
 impl Alone {
   fn new(chat: &Arc<Chat>, parts: impl IntoIterator<Item = Part>) -> Self {
     let more = (0..100).map(|_| answers("I see."));
+    Self::with(chat, Script::new(parts.into_iter().chain(more)))
+  }
+
+  fn with(chat: &Arc<Chat>, agent: Arc<Script>) -> Self {
     Self {
       chat: chat.clone(),
-      agent: Script::new(parts.into_iter().chain(more)),
+      agent,
       shown: Shown::of(chat),
       turns: 0,
       tasks: 0,
@@ -884,6 +890,15 @@ impl Alone {
 
   async fn says(&mut self, words: &str) {
     self.chat.say(message(words), self.by()).await.unwrap();
+    self.ends().await;
+  }
+
+  async fn sets_goal(&mut self) {
+    let goal = Message {
+      command: Some(Command::Goal),
+      ..message("/goal All tests pass")
+    };
+    self.chat.say(goal, self.by()).await.unwrap();
     self.ends().await;
   }
 
@@ -977,6 +992,80 @@ async fn later_message_that_nobody_has_allowed_is_stopped_beside_one_that_is() {
     alone.next_goes().await;
     assert_eq!(alone.shown.words(), ["Not allowed."]);
     assert_eq!(last_words(&alone.agent).last().unwrap(), "Look at the log.");
+  }
+}
+
+#[tokio::test]
+async fn later_message_that_nobody_has_allowed_is_not_read_in_a_turn_of_one_that_is() {
+  for has_goal in [false, true] {
+    let runner = Runner::new().await;
+    let chat = runner.chat().await;
+    let (reads, mut plays) = Played::new();
+    let parts = [plans_for(&chat, every_five_minutes(), true)];
+    let tasks = (0..20).map(|_| answers("I see."));
+    let mut alone = Alone::with(&chat, Script::taking(parts.into_iter().chain(tasks).chain([reads])));
+    match has_goal {
+      true => alone.sets_goal().await,
+      false => alone.says("Look at it.").await,
+    }
+    plans_unallowed(&chat, "Not allowed.", &when("2026-12-10T09:00", None)).await;
+    for _ in 0..20 {
+      alone.hears_of_a_task().await;
+    }
+    assert!(looks(&chat, &nth_time(0)).await);
+    begins_next(&chat, alone.by()).await;
+    let goes = if has_goal { Goes::AfterStep } else { after("Codex") };
+    alone.shown.until_waiting(&[("Not allowed.", goes)]).await;
+    plays.sends(read("a")).await;
+    let given = plays.takes().await;
+    assert_eq!(given.len(), usize::from(has_goal), "{given:?}");
+    drop(plays);
+    alone.ends().await;
+    if !has_goal {
+      alone.next_is_refused().await;
+      let is_refused = |shown: &Shown| {
+        let mut rows = shown.waiting.iter().flatten();
+        rows.any(|row| matches!(row.goes, Goes::NotSent(Some(_))))
+      };
+      alone.shown.until(is_refused).await;
+    }
+  }
+}
+
+#[tokio::test]
+async fn later_message_planned_while_an_agent_goes_on_for_a_goal_is_not_allowed() {
+  for fails_first in [false, true] {
+    let runner = Runner::new().await;
+    let chat = runner.chat().await;
+    let plans = plans_for(&chat, when("2026-12-10T10:00", None), false);
+    let broken = fails_first.then(|| fails(vec![], at_limit()));
+    let parts = [answers("Not yet.")].into_iter().chain(broken).chain([plans]);
+    let mut alone = Alone::new(&chat, parts);
+    alone.sets_goal().await;
+    let run = chat.begins_run("tidy".into(), Whose::Person, "tidy.js".into(), "/tidy".into());
+    let run = run.unwrap().run;
+    let checked = Checked {
+      condition: "All tests pass".into(),
+      by: By::Command {
+        command: "cargo test".into(),
+        folder: None,
+        code: 1,
+      },
+      holds: false,
+      said: "Two fail.".into(),
+      took: 1,
+    };
+    chat.goal_was_checked(&chat.goal_is_due().unwrap(), checked, true);
+    chat.of_run(run, ScriptNews::Shows("Tidied.".into()));
+    let due = chat.goal_is_due().unwrap();
+    assert!(in_time(chat.goes_on_for_goal(&due, alone.by())).await.unwrap());
+    alone.ends().await;
+    if fails_first {
+      alone.tries_again().await;
+    }
+    in_time(chat.change_goal(OfGoal::End, None)).await.unwrap();
+    assert_eq!(chat.plans().all().len(), 1);
+    assert!(!alone.goes_beyond_the_limit("2026-12-10T10:00").await);
   }
 }
 
@@ -1076,6 +1165,8 @@ async fn later_message_planned_without_a_question_is_allowed_only_in_a_turn_of_t
   let chat = runner.chat().await;
   let mut alone = Alone::new(&chat, [broken(), broken(), plans(&chat, false)]);
   alone.says("Plan it.").await;
+  let run = chat.begins_run("tidy".into(), Whose::Person, "tidy.js".into(), "/tidy".into());
+  chat.of_run(run.unwrap().run, ScriptNews::Shows("Tidied.".into()));
   alone.tries_again().await;
   tells(&chat, "Codex", &of_task(100));
   chat.cannot_wake(&begun_by("Codex"), &signed_out());

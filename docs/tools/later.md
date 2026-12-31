@@ -93,12 +93,13 @@ copied it says who has planned it. What you change of a planned message makes it
 
 - with your yes when the agent asked, whatever began the turn in which it did;
 - in Autopilot, where nothing asks, if the agent has planned it in a turn that a message of yours began, also one that you had planned, or
-  that you have tried again. A turn that began by itself does not count, such as after a task or with a message that an agent has planned.
+  that you have tried again. A turn that began by itself does not count, such as after a task, for a
+  [goal](#a-goal) or with a message that an agent has planned.
 
 That is kept with the message, also when the runner begins anew. What was planned before the app kept it counts as not allowed.
 
 What an agent has planned without that is not sent any more after 20 turns that began by themselves without a word from you, and says so.
-So an agent that plans one message after the other does not use up an account overnight. The turns of what you have allowed do not count
+Nor does an agent read it then in the middle of a turn that something else began. So an agent that plans one message after the other does not use up an account overnight. The turns of what you have allowed do not count
 among these 20, and are no word from you either: tasks that end and [commands](../scripts.md) are stopped after 20 as they are without
 them. While a [goal](#a-goal) is at work, this limit does not hold.
 

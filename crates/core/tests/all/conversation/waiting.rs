@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::future::pending;
 
 use simpleharness_link::chat::{Goes, Picture, Suggestion, Waiting};
@@ -37,6 +38,7 @@ pub(super) struct Shown {
   pub untold: Vec<Untold>,
   pub planned: Vec<Planned>,
   suggestion: Option<Suggestion>,
+  series: HashSet<String>,
 }
 
 impl Shown {
@@ -50,6 +52,7 @@ impl Shown {
       untold: Vec::new(),
       planned: Vec::new(),
       suggestion: None,
+      series: HashSet::new(),
     }
   }
 
@@ -77,6 +80,9 @@ impl Shown {
               && self.suggestion == suggestion;
             self.takes_messages = takes_messages;
             assert!(!is_same, "it is no news");
+            let of_an_agent = planned.iter().filter(|plan| plan.planned_by.is_some());
+            let series = of_an_agent.filter(|plan| plan.times.every.is_some());
+            self.series.extend(series.map(|plan| plan.words.clone()));
             (self.waiting, self.untold, self.planned) = (Some(waiting), untold, planned);
             self.suggestion = suggestion;
             self.entered.extend(entered);
@@ -89,12 +95,15 @@ impl Shown {
     }
   }
 
-  /// Each message of these tests has words of its own, but for a series of an agent.
+  /// Each message of these tests has words of its own, but for a series of an agent: of that an earlier one can be in the chat.
   fn has_each_message_once(&self) {
-    for words in self.words() {
-      let is_it =
-        |entry: &&Entry| matches!(&entry.what, What::Said(text) | What::SaidMeanwhile(text) if *text == words);
-      let mut said = self.entries.iter().filter(|entry| entry.planned_by.is_none());
+    for row in self.waiting.iter().flatten() {
+      let has_entered = self.entered.iter().any(|(waited_as, _)| *waited_as == row.number);
+      assert!(!has_entered, "it is in the chat and waits: {row:#?}");
+      let words = &row.words;
+      let is_it = |entry: &&Entry| matches!(&entry.what, What::Said(text) | What::SaidMeanwhile(text) if text == words);
+      let is_in_series = |entry: &&Entry| entry.planned_by.is_some() && self.series.contains(words);
+      let mut said = self.entries.iter().filter(|entry| !is_in_series(entry));
       assert_eq!(said.find(is_it), None, "it is in the chat and waits");
     }
   }

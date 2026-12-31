@@ -589,15 +589,13 @@ impl Chat {
   }
 
   fn begin_turn(&self, state: &mut State, by: Answerer, reason: Reason, thinking_since: Option<u64>) -> u64 {
+    let by_a_message_of_the_person = (reason != Reason::TryAgain).then(|| state.has_just_heard_the_person());
     state.begins(reason);
     let mut entry = New::from(What::Begun(by.begun()));
     entry.thinking_since = thinking_since;
     let begun = state.append(entry);
     let stop = CancellationToken::new();
-    state.turn = Some(Running {
-      tries_again: reason == Reason::TryAgain,
-      ..Running::new(begun, &by, stop.clone())
-    });
+    state.turn = Some(Running::new(begun, &by, by_a_message_of_the_person, stop.clone()));
     // The keeper is there as long as the chat is not gone.
     let begin = Begin {
       begun,

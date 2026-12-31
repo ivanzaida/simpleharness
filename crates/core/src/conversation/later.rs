@@ -460,11 +460,12 @@ impl Shared {
     kept.map(|()| planned)
   }
 
-  async fn is_begun_by_the_person(&self, turn: u64, tries_again: bool) -> Result<bool, ChatError> {
+  async fn is_last_begun_by_the_person(&self, turn: u64) -> Result<bool, ChatError> {
+    self.saved(turn).await?;
     let chat = self.chat;
     let looked = self
       .store
-      .read(move |look| is_begun_by_the_person(look, chat, turn, tries_again));
+      .read(move |look| is_last_begun_by_the_person(look, chat, turn));
     Ok(looked.await?)
   }
 
@@ -661,9 +662,13 @@ impl Plans {
       .state()
       .turn
       .as_ref()
-      .map(|turn| (turn.by.clone(), turn.begun, turn.tries_again));
-    let (by, begun, tries_again) = turn.ok_or(ChatError::Gone)?;
-    let is_allowed = said_yes || chat.is_begun_by_the_person(begun, tries_again).await?;
+      .map(|turn| (turn.by.clone(), turn.begun, turn.is_begun_by_a_message_of_the_person));
+    let (by, begun, by_the_person) = turn.ok_or(ChatError::Gone)?;
+    let is_allowed = match by_the_person {
+      _ if said_yes => true,
+      Some(by_the_person) => by_the_person,
+      None => chat.is_last_begun_by_the_person(begun).await?,
+    };
     let message = Message {
       text,
       images: Vec::new(),
@@ -698,20 +703,23 @@ impl Plans {
   }
 }
 
-/// A turn that tries again is begun by what has begun the one before it.
-fn is_begun_by_the_person(look: &Connection, chat: ChatId, turn: u64, tries_again: bool) -> rusqlite::Result<bool> {
+/// For a turn that tries again. Only what stands between the turn before it and the one before that says what has begun it: a command
+/// can print there as well.
+fn is_last_begun_by_the_person(look: &Connection, chat: ChatId, turn: u64) -> rusqlite::Result<bool> {
   let before = "SELECT entry FROM chat_entries WHERE chat = ? AND number < ? ORDER BY number DESC";
   let mut find = look.prepare_cached(before)?;
   let mut rows = find.query(params![sql(chat), sql(turn)])?;
-  let mut is_right_before_a_turn = !tries_again;
+  let mut is_before_a_turn = false;
   while let Some(row) = rows.next()? {
-    let entry = serde_json::from_str::<Entry>(row.get_ref(0)?.as_str()?).ok();
-    let planned_by = entry.as_ref().and_then(|entry| entry.planned_by.as_ref());
-    match entry.as_ref().map(|entry| &entry.what) {
-      Some(What::Begun(_)) => is_right_before_a_turn = true,
-      Some(What::Said(_)) if is_right_before_a_turn => return Ok(planned_by.is_none()),
-      Some(What::SentBy { .. } | What::Woken(_) | What::Checked(_)) if is_right_before_a_turn => return Ok(false),
-      _ => is_right_before_a_turn = false,
+    let Ok(entry) = serde_json::from_str::<Entry>(row.get_ref(0)?.as_str()?) else {
+      continue;
+    };
+    match entry.what {
+      What::Begun(_) => is_before_a_turn = true,
+      What::Ended(_) => is_before_a_turn = false,
+      What::Said(_) if is_before_a_turn => return Ok(entry.planned_by.is_none()),
+      What::SentBy { .. } | What::Woken(_) | What::Checked(_) if is_before_a_turn => return Ok(false),
+      _ => {}
     }
   }
   Ok(false)
