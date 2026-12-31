@@ -1,3 +1,4 @@
+mod edge;
 mod frame;
 mod texts;
 mod to_try;
@@ -15,6 +16,7 @@ use simpleharness_ui::pane::{
 use simpleharness_ui::step::State;
 use simpleharness_ui::theme::{Shade, Space};
 
+use self::edge::EdgeToTry;
 use self::frame::TabsToTry;
 use self::texts::{changed_by_somebody_else, denied_files, fourteen, proposed_files, with_strange_names};
 use self::to_try::{ChangesPane, FilePane, HelpersPane, ProposedPane, TasksPane};
@@ -34,6 +36,7 @@ fn draw(ctx: &mut Ctx) -> Element {
   let now = Clock::of(ctx).now();
   all([
     whole(),
+    edges(),
     strips(),
     what_can_be_opened(),
     panes(),
@@ -64,6 +67,14 @@ fn panes() -> Shown {
     .within(NARROW, "With little room", sum(long, lines))
     .within(PANE, "In a chat without changes", empty("No changes yet"))
     .within(PANE, "In a chat without tasks", empty("Nothing runs in the background"))
+}
+
+fn edges() -> Shown {
+  component("pane::Edge").on(Shade::Frame).within(
+    2.0 * PANE,
+    "Between the chat and a pane, to be tried",
+    high(320.0, EdgeToTry::shown()),
+  )
 }
 
 fn whole() -> Shown {

@@ -413,6 +413,9 @@ impl Default for Room {
   }
 }
 
+pub const PANES: f32 = 400.0;
+pub const NARROWEST_PANES: f32 = 320.0;
+
 #[derive(Clone)]
 pub struct Side(Arc<SideInner>);
 
@@ -422,6 +425,7 @@ struct SideInner {
   opened: Signal<OpenTabs>,
   asks: Signal<u64>,
   kept: Signal<Arc<KeptTabs>>,
+  width: Signal<f32>,
   large: Signal<bool>,
   opened_by_itself: Signal<bool>,
   stand: Truth<Stand, OnScreen>,
@@ -516,6 +520,7 @@ impl Default for Side {
       opened,
       asks: Signal::new(0),
       kept,
+      width: Signal::new(PANES),
       large,
       opened_by_itself,
       stand: Truth::new(Stand::default(), Stand::says, show),
@@ -555,6 +560,16 @@ impl Side {
 
   pub fn opened(&self) -> &Signal<OpenTabs> {
     &self.0.opened
+  }
+
+  /// What the person wants for all chats. In a window without room for it the panes are narrower.
+  pub fn width(&self) -> &Signal<f32> {
+    &self.0.width
+  }
+
+  pub fn widen(&self, width: f32) {
+    let width = if width.is_finite() { width } else { PANES };
+    set(&self.0.width, width.max(NARROWEST_PANES));
   }
 
   pub fn large(&self) -> &Signal<bool> {

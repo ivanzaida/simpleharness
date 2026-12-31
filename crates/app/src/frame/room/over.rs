@@ -1,21 +1,27 @@
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::app::theme::{BorderSize, ShadowStyle};
 use lurq::components::{Column, Row};
+use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
+use lurq::node::padding::Padding;
 use lurq::node::{Element, HitTestBehavior};
+use simpleharness_ui::details::WIDTH_OVER;
 use simpleharness_ui::keys::{self, Listening};
+use simpleharness_ui::pane::{Edge, Widened};
 use simpleharness_ui::sidebar;
-use simpleharness_ui::theme::{Radius, Shade, Space};
+use simpleharness_ui::theme::{Radius, Shade};
 
 use crate::desk::Desk;
-use crate::frame::room::{AroundLines, DETAILS, GAP, Layout, NARROW_PANES, Part, Stands};
+use crate::frame::room::{AroundLines, GAP, Layout, Part, Stands};
+use crate::place::{NARROWEST_PANES, PANES};
 
 const ALL: Dimension = Dimension::Pct(100.0);
-const BEFORE_CARDS: f32 = Space::Md.px();
 
 /// One and the same beside the chat and over it, so that what stands in a pane stays as it is while the window gets narrow.
 pub struct PlaceOfPanes {
@@ -38,28 +44,39 @@ impl Component for PlaceOfPanes {
     self.desk.pages.left_the_screen().get();
     let stands = *ctx.props::<Stands>();
     let panes = Column::new().size(ALL, ALL).with_children(ctx.children().to_vec());
-    let place = watched(&self.layout, Part::Panes).id("place-of-panes").height(ALL);
+    let place = watched(&self.layout, Part::Panes).height(ALL);
     let closes = self.layout.panes_hear_esc();
     let closes = closes.then(|| ctx.mount_keyed::<Closes>("esc", Part::Panes));
     let is_large = match stands {
       Stands::Beside(width) => {
-        let place = place.width(width).flex_shrink(0.0).child(panes).with_children(closes);
-        return at_the_right(place).padding_bottom(GAP);
+        let has_edge = !self.desk.side.large().get();
+        let edge = has_edge.then(|| ctx.mount_keyed::<EdgeOfPanes>("edge", width));
+        let panes = Column::new().id("place-of-panes").size(width, ALL).child(panes);
+        let beside = Row::new().height(ALL).with_children(edge).child(panes);
+        let place = place.flex_shrink(0.0).child(beside).with_children(closes);
+        let layer = layer().padding_right(GAP).padding_bottom(GAP);
+        return layer.justify(Justify::End).child(place);
       }
       Stands::Over { is_large } => is_large,
     };
-    let place = place.child(self.layout.focus().way_in(Part::Panes));
+    let place = place
+      .id("place-of-panes")
+      .child(self.layout.focus().way_in(Part::Panes));
     let place = match is_large {
       true => {
         let panes = panes.background(Shade::Frame).rounded(Radius::Xl);
         place.width(ALL).background(Shade::Panel).child(panes)
       }
       false => {
-        let place = place.width(NARROW_PANES).flex_shrink(1.0).background(Shade::Frame);
+        let place = place.width(PANES).flex_shrink(1.0).background(Shade::Frame);
         over_the_page(place).child(panes)
       }
     };
-    over_the_lines(&self.layout, place.with_children(closes))
+    let place = place.with_children(closes);
+    match self.layout.panes_cover_the_box() {
+      true => at_the_right(place).padding_bottom(GAP),
+      false => over_the_lines(&self.layout, at_the_right(place)),
+    }
   }
 
   fn on_unmounted(&self) {
@@ -67,10 +84,65 @@ impl Component for PlaceOfPanes {
   }
 }
 
+/// By itself, because it renders with whatever happens to the window.
+struct EdgeOfPanes {
+  layout: Layout,
+  on_change: Arc<dyn Fn(Widened) + Send + Sync>,
+}
+
+impl Component for EdgeOfPanes {
+  type Props = f32;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let side = Desk::of(ctx).side.clone();
+    Self {
+      layout: Layout::of(ctx),
+      on_change: Arc::new(move |widened| match widened {
+        Widened::To(width) => side.widen(width),
+        Widened::Back => side.widen(PANES),
+      }),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    Edge {
+      id: "edge-of-panes".into(),
+      width: *ctx.props::<f32>(),
+      least: NARROWEST_PANES,
+      most: self.layout.0.room_for_panes.get(),
+      on_change: self.on_change.clone(),
+    }
+  }
+}
+
+/// By itself, because it renders with each line that is written into the message box.
+pub struct DetailsBeside {
+  layout: Layout,
+}
+
+impl Component for DetailsBeside {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      layout: Layout::of(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let below = self.layout.0.around_lines.get().below;
+    Column::new()
+      .size(ALL, ALL)
+      .padding_bottom((below - GAP).max(0.0))
+      .with_children(ctx.children().to_vec())
+  }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub struct LaidOver {
   pub part: Part,
-  pub has_panes_beside: bool,
+  /// From the right of the window to the chat.
+  pub beside: f32,
 }
 
 pub struct PlaceOver {
@@ -89,17 +161,20 @@ impl Component for PlaceOver {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let LaidOver { part, has_panes_beside } = *ctx.props::<LaidOver>();
-    let holds = Column::new().size(ALL, ALL).with_children(ctx.children().to_vec());
-    let place = watched(&self.layout, part)
-      .height(ALL)
-      .flex_shrink(0.0)
+    let LaidOver { part, beside } = *ctx.props::<LaidOver>();
+    let holds = Column::new().width(ALL).with_children(ctx.children().to_vec());
+    let (holds, place) = match part {
+      Part::Details => (holds.flex_shrink(1.0).min_height(0.0), watched(&self.layout, part)),
+      _ => (holds.height(ALL), watched(&self.layout, part).height(ALL)),
+    };
+    let place = place
       .child(self.layout.focus().way_in(part))
       .child(holds)
       .child(ctx.mount_keyed::<Closes>("esc", part));
     if part == Part::Sidebar {
       let place = place
         .id("sidebar-over")
+        .flex_shrink(0.0)
         .width(sidebar::WIDTH)
         .background(Shade::Frame)
         .border_right(Border::inside(BorderSize::Sm, Shade::Edge))
@@ -108,14 +183,18 @@ impl Component for PlaceOver {
     }
     let place = place
       .id("details-over")
-      .width(BEFORE_CARDS + DETAILS)
-      .padding_left(BEFORE_CARDS)
+      .width(WIDTH_OVER)
+      .flex_shrink(1.0)
+      .min_height(0.0)
       .background(Shade::Panel);
-    let place = over_the_page(place);
-    match has_panes_beside {
-      true => at_the_right(place).padding_bottom(GAP),
-      false => over_the_lines(&self.layout, place),
-    }
+    let around = Padding::vertical(GAP).right(beside + GAP);
+    let over = Column::new()
+      .size(ALL, ALL)
+      .hit_test(HitTestBehavior::ContentOnly)
+      .align_items(Alignment::End)
+      .padding(around)
+      .child(over_the_page(place));
+    over_the_lines(&self.layout, over)
   }
 
   fn on_unmounted(&self) {
@@ -132,12 +211,9 @@ fn at_the_right(place: Column) -> Row {
 }
 
 /// The shadow ends with the lines, for it is cut where the inner layer does.
-fn over_the_lines(layout: &Layout, place: Column) -> Row {
+fn over_the_lines(layout: &Layout, layer_within: impl Into<Element>) -> Row {
   let AroundLines { above, below } = layout.0.around_lines.get();
-  layer()
-    .padding_top(above)
-    .padding_bottom(below)
-    .child(at_the_right(place))
+  layer().padding_top(above).padding_bottom(below).child(layer_within)
 }
 
 fn over_the_page(place: Column) -> Column {

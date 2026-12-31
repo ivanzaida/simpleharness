@@ -49,7 +49,7 @@ fn page(stage: &Stage) -> Screen<'_> {
     let has_panes = desk.side.opened().get().is_open;
     let details = (!has_panes).then(|| {
       let key = format!("details-{}", chat.identity);
-      ctx.mount_keyed::<Details>(&key, DetailsProps { chat })
+      ctx.mount_keyed::<Details>(&key, DetailsProps { chat, lie_over: false })
     });
     Row::new()
       .id("details")
@@ -557,7 +557,7 @@ fn page_with_the_box(stage: &Stage) -> Screen<'_> {
       on_press: Arc::new(|_| {}),
     };
     let key = format!("details-{}", chat.identity);
-    let details = ctx.mount_keyed::<Details>(&key, DetailsProps { chat });
+    let details = ctx.mount_keyed::<Details>(&key, DetailsProps { chat, lie_over: false });
     let left = Column::new().flex(1.0).padding(Space::Lg).child(Element::from(message));
     let right = Column::new().width(WIDE).height(500.0).child(details);
     Row::new()

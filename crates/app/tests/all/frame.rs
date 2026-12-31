@@ -12,7 +12,7 @@ use serde_json::json;
 use simpleharness::frame::room::{Fit, Panes, Stands, View, fit};
 use simpleharness::frame::{dimmed, size};
 use simpleharness::known::{Connection, WindowPlace};
-use simpleharness::place::{Dialog, NamedAt, Page, Pane, Place, Renaming, Side};
+use simpleharness::place::{Dialog, NamedAt, PANES, Page, Pane, Place, Renaming, Side};
 use simpleharness_link::chat::Now;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{Project, Theme};
@@ -390,44 +390,51 @@ fn frame_lets_everything_go_in_its_order() {
   let beside = |width| Some(Stands::Beside(width));
   let over = Some(Stands::Over { is_large: false });
   let large = Some(Stands::Over { is_large: true });
-  let chat = |window, has_sidebar, panes| {
+  let chat = |window, has_sidebar, panes, wide| {
     let Fit {
       sidebar,
       details,
       panes,
       covers_details,
-    } = fit(window, View::Chat, has_sidebar, panes);
+    } = fit(window, View::Chat, has_sidebar, panes, wide);
     assert!(!covers_details);
     (sidebar, details, panes)
   };
-  for (window, has_sidebar, panes, fits) in [
-    (1136.0, true, Panes::Closed, (true, true, None)),
-    (1135.0, true, Panes::Closed, (true, false, None)),
-    (836.0, true, Panes::Closed, (true, false, None)),
-    (835.0, true, Panes::Closed, (false, false, None)),
-    (876.0, false, Panes::Closed, (true, true, None)),
-    (875.0, false, Panes::Closed, (true, false, None)),
-    (1364.0, true, Panes::Open, (true, false, beside(520.0))),
-    (1363.0, true, Panes::Open, (false, false, beside(480.0))),
-    (1104.0, false, Panes::Open, (false, false, beside(520.0))),
-    (1103.0, false, Panes::Open, (false, false, beside(480.0))),
-    (1064.0, true, Panes::Open, (false, false, beside(480.0))),
-    (1063.0, true, Panes::Open, (false, false, over)),
-    (2560.0, true, Panes::Large, (false, false, large)),
-    (600.0, true, Panes::Large, (false, false, large)),
+  for (window, has_sidebar, panes, wide, fits) in [
+    (1016.0, true, Panes::Closed, PANES, (true, true, None)),
+    (1015.0, true, Panes::Closed, PANES, (true, false, None)),
+    (716.0, true, Panes::Closed, PANES, (true, false, None)),
+    (715.0, true, Panes::Closed, PANES, (false, false, None)),
+    (756.0, false, Panes::Closed, PANES, (true, true, None)),
+    (755.0, false, Panes::Closed, PANES, (true, false, None)),
+    (1424.0, true, Panes::Open, PANES, (true, true, beside(400.0))),
+    (1423.0, true, Panes::Open, PANES, (true, false, beside(400.0))),
+    (1123.0, true, Panes::Open, PANES, (true, false, beside(399.0))),
+    (1044.0, true, Panes::Open, PANES, (true, false, beside(320.0))),
+    (1043.0, true, Panes::Open, PANES, (false, false, beside(400.0))),
+    (1164.0, false, Panes::Open, PANES, (true, true, beside(400.0))),
+    (1163.0, false, Panes::Open, PANES, (true, false, beside(400.0))),
+    (863.0, false, Panes::Open, PANES, (false, false, beside(399.0))),
+    (784.0, true, Panes::Open, PANES, (false, false, beside(320.0))),
+    (783.0, true, Panes::Open, PANES, (false, false, over)),
+    (1536.0, true, Panes::Open, 512.0, (true, true, beside(512.0))),
+    (1536.0, true, Panes::Open, 513.0, (true, false, beside(513.0))),
+    (1536.0, true, Panes::Open, 2000.0, (true, false, beside(812.0))),
+    (2560.0, true, Panes::Large, PANES, (false, false, large)),
+    (600.0, true, Panes::Large, PANES, (false, false, large)),
   ] {
     assert_eq!(
-      chat(window, has_sidebar, panes),
+      chat(window, has_sidebar, panes, wide),
       fits,
-      "{window} {has_sidebar} {panes:?}"
+      "{window} {has_sidebar} {panes:?} {wide}"
     );
   }
   for (window, has_sidebar, sidebar, covers_details, panes) in [
-    (1064.0, true, false, false, beside(480.0)),
-    (1063.0, true, true, false, over),
-    (900.0, false, true, true, over),
-    (875.0, false, true, false, over),
-    (835.0, true, false, false, over),
+    (784.0, true, false, false, beside(320.0)),
+    (783.0, true, true, false, over),
+    (783.0, false, true, true, over),
+    (755.0, false, true, false, over),
+    (715.0, true, false, false, over),
   ] {
     let expected = Fit {
       sidebar,
@@ -435,22 +442,23 @@ fn frame_lets_everything_go_in_its_order() {
       covers_details,
       panes,
     };
-    let fits = fit(window, View::Chat, has_sidebar, Panes::OpenedByItself);
+    let fits = fit(window, View::Chat, has_sidebar, Panes::OpenedByItself, PANES);
     assert_eq!(fits, expected, "{window} {has_sidebar}");
   }
-  let new = |window, panes| fit(window, View::NewChat, true, panes);
-  assert_eq!(new(1064.0, Panes::Open).panes, beside(480.0));
-  assert_eq!(new(1063.0, Panes::Open).panes, over);
-  assert_eq!(new(1000.0, Panes::Open).panes, over);
-  assert_eq!(new(1536.0, Panes::Large).panes, beside(952.0));
-  assert_eq!(new(1064.0, Panes::Large).panes, beside(480.0));
-  assert_eq!(new(1063.0, Panes::Large).panes, over);
+  let new = |window, panes, wide| fit(window, View::NewChat, true, panes, wide);
+  assert_eq!(new(784.0, Panes::Open, PANES).panes, beside(320.0));
+  assert_eq!(new(783.0, Panes::Open, PANES).panes, over);
+  assert_eq!(new(1536.0, Panes::Large, PANES).panes, beside(952.0));
+  assert_eq!(new(1064.0, Panes::Large, PANES).panes, beside(480.0));
+  assert_eq!(new(1064.0, Panes::Large, 600.0).panes, beside(600.0));
+  assert_eq!(new(1063.0, Panes::Large, PANES).panes, beside(339.0));
+  assert_eq!(new(783.0, Panes::Large, PANES).panes, over);
   assert!(
-    !new(2560.0, Panes::Closed).details,
+    !new(2560.0, Panes::Closed, PANES).details,
     "a chat that has not begun has none"
   );
   for view in [View::NothingYet, View::Settings, View::NoProject] {
-    let fits = fit(836.0, view, true, Panes::Large);
+    let fits = fit(716.0, view, true, Panes::Large, PANES);
     assert_eq!((fits.sidebar, fits.panes), (true, None), "{view:?}");
   }
 }
@@ -463,15 +471,20 @@ fn frame_gives_the_chat_its_room_and_gives_back_the_rest() {
   let side = screen.desk.side.clone();
   for (width, page, sidebar, details, panes) in [
     (1536, (268.0, 1528.0), true, true, None),
-    (1136, (268.0, 1128.0), true, true, None),
-    (1100, (268.0, 1092.0), true, false, None),
-    (800, (8.0, 792.0), false, false, None),
+    (1016, (268.0, 1008.0), true, true, None),
+    (1000, (268.0, 992.0), true, false, None),
+    (700, (8.0, 692.0), false, false, None),
     (500, (8.0, 492.0), false, false, None),
     (1536, (268.0, 1528.0), true, true, None),
-    (1536, (268.0, 1000.0), true, false, Some((1008.0, 1528.0))),
-    (1180, (8.0, 684.0), false, false, Some((692.0, 1172.0))),
-    (900, (8.0, 892.0), false, false, Some((412.0, 892.0))),
-    (1536, (268.0, 1000.0), true, false, Some((1008.0, 1528.0))),
+    (1536, (268.0, 1120.0), true, true, Some((1128.0, 1528.0))),
+    (1424, (268.0, 1008.0), true, true, Some((1016.0, 1416.0))),
+    (1400, (268.0, 984.0), true, false, Some((992.0, 1392.0))),
+    (1100, (268.0, 708.0), true, false, Some((716.0, 1092.0))),
+    (1040, (8.0, 624.0), false, false, Some((632.0, 1032.0))),
+    (800, (8.0, 448.0), false, false, Some((456.0, 792.0))),
+    (760, (8.0, 752.0), false, false, Some((352.0, 752.0))),
+    (390, (8.0, 382.0), false, false, Some((8.0, 382.0))),
+    (1536, (268.0, 1120.0), true, true, Some((1128.0, 1528.0))),
   ] {
     match panes {
       Some(_) => side.open(CHANGES),
@@ -486,7 +499,7 @@ fn frame_gives_the_chat_its_room_and_gives_back_the_rest() {
     assert_eq!(at(&mut screen, "place-of-details"), whole, "{width}");
     assert_eq!(at(&mut screen, "place-of-panes"), panes, "{width}");
     let room = side.room().get_untracked();
-    let pane = width != 900;
+    let pane = width >= 784;
     assert_eq!(
       (room.sidebar, room.details, room.pane),
       (sidebar, details, pane),
