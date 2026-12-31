@@ -54,7 +54,7 @@ macro_rules! of_each_page {
 }
 
 of_each_page! {
-  colours typography spacing symbols
+  colours typography spacing symbols motion
   controls
   rows menus time_list agent_menu
   dialogs settings accounts servers imports name_value

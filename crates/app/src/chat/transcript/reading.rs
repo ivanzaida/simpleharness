@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, FrameCallback};
 use lurq::app::events::ScrollEvent;
 use lurq::components::VirtualizedList;
 use lurq::core::{ElementRef, Signal};
 use simpleharness_ui::controls::scrolled::{NEAR, Scrolled, WheelWithin};
+use simpleharness_ui::motion::{LONGEST, Shown, ShownNow};
 use simpleharness_ui::signals::set;
 
 use crate::known::lock;
@@ -27,6 +29,7 @@ struct Inner {
   within: WheelWithin,
   turned: Mutex<Option<Turned>>,
   turns: Signal<u64>,
+  frames: Mutex<Option<FrameCallback>>,
   kept: Mutex<Kept>,
 }
 
@@ -38,6 +41,8 @@ struct Kept {
   y: f32,
   is_at_end: bool,
   opened: Option<Opened>,
+  words: HashMap<u64, WordsCome>,
+  beside_words: HashMap<Key, f32>,
   folded: Option<Folded>,
 }
 
@@ -53,6 +58,20 @@ struct Opened {
   step: ElementRef,
   thought: Option<u64>,
   height: f32,
+}
+
+#[derive(Clone)]
+pub struct WordsCome {
+  /// Until they are measured, or each part of them that is scrolled into view would open.
+  pub from: Option<Shown>,
+  pub now: ShownNow,
+  pub are_above_the_work: bool,
+}
+
+impl Kept {
+  fn beside(&self, part: &Key) -> f32 {
+    self.beside_words.get(part).copied().unwrap_or_default()
+  }
 }
 
 struct Row {
@@ -71,6 +90,9 @@ struct Folded {
   ended_at: f32,
   /// Else only one that got shorter is moved back.
   stays: bool,
+  left: Duration,
+  /// What has scrolled between two frames is a person, and nothing holds them back.
+  y: f32,
 }
 
 impl PartialEq for Reading {
@@ -94,6 +116,7 @@ impl Default for Reading {
       within: WheelWithin::default(),
       turned: Mutex::default(),
       turns: Signal::new(0),
+      frames: Mutex::default(),
       kept: Mutex::new(Kept {
         heights: HashMap::new(),
         rows: HashMap::new(),
@@ -102,6 +125,8 @@ impl Default for Reading {
         y: 0.0,
         is_at_end: true,
         opened: None,
+        words: HashMap::new(),
+        beside_words: HashMap::new(),
         folded: None,
       }),
     }))
@@ -196,7 +221,17 @@ impl Reading {
   }
 
   pub fn measured(&self, line: Key, height: f32) {
-    self.lock().heights.insert(line, height);
+    let mut kept = self.lock();
+    if let Key::Thought(of, _) = &line
+      && let Some(words) = kept.words.get_mut(of)
+    {
+      words.from = None;
+    }
+    kept.heights.insert(line, height);
+  }
+
+  pub fn heights(&self, tells: impl FnOnce(&HashMap<Key, f32>)) {
+    tells(&self.lock().heights);
   }
 
   /// With another height than it had, a line that is not built yet would move all that stands below it.
@@ -218,14 +253,33 @@ impl Reading {
     self.follows(step, None);
   }
 
-  pub fn opens_thought(&self, step: &ElementRef, thought: u64) {
+  pub fn opens_thought(&self, step: &ElementRef, thought: u64, from: Option<Shown>) {
     self.folds_thought(thought);
+    if let Some(from) = from {
+      self.words_come_from(thought, from, false);
+    }
     self.follows(step, Some(thought));
+  }
+
+  pub fn words_come_from(&self, thought: u64, from: Shown, are_above_the_work: bool) {
+    let words = WordsCome {
+      from: Some(from),
+      now: ShownNow::from(from),
+      are_above_the_work,
+    };
+    self.lock().words.insert(thought, words);
+  }
+
+  pub fn words_come(&self, thought: u64) -> Option<WordsCome> {
+    self.lock().words.get(&thought).cloned()
   }
 
   pub fn folds_thought(&self, thought: u64) {
     let is_of_it = |key: &Key| matches!(key, Key::Thought(of, _) if *of == thought);
-    self.lock().heights.retain(|key, _| !is_of_it(key));
+    let mut kept = self.lock();
+    kept.heights.retain(|key, _| !is_of_it(key));
+    kept.words.remove(&thought);
+    kept.beside_words.retain(|key, _| !is_of_it(key));
   }
 
   fn follows(&self, step: &ElementRef, thought: Option<u64>) {
@@ -248,23 +302,68 @@ impl Reading {
       what: what.clone(),
       ended_at: what.y() + what.height(),
       stays: false,
+      left: Duration::ZERO,
+      y: self.scrolled().scroll.scroll_y(),
     });
   }
 
-  /// For what gets higher or lower above it.
-  pub fn stays(&self, what: &ElementRef) {
+  pub fn stays(&self, what: &ElementRef, moves: bool) {
+    if !what.is_attached() {
+      return;
+    }
     self.lock().folded = Some(Folded {
       what: what.clone(),
       ended_at: what.y() + what.height(),
       stays: true,
+      left: if moves { LONGEST } else { Duration::ZERO },
+      y: self.scrolled().scroll.scroll_y(),
     });
+    if let Some(frames) = lock(&self.0.frames).as_ref().filter(|_| moves) {
+      frames.start();
+    }
   }
 
-  pub fn height_of_words(&self, thought: u64) -> f32 {
+  pub fn hears_frames(&self, ctx: &mut Ctx) {
+    let reading = Arc::downgrade(&self.0);
+    let frames = ctx.on_frame(move |frame| {
+      let reading = reading.upgrade().map(Self);
+      reading.is_some_and(|reading| reading.still_holds(frame.delta))
+    });
+    frames.cancel();
+    *lock(&self.0.frames) = Some(frames);
+  }
+
+  fn still_holds(&self, time: Duration) -> bool {
+    let y = self.scrolled().scroll.scroll_y();
+    let mut kept = self.lock();
+    let Some(folded) = &mut kept.folded else { return false };
+    if folded.left.is_zero() || (y - folded.y).abs() > NEAR / 2.0 {
+      kept.folded = None;
+      return false;
+    }
+    folded.left = folded.left.saturating_sub(time);
+    true
+  }
+
+  /// Less than nothing where the row before has a part of the room above them.
+  pub fn has_beside_its_words(&self, part: Key, room: f32) {
+    self.lock().beside_words.insert(part, room);
+  }
+
+  pub fn words_shown(&self, thought: u64) -> Shown {
     let kept = self.lock();
+    let come = kept.words.get(&thought);
+    let now = come.map(|words| words.now.get());
+    if let Some(now) = now.filter(|_| come.is_some_and(|words| words.from.is_some())) {
+      return now;
+    }
     let heights = kept.heights.iter();
     let own = heights.filter(|(key, _)| matches!(key, Key::Thought(of, _) if *of == thought));
-    own.map(|(_, height)| height).sum()
+    let own = own.map(|(key, height)| height - kept.beside(key));
+    Shown {
+      high: own.sum(),
+      seen: now.map_or(1.0, |now| now.seen),
+    }
   }
 
   /// The number is for [`Self::row_leaves`].
@@ -275,6 +374,11 @@ impl Reading {
     let element = element.clone();
     kept.rows.insert(name, Row { element, number });
     number
+  }
+
+  pub fn row(&self, line: Key) -> Option<ElementRef> {
+    let kept = self.lock();
+    Some(kept.rows.get(&line.to_string())?.element.clone())
   }
 
   /// lurq leaves an element that is gone attached for a while, with the bounds that it had. Its place can be taken by then.
@@ -339,12 +443,14 @@ impl Reading {
     let scroll = &self.scrolled().scroll;
     let y = scroll.scroll_y() + now - self.scrolled().region.y() - stays.below_the_edge;
     if y < 0.0 && stays.tries_left > 0 {
-      self.0.room_above.update(|room| *room -= y);
       scroll.set_scroll_pending(scroll.scroll_x(), 0.0);
       kept.stays = Some(RowInView {
         tries_left: stays.tries_left - 1,
         ..stays
       });
+      // The lines are put together anew at once, and ask for the heights.
+      drop(kept);
+      self.0.room_above.update(|room| *room -= y);
       return false;
     }
     let is_short = y > scroll.content_height() - scroll.viewport_height();
@@ -420,13 +526,17 @@ impl Reading {
   }
 
   fn keeps_the_end_of_what_was_folded(&self) {
-    let Some(Folded { what, ended_at, stays }) = self.lock().folded.take() else {
+    let Some(folded) = self.lock().folded.take() else {
       return;
     };
-    let by = what.y() + what.height() - ended_at;
-    if by < 0.0 || stays && by > 0.0 {
-      let scroll = &self.scrolled().scroll;
+    let (what, scroll) = (&folded.what, &self.scrolled().scroll);
+    let by = what.y() + what.height() - folded.ended_at;
+    if by < 0.0 || folded.stays && by > 0.0 {
       scroll.set_scroll(0.0, scroll.scroll_y() + by);
+    }
+    if !folded.left.is_zero() && what.is_attached() {
+      let y = scroll.scroll_y();
+      self.lock().folded = Some(Folded { y, ..folded });
     }
   }
 
@@ -443,7 +553,12 @@ impl Reading {
       return false;
     };
     let words = kept.heights.iter().filter_map(|(key, height)| match key {
-      Key::Thought(of, _) if Some(*of) == thought => Some(*height),
+      Key::Thought(of, _) if Some(*of) == thought => {
+        // While it opens, what was measured is that of the layout before.
+        let row = kept.rows.get(&key.to_string()).filter(|row| row.element.is_attached());
+        let height = row.map_or(*height, |row| row.element.height());
+        Some(height - kept.beside(key))
+      }
       _ => None,
     });
     let words = words.reduce(|all, height| all + height);
