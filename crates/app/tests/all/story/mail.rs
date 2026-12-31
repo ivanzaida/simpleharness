@@ -1,4 +1,5 @@
 use simpleharness_link::approval::Mode;
+use simpleharness_link::helper::Terms;
 use simpleharness_link::mail::{AskedToGoOn, FileNow, Mail, NotRead, OfFile, Party, SuggestedChat};
 use simpleharness_link::woken::Became;
 
@@ -34,6 +35,7 @@ fn mail(from: Party, to: Party, written_by: &str, text: &str) -> Mail {
     text: text.into(),
     waits: false,
     is_task: false,
+    entry: None,
     unread: None,
   }
 }
@@ -145,6 +147,10 @@ fn story_a_message_that_a_helper_has_read_stays_delivered_whatever_becomes_of_it
 const REUSED: &str = "call-2";
 
 fn begins_with_reused(chat: &mut Conversation, helper: u32, name: &str, task: &str) {
+  begins_with_message(chat, helper, name, task, None);
+}
+
+fn begins_with_message(chat: &mut Conversation, helper: u32, name: &str, task: &str, message: Option<u64>) {
   let order = Order::of(name, claude());
   chat.helps(
     helper,
@@ -153,7 +159,10 @@ fn begins_with_reused(chat: &mut Conversation, helper: u32, name: &str, task: &s
       name: name.into(),
       task: task.into(),
       call: REUSED.into(),
-      terms: Box::new(order.terms.clone()),
+      terms: Box::new(Terms {
+        message,
+        ..order.terms.clone()
+      }),
     },
   );
 }
@@ -214,6 +223,61 @@ fn story_a_message_that_is_read_late_does_not_make_a_later_one_with_the_same_id_
   let all = after_the_byline(&chat);
   let failed = "wrote to [winter]: Stop there. (!Not delivered. This conversation is closed.)";
   assert!(all.iter().any(|line| line == failed), "{all:?}");
+}
+
+/// The first one fails, the second one waits, and the third one fails again. Gives the message that waits.
+fn writes_three_with_the_same_id(chat: &mut Conversation) -> Mail {
+  let writes = |chat: &mut Conversation, text: &str| {
+    chat.calls(REUSED, "send_message", json!({"helper": WINTER, "message": text}));
+    chat.entries.last().unwrap().clone()
+  };
+  writes(chat, "Look at all.");
+  chat.fails(REUSED, "`message` is too long.");
+  next_turn(chat);
+  let second = writes(chat, "Leave the old files.");
+  chat.fails(REUSED, "The call was stopped before it was over.");
+  next_turn(chat);
+  writes(chat, "Stop there.");
+  chat.fails(REUSED, "This conversation is closed.");
+  Mail {
+    entry: Some(second.number),
+    // The chat can note a call a moment after its message was sent.
+    at: second.at - 1,
+    ..mail(agent(), winter(), REUSED, "Leave the old files.")
+  }
+}
+
+fn only_the_second_is_read(chat: &Conversation) {
+  let all = after_the_byline(chat);
+  for expected in [
+    "wrote to [winter]: Look at all. (!Not delivered. `message` is too long.)",
+    "wrote to [winter]: Leave the old files.",
+    "wrote to [winter]: Stop there. (!Not delivered. This conversation is closed.)",
+  ] {
+    assert!(all.iter().any(|line| line == expected), "{expected}: {all:?}");
+  }
+  let own = read(&told(chat).helpers[0].lines);
+  assert!(
+    own.iter().any(|line| line == "written: Leave the old files."),
+    "{own:?}"
+  );
+}
+
+#[test]
+fn story_a_helper_that_begins_again_late_makes_only_its_own_of_three_with_the_same_id_read() {
+  let mut chat = with_winter(true);
+  let waits = writes_three_with_the_same_id(&mut chat);
+  chat.helps(WINTER, HelperNews::Ended(Ended::Done));
+  begins_with_message(&mut chat, WINTER, "winter", &waits.text, waits.entry);
+  only_the_second_is_read(&chat);
+}
+
+#[test]
+fn story_a_helper_that_reads_late_makes_only_its_own_of_three_with_the_same_id_read() {
+  let mut chat = with_winter(true);
+  let waits = writes_three_with_the_same_id(&mut chat);
+  chat.helps(WINTER, HelperNews::Read(vec![waits]));
+  only_the_second_is_read(&chat);
 }
 
 #[test]

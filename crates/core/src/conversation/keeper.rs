@@ -473,6 +473,10 @@ impl Keeper {
         let _ = forgotten.send(());
         return;
       }
+      News::Called { call, entry } => {
+        let _ = entry.send(self.shared.state().messages_of_turn.get(&call).copied());
+        return;
+      }
       News::Made {
         note,
         what,
