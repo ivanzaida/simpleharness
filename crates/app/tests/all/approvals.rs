@@ -358,7 +358,7 @@ fn approvals_name_what_is_lost_with_a_worktree() {
     };
     asks("worktree_delete", [Need::DeleteWorktree(Box::new(look))])
   };
-  let mut lost = contents("winter-feed", 3, 2, &["src/feed.rs", "notes.md"]);
+  let mut lost = contents("winter-feed", 3, 2, &["src/feed.rs", "notes.md", "a.txt"]);
   lost.uncommitted.count = 12;
   lost.ignored = names(&[".env"]);
   let question = asked(&mut screen, asks_with(Stand::There(lost)));
@@ -368,7 +368,7 @@ fn approvals_name_what_is_lost_with_a_worktree() {
     "12 files are not committed and will be lost:",
     "src/feed.rs",
     "notes.md",
-    "10 more files",
+    "Show more · 9",
     "1 file that git ignores goes too:",
     ".env",
     "Its 2 commits stay on the branch.",

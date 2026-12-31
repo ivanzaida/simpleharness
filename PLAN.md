@@ -541,10 +541,10 @@ What the screens share:
   - Where a chat or its helpers have worktrees, the question names each with its commits, and every file that is not committed and would
     be lost, three of them and then "Show more". It says that what git ignores there goes too. Commits that are merged nowhere stay on
     their branches. Archiving a chat keeps its worktrees.
-    "Its worktree is deleted too", or "Its 3 worktrees are deleted too", stands apart from what was said in the chat,
-    above their names: those of helpers that still work, the one it works in, those that its agents have made beside it, and those of
-    its other helpers with the name of the helper. Three are named and then "Show more". Before a file stands its branch if there are several, and a long branch is cut before
-    the name of the file is.
+    "Its worktree is deleted too", or "Its 3 worktrees are deleted too", stands apart from what was said in the chat, above their
+    names: those of helpers that still work, the one it works in, those that its agents have made beside it, and those of its other
+    helpers with the name of the helper. Three are named and then "Show more". Before a file stands its branch if there are
+    several, and a long branch is cut before the name of the file is.
   - If the open chat was archived or deleted, you are back where you were before it.
 - Where the window asks before it deletes, removes or closes something, the white button is one that does no harm, such as "Cancel".
   Removing a project in which nothing runs loses nothing, so there "Remove" is white. A chat in such a question has its state beside

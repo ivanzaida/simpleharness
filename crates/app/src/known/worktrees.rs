@@ -116,7 +116,6 @@ impl Known {
     self.looks(LooksAt::Worktree(id), again);
   }
 
-  /// As above.
   pub fn looks_at_all_of(&self, chat: ChatId, again: Again) {
     self.looks(LooksAt::AllOf(chat), again);
   }

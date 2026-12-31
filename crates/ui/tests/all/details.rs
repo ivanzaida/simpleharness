@@ -806,7 +806,7 @@ fn details_say_of_a_helper_where_it_works_in_place_of_its_agent() {
     of(3, "docs", None),
     of(4, "routes", Some("")),
   ];
-  let screen = alone(helpers(&Pressed::new(), all, &Signal::new(true)));
+  let mut screen = alone(helpers(&Pressed::new(), all, &Signal::new(true)));
   for (row, expected) in [
     ("helper-1", "Error texts · worktree"),
     ("helper-2", "tests · quoted-commas"),

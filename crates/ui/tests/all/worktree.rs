@@ -386,7 +386,10 @@ fn worktree_beside_the_chat_says_so_and_names_its_files_in_short() {
     screen.wait(TO_SEE_IT);
     screen
   };
-  assert_eq!(says(&shown(Stands::Merged, 0), "branch"), "own-reader · worktree merged");
+  assert_eq!(
+    says(&shown(Stands::Merged, 0), "branch"),
+    "own-reader · worktree merged"
+  );
   assert_eq!(says(&shown(Stands::Unchanged, 0), "branch"), "own-reader · worktree");
   let gone = shown(lost("folder is gone", true), 0);
   assert_eq!(says(&gone, "branch"), "own-reader · folder is gone Restore");
@@ -417,10 +420,7 @@ fn worktree_names_those_that_go_with_a_chat() {
     screen.settle();
     screen
   };
-  assert_eq!(
-    says(&shown(1), "all"),
-    "Its worktree is deleted too: branch-1 merged"
-  );
+  assert_eq!(says(&shown(1), "all"), "Its worktree is deleted too: branch-1 merged");
   let mut five = shown(5);
   assert_eq!(
     says(&five, "all"),
@@ -452,7 +452,10 @@ fn worktree_cuts_a_long_branch_before_the_name_of_a_file() {
   for path in ["src/reader.rs", "tests/fixtures/timetables/two_harbours.rs"] {
     let mut screen = shown(path);
     let cut = says(&screen, "lost-0");
-    assert!(cut.starts_with("own-rea") && cut.ends_with(&format!("…: {path}")), "{cut}");
+    assert!(
+      cut.starts_with("own-rea") && cut.ends_with(&format!("…: {path}")),
+      "{cut}"
+    );
     assert_eq!(says(&screen, "lost-1"), format!("winter: {path}"));
     assert_eq!(screen.sticks_out_of("all"), [""; 0]);
     screen.wait(TO_SEE_IT);

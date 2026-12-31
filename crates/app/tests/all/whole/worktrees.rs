@@ -151,7 +151,12 @@ fn whole_message_waits_in_the_box_until_a_folder_is_restored() {
     window.awaits_the_end();
     window.awaits_id("branch");
     assert_eq!(worktrees(&computer), 1);
-    fs::remove_dir_all(computer.project().join(".simpleharness/worktrees")).unwrap();
+    let folder = computer.project().join(".simpleharness/worktrees");
+    // While git looks through it, Windows lets nobody delete it.
+    window.until("its folder is deleted", |_| {
+      let _ = fs::remove_dir_all(&folder);
+      !folder.exists()
+    });
     let message = "read it once more";
     window.types("message-text", message);
     window.key("Enter");

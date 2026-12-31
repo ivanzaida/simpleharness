@@ -46,7 +46,8 @@ fn beside_the_branch_of_the_chat_stand_those_that_its_agents_have_made() {
     screen.label("worktree-3"),
     "Branch own-reader, from main, 1 commit, 2 files not committed"
   );
-  assert!(screen.rect("branch").y < screen.rect("worktree-3").y);
+  let (own, made) = (screen.bounds("branch"), screen.bounds("worktree-3"));
+  assert!(own.y < made.y);
   assert!(!screen.is_there("more-worktrees"));
   screen.picture("environment-with-worktrees");
 }
@@ -120,7 +121,10 @@ fn beside_the_chat_each_has_the_menu_of_a_branch() {
   screen.click("worktree-3-remove");
   screen.awaits_id("lost-file-0");
   let shown = says(&screen, "remove-worktree");
-  assert!(shown.contains("own-reader") && shown.contains("src/reader.rs"), "{shown}");
+  assert!(
+    shown.contains("own-reader") && shown.contains("src/reader.rs"),
+    "{shown}"
+  );
   screen.wait(SECOND);
   screen.click("remove");
   let removed = |stage: &Stage| {

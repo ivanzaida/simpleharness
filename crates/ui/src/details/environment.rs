@@ -57,7 +57,12 @@ impl Environment {
 }
 
 fn drawn(card: Environment, shows_all: Option<Signal<bool>>, worktrees: Vec<Element>) -> Element {
-  Element::component_with::<EnvironmentCard>(Shown { card, shows_all }, worktrees).key("environment")
+  let shown = Shown { card, shows_all };
+  // With children it renders each time that whoever shows it does.
+  match worktrees.is_empty() {
+    true => Element::component_keyed::<EnvironmentCard>("environment", shown),
+    false => Element::component_with::<EnvironmentCard>(shown, worktrees).key("environment"),
+  }
 }
 
 #[derive(Clone)]
