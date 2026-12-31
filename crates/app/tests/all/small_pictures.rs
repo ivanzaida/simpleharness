@@ -604,6 +604,41 @@ fn small_pictures_that_join_a_line_leave_it_as_high_as_it_was() {
   }
 }
 
+#[test]
+fn small_pictures_that_join_a_line_do_not_move_the_words_one_reads_below_it() {
+  let mut chat = begun();
+  chat.text(&"A line that fills the chat.\n\n".repeat(40));
+  chat.said("And these?");
+  chat.begins(&scene::codex());
+  reads(&mut chat, [1, 2]);
+  let thought: String = (0..60).map(|number| format!("Clue {number} is a line.\n\n")).collect();
+  chat.step(Step::Thought(thought.into()));
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = opened(&stage);
+  screen.awaits("Clue 59 ");
+  screen.settle();
+  let words = screen.ids("step-").into_iter().find(|id| id.ends_with("-words-0"));
+  let words = words.expect("the first part of the thought is built");
+  let into = screen.bounds(&words).y - screen.bounds("lines").y + 60.0;
+  screen.scroll("lines", into);
+  screen.settle();
+  let (view, stood) = (screen.bounds("lines"), screen.bounds(&words));
+  assert!(stood.y < view.y && stood.y + stood.height > view.y);
+  stage.chat(CSV, |chat| chat.text("Found it."));
+  for _ in 0..3 {
+    stage.backstage.settle();
+    screen.turn();
+    assert_eq!(screen.bounds(&words).y, stood.y);
+  }
+  screen.settle();
+  assert_eq!(screen.bounds(&words).y, stood.y);
+  let line = step(&mut screen, "Explored 2 files");
+  are_there(&mut screen, &line, 2);
+  let [line, held] = [&line, &words].map(|id| screen.bounds(id));
+  assert_eq!(held.y - line.y - line.height, 12.0);
+}
+
 fn joined(chat: &mut Conversation) {
   chat.uses("t", "read_file", json!({"path": "a.rs"}), "text");
   reads(chat, [1, 2]);

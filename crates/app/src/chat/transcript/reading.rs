@@ -81,7 +81,7 @@ struct Row {
 
 pub struct RowInView {
   pub name: String,
-  below_the_edge: f32,
+  pub below_the_edge: f32,
   tries_left: u8,
 }
 
