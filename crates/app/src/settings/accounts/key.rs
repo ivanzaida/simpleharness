@@ -11,6 +11,8 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{field, main, secret, working};
 use simpleharness_ui::dialog::{NARROW, buttons, dialog, refused};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::come_and_go;
+use simpleharness_ui::theme::Space;
 
 use super::attempt::{At, Attempt, Stand, Wrong, add_with_key, stands};
 use super::{cancel, on_enter};
@@ -160,8 +162,10 @@ impl Component for KeyOf {
     dialog(ctx, &inner.opened, &title)
       .id("key-of")
       .width(NARROW)
-      .child(key)
-      .children(below.map(|wrong| refused(&wrong.says(&words)).id("key-refused")))
+      .child(come_and_go("body").gap(Space::Lg).row("key", key).row_if(
+        "refused",
+        below.map(|wrong| refused(&wrong.says(&words)).id("key-refused")),
+      ))
       .footer(buttons([
         cancel("key-cancel", &words, &inner.desk, &inner.opened),
         button,

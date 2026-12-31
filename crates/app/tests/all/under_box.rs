@@ -14,7 +14,7 @@ use simpleharness_link::chat::{ChatId, Now, Question};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::question::Choice;
 use simpleharness_link::server::{Server, ServerState, ServerStatus};
-use simpleharness_link::settings::{Change, Project};
+use simpleharness_link::settings::{Change, Project, ServerForm};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::Step;
 use simpleharness_ui::controls::quiet;
@@ -120,12 +120,12 @@ fn refused(screen: &Screen<'_>) -> Option<String> {
 }
 
 fn is_switch(ask: &Ask) -> bool {
-  matches!(ask, Ask::Change(Change::SwitchServer { .. }))
+  matches!(ask, Ask::SwitchServer { .. })
 }
 
 fn switched(stage: &Stage) -> Vec<(String, bool)> {
   stage.asked(|ask| match ask {
-    Ask::Change(Change::SwitchServer { server, on }) => Some((server.clone(), *on)),
+    Ask::SwitchServer { server, on, .. } => Some((server.clone(), *on)),
     _ => None,
   })
 }
@@ -544,7 +544,7 @@ fn under_box_begins_a_new_chat_in_its_mode() {
   chat.send();
   screen.until("the chat has begun", |_| chat.number.get_untracked().is_some());
   let begun = stage.asked(|ask| match ask {
-    Ask::Begin { project, mode } => Some((project.clone(), *mode)),
+    Ask::Begin { project, mode, .. } => Some((project.clone(), *mode)),
     _ => None,
   });
   assert_eq!(begun, [(PHOTO_SORTER.to_owned(), Some(Mode::Autopilot))]);
@@ -1223,4 +1223,194 @@ fn under_box_renders_only_with_what_it_shows() {
   assert_eq!(count(renders), [0, 1, 0, 0, 0, 0], "it has tools");
   let renders = screen.renders(|screen| screen.click("under-box-tools"));
   assert_eq!(count(renders), [0, 0, 0, 0, 1, 0], "its menu opens");
+}
+
+fn switches_for_all(stage: &Stage, server: &str, on: bool) {
+  let server = server.to_owned();
+  let switched = stage.change(|world| world.set(Change::SwitchServer { server, on }));
+  assert_eq!(switched, Ok(None));
+}
+
+fn presses(screen: &mut Screen<'_>, server: &str) {
+  screen.click("under-box-tools");
+  press_the_switch(screen, server);
+  screen.key("Esc");
+  screen.settle();
+}
+
+#[test]
+fn under_box_switches_a_server_for_the_chat_that_is_shown_alone() {
+  let stage = Stage::drawn();
+  let mut screen = begun(&stage);
+  presses(&mut screen, "GitHub");
+  let asked = stage.asked(|ask| match ask {
+    Ask::SwitchServer { chat, server, on } => Some((*chat, server.clone(), *on)),
+    Ask::Change(change) => panic!("{change:?} is for all chats"),
+    _ => None,
+  });
+  assert_eq!(asked, [(CSV, "GitHub".to_owned(), false)]);
+  assert_eq!(says(&screen, "under-box-tools"), "36 tools on");
+
+  screen.open(PARSER);
+  screen.settle();
+  assert_eq!(says(&screen, "under-box-tools"), "54 tools on");
+  presses(&mut screen, "Postgres");
+  assert_eq!(says(&screen, "under-box-tools"), "48 tools on");
+  screen.open(CSV);
+  screen.settle();
+  assert_eq!(says(&screen, "under-box-tools"), "36 tools on");
+
+  stage.chat(CSV, |chat| _ = chat.listed.servers.insert("Postgres".to_owned(), false));
+  screen.settle();
+  assert_eq!(says(&screen, "under-box-tools"), "30 tools on");
+
+  for server in ["GitHub", "Postgres"] {
+    switches_for_all(&stage, server, true);
+  }
+  screen.settle();
+  for chat in [CSV, PARSER] {
+    screen.open(chat);
+    screen.settle();
+    assert_eq!(says(&screen, "under-box-tools"), "54 tools on");
+  }
+}
+
+#[test]
+fn under_box_switches_servers_of_a_chat_before_it_begins() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, NEW);
+  let connected = || {
+    stage.asked(|ask| match ask {
+      Ask::ServersOfNewChat(servers) => Some(servers.join(" ")),
+      _ => None,
+    })
+  };
+  presses(&mut screen, "GitHub");
+  assert_eq!(connected(), [""; 0], "one that is off needs no connection");
+  presses(&mut screen, "Playwright");
+  assert_eq!(connected(), ["Playwright"]);
+  assert_eq!(switched(&stage), []);
+  stage.change(|world| world.connects("Playwright"));
+  screen.settle();
+  let tools = stage.world(|world| world.tools["Playwright"].len());
+  let own = format!("{} tools on", 36 + tools);
+  assert_eq!(says(&screen, "under-box-tools"), own);
+
+  screen.open(CSV);
+  screen.settle();
+  assert_eq!(says(&screen, "under-box-tools"), "54 tools on");
+  assert_eq!(connected(), ["Playwright", ""], "nobody has it on that is shown");
+  screen.desk.places.go(project(FERRY_TIMES));
+  screen.settle();
+  assert_eq!(connected().last().unwrap(), "Playwright");
+  stage.change(|world| world.connects("Playwright"));
+  screen.settle();
+  assert_eq!(says(&screen, "under-box-tools"), own);
+
+  let chat = screen.desk.known.shown().get_untracked();
+  chat.draft.text.set("Look at it in the browser.".to_owned());
+  chat.send();
+  screen.until("the chat has begun", |_| chat.number.get_untracked().is_some());
+  let begun = stage.asked(|ask| match ask {
+    Ask::Begin { servers, .. } => Some(servers.clone()),
+    _ => None,
+  });
+  let servers = [("GitHub", false), ("Playwright", true)].map(|(name, on)| (name.to_owned(), on));
+  assert_eq!(begun, [servers.into()]);
+  screen.settle();
+  assert_eq!(says(&screen, "under-box-tools"), own);
+  assert_eq!(connected().last().unwrap(), "");
+
+  screen.desk.places.go(project(FERRY_TIMES));
+  screen.settle();
+  assert_eq!(
+    says(&screen, "under-box-tools"),
+    "54 tools on",
+    "the next one begins without them"
+  );
+}
+
+#[test]
+fn under_box_of_a_chat_before_it_begins_follows_a_switch_for_all() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, NEW);
+  presses(&mut screen, "GitHub");
+  presses(&mut screen, "Postgres");
+  assert_eq!(says(&screen, "under-box-tools"), "30 tools on");
+  for on in [false, true] {
+    switches_for_all(&stage, "GitHub", on);
+    screen.settle();
+  }
+  stage.change(|world| world.connects("GitHub"));
+  screen.settle();
+  assert_eq!(says(&screen, "under-box-tools"), "48 tools on");
+}
+
+fn renames(stage: &Stage, server: &str, name: &str, on: bool) {
+  let old = stage.world(|world| world.settings.server(server).unwrap().clone());
+  let form = ServerForm {
+    server: Server {
+      name: name.to_owned(),
+      on,
+      ..old
+    },
+    typed: Default::default(),
+  };
+  let server = server.to_owned();
+  let changed = stage.change(|world| world.set(Change::ChangeServer { server, form }));
+  assert_eq!(changed, Ok(None));
+}
+
+fn begins_with(stage: &Stage, screen: &mut Screen<'_>) -> Vec<Vec<(String, bool)>> {
+  let chat = screen.desk.known.shown().get_untracked();
+  chat.send();
+  screen.until("the chat has begun", |_| chat.number.get_untracked().is_some());
+  stage.asked(|ask| match ask {
+    Ask::Begin { servers, .. } => Some(servers.clone().into_iter().collect()),
+    _ => None,
+  })
+}
+
+#[test]
+fn under_box_has_the_switches_of_a_draft_again_after_a_restart() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, NEW);
+  presses(&mut screen, "GitHub");
+  presses(&mut screen, "Postgres");
+  presses(&mut screen, "Playwright");
+  let draft = screen.desk.known.shown().get_untracked();
+  draft.draft.text.set("For later".to_owned());
+  screen.settle();
+  stage.block_on(screen.desk.known.leave());
+  drop((draft, screen));
+  for on in [false, true] {
+    switches_for_all(&stage, "Postgres", on);
+    switches_for_all(&stage, "Playwright", on);
+  }
+  switches_for_all(&stage, "Playwright", false);
+  renames(&stage, "GitHub", "Code", true);
+
+  let mut screen = page(&stage, NEW);
+  screen.until("the draft is there again", |screen| {
+    let draft = screen.desk.known.shown().get_untracked();
+    draft.draft.text.get_untracked() == "For later"
+  });
+  assert_eq!(begins_with(&stage, &mut screen), [[("Code".to_owned(), false)]]);
+}
+
+#[test]
+fn under_box_keeps_the_switch_of_a_draft_when_its_server_gets_another_name() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, NEW);
+  presses(&mut screen, "GitHub");
+  presses(&mut screen, "Postgres");
+  renames(&stage, "GitHub", "Code", true);
+  screen.settle();
+  renames(&stage, "Postgres", "Tables", false);
+  screen.settle();
+  switches_for_all(&stage, "Tables", true);
+  screen.settle();
+  let draft = screen.desk.known.shown().get_untracked();
+  draft.draft.text.set("Look.".to_owned());
+  assert_eq!(begins_with(&stage, &mut screen), [[("Code".to_owned(), false)]]);
 }

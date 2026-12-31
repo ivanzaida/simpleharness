@@ -3,6 +3,7 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::panic::Location;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::State;
@@ -17,15 +18,17 @@ use simpleharness_link::crash::{Broke, Crash, find};
 use simpleharness_link::fault::{Program, report};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{Change, CrashReports};
+use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpSocket};
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
+use tokio::time::timeout;
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
 use super::means;
 use super::near::{Near, asks, near_in, until};
-use super::screen::Screen;
+use super::screen::{Screen, soon};
 use super::updates::nothing_comes;
 
 #[derive(Clone)]
@@ -300,6 +303,25 @@ fn crash_is_sent_by_itself_with_always_and_never_with_never() {
     assert_eq!(find(&world.data()).unwrap(), None);
   });
   assert_eq!(world.got().len(), 1);
+}
+
+#[test]
+fn crash_that_is_being_sent_keeps_no_runner_and_is_still_there_afterwards() {
+  let mut world = World::new();
+  let silent = world.server.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+  world.address = format!("http://{}/api/4/store/", silent.local_addr().unwrap());
+  world.runs(async |near| {
+    let one = Screen::following(near).await;
+    one.change(Change::CrashReports(CrashReports::Always)).await;
+    world.breaks();
+    let _other = Screen::following(near).await;
+    let (mut sends, _) = soon(silent.accept()).await.unwrap();
+    near.work.close().await;
+    // It is let go of long before it would give up by itself.
+    let ends = timeout(Duration::from_secs(10), sends.read_to_end(&mut Vec::new())).await;
+    assert!(ends.is_ok());
+  });
+  assert!(find(&world.data()).unwrap().is_some());
 }
 
 #[test]

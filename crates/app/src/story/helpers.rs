@@ -65,7 +65,7 @@ impl Helping {
   }
 
   pub fn begins(&mut self, number: u64, at: u64, order: &Order<'_>, works_for: String) {
-    self.lane.begins(order.by, at);
+    self.lane.begins(number, order.by, at);
     self.activity = Activity::begun(number, at);
     let task = match order.is_message {
       true => Says::Written([order.task.into()].into()),

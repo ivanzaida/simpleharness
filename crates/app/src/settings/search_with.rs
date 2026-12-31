@@ -12,7 +12,7 @@ use simpleharness_ui::menu::{Handle, Menu, item, menu};
 use simpleharness_ui::page::{section, setting, settings};
 
 use crate::desk::Desk;
-use crate::settings::choice::{Choice, closes_without_a_runner, with_menu};
+use crate::settings::choice::{Choice, closes_without_a_runner, with_menu, with_refusal};
 use crate::settings::start_with::{Named, adds_account, looks_when_opened, named};
 
 pub struct SearchWith {
@@ -70,7 +70,10 @@ impl Component for SearchWith {
       let menu = self.menu(&words, &accounts, chosen);
       setting(&title, &words.t(note), with_menu(&title, button, menu))
     };
-    section(&words.t("general.web"), None, settings([row])).with_children(self.choice.refused(&words))
+    with_refusal(
+      section(&words.t("general.web"), None, settings([row])),
+      self.choice.refused(&words),
+    )
   }
 }
 

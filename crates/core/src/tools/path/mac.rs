@@ -182,7 +182,7 @@ mod tests {
 
   use simpleharness_link::project::FolderKind;
 
-  use super::super::{Workspace, is_no_more_than_a_folder, kind_beside, kind_of, open};
+  use super::super::{OwnData, Workspace, is_no_more_than_a_folder, kind_beside, kind_of, open};
   use super::*;
 
   fn real_folder() -> (tempfile::TempDir, PathBuf) {
@@ -234,7 +234,7 @@ mod tests {
     let (_place, top) = real_folder();
     let data = top.join("data");
     fs::create_dir(&data).unwrap();
-    let workspace = Workspace::open(&top, &[], Some(&data)).unwrap();
+    let workspace = Workspace::open(&top, &[], Some(&OwnData::new(&data, Vec::new()))).unwrap();
     for path in ["data/a".into(), format!("{DATA}{}/DATA/a", top.display())] {
       let place = workspace.find(&path).unwrap();
       assert!(workspace.is_data(&place.full) && place.outside, "{path}");

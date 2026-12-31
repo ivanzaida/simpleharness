@@ -132,7 +132,7 @@ impl Whose<'_> {
 }
 
 /// A thought in it can stay outside of the line at work.
-fn has_any(lines: &[Arc<Line>], of: &Line) -> bool {
+pub fn has_any(lines: &[Arc<Line>], of: &Line) -> bool {
   match &of.says {
     Says::Step(Step {
       opens: Opens::Steps(inside),

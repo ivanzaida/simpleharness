@@ -378,7 +378,7 @@ impl State {
       Reason::Person | Reason::TryAgain => self.hears_the_person(),
       // After a stop only the person ends the quiet, so a message that an agent has planned leaves it.
       Reason::Task | Reason::Plan | Reason::Script => self.alone.goes_on(),
-      Reason::Goal => {}
+      Reason::AllowedPlan | Reason::Goal => {}
     }
     self.goal_hears_of_turn(reason);
     self.suggestion_hears_of_turn();
