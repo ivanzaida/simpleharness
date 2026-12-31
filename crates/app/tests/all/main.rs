@@ -23,6 +23,7 @@ mod editing;
 mod ended;
 mod ends;
 mod focus;
+mod folds;
 mod forks;
 mod frame;
 mod general;

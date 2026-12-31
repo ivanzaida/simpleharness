@@ -53,6 +53,11 @@ fn draw(ctx: &mut Ctx) -> Element {
       )
       .within(
         COLUMN,
+        "A list shows more, and its first rows stay",
+        ctx.mount_keyed::<Tried>("below", of(Part::Below)),
+      )
+      .within(
+        COLUMN,
         "A step opens with it",
         ctx.mount_keyed::<Tried>("step", of(Part::Step)),
       ),
@@ -133,6 +138,7 @@ fn part(ctx: &mut Ctx, name: &'static str, word: &str, shows: Part) -> Shown {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Part {
   Unfolds,
+  Below,
   Step,
   Rows,
   Grows,
@@ -212,6 +218,9 @@ impl Component for Tried {
     let distance = if is_on { 48.0 } else { 0.0 };
     let shown: Element = match part {
       Part::Unfolds => unfolds("it", is_on.then(|| sheet("It was folded", HIGH))).into(),
+      Part::Below => unfolds("it", is_on.then(|| sheet("It was folded", HIGH)))
+        .below(vec![line("A line that stays"), line("Another one")])
+        .into(),
       Part::Step => {
         let line = step("motion-step", State::Done { after: None }, "Read")
           .opens(Opens::Below { is_open: is_on }, Arc::new(turns.clone()));

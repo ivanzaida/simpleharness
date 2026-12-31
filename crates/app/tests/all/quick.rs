@@ -283,7 +283,7 @@ fn quick_a_step_that_opens_renders_no_more_in_a_long_chat() {
   let costs = costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens);
   let cost = the_same(costs.map(without_the_row_at_the_edge));
   // Its frames on the way are counted as well.
-  at_most(&cost, 8, 170);
+  at_most(&cost, 8, 174);
   assert!(!cost.renders.contains_key("Lines"), "{cost:?}");
 }
 
@@ -292,10 +292,10 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   let leaves = |_: &Stage, screen: &mut Screen| screen.open(ROUTES);
   let opens = |_: &Stage, screen: &mut Screen| screen.open(CSV);
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &leaves, &opens));
-  at_most(&cost, 3, 852);
+  at_most(&cost, 3, 857);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 361, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 373, "{cost:?}");
 }
 
 #[test]
@@ -514,7 +514,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
   assert_eq!(cost.renders["LineRow"], 6, "{cost:?}");
   // `StepLine` is there twice, in the app and in `ui`, and draws the line at work as well.
   assert_eq!(cost.renders["StepLine"], 3, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 102, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 103, "{cost:?}");
 
   let opens = |_: &Stage, screen: &mut Screen| screen.click("title-bar-changes");
   for cost in costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens) {

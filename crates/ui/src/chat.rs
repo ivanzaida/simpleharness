@@ -1,5 +1,6 @@
 use std::ops::Range;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -22,6 +23,7 @@ use url::Url;
 use crate::controls::{focus, tip};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
+use crate::motion::reaches;
 use crate::notice::object_among;
 use crate::reply::{OnPress, Pressed, leads};
 use crate::rows::{changed, cut};
@@ -211,7 +213,11 @@ struct YourMessage {
   width: Signal<f32>,
   text: ElementRef,
   is_long: Signal<bool>,
-  is_open: Ref<bool>,
+  is_whole: Ref<bool>,
+  turned: Ref<(bool, u64)>,
+  /// Its text stays whole until there is no more room for that.
+  folds: Arc<AtomicBool>,
+  on_there: Arc<dyn Fn() + Send + Sync>,
   _measuring: RectObserver,
 }
 
@@ -220,12 +226,21 @@ impl Component for YourMessage {
 
   fn create(ctx: &mut Ctx) -> Self {
     let begins_open = ctx.props::<Message>().is_open;
-    let (text, is_long, is_open) = (ElementRef::new(), ctx.signal(begins_open), Ref::new(begins_open));
+    let (text, is_long, is_whole) = (ElementRef::new(), ctx.signal(begins_open), Ref::new(begins_open));
+    let (folds, redraws) = (Arc::new(AtomicBool::new(false)), ctx.signal(0_u32));
+    let on_there = {
+      let folds = folds.clone();
+      Arc::new(move || {
+        if folds.swap(false, Ordering::Relaxed) {
+          redraws.update(|times| *times = times.wrapping_add(1));
+        }
+      })
+    };
     // How many lines a text has is known only once it is laid out.
     let measuring = text.add_rect_observer_before_paint({
-      let (text, is_long, is_open) = (text.clone(), is_long.clone(), is_open.clone());
+      let (text, is_long, is_whole) = (text.clone(), is_long.clone(), is_whole.clone());
       move |shown| {
-        if !is_open.get() {
+        if !is_whole.get() {
           set(&is_long, text.text_cut() || shown.height > lines_high(MOST_LINES) + 1.0);
         }
       }
@@ -240,7 +255,10 @@ impl Component for YourMessage {
       width,
       text,
       is_long,
-      is_open,
+      is_whole,
+      turned: Ref::new((begins_open, 0)),
+      folds,
+      on_there,
       _measuring: measuring,
     }
   }
@@ -256,7 +274,14 @@ impl Component for YourMessage {
     } = &message;
     let (is_open, on_fold) = (*is_open, on_fold.clone());
     let is_long = self.is_long.get();
-    self.is_open.set(is_open);
+    let (was_open, mut turns) = self.turned.get();
+    if was_open != is_open {
+      turns += 1;
+      self.turned.set((is_open, turns));
+      self.folds.store(!is_open, Ordering::Relaxed);
+    }
+    let shows_all = is_open || self.folds.load(Ordering::Relaxed);
+    self.is_whole.set(shows_all);
     let (blue, written) = (message.blue(), written_out(text));
     let needs = ctx.app_ref().measure_text(&written, &Type::Body.style()).width;
     let mut bubble = Column::new().id(id.clone());
@@ -279,13 +304,13 @@ impl Component for YourMessage {
     } else {
       bubble.max_width(WIDEST)
     };
-    let lines = match is_open {
+    let lines = match shows_all {
       true => 0,
       false if is_long => FIRST_LINES,
       false => MOST_LINES,
     };
     // It holds the whole text also where it is cut, and a selection that goes on below it has all of it.
-    let is_whole = is_open || !is_long;
+    let is_whole = shows_all || !is_long;
     let shown = match blue.is_empty() {
       true => Text::new(&written).variant(Type::Body.wrapped()).max_lines(lines),
       false => with_blue(ctx, &message, &blue, is_whole, room_for_link).flex_shrink(0.0),
@@ -312,11 +337,19 @@ impl Component for YourMessage {
         .padding_top(Space::Xs)
         .child(more)
     });
+    let said = room.child(shown.selectable(true).ref_element(self.text.clone()));
+    let said = match is_long {
+      true => {
+        let high = (!is_open).then(|| lines_high(FIRST_LINES));
+        reaches("said", turns, high, said, self.on_there.clone())
+      }
+      false => said.into(),
+    };
     bubble
       .padding_vertical(Space::Sm)
       .rounded(Radius::Xxl)
       .background(Shade::Raised)
-      .child(room.child(shown.selectable(true).ref_element(self.text.clone())))
+      .child(said)
       .with_children(folding)
   }
 }
