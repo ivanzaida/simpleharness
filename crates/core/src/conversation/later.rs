@@ -669,6 +669,8 @@ impl Plans {
       .as_ref()
       .map(|turn| (turn.by.clone(), turn.begun, turn.is_begun_by_a_message_of_the_person));
     let (by, begun, by_the_person) = turn.ok_or(ChatError::Gone)?;
+    chat.knows_secrets().await;
+    let text = chat.state().masks.text(text);
     let is_allowed = match by_the_person {
       _ if said_yes => true,
       Some(by_the_person) => by_the_person,

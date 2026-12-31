@@ -116,6 +116,12 @@ impl MailOfHelpers {
     }
   }
 
+  pub async fn knows_secrets(&self) {
+    if let Some(chat) = self.0.upgrade() {
+      chat.knows_secrets().await;
+    }
+  }
+
   /// Also if the turn is over by now.
   pub fn is_stopped(&self) -> bool {
     self.0.upgrade().is_some_and(|chat| chat.state().was_stopped())

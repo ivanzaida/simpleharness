@@ -29,6 +29,7 @@ use crate::question::Questions;
 use crate::store::{Store, StoreError};
 use crate::times::Wrong;
 use crate::tools::change::Changes;
+use crate::tools::chat_history::Covers;
 use crate::tools::steered::Steered;
 use crate::tools::{Image, Toolbox};
 use crate::worktrees::table::{self, Row};
@@ -57,6 +58,7 @@ mod kind;
 mod later;
 mod list;
 mod look_back;
+mod masks;
 mod memory;
 mod pieces;
 mod plan_first;
@@ -519,6 +521,10 @@ impl Chat {
 
   pub fn changes(&self) -> Changes {
     self.changes.clone()
+  }
+
+  pub(crate) fn hides(&self, covers: Arc<Covers>) {
+    self.shared.hides(covers);
   }
 
   pub fn refresh_changes(&self) {

@@ -58,6 +58,7 @@ impl Secrets {
     let Some((settings, project)) = &self.of else {
       return Ok(());
     };
+    let mut failed = None;
     for secret in &settings.now().secrets {
       let is_here = secret.project.as_ref().is_none_or(|its| its == project);
       if !is_here || known.contains(&secret.key) {
@@ -72,13 +73,13 @@ impl Secrets {
         Err(why) if why.key == "secret.gone" => {}
         Err(why) => {
           let why = why.whole().sentence;
-          return Err(format!(
+          failed.get_or_insert(format!(
             "Nothing can be told of the chat, for a secret in it could not be hidden. {why}"
           ));
         }
       }
     }
-    Ok(())
+    failed.map_or(Ok(()), Err)
   }
 
   /// Each once, in the order in which they are named.

@@ -868,6 +868,7 @@ impl Helpers {
     let Some(mail) = &self.mail else {
       return Err("This conversation is closed.".into());
     };
+    mail.knows_secrets().await;
     let answered = {
       let mut known = self.known();
       let Some(helper) = known.get_mut(&number) else {
@@ -959,6 +960,7 @@ impl Helpers {
     let Some(mail) = &self.mail else {
       return Err("This conversation is closed.".into());
     };
+    mail.knows_secrets().await;
     let (answered, stop) = {
       let mut known = self.known();
       let helper = known.get_mut(&number).ok_or("This helper is no longer there.")?;
@@ -1647,6 +1649,9 @@ impl Helpers {
 
   /// The chat counts as working from the moment it hears that a helper has begun until it hears the end.
   async fn tell(&self, helper: u32, what: HelperNews) {
+    if let Some(mail) = &self.mail {
+      mail.knows_secrets().await;
+    }
     let is_end = matches!(what, HelperNews::Ended(_));
     if !is_end {
       self.change(helper, |helper| helper.hear(&what));

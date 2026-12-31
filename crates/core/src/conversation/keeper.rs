@@ -424,6 +424,7 @@ impl Keeper {
   /// What comes on another way than the steps was sent after them: the words before a question, or the call for a
   /// helper before what that one does.
   async fn catch_up(&mut self) {
+    self.shared.knows_secrets().await;
     self.hear_steps().await;
     while let Some(call) = self.tell_news() {
       // Its step was sent before the helper began, but maybe after the last look.
@@ -806,6 +807,7 @@ impl Keeper {
       // All that the helper did was sent before the answer, its end as well.
       self.tell_news();
     }
+    self.shared.knows_secrets().await;
     let Some(turn) = &mut self.turn else { return };
     match event {
       Some(Event::Step(step)) => {
@@ -902,7 +904,8 @@ impl Keeper {
     }
   }
 
-  fn ask(&mut self, question: Question) {
+  fn ask(&mut self, mut question: Question) {
+    self.shared.state().masks.question(&mut question);
     match question {
       Question::Approval(asked) => {
         let shown = shown::Question::Approval(asked.what.shown());
