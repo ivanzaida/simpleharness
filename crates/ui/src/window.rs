@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, FrameCallback};
 use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::app::window::{WindowHandle, WindowInfo};
 use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, Row, Stack, WindowChrome};
@@ -15,7 +15,7 @@ use simpleharness_link::settings::Theme;
 use crate::clock::Clock;
 use crate::dialogs::{Dialog, Dialogs, Host, Opened};
 use crate::keys::{IS_A_MAC, Keys};
-use crate::motion::Pixels;
+use crate::motion::{Pixels, dark};
 use crate::signals::set;
 use crate::theme::{self, Shade, height};
 
@@ -205,32 +205,43 @@ impl<D: Dialog> Component for Pressable<D> {
 struct Dimmed<D> {
   dialogs: Dialogs<D>,
   window: WindowHandle,
+  frames: FrameCallback,
 }
 
 impl<D: Dialog> Component for Dimmed<D> {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
+    let dialogs = Dialogs::<D>::of(ctx);
     Self {
-      dialogs: Dialogs::of(ctx),
+      frames: dialogs.veils().frames(ctx),
+      dialogs,
       window: ctx.use_context().expect("`Around::provide` has provided it"),
     }
   }
 
-  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let open = self.dialogs.all().get();
+    if self.dialogs.dims_and_moves(ctx, &open) && !self.frames.is_active() {
+      self.frames.start();
+    }
+    let veils = self.dialogs.veils();
     // One for each, for a dialog over another dims the page a second time.
-    let scrims = open.iter().filter(|opened| opened.dialog().dims()).map(|opened| {
-      Row::new()
-        .id(format!("scrim-{}", opened.number()))
-        .size(ALL, ALL)
-        .background(Shade::Scrim)
+    let scrims = open
+      .iter()
+      .filter(|opened| opened.dialog().dims())
+      .map(|opened| dark(veils.seen(opened.number())).id(format!("scrim-{}", opened.number())));
+    let title_bar = (!open.is_empty()).then(|| {
+      Stack::new()
+        .width(ALL)
+        .height(self.window.title_bar_inset())
+        .with_children(scrims)
     });
     Stack::new()
-      .width(ALL)
-      .height(self.window.title_bar_inset())
+      .size(ALL, ALL)
       .hit_test(HitTestBehavior::None)
-      .with_children(scrims)
+      .with_children(title_bar)
+      .with_children(veils.leaving().into_iter().map(dark))
   }
 }
 

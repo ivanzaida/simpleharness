@@ -323,6 +323,26 @@ impl Screen {
   }
 
   #[track_caller]
+  pub fn glides(&mut self, lasts: Duration, measure: impl Fn(&mut Self) -> f32, does: impl FnOnce(&mut Self)) {
+    self.hold_still();
+    let begins = measure(self);
+    does(self);
+    self.settle();
+    self.after(Duration::ZERO);
+    assert_eq!(measure(self), begins, "it only begins");
+    self.after(lasts / 2);
+    let half = measure(self);
+    self.after(lasts - lasts / 2);
+    self.after(Duration::ZERO);
+    let ends = measure(self);
+    let (least, most) = (begins.min(ends), begins.max(ends));
+    assert!(half > least && half < most, "from {begins} by {half} to {ends}");
+    self.draws_in(Duration::from_secs(1));
+    assert_eq!(measure(self), ends, "it stays there");
+    assert_eq!(self.draws_in(Duration::from_secs(1)), 0, "it draws on");
+  }
+
+  #[track_caller]
   pub fn rest(&mut self) {
     for _ in 0..3 {
       self.after(Duration::from_secs(1));
