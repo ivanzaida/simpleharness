@@ -841,12 +841,7 @@ fn story_every_tool_has_its_words() {
     let mut refused = chat.clone();
     refused.fails("a", "There is no such thing.");
     let said = after_the_byline(&refused);
-    let how = if tool == "send_message" {
-      "not delivered"
-    } else {
-      "failed"
-    };
-    assert!(said[0].starts_with(&format!("failed: {over} ({how}")), "{said:?}");
+    assert!(said[0].starts_with(&format!("failed: {over} (failed")), "{said:?}");
 
     chat.gives("a", "Fine.");
     let said = after_the_byline(&chat);

@@ -16,8 +16,6 @@ const FAILED_UNREAD: &str = "helper.failed_unread";
 const ALONE: &str = "Nobody can answer you now";
 const STOPPED: &str = "You were stopped.";
 const CALL_STOPPED: &str = "The call was stopped before it was over.";
-const CHAT_STOPPED: &str = "mail.stopped";
-/// The agent is told so in the same words as the person.
 const CHAT_WAS_STOPPED: &str = "That chat was stopped before the message was there.";
 
 #[derive(Default)]
@@ -169,9 +167,9 @@ impl Call {
       return Some(match why.key.as_str() {
         STOPPED_UNREAD => Fate::StoppedUnread,
         FAILED_UNREAD => Fate::FailedUnread,
-        key => Fate::NotDelivered {
+        _ => Fate::NotDelivered {
           why: Unread::Told(why.clone()),
-          after_stop: key == CHAT_STOPPED,
+          after_stop: why.sentence == CHAT_WAS_STOPPED,
         },
       });
     }

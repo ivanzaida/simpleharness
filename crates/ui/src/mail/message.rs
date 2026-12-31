@@ -192,7 +192,6 @@ impl Component for Drawn {
   }
 }
 
-/// The line that the tag stands in is higher than the others.
 fn highest() -> f32 {
   LINE_WITH_TAG + lines_high(LINES as u32 - 1)
 }

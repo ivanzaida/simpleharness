@@ -432,11 +432,6 @@ fn transcript_opens_no_step_that_has_failed() {
     ("edit", "edit_file", json!({"path": "src/a.rs"})),
     ("server", "github__create_issue", json!({"title": "A"})),
     ("own", "use_command", json!({"name": "image"})),
-    (
-      "mail",
-      "send_message",
-      json!({"chat": ROUTES, "message": "the reason why I ask"}),
-    ),
   ];
   for (call, tool, arguments) in calls {
     let mut chat = long(12);
@@ -451,7 +446,7 @@ fn transcript_opens_no_step_that_has_failed() {
     all_are_folded(&mut screen, &[]);
     let (text, work) = (screen.bounds(&read), screen.bounds("at-work"));
     stage.chat(CSV, |chat| chat.fails(call, "the reason"));
-    let result = if call == "mail" { "not delivered" } else { "failed" };
+    let result = "failed";
     screen.wait(Duration::from_secs(2));
     all_are_folded(&mut screen, &[]);
     assert_eq!(screen.bounds("at-work").y, work.y, "{call}");

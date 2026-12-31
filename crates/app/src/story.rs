@@ -441,7 +441,6 @@ pub struct Wrote {
   pub waits: Option<Waits>,
 }
 
-/// Nothing is said of a message that has been read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fate {
   NotReadYet,

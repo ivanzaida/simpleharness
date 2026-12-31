@@ -172,6 +172,30 @@ fn mail_of_another_chat_has_its_byline_and_leads_there() {
 }
 
 #[test]
+fn mail_fits_into_a_narrow_window() {
+  let mut chat = at_work();
+  chat.calls(
+    "s1",
+    "send_message",
+    json!({"chat": PARSER, "message": "Is the feed done, and are the old ones still read?"}),
+  );
+  chat.fails("s1", "The account Work is at its limit until 16:00.");
+  let long = "The feed is done, and the old ones are still read. ".repeat(20);
+  chat.add(What::WokenMeanwhile(vec![of_the_parser(&long).into()]));
+  let stage = stage_with(chat);
+  let mut screen = opened(&stage);
+  screen.resize(640, 700);
+  screen.settle();
+  assert!(screen.shows("Show more"));
+  let written = tags(&screen).remove(0);
+  let received = one(&screen, "woken-", "-to");
+  for tag in [&written, &received] {
+    assert_eq!(screen.sticks_out_of(tag.trim_end_matches("-to")), Vec::<String>::new());
+  }
+  screen.picture("mail-narrow");
+}
+
+#[test]
 fn mail_of_a_chat_that_is_gone_keeps_its_name_and_leads_nowhere() {
   let mut chat = at_work();
   chat.add(What::WokenMeanwhile(vec![of_the_parser("The feed is done.").into()]));

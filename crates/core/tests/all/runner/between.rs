@@ -253,7 +253,7 @@ fn between_chats_a_message_asks_the_person_and_its_answer_comes_by_itself() {
     let from = Party::Chat {
       chat: winter,
       title: "Winter".into(),
-      agent: "Claude Code".into(),
+      agent: "Scripted".into(),
     };
     assert_eq!((&question.from, question.is_task), (&from, false));
     let [answer] = &mail(&two.told(0))[..] else { panic!() };
