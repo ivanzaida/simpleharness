@@ -82,7 +82,7 @@ fn opens(chat: ChatId) {
   let address = of_chat(chat);
   if start::is_driven() {
     // The name of the scheme leads to the app of the person, whoever drives this one.
-    let outside = start::outside(true, &start::data(true));
+    let outside = start::outside(true, start::data(true).home());
     outside.show(&Url::parse(&address).expect("an address of ours is one"));
     return;
   }

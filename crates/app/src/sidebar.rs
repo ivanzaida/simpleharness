@@ -40,6 +40,7 @@ pub struct Sidebar {
   update: Memo<Option<Line>>,
   new_chat: ElementRef,
   onward: Onward,
+  is_pointed: Signal<bool>,
   on_press: Arc<dyn Fn(Pressed) + Send + Sync>,
 }
 
@@ -55,8 +56,26 @@ impl Component for Sidebar {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     let (settings, chats) = (desk.known.settings().clone(), desk.known.chats().clone());
-    let files: Files =
-      ctx.memo(move || settings.with(|settings| chats.with(|chats| Arc::new(Filed::of(settings, chats)))));
+    let is_pointed = Signal::new(false);
+    let files: Files = {
+      let before: Ref<Option<Arc<Filed>>> = Ref::new(None);
+      let (is_pointed, place) = (is_pointed.clone(), desk.places.now().clone());
+      ctx.memo(move || {
+        let (is_pointed, place) = (is_pointed.get(), place.get());
+        let open = if let Place::Chat(chat) = place {
+          Some(chat)
+        } else {
+          None
+        };
+        let now = settings.with(|settings| chats.with(|chats| Filed::of(settings, chats)));
+        let now = Arc::new(match before.get().filter(|_| is_pointed) {
+          Some(before) => now.with_the_places_of(&before, open),
+          None => now,
+        });
+        before.set(Some(now.clone()));
+        now
+      })
+    };
     ctx.provide(files.clone());
     let is_archive = Signal::new(false);
     // Nobody would see it: a project that has just come mostly has no archived chats.
@@ -146,6 +165,7 @@ impl Component for Sidebar {
       update,
       new_chat,
       onward,
+      is_pointed,
       on_press,
     }
   }
@@ -158,6 +178,11 @@ impl Component for Sidebar {
       let key = format!("{}-{}", project.folder, project.is_archive);
       Element::component_keyed::<ListedProject>(key, project)
     });
+    let rows: Vec<_> = rows.collect();
+    let rows = (!rows.is_empty()).then(|| {
+      let pointed = IsPointed(self.is_pointed.clone());
+      Element::component_with::<Pointed>(pointed, rows).key("projects")
+    });
     let shown = sidebar::Sidebar {
       id: Arc::from("sidebar"),
       shows,
@@ -167,7 +192,7 @@ impl Component for Sidebar {
       is_adding: self.adding.is_busy(),
       refused: self.adding.refused().map(|refusal| words.told(&refusal.told)),
       update: self.update.get(),
-      rows: rows.collect(),
+      rows: rows.into_iter().collect(),
       on_press: self.on_press.clone(),
     };
     let choice = |label: &str, id: &str, archive: bool| {
@@ -187,5 +212,37 @@ impl Component for Sidebar {
 
   fn after_layout(&self) {
     self.onward.after_layout();
+  }
+}
+
+#[derive(Clone)]
+struct IsPointed(Signal<bool>);
+
+impl PartialEq for IsPointed {
+  fn eq(&self, other: &Self) -> bool {
+    self.0.id() == other.0.id()
+  }
+}
+
+struct Pointed(Signal<bool>);
+
+impl Component for Pointed {
+  type Props = IsPointed;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self(ctx.props::<IsPointed>().0.clone())
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (comes, leaves) = (self.0.clone(), self.0.clone());
+    Column::new()
+      .width(ALL)
+      .on_mouse_enter(move || set(&comes, true))
+      .on_mouse_leave(move || set(&leaves, false))
+      .with_children(ctx.children().to_vec())
+  }
+
+  fn on_unmounted(&self) {
+    set(&self.0, false);
   }
 }

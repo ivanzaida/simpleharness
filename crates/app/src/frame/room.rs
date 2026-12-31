@@ -17,7 +17,7 @@ use simpleharness_ui::title_bar::{Button, Press};
 
 use crate::desk::Desk;
 use crate::frame::room::focus::{Focus, Leaving, OpenedBy, lock};
-use crate::place::{Led, Place, Room};
+use crate::place::{Led, OpenPane, Pane, Place, Room};
 
 pub const DETAILS: f32 = 300.0;
 pub const GAP: f32 = Space::Sm.px();
@@ -103,6 +103,15 @@ pub fn fit(window: f32, view: View, has_sidebar: bool, panes: Panes) -> Fit {
   }
 }
 
+/// A further change comes into the same pane, and nobody has opened that.
+fn whichever_change(open: &OpenPane) -> OpenPane {
+  let mut open = open.clone();
+  if let Pane::Proposed { question } = &mut open.pane {
+    *question = 0;
+  }
+  open
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
   Sidebar,
@@ -171,7 +180,11 @@ impl Layout {
     let fits = Signal::new(fit(0.0, View::NothingYet, true, Panes::Closed));
     let choosing = {
       let (places, dialogs) = (desk.places.clone(), desk.dialogs.clone());
-      let (panes, laid_over, made_small) = (side.panes().clone(), laid_over.clone(), made_small.clone());
+      let (laid_over, made_small) = (laid_over.clone(), made_small.clone());
+      let panes = {
+        let panes = side.panes().clone();
+        Memo::new(move || panes.with(|panes| panes.iter().map(whichever_change).collect::<Vec<_>>()))
+      };
       let opened = side.asks().clone();
       Effect::new(move || {
         let _ = (places.now().get(), places.asks().get(), places.message_box().get());

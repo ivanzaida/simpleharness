@@ -9,7 +9,7 @@ use lurq::node::Element;
 use lurq::ui::ButtonSize;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::{icon_button_in_list, main, menu_button, quiet, switch};
-use simpleharness_ui::page::{heading, note, section, setting, settings};
+use simpleharness_ui::page::{heading, note, section, setting, settings, settings_by_name};
 use simpleharness_ui::rows::{card, row};
 use simpleharness_ui::secrets::SecretRow;
 use simpleharness_ui::theme::Shade;
@@ -36,6 +36,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     sections(ctx),
     notes(),
     cards(),
+    by_name(),
     rows(),
     secrets(now),
     usage::of_an_account(now),
@@ -121,6 +122,19 @@ fn cards() -> Shown {
   component("page::settings")
     .wide("One alone", looks)
     .wide("Several", of_chats())
+}
+
+fn by_name() -> Shown {
+  let command = |name: &'static str| {
+    (
+      name.into(),
+      setting(name, "It reads the files of the project.", quiet("Take back")),
+    )
+  };
+  component("page::settings_by_name").wide(
+    "One that comes opens",
+    settings_by_name(["/tidy", "/release"].map(command)),
+  )
 }
 
 fn rows() -> Shown {

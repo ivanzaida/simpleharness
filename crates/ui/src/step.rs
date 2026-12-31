@@ -1,5 +1,6 @@
 use std::convert::Infallible;
-use std::sync::Arc;
+use std::mem::Discriminant;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use std::{iter, mem};
 
@@ -22,15 +23,17 @@ use crate::controls::{focus, tip};
 use crate::explained::{self, Explained};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
+use crate::motion::{PassesOver, passes_over, turned, unfolds};
 use crate::pane::joined;
 use crate::picture::SMALL_HIGH;
 use crate::rows::changed;
-use crate::theme::{Radius, Shade, Space, Type, icon};
+use crate::theme::{Radius, Shade, Space, Type, even_digits, icon};
 use crate::to_the_end::dots;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const HIGH: f32 = 20.0;
 const AROUND: f32 = 2.0;
+pub const PICTURES_REACH: f32 = (SMALL_HIGH - HIGH) / 2.0;
 const SECOND: u64 = 1000;
 
 const PART_BYTES: usize = 4096;
@@ -101,7 +104,7 @@ pub enum Opens {
 }
 
 impl Opens {
-  fn is_open(self) -> bool {
+  pub fn is_open(self) -> bool {
     matches!(self, Self::Below { is_open: true } | Self::Pane { is_open: true })
   }
 }
@@ -120,6 +123,7 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
       keeps_the_focus: false,
       opens: Opens::Nothing,
       link_in_pane: false,
+      moves: true,
       on_press: None,
       on_link: None,
     },
@@ -161,8 +165,8 @@ impl Step {
     self
   }
 
-  pub(crate) fn at_work(mut self, agent: Option<Arc<str>>, steps: Option<Arc<str>>, again: Option<u64>) -> Self {
-    self.line.at_work = Some(AtWork { agent, steps, again });
+  pub(crate) fn at_work(mut self, at_work: AtWork) -> Self {
+    self.line.at_work = Some(at_work);
     self
   }
 
@@ -207,6 +211,11 @@ impl Step {
     self
   }
 
+  pub fn moves(mut self, moves: bool) -> Self {
+    self.line.moves = moves;
+    self
+  }
+
   pub fn below(mut self, below: impl Into<Element>) -> Self {
     self.below = Some(below.into());
     self
@@ -215,12 +224,17 @@ impl Step {
 
 impl From<Step> for Element {
   fn from(step: Step) -> Self {
-    let below = step.below.map(|below| Column::new().width(ALL).child(below));
+    let can_open = matches!(step.line.opens, Opens::Below { .. }) || step.below.is_some();
+    let below = can_open.then(|| {
+      unfolds(&format!("{}-below", step.line.id), step.below)
+        .above(Space::Sm.px())
+        .moves(step.line.moves)
+    });
     let at_end = step.at_end.map(|at_end| {
       let at_end = Row::new().flex_shrink(0.0).child(at_end);
       match step.keeps_its_height {
-        // lurq puts at the top what is higher than the row it is to be in the middle of.
-        true => at_end.relative(0.0, (HIGH - SMALL_HIGH) / 2.0),
+        // Else lurq makes it as low as the line, and it is cut there.
+        true => at_end.height(SMALL_HIGH),
         false => at_end,
       }
     });
@@ -242,7 +256,6 @@ impl From<Step> for Element {
     Column::new()
       .width(ALL)
       .overflow_visible()
-      .spacing(Space::Sm)
       .align_items(Alignment::Start)
       .child(line)
       .with_children(below)
@@ -251,10 +264,11 @@ impl From<Step> for Element {
 }
 
 #[derive(Clone, PartialEq)]
-struct AtWork {
-  agent: Option<Arc<str>>,
-  steps: Option<Arc<str>>,
-  again: Option<u64>,
+pub(crate) struct AtWork {
+  pub agent: Option<Arc<str>>,
+  pub steps: Option<Arc<str>>,
+  pub again: Option<u64>,
+  pub words_pass_over: bool,
 }
 
 #[derive(Clone)]
@@ -270,6 +284,7 @@ struct Line {
   keeps_the_focus: bool,
   opens: Opens,
   link_in_pane: bool,
+  moves: bool,
   on_press: Option<Arc<dyn Fn() + Send + Sync>>,
   on_link: Option<Arc<dyn Fn(usize) + Send + Sync>>,
 }
@@ -279,8 +294,8 @@ impl PartialEq for Line {
     (&self.id, self.state, &self.did, &self.about) == (&other.id, other.state, &other.did, &other.about)
       && (self.lines, &self.result, self.counts) == (other.lines, &other.result, other.counts)
       && self.at_work == other.at_work
-      && (self.opens, self.link_in_pane, self.keeps_the_focus)
-        == (other.opens, other.link_in_pane, other.keeps_the_focus)
+      && (self.opens, self.link_in_pane, self.keeps_the_focus, self.moves)
+        == (other.opens, other.link_in_pane, other.keeps_the_focus, other.moves)
       && is_same(self.on_press.as_ref(), other.on_press.as_ref())
       && is_same(self.on_link.as_ref(), other.on_link.as_ref())
   }
@@ -362,20 +377,21 @@ impl Line {
   }
 }
 
-pub(crate) fn marks(opens: Opens, link_in_pane: bool, is_bright: bool) -> impl Iterator<Item = Element> {
-  let (chevron, in_pane) = match opens {
+pub(crate) fn marks(opens: Opens, link_in_pane: bool, is_bright: bool, moves: bool) -> impl Iterator<Item = Element> {
+  let (points_down, in_pane) = match opens {
     Opens::Nothing => (None, link_in_pane),
     Opens::Pane { is_open: true } => (None, true),
-    Opens::Below { is_open: true } => (Some("chevron-down"), link_in_pane),
-    Opens::Below { is_open: false } | Opens::Pane { is_open: false } => (Some("chevron-right"), link_in_pane),
+    Opens::Below { is_open } => (Some(is_open), link_in_pane),
+    Opens::Pane { is_open: false } => (Some(false), link_in_pane),
   };
-  let chevron = chevron.map(|chevron| {
-    let chevron = icon(chevron).size(IconSize::Xs);
+  let chevron = points_down.map(|points_down| {
+    let chevron = icon("chevron-right").size(IconSize::Xs);
     // Without a colour of its own it gets brighter with its line, while the pointer is on it.
-    if is_bright { chevron.color(Shade::Soft) } else { chevron }
+    let chevron = if is_bright { chevron.color(Shade::Soft) } else { chevron };
+    Element::from(turned(chevron, points_down, moves))
   });
   let pane = in_pane.then(|| icon("panel-right").size(IconSize::Sm).color(Shade::Text));
-  chevron.into_iter().chain(pane).map(Element::from)
+  chevron.into_iter().chain(pane.map(Element::from))
 }
 
 pub(crate) struct Frame {
@@ -463,7 +479,7 @@ fn and_time(words: &Words, result: Option<&str>, after: Option<u64>) -> Arc<str>
 }
 
 fn note(says: &str, shade: Shade) -> Text {
-  Text::new(says).variant(Type::Label).color(shade).nowrap()
+  even_digits(Text::new(says).variant(Type::Label).color(shade).nowrap())
 }
 
 fn verb(did: &str) -> Text {
@@ -485,17 +501,60 @@ pub(crate) fn cut(text: Text) -> Text {
     .min_width(0.0)
 }
 
-struct StepLine;
+/// Whether they pass over is known when they come: an animation that is taken from them later or given to them begins anew.
+struct Said {
+  words: String,
+  of: Option<Discriminant<Word>>,
+  from: Option<f32>,
+}
+
+struct StepLine {
+  said: Mutex<Vec<Said>>,
+  passes_over: PassesOver,
+}
+
+impl StepLine {
+  fn pass_over_from(&self, line: &Line) -> Vec<Option<f32>> {
+    let Some(at_work) = &line.at_work else {
+      return vec![None; line.about.len() + 1];
+    };
+    let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+    // What comes together with its line, such as a row that is scrolled into view, is there at once.
+    let is_first = said.is_empty();
+    let mut before = mem::take(&mut *said).into_iter();
+    let mut begins = None;
+    let about = line.about.iter();
+    let now =
+      iter::once((line.did.clone(), None)).chain(about.map(|word| (word.in_one_line(), Some(mem::discriminant(word)))));
+    *said = now
+      .map(|(words, of)| {
+        let from = match before.next() {
+          Some(before) if before.words == words && before.of == of => before.from,
+          // The same words of another kind stand in another element, in which they would begin anew.
+          Some(before) if before.words == words => None,
+          _ if is_first || !at_work.words_pass_over => None,
+          _ => Some(*begins.get_or_insert_with(|| self.passes_over.begins())),
+        };
+        Said { words, of, from }
+      })
+      .collect();
+    said.iter().map(|said| said.from).collect()
+  }
+}
 
 impl Component for StepLine {
   type Props = Line;
 
-  fn create(_: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      said: Mutex::default(),
+      passes_over: PassesOver::of(ctx),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let line = ctx.props::<Line>().clone();
+    let pass_over_from = self.pass_over_from(&line);
     let mut inside: Vec<Element> = Vec::new();
     match (&line.at_work, line.state) {
       (Some(at_work), _) => inside.push(dots(at_work.agent.clone().unwrap_or_default())),
@@ -503,14 +562,22 @@ impl Component for StepLine {
       _ => {}
     }
     if !line.did.is_empty() {
-      inside.push(verb(&line.did).into());
+      let did = verb(&line.did);
+      inside.push(
+        if line.at_work.is_some() {
+          passes_over(ctx, did, &line.did, pass_over_from[0])
+        } else {
+          did
+        }
+        .into(),
+      );
     }
     for (at, word) in line.about.iter().enumerate() {
-      inside.push(told(ctx, &line, at, word));
+      inside.push(told(ctx, &line, at, word, pass_over_from[at + 1]));
     }
     inside.extend(line.lines.filter(|lines| lines.added + lines.removed > 0).map(changed));
     inside.extend(line.notes(ctx));
-    inside.extend(marks(line.opens, line.link_in_pane, line.is_bright()));
+    inside.extend(marks(line.opens, line.link_in_pane, line.is_bright(), line.moves));
     let frame = Frame {
       name: line.name(),
       opens: line.opens,
@@ -523,7 +590,7 @@ impl Component for StepLine {
   }
 }
 
-fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
+fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word, passes_over_from: Option<f32>) -> Element {
   let says = word.says();
   let of = match word {
     Word::Code(_) | Word::Command(_) => Type::Code,
@@ -534,6 +601,9 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
   let mut text = cut(Text::new(&shown).variant(of).nowrap());
   if word.is_path() {
     text = text.text_overflow(TextOverflow::ElipsisMiddle);
+  }
+  if line.at_work.is_some() {
+    text = passes_over(ctx, text, &shown, passes_over_from);
   }
   if let Word::Command(explained) | Word::Said(explained) = word {
     // The focus on the line would else have to show it, over what stands below, for each line that it comes by.

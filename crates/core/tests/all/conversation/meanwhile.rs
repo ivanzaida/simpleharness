@@ -26,8 +26,9 @@ impl Played {
   pub fn new() -> (Part, Self) {
     let (played, steps) = mpsc::channel(1);
     let over = part(async move |steps: Steps| {
-      played.send(steps).await.ok().unwrap();
-      played.closed().await;
+      if played.send(steps).await.is_ok() {
+        played.closed().await;
+      }
       Ok(())
     });
     (over, Self { steps, now: None })
@@ -90,6 +91,20 @@ pub(super) async fn steers(chat: &Chat, words: &str, agent: &str) {
 
 fn meanwhile(words: &str) -> What {
   What::SaidMeanwhile(words.into())
+}
+
+#[tokio::test]
+async fn conversation_played_turn_is_done_even_if_its_player_was_dropped_before_it_began() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let (first, plays) = Played::new();
+  drop(plays);
+  let agent = Script::taking([first]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  shown.until_ended(1).await;
+  let expected = [What::Said("Go.".into()), begun("Codex"), What::Ended(Ended::Done)];
+  assert_eq!(story(&shown.entries), expected);
 }
 
 #[tokio::test]

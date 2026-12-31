@@ -16,6 +16,7 @@ use simpleharness_ui::controls::{CODE, chooser, field, input, main, secret, segm
 use simpleharness_ui::dialog::{WIDTH, buttons, dialog, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{self, item, menu};
+use simpleharness_ui::motion::come_and_go;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::words::agent_symbol;
@@ -163,9 +164,13 @@ impl Adding {
     };
     on_enter(&inner.opened, inner, form.submit());
     dialog(ctx, &inner.opened, &words.t("common.add_account"))
-      .child(form.agent())
-      .children(form.fields(ctx))
-      .children(form.says())
+      .child(
+        come_and_go("fields")
+          .gap(Space::Lg)
+          .row("agent", form.agent())
+          .rows(form.fields(ctx))
+          .rows(form.says()),
+      )
       .footer(buttons([
         cancel("account-cancel", &words, &inner.desk, &inner.opened),
         form.button(),
@@ -414,8 +419,8 @@ impl Form<'_> {
     Column::new().child(field).child(menu)
   }
 
-  fn fields(&self, ctx: &mut Ctx) -> Vec<Element> {
-    let mut fields = vec![self.name()];
+  fn fields(&self, ctx: &mut Ctx) -> Vec<(&'static str, Element)> {
+    let mut fields = vec![("name", self.name())];
     match self.agent.map(|agent| &agent.kind) {
       Some(AgentKind::ClaudeCode { .. }) => {
         let methods = self.methods.as_deref().unwrap_or_default();
@@ -438,13 +443,13 @@ impl Form<'_> {
             move |value| set(&choice, Some(*value)),
             |control| control.id("account-login-method").disabled(self.is_going),
           );
-          fields.push(field(&label, control).into());
+          fields.push(("method", field(&label, control).into()));
         }
       }
       Some(AgentKind::Codex { .. }) => {}
       Some(kind @ AgentKind::Api { .. }) => {
-        fields.push(self.key(!is_ours(kind)));
-        fields.extend((!is_ours(kind)).then(|| self.model()));
+        fields.push(("key", self.key(!is_ours(kind))));
+        fields.extend((!is_ours(kind)).then(|| ("model", self.model())));
       }
       None => {
         let sees = sees_pictures(
@@ -454,10 +459,10 @@ impl Form<'_> {
           &self.inner.sees,
           self.is_going,
         );
-        fields.push(self.address());
-        fields.push(self.key(true));
-        fields.push(self.model());
-        fields.push(sees.key("sees").into());
+        fields.push(("address", self.address()));
+        fields.push(("key", self.key(true)));
+        fields.push(("model", self.model()));
+        fields.push(("sees", sees.into()));
       }
     }
     fields
@@ -508,7 +513,7 @@ impl Form<'_> {
     self.with_note(field, At::Model, Some(words.t("accounts.model_note")))
   }
 
-  fn says(&self) -> Option<Element> {
+  fn says(&self) -> Option<(&'static str, Element)> {
     let words = self.words;
     let has_place = |wrong: &Wrong| match wrong.at() {
       None => false,
@@ -517,14 +522,14 @@ impl Form<'_> {
     };
     if let Some(wrong) = self.wrong.iter().find(|wrong| !has_place(wrong)) {
       let says = refused(&wrong.says(words)).id("account-refused");
-      return Some(says.into());
+      return Some(("refused", says.into()));
     }
     let agent = self.agent.filter(|_| has_sign_in(self.agent))?;
     let text = match self.is_going {
       true => words.t("accounts.waits"),
       false => words.t_args("accounts.signs_in", [("agent", agent.kind.name())]),
     };
-    Some(says(&text).into())
+    Some(("says", says(&text).into()))
   }
 
   fn submit(&self) -> impl Fn(&Arc<Inner>) + Send + Sync + 'static + use<> {

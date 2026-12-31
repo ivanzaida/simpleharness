@@ -128,6 +128,11 @@ impl Shelf for Watching {
     });
     watched.collect()
   }
+
+  fn why_not(&self, name: &str) -> Option<String> {
+    let shelves = self.shelves.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    shelves.iter().find_map(|shelf| shelf.why_not(name))
+  }
 }
 
 struct WatchedTool {
