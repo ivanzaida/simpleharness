@@ -1113,6 +1113,13 @@ system has: that of Edge on Windows, WebKit on a Mac. It is drawn on the page `S
   such a field, an agent gets no picture of it.
 - A page of yours is open to agents only for the site where you have let them in. They cannot take it elsewhere, and once it goes there
   they are out.
+- Of pages that only you see an agent is told that there are some in this chat, not which or how many. It can ask for one and says why. The
+  question stands above the message box, for the page may be behind another tab, and it comes in every mode, also in Autopilot. With
+  several pages you choose one; none is chosen at first, and until then "Allow" is dimmed. "Allow" does the same as "You and agents". The
+  agent hears of the page only then, and of the others never, and the card says that it does not know yet which page it is. After "Deny" it
+  does not ask again in this turn. If the page is closed or goes to another site before you have answered, the question goes, and the agent
+  is told only that the page is no longer open. With several pages that one leaves the list. The chat keeps a grey line: "Asked for your
+  page" with the site and "allowed", with "denied", or with "closed or at another site by then".
 - Each page has a tab of its own among the others of the side pane, with the sign that says who may be in it.
 - A page that an agent opens comes to the front beside the chat. It never takes the focus, stays behind the page, the address or the terminal
   in which you have the keyboard, and does not lay itself over the chat in a narrow window: there the step leads to it.
