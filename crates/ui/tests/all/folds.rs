@@ -54,7 +54,10 @@ fn begins(screen: &mut Screen, turns: impl FnOnce(&mut Screen)) {
 #[track_caller]
 fn is_between(now: f32, from: f32, to: f32) {
   let (least, most) = (from.min(to), from.max(to));
-  assert!(now > least + 1.0 && now < most - 1.0, "{now} is not between {from} and {to}");
+  assert!(
+    now > least + 1.0 && now < most - 1.0,
+    "{now} is not between {from} and {to}"
+  );
 }
 
 /// It opens and folds, turns round where it is, and stands still after it.
@@ -108,7 +111,12 @@ fn rows(many: usize, is_open: bool) -> (Screen, Rows) {
   };
   let (many, is_open) = (rows.many.clone(), rows.is_open.clone());
   let mut screen = Screen::of((400, 600), move |ctx| {
-    let rows = (0..many.get()).map(|at| row(&format!("Row {at}")).id(format!("row-{at}")).on_click(|_| {}).into());
+    let rows = (0..many.get()).map(|at| {
+      row(&format!("Row {at}"))
+        .id(format!("row-{at}"))
+        .on_click(|_| {})
+        .into()
+    });
     let rows = rows.collect();
     between_bars(folding(ctx, "more", &is_open, 3, rows))
   });
@@ -194,9 +202,7 @@ fn folds_keep_the_focus_in_a_row_that_goes_to_the_first_ones() {
   let (first, is_open) = (Signal::new(1), Signal::new(true));
   let mut screen = {
     let first = first.clone();
-    held((300, 600), move || {
-      between_bars(helpers(first.get()..=8, &is_open))
-    })
+    held((300, 600), move || between_bars(helpers(first.get()..=8, &is_open)))
   };
   while screen.focus().as_deref() != Some("helper-4") {
     screen.key("Tab");
@@ -347,7 +353,11 @@ fn folds_a_list_of_a_pane_only_for_a_press() {
   let folded = high(&mut screen);
   chosen.set(Some(12));
   screen.turn();
-  assert_eq!(high(&mut screen), folded + 8.0 * step, "what a choice opens is there at once");
+  assert_eq!(
+    high(&mut screen),
+    folded + 8.0 * step,
+    "what a choice opens is there at once"
+  );
   chosen.set(None);
   screen.turn();
   assert_eq!(high(&mut screen), folded);
@@ -381,9 +391,7 @@ fn folds_what_a_tool_gave() {
     back: Some(Arc::new(answer)),
   };
   let mut screen = held((600, 1200), move || between_bars(sent("call", of.clone())));
-  opens_and_folds(&mut screen, |screen| {
-    screen.press_without_a_pointer("call-back-more")
-  });
+  opens_and_folds(&mut screen, |screen| screen.press_without_a_pointer("call-back-more"));
 }
 
 #[test]

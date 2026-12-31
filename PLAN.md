@@ -407,8 +407,20 @@ movement stays where it is.
 - What opens is `motion::unfolds`: it takes its room in whole pixels of the screen, its content fades in once there is some, and what is
   higher than the window has the rest below the edge at once. What gets higher by itself is `motion::grows`, a distance that changes with
   either is `room_above` or `room_beside`, and what is no longer there goes with `folds_away`. Steps, thoughts, plans and the lines about
-  what woke an agent open and fold with them, and their arrow turns. The line at work stays where it is while its thoughts open and fold
+  what woke an agent open and fold with them, and their arrow turns. A list whose rows come and go is `motion::come_and_go`: a row that
+  comes later opens and one that is left out folds, but what comes together with the list is there at once, and so is a row that nobody
+  sees. So move the rows in the settings and in their dialogs: servers, accounts, secrets, folders, commands, the fields behind "More
+  options", the names and values of a server, and why something was refused. What is typed or pressed meanwhile is not lost, and a view
+  that scrolls goes along. The line at work stays where it is while its thoughts open and fold
   above it. What is turned round on its way goes on from how high and how bright it is.
+- So do the cards beside a chat and what is behind "Show more", "Show earlier" and "Show less", in the cards, the panes, the dialogs, the
+  plan, a long message, what a tool was sent and gave back, and the memory of a chat. The rows that are always there stay, the others
+  come below or above them. A list gets that from `rows::folding`, a card with an arrow from its heading, a card that is not always
+  there from `details::card_if_any`, together with its distance, and a text that is only cut goes up and down with `motion::reaches`.
+  Only a press moves them: a row that comes by itself into an open list, or a new number, is there at once.
+- "Show less" stays under the pointer while its rows go above it, as far as there is something to scroll: `motion::HoldsStill`, which
+  what scrolls provides, scrolls along with it in each frame until somebody scrolls. "Show more" goes down with its rows, for the first of
+  them comes where it was. At the end of a chat both stay at the end.
 - Numbers that count have digits of even width, so that no line trembles. The words of the line at work pass over into the next ones,
   whether they are ours or those of the agent.
 - Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.
@@ -436,7 +448,9 @@ movement stays where it is.
   fades out, and the message and the line at work fade in behind it. Until then only the box itself says that the message goes.
 - The message box grows at once while one types. Only when a message was sent and it gets lower by more than a line does that take a moment.
 - At once are what one types, another chat or page, tooltips, search, another theme and the size of the window. A dialog is there at
-  once, only the dark behind it fades.
+  once and can be used at once. Only the dark behind it fades, over the title bar as well: in 120 ms when it comes, in 100 when it goes,
+  and it takes no press on its way. If one dialog comes in the place of another, it stays as dark as it is. What a dialog
+  leaves free above and below what scrolls in it comes and goes with what no longer fits, so that no field is pushed at once.
 
 | Page | Holds |
 |---|---|

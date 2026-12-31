@@ -64,7 +64,9 @@ fn stage_with(chat: Conversation) -> Stage {
 
 fn only(screen: &Screen<'_>, end: &str) -> String {
   let ids = screen.ids("").into_iter().filter(|id| id.ends_with(end));
-  let ids: Vec<_> = ids.filter(|id| id.starts_with("plan-") || id.starts_with("message-")).collect();
+  let ids: Vec<_> = ids
+    .filter(|id| id.starts_with("plan-") || id.starts_with("message-"))
+    .collect();
   assert_eq!(ids.len(), 1, "{ids:?}");
   ids[0].clone()
 }
