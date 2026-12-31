@@ -262,7 +262,7 @@ impl Component for SidebarRow {
           .spacing(Space::Xs)
           .align_items(Alignment::Center)
           .child(name)
-          .child(behind(folder, Tip::Never))
+          .child(behind(folder, true, Tip::Never))
           .into(),
         None => Element::from(name),
       };

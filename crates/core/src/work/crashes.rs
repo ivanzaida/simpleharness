@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::io;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -273,6 +274,12 @@ impl Crashes {
         }
       }
     }
+  }
+
+  /// What is being sent holds the settings, and with them the database. The next runner decides about the crash.
+  pub async fn close(&self) {
+    let mut sends = mem::take(&mut *self.sends.lock().unwrap_or_else(PoisonError::into_inner));
+    sends.shutdown().await;
   }
 
   async fn notes<T: Send + 'static>(

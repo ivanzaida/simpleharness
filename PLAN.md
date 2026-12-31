@@ -956,10 +956,27 @@ Each step is one module or more.
      - All that the app keeps, its chats, settings, sign-ins and cache, lies in one folder: `data` beside `simpleharness.exe`. Under
        General, "Storage" says where that is and how much it holds, and "Move" takes it to another folder or drive. Whoever has data in
        `%LOCALAPPDATA%\simpleharness` from before goes on with it there until they move it. On a Mac it stays in Application Support.
-     - A move waits for agents as an update does. All of it is copied and compared, the app opens on the new folder, and only then the
-       old one is deleted. Whatever goes wrong before that, or on Cancel, the app goes on with the old one, which is whole.
+     - A move waits for agents as an update does. Then the app closes and opens again by itself, and shows how far the move is. Nothing
+       is copied before that window has said that it is there, nor while the browser of the app still runs in the old folder. After 15
+       seconds what is left of that browser is ended. Where another program has a profile in the folder, that one is left alone. If the
+       window does not come or something stays, nothing is moved, and the app says so.
+     - All of it is copied and compared, and the app closes and opens on the new folder. Meanwhile nothing is written into a database.
+       The old folder is deleted last: once a runner has opened the new database and found it to be the one that was copied. If it is
+       missing or another one, on Cancel and whatever else goes wrong before that, the app goes on with the old folder, which is whole.
+     - What was half copied is cleared away. But if the app goes back after all was in its place, nothing in the new folder is deleted
+       any more, for the database there can be somebody else's. The app says that something was left there, with the path.
+     - A folder that has something in it gets one of its own inside, `simpleharness\data`, and the whole path is shown first. One on a
+       network drive, in the present folder, with the data of another copy, without room or without the right to write is refused, and
+       so is one on a drive that keeps nobody out, such as a stick with exFAT. The folder is open only to the person, Windows and its
+       administrators, for sign-ins lie in it. An update and a move exclude each other.
+     - The data are never moved into a project of the app, by whatever way the path leads there: agents work in it, and what a move
+       leaves there would be open to them.
+     - Before anything is copied, after the wait, the folder is looked at once more. Only what the move has made itself is ever deleted,
+       and only in the same folder on the same disk: a drive letter can go to another one. What is left of a move on a drive that is
+       away stays closed to agents until it is deleted. Nobody works in the new folder before it is noted that it counts.
      - One small file in `%LOCALAPPDATA%\simpleharness` says where the folder is, so that a new install finds it. If the folder is not
-       there, the app says so and never begins with an empty one instead. Neither an update nor a removal of the app touches it.
+       there, the app says so and never begins with an empty one instead. A folder without a database of the app is taken for none.
+       Neither an update nor a removal of the app touches it.
      - A newer version is said in one quiet place, a line above Settings: "Update to 1.1.0". A press says what is new, with "Later" and
        "Update". Nothing is downloaded before that. If agents work, it names their chats, with "Update when done" and "Stop everything
        and update". The line then says "Downloading", "Updates when all is done" or "1.1.0 wasn't installed".

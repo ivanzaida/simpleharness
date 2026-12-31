@@ -9,6 +9,7 @@ use simpleharness_link::chat::{ChatId, Listed, Next};
 use simpleharness_link::crash::Crash;
 use simpleharness_link::messages::{Messages, News, Refusal, Shown};
 use simpleharness_link::serve::{Untold, Window};
+use simpleharness_link::storage::Storage;
 use simpleharness_link::told;
 use simpleharness_link::update::Update;
 use simpleharness_link::wire::{LONGEST, WireError};
@@ -31,6 +32,7 @@ pub struct Windows {
   commands: watch::Receiver<Commands>,
   notices: Arc<Notices>,
   updates: watch::Receiver<Update>,
+  storage: watch::Receiver<Option<Storage>>,
   crash: watch::Receiver<Option<Box<Crash>>>,
   all: Mutex<Vec<Arc<Seat>>>,
   last: AtomicU64,
@@ -124,6 +126,7 @@ impl Windows {
     commands: watch::Receiver<Commands>,
     notices: Arc<Notices>,
     updates: watch::Receiver<Update>,
+    storage: watch::Receiver<Option<Storage>>,
     crash: watch::Receiver<Option<Box<Crash>>>,
   ) -> Arc<Self> {
     Arc::new(Self {
@@ -131,6 +134,7 @@ impl Windows {
       commands,
       notices,
       updates,
+      storage,
       crash,
       all: Mutex::default(),
       last: AtomicU64::new(0),
@@ -145,6 +149,7 @@ impl Windows {
       commands: self.commands.clone(),
       usage: self.parts.usage.follow(),
       updates: self.updates.clone(),
+      storage: self.storage.clone(),
       crash: self.crash.clone(),
       told: HashMap::new(),
     };
@@ -248,6 +253,7 @@ struct Overview {
   commands: watch::Receiver<Commands>,
   usage: watch::Receiver<Vec<AccountUsage>>,
   updates: watch::Receiver<Update>,
+  storage: watch::Receiver<Option<Storage>>,
   crash: watch::Receiver<Option<Box<Crash>>>,
   told: HashMap<ChatId, u32>,
 }
@@ -270,6 +276,7 @@ impl Overview {
     self.say(News::Held(now)).await?;
     let now = self.updates.borrow_and_update().clone();
     self.say(News::Update(now)).await?;
+    self.tell_of_storage().await?;
     let now = self.crash.borrow_and_update().clone();
     self.say(News::Crash(now)).await?;
     self.told = self.commands.borrow_and_update().running();
@@ -301,6 +308,7 @@ impl Overview {
           let now = self.updates.borrow_and_update().clone();
           self.say(News::Update(now)).await?;
         }
+        Ok(()) = self.storage.changed() => self.tell_of_storage().await?,
         Ok(()) = self.crash.changed() => {
           let now = self.crash.borrow_and_update().clone();
           self.say(News::Crash(now)).await?;
@@ -323,6 +331,14 @@ impl Overview {
 
   async fn say(&self, news: News) -> Result<(), Untold> {
     self.window.tell_at_its_pace(&news).await
+  }
+
+  async fn tell_of_storage(&mut self) -> Result<(), Untold> {
+    let now = self.storage.borrow_and_update().clone();
+    match now {
+      Some(now) => self.say(News::Storage(now)).await,
+      None => Ok(()),
+    }
   }
 
   async fn tell_of(&mut self, changed: ListNews) -> Result<(), Untold> {

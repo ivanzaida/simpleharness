@@ -5,7 +5,7 @@ use jiff::civil::Date;
 use crate::mcp::servers::ServerWords;
 use crate::prompts;
 use crate::tools::approval::Mode;
-use crate::tools::path::plain;
+use crate::tools::path::{OwnData, plain};
 use crate::tools::present_plan;
 
 pub(crate) mod project;
@@ -23,7 +23,7 @@ pub struct About<'a> {
   pub called: &'a dyn Fn(&str) -> String,
   pub servers: &'a [ServerWords],
   /// The runner's own folder, from which no rules come.
-  pub data: Option<&'a Path>,
+  pub data: Option<&'a OwnData>,
   pub helper: bool,
   pub only_reads: bool,
   pub worktree: Option<Worktree<'a>>,
