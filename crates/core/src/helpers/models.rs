@@ -61,6 +61,13 @@ impl Seat {
     Ok(())
   }
 
+  pub(crate) fn is_limited_as(&self, limited_as: &str) -> bool {
+    let Some(id) = &self.model else { return false };
+    let has_it = |name: &str| name.to_lowercase().contains(&limited_as.to_lowercase());
+    let listed = self.listing.as_ref().and_then(|list| list.model(id));
+    has_it(id) || listed.is_some_and(|own| has_it(&own.name) || own.limited_as.as_deref() == Some(limited_as))
+  }
+
   pub(super) async fn models(&self) -> Result<Known, AgentError> {
     let result = self.agent.models().await;
     let listed = self
@@ -137,6 +144,11 @@ impl Lists {
 }
 
 impl Listing {
+  fn model(&self, id: &str) -> Option<Model> {
+    let choices = self.choices.lock().unwrap_or_else(PoisonError::into_inner);
+    choices.as_ref()?.models.iter().find(|own| own.id == id).cloned()
+  }
+
   pub fn update(&self, models: Option<Vec<Model>>) -> Option<Choices> {
     let list = models.map(|models| Choices::new(&self.kind, models));
     *self.choices.lock().unwrap_or_else(PoisonError::into_inner) = list.clone();

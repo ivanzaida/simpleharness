@@ -8,6 +8,7 @@ use std::time::SystemTime;
 use futures_util::future::select;
 use simpleharness_core::agent::AgentError;
 use simpleharness_core::process::ProcessError;
+use simpleharness_link::agent::{Quota, UsedLimit};
 use simpleharness_link::chat::{Message, Now};
 use simpleharness_link::commands::Command as Slash;
 use simpleharness_link::helper::{OfHelper, Stage as Stands, Stopper, Terms};
@@ -434,6 +435,78 @@ async fn helper_is_kept_from_a_limited_account_only_if_an_agent_asks_and_the_end
     until(|| given_to(&office, CODEX).len() == tried + 2).await;
     in_time(room.stop_helper(1)).await;
   }
+}
+
+fn used_up(model: Option<&str>) -> Quota {
+  let resets = SystemTime::now() + Duration::from_secs(3600);
+  let resets = resets.duration_since(SystemTime::UNIX_EPOCH).unwrap();
+  Quota {
+    limits: vec![UsedLimit {
+      length_in_minutes: Some(300),
+      model: model.map(Into::into),
+      percent: 100,
+      resets: Some(resets.as_millis().try_into().unwrap()),
+    }],
+    ..Quota::default()
+  }
+}
+
+#[tokio::test]
+async fn helper_is_kept_from_an_account_that_only_its_usage_shows_at_its_limit() {
+  let office = Office::new(&[]).await;
+  let other = second_codex(&office).await;
+  let newest = simpleharness_core::agent::Model {
+    limited_as: Some("Astra".into()),
+    ..model("newest", "Newest", &[])
+  };
+  let models = vec![model("b", "B", &[]), model("astra-6", "Astra 6", &[]), newest];
+  office.cast.lists(CODEX, models.clone());
+  office.cast.lists(&other, models);
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(CODEX, never_begins());
+  office.cast.plays(CLAUDE, hands_out(vec![in_background("docs")]));
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  until(|| given_to(&office, CODEX).len() == 1).await;
+  in_time(room.stop_helper(1)).await;
+
+  office.shows_usage(CODEX, used_up(None)).await;
+  office.shows_usage(&other, used_up(Some("Astra"))).await;
+  office.cast.plays(&other, says("h", "Done."));
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let gives = async |more| stage.uses("delegate", gives("Codex", "docs", more)).await;
+      for (more, reason) in [
+        (json!({}), "The account is at its limit."),
+        (json!({"helper": 1}), "The account is at its limit."),
+        (
+          json!({"account": "Work", "model": "astra-6"}),
+          "The model is at its limit",
+        ),
+        (
+          json!({"account": "Work", "model": "newest"}),
+          "The model is at its limit",
+        ),
+      ] {
+        let answer = gives(more).await;
+        for part in ["It can be used again at ", "`Main`, `Work`"] {
+          assert!(answer.text.contains(part), "{}", answer.text);
+        }
+        refused(answer, reason);
+      }
+      succeeds(gives(json!({"account": "Work"})).await);
+    }),
+  );
+  say(&room, "Again.", CLAUDE).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, &other).len(), 1);
+  assert_eq!(given_to(&office, CODEX).len(), 1);
+
+  office.cast.plays(CODEX, never_begins());
+  room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap();
+  until(|| given_to(&office, CODEX).len() == 2).await;
+  in_time(room.stop_helper(1)).await;
 }
 
 fn documented_by_claude() -> AgentError {
