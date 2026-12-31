@@ -753,6 +753,7 @@ fn short(note: &Note) -> String {
     News::Chats(_) => "chats".to_owned(),
     News::Chat(shown) => format!("chat {}", shown.chat.id),
     News::Held(_) => "held".to_owned(),
+    News::NotRead(_) => "not read".to_owned(),
     News::Gone(chat) => format!("chat {chat} is gone"),
     News::Next { look, next, .. } => match next {
       Next::Back(number) => format!("{look}: back to {number}"),
@@ -888,7 +889,7 @@ fn stage_answers_before_it_tells() {
   assert_eq!(
     line.asks(Ask::Follow),
     [
-      "answer", "settings", "servers", "held", "limits", "usage", "update", "crash", "chats"
+      "answer", "settings", "servers", "held", "not read", "limits", "usage", "update", "crash", "chats"
     ]
   );
   assert_eq!(

@@ -58,6 +58,23 @@ Text::rich([RichTextSpan::new("Ferry\n", letters(14.0)), RichTextSpan::new("Ferr
 
 Mend: count from the top of the first line to the bottom of the last, `run.line_top + run.line_height` of the last run.
 
+### A hover card that was moved into the window takes the wrong side for its own
+
+`HoverCard` finds out where it was put by comparing its middle with that of its element. With an element higher than the window, in
+something that scrolls, a card that is only clamped is then taken for one that has turned to the other side, and the room between the
+two, which is the padding of its root, goes to the wrong edge.
+
+Where: `Placed::read` in `src/ui/tip.rs`; the tooltip does the same in `read_placement`, `src/ui/tooltip.rs`.
+
+```rust
+// `tall` is 5000 high in a `ScrollVertical` in the middle of the window, which is scrolled to its end.
+HoverCard::new().placement(Placement::TopStart).collision(CollisionStrategy::Clamp).offset(40.0).mount(ctx, tall)
+// The card stands at the top of the window, and has its 40 above the panel instead of below it.
+```
+
+Mend: ask the overlay for the side, which `Overlay::tells_placement` knows, and give `HoverCard` the `.over(frame)` of a `Tooltip`.
+The card of a command in an approval does not meet it: it is an `Overlay` that is `clear_of` the approval.
+
 ## What `lurq_browser` is missing for agents
 
 Found while agents were let into the pages beside a chat. Paths are those of the crate `lurq_browser`. The first two were tried

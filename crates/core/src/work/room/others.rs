@@ -80,10 +80,11 @@ fn in_words(why: &ChatError) -> String {
   why.told().whole().sentence
 }
 
-fn party(chat: &Listed) -> Party {
+fn party(chat: &Listed, agent: String) -> Party {
   Party::Chat {
     chat: chat.id,
     title: chat.title.clone(),
+    agent,
   }
 }
 
@@ -218,8 +219,10 @@ impl OfRoom {
     };
     let with_its_answer = self.is_allowed(&mut counted, &text, &asks).await?;
     let (own, there) = (self.own().await?, self.other(to).await?);
+    let here = self.chat.upgrade().ok_or(CLOSED)?;
+    let writer = here.last_agent().await.map_err(|why| in_words(&why))?;
     let mail = Mail {
-      from: party(&own),
+      from: party(&own, writer.map(|by| by.agent).unwrap_or_default()),
       to: Party::Agent(String::new()),
       written_by: call,
       at: since_1970(),
@@ -427,6 +430,7 @@ impl Room {
     let answered = || of_chat(ChatError::Answered);
     let suggested = self.chat.suggested(question).ok_or_else(answered)?;
     let own = parts.chats.listed(self.chat.id()).await.map_err(of_chat)?;
+    let writer = self.chat.last_agent().await.map_err(of_chat)?;
     let rooms = parts.rooms.get().and_then(Weak::upgrade).ok_or_else(answered)?;
     let worktree = match own.worktree {
       Some(_) => Some(parts.worktrees.wanted(&own.project, None).await?),
@@ -449,7 +453,7 @@ impl Room {
       return Err(of_chat(why));
     }
     let mail = Mail {
-      from: party(&own),
+      from: party(&own, writer.map(|by| by.agent).unwrap_or_default()),
       to: Party::Agent(suggested.by.agent.clone()),
       written_by: format!("suggested {question}"),
       at: since_1970(),

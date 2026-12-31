@@ -12,6 +12,8 @@ use simpleharness_link::project::FolderKind;
 use simpleharness_link::told;
 use tokio::sync::watch;
 
+use crate::worktrees::is_still;
+
 mod special;
 #[cfg_attr(windows, path = "path/windows.rs")]
 #[cfg_attr(target_os = "macos", path = "path/mac.rs")]
@@ -24,8 +26,8 @@ pub use system::home;
 #[cfg(target_os = "macos")]
 pub(super) use system::open_real;
 pub use system::plain;
-use system::{as_the_disk_has_it, is_on_the_network, is_volume, refused, spelled};
-pub(crate) use system::{disk_of, is_device, is_junction, is_volume_in_a_folder};
+use system::{as_the_disk_has_it, is_volume, refused, spelled};
+pub(crate) use system::{disk_of, is_device, is_junction, is_on_the_network, is_volume_in_a_folder};
 
 /// As a text it is for a model, and the end of a sentence that begins with the path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -74,8 +76,19 @@ pub struct Workspace {
   /// Of `added`, those that a helper in a folder of its own has asked for.
   beside: Arc<RwLock<Vec<PathBuf>>>,
   is_beside: bool,
+  made: RwLock<Vec<MadeWorktree>>,
   /// Nothing in it is in the workspace, even if it is in one of the other folders.
   data: Option<OwnData>,
+}
+
+/// One that the agent of the chat has made with `worktree_add`. It counts as a part of the workspace, but is no folder that the
+/// person trusts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MadeWorktree {
+  pub top: PathBuf,
+  /// The place in it of the folder that the chat works in.
+  pub folder: PathBuf,
+  pub mark: String,
 }
 
 /// What a move has left holds the same chats and sign-ins as the folder of the runner, until it is deleted.
@@ -155,6 +168,7 @@ impl Workspace {
       added: watch::Sender::default(),
       beside: Arc::default(),
       is_beside: false,
+      made: RwLock::default(),
       data: data.map(|data| OwnData {
         folder: as_on_disk(&data.folder, &data.folder),
         left: data.left.clone(),
@@ -172,8 +186,32 @@ impl Workspace {
       added: self.added.clone(),
       beside: self.beside.clone(),
       is_beside: true,
+      made: RwLock::default(),
       data: self.data.clone(),
     })
+  }
+
+  /// One that is gone stays among them, so that nothing is put where it was. A link that lies there by now is not followed.
+  pub fn set_made(&self, made: Vec<MadeWorktree>) {
+    let as_spelled = |path: PathBuf| spelled(&path.to_string_lossy(), &self.root).unwrap_or(path);
+    let made = made.into_iter().map(|made| MadeWorktree {
+      top: as_spelled(made.top),
+      folder: as_spelled(made.folder),
+      mark: made.mark,
+    });
+    *self.made.write().unwrap_or_else(PoisonError::into_inner) = made.collect();
+  }
+
+  pub(super) fn made_around(&self, full: &Path) -> Option<MadeWorktree> {
+    let made = self.made.read().unwrap_or_else(PoisonError::into_inner);
+    // Of several that have had this folder one after the other the last one counts.
+    made.iter().rfind(|made| full.starts_with(&made.top)).cloned()
+  }
+
+  pub(super) fn as_in_the_root(&self, full: &Path) -> Option<PathBuf> {
+    let made = self.made_around(full)?;
+    let below = full.strip_prefix(&made.folder).ok()?;
+    Some(self.root.components().chain(below.components()).collect())
   }
 
   /// Of what the person has trusted since, `saved` is among the settings by now and counts only as long as it is there;
@@ -268,7 +306,7 @@ impl Workspace {
 
   /// Those that are there, as people write them.
   pub fn trusted(&self) -> Vec<PathBuf> {
-    let folders = self.folders().into_iter().skip(1);
+    let folders = self.trusted_and_root().into_iter().skip(1);
     folders.map(|folder| plain(&folder).into()).collect()
   }
 
@@ -287,8 +325,16 @@ impl Workspace {
     &self.root
   }
 
+  /// It looks at the disk, each time: by the next call something else can lie there.
+  fn made_that_hold(&self, is_it: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let made = self.made.read().unwrap_or_else(PoisonError::into_inner).clone();
+    let held = made.into_iter().filter(|made| is_it(&made.top));
+    let still = held.filter(|made| is_still(plain(&made.top).as_ref(), &made.mark));
+    still.map(|made| made.top).collect()
+  }
+
   /// The project first.
-  fn folders(&self) -> Vec<PathBuf> {
+  fn trusted_and_root(&self) -> Vec<PathBuf> {
     let trusted = self.trusted.read().unwrap_or_else(PoisonError::into_inner);
     let from_the_start = iter::once(&self.root).chain(&*trusted);
     from_the_start.chain(&*self.added.borrow()).cloned().collect()
@@ -312,7 +358,9 @@ impl Workspace {
     if full.starts_with(&self.root) {
       return Some(self.root.clone());
     }
-    let holding = self.folders().into_iter().filter(|folder| full.starts_with(folder));
+    let holds = |folder: &Path| full.starts_with(folder);
+    let trusted = self.trusted_and_root().into_iter().filter(|folder| holds(folder));
+    let holding = trusted.chain(self.made_that_hold(holds));
     // They are all on the way to the same place, so the shortest holds the others.
     holding.min_by_key(|folder| folder.components().count())
   }
@@ -372,10 +420,12 @@ impl Workspace {
   }
 
   fn as_our_folders_are_spelled(&self, path: &Path) -> Option<PathBuf> {
-    let folders = self.folders();
-    folders
-      .iter()
-      .find_map(|folder| Some(folder.join(below(path, folder)?)))
+    let as_spelled = |folder: &PathBuf| Some(folder.join(below(path, folder)?));
+    let trusted = self.trusted_and_root();
+    trusted.iter().find_map(as_spelled).or_else(|| {
+      let made = self.made_that_hold(|top| below(path, top).is_some());
+      made.iter().find_map(as_spelled)
+    })
   }
 }
 

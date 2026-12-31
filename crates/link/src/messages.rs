@@ -14,7 +14,7 @@ use crate::goal::{OfGoal, Run};
 use crate::helper::WorktreeOfChat;
 use crate::import::Importable;
 use crate::later::{Times, When};
-use crate::mail::HeldFile;
+use crate::mail::{HeldFile, NotRead};
 use crate::pages::{AllowedPage, Does, PageAnswer, PersonHas};
 use crate::project::{Folder, Found, Page, Surroundings};
 use crate::question::Who;
@@ -220,7 +220,7 @@ pub enum Ask {
     servers: Switches,
   },
   LookAtWorktree(WorktreeId),
-  /// That of the chat and those of its helpers. Deleting the chat takes all of them that no other chat has.
+  /// That of the chat, those of its helpers and those that it has made. Deleting the chat takes all of them that no other chat has.
   WorktreesOfChat(ChatId),
   /// Its folder goes. Its branch goes too if the runner has made it and all of it is on another one.
   RemoveWorktree {
@@ -638,6 +638,8 @@ pub enum News {
   Usage(Vec<AccountUsage>),
   /// Of all projects, the one that was held first comes first. All of them whenever one has changed.
   Held(Vec<HeldFile>),
+  /// Between all chats. All of them whenever one has changed.
+  NotRead(Vec<NotRead>),
   Update(Update),
   /// Never comes where the data cannot be moved.
   Storage(Storage),

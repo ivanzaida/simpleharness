@@ -274,6 +274,9 @@ impl Overview {
     let mut held = self.parts.chats.between().held();
     let now = held.borrow_and_update().clone();
     self.say(News::Held(now)).await?;
+    let mut not_read = self.parts.chats.between().not_read();
+    let now = not_read.borrow_and_update().clone();
+    self.say(News::NotRead(now)).await?;
     let now = self.updates.borrow_and_update().clone();
     self.say(News::Update(now)).await?;
     self.tell_of_storage().await?;
@@ -303,6 +306,10 @@ impl Overview {
         Ok(()) = held.changed() => {
           let now = held.borrow_and_update().clone();
           self.say(News::Held(now)).await?;
+        }
+        Ok(()) = not_read.changed() => {
+          let now = not_read.borrow_and_update().clone();
+          self.say(News::NotRead(now)).await?;
         }
         Ok(()) = self.updates.changed() => {
           let now = self.updates.borrow_and_update().clone();

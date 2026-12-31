@@ -61,7 +61,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `pair` | gives two tasks to the same agent in one step and waits for both; the first is done after a few seconds, the second after ten. Steer with Ctrl+Enter in between: the agent says which one is done and which still works |
 | `helpers` | gives three tasks away in the background and ends its turn: `importer` and `routes` each commit in a worktree of their own and ask for that command, `docs` writes for half a minute. The agent hears of each and lists them. The project has to be a git repository with a commit |
 | `crowd` | gives ten tasks away in the background: six work, four wait for a place, `question` asks you, `broken` fails, and `limit` is at its limit for five minutes |
-| `tell` | gives a task away in the background and writes to that helper while it works: "not read yet" until its next step, then the message is in its pane |
+| `tell` | gives a task away in the background and writes to that helper while it works: "Not read yet" until its next step, then the message is in its pane |
 | `ask` | gives a task to a helper that has a question. The step says "has a question", the agent answers, and the helper goes on |
 | `ask-later` | the same in the background: the turn ends, and another one begins by itself for the question. Press Stop while the helper asks, and it is told |
 | `doubt` | the word that `ask` gives to its helper: it asks the agent that it works for. In a chat there is nobody to ask |
@@ -74,6 +74,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `work-review` | asks the Work account of Claude Code for a read-only review using Sonnet 5.6 with high effort. Open the helper to see the account and model |
 | `astra` | with the practice Codex installed as described below, asks it for a read-only review using `gpt-6.3-astra` with `high` effort. Open the helper to see GPT-6.3-Astra |
 | `review` | has the project reviewed by a helper with the role `reviewer`, which can only read and says so when it wants to change something |
+| `worktree` | makes a worktree on the branch `practice-beside`, writes `practice.md` in it without asking, and wants to delete it: the question names that file. After a no it is still there, and the word is refused until it is deleted. The project has to be a git repository with a commit |
 | `tally` | finds and calls `/tally` as the agent and reports the line count. Open the step to see which files it read |
 | `later` | asks whether it may write to itself in two minutes, and then every five minutes, three times; the first one does `read`, the others `command` |
 | `lookup` | searches all that was said in the chat for `csv`, best after `read`. It finds the tool for that first, and has it at once after `full`, `fill` or `/compact` |

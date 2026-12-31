@@ -354,7 +354,7 @@ impl Component for YourMessage {
   }
 }
 
-fn lines_high(lines: u32) -> f32 {
+pub(crate) fn lines_high(lines: u32) -> f32 {
   lines as f32 * Type::Body.wrapped_line()
 }
 
@@ -545,16 +545,21 @@ fn link(ctx: &mut Ctx, message: &Message, Blue { id, at, .. }: &Blue, opens: Str
 }
 
 pub fn byline(agent: &str, model: &str) -> Element {
-  let symbol = icon(words::agent_symbol(agent)).size(IconSize::Sm).color(Shade::Soft);
-  let model = (!model.is_empty()).then(|| cut(&written_out(model), Type::Label).color(Shade::Soft));
+  let model = (!model.is_empty()).then(|| cut(&written_out(model), Type::Label).color(Shade::Soft).into());
+  named(words::agent_symbol(agent), agent, model)
+}
+
+pub(crate) fn named(symbol: &'static str, agent: &str, beside: Option<Element>) -> Element {
+  let agent = (!agent.is_empty()).then(|| cut(agent, Type::Name).last());
   Row::new()
     .max_width(ALL)
     .height(BYLINE)
+    .overflow_visible()
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
-    .child(symbol)
-    .child(cut(agent, Type::Name))
-    .with_children(model)
+    .child(icon(symbol).size(IconSize::Sm).color(Shade::Soft))
+    .with_children(agent)
+    .with_children(beside)
     .into()
 }
 

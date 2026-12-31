@@ -77,7 +77,7 @@ impl Near {
     (screen, model, account, project)
   }
 
-  fn count(&self, table: &str) -> i64 {
+  pub fn count(&self, table: &str) -> i64 {
     let file = self.data().join("simpleharness.db");
     let database = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let count = format!("SELECT count(*) FROM {table}");
