@@ -648,7 +648,7 @@ impl Plans {
   }
 
   /// Without `said_yes` nobody was asked, as in Autopilot. Then it counts as allowed in a turn that a message of the person has
-  /// begun, and an agent that plans one message after the other gets no further than without them.
+  /// begun, but not in others: an agent that plans one message after the other is still stopped.
   pub async fn plan(
     &self,
     text: String,
