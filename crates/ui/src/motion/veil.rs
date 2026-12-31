@@ -2,13 +2,14 @@ use std::mem;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use lurq::animation::{Animation, AnimationFillMode};
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FrameCallback};
 use lurq::components::{Column, Stack};
 use lurq::core::Signal;
 use lurq::node::{Element, HitTestBehavior};
 
-use super::{ALL, GOES, LINE_GROWS, faded};
+use super::{ALL, GOES, GOES_FROM, LINE_GROWS, faded, from_seen};
 use crate::theme::Shade;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -181,8 +182,13 @@ impl Component for Veil {
 }
 
 pub(crate) fn before_the_dark(content: impl Into<Element>) -> Stack {
+  // lurq keeps what closes for as long as anything in it folds, and would show all of it until then.
+  let gone = Animation::new(from_seen(GOES_FROM, 0.0))
+    .duration(Duration::ZERO)
+    .fill_mode(AnimationFillMode::Forwards);
   Stack::new()
     .size(ALL, ALL)
+    .exit_animation(gone)
     .child(Element::component_keyed::<Veil>("veil", ()))
     .child(content)
 }

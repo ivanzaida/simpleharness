@@ -385,3 +385,36 @@ fn moving_rows_are_there_at_once_with_less_motion() {
   assert_eq!(screen.draws_in(Duration::from_secs(1)), 0);
   assert_eq!(screen.bounds("notify").y, after);
 }
+
+#[test]
+fn moving_rows_do_not_keep_a_dialog_that_is_closed() {
+  let letters = |screen: &Screen| {
+    let list = screen.drawn();
+    let is_hidden = |order| {
+      let mut layers = list.layers.iter();
+      layers.any(|layer| layer.opacity == 0.0 && (layer.start_order..layer.end_order).contains(&order))
+    };
+    list.glyphs.iter().filter(|glyph| !is_hidden(glyph.order)).count()
+  };
+  let server = || "GitHub".to_owned();
+  let stage = Stage::drawn();
+  for dialog in [
+    Dialog::Server { server: None },
+    Dialog::Server { server: Some(server()) },
+    Dialog::RemoveServer { server: server() },
+    Dialog::AddAccount { agent: None },
+  ] {
+    let mut screen = page(&stage, Page::General);
+    screen.hold_still();
+    let of_the_page = letters(&screen);
+    screen.desk.dialogs.open(dialog.clone());
+    screen.settle();
+    screen.rest();
+    assert!(letters(&screen) > of_the_page, "{dialog:?}");
+    screen.key("Esc");
+    for _ in 0..12 {
+      screen.after(Duration::from_millis(16));
+      assert_eq!(letters(&screen), of_the_page, "{dialog:?}");
+    }
+  }
+}

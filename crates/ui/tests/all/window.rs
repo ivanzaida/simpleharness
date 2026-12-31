@@ -13,9 +13,9 @@ use lurq::node::dimension::Dimension;
 use lurq::ui::CommandPalette;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{icon_button, input, plain, quiet};
-use simpleharness_ui::dialog::dialog;
+use simpleharness_ui::dialog::{dialog, says};
 use simpleharness_ui::dialogs::{Dialog, Dialogs, Opened};
-use simpleharness_ui::motion::{GOES, LINE_GROWS};
+use simpleharness_ui::motion::{GOES, LINE_GROWS, come_and_go};
 use simpleharness_ui::screen::CORNERS;
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::theme::height::TITLE_BAR;
@@ -62,7 +62,13 @@ impl Component for Asked {
           .id("search")
           .on_dismiss(move || dialogs.close(&opened)),
       ),
-      Asks::Question | Asks::Another => dialog(ctx, &opened, "Delete this chat?").id("dialog").into(),
+      Asks::Question | Asks::Another => {
+        let rows = come_and_go("rows").row("says", says("It is gone for good."));
+        dialog(ctx, &opened, "Delete this chat?")
+          .id("dialog")
+          .child(rows)
+          .into()
+      }
     }
   }
 }
@@ -289,6 +295,15 @@ fn dark(screen: &Screen<Asks>) -> [f32; 2] {
   })
 }
 
+fn letters(screen: &Screen<Asks>) -> usize {
+  let list = screen.drawn();
+  let is_seen = |order| {
+    let mut layers = list.layers.iter();
+    !layers.any(|layer| layer.opacity == 0.0 && (layer.start_order..layer.end_order).contains(&order))
+  };
+  list.glyphs.iter().filter(|glyph| is_seen(glyph.order)).count()
+}
+
 fn is_half_way([page, bar]: [f32; 2]) -> bool {
   page == bar && page > 0.05 && page < 0.95
 }
@@ -296,7 +311,9 @@ fn is_half_way([page, bar]: [f32; 2]) -> bool {
 #[test]
 fn window_has_a_dialog_at_once_and_only_the_dark_behind_it_fades() {
   let mut screen = still();
+  let of_the_page = letters(&screen);
   opens(&mut screen, Asks::Question);
+  assert!(letters(&screen) > of_the_page);
   assert_eq!(dark(&screen), [0.0; 2], "it only begins");
   assert_eq!(screen.seen("dialog"), 1.0, "the dialog itself is there");
   passes(&mut screen, LINE_GROWS / 2);
@@ -306,7 +323,10 @@ fn window_has_a_dialog_at_once_and_only_the_dark_behind_it_fades() {
   assert_eq!(dark(&screen), [1.0; 2]);
   screen.key("Esc");
   assert_eq!((open(&screen), screen.is_there("dialog")), (Vec::new(), false));
+  screen.after(Duration::ZERO);
+  assert_eq!(letters(&screen), of_the_page, "the dialog is gone before its dark");
   passes(&mut screen, GOES / 2);
+  assert_eq!(letters(&screen), of_the_page);
   assert!(is_half_way(dark(&screen)), "{:?}", dark(&screen));
   passes(&mut screen, GOES / 2);
   assert_eq!(dark(&screen), [0.0; 2]);
