@@ -65,9 +65,8 @@ fn worktrees_drawn_helpers_side_by_side() {
     says(screen, "branch-of-2").contains("2 commits")
   });
   looks(&mut screen, "helpers-side-by-side");
-  screen.desk.side.pin(&Pane::Helpers { helper: Some(WINTER) }, true);
   screen.desk.side.open(Pane::Changes { file: None });
-  looks(&mut screen, "helpers-side-by-side-pinned");
+  looks(&mut screen, "helpers-side-by-side-behind-the-changes");
 }
 
 #[test]

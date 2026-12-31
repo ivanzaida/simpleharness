@@ -11,12 +11,13 @@ use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, HitTestBehavior};
 use lurq::ui::{MenuItem, MenuItemPart, MenuItemView};
+use simpleharness_link::changes::Lines;
 
 use super::Does;
 use crate::controls::{Tipped, switch};
 use crate::keys::Keys;
 use crate::pane::in_one_line;
-use crate::rows::{Cut, LEAST_OF_A_NAME, Tip, cut};
+use crate::rows::{Cut, LEAST_OF_A_NAME, Tip, changed, cut};
 use crate::theme::{Shade, Space, Type, has_symbol, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -38,10 +39,11 @@ const OPENS: &str = "opens";
 const NAMED: &str = "named";
 const WHY: &str = "why";
 const ABOUT: &str = "about";
+const CHANGED: &str = "changed";
 /// A renderer is not told of a state, but it can ask for the part that is
 /// styled only in it.
-pub(crate) const TOLD: [&str; 12] = [
-  CHOICE, SWITCH, MORE, OPENS, NAMED, WHY, ABOUT, HELPS, STILL, TYPED, BEGINS, STARTS,
+pub(crate) const TOLD: [&str; 13] = [
+  CHOICE, SWITCH, MORE, OPENS, NAMED, WHY, ABOUT, HELPS, STILL, TYPED, BEGINS, STARTS, CHANGED,
 ];
 
 /// `.detail(..)` is said at the end of a line, and so is why it is `.unavailable(..)`. Neither is ever cut.
@@ -52,6 +54,7 @@ pub trait Line {
   fn beside(self, detail: &str) -> Self;
   /// As [`Self::beside`], for what is long: it is cut before the name is.
   fn says(self, words: &str) -> Self;
+  fn changed(self, lines: Lines) -> Self;
   fn trouble(self, detail: &str) -> Self;
   /// In place of [`Self::says`], whose tip nobody could see there.
   fn not_now(self, words: &str, why: &str) -> Self;
@@ -88,6 +91,10 @@ impl Line for MenuItem {
       return self;
     }
     self.content(about(words, about_in_short(words)))
+  }
+
+  fn changed(self, lines: Lines) -> Self {
+    self.content(changed(lines)).state(CHANGED, true)
   }
 
   fn trouble(self, detail: &str) -> Self {
@@ -147,6 +154,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     let gives = line.content.take().into_iter().collect();
     line.content = Some(Element::component_with::<Takes>(helps.clone(), gives));
   }
+  let changed = if is(CHANGED) { line.content.take() } else { None };
   let why = if is(WHY) { line.shortcut.take() } else { None };
   // In a line that is disabled lurq tells nothing of the pointer, so a tip for what is cut there has to be around the line.
   let words = if is(ABOUT) { line.detail.take() } else { None };
@@ -206,7 +214,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     }
     None => start.child(gives_way(Row::new(), ShrinkLimit::ContentOr(LEAST_OF_A_NAME)).child(line.label())),
   };
-  let mut end: Vec<Element> = Vec::new();
+  let mut end: Vec<Element> = changed.into_iter().collect();
   let (note, is_named) = match &line.reason {
     Some(reason) => (Some(reason), false),
     None => (line.detail.as_ref(), line.recipe.has(told(NAMED))),
