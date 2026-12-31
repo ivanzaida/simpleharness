@@ -1,9 +1,11 @@
+pub mod bare;
 mod groups;
 mod helper;
 pub mod in_page;
 pub mod output;
 pub mod thought;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
@@ -21,6 +23,7 @@ use simpleharness_ui::sent::{came_back, command, script, sent};
 use simpleharness_ui::step::{self as drawn, State, Word, step};
 use simpleharness_ui::theme::Space;
 
+use self::bare::{gets_its_line, is_bare};
 pub(crate) use self::groups::{has_any, keep_open};
 use self::helper::{HelperIsAt, HelperIsAtProps};
 use self::in_page::{InPage, is_beside};
@@ -80,6 +83,9 @@ pub struct StepLine {
   pane: Shown,
   link: Shown,
   title: TitleNow,
+  was_bare: AtomicBool,
+  /// Not `element`, or the view would follow what joins an open step as if that had grown.
+  bare: ElementRef,
   element: ElementRef,
   on_press: Arc<dyn Fn() + Send + Sync>,
   on_link: Arc<dyn Fn(usize) + Send + Sync>,
@@ -129,6 +135,7 @@ impl Component for StepLine {
         } else if let Some(reading) = &reading {
           reading.opens(&element);
         }
+        gets_its_line(&chat, &line);
         fold.set(if was_open { Fold::Folded } else { Fold::Open });
         thought::goes_inside(&chat, &[line]);
       })
@@ -147,6 +154,8 @@ impl Component for StepLine {
       pane: Shown::default(),
       link: Shown::default(),
       title: TitleNow::default(),
+      was_bare: AtomicBool::new(false),
+      bare: ElementRef::new(),
       element,
       on_press,
       on_link,
@@ -165,9 +174,13 @@ impl Component for StepLine {
       let mut own = self.line.lock().unwrap_or_else(PoisonError::into_inner);
       std::mem::replace(&mut *own, line.clone())
     };
+    let is_bare = is_bare(&chat, &line);
+    let was_bare = self.was_bare.swap(is_bare, Ordering::Relaxed);
     // The line has another id once a second step stands in it, and the focus goes with the old one.
-    if before.key != line.key && self.element.focus_visible_within_signal().get_untracked() {
-      ctx.focus_visible(&self.element);
+    let had = if was_bare { &self.bare } else { &self.element };
+    let has_changed = before.key != line.key || was_bare != is_bare;
+    if has_changed && had.focus_visible_within_signal().get_untracked() {
+      ctx.focus_visible(if is_bare { &self.bare } else { &self.element });
     }
     if let Says::Thought(thought) = &line.says {
       let (line, folding) = thought::draw(ctx, &chat, thought, nested, self.on_press.clone());
@@ -181,6 +194,14 @@ impl Component for StepLine {
     let Says::Step(said) = &line.says else {
       return Column::new();
     };
+    if let (true, Opens::Steps(lines)) = (is_bare, &said.opens) {
+      return Column::new()
+        .width(ALL)
+        .overflow_visible()
+        .spacing(Space::Sm)
+        .ref_element(self.bare.clone())
+        .with_children(steps_of(ctx, (&chat, helper), lines));
+    }
     let id = format!("step-{}", line.key);
     let is_open = ctx.props::<StepLineProps>().is_open() || is_said_above;
     let shown_as = |pane: &Pane| chat.pane_of(&self.desk.known, helper, pane);
@@ -289,6 +310,20 @@ fn with_command(id: &str, ran: Option<&str>, printed: Element) -> Element {
   both.into()
 }
 
+fn steps_of(ctx: &mut Ctx, (chat, helper): (&OpenChat, Option<u32>), lines: &[Arc<Line>]) -> Vec<Element> {
+  let lines = lines.iter().map(|line| {
+    let props = StepLineProps {
+      chat: chat.clone(),
+      helper,
+      line: line.clone(),
+      nested: true,
+      is_said_above: false,
+    };
+    ctx.mount_keyed::<StepLine>(&line.key.to_string(), props)
+  });
+  lines.collect()
+}
+
 pub fn below(
   ctx: &mut Ctx,
   (chat, helper): (&OpenChat, Option<u32>),
@@ -362,17 +397,7 @@ pub fn below(
       Some(sent.into())
     }
     Opens::Steps(lines) | Opens::Command { steps: lines, .. } => {
-      let lines = lines.iter().map(|line| {
-        let props = StepLineProps {
-          chat: chat.clone(),
-          helper,
-          line: line.clone(),
-          nested: true,
-          is_said_above: false,
-        };
-        ctx.mount_keyed::<StepLine>(&line.key.to_string(), props)
-      });
-      let lines = lines.collect::<Vec<_>>();
+      let lines = steps_of(ctx, (chat, helper), lines);
       let lines = Column::new()
         .width(ALL)
         .padding_left(Space::Lg)

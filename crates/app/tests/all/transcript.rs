@@ -3409,39 +3409,140 @@ fn transcript_keeps_open_readings_of_an_output_in_place_when_more_join_them() {
   assert_eq!(screen.bounds(&second).y, y);
 }
 
-#[test]
-fn transcript_keeps_a_reading_open_when_a_failed_one_divides_the_run() {
+fn serving(mut chat: Conversation) -> Conversation {
   let serve = json!({"command": "serve", "run_in_background": true});
-  let mut chat = before_group();
   chat.uses("s", "run_command", serve, "It runs in the background, as task 4.");
-  for id in ["1", "2"] {
-    chat.uses(id, "task_output", json!({"task": 4}), &format!("report {id}"));
+  chat
+}
+
+fn reads_output(chat: &mut Conversation, id: &str) {
+  chat.uses(id, "task_output", json!({"task": 4}), &format!("report {id}"));
+}
+
+/// Opens the last reading and says which line it is and where it and its output stand.
+fn opens_the_last_reading(screen: &mut Screen<'_>, report: &str) -> (String, [f32; 4]) {
+  let id = all(screen, "step-").last().unwrap().clone();
+  // It can have moved under the pointer. A second click there too soon is ignored.
+  screen.wait(Duration::from_secs(1));
+  screen.click(&id);
+  screen.awaits(report);
+  screen.settle();
+  let stood = place_of_reading(screen, &id);
+  (id, stood)
+}
+
+fn place_of_reading(screen: &mut Screen<'_>, id: &str) -> [f32; 4] {
+  let (line, output) = (screen.bounds(id), screen.bounds(&format!("{id}-sent")));
+  [line.x, line.y, output.x, output.y]
+}
+
+#[test]
+fn transcript_leaves_an_open_reading_where_it_is_when_a_failed_one_divides_the_run() {
+  for before in [begun("Check it."), before_group()] {
+    let mut chat = serving(before);
+    reads_output(&mut chat, "1");
+    reads_output(&mut chat, "2");
+    chat.calls("3", "task_output", json!({"task": 4}));
+    chat.text("More to come.");
+    let stage = with(chat);
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    let group = step(&mut screen, "2 times");
+    screen.click(&group);
+    screen.settle();
+    let (second, stood) = opens_the_last_reading(&mut screen, "report 2");
+    assert_ne!(second, group);
+
+    stage.chat(CSV, |chat| chat.fails("3", "It did not answer."));
+    screen.awaits("3 times");
+    screen.settle();
+    assert_eq!(place_of_reading(&mut screen, &second), stood);
+    assert!(
+      !screen.shows("2 times") && screen.shows("report 2"),
+      "{}",
+      screen.texts()
+    );
+
+    screen.click(&group);
+    screen.settle();
+    assert!(!screen.shows("report 2"));
+    screen.wait(Duration::from_secs(1));
+    screen.click(&group);
+    screen.settle();
+    assert!(screen.shows("2 times"), "{}", screen.texts());
   }
-  chat.calls("3", "task_output", json!({"task": 4}));
-  chat.text("More to come.");
+}
+
+#[test]
+fn transcript_leaves_a_single_open_reading_where_it_is_when_more_join_it() {
+  for (before, fits) in [(begun("Check it."), true), (before_group(), false)] {
+    let mut chat = serving(before);
+    reads_output(&mut chat, "1");
+    for id in ["2", "3"] {
+      chat.calls(id, "task_output", json!({"task": 4}));
+    }
+    chat.text("More to come.");
+    let stage = with(chat);
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    step(&mut screen, "Read the output");
+    let (first, stood) = opens_the_last_reading(&mut screen, "report 1");
+    for id in ["2", "3"] {
+      stage.chat(CSV, |chat| chat.gives(id, &format!("report {id}")));
+      let lines = all(&screen, "step-").len();
+      screen.until("the reading has joined", |screen| all(screen, "step-").len() > lines);
+      screen.settle();
+      assert_eq!(place_of_reading(&mut screen, &first), stood);
+      assert!(!screen.shows(" times "), "{}", screen.texts());
+    }
+
+    screen.click(&first);
+    let group = step(&mut screen, "3 times");
+    screen.settle();
+    assert!(!screen.shows("report 1") && !screen.is_there(&first));
+    assert_eq!(
+      screen.bounds(&group).y,
+      stood[1],
+      "it stands where the reading was folded"
+    );
+    screen.wait(Duration::from_secs(1));
+    screen.click(&group);
+    screen.settle();
+    assert!(screen.is_there(&group) && screen.is_there(&first));
+    screen.wait(Duration::from_secs(1));
+    screen.click(&first);
+    screen.awaits("report 1");
+    assert!(screen.is_there(&group), "it has its line once it was opened again");
+  }
+}
+
+#[test]
+fn transcript_leaves_an_open_reading_where_it_is_in_the_steps_at_work() {
+  let mut chat = serving(begun("Check it."));
+  chat.uses("e", "edit_file", json!({"path": "a.rs"}), "done");
+  reads_output(&mut chat, "1");
   let stage = with(chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
-  let group = step(&mut screen, "2 times");
-  screen.click(&group);
+  screen.awaits("2 steps");
+  screen.click("at-work");
+  step(&mut screen, "Read the output");
+  let (first, stood) = opens_the_last_reading(&mut screen, "report 1");
+  for (id, steps) in [("2", "3 steps"), ("3", "4 steps")] {
+    stage.chat(CSV, |chat| reads_output(chat, id));
+    screen.awaits(steps);
+    screen.settle();
+    assert_eq!(place_of_reading(&mut screen, &first), stood);
+    assert!(!screen.shows(" times "), "{}", screen.texts());
+  }
+  screen.click(&first);
+  let run = step(&mut screen, "3 times");
   screen.settle();
-  let second = all(&screen, "step-").last().unwrap().clone();
-  assert_ne!(second, group);
-  screen.wait(Duration::from_secs(1));
-  screen.click(&second);
-  screen.awaits("report 2");
-  screen.settle();
+  assert_eq!(screen.bounds(&run).y, stood[1]);
+  assert!(!screen.is_there(&first));
 
-  stage.chat(CSV, |chat| chat.fails("3", "It did not answer."));
-  screen.awaits("3 times");
-  screen.settle();
-  assert_eq!(screen.said(&group, "a11y_expanded").as_deref(), Some("true"));
-  assert!(
-    screen.shows("report 2") && screen.shows("2 times"),
-    "{}",
-    screen.texts()
-  );
-  assert!(screen.in_view(&second));
+  stage.chat(CSV, |chat| chat.text("Done."));
+  step(&mut screen, "read output 3 times");
 }
 
 #[test]

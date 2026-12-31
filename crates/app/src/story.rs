@@ -332,6 +332,12 @@ pub struct Did {
   pub has_chat: bool,
 }
 
+impl Did {
+  pub fn reads_output(&self) -> bool {
+    self.key == "steps.read_output.did"
+  }
+}
+
 /// Characters that hide something are written out in it already.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Word {

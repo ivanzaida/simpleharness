@@ -4,6 +4,7 @@ use std::sync::Arc;
 use simpleharness_ui::signals::set;
 
 use crate::chat::at_work::{is_unfolded, unfolds};
+use crate::chat::step::bare::{InView, was_bare};
 use crate::chat::step::output::forget;
 use crate::chat::step::thought::{Beside, beside, goes_beside};
 use crate::known::{Fold, OpenChat};
@@ -83,6 +84,9 @@ impl Whose<'_> {
     if !has_steps(come) && !has_steps(at_work) {
       return;
     }
+    let seen_at_work = old.work.filter(|_| was_unfolded).into_iter();
+    let seen_at_work = seen_at_work.flat_map(|work| work.made.lines.iter().chain(work.running.iter()));
+    let in_view = InView::of(chat, gone.iter(), seen_at_work);
     let mut keep = HashSet::new();
     let ran = old.work.filter(|_| was_unfolded).into_iter();
     let ran = ran.flat_map(|work| work.running.iter()).map(|line| line.key);
@@ -110,6 +114,7 @@ impl Whose<'_> {
         restore(chat, line, &keep);
       }
     }
+    come.iter().chain(at_work).for_each(|line| in_view.stay(chat, line));
   }
 
   /// They had a line of their own while a question was open.
@@ -119,7 +124,7 @@ impl Whose<'_> {
     for line in gone.iter().filter(is_there) {
       let fold = self.chat.fold(line.key);
       had_a_line = true;
-      was_open |= is_open(self.chat, line);
+      was_open |= is_open(self.chat, line) || was_bare(self.chat, line);
       // Or the line that they get after the next text would open by itself.
       if matches!(line.key, Key::Several(_)) {
         set(&fold, Fold::AsItBegins);

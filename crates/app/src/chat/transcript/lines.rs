@@ -23,6 +23,7 @@ use super::row::{BETWEEN_PARTS, LineRow, OnPress, ROW, ROW_OF_A_STEP, RowProps, 
 use super::under::{BETWEEN_BLOCKS, Part, Pointed, ROW_BELOW, Under};
 use super::{ALL, TranscriptProps, reading_of};
 use crate::chat::at_work::is_unfolded;
+use crate::chat::step::bare::was_bare;
 use crate::chat::step::thought::{self, Beside, Held, beside, held};
 use crate::desk::Desk;
 use crate::known::{Fold, lock};
@@ -703,7 +704,8 @@ impl Component for Lines {
               is_unfolded: work.as_ref().is_some_and(|work| is_unfolded(&of.chat, None, work)),
               works,
             };
-            let is_folded = |line: &Line| of.chat.fold(line.key).get_untracked() != Fold::Open;
+            let is_folded =
+              |line: &Line| of.chat.fold(line.key).get_untracked() != Fold::Open && !was_bare(&of.chat, line);
             let mut items = items(
               &lines,
               &abouts,
