@@ -82,19 +82,25 @@ impl Stage {
     self.window(&own(), handle)
   }
 
-  fn look_at(&mut self, window: &Window, wanted: &Wanted) -> Seen {
+  /// On a busy computer an app is slow for a moment.
+  fn until_it_answers<T>(&mut self, ask: impl Fn(&mut dyn Look) -> Result<T, Trouble>) -> Result<T, Trouble> {
     let began = Instant::now();
     loop {
-      match self.look.look(window, wanted) {
-        // On a busy computer an app is slow for a moment.
+      match ask(&mut *self.look) {
         Err(Trouble::Hangs { .. }) if began.elapsed() < MINUTE => {}
-        seen => {
-          let seen = seen.unwrap();
-          self.read.insert(seen.mark, seen.tree.clone());
-          return seen;
-        }
+        answer => return answer,
       }
     }
+  }
+
+  fn look_at(&mut self, window: &Window, wanted: &Wanted) -> Seen {
+    let seen = self.until_it_answers(|look| look.look(window, wanted)).unwrap();
+    self.read.insert(seen.mark, seen.tree.clone());
+    seen
+  }
+
+  fn has_changed(&mut self, window: &Window, seen: Mark) -> bool {
+    self.until_it_answers(|look| look.has_changed(window, seen)).unwrap()
   }
 
   /// On a busy computer the first look at an app comes back with half of it.
@@ -124,9 +130,10 @@ impl Stage {
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble> {
     let began = Instant::now();
     loop {
-      match self.look.aim(window, target) {
-        // A busy computer can have had no time for all of it.
-        Err(Trouble::Refused(why) | Trouble::Renumbered(why)) if !has_all(&why) && began.elapsed() < MINUTE => {}
+      match self.until_it_answers(|look| look.aim(window, target)) {
+        // A busy computer can have had no time for all of it, or for a picture.
+        Err(Trouble::Refused(why) | Trouble::Renumbered(why))
+          if (!has_all(&why) || why.contains("could not be captured")) && began.elapsed() < MINUTE => {}
         aim => return aim,
       }
     }
@@ -137,11 +144,16 @@ impl Stage {
       picture: Some(largest),
       ..Wanted::default()
     };
-    let seen = self.look_until_all_is_read(window, &wanted);
-    let Picture { image, width, height } = seen.picture.as_ref().unwrap();
-    let image = image::load_from_memory(&image.bytes).unwrap().into_rgb8();
-    assert_eq!(image.dimensions(), (*width, *height));
-    (seen, image)
+    let began = Instant::now();
+    loop {
+      let seen = self.look_until_all_is_read(window, &wanted);
+      if let Some(Picture { image, width, height }) = &seen.picture {
+        let image = image::load_from_memory(&image.bytes).unwrap().into_rgb8();
+        assert_eq!(image.dimensions(), (*width, *height));
+        return (seen, image);
+      }
+      assert!(began.elapsed() < MINUTE, "there is never a picture:\n{}", seen.text);
+    }
   }
 
   fn since(&mut self, window: &Window, seen: Mark) -> String {
@@ -165,7 +177,7 @@ impl Stage {
     loop {
       let seen = self.see(window);
       thread::sleep(Duration::from_millis(100));
-      if ready(&seen) && has_all(&seen.text) && !self.look.has_changed(window, seen.mark).unwrap() {
+      if ready(&seen) && has_all(&seen.text) && !self.has_changed(window, seen.mark) {
         return seen;
       }
       assert!(began.elapsed() < MINUTE, "it does not come to rest:\n{}", seen.text);
@@ -197,7 +209,7 @@ impl Stage {
   }
 
   fn changed(&mut self, window: &Window, seen: Mark) -> Changed {
-    let since = self.look.since(window, Some(seen)).unwrap();
+    let since = self.until_it_answers(|look| look.since(window, Some(seen))).unwrap();
     let mut text = changes(&self.read[&seen], &since.tree, &HashMap::new(), 6000);
     if text.is_empty() && since.looks_different {
       text = only_the_pixels_differ(self.sees);
@@ -505,11 +517,11 @@ fn look_compares_two_looks() {
     );
   };
   assert_eq!(stage.since(&window, seen.mark), "");
-  assert_eq!(stage.look.has_changed(&window, seen.mark), Ok(false));
+  assert!(!stage.has_changed(&window, seen.mark));
   made::send_text(made.name, WM_SETTEXT, 0, "Grace");
   stage.settle_when(&window, |seen| seen.text.contains("field \"Name\" = \"Grace\""));
   let since = stage.since_until(&window, seen.mark, "field \"Name\" = \"Grace\"\n");
-  assert_eq!(stage.look.has_changed(&window, seen.mark), Ok(true));
+  assert!(stage.has_changed(&window, seen.mark));
   assert_eq!(stage.since(&window, since.mark), "");
   // An old mark is as good as a new one.
   assert_eq!(stage.since(&window, seen.mark), since.text);
@@ -985,7 +997,7 @@ fn look_says_which_values_did_not_come_in_time() {
     seen.mark,
     "field \"Name\" (its value could not be read, look inside",
   );
-  assert_eq!(stage.look.has_changed(&window, seen.mark), Ok(false));
+  assert!(!stage.has_changed(&window, seen.mark));
   // Whoever goes on from there has to hear of it once it can be read, also if it is what it was before.
   made::tell_the_text_slowly(field, Duration::ZERO);
   for name in ["Grace", "Ada"] {

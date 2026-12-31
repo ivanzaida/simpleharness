@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::env;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc;
@@ -164,6 +165,17 @@ impl Looking {
     }
   }
 
+  /// On a busy computer a window can take too long to be drawn for a picture.
+  fn until_it_is_captured<T>(&mut self, ask: impl Fn(&mut Eyes, &Window) -> Result<T, Trouble>) -> Result<T, Trouble> {
+    let began = Instant::now();
+    loop {
+      match self.until_it_answers(&ask) {
+        Err(trouble) if trouble == missing_picture() && began.elapsed() < MINUTE => {}
+        answer => return answer,
+      }
+    }
+  }
+
   fn number(&mut self, name: &str) -> Option<u32> {
     let handle = self.window.handle;
     let mut tree = (*self.eyes.read[&handle].tree).clone();
@@ -188,10 +200,18 @@ impl Looking {
       side: 4000,
       pixels: 16_000_000,
     };
-    self.see(&Wanted {
+    let wanted = Wanted {
       picture: Some(largest),
       ..Wanted::default()
-    })
+    };
+    let began = Instant::now();
+    loop {
+      let seen = self.see(&wanted);
+      if seen.picture.is_some() {
+        return seen;
+      }
+      assert!(began.elapsed() < MINUTE, "there is never a picture:\n{}", seen.text);
+    }
   }
 
   /// More than the app takes for the rows of a quick list, and less than for those of a slow one.
@@ -259,7 +279,7 @@ impl Looking {
   }
 
   fn aim(&mut self, target: Target) -> Result<Aim, Trouble> {
-    self.until_it_answers(|eyes, window| eyes.aim(window, target))
+    self.until_it_is_captured(|eyes, window| eyes.aim(window, target))
   }
 
   fn aim_at(&mut self, number: u32) -> Result<Aim, Trouble> {
@@ -331,14 +351,19 @@ fn look_never_takes_a_second_picture_after_aiming_at_a_point() {
   let (window, _) = window_with(|_| ());
   let mut looking = Looking::new(window);
   let seen = looking.look_with_a_picture();
-  let before = looking.eyes.camera.pictures;
-  looking
-    .aim(Target::Point {
-      seen: seen.mark,
-      at: Point { x: 100, y: 100 },
-    })
-    .unwrap();
-  assert_eq!(looking.eyes.camera.pictures - before, 1);
+  let target = Target::Point {
+    seen: seen.mark,
+    at: Point { x: 100, y: 100 },
+  };
+  let taken = Cell::new(0);
+  let aim = looking.until_it_is_captured(|eyes, window| {
+    let before = eyes.camera.pictures;
+    let aim = eyes.aim(window, target);
+    taken.set(eyes.camera.pictures - before);
+    aim
+  });
+  assert!(aim.is_ok());
+  assert_eq!(taken.get(), 1);
 }
 
 #[test]
@@ -366,7 +391,7 @@ fn look_never_presses_when_a_mixed_drag_loses_either_frame() {
       let call = Call::new(Stop::after(MINUTE), Rc::new(Granted));
       let mut hand = act::begin_on(&call, Box::new(desk.clone()), act::Pace::default()).unwrap();
       let start = looking.eyes.last_place(&window, from).unwrap().1;
-      let checked = Rc::new(std::cell::Cell::new(false));
+      let checked = Rc::new(Cell::new(false));
       let (at_start, read) = (desk.clone(), checked.clone());
       looking.eyes.before_pair = Some(Box::new(move |eyes| {
         // The message probe may also check both ends before moving the pointer.
@@ -410,7 +435,8 @@ fn look_requires_a_frame_even_when_a_button_comes_to_the_front() {
   let at = Point { x: 60, y: 30 };
   for _ in 0..2 {
     looking.eyes.camera.fail_at = Some(looking.eyes.camera.pictures + 1);
-    assert_eq!(looking.aim(Target::Point { at, seen }).unwrap_err(), missing_picture());
+    let aim = looking.until_it_answers(|eyes, window| eyes.aim(window, Target::Point { at, seen }));
+    assert_eq!(aim.unwrap_err(), missing_picture());
     assert!(looking.eyes.aim_mark(&looking.window).is_none());
     let (_, then) = looking.eyes.marks.iter_mut().find(|(mark, _)| *mark == seen).unwrap();
     then.is_front = !then.is_front;
