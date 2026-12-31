@@ -1524,11 +1524,17 @@ everywhere: to see on the phone who works on what while they are away from the P
   time, for whoever has lost all devices.
 - **The address** is typed nowhere twice. A line such as `relay.kim.dev/418206` holds the address and a code. It is pasted on the page
   `Devices` of a computer, together with a name for that computer. The app on a phone scans it as a QR code, or it is typed there.
-- **A code** works once and for 10 minutes, and the relay lets nobody try many. The two devices make their keys from it in such a way that the
-  relay learns neither the code nor the keys, with a known method for short codes and none of our own.
+- **A code** works once and for 10 minutes. That of a computer has a hundred random bits, so nobody has to count wrong ones, and no stranger
+  can use it up. For a short one, which a phone types, the device that made it allows only a few tries. The two devices make their keys from
+  it in such a way that the relay learns neither the code nor the keys, with a known method for short codes and none of our own.
   That method need not be post-quantum: whoever breaks it later learns a code that is used up, and no chat.
+- **The person says where a line is from**, the log of a new relay or another computer. Only the relay knows the first code besides them, so
+  a relay that somebody has taken over could answer it as one of their computers, and would be given the runner there.
 - **All computers are equal**, and each sees the same list. Any of them adds and removes a device. A removed one is told so, deletes what it
   had of the others, for it may be a lost one, and gets in again only with a new code. "Disconnect" does the same with this computer.
+  It deletes only on the word of another device. If the relay alone says that it isn't in the list, it keeps all and says so.
+- **What a relay in bad hands can still do:** cut devices off, see who is there and when, and hold back from a computer that another device was
+  removed. That device can use this one until it hears of it. With an honest relay a removed device is out at once.
 - **Nobody uses a computer before it was connected there.** The dialog says that the others can use it from then on, also while no window
   is open. "Let my other devices use it" turns that off, and then this computer only sees the others.
 - **No window has to be open.** For a computer that others may use, a small program keeps the connection from the sign-in to Windows on, and

@@ -24,7 +24,20 @@ pub fn to_paste() -> Result<String, Refused> {
   )
 }
 
-/// For a phone, where it is typed. It needs its few tries and its ten minutes to be safe.
+const OF_THE_LOG: &str = "first";
+
+/// One that a relay gives to the very first device. It says so itself, that nobody takes it for that of a computer by mistake.
+/// It is no proof: a relay that means harm writes what it likes.
+pub fn for_the_log() -> Result<String, Refused> {
+  Ok(format!("{OF_THE_LOG}{}", to_paste()?))
+}
+
+pub fn is_from_the_log(code: &str) -> bool {
+  code.starts_with(OF_THE_LOG) && code.len() == OF_THE_LOG.len() + 20
+}
+
+/// For a phone, where it is typed. Whoever makes it has to allow only a few tries: the relay counts none, and could be the one
+/// that guesses.
 pub fn to_type() -> Result<String, Refused> {
   loop {
     let mut bytes = [0; 4];

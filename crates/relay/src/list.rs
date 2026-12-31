@@ -3,53 +3,82 @@ use std::{fs, io};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use serde::{Deserialize, Serialize};
 use simpleharness_sealed::keys::{Keys, Public};
 use simpleharness_sealed::wire::Id;
+
+const MOST: usize = 50;
+const MOST_GONE: usize = 10_000;
 
 pub struct List {
   file: PathBuf,
   devices: Vec<Public>,
+  /// None of them gets in again, whoever lets it in: one that was removed can have left a helper behind.
+  gone: Vec<Id>,
+  is_saved: bool,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Kept {
+  devices: Vec<String>,
+  gone: Vec<String>,
 }
 
 impl List {
   pub fn load(folder: &Path) -> io::Result<Self> {
-    let file = folder.join("devices.json");
-    let kept: Vec<String> = match fs::read(&file) {
+    let file = folder.join("list.json");
+    let kept: Kept = match fs::read(&file) {
       Ok(bytes) => serde_json::from_slice(&bytes)?,
-      Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+      Err(error) if error.kind() == io::ErrorKind::NotFound => Kept::default(),
       Err(error) => return Err(error),
     };
-    let devices = kept
-      .iter()
-      .map(|text| {
-        let bytes = STANDARD.decode(text).map_err(io::Error::other)?;
-        Public::from_bytes(&bytes).map_err(io::Error::other)
-      })
-      .collect::<io::Result<_>>()?;
-    Ok(Self { file, devices })
+    let bytes = |text: &String| STANDARD.decode(text).map_err(io::Error::other);
+    let device = |text| Public::from_bytes(&bytes(text)?).map_err(io::Error::other);
+    let id = |text| Id::try_from(bytes(text)?).map_err(|_| io::Error::from(io::ErrorKind::InvalidData));
+    Ok(Self {
+      file,
+      devices: kept.devices.iter().map(device).collect::<io::Result<_>>()?,
+      gone: kept.gone.iter().map(id).collect::<io::Result<_>>()?,
+      is_saved: true,
+    })
   }
 
   pub fn add(&mut self, new: &Public) -> io::Result<()> {
     if self.devices.contains(new) {
       return Ok(());
     }
-    let mut devices = self.devices.clone();
-    devices.push(new.clone());
-    self.keep(devices)
+    if self.gone.contains(&new.id()) || self.devices.len() >= MOST || self.gone.len() >= MOST_GONE {
+      return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    self.devices.push(new.clone());
+    let saved = self.save();
+    if saved.is_err() {
+      self.devices.pop();
+    }
+    saved
   }
 
+  /// Holds from now on, also if it can't be saved.
   pub fn remove(&mut self, id: &Id) -> io::Result<()> {
-    let left = self.devices.iter().filter(|device| device.id() != *id);
-    self.keep(left.cloned().collect())
+    if self.get(id).is_some() {
+      self.devices.retain(|device| device.id() != *id);
+      self.gone.push(*id);
+      self.is_saved = false;
+    }
+    match self.is_saved {
+      true => Ok(()),
+      false => self.save(),
+    }
   }
 
-  fn keep(&mut self, devices: Vec<Public>) -> io::Result<()> {
-    let texts: Vec<String> = devices
-      .iter()
-      .map(|device| STANDARD.encode(device.to_bytes()))
-      .collect();
-    replace(&self.file, &serde_json::to_vec(&texts)?)?;
-    self.devices = devices;
+  fn save(&mut self) -> io::Result<()> {
+    let devices = self.devices.iter().map(|device| STANDARD.encode(device.to_bytes()));
+    let kept = Kept {
+      devices: devices.collect(),
+      gone: self.gone.iter().map(|id| STANDARD.encode(id)).collect(),
+    };
+    replace(&self.file, &serde_json::to_vec(&kept)?)?;
+    self.is_saved = true;
     Ok(())
   }
 

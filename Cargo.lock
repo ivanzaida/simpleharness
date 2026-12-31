@@ -5068,6 +5068,7 @@ dependencies = [
  "base64 0.23.1",
  "futures-util",
  "getrandom 0.4.4",
+ "serde",
  "serde_json",
  "simpleharness-sealed",
  "tempfile",

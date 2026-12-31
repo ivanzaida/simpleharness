@@ -57,7 +57,7 @@ impl Kept {
     self
       .keys
       .write(&key, &Secret::new(STANDARD.encode(&own.to_bytes()[..])))?;
-    self.keep(Said {
+    let said = Said {
       relay,
       relay_key: STANDARD.encode(relay_key.to_bytes()),
       key,
@@ -65,24 +65,26 @@ impl Kept {
       lets_use: true,
       devices: Vec::new(),
       gone: Vec::new(),
-    })
-  }
-
-  pub fn change(&mut self, change: impl FnOnce(&mut Said)) -> io::Result<()> {
-    let Some(mut said) = self.said.clone() else {
-      return Ok(());
     };
-    change(&mut said);
-    self.keep(said)
+    self.save(&said)?;
+    self.said = Some(said);
+    Ok(())
   }
 
-  /// The keys go first: without them nobody can use what is left if the rest fails.
-  pub fn forget(&mut self) -> io::Result<()> {
-    if let Some(said) = self.said.take() {
-      self.keys.remove(&said.key)?;
-      fs::remove_file(self.folder.join(FILE))?;
+  /// It holds from now on, also if it can't be saved: a device that was removed must not stay for a full disk.
+  pub fn change(&mut self, change: impl FnOnce(&mut Said)) -> io::Result<()> {
+    match &mut self.said {
+      Some(said) => change(said),
+      None => return Ok(()),
     }
-    Ok(())
+    self.said.as_ref().map_or(Ok(()), |said| self.save(said))
+  }
+
+  /// Each on its own: if one of them stays, nobody can use it without the other.
+  pub fn forget(&mut self) -> io::Result<()> {
+    let Some(said) = self.said.take() else { return Ok(()) };
+    let keys = self.keys.remove(&said.key);
+    fs::remove_file(self.folder.join(FILE)).and(keys)
   }
 
   pub fn own_keys(&self) -> io::Result<Option<Pair>> {
@@ -92,13 +94,11 @@ impl Kept {
     Pair::from_bytes(&bytes).map(Some).map_err(io::Error::other)
   }
 
-  fn keep(&mut self, said: Said) -> io::Result<()> {
+  fn save(&self, said: &Said) -> io::Result<()> {
     fs::create_dir_all(&self.folder)?;
     let new = self.folder.join("remote.new");
-    fs::write(&new, serde_json::to_vec_pretty(&said)?)?;
-    fs::rename(new, self.folder.join(FILE))?;
-    self.said = Some(said);
-    Ok(())
+    fs::write(&new, serde_json::to_vec_pretty(said)?)?;
+    fs::rename(new, self.folder.join(FILE))
   }
 }
 

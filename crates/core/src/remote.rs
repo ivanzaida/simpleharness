@@ -3,6 +3,7 @@
 
 mod at_sign_in;
 mod doors;
+mod hello;
 mod joins;
 mod keeper;
 mod kept;

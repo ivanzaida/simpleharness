@@ -111,3 +111,41 @@ fn check(kem: &[u8]) -> Result<(), Refused> {
   });
   fits.then_some(()).ok_or(Refused::Key)
 }
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::session::Opening;
+
+  fn opens(comes: &Keys, known_as: &Public) -> Result<(), Refused> {
+    let computer = Keys::new()?;
+    let mut there = Opening::again(&computer, known_as, false)?;
+    let mut comes = Opening::again(comes, &computer.public(), true)?;
+    there.hears(&comes.says()?)?;
+    comes.hears(&there.says()?)?;
+    let sealed = comes.done()?.seal(b"here")?;
+    there.done()?.open(&sealed[0]).map(drop)
+  }
+
+  /// The stranger says the right public keys, so only the secret that is missing can stop it. Each has to do that alone, or
+  /// the two were not used together.
+  #[test]
+  fn half_of_the_right_secrets_is_not_enough() {
+    let (phone, stranger) = (Keys::new().unwrap(), Keys::new().unwrap());
+    let (own, strange) = (phone.to_bytes(), stranger.to_bytes());
+    let mixed = |bytes: Vec<u8>| {
+      let mut keys = Keys::from_bytes(&bytes).unwrap();
+      keys.dh.public = phone.dh.public;
+      assert_eq!(keys.public(), phone.public());
+      keys
+    };
+    assert_eq!(opens(&mixed(own.to_vec()), &phone.public()), Ok(()));
+    let public = DH + PUBLIC_IN_SECRET;
+    for half in [
+      [&own[..DH], &strange[DH..public], &own[public..]].concat(),
+      [&strange[..DH], &own[DH..]].concat(),
+    ] {
+      assert_eq!(opens(&mixed(half), &phone.public()), Err(Refused::Message));
+    }
+  }
+}

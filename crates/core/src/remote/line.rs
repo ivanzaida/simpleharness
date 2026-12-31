@@ -25,6 +25,8 @@ pub struct Line(WebSocketStream<MaybeTlsStream<TcpStream>>);
 pub enum LineError {
   #[error("this computer is not in the list of the relay")]
   NotIn,
+  #[error("another device has removed this computer")]
+  Removed,
   #[error("the relay has refused it")]
   No,
   #[error("the relay does not answer")]

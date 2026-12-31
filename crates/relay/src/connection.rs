@@ -19,9 +19,11 @@ use simpleharness_sealed::wire::{
 use tokio::sync::mpsc;
 use tokio::time::{MissedTickBehavior, interval, timeout};
 
-use crate::{Answers, CODE_HOLDS, Guest, Offer, Relay, Sender, TRIES, Waits};
+use crate::{Answers, CODE_HOLDS, Guest, Offer, Relay, Sender, Waits};
 
 const QUEUE: usize = 64;
+/// Of a stranger. It is passed on with a little before it, and too long a message would end the connection of who gets it.
+const LONGEST_OF_A_GUEST: usize = 8 * 1024;
 const PING: Duration = Duration::from_secs(25);
 const SILENT: Duration = Duration::from_secs(60);
 const BEGINS_WITHIN: Duration = Duration::from_secs(15);
@@ -53,7 +55,14 @@ async fn serve(relay: &Arc<Relay>, socket: WebSocket) {
   let mut hears = Hears(incoming);
   let ended = match timeout(BEGINS_WITHIN, hears.next()).await {
     Ok(Some(first)) => match first.split_first() {
-      Some((&KNOWN, rest)) => known(relay, &mut hears, to.clone(), rest).await,
+      Some((&KNOWN, rest)) => match proves(relay, &mut hears, &to, rest).await {
+        Ok(Some(id)) => {
+          stays(relay, &mut hears, to, id).await;
+          let _ = timeout(TAKES_WITHIN, writes).await;
+          return;
+        }
+        ended => ended.map(drop),
+      },
       Some((&JOIN, rest)) => joins(relay, &mut hears, &to, rest).await,
       _ => Err("this is not one of ours"),
     },
@@ -99,31 +108,37 @@ async fn write(mut outgoing: SplitSink<WebSocket, Message>, mut queue: mpsc::Rec
   let _ = timeout(TAKES_WITHIN, outgoing.close()).await;
 }
 
-async fn known(relay: &Arc<Relay>, hears: &mut Hears, to: Sender, first: &[u8]) -> Ends {
+async fn proves(relay: &Relay, hears: &mut Hears, to: &Sender, first: &[u8]) -> Result<Option<Id>, &'static str> {
   let (id, first) = split::<16>(first).ok_or(NOT_IN)?;
   let device = relay.state().list.get(&id).cloned().ok_or(NOT_IN)?;
   let mut opening = Opening::again(&relay.keys, &device, false).map_err(|_| NOT_IN)?;
   opening.hears(first).map_err(|_| NOT_IN)?;
   let answer = opening.says().map_err(|_| NOT_IN)?;
   let mut session = opening.done().map_err(|_| NOT_IN)?;
-  say(&to, message(KNOWN, &[&answer])).await;
+  say(to, message(KNOWN, &[&answer])).await;
 
   let Ok(Some(proof)) = timeout(BEGINS_WITHIN, hears.next()).await else {
-    return Ok(());
+    return Ok(None);
   };
   let proof = proof.strip_prefix(&[KNOWN]).ok_or(NOT_IN)?;
   if session.open(proof).map_err(|_| NOT_IN)?.as_deref() != Some(b"here") {
     return Err(NOT_IN);
   }
   for piece in session.seal(b"welcome").map_err(|_| NOT_IN)? {
-    say(&to, message(KNOWN, &[&piece])).await;
+    say(to, message(KNOWN, &[&piece])).await;
   }
+  Ok(Some(id))
+}
 
-  let (number, others) = relay.comes(id, to.clone());
+/// Only the list keeps our sender, so that the connection ends with a removal or a newer one, also if the device says nothing.
+async fn stays(relay: &Arc<Relay>, hears: &mut Hears, to: Sender, id: Id) {
+  let Some((number, others)) = relay.comes(id, to.clone()) else {
+    let _ = to.try_send(message(NO, &[NOT_IN.as_bytes()]));
+    return;
+  };
   for other in others {
     say(&to, message(THERE, &[&other, &[1]])).await;
   }
-  // Only the list has our sender from here on, so that a newer connection closes this one.
   let replaced = to.downgrade();
   drop(to);
   while let Some(heard) = hears.next().await {
@@ -134,7 +149,6 @@ async fn known(relay: &Arc<Relay>, hears: &mut Hears, to: Sender, first: &[u8]) 
     of_a_device(relay, id, &to, &heard).await;
   }
   relay.goes(id, number);
-  Ok(())
 }
 
 async fn of_a_device(relay: &Arc<Relay>, id: Id, to: &Sender, heard: &[u8]) {
@@ -154,7 +168,6 @@ async fn of_a_device(relay: &Arc<Relay>, id: Id, to: &Sender, heard: &[u8]) {
       relay.state().offer = (!rest.is_empty()).then(|| Offer {
         by: id,
         until: Instant::now() + CODE_HOLDS,
-        tries: TRIES,
       });
     }
     GUEST_SAYS => {
@@ -188,6 +201,9 @@ fn guest_of(relay: &Relay, guest: &Guest, id: &Id) -> Option<Sender> {
 
 async fn joins(relay: &Arc<Relay>, hears: &mut Hears, to: &Sender, first: &[u8]) -> Ends {
   const NO_CODE: &str = "no code holds at the moment";
+  if first.len() > LONGEST_OF_A_GUEST {
+    return Err("this is too long");
+  }
   match relay.who_answers().ok_or(NO_CODE)? {
     Answers::Us(code) => answers(relay, hears, to, &code, first).await,
     Answers::Device(answers, there) => {
@@ -207,6 +223,9 @@ async fn joins(relay: &Arc<Relay>, hears: &mut Hears, to: &Sender, first: &[u8])
           break;
         };
         let Some(rest) = heard.strip_prefix(&[JOIN]) else { break };
+        if rest.len() > LONGEST_OF_A_GUEST {
+          break;
+        }
         say(&there, message(GUEST_SAYS, &[&guest, rest])).await;
       }
       relay.state().guests.remove(&guest);
@@ -232,17 +251,11 @@ async fn answers(relay: &Relay, hears: &mut Hears, to: &Sender, code: &str, firs
         }
         return Ok(());
       }
-      Err(_) => {
-        relay.wrong_code();
-        return Err(WRONG);
-      }
+      Err(_) => return Err(WRONG),
     }
     match timeout(BEGINS_WITHIN, hears.next()).await {
       Ok(Some(next)) => heard = next.strip_prefix(&[JOIN]).ok_or(WRONG)?.to_vec(),
-      _ => {
-        relay.wrong_code();
-        return Ok(());
-      }
+      _ => return Ok(()),
     }
   }
 }

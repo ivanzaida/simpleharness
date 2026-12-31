@@ -6,7 +6,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use serde::{Deserialize, Serialize};
 use simpleharness_link::devices::{Ask, Line as LineIs, Offered, Reply};
 use simpleharness_link::runner::Way;
 use simpleharness_link::told;
@@ -17,8 +16,9 @@ use simpleharness_sealed::session::{Opening, Session};
 use simpleharness_sealed::wire::lets_in::{LetsIn, Then};
 use simpleharness_sealed::wire::{GUEST_SAYS, Id, LET_IN, OFFER, PASS, REMOVE, THERE, split};
 
+use super::hello::Hello;
 use super::joins::Welcome;
-use super::keeper::{Keeper, short};
+use super::keeper::Keeper;
 use super::kept::{Device, hex, id_of};
 use super::line::{Line, LineError};
 use super::streams::Streams;
@@ -38,8 +38,9 @@ const HELLO: u8 = 1;
 const STREAM: u8 = 2;
 
 const CODE_HOLDS: Duration = Duration::from_secs(600);
-const MOST_DEVICES: usize = 50;
-const MOST_GONE: usize = 1000;
+/// The relay says who they are, and can say what it likes.
+const MOST_HERE: usize = 100;
+const MOST_GUESTS: usize = 100;
 
 pub enum Ended {
   Lost,
@@ -47,6 +48,8 @@ pub enum Ended {
   Disconnected,
   /// Somebody has done that at another one.
   Removed,
+  /// So says the relay alone.
+  NotIn,
 }
 
 pub struct Talking<'a> {
@@ -70,7 +73,7 @@ enum Ours {
 struct Offer {
   code: String,
   until: Instant,
-  guests: HashMap<[u8; 8], Guest>,
+  guests: HashMap<[u8; 8], (Instant, Guest)>,
 }
 
 enum Guest {
@@ -83,14 +86,16 @@ enum Guest {
   },
 }
 
-/// So all computers come to have the same list.
-#[derive(Serialize, Deserialize)]
-struct Hello {
-  name: String,
-  #[serde(default)]
-  devices: Vec<Device>,
-  #[serde(default)]
-  gone: Vec<String>,
+impl Offer {
+  /// Those that only begin and never go on are strangers. An honest one is through in a moment.
+  fn has_room(&mut self) {
+    if self.guests.len() >= MOST_GUESTS {
+      let oldest = self.guests.iter().min_by_key(|(_, (came, _))| *came);
+      if let Some(oldest) = oldest.map(|(guest, _)| *guest) {
+        self.guests.remove(&oldest);
+      }
+    }
+  }
 }
 
 impl<'a> Talking<'a> {
@@ -111,7 +116,8 @@ impl<'a> Talking<'a> {
   pub async fn talks(mut self) -> Ended {
     let ended = match self.goes_on().await {
       Ok(ended) => ended,
-      Err(LineError::NotIn) => Ended::Removed,
+      Err(LineError::Removed) => Ended::Removed,
+      Err(LineError::NotIn) => Ended::NotIn,
       Err(error) => {
         tracing::info!(%error, "the connection to the relay is lost");
         Ended::Lost
@@ -167,8 +173,7 @@ impl<'a> Talking<'a> {
       Ask::Remove(id) => match id_of(&id) {
         Some(gone) => {
           let done = self.keeper.changes(|said| said.removes(&id));
-          self.leaves(gone);
-          self.line.say(REMOVE, &[&gone]).await?;
+          self.sends_away(gone).await?;
           self.greets_all().await?;
           done
         }
@@ -185,10 +190,8 @@ impl<'a> Talking<'a> {
       }
       Ask::Disconnect => {
         let done = self.keeper.disconnects();
-        is_over = done.is_ok();
-        if is_over {
-          self.line.say(REMOVE, &[&self.keys.public().id()]).await?;
-        }
+        is_over = true;
+        self.line.say(REMOVE, &[&self.keys.public().id()]).await?;
         done
       }
       Ask::Follow => Ok(Reply::Done),
@@ -317,6 +320,17 @@ impl<'a> Talking<'a> {
   }
 
   async fn comes_or_goes(&mut self, id: Id, is_there: bool) -> Result<(), LineError> {
+    let is_gone = self
+      .keeper
+      .kept
+      .said()
+      .is_some_and(|said| said.gone.contains(&hex(&id)));
+    if is_there && is_gone {
+      return self.line.say(REMOVE, &[&id]).await;
+    }
+    if is_there && self.here.len() >= MOST_HERE {
+      return Ok(());
+    }
     let was_here = match is_there {
       true => !self.here.insert(id),
       false => self.here.remove(&id),
@@ -351,23 +365,31 @@ impl<'a> Talking<'a> {
     }
   }
 
-  fn leaves(&mut self, id: Id) {
+  /// First it is told by us, for the word of the relay alone is not enough for it to delete what it has.
+  async fn sends_away(&mut self, id: Id) -> Result<(), LineError> {
+    self.greets(id).await?;
     self.here.remove(&id);
     self.forgets(id, true);
     self.forgets(id, false);
+    self.line.say(REMOVE, &[&id]).await
   }
 
   async fn guest_says(&mut self, guest: [u8; 8], says: &[u8]) -> Result<(), LineError> {
     let offer = self.offer.as_mut().filter(|offer| offer.until > Instant::now());
     let offer = offer.ok_or(LineError::Unknown)?;
-    let Guest::Comes(comes) = offer.guests.entry(guest).or_insert_with(|| Guest::Comes(LetsIn::Waits)) else {
+    if !offer.guests.contains_key(&guest) {
+      offer.has_room();
+    }
+    let begins = || (Instant::now(), Guest::Comes(LetsIn::Waits));
+    let (_, Guest::Comes(comes)) = offer.guests.entry(guest).or_insert_with(begins) else {
       return Err(LineError::Unknown);
     };
     match comes.hears(&offer.code, &self.keys, says)? {
       Then::Say(says) => self.line.say(GUEST_SAYS, &[&guest, &says]).await,
       Then::In { last, session, new } => {
         let device = Device::new(&new);
-        offer.guests.insert(guest, Guest::Saved { last, session, device });
+        let saved = Guest::Saved { last, session, device };
+        offer.guests.insert(guest, (Instant::now(), saved));
         self.line.say(LET_IN, &[&guest, &new.to_bytes()]).await
       }
     }
@@ -375,11 +397,14 @@ impl<'a> Talking<'a> {
 
   async fn guest_is_in(&mut self, guest: [u8; 8]) -> Result<(), LineError> {
     let saved = self.offer.take().and_then(|mut offer| offer.guests.remove(&guest));
-    let Some(Guest::Saved {
-      last,
-      mut session,
-      device,
-    }) = saved
+    let Some((
+      _,
+      Guest::Saved {
+        last,
+        mut session,
+        device,
+      },
+    )) = saved
     else {
       return Ok(());
     };
@@ -491,46 +516,21 @@ impl<'a> Talking<'a> {
     let Some(said) = self.keeper.kept.said() else {
       return Ok(());
     };
-    let hello = Hello {
-      name: said.name.clone(),
-      devices: said.devices.clone(),
-      gone: said.gone.clone(),
-    };
-    let hello = serde_json::to_vec(&hello).map_err(|_| LineError::Unknown)?;
+    let hello = serde_json::to_vec(&Hello::of(said)).map_err(|_| LineError::Unknown)?;
     self.seals(id, true, HELLO, &hello).await
   }
 
   /// What is new to us here goes on to the others. It ends, for a device that is gone never comes back with the same keys.
   async fn is_greeted(&mut self, from: Id, hello: Hello) -> Result<(), LineError> {
     let own = self.keys.public().id();
+    if hello.has_removed(&own) {
+      return Err(LineError::Removed);
+    }
     let Some(said) = self.keeper.kept.said() else {
       return Ok(());
     };
     let mut now = said.clone();
-    // Also those that this computer has never heard of: a third one could still bring them.
-    let gone = hello.gone.iter().filter_map(|gone| id_of(gone));
-    let gone: Vec<Id> = gone
-      .filter(|id| *id != own && !said.gone.contains(&hex(id)))
-      .take(MOST_GONE.saturating_sub(said.gone.len()))
-      .collect();
-    for id in &gone {
-      now.removes(&hex(id));
-    }
-    for device in hello.devices {
-      let is_new = device
-        .id()
-        .is_some_and(|id| id != own && now.device(&id).is_none() && !now.gone.contains(&hex(&id)));
-      if is_new && now.devices.len() < MOST_DEVICES {
-        now.devices.push(Device {
-          name: short(&device.name),
-          ..device
-        });
-      }
-    }
-    let is_from = |device: &&mut Device| device.id() == Some(from);
-    if let Some(device) = now.devices.iter_mut().find(is_from) {
-      device.name = short(&hello.name);
-    }
+    let gone = hello.goes_into(from, own, &mut now);
     let is_changed = now.devices != said.devices || now.gone != said.gone;
     if !is_changed {
       return Ok(());
@@ -539,7 +539,7 @@ impl<'a> Talking<'a> {
       tracing::error!("the list of devices is not kept");
     }
     for id in gone {
-      self.leaves(id);
+      self.sends_away(id).await?;
     }
     self.begins_with_all().await?;
     self.greets_all().await

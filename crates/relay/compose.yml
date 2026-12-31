@@ -1,7 +1,7 @@
 # Behind a Traefik that is there already. RELAY_NAME is the name under which the relay is reached.
 services:
   relay:
-    image: shrelay:trial-1
+    image: shrelay:trial-2
     pull_policy: never
     restart: unless-stopped
     read_only: true
@@ -25,6 +25,11 @@ services:
       traefik.http.routers.shrelay.entrypoints: websecure
       traefik.http.routers.shrelay.tls: "true"
       traefik.http.routers.shrelay.tls.certresolver: letsencrypt
+      # For each address. Else one stranger could take all places, for a connection may take its time to say who it is.
+      traefik.http.routers.shrelay.middlewares: shrelay-few
+      traefik.http.middlewares.shrelay-few.ratelimit.average: "60"
+      traefik.http.middlewares.shrelay-few.ratelimit.period: 1m
+      traefik.http.middlewares.shrelay-few.ratelimit.burst: "30"
       traefik.http.services.shrelay.loadbalancer.server.port: "8080"
 
 volumes:

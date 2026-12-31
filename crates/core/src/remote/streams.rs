@@ -17,6 +17,8 @@ const CLOSE: u8 = 3;
 const PIECE: usize = 48 * 1024;
 /// What may be on its way in each direction: a window that does not read holds up its own runner and nobody else.
 const AHEAD: usize = 512 * 1024;
+/// Of one other device, for each holds memory here.
+const MOST: usize = 32;
 
 /// A stream belongs to the session in which it was opened, and each side can have begun one with the other.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -184,6 +186,10 @@ impl Streams {
         return Err("a stream that is open already");
       }
       let opens = opens.ok_or("a stream where nobody may open one")?;
+      let theirs = self.all.keys().filter(|open| open.device == device && !open.is_ours);
+      if theirs.count() >= MOST {
+        return Err("too many streams");
+      }
       self.add(place, opens());
       return Ok(());
     }
@@ -312,5 +318,18 @@ mod tests {
     let data = [&[0, 0, 0, 1, DATA][..], &[0; 300_000]].concat();
     streams.hears(DEVICE, false, &data, NOBODY).unwrap();
     assert!(streams.hears(DEVICE, false, &data, NOBODY).is_err());
+  }
+
+  #[tokio::test]
+  async fn device_opens_only_so_many_streams() {
+    let mut streams = Streams::default();
+    let mut open = |number: u32| {
+      let frame = [&number.to_be_bytes()[..], &[OPEN]].concat();
+      streams.hears(DEVICE, false, &frame, Some(|| async { way(duplex(10).0) }))
+    };
+    for number in 0..MOST as u32 {
+      open(number).unwrap();
+    }
+    assert!(open(MOST as u32).is_err());
   }
 }

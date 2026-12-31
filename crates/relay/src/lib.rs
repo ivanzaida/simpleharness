@@ -17,8 +17,6 @@ use tokio::sync::{Semaphore, mpsc};
 use list::List;
 
 pub const CONNECTIONS: usize = 200;
-pub const TRIES: u8 = 5;
-pub const WRONG: u32 = 20;
 pub const CODE_HOLDS: Duration = Duration::from_secs(600);
 
 pub type Sender = mpsc::Sender<Vec<u8>>;
@@ -37,7 +35,6 @@ pub(crate) struct State {
   pub guests: HashMap<Guest, Waits>,
   pub first: Option<Code>,
   pub offer: Option<Offer>,
-  pub wrong: u32,
   next: u64,
 }
 
@@ -55,13 +52,11 @@ pub(crate) struct Waits {
 pub(crate) struct Code {
   pub words: String,
   pub until: Instant,
-  pub tries: u8,
 }
 
 pub(crate) struct Offer {
   pub by: Id,
   pub until: Instant,
-  pub tries: u8,
 }
 
 /// Who answers a new device.
@@ -82,7 +77,6 @@ impl Relay {
         guests: HashMap::new(),
         first: None,
         offer: None,
-        wrong: 0,
         next: 0,
       }),
     })
@@ -99,59 +93,54 @@ impl Relay {
       .with_state(self.clone())
   }
 
-  /// The line for the log, whenever a new code is due: only while nobody is in the list, and no more after too many wrong ones.
+  /// The line for the log, whenever a new code is due: only while nobody is in the list.
   pub fn new_first_code(&self) -> Option<String> {
     let mut state = self.state();
-    if !state.list.is_empty() || state.wrong >= WRONG {
+    if !state.list.is_empty() {
       state.first = None;
       return None;
     }
-    if state
-      .first
-      .as_ref()
-      .is_some_and(|code| code.until > Instant::now() && code.tries > 0)
-    {
+    if state.first.as_ref().is_some_and(|code| code.until > Instant::now()) {
       return None;
     }
-    let words = code::to_paste().ok()?;
+    let words = code::for_the_log().ok()?;
     state.first = Some(Code {
       words: words.clone(),
       until: Instant::now() + CODE_HOLDS,
-      tries: TRIES,
     });
     Some(format!("{}/{words}", self.name))
   }
 
-  /// Each call is one try, whatever comes of it.
+  /// Wrong codes are not counted, or any stranger could use a code up. Nobody guesses a long one, and whoever makes a short one
+  /// has to count.
   pub(crate) fn who_answers(&self) -> Option<Answers> {
-    let mut state = self.state();
+    let state = self.state();
     let now = Instant::now();
-    let State { first, offer, here, .. } = &mut *state;
-    if let Some(offer) = offer.as_mut().filter(|offer| offer.until > now && offer.tries > 0) {
-      let device = here.get(&offer.by)?;
-      offer.tries -= 1;
+    if let Some(offer) = state.offer.as_ref().filter(|offer| offer.until > now) {
+      let device = state.here.get(&offer.by)?;
       return Some(Answers::Device(offer.by, device.to.clone()));
     }
-    let code = first.as_mut().filter(|code| code.until > now && code.tries > 0)?;
-    code.tries -= 1;
+    let code = state.first.as_ref().filter(|code| code.until > now)?;
     Some(Answers::Us(code.words.clone()))
-  }
-
-  pub(crate) fn wrong_code(&self) {
-    self.state().wrong += 1;
   }
 
   /// Its connection ends with the last sender of its queue, which is the one in here.
   pub(crate) fn remove(&self, id: &Id) -> std::io::Result<()> {
     let mut state = self.state();
-    state.list.remove(id)?;
+    let was_in = state.list.get(id).is_some();
+    let saved = state.list.remove(id);
     state.offer.take_if(|offer| offer.by == *id);
     if let Some(here) = state.here.remove(id) {
       let _ = here.to.try_send(message(NO, &[NOT_IN.as_bytes()]));
       tell_others(&state, id, 0);
     }
-    println!("a device was removed, {} are left", state.list.len());
-    Ok(())
+    if was_in {
+      println!("a device was removed, {} are left", state.list.len());
+    }
+    if let Err(error) = &saved {
+      eprintln!("this can't be saved, and holds only until the relay ends: {error}");
+    }
+    saved
   }
 
   pub(crate) fn let_in(&self, new: &Public) -> std::io::Result<()> {
@@ -162,15 +151,17 @@ impl Relay {
     Ok(())
   }
 
-  /// A newer connection of the same device takes the place of the older one, whose queue closes with that.
-  pub(crate) fn comes(&self, id: Id, to: Sender) -> (u64, Vec<Id>) {
+  /// A newer connection of the same device takes the place of the older one, whose queue closes with that. `None` if it was
+  /// removed while it proved its keys.
+  pub(crate) fn comes(&self, id: Id, to: Sender) -> Option<(u64, Vec<Id>)> {
     let mut state = self.state();
+    state.list.get(&id)?;
     state.next += 1;
     let number = state.next;
     let others: Vec<Id> = state.here.keys().filter(|other| **other != id).copied().collect();
     state.here.insert(id, Here { number, to });
     tell_others(&state, &id, 1);
-    (number, others)
+    Some((number, others))
   }
 
   pub(crate) fn goes(&self, id: Id, number: u64) {

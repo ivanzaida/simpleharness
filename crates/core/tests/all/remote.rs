@@ -2,10 +2,13 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use futures_util::future::BoxFuture;
+use futures_util::{SinkExt, StreamExt};
 use simpleharness_core::keys::Keys;
 use simpleharness_core::remote::{AtSignIn, Keeper, Means};
-use simpleharness_link::devices::{Ask, Device, Devices, Line, Reply, Stands, door_to};
+use simpleharness_link::devices::{Ask, Device, Devices, Line, Reply, Source, Stands, door_to};
 use simpleharness_link::local::{self, Local, Pipe, Through};
 use simpleharness_link::messages::Messages;
 use simpleharness_link::runner::{Runner, RunnerError, Way};
@@ -13,10 +16,15 @@ use simpleharness_link::told::Told;
 use simpleharness_link::window::{Heard, Link};
 use simpleharness_relay::Relay;
 use simpleharness_relay::list::{List, own_keys};
+use simpleharness_sealed::keys::Keys as Pair;
+use simpleharness_sealed::wire::lets_in::{LetsIn, Then};
+use simpleharness_sealed::wire::{JOIN, message};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, copy, duplex, split};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
+use tokio_tungstenite::accept_async;
+use tokio_tungstenite::tungstenite::Message;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::support::keys::MemoryKeys;
@@ -120,7 +128,7 @@ impl Computer {
     }
   }
 
-  async fn begins_again(self, name: &str) -> Self {
+  async fn ends(self) -> (TempDir, Arc<MemoryKeys>) {
     let Self {
       folder,
       keys,
@@ -134,16 +142,20 @@ impl Computer {
       run.abort();
       let _ = run.await;
     }
-    Self::begin(name, folder, keys).await
+    (folder, keys)
   }
 
   async fn asks(&self, ask: Ask) -> Result<Reply, Told> {
     timeout(SOON, self.link.ask(ask)).await.unwrap().unwrap()
   }
 
-  async fn connects(&self, line: String) {
+  async fn joins(&self, line: String, from: Source) -> Result<Reply, Told> {
     let name = String::new();
-    assert_eq!(self.asks(Ask::Connect { line, name }).await, Ok(Reply::Done));
+    self.asks(Ask::Connect { line, name, from }).await
+  }
+
+  async fn connects(&self, line: String, from: Source) {
+    assert_eq!(self.joins(line, from).await, Ok(Reply::Done));
   }
 
   async fn offers(&self) -> String {
@@ -188,15 +200,15 @@ impl Computer {
 
 async fn two(relay: &AtHome) -> (Computer, Computer) {
   let (mut desk, mut mini) = (Computer::new("Desk").await, Computer::new("Mini").await);
-  desk.connects(relay.line()).await;
+  desk.connects(relay.line(), Source::Log).await;
   desk.is_connected().await;
-  mini.connects(desk.offers().await).await;
+  mini.connects(desk.offers().await, Source::Computer).await;
   desk.sees(&["Mini"]).await;
   mini.sees(&["Desk"]).await;
   (desk, mini)
 }
 
-async fn says_back(runner: &Through) -> Vec<u8> {
+async fn open(runner: &Through) -> Way {
   let mut way = timeout(SOON, runner.reach()).await.unwrap().unwrap();
   way.outgoing.write_all(b"who is there").await.unwrap();
   let mut said = vec![0; 12];
@@ -204,7 +216,12 @@ async fn says_back(runner: &Through) -> Vec<u8> {
     .await
     .unwrap()
     .unwrap();
-  said
+  assert_eq!(said, b"who is there");
+  way
+}
+
+async fn says_back(runner: &Through) {
+  drop(open(runner).await);
 }
 
 async fn why_not(runner: &Through) -> String {
@@ -219,8 +236,8 @@ async fn why_not(runner: &Through) -> String {
 async fn two_computers_reach_the_runner_of_each_other() {
   let relay = AtHome::new().await;
   let (desk, mini) = two(&relay).await;
-  assert_eq!(says_back(&desk.runner_of("Mini")).await, b"who is there");
-  assert_eq!(says_back(&mini.runner_of("Desk")).await, b"who is there");
+  says_back(&desk.runner_of("Mini")).await;
+  says_back(&mini.runner_of("Desk")).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -231,7 +248,7 @@ async fn computer_that_gives_its_runner_to_nobody_still_sees_the_others() {
   // What another computer has begun before ends with it, so it may have to begin anew first.
   let why = why_not(&desk.runner_of("Mini")).await;
   assert_eq!(why, "device.not_let");
-  assert_eq!(says_back(&mini.runner_of("Desk")).await, b"who is there");
+  says_back(&mini.runner_of("Desk")).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -239,11 +256,13 @@ async fn computer_that_one_has_added_is_known_to_all_and_gone_from_all() {
   let relay = AtHome::new().await;
   let (mut desk, mut mini) = two(&relay).await;
   let mut tower = Computer::new("Tower").await;
-  tower.connects(mini.offers().await).await;
+  tower.connects(mini.offers().await, Source::Computer).await;
   tower.sees(&["Desk", "Mini"]).await;
   desk.sees(&["Mini", "Tower"]).await;
-  assert_eq!(says_back(&desk.runner_of("Tower")).await, b"who is there");
+  says_back(&desk.runner_of("Tower")).await;
 
+  let theirs = tower.runner_of("Desk");
+  let mut still_open = open(&theirs).await;
   let (gone, runner) = (desk.device("Tower").id.clone(), desk.runner_of("Tower"));
   assert_eq!(desk.asks(Ask::Remove(gone)).await, Ok(Reply::Done));
   desk.sees(&["Mini"]).await;
@@ -251,17 +270,90 @@ async fn computer_that_one_has_added_is_known_to_all_and_gone_from_all() {
   tower.until(|stands| stands.removed_from.is_some()).await;
   assert_eq!(why_not(&runner).await, "device.not_there");
   assert_eq!((tower.stands.relay.as_ref(), tower.keys.names().len()), (None, 0));
+  let ended = timeout(SOON, still_open.incoming.read(&mut [0; 1])).await.unwrap();
+  assert!(matches!(ended, Ok(0) | Err(_)), "{ended:?}");
+  assert_eq!(why_not(&theirs).await, "device.not_there");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn computers_find_each_other_after_a_new_start() {
   let relay = AtHome::new().await;
   let (mut desk, mini) = two(&relay).await;
-  let mut mini = mini.begins_again("Another name of the system").await;
+  let (folder, keys) = mini.ends().await;
+  let mut mini = Computer::begin("Another name of the system", folder, keys).await;
   mini.sees(&["Desk"]).await;
   assert_eq!(mini.stands.name, "Mini");
   desk.sees(&["Mini"]).await;
-  assert_eq!(says_back(&mini.runner_of("Desk")).await, b"who is there");
+  says_back(&mini.runner_of("Desk")).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn word_of_the_relay_alone_deletes_nothing() {
+  let relay = AtHome::new().await;
+  let (desk, mini) = two(&relay).await;
+  let (folder, keys) = mini.ends().await;
+  let gone = desk.device("Mini").id.clone();
+  assert_eq!(desk.asks(Ask::Remove(gone)).await, Ok(Reply::Done));
+  let mut mini = Computer::begin("Mini", folder, keys).await;
+  let is_so = |stands: &Stands| stands.relay.as_ref().is_some_and(|relay| relay.line == Line::NotIn);
+  mini.until(is_so).await;
+  assert_eq!((mini.keys.names().len(), mini.stands.devices.len()), (1, 1));
+  assert_eq!(why_not(&mini.runner_of("Desk")).await, "device.not_in");
+  assert_eq!(mini.asks(Ask::Disconnect).await, Ok(Reply::Done));
+  mini.until(|stands| stands.relay.is_none()).await;
+  assert_eq!(mini.keys.names().len(), 0);
+}
+
+/// Knows its own first code, and answers as if it were a computer of the person that is there already.
+async fn hostile(listens: TcpListener, code: String) {
+  let (own, relay) = (Pair::new().unwrap(), Pair::new().unwrap());
+  while let Ok((stream, _)) = listens.accept().await {
+    let mut line = accept_async(stream).await.unwrap();
+    let mut lets_in = LetsIn::Waits;
+    while let Some(Ok(Message::Binary(heard))) = line.next().await {
+      let mut says = Vec::new();
+      match lets_in.hears(&code, &own, &heard[1..]).unwrap() {
+        Then::Say(next) => says.push(next),
+        Then::In { last, mut session, .. } => {
+          let welcome = serde_json::json!({ "relay": STANDARD.encode(relay.public().to_bytes()) });
+          says.push(last);
+          says.extend(session.seal(welcome.to_string().as_bytes()).unwrap());
+        }
+      }
+      for next in says {
+        let next = Message::Binary(message(JOIN, &[&next]).into());
+        line.send(next).await.unwrap();
+      }
+    }
+  }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relay_that_poses_as_a_computer_is_given_nothing() {
+  let listens = TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let address = listens.local_addr().unwrap();
+  let code = "first7hk2m9x4pqrs3tvw8yza".to_owned();
+  let _serving = AbortOnDropHandle::new(tokio::spawn(hostile(listens, code.clone())));
+  let mut desk = Computer::new("Desk").await;
+  let refused = desk.joins(format!("{address}/{code}"), Source::Log).await.unwrap_err();
+  assert_eq!(refused.key, "device.other_answered");
+  desk.until(|stands| stands.name == "Desk").await;
+  assert_eq!((desk.stands.relay.as_ref(), desk.keys.names().len()), (None, 0));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn line_that_is_said_to_be_from_elsewhere_is_not_used_up() {
+  let relay = AtHome::new().await;
+  let (mut desk, mini) = (Computer::new("Desk").await, Computer::new("Mini").await);
+  let first = relay.line();
+  let refused = desk.joins(first.clone(), Source::Computer).await.unwrap_err();
+  assert_eq!(refused.key, "device.from_the_log");
+  desk.connects(first, Source::Log).await;
+  desk.is_connected().await;
+  let line = desk.offers().await;
+  let refused = mini.joins(line.clone(), Source::Log).await.unwrap_err();
+  assert_eq!(refused.key, "device.from_a_computer");
+  mini.connects(line, Source::Computer).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -290,10 +382,9 @@ async fn line_that_leads_nowhere_says_why() {
     (format!("{address}/418206"), "device.code_refused"),
     (format!("{silent}/418206"), "device.not_reached"),
   ] {
-    let name = String::new();
-    let refused = desk.asks(Ask::Connect { line, name }).await.unwrap_err();
+    let refused = desk.joins(line, Source::Computer).await.unwrap_err();
     assert_eq!(refused.key, why);
   }
   assert!(desk.keys.read("relay").unwrap().is_none());
-  desk.connects(line).await;
+  desk.connects(line, Source::Log).await;
 }

@@ -35,9 +35,10 @@ pub(super) fn devices_of(desk: &Desk) -> Devices {
 }
 
 pub(super) fn name_of(words: &Words, device: &Device) -> Arc<str> {
-  match device.name.is_empty() {
-    true => words.t("devices.new_device"),
-    false => written_out(&device.name).into(),
+  match (device.is_known, device.name.is_empty()) {
+    (false, _) => words.t("devices.unknown"),
+    (true, true) => words.t("devices.new_device"),
+    (true, false) => written_out(&device.name).into(),
   }
 }
 
@@ -188,6 +189,7 @@ impl Connected {
       Line::Connecting => "devices.relay.connecting",
       Line::Connected => "devices.relay.connected",
       Line::NotReached => "devices.relay.not_reached",
+      Line::NotIn => "devices.relay.not_in",
     });
     let (dialogs, address, name) = (self.desk.dialogs.clone(), relay.address.clone(), name.to_owned());
     let opens = move || {
@@ -228,7 +230,7 @@ impl Component for DeviceRow {
     let words = Words::of(ctx);
     let device = ctx.props::<DeviceRowProps>().device.clone();
     let (name, presses) = (name_of(&words, &device), self.desk.keys.presses());
-    let open = device.is_here.then(|| {
+    let open = (device.is_here && device.is_known).then(|| {
       let another = Another {
         id: device.id.clone(),
         name: name.to_string(),
@@ -258,9 +260,10 @@ impl Component for DeviceRow {
       .align_items(Alignment::Center)
       .with_children(open)
       .child(remove);
-    let says = match device.is_here {
-      true => "devices.online",
-      false => "devices.offline",
+    let says = match (device.is_known, device.is_here) {
+      (false, _) => "devices.unknown_says",
+      (true, true) => "devices.online",
+      (true, false) => "devices.offline",
     };
     setting(&name, &words.t(says), controls).id(format!("device-{}", device.id))
   }

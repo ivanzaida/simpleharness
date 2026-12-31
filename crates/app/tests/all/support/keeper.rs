@@ -36,6 +36,7 @@ pub fn device(id: &str, name: &str, is_here: bool) -> Device {
     id: id.into(),
     name: name.into(),
     is_here,
+    is_known: true,
   }
 }
 

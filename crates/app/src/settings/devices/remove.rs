@@ -10,7 +10,7 @@ use simpleharness_ui::motion::come_and_go;
 use simpleharness_ui::rows::{Entry, badge, card, row};
 use simpleharness_ui::theme::Space;
 
-use super::devices_of;
+use super::{devices_of, name_of};
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::place::Opened;
@@ -41,11 +41,18 @@ impl Component for RemoveDevice {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let RemoveDeviceProps { opened, device, name } = ctx.props::<RemoveDeviceProps>().clone();
     let words = Words::of(ctx);
+    // Whoever was in could have let others in, under any name.
+    let stands = devices_of(&self.desk).stands().get();
+    let others = stands.iter().flat_map(|stands| &stands.devices);
+    let others = others.filter(|other| other.id != device && other.is_known);
+    let names: Vec<_> = others.map(|other| name_of(&words, other)).collect();
+    let stays = (!names.is_empty()).then(|| words.t_args("devices.remove.stays", [("names", names.join(", "))]));
     let question = Question {
       id: "remove-device",
       title: &words.t_args("devices.remove.title", [("name", &name)]),
       shown: row(&name).leading(badge(&name)),
       says: &words.t("devices.remove.says"),
+      says_also: stays.as_deref(),
       does: &words.t("common.remove"),
       ask: Ask::Remove(device),
     };
@@ -84,6 +91,7 @@ impl Component for DisconnectRelay {
       title: &words.t("devices.disconnect.title"),
       shown: row(&name).leading(badge(&name)).detail(written_out(&relay)),
       says: &words.t("devices.disconnect.says"),
+      says_also: None,
       does: &words.t("devices.disconnect.button"),
       ask: Ask::Disconnect,
     };
@@ -96,6 +104,7 @@ struct Question<'w> {
   title: &'w str,
   shown: Entry,
   says: &'w str,
+  says_also: Option<&'w str>,
   does: &'w str,
   ask: Ask,
 }
@@ -126,6 +135,7 @@ impl Question<'_> {
       .gap(Space::Lg)
       .row("shown", card().child(self.shown))
       .row("says", says(self.says))
+      .row_if("also", self.says_also.map(says))
       .row_if("refused", refused(&words, errand.refused()));
     question(ctx, opened, self.title)
       .id(self.id)

@@ -117,6 +117,16 @@ async fn first(place: &Place) -> (Keys, Public) {
   (keys, relay)
 }
 
+/// Its handshake is done, and only the proof is still to come.
+async fn without_proof(place: &Place, keys: &Keys, relay: &Public) -> (Line, Vec<u8>) {
+  let mut line = Line::new(place).await;
+  let mut opening = Opening::again(keys, relay, true).unwrap();
+  line.say(KNOWN, &[&keys.public().id(), &opening.says().unwrap()]).await;
+  opening.hears(&line.hear(KNOWN).await).unwrap();
+  let proof = opening.done().unwrap().seal(b"here").unwrap().remove(0);
+  (line, proof)
+}
+
 #[tokio::test]
 async fn a_computer_comes_in_by_the_log_and_a_phone_by_the_computer() {
   let place = place().await;
@@ -188,12 +198,39 @@ async fn a_removed_device_is_cut_off_and_does_not_get_in_again() {
 }
 
 #[tokio::test]
+async fn a_device_that_is_removed_while_it_comes_does_not_get_in() {
+  let place = place().await;
+  let (keys, relay) = first(&place).await;
+  let (mut half, proof) = without_proof(&place, &keys, &relay).await;
+  let mut line = known(&place, &keys, &relay).await;
+  line.say(REMOVE, &[&keys.public().id()]).await;
+  assert_eq!(line.any().await.unwrap()[0], NO);
+  half.say(KNOWN, &[&proof]).await;
+  while let Some(heard) = half.any().await {
+    assert_ne!(heard[0], THERE, "it is in");
+  }
+}
+
+#[test]
+fn a_list_takes_nobody_back_who_was_removed() {
+  let folder = tempfile::tempdir().unwrap();
+  let mut list = List::load(folder.path()).unwrap();
+  let (one, other) = (Keys::new().unwrap().public(), Keys::new().unwrap().public());
+  list.add(&one).unwrap();
+  list.add(&other).unwrap();
+  list.remove(&one.id()).unwrap();
+  for mut list in [list, List::load(folder.path()).unwrap()] {
+    assert!(list.add(&one).is_err());
+    assert!(list.get(&one.id()).is_none() && list.get(&other.id()).is_some());
+  }
+}
+
+#[tokio::test]
 async fn a_newer_connection_of_a_device_ends_the_older_one() {
   let place = place().await;
   let (keys, relay) = first(&place).await;
   let mut old = known(&place, &keys, &relay).await;
   let _new = known(&place, &keys, &relay).await;
-  old.say(OFFER, &[&[1]]).await;
   while old.any().await.is_some() {}
 }
 
@@ -216,33 +253,41 @@ async fn a_stranger_is_refused_also_with_the_id_of_a_device() {
 async fn what_a_device_once_sent_lets_nobody_in() {
   let place = place().await;
   let (keys, relay) = first(&place).await;
-  let hello = Opening::again(&keys, &relay, true).unwrap().says().unwrap();
-  let mut line = Line::new(&place).await;
-  line.say(KNOWN, &[&keys.public().id(), &hello]).await;
-  line.hear(KNOWN).await;
-  line.say(PASS, &[&keys.public().id(), b"hello"]).await;
+  let (_line, recorded) = without_proof(&place, &keys, &relay).await;
+  let (mut line, right) = without_proof(&place, &keys, &relay).await;
+  assert_ne!(recorded, right);
+  line.say(KNOWN, &[&recorded]).await;
   assert_eq!(line.any().await.unwrap()[0], NO);
+  assert_eq!(line.any().await, None);
 }
 
 #[tokio::test]
-async fn wrong_codes_use_a_code_up_and_in_the_end_there_is_none() {
+async fn wrong_codes_of_a_stranger_use_nothing_up() {
   let place = place().await;
   let keys = Keys::new().unwrap();
-  for _ in 0..4 {
-    let right = code(&place.relay);
-    for _ in 0..5 {
-      assert!(join(&mut Line::new(&place).await, &keys, "000000").await.is_err());
-    }
-    let error = join(&mut Line::new(&place).await, &keys, &right).await.unwrap_err();
-    assert_eq!(error, "no code holds at the moment");
+  let right = code(&place.relay);
+  for _ in 0..30 {
+    assert!(join(&mut Line::new(&place).await, &keys, "000000").await.is_err());
   }
-  timeout(Duration::from_secs(20), async {
-    while place.relay.new_first_code().is_some() {
-      tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-  })
-  .await
-  .unwrap();
+  assert!(join(&mut Line::new(&place).await, &keys, &right).await.is_ok());
+  let error = join(&mut Line::new(&place).await, &keys, &right).await.unwrap_err();
+  assert_eq!(error, "no code holds at the moment");
+}
+
+#[tokio::test]
+async fn a_stranger_does_not_cut_off_the_device_that_waits_for_a_new_one() {
+  let place = place().await;
+  let (keys, relay) = first(&place).await;
+  let mut line = known(&place, &keys, &relay).await;
+  line.say(OFFER, &[&[1]]).await;
+  line.say(PASS, &[&[7; 16], b"it has heard of the offer"]).await;
+  line.hear(THERE).await;
+  let mut stranger = Line::new(&place).await;
+  stranger.say(JOIN, &[&vec![0; 60_000]]).await;
+  assert_eq!(stranger.any().await.unwrap()[0], NO);
+  let mut stranger = Line::new(&place).await;
+  stranger.say(JOIN, &[b"short"]).await;
+  assert_eq!(&line.hear(GUEST_SAYS).await[8..], b"short");
 }
 
 #[tokio::test]

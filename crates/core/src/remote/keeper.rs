@@ -5,10 +5,11 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use simpleharness_link::devices::{self, Ask, Line as LineIs, Reply, Stands};
+use simpleharness_link::devices::{self, Ask, Line as LineIs, Reply, Source, Stands};
 use simpleharness_link::runner::Runner;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
+use simpleharness_sealed::code;
 use simpleharness_sealed::wire::Id;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until};
@@ -43,6 +44,8 @@ pub struct Keeper {
   at_sign_in: AtSignIn,
   name: String,
   removed_from: Option<String>,
+  /// While this computer is not at the relay.
+  line_is: LineIs,
 }
 
 enum Connects {
@@ -73,9 +76,10 @@ impl Keeper {
       at_sign_in,
       name,
       removed_from: None,
+      line_is: LineIs::Connecting,
     };
     // Before the first window can ask: it would otherwise see for a moment that there is no relay.
-    keeper.shows(LineIs::Connecting, &HashSet::new());
+    keeper.shows_nobody_here();
     Ok((keeper, Arc::new(Remote { asks, shown })))
   }
 
@@ -84,34 +88,35 @@ impl Keeper {
     if let Some(said) = self.kept.said() {
       self.at_sign_in.set(said.lets_use);
     }
-    let mut line_is = LineIs::Connecting;
     let mut tries = 0;
     loop {
       self.follows_the_list();
-      self.shows(line_is, &HashSet::new());
+      self.shows_nobody_here();
       let Some(said) = self.kept.said().cloned() else {
-        (line_is, tries) = (LineIs::Connecting, 0);
+        (self.line_is, tries) = (LineIs::Connecting, 0);
         self.while_alone().await;
         continue;
       };
       match self.connects(&said).await {
         Connects::To(line) => {
-          (line_is, tries) = (LineIs::Connecting, 0);
+          (self.line_is, tries) = (LineIs::Connecting, 0);
           let ended = match self.kept.own_keys() {
             Ok(Some(keys)) => Talking::new(&mut self, keys, *line).talks().await,
             _ => Ended::Lost,
           };
           self.shown.carries(false);
-          if let Ended::Removed = ended {
-            self.is_removed(&said);
+          match ended {
+            Ended::Removed => self.is_removed(&said),
+            Ended::NotIn => self.line_is = LineIs::NotIn,
+            Ended::Lost | Ended::Disconnected => {}
           }
         }
-        Connects::NotReached => line_is = LineIs::NotReached,
-        Connects::NotIn => self.is_removed(&said),
+        Connects::NotReached => self.line_is = LineIs::NotReached,
+        Connects::NotIn => self.line_is = LineIs::NotIn,
         Connects::NoMore => {}
       }
       if self.kept.said().is_some() {
-        self.shows(line_is, &HashSet::new());
+        self.shows_nobody_here();
         self.waits(Duration::from_secs(AGAIN[tries.min(AGAIN.len() - 1)])).await;
         tries += 1;
       }
@@ -122,6 +127,17 @@ impl Keeper {
     let devices = self.kept.said().map(|said| said.devices.as_slice()).unwrap_or_default();
     let ids: Vec<Id> = devices.iter().filter_map(Device::id).collect();
     self.doors.are_for(&ids);
+  }
+
+  fn shows_nobody_here(&self) {
+    self.shows(self.line_is, &HashSet::new());
+  }
+
+  fn why_away(&self) -> Told {
+    match self.line_is {
+      LineIs::NotIn => told!("device.not_in"),
+      _ => told!("device.relay_away"),
+    }
   }
 
   pub(super) fn shows(&self, line: LineIs, here: &HashSet<Id>) {
@@ -152,9 +168,9 @@ impl Keeper {
   }
 
   pub(super) fn lets_use(&mut self, lets_use: bool) -> Result<Reply, Told> {
-    let done = self.changes(|said| said.lets_use = lets_use)?;
+    let done = self.changes(|said| said.lets_use = lets_use);
     self.at_sign_in.set(lets_use);
-    Ok(done)
+    done
   }
 
   pub(super) fn disconnects(&mut self) -> Result<Reply, Told> {
@@ -176,14 +192,25 @@ impl Keeper {
       return std::future::pending().await;
     };
     let _ = answer.send(match ask {
-      Ask::Connect { line, name } => self.comes_in(&line, &name).await,
+      Ask::Connect { line, name, from } => self.comes_in(&line, &name, from).await,
       _ => Err(told!("device.not_connected")),
     });
   }
 
-  async fn comes_in(&mut self, line: &str, name: &str) -> Result<Reply, Told> {
+  async fn comes_in(&mut self, line: &str, name: &str, from: Source) -> Result<Reply, Told> {
     let (relay, code) = split(line).ok_or_else(|| told!("device.no_line"))?;
+    // Before the code is used up: most who choose the wrong one only did not look.
+    match (from, code::is_from_the_log(&code)) {
+      (Source::Computer, true) => return Err(told!("device.from_the_log")),
+      (Source::Log, false) => return Err(told!("device.from_a_computer")),
+      _ => {}
+    }
     let joined = joins(&relay, &code).await?;
+    // The relay knows its own first code. If it could answer that one as a computer, it would be given the runner here.
+    if joined.by.is_some() != (from == Source::Computer) {
+      tracing::error!("not the one has answered from whom the line is said to be");
+      return Err(told!("device.other_answered"));
+    }
     let name = match short(name) {
       name if name.is_empty() => self.name.clone(),
       name => name,
@@ -205,10 +232,10 @@ impl Keeper {
       Ask::LetsUse(lets_use) => self.lets_use(lets_use),
       Ask::Disconnect => self.disconnects(),
       Ask::TakeBack | Ask::Follow => Ok(Reply::Done),
-      Ask::Offer => Err(told!("device.relay_away")),
+      Ask::Offer => Err(self.why_away()),
       Ask::Connect { .. } => Err(told!("device.connected_already")),
     };
-    self.shows(LineIs::NotReached, &HashSet::new());
+    self.shows_nobody_here();
     let _ = answer.send(reply);
     self.kept.said().is_some()
   }
@@ -235,7 +262,7 @@ impl Keeper {
         Some(asked) = self.asked.recv() => if !self.asked_while_away(asked) {
           return Connects::NoMore;
         },
-        (_, window) = self.doors.next() => refuse(window, told!("device.relay_away")),
+        (_, window) = self.doors.next() => refuse(window, self.why_away()),
       }
     }
   }
@@ -248,7 +275,7 @@ impl Keeper {
         Some(asked) = self.asked.recv() => if !self.asked_while_away(asked) {
           return;
         },
-        (_, window) = self.doors.next() => refuse(window, told!("device.relay_away")),
+        (_, window) = self.doors.next() => refuse(window, self.why_away()),
       }
     }
   }
@@ -261,9 +288,19 @@ fn listed(said: &Said, here: &HashSet<Id>) -> Vec<devices::Device> {
       id: hex(&id),
       name: device.name.clone(),
       is_here: here.contains(&id),
+      is_known: true,
     })
   });
-  known.collect()
+  let unknown = here.iter().filter(|id| said.device(id).is_none());
+  let mut unknown: Vec<String> = unknown.map(hex).collect();
+  unknown.sort_unstable();
+  let unknown = unknown.into_iter().map(|id| devices::Device {
+    id,
+    name: String::new(),
+    is_here: true,
+    is_known: false,
+  });
+  known.chain(unknown).collect()
 }
 
 fn not_kept(error: io::Error) -> Told {

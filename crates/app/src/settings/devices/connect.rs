@@ -2,18 +2,23 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
-use simpleharness_link::devices::Ask;
+use simpleharness_link::devices::{Ask, Source};
+use simpleharness_link::told;
 use simpleharness_ui::controls::{field, input, main, working};
-use simpleharness_ui::dialog::{buttons, dialog, refused, says};
+use simpleharness_ui::dialog::{buttons, choice, choices, dialog, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::motion::{come_and_go, grows};
+use simpleharness_ui::page::section;
+use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 
 use super::devices_of;
 use crate::desk::Desk;
 use crate::errand::Errand;
+use crate::known::connection::refusal;
 use crate::place::Opened;
 use crate::settings::accounts::{cancel, on_enter};
 
@@ -33,6 +38,8 @@ struct Inner {
   opened: Opened,
   line: Signal<String>,
   name: Signal<String>,
+  /// Nothing is chosen for the person: a wrong guess could give this computer to whoever has taken over the relay.
+  from: Signal<Option<Source>>,
   connecting: Errand,
 }
 
@@ -46,6 +53,7 @@ impl Component for ConnectToRelay {
       opened,
       line: Signal::new(String::new()),
       name: Signal::new(name),
+      from: Signal::new(None),
       connecting: Errand::default(),
     }))
   }
@@ -85,6 +93,7 @@ impl Component for ConnectToRelay {
     let body = come_and_go("body")
       .gap(Space::Lg)
       .row("line", grows("field", line))
+      .row("from", inner.sources(&words, is_busy))
       .row("name", name)
       .row("says", says(&words.t("devices.connect.says")))
       .row_if("refused", below);
@@ -105,10 +114,55 @@ impl Inner {
     move |_| connecting.forget()
   }
 
+  fn sources(self: &Arc<Self>, words: &Words, is_busy: bool) -> Column {
+    let chosen = self.from.get();
+    let sources = [
+      (
+        Source::Computer,
+        "from-computer",
+        "monitor-smartphone",
+        "devices.connect.from_computer",
+        "devices.connect.from_computer_says",
+      ),
+      (
+        Source::Log,
+        "from-log",
+        "square-terminal",
+        "devices.connect.from_log",
+        "devices.connect.from_log_says",
+      ),
+    ];
+    let sources = sources.map(|(source, id, symbol, name, says)| {
+      let (own, control) = (self.clone(), self.desk.keys.presses().control(id));
+      let chooses = move || {
+        if !is_busy && control.hears() {
+          set(&own.from, Some(source));
+          own.connecting.forget();
+        }
+      };
+      choice(
+        id,
+        symbol,
+        &words.t(name),
+        &words.t(says),
+        chosen == Some(source),
+        chooses,
+      )
+    });
+    let label = words.t("devices.connect.from");
+    section(&label, None, choices(&label, sources))
+  }
+
   fn connects(self: &Arc<Self>) {
+    let Some(from) = self.from.get_untracked() else {
+      let refused = async { Err::<(), _>(refusal(told!("device.no_source"))) };
+      self.connecting.run(&self.desk, refused, drop);
+      return;
+    };
     let ask = Ask::Connect {
       line: self.line.with_untracked(|line| line.trim().to_owned()),
       name: self.name.get_untracked(),
+      from,
     };
     let (devices, own) = (devices_of(&self.desk), self.clone());
     let connected = async move { devices.ask(ask).await };

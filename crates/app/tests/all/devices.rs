@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use simpleharness::devices::Another;
 use simpleharness::place::{Page, Place};
-use simpleharness_link::devices::{Ask, Line, Stands};
+use simpleharness_link::devices::{Ask, Device, Line, Source, Stands};
 use simpleharness_link::messages;
 use simpleharness_link::storage::{self, Storage};
 use simpleharness_link::told;
@@ -45,6 +45,14 @@ fn devices_connect_this_computer_with_one_line() {
   assert_eq!(screen.focus().as_deref(), Some("relay-line"));
   assert_eq!(screen.value("computer-name"), HERE);
   screen.write(&format!("  {LINE}\t"));
+  screen.key("Enter");
+  screen.awaits("Say where this line is from.");
+  assert_eq!(stage.keeper.asked(), []);
+  screen.settle();
+  screen.click("from-computer");
+  screen.until_gone("relay-refused");
+  screen.settle();
+  screen.click("relay-line");
 
   let why = told!("device.not_reached", relay = RELAY);
   stage.keeper.refuses(why);
@@ -56,6 +64,7 @@ fn devices_connect_this_computer_with_one_line() {
   let asked = Ask::Connect {
     line: LINE.into(),
     name: HERE.into(),
+    from: Source::Computer,
   };
   assert_eq!(stage.keeper.asked(), from_ref(&asked));
 
@@ -74,6 +83,9 @@ fn devices_say_below_the_fields_what_is_no_fault_of_the_line() {
   screen.awaits_id("connect-relay");
   screen.click("connect-relay");
   screen.awaits_id("relay-line");
+  screen.settle();
+  screen.click("from-log");
+  screen.settle();
   stage.keeper.refuses(told!("device.not_kept", why = "the disk is full"));
   screen.click("relay-connect");
   screen.awaits_id("relay-refused");
@@ -108,6 +120,34 @@ fn devices_show_who_is_there_and_open_another_computer() {
   screen.settle();
   assert!(screen.is_dimmed("add-device") && !screen.is_there(&format!("open-{MINI}")));
   screen.picture("devices-away");
+  stage
+    .keeper
+    .change(|stands| stands.relay.as_mut().unwrap().line = Line::NotIn);
+  screen.awaits("It doesn’t have this computer in its list any more.");
+  assert!(screen.is_there("disconnect-relay"));
+}
+
+#[test]
+fn devices_show_one_that_only_the_relay_knows_and_open_it_not() {
+  let stage = Stage::drawn();
+  let mut screen = joined(&stage);
+  stage.keeper.change(|stands| {
+    stands.devices.push(Device {
+      is_known: false,
+      ..device("bb", "", true)
+    });
+  });
+  screen.awaits("Unknown device");
+  screen.settle();
+  screen.picture("devices-unknown");
+  assert!(!screen.is_there("open-bb"));
+  screen.click(&format!("remove-{MINI}"));
+  screen.awaits("These can still use each other: Laptop.");
+  screen.settle();
+  screen.click("remove-device-cancel");
+  screen.settle();
+  screen.click("remove-bb");
+  screen.awaits("Remove Unknown device?");
 }
 
 #[test]

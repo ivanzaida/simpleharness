@@ -3,7 +3,7 @@ use lurq::app::ctx::Ctx;
 use lurq::components::Text;
 use lurq::core::{Effect, Signal};
 use lurq::node::Element;
-use simpleharness_link::devices::{Ask, Reply};
+use simpleharness_link::devices::{Ask, Reply, Stands as Devices};
 use simpleharness_ui::code::Stands;
 use simpleharness_ui::controls::main;
 use simpleharness_ui::dialog::{buttons, dialog, says};
@@ -38,6 +38,10 @@ struct Line {
   until: u64,
 }
 
+fn known(stands: &Devices) -> usize {
+  stands.devices.iter().filter(|device| device.is_known).count()
+}
+
 impl Component for AddDevice {
   type Props = AddDeviceProps;
 
@@ -57,11 +61,10 @@ impl Component for AddDevice {
     let closes = {
       let (dialogs, opened) = (desk.dialogs.clone(), ctx.props::<AddDeviceProps>().opened.clone());
       let stands = devices.stands().clone();
-      let before = stands.with_untracked(|stands| stands.as_ref().map_or(0, |stands| stands.devices.len()));
+      let before = stands.with_untracked(|stands| stands.as_deref().map_or(0, known));
       Effect::new(move || {
-        let now = stands.with(|stands| stands.as_ref().map_or(0, |stands| stands.devices.len()));
         // The new one is in the list behind it.
-        if now > before {
+        if stands.with(|stands| stands.as_deref().map_or(0, known)) > before {
           dialogs.close(&opened);
         }
       })

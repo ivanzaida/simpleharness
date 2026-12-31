@@ -77,6 +77,8 @@ fn codes_look_as_they_are_meant_and_differ() {
       .bytes()
       .all(|letter| letter.is_ascii_alphanumeric() && !b"lo01".contains(&letter))
   );
+  let first = code::for_the_log().unwrap();
+  assert!(code::is_from_the_log(&first) && !code::is_from_the_log(&one));
   let typed = code::to_type().unwrap();
   assert!(typed.len() == 6 && typed.bytes().all(|digit| digit.is_ascii_digit()));
 }
@@ -115,22 +117,6 @@ fn a_device_with_other_keys_is_refused() {
   let mut there = Opening::again(&computer, &phone.public(), false).unwrap();
   let mut strange = Opening::again(&stranger, &computer.public(), true).unwrap();
   assert_eq!(there.hears(&strange.says().unwrap()).unwrap_err(), Refused::Message);
-}
-
-/// Each half alone has to stop a stranger, or the two were not used together.
-#[test]
-fn half_of_the_right_keys_is_not_enough() {
-  let (phone, computer, stranger) = (Keys::new().unwrap(), Keys::new().unwrap(), Keys::new().unwrap());
-  let (own, strange) = (phone.to_bytes(), stranger.to_bytes());
-  for half in [
-    [&own[..32], &strange[32..]].concat(),
-    [&strange[..32], &own[32..]].concat(),
-  ] {
-    let mixed = Keys::from_bytes(&half).unwrap();
-    let there = Opening::again(&computer, &phone.public(), false).unwrap();
-    let comes = Opening::again(&mixed, &computer.public(), true).unwrap();
-    assert_eq!(both(comes, there).err(), Some(Refused::Message));
-  }
 }
 
 #[test]

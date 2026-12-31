@@ -34,6 +34,7 @@ pub enum Ask {
     /// The address of the relay and a code, such as `relay.example/7hk2m9x4pqrs3tvw8yza`.
     line: String,
     name: String,
+    from: Source,
   },
   /// The code that it makes takes the place of the one before.
   Offer,
@@ -50,6 +51,16 @@ pub enum Ask {
 pub enum Reply {
   Done,
   Offered(Offered),
+}
+
+/// Where the person has the line from. Only they know it: a relay that means harm could answer as one of their computers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+  /// "Add device" there.
+  Computer,
+  /// The log of a relay that nobody is connected to yet.
+  Log,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +95,9 @@ pub enum Line {
   Connected,
   /// It tries again by itself.
   NotReached,
+  /// The relay says that this computer is not in its list. Only another device could prove that somebody wanted that, so all
+  /// stays here until the person says what they want.
+  NotIn,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +106,8 @@ pub struct Device {
   /// Empty until it was here for the first time.
   pub name: String,
   pub is_here: bool,
+  /// `false` for one that only the relay knows. None of the computers has told of it, and it can use none.
+  pub is_known: bool,
 }
 
 /// Where a window here meets the runner of that computer.
