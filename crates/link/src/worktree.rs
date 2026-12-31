@@ -88,7 +88,7 @@ pub enum Obstacle {
 pub struct Look {
   pub worktree: Worktree,
   pub stand: Stand,
-  /// All that work in it, themselves or with a helper. If one of several is deleted, it stays.
+  /// All that work in it, themselves or with a helper, and those that have made it with `worktree_add`. If one of several is deleted, it stays.
   pub chats: Vec<ChatId>,
   /// It cannot be removed as long as this goes on.
   pub busy: Option<Busy>,

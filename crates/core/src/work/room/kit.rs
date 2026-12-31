@@ -50,17 +50,19 @@ use crate::tools::computer;
 use crate::tools::find_tools::Finding;
 use crate::tools::list_files::ListFiles;
 use crate::tools::log::ToolLog;
+use crate::tools::path::MadeWorktree;
 use crate::tools::replacement::is_held;
 use crate::tools::search::Search;
 use crate::tools::skill::Skill;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::update_plan::UpdatePlan;
 use crate::tools::web_fetch::WebFetch;
+use crate::tools::worktree::NoneForHelpers;
 use crate::tools::write_file::WriteFile;
 use crate::tools::{Desk, Door, EditFile, ReadFile, Setup};
 use crate::work::pages::Pages;
 use crate::worktrees::git::GitError;
-use crate::worktrees::table::Row;
+use crate::worktrees::table::{Row, Stage};
 use crate::worktrees::{WorktreeError, is_place};
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -109,10 +111,10 @@ fn documents(servers: &Arc<OfChat>) -> [Arc<dyn Tool>; 2] {
 /// It must not hold the helpers, for they hold it: neither would ever go.
 pub struct Kit {
   parts: Arc<Parts>,
-  chat: ChatId,
+  pub(super) chat: ChatId,
   pub project: String,
   pub folder: String,
-  worktree: Option<Worktree>,
+  pub(super) worktree: Option<Worktree>,
   pub desk: Arc<Desk>,
   pub tasks: Tasks,
   pub secrets: Secrets,
@@ -131,6 +133,8 @@ pub struct Kit {
   pub computer: Arc<computer::Chat>,
   /// Of the folders trusted in this chat, those that the settings have. Held while they are saved.
   saved: Mutex<Vec<PathBuf>>,
+  /// Held until the desk has what the database says, so that an older answer never comes last.
+  made: Mutex<()>,
 }
 
 impl Kit {
@@ -204,6 +208,7 @@ impl Kit {
         tools: Arc::new(tools),
         computer,
         saved: Mutex::default(),
+        made: Mutex::default(),
         parts,
       }))
     })
@@ -314,6 +319,7 @@ impl Kit {
     shelves.push(allowed(Arc::new(finding), rights.only_without()));
     let own_work: Vec<Arc<dyn Tool>> = vec![self.history_of_helpers.clone()];
     shelves.push(allowed(Arc::new(own_work), rights.only_without()));
+    shelves.push(Arc::new(NoneForHelpers));
     shelves
   }
 
@@ -357,12 +363,26 @@ impl Kit {
     blocking(move || is_there(&folder)).await
   }
 
+  pub async fn knows_what_it_made(&self) -> Result<(), Refusal> {
+    let _made = self.made.lock().await;
+    let rows = self.parts.worktrees.of_chat(self.chat).await?.into_iter();
+    let was_made = |row: &Row| matches!(row.stage, Stage::Made | Stage::Removing | Stage::Removed);
+    let made = rows.filter(was_made).map(|row| MadeWorktree {
+      folder: row.shown().folder.into(),
+      top: row.top.into(),
+      mark: row.mark,
+    });
+    self.desk.workspace().set_made(made.collect());
+    Ok(())
+  }
+
   /// Also in the middle of a turn, for a command in JavaScript: the agent that works then asks about a folder that is no longer
   /// trusted.
   pub async fn renew_folders(&self) -> Result<(), Refusal> {
     let mut saved = self.saved.lock().await;
     self.save_folders(&mut saved).await;
     self.has_its_folder().await?;
+    self.knows_what_it_made().await?;
     let gone = mem::take(&mut *saved);
     let (parts, desk, project) = (self.parts.clone(), self.desk.clone(), self.project.clone());
     let now = move || trusted(&parts.settings.now(), &project);
