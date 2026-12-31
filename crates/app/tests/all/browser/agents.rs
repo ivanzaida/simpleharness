@@ -1209,6 +1209,7 @@ fn browser_agent_waits_for_a_page_that_takes_long_to_come() {
     "{answer:?}"
   );
   assert!(stage.clock.passed() - began >= Duration::from_secs(3));
+  assert_eq!(page.take_done().len(), 1, "it is not sent there a second time");
 
   let call = window.asks(&who("Codex"), Some((number, IMPORT)), goes);
   window.screen.until("it is sent there", |screen| {
