@@ -433,6 +433,10 @@ movement stays where it is.
 - Another chat takes the place of the one before in one frame. Until it is read, the lines of the one before stay for up to 150 ms and
   take no press, also if one goes on to a third chat meanwhile. Then the page is empty, and a second after it was opened it says that
   it waits.
+- The sidebar slides out to the left, the details and the panes to the right, and they come in from there, all at their full width. The
+  chat takes or gives the room in the same time and has its new width from the first frame on, so that its text wraps once. What lies
+  over the chat for want of room comes a short way and fades in, and the chat stays. At the start, in another chat, in a window that
+  changes and for a pane made large all is there at once.
 - Numbers that count have digits of even width, so that no line trembles. The words of the line at work pass over into the next ones,
   whether they are ours or those of the agent.
 - Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.
