@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use lurq::app::biometry::AuthError;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::phone::{Answer, Answered, Ask, Asked, Asks, Line, Now, Picked};
@@ -40,7 +42,12 @@ fn iphone_asks_for_the_next_thing_when_one_is_allowed() {
   app.picture_of_a_moment("iphone-command");
   app.presses("allow-once");
   assert_eq!(app.iphone.looked(), 1);
-  assert!(app.shows("Change a File?"));
+  // Its time begins only when the computer has answered.
+  app.until("the next thing is asked", |screen| {
+    screen.draws_in(Duration::from_millis(700));
+    screen.shows("Change a File?")
+  });
+  app.rests();
   app.picture_of_a_moment("iphone-change");
   app.presses("deny");
   assert_eq!(app.iphone.looked(), 0, "whoever says no needs no face");

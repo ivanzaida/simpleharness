@@ -1,7 +1,7 @@
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::window::AppEvent;
-use lurq::components::{Router, StackOutlet, StackOutletProps};
+use lurq::components::{NavigationItem, Router, StackOutlet, StackOutletProps};
 use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::router::{RouterHandle, Routes};
@@ -71,13 +71,13 @@ impl Component for Before {
     let routes = Routes::new().layout("/", outlet, move |inside| {
       inside
         .route("/", move |ctx| ctx.mount::<Connect>(first_of_all.clone()))
-        .route("/scan", move |ctx| ctx.mount::<Scan>(scan.clone()))
-        .route("/no-camera", move |ctx| ctx.mount::<NoCamera>(no_camera.clone()))
-        .route("/by-hand", move |ctx| ctx.mount::<ByHand>(by_hand.clone()))
+        .route("/scan", move |ctx| swiped_back::<Scan>(ctx, scan.clone()))
+        .route("/no-camera", move |ctx| swiped_back::<NoCamera>(ctx, no_camera.clone()))
+        .route("/by-hand", move |ctx| swiped_back::<ByHand>(ctx, by_hand.clone()))
         .route("/connecting", move |ctx| {
-          ctx.mount::<ConnectingScreen>(connecting.clone())
+          swiped_back::<ConnectingScreen>(ctx, connecting.clone())
         })
-        .route("/failed", move |ctx| ctx.mount::<Failed>(failed.clone()))
+        .route("/failed", move |ctx| swiped_back::<Failed>(ctx, failed.clone()))
     });
     Self(first(ctx, routes))
   }
@@ -98,9 +98,9 @@ impl Component for Connected {
     let routes = Routes::new().layout("/", outlet, move |inside| {
       inside
         .route("/", move |ctx| ctx.mount::<Chats>(chats.clone()))
-        .route("/search", move |ctx| ctx.mount::<Search>(search.clone()))
+        .route("/search", move |ctx| swiped_back::<Search>(ctx, search.clone()))
         .route("/chat/:computer/:id", move |ctx| shown(ctx, &chat))
-        .route("/settings", move |ctx| ctx.mount::<Settings>(settings.clone()))
+        .route("/settings", move |ctx| swiped_back::<Settings>(ctx, settings.clone()))
     });
     Self(first(ctx, routes))
   }
@@ -121,7 +121,18 @@ fn shown(ctx: &mut Ctx, phone: &Phone) -> Element {
   let (Some(id), Some(computer)) = (id, computer) else {
     return Element::new();
   };
+  can_be_swiped_back(ctx);
   ctx.mount_keyed::<ChatScreen>(&path_of(&computer.id, id), phone.here(&computer, id))
+}
+
+fn swiped_back<C: Component>(ctx: &mut Ctx, props: C::Props) -> Element {
+  can_be_swiped_back(ctx);
+  ctx.mount::<C>(props)
+}
+
+/// lurq lets a finger take back only a screen that has said something of itself, although it promises it for all.
+fn can_be_swiped_back(ctx: &mut Ctx) {
+  ctx.navigation_item(NavigationItem::new(""));
 }
 
 fn first(ctx: &mut Ctx, routes: Routes) -> RouterHandle {

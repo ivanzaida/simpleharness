@@ -720,6 +720,22 @@ impl Screen {
     self.turn();
   }
 
+  pub fn swipe(&mut self, from: (f32, f32), to: (f32, f32)) {
+    self.pressed += Duration::from_secs(2);
+    self.tree.set_press_clock(Some(self.pressed));
+    self.tree.finger(1, TouchPhase::Start, from.0, from.1, None);
+    for part in 1..=10 {
+      let part = part as f32 / 10.0;
+      let at = (from.0 + (to.0 - from.0) * part, from.1 + (to.1 - from.1) * part);
+      self.pressed += Duration::from_millis(20);
+      self.tree.set_press_clock(Some(self.pressed));
+      self.tree.finger(1, TouchPhase::Move, at.0, at.1, None);
+      self.turn();
+    }
+    self.tree.finger(1, TouchPhase::End, to.0, to.1, None);
+    self.turn();
+  }
+
   pub fn drag(&mut self, from: (f32, f32), to: (f32, f32)) {
     self.click_at(from.0, from.1, MouseButton::Left, 0);
     self.tree.mouse_down(from.0, from.1, MouseButton::Left);

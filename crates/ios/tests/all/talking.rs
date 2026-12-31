@@ -287,3 +287,37 @@ fn iphone_shows_what_broke_only_at_the_end() {
   app.awaits("I go on.");
   assert!(!app.is_there("broke"));
 }
+
+const FROM_THE_EDGE: (f32, f32) = (10.0, 400.0);
+
+#[test]
+fn iphone_goes_back_when_it_is_swiped_from_the_left_edge() {
+  let mut app = opens(CSV_ROW_MISSING);
+  app.swipe(FROM_THE_EDGE, (60.0, 400.0));
+  app.rests();
+  assert!(app.is_there("message"), "it was let go too early");
+  app.swipe(FROM_THE_EDGE, (300.0, 400.0));
+  app.rests();
+  assert!(!app.is_there("message"));
+  assert!(app.is_there("search"));
+  app.swipe(FROM_THE_EDGE, (300.0, 400.0));
+  app.rests();
+  assert!(app.is_there("search"), "nothing is behind the first one");
+}
+
+#[test]
+fn iphone_is_not_swiped_back_below_a_sheet() {
+  let mut app = opens(CSV_ROW_MISSING);
+  app.presses("more");
+  app.presses("menu-delete");
+  assert!(app.is_there("sheet-close"));
+  for height in [150.0, 800.0] {
+    app.swipe((10.0, height), (300.0, height));
+    app.rests();
+    assert!(app.is_there("message") && app.is_there("sheet-close"), "at {height}");
+  }
+  app.presses("sheet-close");
+  app.swipe(FROM_THE_EDGE, (300.0, 400.0));
+  app.rests();
+  assert!(!app.is_there("message"));
+}

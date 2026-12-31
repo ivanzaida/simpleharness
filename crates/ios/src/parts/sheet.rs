@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use lurq::app::ctx::Ctx;
+use lurq::app::events::HistoryEvent;
 use lurq::components::{Column, Row, Sheet, SheetDetent, SheetProps, SheetStyle};
 use lurq::core::Signal;
 use lurq::layout::Alignment;
@@ -89,6 +90,8 @@ pub fn sheet_with(
       .padding_top(OVER_THE_HEAD)
       .spacing(16.0)
       .overflow_visible()
+      // Whoever hears it takes it, so the screen below is not swiped away.
+      .on_history_back(|_: HistoryEvent| {})
       .child(head(ctx, &title, back, open.clone()))
       .child(content);
     match is_large {
