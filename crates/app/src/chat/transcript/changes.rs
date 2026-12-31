@@ -9,7 +9,6 @@ use super::reading::Reading;
 use crate::known::OpenChat;
 use crate::story::{Key, Plan, Says};
 
-/// The frame of a plan whose turn is over, where it stood. Its own row is a line in another place by then.
 pub struct LeavingPlan {
   pub number: u64,
   pub key: Key,

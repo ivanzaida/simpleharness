@@ -567,10 +567,7 @@ impl Component for Unfolding {
     } else if was_open != Some(is_open) || is_still && self.moved.moves() {
       self.moved.is_there();
     }
-    let room = Column::new()
-      .width(ALL)
-      .presence()
-      .opacity(if is_open { 1.0 } else { 0.0 });
+    let room = Column::new().width(ALL).opacity(if is_open { 1.0 } else { 0.0 });
     let room = match self.held_at_its_end {
       Some(_) => room,
       None => room.ref_element(self.moved.room.clone()),
@@ -584,7 +581,11 @@ impl Component for Unfolding {
       true => fades().duration(PASSES_OVER).delay(CONTENT_COMES_AFTER),
       false => fades().duration(GOES),
     };
-    let room = if is_still { room } else { room.transition(fades) };
+    let room = if is_still {
+      room
+    } else {
+      room.presence().transition(fades)
+    };
     let inside = is_open.then(|| {
       let mut held = Column::new()
         .key("inside")

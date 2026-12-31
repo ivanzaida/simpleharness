@@ -138,6 +138,16 @@ fn motion_of_what_unfolds_turns_round_from_where_it_is() {
 }
 
 #[test]
+fn motion_leaves_nothing_of_what_folds_without_it() {
+  let (mut screen, now) = between(SIZE, (true, true), |_, (is_open, moves)| {
+    unfolds("it", is_open.then(|| bar("inside", HIGH))).moves(moves).into()
+  });
+  turns(&mut screen, &now, (false, false));
+  assert_eq!(room_between(&mut screen), 0.0);
+  assert!(!screen.shows("inside"));
+}
+
+#[test]
 fn motion_fades_what_unfolds() {
   let (mut screen, now) = opens(false);
   turns(&mut screen, &now, true);

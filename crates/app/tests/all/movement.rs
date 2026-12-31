@@ -67,7 +67,6 @@ fn asked(screen: &mut Screen<'_>) -> ElementRect {
   screen.bounds(&id.expect("the message is there"))
 }
 
-/// Between your message and the line at work.
 fn room(screen: &mut Screen<'_>) -> f32 {
   let asked = asked(screen);
   screen.bounds("at-work").y - asked.y - asked.height

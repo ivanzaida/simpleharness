@@ -149,7 +149,6 @@ fn has_the_same_steps(old: &Option<Arc<AtWork>>, new: &Option<Arc<AtWork>>) -> b
   }
 }
 
-/// The chat whose lines were seen last, for the page of the next one is another.
 #[derive(Clone)]
 pub struct SeenLast(Ref<Option<OpenChat>>);
 

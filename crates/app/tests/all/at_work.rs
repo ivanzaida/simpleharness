@@ -200,7 +200,6 @@ impl Painted {
   }
 }
 
-/// A plan or a text on its way to its height.
 struct Coming {
   until: u64,
   ends_at: f32,
