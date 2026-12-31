@@ -10,7 +10,7 @@ use simpleharness_ui::motion::come_and_go;
 use simpleharness_ui::rows::{Entry, badge, card, row};
 use simpleharness_ui::theme::Space;
 
-use super::{devices_of, name_of};
+use super::{devices_of, name_of, with_origin};
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::place::Opened;
@@ -45,7 +45,11 @@ impl Component for RemoveDevice {
     let stands = devices_of(&self.desk).stands().get();
     let others = stands.iter().flat_map(|stands| &stands.devices);
     let others = others.filter(|other| other.id != device && other.is_known);
-    let names: Vec<_> = others.map(|other| name_of(&words, other)).collect();
+    let named = |other| {
+      let keys = ["devices.remove.one", "devices.remove.one_by"];
+      with_origin(&words, &self.desk.clock, keys, Some(&name_of(&words, other)), other)
+    };
+    let names: Vec<_> = others.map(named).collect();
     let stays = (!names.is_empty()).then(|| words.t_args("devices.remove.stays", [("names", names.join(", "))]));
     let question = Question {
       id: "remove-device",

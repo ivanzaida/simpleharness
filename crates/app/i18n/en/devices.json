@@ -34,8 +34,10 @@
     "says": "A small server of your own where your devices meet. It can’t read what they say."
   },
   "note": "Work with the chats of your other computers from this one, over a small server of your own.",
-  "offline": "Offline",
-  "online": "Online",
+  "offline": "Offline. In the list since {{since}}.",
+  "offline_by": "Offline. In the list since {{since}}, from {{by}}.",
+  "online": "Online. In the list since {{since}}.",
+  "online_by": "Online. In the list since {{since}}, from {{by}}.",
   "open": "Open",
   "open_of": "Open {{name}}",
   "reaching": "Connecting to {{name}}…",
@@ -47,6 +49,8 @@
     "title": "Relay"
   },
   "remove": {
+    "one": "{{name}} (since {{since}})",
+    "one_by": "{{name}} (since {{since}}, from {{by}})",
     "says": "It no longer sees your other devices, and they no longer see it. Its projects and chats stay there, and its agents go on. It gets in again only with a new code.",
     "stays": "These can still use each other: {{names}}. If you don’t know one of them, remove it as well.",
     "title": "Remove {{name}}?"

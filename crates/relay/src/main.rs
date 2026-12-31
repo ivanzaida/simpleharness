@@ -7,18 +7,30 @@ use simpleharness_relay::list::{List, own_keys};
 use tokio::net::TcpListener;
 use tokio::time::sleep;
 
+const NEW_CODE: &str = "new-code";
+
 #[tokio::main]
 async fn main() -> io::Result<()> {
   let folder = PathBuf::from(env::var_os("RELAY_DATA").unwrap_or_else(|| "data".into()));
   let name = env::var("RELAY_NAME").unwrap_or_else(|_| "localhost:8080".into());
   let port = env::var("RELAY_LISTENS").unwrap_or_else(|_| "127.0.0.1:8080".into());
   std::fs::create_dir_all(&folder)?;
+  // The relay that runs has the list, so this only tells it.
+  let wanted = folder.join(NEW_CODE);
+  if env::args().nth(1).as_deref() == Some(NEW_CODE) {
+    std::fs::write(wanted, "")?;
+    println!("the relay writes a new code into its log now");
+    return Ok(());
+  }
   let relay = Relay::new(name, List::load(&folder)?, own_keys(&folder)?);
   let codes = relay.clone();
   tokio::spawn(async move {
     loop {
+      if std::fs::remove_file(&wanted).is_ok() {
+        codes.wants_a_code();
+      }
       if let Some(line) = codes.new_first_code() {
-        println!("no device is connected yet. For the first one, within 10 minutes: {line}");
+        println!("for the first device, within 10 minutes: {line}");
       }
       sleep(Duration::from_secs(1)).await;
     }

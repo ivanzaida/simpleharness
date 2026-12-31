@@ -22,7 +22,7 @@ use simpleharness_sealed::wire::{JOIN, message};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, copy, duplex, split};
 use tokio::net::TcpListener;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use tokio_tungstenite::accept_async;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::task::AbortOnDropHandle;
@@ -33,13 +33,16 @@ const SOON: Duration = Duration::from_secs(30);
 
 struct AtHome {
   relay: Arc<Relay>,
-  _folder: TempDir,
+  folder: TempDir,
   _serving: AbortOnDropHandle<()>,
 }
 
 impl AtHome {
   async fn new() -> Self {
-    let folder = tempfile::tempdir().unwrap();
+    Self::begin(tempfile::tempdir().unwrap()).await
+  }
+
+  async fn begin(folder: TempDir) -> Self {
     let listens = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let name = listens.local_addr().unwrap().to_string();
     let (list, keys) = (List::load(folder.path()).unwrap(), own_keys(folder.path()).unwrap());
@@ -47,7 +50,7 @@ impl AtHome {
     let router = relay.router();
     Self {
       relay,
-      _folder: folder,
+      folder,
       _serving: AbortOnDropHandle::new(tokio::spawn(async move {
         axum::serve(listens, router).await.unwrap();
       })),
@@ -302,6 +305,45 @@ async fn word_of_the_relay_alone_deletes_nothing() {
   assert_eq!(mini.asks(Ask::Disconnect).await, Ok(Reply::Done));
   mini.until(|stands| stands.relay.is_none()).await;
   assert_eq!(mini.keys.names().len(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn device_that_only_the_relay_knows_is_shown_and_can_be_removed() {
+  let folder = tempfile::tempdir().unwrap();
+  let helper = Pair::new().unwrap().public();
+  List::load(folder.path()).unwrap().add(&helper).unwrap();
+  let relay = AtHome::begin(folder).await;
+  relay.relay.wants_a_code();
+  let (mut desk, mini) = two(&relay).await;
+  desk
+    .until(|stands| stands.devices.iter().any(|device| !device.is_known))
+    .await;
+  let mut unknown = desk.stands.devices.iter().filter(|device| !device.is_known);
+  let found = unknown.next().unwrap().clone();
+  assert!(unknown.next().is_none() && !found.is_here && found.name.is_empty());
+  assert_eq!(desk.asks(Ask::Remove(found.id)).await, Ok(Reply::Done));
+  desk.sees(&["Mini"]).await;
+  let is_out = async {
+    while !List::load(relay.folder.path()).is_ok_and(|list| list.get(&helper.id()).is_none()) {
+      sleep(Duration::from_millis(20)).await;
+    }
+  };
+  timeout(SOON, is_out).await.unwrap();
+  says_back(&mini.runner_of("Desk")).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn list_says_from_which_device_another_one_came() {
+  let relay = AtHome::new().await;
+  let (mut desk, mini) = two(&relay).await;
+  let mut tower = Computer::new("Tower").await;
+  tower.connects(mini.offers().await, Source::Computer).await;
+  tower.sees(&["Desk", "Mini"]).await;
+  desk.sees(&["Mini", "Tower"]).await;
+  let by = |computer: &Computer, name: &str| computer.device(name).by.clone();
+  assert_eq!((by(&desk, "Mini"), by(&desk, "Tower")), ("".into(), "Mini".into()));
+  assert_eq!((by(&tower, "Mini"), by(&tower, "Desk")), ("".into(), "Mini".into()));
+  assert!(desk.stands.devices.iter().all(|device| device.since > 0));
 }
 
 /// Knows its own first code, and answers as if it were a computer of the person that is there already.

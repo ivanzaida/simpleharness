@@ -37,10 +37,17 @@ pub fn device(id: &str, name: &str, is_here: bool) -> Device {
     name: name.into(),
     is_here,
     is_known: true,
+    by: String::new(),
+    since: scene::time("2026-03-02 09:10"),
   }
 }
 
 pub fn connected() -> Stands {
+  let laptop = Device {
+    by: "Mini PC".into(),
+    since: scene::time("2026-03-05 18:30"),
+    ..device(LAPTOP, "Laptop", false)
+  };
   Stands {
     relay: Some(Relay {
       address: RELAY.into(),
@@ -48,7 +55,7 @@ pub fn connected() -> Stands {
     }),
     name: HERE.into(),
     lets_use: true,
-    devices: vec![device(MINI, "Mini PC", true), device(LAPTOP, "Laptop", false)],
+    devices: vec![device(MINI, "Mini PC", true), laptop],
     removed_from: None,
   }
 }

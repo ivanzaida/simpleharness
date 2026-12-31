@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -12,7 +12,9 @@ use simpleharness_sealed::keys::{Keys, Public};
 use simpleharness_sealed::session::Opening;
 use simpleharness_sealed::wire::comes_in::{ComesIn, Then};
 use simpleharness_sealed::wire::lets_in::{self, LetsIn};
-use simpleharness_sealed::wire::{GUEST_SAYS, JOIN, KNOWN, LET_IN, NO, OFFER, PASS, REMOVE, THERE, message, split};
+use simpleharness_sealed::wire::{
+  GUEST_SAYS, JOIN, KNOWN, LET_IN, LISTED, NO, OFFER, PASS, REMOVE, THERE, message, split,
+};
 use tempfile::TempDir;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
@@ -70,6 +72,20 @@ impl Line {
       assert_ne!(heard[0], NO, "{}", String::from_utf8_lossy(&heard[1..]));
     }
   }
+
+  /// It never reads what it is answered.
+  async fn pings_until_it_is_cut_off(&mut self, within: Duration) {
+    let begun = Instant::now();
+    loop {
+      let ping = Message::Ping(vec![0; 125].into());
+      match timeout(Duration::from_secs(1), self.0.send(ping)).await {
+        Ok(Ok(())) => tokio::time::sleep(Duration::from_millis(1)).await,
+        Ok(Err(_)) => return,
+        Err(_) => {}
+      }
+      assert!(begun.elapsed() < within, "it keeps its place");
+    }
+  }
 }
 
 fn code(relay: &Relay) -> String {
@@ -104,6 +120,9 @@ async fn known(place: &Place, keys: &Keys, relay: &Public) -> Line {
   let proof = session.seal(b"here").unwrap();
   line.say(KNOWN, &[&proof[0]]).await;
   assert_eq!(session.open(&line.hear(KNOWN).await).unwrap().unwrap(), b"welcome");
+  let listed = line.any().await.unwrap();
+  assert_eq!(listed[0], LISTED);
+  assert!(listed[1..].chunks(16).any(|id| id == keys.public().id()));
   line
 }
 
@@ -115,6 +134,11 @@ async fn first(place: &Place) -> (Keys, Public) {
   let relay = Public::from_bytes(&STANDARD.decode(said["relay"].as_str().unwrap()).unwrap()).unwrap();
   assert_eq!(relay, there);
   (keys, relay)
+}
+
+async fn another(place: &Place) -> Keys {
+  place.relay.wants_a_code();
+  first(place).await.0
 }
 
 /// Its handshake is done, and only the proof is still to come.
@@ -153,6 +177,8 @@ async fn a_computer_comes_in_by_the_log_and_a_phone_by_the_computer() {
         assert_eq!(new, phones);
         at_computer.say(LET_IN, &[&guest, &new.to_bytes()]).await;
         assert_eq!(at_computer.hear(LET_IN).await, guest);
+        let helper = Keys::new().unwrap().public();
+        at_computer.say(LET_IN, &[&guest, &helper.to_bytes()]).await;
         at_computer.say(GUEST_SAYS, &[&guest, &last]).await;
         break (guest, session);
       }
@@ -176,7 +202,7 @@ async fn a_computer_comes_in_by_the_log_and_a_phone_by_the_computer() {
   assert_eq!(at_computer.hear(THERE).await, [&phones.id()[..], &[0]].concat());
 
   let kept = List::load(place.folder.path()).unwrap();
-  assert_eq!(kept.len(), 2);
+  assert_eq!(kept.len(), 2, "one guest is one device");
   assert_eq!(own_keys(place.folder.path()).unwrap().public(), relay);
 }
 
@@ -209,6 +235,74 @@ async fn a_device_that_is_removed_while_it_comes_does_not_get_in() {
   while let Some(heard) = half.any().await {
     assert_ne!(heard[0], THERE, "it is in");
   }
+}
+
+#[tokio::test]
+async fn a_removed_device_hears_who_did_it_and_then_it_is_out() {
+  let place = place().await;
+  let (keys, relay) = first(&place).await;
+  let removed = another(&place).await;
+  let mut line = known(&place, &keys, &relay).await;
+  let mut cut_off = known(&place, &removed, &relay).await;
+  let (own, id) = (keys.public().id(), removed.public().id());
+  assert_eq!(cut_off.hear(THERE).await, [&own[..], &[1]].concat());
+  line.say(REMOVE, &[&id, b"farewell"]).await;
+  assert_eq!(line.hear(LISTED).await, own);
+  assert_eq!(line.hear(REMOVE).await, id);
+  assert_eq!(cut_off.hear(PASS).await, [&own[..], b"farewell"].concat());
+  assert_eq!(cut_off.any().await.unwrap()[0], NO);
+  assert_eq!(cut_off.any().await, None);
+}
+
+#[tokio::test]
+async fn a_removed_device_that_goes_on_talking_does_not_keep_its_place() {
+  let place = place().await;
+  let (keys, relay) = first(&place).await;
+  let removed = another(&place).await;
+  let mut line = known(&place, &keys, &relay).await;
+  let mut stays = known(&place, &removed, &relay).await;
+  line.say(REMOVE, &[&removed.public().id()]).await;
+  line.hear(REMOVE).await;
+  stays.pings_until_it_is_cut_off(Duration::from_secs(20)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_device_that_reads_nothing_is_cut_off_and_holds_nobody_up() {
+  let place = place().await;
+  let (keys, relay) = first(&place).await;
+  let deaf = another(&place).await;
+  let id = deaf.public().id();
+  let mut line = known(&place, &keys, &relay).await;
+  let mut hears_nothing = known(&place, &deaf, &relay).await;
+  assert_eq!(line.hear(THERE).await, [&id[..], &[1]].concat());
+  let pings = tokio::spawn(async move { hears_nothing.pings_until_it_is_cut_off(Duration::from_secs(90)).await });
+  let is_out = async {
+    loop {
+      line.say(PASS, &[&id, &vec![0; 60_000]]).await;
+      if let Ok(Some(Ok(Message::Binary(heard)))) = timeout(Duration::from_millis(5), line.0.next()).await {
+        assert_eq!(heard[..], message(THERE, &[&id, &[0]]));
+        break;
+      }
+    }
+  };
+  timeout(Duration::from_secs(60), is_out)
+    .await
+    .expect("it is still there");
+  pings.await.unwrap();
+}
+
+#[tokio::test]
+async fn only_so_many_new_devices_come_in_an_hour() {
+  let place = place().await;
+  first(&place).await;
+  for _ in 1..10 {
+    another(&place).await;
+  }
+  place.relay.wants_a_code();
+  let (one_more, right) = (Keys::new().unwrap(), code(&place.relay));
+  let error = join(&mut Line::new(&place).await, &one_more, &right).await.unwrap_err();
+  assert_eq!(error, "the relay takes no new device now, and its log says why");
+  assert_eq!(List::load(place.folder.path()).unwrap().len(), 10);
 }
 
 #[test]

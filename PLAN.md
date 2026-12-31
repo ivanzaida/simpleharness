@@ -1535,6 +1535,8 @@ everywhere: to see on the phone who works on what while they are away from the P
   It deletes only on the word of another device. If the relay alone says that it isn't in the list, it keeps all and says so.
 - **What a relay in bad hands can still do:** cut devices off, see who is there and when, and hold back from a computer that another device was
   removed. That device can use this one until it hears of it. With an honest relay a removed device is out at once.
+- **A device that was let in could have let in others**, under any name. So the list says when each was added and by which device, and
+  shows those that only the relay knows.
 - **Nobody uses a computer before it was connected there.** The dialog says that the others can use it from then on, also while no window
   is open. "Let my other devices use it" turns that off, and then this computer only sees the others.
 - **No window has to be open.** For a computer that others may use, a small program keeps the connection from the sign-in to Windows on, and

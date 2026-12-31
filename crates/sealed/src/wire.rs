@@ -20,8 +20,11 @@ pub const PASS: u8 = 4;
 pub const THERE: u8 = 5;
 /// From a device in the list: its code holds from now on. Empty takes it back.
 pub const OFFER: u8 = 6;
-/// From a device in the list: the one with this id is no longer in it. It can be its own.
+/// From a device in the list: the one with this id is no longer in it. It can be its own. What comes behind the id is passed to
+/// that one as with [`PASS`], once it is out.
 pub const REMOVE: u8 = 7;
+/// To a device: the ids of all that are in the list, also of those that are not there now.
+pub const LISTED: u8 = 8;
 /// Why the relay ends the connection, in words.
 pub const NO: u8 = 9;
 

@@ -103,7 +103,11 @@ fn devices_show_who_is_there_and_open_another_computer() {
   screen.settle();
   screen.picture("devices");
   assert!(screen.text(&format!("device-{MINI}")).contains("Online"));
-  assert!(screen.text(&format!("device-{LAPTOP}")).contains("Offline"));
+  let laptop = screen.text(&format!("device-{LAPTOP}"));
+  assert!(
+    laptop.contains("Offline. In the list since") && laptop.contains("from Mini PC"),
+    "{laptop}"
+  );
   assert!(!screen.is_there(&format!("open-{LAPTOP}")));
   screen.click(&format!("open-{MINI}"));
   let mini = Another {
@@ -142,7 +146,7 @@ fn devices_show_one_that_only_the_relay_knows_and_open_it_not() {
   screen.picture("devices-unknown");
   assert!(!screen.is_there("open-bb"));
   screen.click(&format!("remove-{MINI}"));
-  screen.awaits("These can still use each other: Laptop.");
+  screen.awaits("These can still use each other: Laptop (since ");
   screen.settle();
   screen.click("remove-device-cancel");
   screen.settle();

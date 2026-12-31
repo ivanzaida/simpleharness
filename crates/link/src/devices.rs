@@ -108,6 +108,10 @@ pub struct Device {
   pub is_here: bool,
   /// `false` for one that only the relay knows. None of the computers has told of it, and it can use none.
   pub is_known: bool,
+  /// Which device this computer has it from. Empty if one of the two had the code of the other.
+  pub by: String,
+  /// When this computer heard of it first, in milliseconds since 1970.
+  pub since: u64,
 }
 
 /// Where a window here meets the runner of that computer.

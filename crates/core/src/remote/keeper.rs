@@ -130,7 +130,7 @@ impl Keeper {
   }
 
   fn shows_nobody_here(&self) {
-    self.shows(self.line_is, &HashSet::new());
+    self.shows(self.line_is, &HashSet::new(), &[]);
   }
 
   fn why_away(&self) -> Told {
@@ -140,7 +140,7 @@ impl Keeper {
     }
   }
 
-  pub(super) fn shows(&self, line: LineIs, here: &HashSet<Id>) {
+  pub(super) fn shows(&self, line: LineIs, here: &HashSet<Id>, unknown: &[Id]) {
     let stands = match self.kept.said() {
       Some(said) => Stands {
         relay: Some(devices::Relay {
@@ -149,7 +149,7 @@ impl Keeper {
         }),
         name: said.name.clone(),
         lets_use: said.lets_use,
-        devices: listed(said, here),
+        devices: listed(said, here, unknown),
         removed_from: None,
       },
       None => Stands {
@@ -281,7 +281,7 @@ impl Keeper {
   }
 }
 
-fn listed(said: &Said, here: &HashSet<Id>) -> Vec<devices::Device> {
+fn listed(said: &Said, here: &HashSet<Id>, unknown: &[Id]) -> Vec<devices::Device> {
   let known = said.devices.iter().filter_map(|device| {
     let id = device.id()?;
     Some(devices::Device {
@@ -289,16 +289,17 @@ fn listed(said: &Said, here: &HashSet<Id>) -> Vec<devices::Device> {
       name: device.name.clone(),
       is_here: here.contains(&id),
       is_known: true,
+      by: device.by.clone(),
+      since: device.since,
     })
   });
-  let unknown = here.iter().filter(|id| said.device(id).is_none());
-  let mut unknown: Vec<String> = unknown.map(hex).collect();
-  unknown.sort_unstable();
-  let unknown = unknown.into_iter().map(|id| devices::Device {
-    id,
+  let unknown = unknown.iter().map(|id| devices::Device {
+    id: hex(id),
     name: String::new(),
-    is_here: true,
+    is_here: here.contains(id),
     is_known: false,
+    by: String::new(),
+    since: 0,
   });
   known.chain(unknown).collect()
 }

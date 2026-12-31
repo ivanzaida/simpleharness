@@ -11,13 +11,16 @@ use axum::Router;
 use axum::routing::get;
 use simpleharness_sealed::code;
 use simpleharness_sealed::keys::{Keys, Public};
-use simpleharness_sealed::wire::{GUEST, Id, NO, NOT_IN, THERE, message};
+use simpleharness_sealed::wire::{GUEST, Id, LISTED, NO, NOT_IN, PASS, THERE, message};
 use tokio::sync::{Semaphore, mpsc};
 
 use list::List;
 
 pub const CONNECTIONS: usize = 200;
 pub const CODE_HOLDS: Duration = Duration::from_secs(600);
+/// A device that means harm could let in and remove made-up ones without an end, and each is kept.
+const NEW_IN_AN_HOUR: usize = 10;
+const HOUR: Duration = Duration::from_secs(3600);
 
 pub type Sender = mpsc::Sender<Vec<u8>>;
 pub type Guest = [u8; GUEST];
@@ -35,6 +38,8 @@ pub(crate) struct State {
   pub guests: HashMap<Guest, Waits>,
   pub first: Option<Code>,
   pub offer: Option<Offer>,
+  is_code_wanted: bool,
+  added: Vec<Instant>,
   next: u64,
 }
 
@@ -46,6 +51,7 @@ pub(crate) struct Here {
 pub(crate) struct Waits {
   pub to: Sender,
   pub answers: Id,
+  pub is_let_in: bool,
 }
 
 #[derive(Clone)]
@@ -77,6 +83,8 @@ impl Relay {
         guests: HashMap::new(),
         first: None,
         offer: None,
+        is_code_wanted: false,
+        added: Vec::new(),
         next: 0,
       }),
     })
@@ -93,14 +101,21 @@ impl Relay {
       .with_state(self.clone())
   }
 
-  /// The line for the log, whenever a new code is due: only while nobody is in the list.
+  /// Also while others are in the list: for whoever has lost all devices.
+  pub fn wants_a_code(&self) {
+    let mut state = self.state();
+    (state.first, state.is_code_wanted) = (None, true);
+  }
+
+  /// The line for the log, whenever a new code is due: while nobody is in the list, and once if somebody wants it.
   pub fn new_first_code(&self) -> Option<String> {
     let mut state = self.state();
-    if !state.list.is_empty() {
-      state.first = None;
+    if state.first.as_ref().is_some_and(|code| code.until > Instant::now()) {
       return None;
     }
-    if state.first.as_ref().is_some_and(|code| code.until > Instant::now()) {
+    let is_wanted = std::mem::take(&mut state.is_code_wanted);
+    if !state.list.is_empty() && !is_wanted {
+      state.first = None;
       return None;
     }
     let words = code::for_the_log().ok()?;
@@ -124,17 +139,22 @@ impl Relay {
     Some(Answers::Us(code.words.clone()))
   }
 
-  /// Its connection ends with the last sender of its queue, which is the one in here.
-  pub(crate) fn remove(&self, id: &Id) -> std::io::Result<()> {
+  /// Its connection ends with the last sender of its queue, which is the one in here. The farewell comes from the device that
+  /// removes it, and never holds this up.
+  pub(crate) fn remove(&self, id: &Id, by: &Id, farewell: &[u8]) -> std::io::Result<()> {
     let mut state = self.state();
     let was_in = state.list.get(id).is_some();
     let saved = state.list.remove(id);
     state.offer.take_if(|offer| offer.by == *id);
     if let Some(here) = state.here.remove(id) {
+      if !farewell.is_empty() {
+        let _ = here.to.try_send(message(PASS, &[by, farewell]));
+      }
       let _ = here.to.try_send(message(NO, &[NOT_IN.as_bytes()]));
       tell_others(&state, id, 0);
     }
     if was_in {
+      tell_the_list(&state);
       println!("a device was removed, {} are left", state.list.len());
     }
     if let Err(error) = &saved {
@@ -145,8 +165,18 @@ impl Relay {
 
   pub(crate) fn let_in(&self, new: &Public) -> std::io::Result<()> {
     let mut state = self.state();
-    state.list.add(new)?;
-    (state.first, state.offer) = (None, None);
+    state.added.retain(|added| added.elapsed() < HOUR);
+    if state.added.len() >= NEW_IN_AN_HOUR {
+      eprintln!("no more devices are added within this hour");
+      return Err(std::io::ErrorKind::QuotaExceeded.into());
+    }
+    if let Err(error) = state.list.add(new) {
+      eprintln!("a new device can't be added: {error}");
+      return Err(error);
+    }
+    state.added.push(Instant::now());
+    (state.first, state.offer, state.is_code_wanted) = (None, None, false);
+    tell_the_list(&state);
     println!("a device was added, {} in all", state.list.len());
     Ok(())
   }
@@ -159,6 +189,7 @@ impl Relay {
     state.next += 1;
     let number = state.next;
     let others: Vec<Id> = state.here.keys().filter(|other| **other != id).copied().collect();
+    let _ = to.try_send(listed(&state));
     state.here.insert(id, Here { number, to });
     tell_others(&state, &id, 1);
     Some((number, others))
@@ -170,6 +201,16 @@ impl Relay {
       state.here.remove(&id);
       tell_others(&state, &id, 0);
     }
+  }
+}
+
+fn listed(state: &State) -> Vec<u8> {
+  message(LISTED, &[&state.list.ids().flatten().collect::<Vec<u8>>()])
+}
+
+fn tell_the_list(state: &State) {
+  for here in state.here.values() {
+    let _ = here.to.try_send(listed(state));
   }
 }
 

@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 use std::{fs, io};
 
 use base64::Engine;
@@ -36,6 +37,11 @@ pub struct Said {
 pub struct Device {
   pub key: String,
   pub name: String,
+  /// The name that the one had which told this computer of it. Empty if that was a code. Always from here and never as another
+  /// says it, for a device can call itself like one that the person knows.
+  pub by: String,
+  /// In milliseconds since 1970.
+  pub since: u64,
 }
 
 impl Kept {
@@ -126,6 +132,8 @@ impl Device {
     Self {
       key: STANDARD.encode(public.to_bytes()),
       name: String::new(),
+      by: String::new(),
+      since: now(),
     }
   }
 
@@ -140,6 +148,11 @@ impl Device {
 
 fn public(text: &str) -> Option<Public> {
   Public::from_bytes(&STANDARD.decode(text).ok()?).ok()
+}
+
+pub fn now() -> u64 {
+  let now = SystemTime::now().duration_since(UNIX_EPOCH);
+  now.unwrap_or_default().as_millis() as u64
 }
 
 pub fn hex(id: &Id) -> String {

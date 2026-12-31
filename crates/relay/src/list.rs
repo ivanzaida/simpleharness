@@ -90,6 +90,10 @@ impl List {
     self.devices.len()
   }
 
+  pub fn ids(&self) -> impl Iterator<Item = Id> {
+    self.devices.iter().map(Public::id)
+  }
+
   pub fn is_empty(&self) -> bool {
     self.devices.is_empty()
   }

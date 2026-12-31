@@ -13,6 +13,7 @@ use lurq::node::Element;
 use lurq::ui::{ButtonSize, Styled};
 use simpleharness_link::devices::{Ask, Device, Line, Relay, Stands};
 use simpleharness_link::visible::written_out;
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::{quiet, switch};
 use simpleharness_ui::dialog::refused as refusal;
 use simpleharness_ui::i18n::Words;
@@ -40,6 +41,23 @@ pub(super) fn name_of(words: &Words, device: &Device) -> Arc<str> {
     (true, true) => words.t("devices.new_device"),
     (true, false) => written_out(&device.name).into(),
   }
+}
+
+/// With when and from whom this computer has it, for a device that was let in can let in others under any name.
+pub(super) fn with_origin(
+  words: &Words,
+  clock: &Clock,
+  keys: [&'static str; 2],
+  name: Option<&str>,
+  device: &Device,
+) -> Arc<str> {
+  let since = words.date_of(device.since, clock.by_the_minute(), &clock.zone());
+  let by = (!device.by.is_empty()).then(|| written_out(&device.by));
+  let [by_code, by_device] = keys;
+  let key = if by.is_some() { by_device } else { by_code };
+  let name = name.map(|name| ("name", name));
+  let by = by.as_deref().map(|by| ("by", by));
+  words.t_args(key, [("since", &*since)].into_iter().chain(name).chain(by))
 }
 
 pub struct DevicesPage {
@@ -260,12 +278,13 @@ impl Component for DeviceRow {
       .align_items(Alignment::Center)
       .with_children(open)
       .child(remove);
+    let says = |keys| with_origin(&words, &self.desk.clock, keys, None, &device);
     let says = match (device.is_known, device.is_here) {
-      (false, _) => "devices.unknown_says",
-      (true, true) => "devices.online",
-      (true, false) => "devices.offline",
+      (false, _) => words.t("devices.unknown_says"),
+      (true, true) => says(["devices.online", "devices.online_by"]),
+      (true, false) => says(["devices.offline", "devices.offline_by"]),
     };
-    setting(&name, &words.t(says), controls).id(format!("device-{}", device.id))
+    setting(&name, &says, controls).id(format!("device-{}", device.id))
   }
 }
 

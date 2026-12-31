@@ -14,7 +14,7 @@ use simpleharness_sealed::code;
 use simpleharness_sealed::keys::Keys;
 use simpleharness_sealed::session::{Opening, Session};
 use simpleharness_sealed::wire::lets_in::{LetsIn, Then};
-use simpleharness_sealed::wire::{GUEST_SAYS, Id, LET_IN, OFFER, PASS, REMOVE, THERE, split};
+use simpleharness_sealed::wire::{GUEST_SAYS, Id, LET_IN, LISTED, OFFER, PASS, REMOVE, THERE, split};
 
 use super::hello::Hello;
 use super::joins::Welcome;
@@ -41,6 +41,8 @@ const CODE_HOLDS: Duration = Duration::from_secs(600);
 /// The relay says who they are, and can say what it likes.
 const MOST_HERE: usize = 100;
 const MOST_GUESTS: usize = 100;
+/// The relay can tell of a new one a moment before the device does that has let it in.
+const UNKNOWN_FOR: Duration = Duration::from_secs(5);
 
 pub enum Ended {
   Lost,
@@ -55,12 +57,16 @@ pub enum Ended {
 pub struct Talking<'a> {
   keeper: &'a mut Keeper,
   keys: Keys,
+  own: Id,
   line: Line,
   theirs: HashMap<Id, Session>,
   ours: HashMap<Id, Ours>,
   here: HashSet<Id>,
   /// They have not heard of this computer yet, and come by themselves once they have.
   strangers: HashSet<Id>,
+  listed: Vec<Id>,
+  /// Only the relay has told of these.
+  unknown: HashMap<Id, Instant>,
   streams: Streams,
   offer: Option<Offer>,
 }
@@ -102,12 +108,15 @@ impl<'a> Talking<'a> {
   pub fn new(keeper: &'a mut Keeper, keys: Keys, line: Line) -> Self {
     Self {
       keeper,
+      own: keys.public().id(),
       keys,
       line,
       theirs: HashMap::new(),
       ours: HashMap::new(),
       here: HashSet::new(),
       strangers: HashSet::new(),
+      listed: Vec::new(),
+      unknown: HashMap::new(),
       streams: Streams::default(),
       offer: None,
     }
@@ -139,7 +148,8 @@ impl<'a> Talking<'a> {
       self.line.say(REMOVE, &[&id]).await?;
     }
     loop {
-      self.keeper.shows(LineIs::Connected, &self.here);
+      let next_unknown = self.looks_for_unknown();
+      self.shows();
       // A code that somebody carries to another computer has to be good there, whether or not the window is still open here.
       self
         .keeper
@@ -149,6 +159,7 @@ impl<'a> Talking<'a> {
       tokio::select! {
         heard = self.line.hear() => self.hears(&heard?).await?,
         () = ends(offer_ends) => self.offer = None,
+        () = ends(next_unknown) => {}
         Some(asked) = self.keeper.asked.recv() => if self.asked(asked).await? {
           return Ok(Ended::Disconnected);
         },
@@ -158,6 +169,28 @@ impl<'a> Talking<'a> {
         },
       }
     }
+  }
+
+  /// When the next one has been unknown for long enough to be shown.
+  fn looks_for_unknown(&mut self) -> Option<Instant> {
+    let said = self.keeper.kept.said()?;
+    let known: HashSet<Id> = said.devices.iter().filter_map(Device::id).collect();
+    let all: HashSet<Id> = self.listed.iter().chain(&self.here).copied().collect();
+    let is_unknown = |id: &Id| *id != self.own && !known.contains(id) && !said.gone.contains(&hex(id));
+    let unknown: HashSet<Id> = all.into_iter().filter(is_unknown).collect();
+    self.unknown.retain(|id, _| unknown.contains(id));
+    for id in unknown {
+      self.unknown.entry(id).or_insert_with(Instant::now);
+    }
+    let shown_at = self.unknown.values().map(|since| *since + UNKNOWN_FOR);
+    shown_at.filter(|at| *at > Instant::now()).min()
+  }
+
+  fn shows(&self) {
+    let unknown = self.unknown.iter().filter(|(_, since)| since.elapsed() >= UNKNOWN_FOR);
+    let mut unknown: Vec<Id> = unknown.map(|(id, _)| *id).collect();
+    unknown.sort_unstable();
+    self.keeper.shows(LineIs::Connected, &self.here, &unknown);
   }
 
   /// `true` once this computer is connected no more.
@@ -191,13 +224,14 @@ impl<'a> Talking<'a> {
       Ask::Disconnect => {
         let done = self.keeper.disconnects();
         is_over = true;
-        self.line.say(REMOVE, &[&self.keys.public().id()]).await?;
+        self.line.say(REMOVE, &[&self.own]).await?;
         done
       }
       Ask::Follow => Ok(Reply::Done),
       Ask::Connect { .. } => Err(told!("device.connected_already")),
     };
-    self.keeper.shows(LineIs::Connected, &self.here);
+    self.looks_for_unknown();
+    self.shows();
     let _ = answer.send(reply);
     Ok(is_over)
   }
@@ -299,6 +333,11 @@ impl<'a> Talking<'a> {
         Some((id, [is_there])) => self.comes_or_goes(id, *is_there == 1).await,
         _ => Ok(()),
       },
+      Some((&LISTED, rest)) => {
+        let ids = rest.as_chunks::<16>().0;
+        self.listed = ids.iter().take(MOST_HERE).copied().collect();
+        Ok(())
+      }
       _ => Ok(()),
     }
   }
@@ -365,13 +404,25 @@ impl<'a> Talking<'a> {
     }
   }
 
-  /// First it is told by us, for the word of the relay alone is not enough for it to delete what it has.
+  /// It hears of it from us as well, for the word of the relay alone is not enough for it to delete what it has. The relay
+  /// removes it first, so that it can't hold this up.
   async fn sends_away(&mut self, id: Id) -> Result<(), LineError> {
-    self.greets(id).await?;
+    let farewell = self.farewell(id).unwrap_or_default();
     self.here.remove(&id);
     self.forgets(id, true);
     self.forgets(id, false);
-    self.line.say(REMOVE, &[&id]).await
+    self.line.say(REMOVE, &[&id, &farewell]).await
+  }
+
+  fn farewell(&mut self, id: Id) -> Option<Vec<u8>> {
+    let Some(Ours::Talks(session)) = self.ours.get_mut(&id) else {
+      return None;
+    };
+    let hello = serde_json::to_vec(&Hello::farewell(&id)).ok()?;
+    let sealed = session.seal(&[&[HELLO], &hello[..]].concat()).ok()?;
+    // Longer ones are cut in pieces, and this is a short one.
+    let [piece] = &sealed[..] else { return None };
+    Some([&[SEALED], &piece[..]].concat())
   }
 
   async fn guest_says(&mut self, guest: [u8; 8], says: &[u8]) -> Result<(), LineError> {
@@ -522,15 +573,14 @@ impl<'a> Talking<'a> {
 
   /// What is new to us here goes on to the others. It ends, for a device that is gone never comes back with the same keys.
   async fn is_greeted(&mut self, from: Id, hello: Hello) -> Result<(), LineError> {
-    let own = self.keys.public().id();
-    if hello.has_removed(&own) {
+    if hello.has_removed(&self.own) {
       return Err(LineError::Removed);
     }
     let Some(said) = self.keeper.kept.said() else {
       return Ok(());
     };
     let mut now = said.clone();
-    let gone = hello.goes_into(from, own, &mut now);
+    let gone = hello.goes_into(from, self.own, &mut now);
     let is_changed = now.devices != said.devices || now.gone != said.gone;
     if !is_changed {
       return Ok(());

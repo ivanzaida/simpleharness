@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use simpleharness_sealed::wire::Id;
 
 use super::keeper::short;
-use super::kept::{Device, Said, hex, id_of};
+use super::kept::{Device, Said, hex, id_of, now};
 
 const MOST_DEVICES: usize = 50;
 const MOST_GONE: usize = 1000;
@@ -28,6 +28,15 @@ impl Hello {
     }
   }
 
+  /// For the one that is removed, which needs to know nothing more.
+  pub fn farewell(id: &Id) -> Self {
+    Self {
+      name: String::new(),
+      devices: Vec::new(),
+      gone: vec![hex(id)],
+    }
+  }
+
   pub fn has_removed(&self, id: &Id) -> bool {
     self.gone.iter().any(|gone| id_of(gone).as_ref() == Some(id))
   }
@@ -36,11 +45,13 @@ impl Hello {
   pub fn goes_into(self, from: Id, own: Id, said: &mut Said) -> Vec<Id> {
     let gone = self.gone.iter().filter_map(|gone| id_of(gone));
     let gone = gone.filter(|id| *id != own && !said.gone.contains(&hex(id)));
-    let (known, unknown): (Vec<Id>, Vec<Id>) = gone.partition(|id| said.device(id).is_some());
+    let (known, mut unknown): (Vec<Id>, Vec<Id>) = gone.partition(|id| said.device(id).is_some());
     // A third one could still bring those that this computer has never heard of. There is only so much room for them, and a
-    // device could fill it with made-up ones, so none of them stands in the way of one that is known.
+    // device could fill it with made-up ones, so none of them stands in the way of one that is known. The last ones count most:
+    // whoever has made some up was removed after that.
     let room = MOST_GONE.saturating_sub(said.gone.len()).min(MOST_UNKNOWN);
-    let gone: Vec<Id> = known.into_iter().chain(unknown.into_iter().take(room)).collect();
+    let unknown = unknown.split_off(unknown.len().saturating_sub(room));
+    let gone: Vec<Id> = known.into_iter().chain(unknown).collect();
     for id in &gone {
       said.removes(&hex(id));
     }
@@ -50,7 +61,9 @@ impl Hello {
       if id != own && !is_gone && said.device(&id).is_none() && said.devices.len() < MOST_DEVICES {
         said.devices.push(Device {
           name: short(&device.name),
-          ..device.clone()
+          by: short(&self.name),
+          since: now(),
+          key: device.key.clone(),
         });
       }
     }

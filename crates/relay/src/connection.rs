@@ -17,6 +17,7 @@ use simpleharness_sealed::wire::{
   GUEST_SAYS, Id, JOIN, KNOWN, LET_IN, LONGEST, NO, NOT_IN, OFFER, PASS, REMOVE, THERE, message, split,
 };
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use tokio::time::{MissedTickBehavior, interval, timeout};
 
 use crate::{Answers, CODE_HOLDS, Guest, Offer, Relay, Sender, Waits};
@@ -24,6 +25,8 @@ use crate::{Answers, CODE_HOLDS, Guest, Offer, Relay, Sender, Waits};
 const QUEUE: usize = 64;
 /// Of a stranger. It is passed on with a little before it, and too long a message would end the connection of who gets it.
 const LONGEST_OF_A_GUEST: usize = 8 * 1024;
+/// What one does not read waits here, the answers to its pings as well.
+const NOT_READ: usize = 512 * 1024;
 const PING: Duration = Duration::from_secs(25);
 const SILENT: Duration = Duration::from_secs(60);
 const BEGINS_WITHIN: Duration = Duration::from_secs(15);
@@ -42,6 +45,7 @@ pub async fn connect(State(relay): State<Arc<Relay>>, headers: HeaderMap, upgrad
   upgrade
     .max_message_size(LONGEST)
     .max_frame_size(LONGEST)
+    .max_write_buffer_size(NOT_READ)
     .on_upgrade(async move |socket| {
       serve(&relay, socket).await;
       drop(place);
@@ -57,8 +61,7 @@ async fn serve(relay: &Arc<Relay>, socket: WebSocket) {
     Ok(Some(first)) => match first.split_first() {
       Some((&KNOWN, rest)) => match proves(relay, &mut hears, &to, rest).await {
         Ok(Some(id)) => {
-          stays(relay, &mut hears, to, id).await;
-          let _ = timeout(TAKES_WITHIN, writes).await;
+          stays(relay, &mut hears, to, id, writes).await;
           return;
         }
         ended => ended.map(drop),
@@ -130,10 +133,13 @@ async fn proves(relay: &Relay, hears: &mut Hears, to: &Sender, first: &[u8]) -> 
   Ok(Some(id))
 }
 
-/// Only the list keeps our sender, so that the connection ends with a removal or a newer one, also if the device says nothing.
-async fn stays(relay: &Arc<Relay>, hears: &mut Hears, to: Sender, id: Id) {
+/// Only the list keeps our sender, so that the writing ends with a removal or a newer connection. This one then ends as well,
+/// whatever the device still says, or it would keep its place.
+async fn stays(relay: &Arc<Relay>, hears: &mut Hears, to: Sender, id: Id, mut writes: JoinHandle<()>) {
   let Some((number, others)) = relay.comes(id, to.clone()) else {
     let _ = to.try_send(message(NO, &[NOT_IN.as_bytes()]));
+    drop(to);
+    let _ = timeout(TAKES_WITHIN, writes).await;
     return;
   };
   for other in others {
@@ -141,14 +147,23 @@ async fn stays(relay: &Arc<Relay>, hears: &mut Hears, to: Sender, id: Id) {
   }
   let replaced = to.downgrade();
   drop(to);
-  while let Some(heard) = hears.next().await {
-    let Some(to) = replaced.upgrade() else { break };
+  loop {
+    let heard = tokio::select! {
+      heard = hears.next() => heard,
+      _ = &mut writes => break,
+    };
+    let (Some(heard), Some(to)) = (heard, replaced.upgrade()) else {
+      break;
+    };
     if relay.state().here.get(&id).is_none_or(|here| here.number != number) {
       break;
     }
     of_a_device(relay, id, &to, &heard).await;
   }
   relay.goes(id, number);
+  if !writes.is_finished() {
+    let _ = timeout(TAKES_WITHIN, &mut writes).await;
+  }
 }
 
 async fn of_a_device(relay: &Arc<Relay>, id: Id, to: &Sender, heard: &[u8]) {
@@ -158,10 +173,21 @@ async fn of_a_device(relay: &Arc<Relay>, id: Id, to: &Sender, heard: &[u8]) {
   match *kind {
     PASS => {
       let Some((other, rest)) = split::<16>(rest) else { return };
-      let there = relay.state().here.get(&other).map(|there| there.to.clone());
+      let there = relay
+        .state()
+        .here
+        .get(&other)
+        .map(|there| (there.number, there.to.clone()));
       match there {
-        Some(there) => say(&there, message(PASS, &[&id, rest])).await,
-        None => say(to, message(THERE, &[&other, &[0]])).await,
+        // One that takes nothing would hold up each message to it, and with them what comes behind, such as its removal.
+        Some((number, there)) => {
+          if !say(&there, message(PASS, &[&id, rest])).await {
+            relay.goes(other, number);
+          }
+        }
+        None => {
+          say(to, message(THERE, &[&other, &[0]])).await;
+        }
       }
     }
     OFFER => {
@@ -179,13 +205,17 @@ async fn of_a_device(relay: &Arc<Relay>, id: Id, to: &Sender, heard: &[u8]) {
     LET_IN => {
       let Some((guest, rest)) = split::<8>(rest) else { return };
       let Ok(new) = Public::from_bytes(rest) else { return };
-      if guest_of(relay, &guest, &id).is_some() && relay.let_in(&new).is_ok() {
+      let mut is_first = |waits: &mut Waits| waits.answers == id && !std::mem::replace(&mut waits.is_let_in, true);
+      let is_first = relay.state().guests.get_mut(&guest).is_some_and(&mut is_first);
+      if is_first && relay.let_in(&new).is_ok() {
         say(to, message(LET_IN, &[&guest])).await;
       }
     }
     REMOVE => {
-      let Some((gone, _)) = split::<16>(rest) else { return };
-      if relay.remove(&gone).is_ok() && gone != id {
+      let Some((gone, farewell)) = split::<16>(rest) else {
+        return;
+      };
+      if relay.remove(&gone, &id, farewell).is_ok() && gone != id {
         say(to, message(REMOVE, &[&gone])).await;
       }
     }
@@ -214,6 +244,7 @@ async fn joins(relay: &Arc<Relay>, hears: &mut Hears, to: &Sender, first: &[u8])
         Waits {
           to: to.clone(),
           answers,
+          is_let_in: false,
         },
       );
       say(&there, message(GUEST_SAYS, &[&guest, first])).await;
@@ -241,9 +272,11 @@ async fn answers(relay: &Relay, hears: &mut Hears, to: &Sender, code: &str, firs
   let mut heard = first.to_vec();
   loop {
     match lets_in.hears(code, &relay.keys, &heard) {
-      Ok(Then::Say(says)) => say(to, message(JOIN, &[&says])).await,
+      Ok(Then::Say(says)) => drop(say(to, message(JOIN, &[&says])).await),
       Ok(Then::In { last, mut session, new }) => {
-        relay.let_in(&new).map_err(|_| "the relay can't save its list")?;
+        relay
+          .let_in(&new)
+          .map_err(|_| "the relay takes no new device now, and its log says why")?;
         say(to, message(JOIN, &[&last])).await;
         let ours = serde_json::json!({ "relay": STANDARD.encode(relay.keys.public().to_bytes()) });
         for piece in session.seal(ours.to_string().as_bytes()).map_err(|_| WRONG)? {
@@ -260,7 +293,7 @@ async fn answers(relay: &Relay, hears: &mut Hears, to: &Sender, code: &str, firs
   }
 }
 
-/// One that takes nothing any more loses this message, and its session with it. The rest goes on.
-async fn say(to: &Sender, message: Vec<u8>) {
-  let _ = to.send_timeout(message, TAKES_WITHIN).await;
+/// `false` if it takes nothing any more. It loses this message, and its session with it.
+async fn say(to: &Sender, message: Vec<u8>) -> bool {
+  to.send_timeout(message, TAKES_WITHIN).await.is_ok()
 }
