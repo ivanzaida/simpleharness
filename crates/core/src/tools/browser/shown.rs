@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::pages::{
-  AllowedPage, Does, On, PageAnswer, PageNow, PersonHas, Refused, Said, Shot, WhyNot, Within,
+  AllowedPage, Does, On, PageAnswer, PageNow, PersonHas, Refused, Said, Shot, WhyNot, Within, loads_again,
 };
 use simpleharness_link::question::{AskedInPage, Who};
 use simpleharness_link::told;
@@ -813,7 +813,8 @@ impl Hands<'_> {
         let keys = given.text("key")?;
         let Limit { timeout } = given.options()?;
         let pressed = Pressed::read(&keys).map_err(Fault::new)?;
-        if let Some(instead) = pressed.of_the_browser().and_then(instead_beside_the_chat) {
+        let of_the_browser = pressed.of_the_browser().filter(|_| !loads_again(&keys));
+        if let Some(instead) = of_the_browser.map(instead_beside_the_chat) {
           return Err(only_for_the_browser(&keys, instead));
         }
         let within = within(timeout);
@@ -1126,17 +1127,16 @@ fn changes(name: &str) -> bool {
   )
 }
 
-/// `None` for what a window does with the key itself.
-fn instead_beside_the_chat(of: OfTheBrowser) -> Option<&'static str> {
-  Some(match of {
+fn instead_beside_the_chat(of: OfTheBrowser) -> &'static str {
+  match of {
     OfTheBrowser::Back => "Take `shown.goBack()`.",
     OfTheBrowser::Forward => "Take `shown.goForward()`.",
-    OfTheBrowser::LoadAgain => return None,
+    OfTheBrowser::LoadAgain => "Take `shown.press(\"F5\")`.",
     OfTheBrowser::Address => "Take `shown.goto` with an address of the same site, and `browser.show` for any other.",
     OfTheBrowser::NewPage => "Take `browser.show` with the address.",
     OfTheBrowser::OtherPage => "`await browser.shown()` has them all.",
     OfTheBrowser::Close => "Take `shown.close()`.",
-  })
+  }
 }
 
 fn gone_before_it_heard(name: &str) -> Fault {

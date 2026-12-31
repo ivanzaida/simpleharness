@@ -8,6 +8,7 @@ use simpleharness_link::later::{Every, First, Times, When};
 use simpleharness_link::messages::{Ask, News, Reply, TakenOut, Until, With};
 use simpleharness_link::pages::{
   AllowedPage, Does, Happened, On, PageNow, PersonHas, Problem, Refused, Said as PageSaid, Shot, WhyNot, Within,
+  loads_again,
 };
 use simpleharness_link::question::{AskedInPage, Who};
 use simpleharness_link::server::Switches;
@@ -580,5 +581,31 @@ fn message_that_begins_a_chat_says_only_what_was_switched_for_it() {
       Ask::Begin { servers: arrived, .. } => assert_eq!(arrived, servers),
       other => panic!("{other:?}"),
     }
+  }
+}
+
+#[test]
+fn messages_know_which_keys_a_window_loads_a_page_again_by() {
+  for keys in [
+    "F5",
+    "Shift+F5",
+    "Control+Shift+F5",
+    "ControlOrMeta+r",
+    "Meta+Shift+r",
+    "Shift+Control+R",
+  ] {
+    assert!(loads_again(keys), "{keys}");
+  }
+  for keys in [
+    "r",
+    "Shift+r",
+    "Alt+r",
+    "Control+Alt+r",
+    "Control+Meta+r",
+    "Alt+F5",
+    "F6",
+    "Control++",
+  ] {
+    assert!(!loads_again(keys), "{keys}");
   }
 }

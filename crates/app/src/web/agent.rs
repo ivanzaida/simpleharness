@@ -3,6 +3,7 @@ pub mod secrets;
 pub mod trace;
 pub mod words;
 
+use std::pin::pin;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -605,7 +606,13 @@ impl Work {
       return Err(elsewhere(at, &is_at));
     }
     let acting = hands.begins_to_act(free);
-    let tried = self.tries_while_it_is_free(at, plan, free, &is_at).await;
+    let within = match plan.within {
+      Some(_) => limit
+        .since
+        .map_or(limit.within, |since| self.left_of(limit.within, since)),
+      None => COMING,
+    };
+    let tried = self.tries_while_it_is_free(at, plan, free, (&is_at, within)).await;
     self.hears_what_happened(hands, allowed_site);
     drop(acting);
     tried
@@ -621,7 +628,13 @@ impl Work {
     }
   }
 
-  async fn tries_while_it_is_free(&mut self, at: &At, plan: &Plan, free: Free, is_at: &str) -> Result<Tried, WhyNot> {
+  async fn tries_while_it_is_free(
+    &mut self,
+    at: &At,
+    plan: &Plan,
+    free: Free,
+    (is_at, within): (&str, Duration),
+  ) -> Result<Tried, WhyNot> {
     let At { page, hands, .. } = at;
     let is_still_free = || hands.is_still_free(free);
     let found = match plan.aim.clone() {
@@ -665,6 +678,7 @@ impl Work {
       Ok(acts) => acts,
       Err(why) => return Err(WhyNot::Failed(why.into())),
     };
+    let sent_at = self.clock.passed();
     for act in acts {
       if !is_still_free() {
         return Ok(Tried::PersonCame);
@@ -680,32 +694,44 @@ impl Work {
       self.is_waiting(true, None);
       return Err(WhyNot::Unclear);
     }
-    if let Err(NotDone::Never(why)) = page.comes_to_rest().await {
+    if plan.acts.leaves() {
+      let passed = self.clock.passed().saturating_sub(sent_at);
+      self.arrives(at, free, is_at, within.saturating_sub(passed)).await?;
+    } else if let Err(NotDone::Never(why)) = page.comes_to_rest().await {
       return Err(WhyNot::Failed(why));
     }
-    if plan.acts.leaves() {
-      self.arrives(at, plan, free, is_at).await?;
+    // Such as after a file, or a step within the page: then nothing else says that it is over.
+    if is_still_free() && !page.loads().get_untracked() && is_missing(&**page).is_none() {
+      hands.leads_the_page_no_more();
     }
     Ok(Tried::Done)
   }
 
-  async fn arrives(&self, at: &At, plan: &Plan, free: Free, from: &str) -> Result<(), WhyNot> {
-    let within = plan.within.map_or(COMING, |within| Duration::from_millis(within.left));
-    let began = self.clock.passed();
+  async fn arrives(&self, at: &At, free: Free, from: &str, within: Duration) -> Result<(), WhyNot> {
+    let mut over = pin!(self.clock.after(within));
     let still_comes = || at.page.loads().get_untracked() && at.hands.is_still_free(free);
-    if !still_comes() {
-      return Ok(());
+    let mut has_come = false;
+    loop {
+      tokio::select! {
+        biased;
+        rests = at.page.comes_to_rest() => if let Err(NotDone::Never(why)) = rests {
+          return Err(WhyNot::Failed(why));
+        },
+        () = &mut over => break,
+      }
+      // One that loads on and on, such as with a picture that never ends, is there all the same.
+      if has_come || !still_comes() {
+        return Ok(());
+      }
+      has_come = where_it_is(at).await.address != from;
+      tokio::select! {
+        () = self.clock.after(AGAIN) => {}
+        () = &mut over => break,
+      }
     }
-    while still_comes() && self.clock.passed().saturating_sub(began) < within {
-      self.clock.after(AGAIN).await;
-    }
-    // One that loads on and on, such as with a picture that never ends, is there all the same.
-    if still_comes() && where_it_is(at).await.address == from {
-      return Err(WhyNot::Failed(words::STILL_ON_ITS_WAY.into()));
-    }
-    match at.page.comes_to_rest().await {
-      Err(NotDone::Never(why)) => Err(WhyNot::Failed(why)),
-      _ => Ok(()),
+    match still_comes() && where_it_is(at).await.address == from {
+      true => Err(WhyNot::Failed(words::STILL_ON_ITS_WAY.into())),
+      false => Ok(()),
     }
   }
 

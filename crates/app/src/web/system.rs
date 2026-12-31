@@ -22,7 +22,7 @@ use lurq_browser::{
   What as Happens,
 };
 use serde_json::json;
-use simpleharness_link::pages::Refused;
+use simpleharness_link::pages::{Refused, loads_again};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::browser::{Chosen, Given};
 use simpleharness_ui::clock::Clock;
@@ -690,6 +690,7 @@ impl Shown {
         return Err(NotDone::ByPerson);
       }
       inside.begins();
+      led.heard.hands().leads_the_page();
       leads(&led);
       // Answered only once the browser has heard of it, or it would be taken to rest already.
       let _ = led.page.cdp("Page.getNavigationHistory", json!({})).await;
@@ -782,23 +783,27 @@ impl Page for Shown {
   }
 
   fn go(&self, address: &Url) {
+    self.hands().leads_the_page_no_more();
     self.led.goes_there(address);
   }
 
   // Where it can go nowhere, the engine does nothing and tells nobody, and what is covered would stay so.
   fn back(&self) {
     if self.can_go_back().get_untracked() {
+      self.hands().leads_the_page_no_more();
       self.led.back();
     }
   }
 
   fn forward(&self) {
     if self.can_go_forward().get_untracked() {
+      self.hands().leads_the_page_no_more();
       self.led.forward();
     }
   }
 
   fn load_again(&self) {
+    self.hands().leads_the_page_no_more();
     match self.led.heard.missing_address() {
       // Loaded again as it was, a form would be sent once more, and nobody knows whether it has come the first time.
       Some(address) if !address.is_empty() => self.led.goes_to(&address),
@@ -819,6 +824,7 @@ impl Page for Shown {
   }
 
   fn stop(&self) {
+    self.hands().leads_the_page_no_more();
     self.led.page.stop();
   }
 
@@ -831,6 +837,7 @@ impl Page for Shown {
   }
 
   fn sign_out(&self) {
+    self.hands().leads_the_page_no_more();
     let address = self.led.heard.address.get_untracked();
     let Ok(site) = Site::of(&address) else { return };
     let here = Sites::Site(site.clone());
@@ -905,21 +912,6 @@ impl Page for Shown {
   fn leads_the_focus_back(&self) {
     self.runtime.spawn(self.inside.clone().leads_the_focus_back());
   }
-}
-
-/// The browser is told of keys only what a page may know, and would send a form once more.
-fn loads_again(keys: &str) -> bool {
-  matches!(
-    &*keys.to_ascii_lowercase(),
-    "f5"
-      | "control+f5"
-      | "shift+f5"
-      | "control+r"
-      | "controlormeta+r"
-      | "meta+r"
-      | "control+shift+r"
-      | "shift+control+r"
-  )
 }
 
 const ALL: lurq::node::dimension::Dimension = lurq::node::dimension::Dimension::Pct(100.0);

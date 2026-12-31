@@ -339,6 +339,14 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       },
     ),
     (
+      json!([1, "press", ["Meta+Shift+r"]]),
+      Does::Press {
+        on: None,
+        keys: "Meta+Shift+r".into(),
+        within: None,
+      },
+    ),
+    (
       json!([1, "goBack", [{"timeout": 15_000, "waitUntil": "load"}]]),
       Does::GoBack {
         within: Some(Within::new(15_000)),
@@ -384,8 +392,8 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
     window.says(asked.call, done(HOME)).await;
   }
   let said = said(calls).await;
-  assert_eq!(said[..17], ["null"; 17]);
-  assert_eq!(said[17..], ["[]", AT_HOME]);
+  assert_eq!(said[..18], ["null"; 18]);
+  assert_eq!(said[18..], ["[]", AT_HOME]);
 }
 
 #[tokio::test]
@@ -415,6 +423,11 @@ async fn browser_pane_says_what_to_do_instead_of_what_is_only_for_hidden_pages()
     (json!([1, "press", ["Alt+ArrowLeft"]]), "Take `shown.goBack()`."),
     (json!([1, "press", [3, "Alt+ArrowRight"]]), "Take `shown.goForward()`."),
     (json!([1, "press", ["Control+l"]]), "Take `shown.goto` with an address"),
+    (json!([1, "press", ["Alt+d"]]), "Take `shown.goto` with an address"),
+    (
+      json!([1, "press", ["Control+1"]]),
+      "`await browser.shown()` has them all.",
+    ),
     (
       json!([1, "press", ["Control+t"]]),
       "Take `browser.show` with the address.",

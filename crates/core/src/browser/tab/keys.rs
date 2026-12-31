@@ -262,10 +262,13 @@ impl Pressed {
       (ALT, "ArrowLeft") | (META, "BracketLeft") if !has_shift => OfTheBrowser::Back,
       (ALT, "ArrowRight") | (META, "BracketRight") if !has_shift => OfTheBrowser::Forward,
       (0 | CONTROL, "F5") | (CONTROL | META, "KeyR") => OfTheBrowser::LoadAgain,
-      (CONTROL | META, "KeyL") if !has_shift => OfTheBrowser::Address,
+      (CONTROL | META, "KeyL") | (ALT, "KeyD" | "Home") if !has_shift => OfTheBrowser::Address,
       (CONTROL | META, "KeyT" | "KeyN") => OfTheBrowser::NewPage,
       (CONTROL, "Tab" | "PageUp" | "PageDown") => OfTheBrowser::OtherPage,
-      (CONTROL | META, "KeyW") | (CONTROL, "F4") => OfTheBrowser::Close,
+      (CONTROL | META, place) if !has_shift && place.starts_with("Digit") && place != "Digit0" => {
+        OfTheBrowser::OtherPage
+      }
+      (CONTROL | META, "KeyW") | (CONTROL | ALT, "F4") => OfTheBrowser::Close,
       _ => return None,
     })
   }
@@ -363,6 +366,11 @@ mod tests {
       ("Control+Shift+R", OfTheBrowser::LoadAgain),
       ("ControlOrMeta+r", OfTheBrowser::LoadAgain),
       ("Control+l", OfTheBrowser::Address),
+      ("Alt+d", OfTheBrowser::Address),
+      ("Control+1", OfTheBrowser::OtherPage),
+      ("Meta+9", OfTheBrowser::OtherPage),
+      ("Meta+Shift+r", OfTheBrowser::LoadAgain),
+      ("Alt+F4", OfTheBrowser::Close),
       ("Control+T", OfTheBrowser::NewPage),
       ("Meta+n", OfTheBrowser::NewPage),
       ("Control+Shift+Tab", OfTheBrowser::OtherPage),
@@ -380,6 +388,10 @@ mod tests {
       "Control+f",
       "Control+k",
       "Control+Enter",
+      "Control+0",
+      "1",
+      "Alt+1",
+      "Alt+Shift+d",
       "Tab",
       "Shift+Tab",
       "r",

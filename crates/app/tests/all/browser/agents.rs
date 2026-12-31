@@ -7,7 +7,7 @@ use serde_json::json;
 use simpleharness::closing;
 use simpleharness::known::OpenChat;
 use simpleharness::place::Place;
-use simpleharness::web::agent::hands::REST;
+use simpleharness::web::agent::hands::{REST, Shared};
 use simpleharness::web::rules::Whose;
 use simpleharness::web::{Act, Leaves, Missing, NotDone, Page, Spot};
 use simpleharness_link::approval::{Approval, Decision, FileChange, Part};
@@ -1212,6 +1212,22 @@ fn browser_agent_waits_for_a_page_that_takes_long_to_come() {
   assert!(stage.clock.passed() - began >= Duration::from_secs(3));
   assert_eq!(page.take_done().len(), 1, "it is not sent there a second time");
 
+  // Its time goes on also while the page has not come to rest once.
+  page.stirs(true);
+  let began = stage.clock.passed();
+  let answer = window.does((number, IMPORT), goes.clone());
+  assert!(
+    matches!(&answer, Err(WhyNot::Failed(why)) if why.contains("has not come yet")),
+    "{answer:?}"
+  );
+  let passed = stage.clock.passed() - began;
+  assert!(
+    (Duration::from_secs(3)..Duration::from_secs(5)).contains(&passed),
+    "{passed:?}"
+  );
+  page.stirs(false);
+  page.take_done();
+
   let call = window.asks(&who("Codex"), Some((number, IMPORT)), goes);
   window.screen.until("it is sent there", |screen| {
     screen.wait(Duration::from_millis(20));
@@ -1221,6 +1237,43 @@ fn browser_agent_waits_for_a_page_that_takes_long_to_come() {
   page.goes_by_itself_to("http://localhost:8080/fares");
   page.is_loading(false);
   assert_eq!(done(window.answers(call)).address, url("http://localhost:8080/fares"));
+}
+
+#[test]
+fn browser_agent_leads_no_page_of_yours_away_by_what_comes_after_the_call() {
+  let own = "http://localhost:8080";
+  for ends in ["takes over", "keeps it", "is given up"] {
+    let stage = codex_works_with(IMPORT);
+    let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
+    page.hands().shares(Shared::OnlyAt(own.into()));
+    page.is_loading(true);
+    let goes = Does::GoTo {
+      address: "/sign-in".into(),
+      within: None,
+    };
+    let call = window.asks(&who("Codex"), Some((number, IMPORT)), goes);
+    window.screen.until("it is sent there", |screen| {
+      screen.wait(Duration::from_millis(20));
+      !page.take_done().is_empty()
+    });
+    match ends {
+      "takes over" => page.hands().takes_over(true),
+      "keeps it" => page.hands().shares(Shared::Not),
+      _ => {
+        stage.tells(&News::LeavePage(call));
+        window.screen.until("it is given up", |_| !page.hands().is_acting());
+      }
+    }
+    page.goes_by_itself_to("http://localhost:8080/sign-in/2");
+    page.goes_by_itself_to(OFFICE);
+    let at = page.address().get_untracked();
+    assert_eq!(at, "http://localhost:8080/sign-in/2", "{ends}");
+    assert_eq!(page.hands().is_shared(), ends != "keeps it", "{ends}");
+    // Now it is the person who goes there.
+    page.goes_by_itself_to(OFFICE);
+    assert_eq!(page.address().get_untracked(), OFFICE, "{ends}");
+    assert!(!page.hands().is_shared(), "{ends}");
+  }
 }
 
 #[test]

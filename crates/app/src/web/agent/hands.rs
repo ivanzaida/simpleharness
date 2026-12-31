@@ -33,6 +33,9 @@ pub struct Hands {
   were_an_agents_last: AtomicBool,
   an_agent_has_led_the_focus_away: AtomicBool,
   acting: Mutex<Option<u64>>,
+  /// The site that a page of the person may not leave until it has come to where an agent has sent it. A redirect can come long after
+  /// the act was given up, and nothing says that it is one.
+  leads_within: Mutex<Option<String>>,
   trace: Mutex<Trace>,
   pub secrets: Secrets,
   pub one_agent_at_a_time: tokio::sync::Mutex<()>,
@@ -219,6 +222,7 @@ impl Hands {
       were_an_agents_last: AtomicBool::new(false),
       an_agent_has_led_the_focus_away: AtomicBool::new(false),
       acting: Mutex::default(),
+      leads_within: Mutex::default(),
       trace: Mutex::new(trace),
       secrets: Secrets::default(),
       one_agent_at_a_time: tokio::sync::Mutex::default(),
@@ -428,20 +432,39 @@ impl Hands {
 
   pub fn may_go_to(&self, address: &str) -> bool {
     let Some(site) = site_of(address) else { return true };
+    let is_acting = self.is_acting();
+    let is_led_elsewhere = lock(&self.leads_within).take_if(|own| *own != site).is_some();
     let is_kept = self.truth.look(|kept| match &kept.shared {
       Shared::OnlyAt(own) => *own != site,
       _ => false,
     });
-    if is_kept {
-      if self.is_acting() {
+    if is_kept || is_led_elsewhere {
+      if is_acting || is_led_elsewhere {
         self.trace().refuses(Refused::Site(site));
         return false;
       }
       // Before it is there: nothing of that site is for an agent.
       self.shares(Shared::Not);
     }
+    if is_acting {
+      self.leads_the_page();
+    }
     self.trace().goes_to(address);
     true
+  }
+
+  pub fn leads_the_page(&self) {
+    let own = self.truth.look(|kept| match &kept.shared {
+      Shared::OnlyAt(own) => Some(own.clone()),
+      _ => None,
+    });
+    if own.is_some() {
+      *lock(&self.leads_within) = own;
+    }
+  }
+
+  pub fn leads_the_page_no_more(&self) {
+    *lock(&self.leads_within) = None;
   }
 
   pub fn is_at(&self, address: &str) {

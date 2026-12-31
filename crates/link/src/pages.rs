@@ -55,7 +55,7 @@ pub enum Does {
     #[serde(default)]
     within: Option<Within>,
   },
-  /// One step through what the page has shown. A form that has led to a page is not sent again for it.
+  /// A form that has led to a page is not sent again for it.
   GoBack {
     #[serde(default)]
     within: Option<Within>,
@@ -109,6 +109,19 @@ impl Within {
   pub fn new(left: u64) -> Self {
     Self { left, runs: false }
   }
+}
+
+/// Of [`Does::Press`]: the window does this itself, for the browser is told of keys only what a page may know, and would send a form
+/// once more.
+pub fn loads_again(keys: &str) -> bool {
+  let keys = keys.to_ascii_lowercase();
+  let mut held: Vec<&str> = keys.split('+').collect();
+  let key = held.pop();
+  held.retain(|held| *held != "shift");
+  matches!(
+    (key, &held[..]),
+    (Some("f5"), [] | ["control" | "controlormeta"]) | (Some("r"), ["control" | "controlormeta" | "meta"])
+  )
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

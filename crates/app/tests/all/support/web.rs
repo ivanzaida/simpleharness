@@ -545,6 +545,9 @@ impl Page for PlayedPage {
       if !hands.is_acting() {
         return Err(NotDone::ByPerson);
       }
+      if matches!(act, Act::Leave(_)) {
+        hands.leads_the_page();
+      }
       lock(&done).push(act);
       Ok(())
     });

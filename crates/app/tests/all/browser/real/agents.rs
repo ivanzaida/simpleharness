@@ -959,6 +959,62 @@ fn browser_real_agent_stays_at_the_site_of_a_page_that_is_yours() {
 }
 
 #[test]
+fn browser_real_agent_leads_no_page_of_yours_away_by_a_late_redirect() {
+  let _one = one_at_a_time();
+  for takes_over in [true, false] {
+    let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+    let other = Site::new();
+    let mut real = Real::shows(&stage, &folder, &site.page("/import"));
+    let own = real.site.clone();
+    real.page().hands().shares(Shared::OnlyAt(own.clone()));
+    let goes = goes_to(&format!("/slowly?1500,{}", other.address()));
+    let call = real.own.asks(&who("Codex"), Some((real.number, &own)), goes);
+    let is_asked = |site: &Site| site.asked().iter().any(|asked| asked.contains("/slowly"));
+    real.until("the server is asked", |_| is_asked(&site));
+    match takes_over {
+      true => real.own.screen.click("browser-take-over"),
+      false => stage.tells(&News::LeavePage(call)),
+    }
+    real.until("nothing is on its way any more", |real| {
+      let page = real.page();
+      !page.hands().is_acting() && !page.loads().get_untracked()
+    });
+    real.rests();
+    assert_eq!(other.asked(), [""; 0], "{takes_over}");
+    let page = real.page();
+    assert_eq!(page.address().get_untracked(), site.page("/import"), "{takes_over}");
+    assert!(page.hands().is_shared(), "{takes_over}");
+
+    page.go(&Url::parse(&other.page("/fares")).unwrap());
+    real.until("the person can go there", |real| {
+      real.page().title().get_untracked() == "Fares"
+    });
+    assert!(!real.page().hands().is_shared());
+    drop((page, real));
+    has_ended(folder.path());
+  }
+}
+
+#[test]
+fn browser_real_agent_waits_for_a_slow_page_no_longer_than_it_wants() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/import"));
+  let goes = |after: u64, within: u64| Does::GoTo {
+    address: format!("/slowly?{after},"),
+    within: Some(Within::new(within)),
+  };
+  let now = real.is_done(goes(700, 60_000));
+  assert_eq!(now.title, "Slowly");
+  let answer = real.does(goes(5_000, 1_000));
+  assert!(
+    matches!(&answer, Err(WhyNot::Failed(why)) if why.contains("has not come yet")),
+    "{answer:?}"
+  );
+  drop(real);
+}
+
+#[test]
 fn browser_real_agent_leaves_a_page_that_did_not_come() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());

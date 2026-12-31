@@ -713,6 +713,9 @@ mod tests {
       ("Alt+ArrowLeft", "Take `page.evaluate(() => history.back())`"),
       ("Alt+ArrowRight", "Take `page.evaluate(() => history.forward())`"),
       ("F5", "Take `page.goto` with the same address."),
+      ("Meta+Shift+r", "Take `page.goto` with the same address."),
+      ("Alt+d", "Take `page.goto` with the address."),
+      ("Control+1", "`browser.pages()` has them all."),
       ("Control+t", "Take `browser.newPage()`."),
       ("Control+w", "Take `page.close()`."),
     ] {
