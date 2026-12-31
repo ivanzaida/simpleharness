@@ -28,6 +28,8 @@ KEPT = LOCAL / "simpleharness-tests"
 MENU = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/simpleharness.lnk"
 BUILDS = {"old": "1.0.0", "new": "2.0.0", "again": "2.0.0"}
 PROGRAMS = [name for name in build.NAMES if name.endswith(".exe")]
+REMOTE = "simpleharness-remote.exe"  # it has no window that could be closed, so the installer ends it
+RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 FAILED = 1603
 INSTALLED = 5  # INSTALLSTATE_DEFAULT
 IN_SCRIPT, NO_WAIT, PROGRAM_IN_FOLDER, ERROR = 0x400, 0xC0, 34, 19
@@ -313,6 +315,16 @@ class Installing(Package):
         self.assertEqual(subprocess.run(told["UninstallString"] + " /quiet", timeout=300).returncode, 0)
         self.assert_gone()
 
+    def test_removal_takes_the_start_at_the_sign_in_with_it(self):
+        self.install("old")
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN) as key:
+            winreg.SetValueEx(key, "simpleharness-remote", 0, winreg.REG_SZ, "made up")
+            self.install("new")
+            self.assertEqual(winreg.QueryValueEx(key, "simpleharness-remote")[0], "made up")
+            self.remove("new")
+            with self.assertRaises(FileNotFoundError):
+                winreg.QueryValueEx(key, "simpleharness-remote")
+
     def test_update_in_the_usual_folder(self):
         self.install("old")
         self.install("new")
@@ -359,7 +371,7 @@ class WhileItRuns(Package):
     def test_nothing_changes_while_a_program_runs(self):
         folder = LOCAL / "Größe" / "simpleharness"
         self.install("old", folder)
-        for program in PROGRAMS:
+        for program in (each for each in PROGRAMS if each != REMOTE):
             running = self.work(folder, program)
             for what, order in (("update", lambda: self.install("new", wants=FAILED)), ("again", lambda: self.install("old", ui="/passive", wants=FAILED)),
                                 ("remove", lambda: self.remove("old", wants=FAILED))):
@@ -371,6 +383,19 @@ class WhileItRuns(Package):
             self.let_it_end(running)
         self.install("new")
         self.assert_whole("new", folder)
+
+    def test_connection_to_the_relay_makes_room_unless_another_program_runs(self):
+        self.install("old")
+        remote = self.work(USUAL, REMOTE)
+        runner = subprocess.Popen([USUAL / "simpleharness-runner.exe", "work"])
+        time.sleep(1)
+        self.install("new", wants=FAILED)
+        self.assertIsNone(remote.poll())
+        runner.kill()
+        runner.wait(10)
+        self.install("new")
+        self.assertIsNotNone(remote.poll())
+        self.assert_whole("new")
 
     def test_program_that_starts_after_the_look_keeps_the_old_version_whole(self):
         for program in PROGRAMS:

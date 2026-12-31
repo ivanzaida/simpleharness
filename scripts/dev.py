@@ -637,10 +637,14 @@ def prove(*args):
     sys.exit(proving.wait())
 
 
-def practice_runners():
+def practising(program):
     """A test has some too, each with a folder of its own."""
     folder = os.path.normcase(PRACTICE_DATA)  # also after a move, for it lies there where the data are
-    return [pid for pid, line in system.processes(PRACTICE_RUNNER).items() if re.search(re.escape(folder) + r'(["\s]|$)', os.path.normcase(line))]
+    return [pid for pid, line in system.processes(program).items() if re.search(re.escape(folder) + r'(["\s]|$)', os.path.normcase(line))]
+
+
+def practice_runners():
+    return practising(PRACTICE_RUNNER)
 
 
 def practice_data():
@@ -687,6 +691,8 @@ def stop():
         if any(pid in system.processes(window) for window in (APP, HANDBOOK)):  # a number can belong to another program by now
             end(pid)
         APP_STATE.unlink()
+    for pid in practising(PRACTICE_RUNNER.with_name(f"{OWN}-remote{system.EXE}")):  # it would start another runner
+        end(pid)
     for pid in practice_runners():  # what it has started ends with it
         end(pid)
     ends = time.time() + 10
@@ -852,7 +858,8 @@ def open_copy(copies, *programs, symbol=None):
 
 
 def open_app():
-    still_run = open_copy(TARGET / "open", OWN, f"{OWN}-runner", f"{OWN}-pdf", f"{OWN}-hands", symbol=ROOT / "designs/icon/256.png")
+    programs = [OWN, *(f"{OWN}-{name}" for name in ("runner", "pdf", "hands", "remote"))]
+    still_run = open_copy(TARGET / "open", *programs, symbol=ROOT / "designs/icon/256.png")
     print("open: the window is open")
     if f"{OWN}-runner" in still_run:
         print("open: the runner of an earlier copy still works, so this window uses that one. It ends once nothing runs and no window is open")

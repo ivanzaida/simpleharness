@@ -10,7 +10,7 @@ use futures_util::future::BoxFuture;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply};
 use simpleharness_link::pages::WhyNot;
-use simpleharness_link::runner::{Runner, RunnerError};
+use simpleharness_link::runner::{Runner, RunnerError, Talk};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::FailureKind;
@@ -257,6 +257,16 @@ fn why(error: &RunnerError) -> Told {
   }
 }
 
+fn why_elsewhere(error: &RunnerError) -> Told {
+  match error {
+    RunnerError::OtherVersion { name, version } | RunnerError::NewerVersion { name, version } => {
+      told!("device.other_version", name, version, own = Messages::VERSION)
+    }
+    RunnerError::NotStarted { why, .. } => why.clone(),
+    other => why(other),
+  }
+}
+
 /// The task ends with its window. Whoever finds none any more only waits for that.
 async fn window(known: &Weak<Inner>) -> Known {
   match known.upgrade() {
@@ -288,12 +298,15 @@ impl Runs {
 
 struct NotReached {
   why: Told,
-  is_older: bool,
+  looks_again: bool,
 }
 
 impl From<Told> for NotReached {
   fn from(why: Told) -> Self {
-    Self { why, is_older: false }
+    Self {
+      why,
+      looks_again: false,
+    }
   }
 }
 
@@ -334,7 +347,7 @@ async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
         set(&known.0.connection, Connection::Starting);
         by_itself = false;
       }
-      Err(NotReached { why, is_older }) => {
+      Err(NotReached { why, looks_again }) => {
         // From a press that came before anybody could see that it is gone.
         let _ = again.notified().now_or_never();
         shows(Connection::Gone { why }).await;
@@ -347,7 +360,7 @@ async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
           .send_modify(|times| *times += 1);
         by_itself = tokio::select! {
           () = again.notified() => false,
-          () = clock.after(LOOKS_AGAIN), if is_older => true,
+          () = clock.after(LOOKS_AGAIN), if looks_again => true,
         };
         if !by_itself {
           runs.ends.clear();
@@ -369,9 +382,16 @@ async fn reach(
       return Err(told!("runner.keeps_stopping").into());
     }
     let reached = Link::<Messages>::open(runner).await;
-    let (link, mut heard) = reached.map_err(|error| NotReached {
-      why: why(&error),
-      is_older: matches!(error, RunnerError::OtherVersion { .. }),
+    let (link, mut heard) = reached.map_err(|error| match runner.is_on_this_computer() {
+      true => NotReached {
+        why: why(&error),
+        looks_again: matches!(error, RunnerError::OtherVersion { .. }),
+      },
+      // It comes back by itself, as does the relay between the two.
+      false => NotReached {
+        why: why_elsewhere(&error),
+        looks_again: true,
+      },
     })?;
     runs.last += 1;
     let here = Here {
@@ -434,6 +454,9 @@ async fn read(known: &Weak<Inner>) -> Result<Option<Kept>, Option<No>> {
     let known = window(known).await;
     if known.remembered().is_read.get_untracked() {
       return Ok(None);
+    }
+    if known.elsewhere().is_some() {
+      return Ok(Some(Kept::default()));
     }
     asking(&known, Ask::Remembered)
   };
@@ -558,10 +581,12 @@ fn hear(known: &Known, all: Vec<News>) {
   if let Some(usage) = usage {
     super::usage::told(known, usage);
   }
-  if let Some(update) = update {
+  // Another computer is updated, and its data are moved, in a window that is open there.
+  let is_here = known.elsewhere().is_none();
+  if let Some(update) = update.filter(|_| is_here) {
     set(&inner.update, Arc::new(update));
   }
-  if let Some(storage) = storage {
+  if let Some(storage) = storage.filter(|_| is_here) {
     set(&inner.storage, Some(Arc::new(storage)));
   }
   if let Some(crash) = crash {

@@ -36,7 +36,7 @@ class Install(unittest.TestCase):
         (self.root / "designs/icon/256.png").write_bytes(b"icon")
         release = self.root / "target/release"
         release.mkdir(parents=True)
-        for suffix in ("", "-runner", "-pdf", "-hands"):
+        for suffix in ("", "-runner", "-pdf", "-hands", "-remote"):
             (release / f"simpleharness{suffix}.exe").write_bytes(b"program")
         for name in LICENCES:
             shutil.copyfile(ROOT / name, self.root / name)

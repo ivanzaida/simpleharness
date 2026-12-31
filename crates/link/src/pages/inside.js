@@ -576,6 +576,12 @@
     return { out, controls, isCut };
   };
 
+  let told = [];
+  const tell = (element, kind, name) => {
+    const given = number(element, kind, name);
+    told.push([given, kind, cut(name, LONGEST_NAME)]);
+    return given;
+  };
   const describe = ({ element, kind, name, opens }) => {
     const words = name && !opens ? ` ${quoted(name, LONGEST_NAME)}` : "";
     const other = id(element) || attribute(element, "name") || attribute(element, "data-testid") || "";
@@ -583,7 +589,7 @@
     const state = stateOf(element, kind);
     if (isCovered(element)) state.push("covered");
     const stands = state.length ? ` ${state.join(", ")}` : "";
-    return `[${number(element, kind, name)} ${kind}${words}${called}${placeOf(element)}${stands}]`;
+    return `[${tell(element, kind, name)} ${kind}${words}${called}${placeOf(element)}${stands}]`;
   };
   const whole = () => look(bodyOf(document) ?? topOf(document));
 
@@ -670,13 +676,13 @@
     return point !== undefined && !takes(element, inFront(point.x, point.y));
   };
 
-  const fault = (ours, theirs = "", again = false) => ({ fault: { ours, theirs, again } });
+  const fault = (ours, theirs = "", again = false) => ({ fault: { ours, theirs, again }, names: told, next });
   const named = (elements) => {
     const lines = elements.slice(0, FEW).map((element) => {
       const kind = kindOf(element);
       if (kind) return describe({ element, kind, name: nameOf(element, kind), opens: false });
       const name = wordsOf(element);
-      return `[${number(element, localName(element), name)} ${localName(element)} ${quoted(name, LONGEST_NAME)}]`;
+      return `[${tell(element, localName(element), name)} ${localName(element)} ${quoted(name, LONGEST_NAME)}]`;
     });
     const more = elements.length - lines.length;
     return lines.join("\n") + (more > 0 ? `\nand ${more} more` : "");
@@ -771,13 +777,17 @@
       if (!then) {
         return fault(`No control had the number ${target} the last time you looked. Call ${call("look()")} and take one from there.`);
       }
+      const isFromAnother = `The number ${target} is from another page than the one that is open now.`;
+      const how = "Take a number from below, or look again.";
+      // The agent may not know what stands at another site, not even what a control there was called.
+      if (!one && was.site && was.site !== location.origin) return fault(`${isFromAnother} ${how}`, nearest(""));
       const like = whole().controls.filter((now) => signature(now.kind, now.name) === signature(then.kind, then.name));
       const what = `${target} was ${then.kind}${then.name ? ` ${quoted(then.name, LONGEST_NAME)}` : ""}.`;
       const now = like.length ? `Like it now:\n${like.slice(0, FEW).map(describe).join("\n")}` : nearest(`${then.kind} ${then.name}`);
       const why = one
         ? `What had the number ${target} is no longer in the page, which has built itself anew.`
-        : `The number ${target} is from another page than the one that is open now.`;
-      return fault(`${why} Take a number from below, or look again.`, `${what} ${now}`, one !== undefined);
+        : isFromAnother;
+      return fault(`${why} ${how}`, `${what} ${now}`, one !== undefined);
     }
     const found = findAll(target);
     if (!found) return fault(`\`${target}\` is no selector that is known here. ${SELECTORS}`);
@@ -974,6 +984,7 @@
       besideTheChat?.knows(typed);
       keepSecrets();
       next = Math.max(next, first);
+      told = [];
       return next;
     },
     look(target, was) {
