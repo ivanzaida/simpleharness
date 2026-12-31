@@ -594,7 +594,10 @@ impl Chat {
     entry.thinking_since = thinking_since;
     let begun = state.append(entry);
     let stop = CancellationToken::new();
-    state.turn = Some(Running::new(begun, &by, stop.clone()));
+    state.turn = Some(Running {
+      tries_again: reason == Reason::TryAgain,
+      ..Running::new(begun, &by, stop.clone())
+    });
     // The keeper is there as long as the chat is not gone.
     let begin = Begin {
       begun,
@@ -706,7 +709,8 @@ impl Chat {
 
   /// Then it changes nothing about a plan that the person waits for.
   pub fn is_no_word_of_the_person(&self, waiting: u64) -> bool {
-    matches!(self.shared.state().queue.reason(waiting), Reason::Plan | Reason::Script)
+    let reason = self.shared.state().queue.reason(waiting);
+    matches!(reason, Reason::Plan | Reason::AllowedPlan | Reason::Script)
   }
 
   pub fn hold_back(&self) {
@@ -744,8 +748,9 @@ impl Chat {
     }
   }
 
+  /// One of an agent counts as not allowed. What it plans with the yes of the person goes through [`Self::plans`].
   pub async fn plan(&self, to_plan: ToPlan, now: &ZonedDateTime) -> Result<Planned, ChatError> {
-    self.shared.plan(to_plan, now).await
+    self.shared.plan(to_plan, false, now).await
   }
 
   pub(crate) fn look_back(&self) -> LookBack {

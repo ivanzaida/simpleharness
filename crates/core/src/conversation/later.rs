@@ -5,7 +5,7 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
-use simpleharness_link::chat::{Begun, ChatId, Message, Picture};
+use simpleharness_link::chat::{Begun, ChatId, Entry, Message, Picture, What};
 use simpleharness_link::later::{OneOf, Planned, PlannedBy, Times, When};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::told;
@@ -49,6 +49,8 @@ pub(super) struct Origin {
   pub was_for: Option<u64>,
   #[serde(default)]
   pub is_missed: bool,
+  #[serde(default)]
+  pub is_allowed: bool,
 }
 
 impl Origin {
@@ -86,6 +88,9 @@ pub(super) struct Plan {
   letter: Letter,
   #[serde(default)]
   agent: Option<String>,
+  /// By the person. `false` also for one that a runner before this one has kept without.
+  #[serde(default)]
+  is_allowed: bool,
   newest_entry: u64,
   rule: Rule,
   done: Option<Time>,
@@ -105,6 +110,7 @@ impl Plan {
       newest_entry: self.newest_entry,
       was_for: at.map(|(time, _)| time.millis()),
       is_missed,
+      is_allowed: self.is_allowed,
     };
     Letter {
       planned: Some(origin),
@@ -322,7 +328,7 @@ impl State {
     changed
   }
 
-  fn plan(&mut self, to_plan: ToPlan, now: &ZonedDateTime) -> Result<Planned, ChatError> {
+  fn plan(&mut self, to_plan: ToPlan, is_allowed: bool, now: &ZonedDateTime) -> Result<Planned, ChatError> {
     self.can_be_saved()?;
     if self.later.plans.len() >= MOST {
       return Err(ChatError::TooManyPlanned);
@@ -342,6 +348,7 @@ impl State {
         number,
         letter,
         agent,
+        is_allowed,
         newest_entry,
         rule,
         done,
@@ -440,9 +447,9 @@ impl Shared {
     self.timetable().set(self.chat, upcoming);
   }
 
-  pub async fn plan(&self, to_plan: ToPlan, now: &ZonedDateTime) -> Result<Planned, ChatError> {
+  pub async fn plan(&self, to_plan: ToPlan, is_allowed: bool, now: &ZonedDateTime) -> Result<Planned, ChatError> {
     let (planned, version) = self.change(|state| {
-      let planned = state.plan(to_plan, now)?;
+      let planned = state.plan(to_plan, is_allowed, now)?;
       Ok::<_, ChatError>((planned, state.later.version))
     })?;
     let kept = self.later_saved(version).await;
@@ -451,6 +458,14 @@ impl Shared {
       self.change(|state| state.change_later(|later| later.remove(planned.number)));
     }
     kept.map(|()| planned)
+  }
+
+  async fn is_begun_by_the_person(&self, turn: u64, tries_again: bool) -> Result<bool, ChatError> {
+    let chat = self.chat;
+    let looked = self
+      .store
+      .read(move |look| is_begun_by_the_person(look, chat, turn, tries_again));
+    Ok(looked.await?)
   }
 
   async fn later_saved(&self, version: u64) -> Result<(), ChatError> {
@@ -632,10 +647,23 @@ impl Plans {
     Self(Arc::downgrade(chat))
   }
 
-  pub async fn plan(&self, text: String, rule: Rule, now: &ZonedDateTime) -> Result<Planned, ChatError> {
+  /// Without `said_yes` nobody was asked, as in Autopilot. Then it counts as allowed in a turn that a message of the person has
+  /// begun, and an agent that plans one message after the other gets no further than without them.
+  pub async fn plan(
+    &self,
+    text: String,
+    rule: Rule,
+    said_yes: bool,
+    now: &ZonedDateTime,
+  ) -> Result<Planned, ChatError> {
     let chat = self.0.upgrade().ok_or(ChatError::Gone)?;
-    let by = chat.state().turn.as_ref().map(|turn| turn.by.clone());
-    let by = by.ok_or(ChatError::Gone)?;
+    let turn = chat
+      .state()
+      .turn
+      .as_ref()
+      .map(|turn| (turn.by.clone(), turn.begun, turn.tries_again));
+    let (by, begun, tries_again) = turn.ok_or(ChatError::Gone)?;
+    let is_allowed = said_yes || chat.is_begun_by_the_person(begun, tries_again).await?;
     let message = Message {
       text,
       images: Vec::new(),
@@ -648,7 +676,7 @@ impl Plans {
       rule,
       agent,
     };
-    chat.plan(to_plan, now).await
+    chat.plan(to_plan, is_allowed, now).await
   }
 
   pub fn all(&self) -> Vec<Planned> {
@@ -668,6 +696,25 @@ impl Plans {
     let taken_out = chat.take_planned_out(number).await?;
     Ok(taken_out.map_or(TakenBack::NotThere, |_| TakenBack::Planned(planned.into())))
   }
+}
+
+/// A turn that tries again is begun by what has begun the one before it.
+fn is_begun_by_the_person(look: &Connection, chat: ChatId, turn: u64, tries_again: bool) -> rusqlite::Result<bool> {
+  let before = "SELECT entry FROM chat_entries WHERE chat = ? AND number < ? ORDER BY number DESC";
+  let mut find = look.prepare_cached(before)?;
+  let mut rows = find.query(params![sql(chat), sql(turn)])?;
+  let mut is_right_before_a_turn = !tries_again;
+  while let Some(row) = rows.next()? {
+    let entry = serde_json::from_str::<Entry>(row.get_ref(0)?.as_str()?).ok();
+    let planned_by = entry.as_ref().and_then(|entry| entry.planned_by.as_ref());
+    match entry.as_ref().map(|entry| &entry.what) {
+      Some(What::Begun(_)) => is_right_before_a_turn = true,
+      Some(What::Said(_)) if is_right_before_a_turn => return Ok(planned_by.is_none()),
+      Some(What::SentBy { .. } | What::Woken(_) | What::Checked(_)) if is_right_before_a_turn => return Ok(false),
+      _ => is_right_before_a_turn = false,
+    }
+  }
+  Ok(false)
 }
 
 pub(super) fn save(change: &Transaction, chat: ChatId, new: &ToSave) -> rusqlite::Result<()> {
