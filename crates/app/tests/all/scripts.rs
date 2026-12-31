@@ -565,7 +565,7 @@ fn script_that_the_person_starts_is_their_message_with_one_folded_line_below() {
     assert!(!all.contains(hidden), "{hidden}: {all}");
   }
   let link = format!("script-{file}-file");
-  let mut last = below;
+  let mut last = screen.bounds(&line);
   for id in [&picture, &link, &format!("script-{markdown}-reply"), &reason] {
     let now = screen.bounds(id);
     assert!(
