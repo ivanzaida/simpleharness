@@ -369,20 +369,25 @@ fn browser_real_page_that_wants_to_close_stays_once_you_have_sent_it_elsewhere()
     .screen
     .desk
     .show_beside(&Url::parse(&site.page("/links")).unwrap());
+  let has_come = |real: &mut Real<'_>, title: &str| {
+    real.page().title().get_untracked() == title && !real.page().loads().get_untracked()
+  };
+  real.until("the links are there", |real| has_come(real, "Links"));
   real.rests();
   real.presses(50.0, 170.0);
   let is_there = |real: &Real<'_>, path: &str| real.page().address().get_untracked() == site.page(path);
   real.until("the link has opened a window", |real| {
-    real.own.tabs() == 3 && is_there(real, "/closes") && !real.page().loads().get_untracked()
+    real.own.tabs() == 3 && is_there(real, "/closes") && has_come(real, "Closes")
   });
   let page = std::sync::Arc::downgrade(&real.page());
   real.own.screen.click("browser-address");
   real.own.screen.key("Ctrl+A");
+  site.lets_its_page_close();
   let wants = |real: &mut Real<'_>| real.page().wants_to_close().get_untracked();
   real.until("it wants to close", wants);
   real.own.screen.write(&site.page("/opened"));
   real.own.screen.key("Enter");
-  real.until("it is there", |real| real.page().title().get_untracked() == "Opened");
+  real.until("it is there", |real| has_come(real, "Opened"));
   real.thinks();
   assert!(is_there(&real, "/opened") && real.own.tabs() == 3 && page.strong_count() > 0);
 
