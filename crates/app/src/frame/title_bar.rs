@@ -75,6 +75,7 @@ impl Component for TitleBar {
       .beside_sidebar(layout.has_sidebar())
       .sidebar_over(laid_over == Some(Part::Sidebar))
       .beside_lights(self.has_lights.get())
+      .before_title(layout.sliding().before_title())
       .button(Button::Back, can_lead(leads.back))
       .button(Button::Forward, can_lead(leads.forward));
     let words = Words::of(ctx);
