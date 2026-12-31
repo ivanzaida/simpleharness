@@ -1,3 +1,4 @@
+mod appears;
 mod come_and_go;
 mod holds;
 mod veil;
@@ -18,6 +19,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::node::transform::Transform2D;
 
+pub use self::appears::Appears;
 pub use self::come_and_go::{ComeAndGo, come_and_go};
 pub use self::holds::HoldsStill;
 pub(crate) use self::veil::{Behind, Veils, before_the_dark, dark};
@@ -32,6 +34,7 @@ pub const FOLDS: Duration = Duration::from_millis(140);
 pub const OPENS: Duration = Duration::from_millis(160);
 pub const TAKES_A_PLACE: Duration = Duration::from_millis(200);
 pub const LONGEST: Duration = Duration::from_millis(240);
+pub const TO_THE_END: Duration = Duration::from_millis(300);
 const CONTENT_COMES_AFTER: Duration = Duration::from_millis(40);
 const LARGE_COMES_WITHIN: Duration = Duration::from_millis(150);
 const LARGE_COMES_AFTER: Duration = Duration::from_millis(50);
@@ -99,6 +102,15 @@ fn from_seen(first: u16, seen: f32) -> KeyframesId {
 
 fn faded(passed: Duration, lasts: Duration) -> f32 {
   STANDARD.evaluate((passed.as_secs_f64() / lasts.as_secs_f64()).min(1.0)) as f32
+}
+
+/// How much of what was left after `before` is still left after `passed`, so that an end that moves meanwhile is reached in time.
+pub fn left_to_the_end(before: Duration, passed: Duration) -> f32 {
+  if passed >= TO_THE_END {
+    return 0.0;
+  }
+  let left = |passed| 1.0 - faded(passed, TO_THE_END);
+  left(passed) / left(before).max(AS_GOOD_AS_GONE)
 }
 
 pub(crate) fn fades() -> Transition {
