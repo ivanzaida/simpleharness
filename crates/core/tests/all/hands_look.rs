@@ -659,16 +659,24 @@ fn look_shows_what_an_app_draws_itself() {
     width: width as i32 * 3 / 4,
     height: height as i32 / 4,
   };
-  let detail = stage.look_at(&window, &Wanted {
-    picture: Some(LARGEST),
-    detail: Some((seen.mark, area)),
-    ..Wanted::default()
-  });
-  let image = image::load_from_memory(&detail.picture.unwrap().image.bytes).unwrap().into_rgb8();
+  let detail = stage.look_at(
+    &window,
+    &Wanted {
+      picture: Some(LARGEST),
+      detail: Some((seen.mark, area)),
+      ..Wanted::default()
+    },
+  );
+  let image = image::load_from_memory(&detail.picture.unwrap().image.bytes)
+    .unwrap()
+    .into_rgb8();
   assert!(image.width() > area.width as u32);
   assert_eq!(colours(&image), [[255, 0, 0], [255, 255, 255]]);
   let in_detail = Target::Point {
-    at: Point { x: image.width() as i32 / 6, y: image.height() as i32 / 2 },
+    at: Point {
+      x: image.width() as i32 / 6,
+      y: image.height() as i32 / 2,
+    },
     seen: detail.mark,
   };
   let aimed = stage.aim(&window, in_detail).unwrap().point;

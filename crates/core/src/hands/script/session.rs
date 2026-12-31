@@ -97,7 +97,12 @@ pub enum Gave {
 
 impl Opened {
   pub(super) fn needs_picture(&self, shown: &Shown) -> bool {
-    !self.text_only && self.looks.iter().rfind(|look| shown.has(&look.text)).is_some_and(|look| look.needs_picture)
+    !self.text_only
+      && self
+        .looks
+        .iter()
+        .rfind(|look| shown.has(&look.text))
+        .is_some_and(|look| look.needs_picture)
   }
 
   /// `false` as well if a look in the answer shows already what came of it.

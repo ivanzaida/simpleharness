@@ -173,7 +173,9 @@ fn inserted(before: &str, after: &str, typed: &str) -> bool {
   }
   after.char_indices().any(|(at, _)| {
     let (prefix, rest) = after.split_at(at);
-    rest.strip_prefix(typed).is_some_and(|suffix| before.strip_prefix(prefix) == Some(suffix))
+    rest
+      .strip_prefix(typed)
+      .is_some_and(|suffix| before.strip_prefix(prefix) == Some(suffix))
   })
 }
 
@@ -430,7 +432,9 @@ impl Session {
     let sees = self.overview()?;
     let last = match self.acted_in_last {
       Some(at) => &self.windows[at],
-      None if self.shown.in_answer.is_empty() => self.windows.iter().rfind(|opened| opened.needs_picture(&self.shown))?,
+      None if self.shown.in_answer.is_empty() => {
+        self.windows.iter().rfind(|opened| opened.needs_picture(&self.shown))?
+      }
       None => return None,
     };
     let (app, handle) = (last.app, last.window.handle);
@@ -440,7 +444,8 @@ impl Session {
     let window = match self.acted_in_last {
       Some(_) => new.or_else(same).or(open.first()),
       None => same(),
-    }.filter(|window| !window.minimized)?;
+    }
+    .filter(|window| !window.minimized)?;
     let done_before = self.past.len();
     if confirmed == Some(window.handle)
       || self.shown.has_picture(window.handle, done_before)
