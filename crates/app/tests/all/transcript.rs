@@ -3373,6 +3373,78 @@ fn transcript_stays_at_its_end_when_visible_output_gains_a_parent() {
 }
 
 #[test]
+fn transcript_keeps_open_readings_of_an_output_in_place_when_more_join_them() {
+  let serve = json!({"command": "serve", "run_in_background": true});
+  let reads = |chat: &mut Conversation, id: usize| {
+    let (id, answer) = (format!("read-{id}"), format!("report {id}"));
+    chat.uses(&id, "task_output", json!({"task": 4}), &answer);
+  };
+  let mut chat = before_group();
+  chat.uses("s", "run_command", serve, "It runs in the background, as task 4.");
+  reads(&mut chat, 1);
+  reads(&mut chat, 2);
+  chat.calls("read-3", "task_output", json!({"task": 4}));
+  chat.text("More to come.");
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let group = step(&mut screen, "2 times");
+  screen.click(&group);
+  screen.settle();
+  let inside = all(&screen, "step-");
+  let second = inside.last().unwrap().clone();
+  assert_ne!(second, group);
+  screen.wait(Duration::from_secs(1));
+  screen.click(&second);
+  screen.awaits("report 2");
+  screen.settle();
+  let y = screen.bounds(&second).y;
+
+  stage.chat(CSV, |chat| chat.gives("read-3", "report 3"));
+  let joined = step(&mut screen, "3 times");
+  screen.settle();
+  assert_eq!(joined, group, "it is the same line");
+  assert_eq!(screen.said(&group, "a11y_expanded").as_deref(), Some("true"));
+  assert!(screen.shows("report 2") && !screen.shows("report 3"));
+  assert_eq!(screen.bounds(&second).y, y);
+}
+
+#[test]
+fn transcript_keeps_a_reading_open_when_a_failed_one_divides_the_run() {
+  let serve = json!({"command": "serve", "run_in_background": true});
+  let mut chat = before_group();
+  chat.uses("s", "run_command", serve, "It runs in the background, as task 4.");
+  for id in ["1", "2"] {
+    chat.uses(id, "task_output", json!({"task": 4}), &format!("report {id}"));
+  }
+  chat.calls("3", "task_output", json!({"task": 4}));
+  chat.text("More to come.");
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let group = step(&mut screen, "2 times");
+  screen.click(&group);
+  screen.settle();
+  let second = all(&screen, "step-").last().unwrap().clone();
+  assert_ne!(second, group);
+  screen.wait(Duration::from_secs(1));
+  screen.click(&second);
+  screen.awaits("report 2");
+  screen.settle();
+
+  stage.chat(CSV, |chat| chat.fails("3", "It did not answer."));
+  screen.awaits("3 times");
+  screen.settle();
+  assert_eq!(screen.said(&group, "a11y_expanded").as_deref(), Some("true"));
+  assert!(
+    screen.shows("report 2") && screen.shows("2 times"),
+    "{}",
+    screen.texts()
+  );
+  assert!(screen.in_view(&second));
+}
+
+#[test]
 fn transcript_keeps_an_open_group_when_an_earlier_call_joins_or_merges_it() {
   for earlier in [0, 3] {
     let mut chat = before_group();

@@ -35,7 +35,7 @@ pub(super) struct Shown {
   /// `None` until it was told of it.
   takes_messages: bool,
   pub waiting: Option<Vec<Waiting>>,
-  entered: Vec<(u64, u64)>,
+  pub entered: Vec<(u64, u64)>,
   pub untold: Vec<Untold>,
   pub planned: Vec<Planned>,
   suggestion: Option<Suggestion>,

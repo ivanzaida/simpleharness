@@ -56,7 +56,9 @@ const EDITORS: &str = "<title>Editors</title><style>body{margin:0}</style>\
   if(what==='design')edited.designMode='on';else edited.body.contentEditable=true;\
   edited.addEventListener('input',()=>document.title=`Written ${edited.body.innerText.trim()}`)</script>";
 const CLOSED: &str = "<title>Closed</title><body style='margin:0'><div id=box style='width:200px;height:60px'></div><script>\
-  box.attachShadow({mode: 'closed'}).innerHTML = '<input type=password style=\"width:200px;height:60px\">'</script>";
+  box.style.display=location.search.slice(1);\
+  const place=box.style.display==='inline'?'position:absolute;left:0;top:0;':'';\
+  box.attachShadow({mode: 'closed'}).innerHTML = '<input type=password style=\"'+place+'width:200px;height:60px\">'</script>";
 const PRESSES: &str = "<title>Presses</title><body style='margin:0'><button style='width:200px;height:60px' \
   onclick='told.textContent=`Pressed ${++this.value}`' value=0>Press</button><div id=told></div>\
   <button style='margin-top:200px'>Far from it</button>";
@@ -304,6 +306,10 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>, may_close: impl Fn
       ("200 OK", fields(title, which))
     }
     "/asks" => ("200 OK", wishes(include_str!("asks.html"))),
+    "/boxless" => (
+      "200 OK",
+      include_str!("../../../../core/tests/all/browser/boxless.html").to_owned(),
+    ),
     "/import" => ("200 OK", wishes(include_str!("agents.html"))),
     "/leaky" => ("200 OK", LEAKY.to_owned()),
     "/kinds-of-field" => ("200 OK", KINDS_OF_FIELD.to_owned()),

@@ -253,7 +253,7 @@ impl Call {
     let has_a_place_of_its_own = stands.form == Form::Wants
       || self.asks_in_page().is_some() && goes_on
       || self.is_question()
-      || matches!(&*self.tool, "delegate" | "helpers" | "task_output" | "send_message")
+      || matches!(&*self.tool, "delegate" | "helpers" | "send_message")
       || (self.is("run_command")
         && (self.starts() || self.is_in_background() || stands.result.contains(&Outcome::LeavesRunning)));
     let is_alone_once_done = matches!(
