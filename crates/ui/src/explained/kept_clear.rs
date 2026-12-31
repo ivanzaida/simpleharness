@@ -89,8 +89,13 @@ impl Component for OverKeptClear {
         set(&is_open, true);
       }
     };
-    let slow = ctx.theme().durations().try_get(MotionDuration::Slow).unwrap_or_default();
-    let opening = ctx.create_timeout(TOOLTIP_DELAY, opens.clone());
+    let [slower, slow] = [MotionDuration::Slower, MotionDuration::Slow]
+      .map(|duration| ctx.theme().durations().try_get(duration).unwrap_or_default());
+    let delay = match scrolls(&ctx.props::<Explains>().command) {
+      true => slower,
+      false => TOOLTIP_DELAY,
+    };
+    let opening = ctx.create_timeout(delay, opens.clone());
     let has_focus = own.focus_visible_within_signal();
     let closing = {
       let (own, is_open, has_focus) = (own.clone(), is_open.clone(), has_focus.clone());
@@ -132,10 +137,6 @@ impl Component for OverKeptClear {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let explains = ctx.props::<Explains>().clone();
-    self.opening.set_duration(match scrolls(&explains.command) {
-      true => ctx.theme().durations().try_get(MotionDuration::Slower).unwrap_or_default(),
-      false => TOOLTIP_DELAY,
-    });
     let mut shown = self.hears(explains.holder.row(&explains.id));
     if let Some(said) = explains.said.clone().filter(|_| !scrolls(&explains.command)) {
       shown = shown.describe("a11y_description", said);

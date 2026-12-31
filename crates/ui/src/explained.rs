@@ -113,7 +113,11 @@ impl Explains {
   fn mount(self, ctx: &mut Ctx, shown: Element) -> Element {
     let id = self.id.clone();
     match self.holder {
-      Holder::Asked { .. } => ctx.mount_keyed_with::<OverKeptClear>(&id, self, vec![shown]),
+      Holder::Asked { .. } => {
+        // lurq keeps the delay that a timer was made with, and a card that scrolls has another one.
+        let key = format!("{id}-{}", scrolls(&self.command));
+        ctx.mount_keyed_with::<OverKeptClear>(&key, self, vec![shown])
+      }
       Holder::Told { .. } => ctx.mount_keyed_with::<Over>(&id, self, vec![shown]),
     }
   }

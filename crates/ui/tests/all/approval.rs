@@ -647,7 +647,7 @@ fn approval_keeps_the_card_while_the_pointer_goes_into_it_and_back() {
 #[test]
 fn approval_lets_the_pointer_read_the_card_of_a_command_that_is_scrolled() {
   const WHOLE: &str = "whole-asks-command-0";
-  for above in [0.0, 400.0] {
+  for (above, free) in [(0.0, 690.0), (400.0, 10.0)] {
     for down in [0.0, 60.0, 100_000.0] {
       let case = format!("{above} below the top, scrolled {down}");
       let mut shown = row_below(above, (720, 700), [explained(&numbered(300))]);
@@ -669,14 +669,13 @@ fn approval_lets_the_pointer_read_the_card_of_a_command_that_is_scrolled() {
       waits_long(&mut shown);
       let now = shown.screen.bounds("whole-asks-command-0-says").y;
       assert!(now < top - 50.0, "{case}: {top} to {now}");
-      shown.screen.key("Escape");
+      shown.screen.hover_at(710.0, free);
       waits_long(&mut shown);
       assert!(!shown.screen.is_there(CARD), "{case}");
-      shown.screen.hover("other");
       shown.screen.hover_at(body.x + 90.0, body.y + body.height / 2.0);
       waits_long(&mut shown);
       assert!(shown.screen.is_there(CARD), "{case}");
-      shown.screen.hover("other");
+      shown.screen.key("Escape");
       waits_long(&mut shown);
       assert!(!shown.screen.is_there(CARD), "{case}");
     }
