@@ -104808,6 +104808,40 @@
                                       }
                                     },
                                     {
+                                      "id": "pt7xK",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "winter-timetable Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "winter-timetable"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· Winter timetable parser",
+                                          "enabled": true
+                                        },
+                                        "zsUY5": {
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "still working",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
                                       "id": "mhtmu",
                                       "type": "ref",
                                       "ref": "MFwrd",
@@ -104890,40 +104924,6 @@
                                         },
                                         "bp4ui": {
                                           "content": "2 commits, 1 file not committed",
-                                          "enabled": true
-                                        },
-                                        "TmPjI": {
-                                          "enabled": true,
-                                          "width": 14,
-                                          "height": 14,
-                                          "icon": "ellipsis"
-                                        }
-                                      }
-                                    },
-                                    {
-                                      "id": "pt7xK",
-                                      "type": "ref",
-                                      "ref": "MFwrd",
-                                      "name": "winter-timetable Row",
-                                      "width": "fill_container",
-                                      "height": 36,
-                                      "cornerRadius": "$radius-lg",
-                                      "descendants": {
-                                        "K3TEhL": {
-                                          "icon": "git-branch"
-                                        },
-                                        "Z0TLrJ": {
-                                          "content": "winter-timetable"
-                                        },
-                                        "Qx5cF": {
-                                          "content": "· Winter timetable parser",
-                                          "enabled": true
-                                        },
-                                        "zsUY5": {
-                                          "enabled": true
-                                        },
-                                        "bp4ui": {
-                                          "content": "still working",
                                           "enabled": true
                                         },
                                         "TmPjI": {
@@ -105399,6 +105399,40 @@
                                       }
                                     },
                                     {
+                                      "id": "l0rXuO",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "winter-timetable Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "winter-timetable"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Winter timetable parser"
+                                        },
+                                        "zsUY5": {
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "still working"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
                                       "id": "az2n0",
                                       "type": "ref",
                                       "ref": "MFwrd",
@@ -105482,40 +105516,6 @@
                                         "bp4ui": {
                                           "enabled": true,
                                           "content": "2 commits, 1 file not committed"
-                                        },
-                                        "TmPjI": {
-                                          "enabled": true,
-                                          "width": 14,
-                                          "height": 14,
-                                          "icon": "ellipsis"
-                                        }
-                                      }
-                                    },
-                                    {
-                                      "id": "l0rXuO",
-                                      "type": "ref",
-                                      "ref": "MFwrd",
-                                      "name": "winter-timetable Row",
-                                      "width": "fill_container",
-                                      "height": 36,
-                                      "cornerRadius": "$radius-lg",
-                                      "descendants": {
-                                        "K3TEhL": {
-                                          "icon": "git-branch"
-                                        },
-                                        "Z0TLrJ": {
-                                          "content": "winter-timetable"
-                                        },
-                                        "Qx5cF": {
-                                          "enabled": true,
-                                          "content": "· Winter timetable parser"
-                                        },
-                                        "zsUY5": {
-                                          "enabled": true
-                                        },
-                                        "bp4ui": {
-                                          "enabled": true,
-                                          "content": "still working"
                                         },
                                         "TmPjI": {
                                           "enabled": true,
@@ -105639,10 +105639,10 @@
             {
               "type": "frame",
               "id": "o1rn6",
-              "x": 1088,
-              "y": 300,
+              "x": 1048,
+              "y": 336,
               "name": "Worktree Menu Layer",
-              "width": 200,
+              "width": 240,
               "layout": "vertical",
               "children": [
                 {
@@ -106506,6 +106506,40 @@
                                       }
                                     },
                                     {
+                                      "id": "MSB6q",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "winter-timetable Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "winter-timetable"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Winter timetable parser"
+                                        },
+                                        "zsUY5": {
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "still working"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
                                       "id": "mc26i",
                                       "type": "ref",
                                       "ref": "MFwrd",
@@ -106589,40 +106623,6 @@
                                         "bp4ui": {
                                           "enabled": true,
                                           "content": "2 commits, 1 file not committed"
-                                        },
-                                        "TmPjI": {
-                                          "enabled": true,
-                                          "width": 14,
-                                          "height": 14,
-                                          "icon": "ellipsis"
-                                        }
-                                      }
-                                    },
-                                    {
-                                      "id": "MSB6q",
-                                      "type": "ref",
-                                      "ref": "MFwrd",
-                                      "name": "winter-timetable Row",
-                                      "width": "fill_container",
-                                      "height": 36,
-                                      "cornerRadius": "$radius-lg",
-                                      "descendants": {
-                                        "K3TEhL": {
-                                          "icon": "git-branch"
-                                        },
-                                        "Z0TLrJ": {
-                                          "content": "winter-timetable"
-                                        },
-                                        "Qx5cF": {
-                                          "enabled": true,
-                                          "content": "· Winter timetable parser"
-                                        },
-                                        "zsUY5": {
-                                          "enabled": true
-                                        },
-                                        "bp4ui": {
-                                          "enabled": true,
-                                          "content": "still working"
                                         },
                                         "TmPjI": {
                                           "enabled": true,
@@ -107061,14 +107061,14 @@
                           "id": "QSjPl",
                           "type": "ref",
                           "ref": "MFwrd",
-                          "name": "Copy path Row",
+                          "name": "Restore Row",
                           "width": "fill_container",
                           "descendants": {
                             "K3TEhL": {
                               "enabled": false
                             },
                             "Z0TLrJ": {
-                              "content": "Copy path"
+                              "content": "Restore"
                             }
                           }
                         },
@@ -107083,14 +107083,14 @@
                           "id": "M7iFs9",
                           "type": "ref",
                           "ref": "MFwrd",
-                          "name": "Restore Row",
+                          "name": "Remove worktree Row",
                           "width": "fill_container",
                           "descendants": {
                             "K3TEhL": {
                               "enabled": false
                             },
                             "Z0TLrJ": {
-                              "content": "Restore"
+                              "content": "Remove worktree"
                             }
                           }
                         }
@@ -230177,7 +230177,7 @@
                       "fontSize": "$size-caption",
                       "fontWeight": "$weight-regular",
                       "lineHeight": "$leading",
-                      "content": "Below the branch that the chat works on stand the worktrees that its agents have made beside it, each with the same menu. Three are named, the newest first, and one whose folder is gone before the others. A helper in a worktree has the branch behind its name in the card Helpers, where its icon already says which agent it is",
+                      "content": "Below the branch that the chat works on stand the worktrees that its agents have made beside it, each with the same menu. Three are named, the newest first, and one whose folder is gone before the others. Those of helpers stand in the card Helpers",
                       "textGrowth": "fixed-width"
                     }
                   ]
@@ -231772,7 +231772,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "The card beside the chat: who needs you first",
+                  "content": "The card beside the chat: who needs you first. A helper in a worktree says so in place of its agent, which its icon shows: “worktree”, or the branch if that has another name than the helper",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -231817,7 +231817,7 @@
                           "content": "routes"
                         },
                         "Qx5cF": {
-                          "content": "· DeepSeek",
+                          "content": "· worktree",
                           "enabled": true
                         },
                         "bp4ui": {
@@ -231877,7 +231877,7 @@
                           "content": "winter"
                         },
                         "Qx5cF": {
-                          "content": "· Claude Code",
+                          "content": "· worktree",
                           "enabled": true
                         },
                         "Ss3H7": {

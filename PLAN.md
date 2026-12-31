@@ -559,7 +559,8 @@ What the screens share:
     branch, the chat or the helper that it belongs to, and what is in it and nowhere else: "1 commit, 2 files not committed", or "merged",
     or "still working". Its menu has "Open chat", "Open folder", "Copy path" and "Remove worktree", which asks and names the files as
     in the chat, and is grey while somebody works in it. The newest stand first, but those whose folder is gone before them, with
-    "Restore"; one that you have removed is not in the list. One that was made with git says so, and has only its folder and its path.
+    "Restore" and with "Remove worktree", which then only takes the line away; one that you have removed is not in the list. One that
+    was made with git says so, and has only its folder and its path.
 - Chat: one reading column. Your messages sit in a bubble, replies are plain text under the agent's name, and tool calls
   and delegated work are single quiet lines that open for details.
   - Under each of your messages, and under each reply once it has ended, a quiet row says when that was: "3 minutes ago", and
@@ -875,8 +876,8 @@ What the screens share:
   its menu.
   - Drawn, not built: below that branch stand the worktrees that agents of the chat have made beside it, "csv-crate · worktree", each with
     the same menu. Three are named, the newest first, but one whose folder is gone before the others, and then "Show more". The first
-    branch is always the one that the chat works on. A helper in a worktree has its branch behind its name in the card Helpers, in place
-    of its agent, which its icon shows.
+    branch is always the one that the chat works on. In the card Helpers one in a worktree says so in place of its agent, which its icon
+    shows: "winter · worktree", or the branch if that has another name than the helper, "tests · quoted-commas".
 - Code wraps instead of scrolling sideways. A diff shows three lines around each change and folds the rest.
 - Code has five quiet colours by its language, in replies, files and changes. What a command prints keeps its own.
 - Side pane: stands beside the chat and holds what needs room, each thing in a tab. Opening something again leads to its tab. The step that
