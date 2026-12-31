@@ -166,7 +166,8 @@ fn looks_when(
   let before = Mutex::new(None);
   ctx.on_effect(move || {
     let now = is.get();
-    let comes = now && lock(&before).replace(now) == Some(false);
+    let was = lock(&before).replace(now);
+    let comes = now && was == Some(false);
     if let Some(id) = id.get().filter(|_| comes) {
       desk.known.looks_at_worktree(id, Again::AtOnce);
     }
@@ -505,12 +506,14 @@ struct Reasons {
 
 pub fn follows_all_of(ctx: &mut Ctx, desk: &Desk, chat: &OpenChat) {
   let (desk, chat) = (desk.clone(), chat.clone());
-  let says_more = ctx.memo({
-    let (desk, chat) = (desk.clone(), chat.clone());
+  // No memo, for which signal is read depends on the chat.
+  let has_made = ctx.signal(false);
+  ctx.on_effect({
+    let (desk, chat, has_made) = (desk.clone(), chat.clone(), has_made.clone());
     move || {
-      let all = desk.known.all_worktrees_of(chat.number.get()?).get()?;
-      let has_made = all.iter().any(|of| of.made_by_chat);
-      has_made.then(|| (chat.lines.with(|lines| lines.len()), chat.refused.get()))
+      let all = chat.number.get().map(|id| desk.known.all_worktrees_of(id).get());
+      let all = all.flatten().unwrap_or_default();
+      set(&has_made, all.iter().any(|of| of.made_by_chat));
     }
   });
   let before = Mutex::new(None);
@@ -519,7 +522,9 @@ pub fn follows_all_of(ctx: &mut Ctx, desk: &Desk, chat: &OpenChat) {
       told_anew: chat.told_anew.get(),
       is_in_front: desk.places.in_front().get(),
       listed: chat.listed.get(),
-      says_more: says_more.get(),
+      says_more: has_made
+        .get()
+        .then(|| (chat.lines.with(|lines| lines.len()), chat.refused.get())),
     };
     let Some(id) = chat.number.get().filter(|_| desk.known.is_there()) else {
       lock(&before).take();

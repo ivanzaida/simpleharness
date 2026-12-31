@@ -467,6 +467,7 @@ fn worktree_cuts_a_long_branch_before_the_name_of_a_file() {
     };
     let mut screen = Screen::of((432, 700), move |_| Column::new().id("all").child(lost.clone()).into());
     screen.settle();
+    screen.hold_still();
     let alone = letters(&mut screen, "lost-0");
     assert!(alone.len() > 10, "{path}: {alone:?}");
     for row in ["lost-1", "lost-2"] {
