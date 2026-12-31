@@ -22,7 +22,7 @@ use simpleharness_ui::sent::{came_back, command, script, sent};
 use simpleharness_ui::step::{self as drawn, State, Word, step};
 use simpleharness_ui::theme::Space;
 
-pub(crate) use self::groups::keep_open;
+pub(crate) use self::groups::{has_any, keep_open};
 use self::helper::{HelperIsAt, HelperIsAtProps};
 use self::in_page::{InPage, is_beside};
 use self::output::{AnsweredProps, Printing, PrintingProps, forget};

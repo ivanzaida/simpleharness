@@ -12,7 +12,7 @@ use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, SOON_REMOVED, byline, summed_up};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::motion::{LEAST, Shown, TAKES_A_PLACE, fades_away, folds_away, grows, unfolds};
+use simpleharness_ui::motion::{LEAST, Shown, TAKES_A_PLACE, fades_in_place, folds_away, grows, unfolds};
 use simpleharness_ui::output;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{APART, Pressed, Reply};
@@ -591,7 +591,7 @@ impl LineRow {
   fn work_that_goes(&self, ctx: &mut Ctx, placed: impl FnOnce(Element) -> Column) -> Option<Element> {
     let goes = lock(&self.work_goes);
     let line = line_that_goes(&Words::of(ctx), &goes.as_ref()?.work);
-    Some(fades_away("work-goes", placed(line).width(ALL)))
+    Some(fades_in_place("work-goes", placed(line).width(ALL)))
   }
 
   fn with_the_steps_that_go(&self, of: &TranscriptProps, above_the_work: f32, row: Column) -> Column {

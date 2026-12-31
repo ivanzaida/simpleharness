@@ -58,7 +58,7 @@ fn step_of(line: &Line) -> Option<&Step> {
 
 #[derive(Clone, Default)]
 pub struct OpenSteps {
-  pub lines: Vec<Arc<Line>>,
+  pub lines: Arc<[Arc<Line>]>,
   pub is_said_above: bool,
 }
 
@@ -228,9 +228,11 @@ impl Component for AtWorkLine {
     });
     if !shown_below.is_empty() {
       *lock(&self.opened_last) = OpenSteps {
-        lines: shown_below,
+        lines: shown_below.into(),
         is_said_above,
       };
+    } else if self.folding.get().left.is_zero() {
+      *lock(&self.opened_last) = OpenSteps::default();
     }
     *lock(&self.shown) = Shown {
       work: Some(work.clone()),

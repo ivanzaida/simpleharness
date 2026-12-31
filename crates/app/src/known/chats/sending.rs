@@ -149,6 +149,8 @@ impl Sending {
     let is_taken = said.is_ok();
     match said {
       Ok(()) => {
+        // Before the draft changes, for the height of the box follows from that.
+        chat.taken.update(|taken| *taken += 1);
         match &self.editing {
           Some(_) => {
             chat.stops_editing();

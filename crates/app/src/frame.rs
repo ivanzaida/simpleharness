@@ -265,7 +265,7 @@ impl Component for LineBelow {
       .padding_horizontal(Space::Xl)
       .child(line);
     match self.is_there.get() {
-      true => below.padding_bottom(Space::Md),
+      true => below.padding_bottom(Space::Md.px() - Space::Sm.px()),
       false => below,
     }
   }

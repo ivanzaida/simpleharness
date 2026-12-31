@@ -207,7 +207,7 @@ These three can stand in the file. The settings show them in grey and say that t
 
 ## Hooks of Claude Code
 
-They are imported like [skills and workflows](workflows.md#importing-from-other-programs), from `.claude/settings.json`,
+They are imported like [skills and pipelines](pipelines.md#importing-from-other-programs), from `.claude/settings.json`,
 `.claude/settings.local.json` and `~/.claude/settings.json`: a window lists them, and what is ticked goes into `hooks.json`. Importing allows
 nothing; the question before the first run comes all the same.
 
