@@ -14,7 +14,7 @@ use simpleharness_link::chat::Question;
 use simpleharness_link::visible::name_read_back;
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::pane::{File, Item, List, NotApplied, Picked, Room, Says, nothing, pane};
+use simpleharness_ui::pane::{File, Item, List, NotApplied, Picked, Room, Says, Sum, nothing, pane};
 use simpleharness_ui::signals::set;
 
 use super::all_lines;
@@ -22,8 +22,8 @@ use crate::chat::approval::is_answered;
 use crate::chat::asking::asked_by;
 use crate::desk::Desk;
 use crate::known::OpenChat;
-use crate::place::{OpenPane, Pane, Places, Proposal, Proposing, Side};
-use crate::side::panes::{OnePaneProps, Top};
+use crate::place::{Pane, Places, Proposal, Proposing, Side};
+use crate::side::panes::OnePaneProps;
 use crate::story::{Asked, Edit};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -183,7 +183,6 @@ impl Watched {
 }
 
 pub struct Proposed {
-  top: Top,
   of: OpenChat,
   question: u64,
   preview: Preview,
@@ -206,6 +205,14 @@ fn asked_in(chat: &OpenChat, question: u64) -> Option<Arc<Asked>> {
     let decided = chat.decided.get_untracked()?;
     (decided.asked.number == question).then(|| decided.asked.clone())
   })
+}
+
+pub fn title_of(chat: &OpenChat, question: u64) -> &'static str {
+  let asked = asked_in(chat, question);
+  match asked.as_ref().map(|asked| &asked.question) {
+    Some(Question::ToRun(request)) if request.since.is_none() => "approval.code",
+    _ => "panes.changes",
+  }
 }
 
 impl Proposed {
@@ -248,8 +255,8 @@ impl Component for Proposed {
   type Props = OnePaneProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (desk, OnePaneProps { chat, open, .. }) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
-    let question = match open.pane {
+    let (desk, OnePaneProps { chat, pane }) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
+    let question = match pane {
       Pane::Proposed { question } => question,
       _ => unreachable!("the other panes have a component of their own"),
     };
@@ -312,7 +319,6 @@ impl Component for Proposed {
       }
     });
     Self {
-      top: Top::new(&desk, &open.pane),
       of: chat,
       question,
       preview,
@@ -345,28 +351,30 @@ impl Component for Proposed {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let props = ctx.props::<OnePaneProps>().clone();
     let words = Words::of(ctx);
     let (all, chosen) = (self.all.get(), self.chosen.get());
-    let note = words.t_count("panes.files", self.parts.len()).to_string();
+    let note = words.t_count("panes.files", self.parts.len());
     let lines = all.as_ref().map(|all| all.lines);
-    let (title, waiting, files) = match self.preview {
-      Preview::Edit => ("panes.changes", "panes.comparing", "panes.proposed_files"),
-      Preview::Code => ("approval.code", "panes.opening_code", "approval.code"),
-      Preview::CodeChanges => ("panes.changes", "panes.comparing", "approval.code"),
+    let (waiting, files) = match self.preview {
+      Preview::Edit => ("panes.comparing", "panes.proposed_files"),
+      Preview::Code => ("panes.opening_code", "approval.code"),
+      Preview::CodeChanges => ("panes.comparing", "approval.code"),
     };
-    let heading = self.top.heading(&props, &words.t(title), Some(note), lines);
+    let sum = Sum {
+      note: Some(note),
+      lines,
+    };
     let Some(All { rows, .. }) = all else {
       let is_long = self.waiting.state().with(|state| state.is_fulfilled());
       let says = is_long.then(|| nothing(&words.t(waiting)));
       let below = Column::new().size(ALL, ALL).child(self.comparing()).with_children(says);
-      return self.around(pane(heading).below(below));
+      return self.around(pane(sum).below(below));
     };
     let became = self.became(&words);
     let rows: Arc<[Placed]> = rows.iter().map(|row| row.became(&became)).collect();
     let chosen = chosen.or_else(|| rows.first().map(|row| row.place));
     let below = chosen.and_then(|place| self.parts.get(place));
-    let pane = pane(heading).list(List {
+    let pane = pane(sum).list(List {
       id: "proposed-file".into(),
       label: words.t(files),
       items: rows,
@@ -384,8 +392,11 @@ impl Component for Proposed {
     self.proposing.ends();
     // Of a question that was withdrawn somebody may only be reading, and their Enter would send what is written.
     // The next change takes the focus over with the place.
-    let another = |open: &OpenPane| matches!(open.pane, Pane::Proposed { .. });
-    let goes_on = self.side.panes().with_untracked(|panes| panes.iter().any(another));
+    let another = |shown: &Pane| matches!(shown, Pane::Proposed { .. });
+    let goes_on = self
+      .side
+      .opened()
+      .with_untracked(|opened| opened.shown().is_some_and(another));
     if self.has_focus.load(Ordering::Relaxed) && !goes_on && is_answered(&self.of, self.question) {
       self.places.to_message_box();
     }

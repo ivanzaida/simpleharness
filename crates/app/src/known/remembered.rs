@@ -18,11 +18,12 @@ use crate::known::changing::Changing;
 use crate::known::chats::{Marked, Unsent};
 use crate::known::connection::{No, asking};
 use crate::known::{Inner, Known, Seen, WindowPlace, accounts, chats, lock};
-use crate::place::{OpenPane, Page, Place};
+use crate::place::{KeptTabs, Page, Place, Tabs};
 
 const PAUSE: Duration = Duration::from_secs(1);
 /// The runner takes no more than this.
 const ROOM: usize = 64 * 1024;
+const CHATS_WITH_TABS: usize = 50;
 const USED: usize = 50;
 const USED_SKILLS: usize = 20;
 
@@ -45,7 +46,9 @@ pub struct Kept {
   #[serde(deserialize_with = "or_none")]
   details: Option<bool>,
   #[serde(deserialize_with = "or_none")]
-  pinned: Vec<OpenPane>,
+  tabs: BTreeMap<ChatId, Tabs>,
+  #[serde(deserialize_with = "or_none")]
+  tabs_new: Tabs,
   #[serde(deserialize_with = "or_none")]
   window: Option<WindowPlace>,
   #[serde(deserialize_with = "or_none")]
@@ -109,11 +112,14 @@ impl Kept {
     let all_before = seen.all_before;
     seen.chats.retain(|id, seen| *seen > all_before && there.contains(id));
     seen.missed.retain(|id, _| there.contains(id));
+    let mut tabs = KeptTabs::clone(&inner.side.kept().get_untracked());
+    tabs.of_chats.retain(|id, _| there.contains(id));
     Self {
       page: Some(inner.places.now().get_untracked()),
       sidebar: Some(inner.side.sidebar().get_untracked()),
       details: Some(inner.side.details().get_untracked()),
-      pinned: inner.side.pinned(),
+      tabs: tabs.of_chats,
+      tabs_new: tabs.of_new_chat,
       window: remembered.window.get_untracked(),
       seen: Some(seen),
       folded: BTreeSet::clone(&remembered.folded.get_untracked()),
@@ -140,6 +146,9 @@ impl Kept {
   }
 
   fn leave_out(&mut self) -> bool {
+    if self.tabs.len() > CHATS_WITH_TABS {
+      return self.tabs.pop_first().is_some();
+    }
     let unsent = self.unsent.iter().map(|(id, text)| (text.len(), Written::InChat(*id)));
     let changing = self.changing.iter().map(|(id, all)| {
       let length = all.iter().map(Changing::length).sum();
@@ -165,7 +174,8 @@ impl Kept {
       seen.chats.retain(|_, seen| *seen > all_before);
       return true;
     }
-    self.used.pop().is_some()
+    self.tabs.pop_first().is_some()
+      || self.used.pop().is_some()
       || self.skills_used.pop().is_some()
       || self.typed.pop_first().is_some()
       || self.folded.pop_first().is_some()
@@ -212,9 +222,11 @@ pub fn begin(known: &Known, kept: Kept) {
   chats::show_again(known);
   set(inner.side.sidebar(), kept.sidebar.unwrap_or(true));
   set(inner.side.details(), kept.details.unwrap_or(true));
-  if !kept.pinned.is_empty() {
-    inner.side.put(kept.pinned);
-  }
+  let tabs = KeptTabs {
+    of_chats: kept.tabs,
+    of_new_chat: kept.tabs_new,
+  };
+  inner.side.put(inner.shown.get_untracked().here(), tabs);
   set(&remembered.is_read, true);
 
   let saver = &inner.line.saver;
@@ -259,7 +271,7 @@ fn watch(known: &Known) -> Effect {
     inner.places.now().with(|_| ());
     inner.side.sidebar().get();
     inner.side.details().get();
-    inner.side.pinned();
+    inner.side.kept().with(|_| ());
     let remembered = &inner.remembered;
     remembered.window.get();
     remembered.seen.with(|_| ());

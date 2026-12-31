@@ -21,7 +21,7 @@ use crate::desk::Desk;
 use crate::frame::room::{Layout, Part, View};
 use crate::frame::shortcuts::step;
 use crate::known::OpenChat;
-use crate::place::{Dialog, NamedAt, Pane, Renaming};
+use crate::place::{Dialog, NamedAt, Renaming};
 
 const ID: &str = "title-bar";
 
@@ -44,13 +44,8 @@ impl Component for TitleBar {
         Button::Sidebar => layout.press(Part::Sidebar, &press),
         Button::Back => drop(step(&desk, NavigationCommand::Back)),
         Button::Forward => drop(step(&desk, NavigationCommand::Forward)),
-        Button::Changes => {
-          let has_opened = show_changes(&desk);
-          if has_opened {
-            layout.focus().opens(Part::Panes, &press);
-          }
-        }
         Button::Details => layout.press(Part::Details, &press),
+        Button::Panes => layout.press(Part::Panes, &press),
       })
     };
     Self {
@@ -78,6 +73,10 @@ impl Component for TitleBar {
       .before_title(layout.sliding().before_title())
       .button(Button::Back, can_lead(leads.back))
       .button(Button::Forward, can_lead(leads.forward));
+    let panes = || match desk.side.opened().with(|opened| opened.is_open) {
+      true => State::Marked,
+      false => State::AtRest,
+    };
     let words = Words::of(ctx);
     let whole = Column::new().width(Dimension::Pct(100.0));
     let bar = match view {
@@ -86,6 +85,7 @@ impl Component for TitleBar {
       View::NoProject => bar.title(Title::of(&words.t("frame.no_project"))),
       View::NewChat => {
         let title = Title::of(&words.t("frame.new_chat"));
+        let bar = bar.button(Button::Panes, panes());
         bar.title(within(&desk.known.shown().get(), title))
       }
       View::Chat => {
@@ -94,13 +94,7 @@ impl Component for TitleBar {
           true => State::Marked,
           false => State::AtRest,
         };
-        let is_open = [Pane::Changes { file: None }, Pane::Proposed { question: 0 }];
-        let changes = match is_open.iter().any(|pane| desk.side.is_open(pane)) {
-          true => State::Marked,
-          false if layout.can_open_changes() => State::AtRest,
-          false => State::Dimmed,
-        };
-        let bar = bar.button(Button::Changes, changes).button(Button::Details, details);
+        let bar = bar.button(Button::Details, details).button(Button::Panes, panes());
         let (Some(id), Some(listed)) = (chat.number.get(), chat.listed.get()) else {
           return whole.child(bar);
         };
@@ -141,22 +135,6 @@ fn within(chat: &OpenChat, title: Title) -> Title {
     }
     None => title,
   }
-}
-
-fn show_changes(desk: &Desk) -> bool {
-  let changes = Pane::Changes { file: None };
-  let open = desk.side.panes().get_untracked();
-  let proposed = open.iter().find(|open| matches!(open.pane, Pane::Proposed { .. }));
-  if proposed.is_none() && !open.iter().any(|open| open.pane.is_like(&changes)) {
-    desk.side.open(changes);
-    return true;
-  }
-  // The changes can have been open before those that are proposed took their place, and would come back.
-  desk.side.close(&changes);
-  if let Some(proposed) = proposed {
-    desk.side.close(&proposed.pane);
-  }
-  false
 }
 
 /// By themselves, because they render with whatever happens to the window.

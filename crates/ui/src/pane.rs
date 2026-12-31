@@ -1,6 +1,8 @@
-mod heading;
+mod choices;
 mod item;
 mod list;
+mod sum;
+mod tabs;
 
 use lurq::components::{Column, Row, Text};
 use lurq::layout::Alignment;
@@ -9,11 +11,13 @@ use lurq::node::Element;
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 
-pub use self::heading::{Heading, Pin, Press};
+pub use self::choices::{Choice, Choices};
 pub use self::item::{File, GoesOn, Helper, Item, NotApplied, OnDisk, Room, Says, Stands, Task};
 pub(crate) use self::item::{begin, from_the_left, in_one_line, joined};
 pub use self::list::{List, Picked, WhyNotStopped};
 pub(crate) use self::list::{Listed, Places};
+pub use self::sum::Sum;
+pub use self::tabs::{PaneTabs, Press, Tab};
 use crate::theme::{Radius, Shade, Space, Type};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -22,9 +26,9 @@ const ALL: Dimension = Dimension::Pct(100.0);
 const MOST: Dimension = Dimension::Pct(55.0);
 
 /// It fills the room that it is given, which has to have a height.
-pub fn pane(heading: Heading) -> Pane {
+pub fn pane(sum: Sum) -> Pane {
   Pane {
-    heading,
+    sum,
     list: None,
     below: None,
     rest: None,
@@ -33,7 +37,7 @@ pub fn pane(heading: Heading) -> Pane {
 
 #[must_use = "it is an element once it is put into one"]
 pub struct Pane {
-  heading: Heading,
+  sum: Sum,
   list: Option<Element>,
   below: Option<Element>,
   rest: Option<Element>,
@@ -95,25 +99,32 @@ fn line() -> Border {
 
 impl From<Pane> for Element {
   fn from(pane: Pane) -> Self {
-    let title = pane.heading.title.clone();
-    let has_list = pane.list.is_some() || pane.rest.is_some();
-    let mut heading = Column::new().width(ALL).flex_shrink(0.0).child(pane.heading);
-    if !has_list {
-      heading = heading.border_bottom(line());
-    }
     let rest = match pane.rest {
       Some(rest) => Column::new().child(rest),
       None => parts(pane.list, pane.below),
     };
     Column::new()
       .size(ALL, ALL)
-      .clip()
-      .rounded(Radius::Xl)
-      .background(Shade::Panel)
-      .describe("a11y_role", "region")
-      .describe("a11y_name", in_one_line(&title))
-      .child(heading)
+      .with_children(pane.sum.drawn())
       .child(rest.width(ALL).flex(1.0).min_height(0.0))
       .into()
   }
+}
+
+/// What is in front stands below its tab, or in an empty pane what can be opened there.
+pub fn framed(tabs: PaneTabs, holds: impl Into<Element>) -> Element {
+  let front = tabs.tabs.iter().find(|tab| Some(&tab.key) == tabs.front.as_ref());
+  let name = front.map(|tab| in_one_line(&tab.name));
+  let mut holds = Column::new().width(ALL).flex(1.0).min_height(0.0).child(holds);
+  if let Some(name) = name {
+    holds = holds.describe("a11y_role", "tabpanel").describe("a11y_name", name);
+  }
+  Column::new()
+    .size(ALL, ALL)
+    .clip()
+    .rounded(Radius::Xl)
+    .background(Shade::Panel)
+    .child(tabs)
+    .child(holds)
+    .into()
 }

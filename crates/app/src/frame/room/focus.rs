@@ -28,7 +28,7 @@ struct Over {
   place: ElementRef,
   way_in: ElementRef,
   opened_by: Arc<Mutex<Option<OpenedBy>>>,
-  /// Not as it was opened: a pinned pane stays when another chat is opened, and that asks for the message box.
+  /// Not as it was opened: a pane can be open in the next chat as well, and to go there asks for the message box.
   as_the_focus_came: Arc<Mutex<Asked>>,
   /// As Esc came: what has the focus in it can go a render before the part itself.
   had_the_focus: AtomicBool,
@@ -289,7 +289,7 @@ fn leads_into_panes(
         handle.focus(side.way_in());
       }
       // With the last pane the focus goes back only once that has left the page.
-      None if are_on_page() && side.panes().with_untracked(|panes| panes.is_empty()) => {}
+      None if are_on_page() && side.opened().with_untracked(|opened| !opened.is_open) => {}
       None => *lock(&opened_by) = None,
     }
   })
