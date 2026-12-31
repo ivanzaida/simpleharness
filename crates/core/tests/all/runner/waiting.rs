@@ -16,7 +16,7 @@ use tokio::sync::{Semaphore, watch};
 
 use super::means;
 use super::near::{asks, near, near_in, until};
-use super::screen::{Screen, is_a_sentence, say, with};
+use super::screen::{FOR_THE_LONGEST, Screen, is_a_sentence, say, with};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Is {
@@ -290,6 +290,7 @@ fn runner_reopens_with_two_unread_messages_larger_together_than_one_update() {
     let Set {
       mut one, chat, account, ..
     } = set(near).await;
+    one.patience = FOR_THE_LONGEST;
     one.say(chat, &account, "Go").await;
     one.close(chat).await;
     let size = 33 * 1024 * 1024;
@@ -350,6 +351,7 @@ fn runner_refuses_a_model_that_would_leave_no_room_to_take_the_message_out() {
     let Set {
       mut one, chat, account, ..
     } = set(near).await;
+    one.patience = FOR_THE_LONGEST;
     one.say(chat, &account, "Go").await;
     let send = |text, model| {
       let mut by = with(&account);
@@ -444,6 +446,7 @@ fn runner_keeps_the_longest_message_through_steering_editing_and_delivery() {
     let Set {
       mut one, chat, account, ..
     } = set(near).await;
+    one.patience = FOR_THE_LONGEST;
     one.say(chat, &account, "Go").await;
     let text = "x".repeat(LONGEST_MESSAGE);
     one.say(chat, &account, &text).await;
@@ -499,6 +502,7 @@ fn runner_begins_a_turn_with_the_longest_steer_and_refuses_an_extra_encoded_byte
     let Set {
       mut one, chat, account, ..
     } = set(near).await;
+    one.patience = FOR_THE_LONGEST;
     one.say(chat, &account, "Go").await;
     let mut text = "x".repeat(LONGEST_MESSAGE - 1);
     text.push('\n');

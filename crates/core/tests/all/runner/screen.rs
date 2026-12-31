@@ -1,4 +1,6 @@
 use std::collections::{BTreeMap, VecDeque};
+use std::io::{Write, stdout};
+use std::pin::pin;
 use std::time::Duration;
 
 use simpleharness_link::agent::{AccountUsage, Checked, Limit, Standing};
@@ -27,8 +29,31 @@ use url::Url;
 /// Up to three builds run beside the tests.
 const SOON: Duration = Duration::from_secs(60);
 
+/// Not optimized, one ask with 63 MiB takes 40 seconds on a computer that does nothing else.
+pub const FOR_THE_LONGEST: Duration = Duration::from_secs(600);
+/// `scripts/dev.py test` stops a program that says nothing for two minutes.
+const SAYS_SOMETHING: Duration = Duration::from_secs(45);
+
 pub async fn soon<T>(what: impl Future<Output = T>) -> T {
-  timeout(SOON, what).await.expect("in time")
+  within(SOON, what).await.expect("in time")
+}
+
+pub async fn within<T>(patience: Duration, what: impl Future<Output = T>) -> Option<T> {
+  let mut what = pin!(what);
+  let mut left = patience;
+  while !left.is_zero() {
+    let part = left.min(SAYS_SOMETHING);
+    if let Ok(done) = timeout(part, what.as_mut()).await {
+      return Some(done);
+    }
+    left -= part;
+    // Not with `println`, which is kept back until the test is over.
+    let _ = writeln!(
+      stdout().lock(),
+      "A test of the runner still waits, for {left:?} at most"
+    );
+  }
+  None
 }
 
 pub struct Screen {
@@ -44,6 +69,7 @@ pub struct Screen {
   pub chats: Option<BTreeMap<ChatId, Shown>>,
   pub open: BTreeMap<ChatId, Opened>,
   looks: u64,
+  pub patience: Duration,
   pub passed_over: usize,
   pub pages: Vec<Url>,
   pub in_page: VecDeque<News>,
@@ -143,6 +169,7 @@ impl Screen {
       chats: None,
       open: BTreeMap::new(),
       looks: 0,
+      patience: SOON,
       passed_over: 0,
       pages: Vec::new(),
       in_page: VecDeque::new(),
@@ -174,7 +201,8 @@ impl Screen {
   }
 
   pub async fn ask(&self, ask: Ask) -> Result<Reply, Refusal> {
-    soon(self.link.ask(ask)).await.unwrap()
+    let answer = within(self.patience, self.link.ask(ask)).await;
+    answer.expect("in time").unwrap()
   }
 
   pub async fn done(&self, ask: Ask) {
@@ -282,9 +310,9 @@ impl Screen {
   pub async fn until(&mut self, is_so: impl Fn(&Self) -> bool) {
     while !is_so(self) {
       // For each of the news, because a busy computer can take minutes for a long turn.
-      match timeout(SOON, self.hear()).await {
-        Ok(heard) => heard.unwrap(),
-        Err(_) => panic!("{:#?}\n{:#?}", self.chats, self.open),
+      match within(self.patience, self.hear()).await {
+        Some(heard) => heard.unwrap(),
+        None => panic!("{:#?}\n{:#?}", self.chats, self.open),
       }
     }
   }

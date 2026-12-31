@@ -33,7 +33,7 @@ use tokio::time::sleep;
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
-use super::screen::{Opened, Screen, is_a_sentence, say, soon, with};
+use super::screen::{FOR_THE_LONGEST, Opened, Screen, is_a_sentence, say, soon, with, within};
 use super::{means, project, waits_for, writes};
 use crate::sign_in::{World, browse};
 use crate::support::model::{Model, Say, serve};
@@ -103,19 +103,21 @@ pub fn near_in(folder: &Path, means: Means, test: impl AsyncFnOnce(&Near)) {
       folder: folder.into(),
     };
     test(&near).await;
-    soon(near.work.close()).await;
-    // What was said last is still being saved.
-    until(|| !near.work.works()).await;
+    // What was said last is still being saved, and it can be of the longest.
+    within(FOR_THE_LONGEST, near.work.close()).await.expect("in time");
+    let saved = waits_until(|| !near.work.works());
+    within(FOR_THE_LONGEST, saved).await.expect("in time");
   });
 }
 
 pub async fn until(is_so: impl Fn() -> bool) {
-  let waits = async {
-    while !is_so() {
-      sleep(Duration::from_millis(10)).await;
-    }
-  };
-  soon(waits).await;
+  soon(waits_until(is_so)).await;
+}
+
+async fn waits_until(is_so: impl Fn() -> bool) {
+  while !is_so() {
+    sleep(Duration::from_millis(10)).await;
+  }
 }
 
 #[derive(Default)]
