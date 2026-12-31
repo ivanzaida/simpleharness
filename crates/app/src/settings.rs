@@ -28,6 +28,8 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::settings;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::scroll;
+use simpleharness_ui::dialog::says;
+use simpleharness_ui::motion::{ComeAndGo, come_and_go};
 use simpleharness_ui::settings_sidebar::{self, Project};
 use simpleharness_ui::theme::{NOT_NOW, Space};
 
@@ -42,6 +44,15 @@ use crate::settings::usage::UsagePage;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 800.0;
+
+fn or_none<'k>(rows: impl IntoIterator<Item = (&'k str, Element)>, none: &str) -> ComeAndGo {
+  let mut rows = rows.into_iter().peekable();
+  let none = rows.peek().is_none().then(|| {
+    let around = Space::Lg.px() - Space::Xs.px();
+    Column::new().padding(around).child(says(none))
+  });
+  come_and_go("rows").rows(rows).row_if("none", none)
+}
 
 pub struct SettingsSidebar {
   desk: Desk,

@@ -11,6 +11,7 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{CODE, field, input, main};
 use simpleharness_ui::dialog::{NARROW, buttons, dialog};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::grows;
 use simpleharness_ui::signals::set;
 use url::Url;
 
@@ -109,7 +110,9 @@ impl Component for EditApi {
       (None, 0) => address,
       (None, many) => address.description(&words.t_count("accounts.another_site", many)),
     };
-    let address = Column::new().ref_element(inner.place.clone()).child(address);
+    let address = Column::new()
+      .ref_element(inner.place.clone())
+      .child(grows("field", address));
     on_enter(&inner.opened, inner, |inner| inner.saves());
     let save = {
       let saving = inner.clone();

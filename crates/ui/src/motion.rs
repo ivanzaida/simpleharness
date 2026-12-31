@@ -1,4 +1,7 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+mod come_and_go;
+mod veil;
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -14,6 +17,8 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::node::transform::Transform2D;
 
+pub use self::come_and_go::{ComeAndGo, come_and_go};
+pub(crate) use self::veil::{Behind, Veils, before_the_dark, dark};
 use crate::signals::set;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -174,7 +179,7 @@ pub(crate) fn turned(points_right: impl Into<Element>, is_open: bool, moves: boo
 }
 
 /// A part of a pixel would have all that stands after it tremble.
-fn whole_pixels(window: &WindowHandle, long: f32) -> f32 {
+pub(crate) fn whole_pixels(window: &WindowHandle, long: f32) -> f32 {
   let scale = window.info().scale_factor.max(f32::EPSILON);
   (long * scale).round() / scale
 }
@@ -393,6 +398,7 @@ struct Unfolded {
   shows_its_end: bool,
   moves_unseen: bool,
   now: Option<ShownNow>,
+  comes_only_in_view: bool,
 }
 
 impl Unfolds {
@@ -414,6 +420,11 @@ impl Unfolds {
 
   pub fn comes(mut self, from: Option<Shown>) -> Self {
     self.shown.comes = from;
+    self
+  }
+
+  fn comes_only_in_view(mut self) -> Self {
+    self.shown.comes_only_in_view = true;
     self
   }
 
@@ -443,6 +454,10 @@ struct Unfolding {
   inside: ElementRef,
   is_open: Arc<Mutex<Option<bool>>>,
   comes: Option<Shown>,
+  now: Option<ShownNow>,
+  folds_from: Mutex<Option<f32>>,
+  has_folded: AtomicBool,
+  is_out_of_view: Arc<AtomicBool>,
   held_at_its_end: Option<ElementRefMut>,
 }
 
@@ -459,12 +474,20 @@ impl Component for Unfolding {
       // In a room that is less high it would be cut off to that, and end there.
       inside.observe_rect_before_paint(move |now| held.set_size(None, Some(Dimension::Px(now.height))));
     }
-    if let Some(now) = shown.now {
+    let only_in_view = shown.comes_only_in_view;
+    let is_out_of_view = Arc::new(AtomicBool::new(false));
+    let now = shown.now.or(comes.map(ShownNow::from));
+    if let Some(now) = now.clone() {
       now.lock().seen = comes.map_or(1.0, |from| from.seen);
       if let Some(from) = comes {
         let mut passed = Duration::ZERO;
+        let is_out_of_view = is_out_of_view.clone();
         ctx.on_frame(move |frame| {
           passed += frame.delta;
+          if is_out_of_view.load(Ordering::Relaxed) {
+            now.lock().seen = 1.0;
+            return false;
+          }
           let part = faded(passed.saturating_sub(CONTENT_COMES_AFTER), PASSES_OVER);
           now.lock().seen = from.seen + (1.0 - from.seen) * part;
           part < 1.0
@@ -473,11 +496,17 @@ impl Component for Unfolding {
     }
     let frames = {
       let (of, inside, is_open) = (moved.clone(), inside.clone(), is_open.clone());
+      let is_out_of_view = is_out_of_view.clone();
       let wide = Mutex::new(None);
       frames(ctx, &moved, move || {
         let is_open = *is_open.lock().unwrap_or_else(PoisonError::into_inner);
         let mut wide = wide.lock().unwrap_or_else(PoisonError::into_inner);
         let (now, is_new) = (of.room.width(), of.way().leg.is_some_and(|leg| leg.passed.is_zero()));
+        // Where it is, is known only once it was laid out.
+        if only_in_view && of.room.is_attached() && !of.is_in_view() {
+          is_out_of_view.store(true, Ordering::Relaxed);
+          return None;
+        }
         if wide.replace(now).is_some_and(|before| before != now && !is_new) {
           return None;
         }
@@ -493,6 +522,10 @@ impl Component for Unfolding {
       inside,
       is_open,
       comes,
+      now,
+      folds_from: Mutex::default(),
+      has_folded: AtomicBool::new(false),
+      is_out_of_view,
       held_at_its_end,
     }
   }
@@ -516,12 +549,20 @@ impl Component for Unfolding {
       Some(was_open) => was_open != is_open && !is_still && (moves_unseen || self.moved.is_in_view()),
       None => self.comes.is_some() && is_open,
     };
+    if turns || was_open.is_some_and(|was_open| was_open != is_open) {
+      self.is_out_of_view.store(!turns, Ordering::Relaxed);
+    }
+    let is_out_of_view = self.is_out_of_view.load(Ordering::Relaxed);
     if turns {
       let from = match (is_open, was_open) {
         (true, None) => self.comes.unwrap_or_default().high,
         (true, _) => 0.0,
         (false, _) => self.moved.room.height(),
       };
+      if !is_open && !self.has_folded.swap(true, Ordering::Relaxed) {
+        let seen = self.comes.and(self.now.as_ref()).map(|now| now.get().seen);
+        *self.folds_from() = seen.filter(|seen| *seen < 1.0);
+      }
       let lasts = if is_open { OPENS } else { FOLDS };
       self.moved.begins(from.min(self.moved.most_that_is_seen()), 0.0, lasts);
       self.frames.start();
@@ -545,7 +586,26 @@ impl Component for Unfolding {
       true => fades().duration(PASSES_OVER).delay(CONTENT_COMES_AFTER),
       false => fades().duration(GOES),
     };
-    let room = if is_still { room } else { room.transition(fades) };
+    let room = if is_still || is_out_of_view {
+      room
+    } else {
+      room.transition(fades)
+    };
+    if is_open {
+      *self.folds_from() = None;
+    }
+    let room = match *self.folds_from() {
+      Some(seen) if !is_still => {
+        let fades = Animation::new(from_seen(GOES_FROM, seen))
+          .duration(GOES)
+          .easing(STANDARD);
+        room.animation(fades.fill_mode(AnimationFillMode::Forwards))
+      }
+      _ => room,
+    };
+    let comes = self
+      .comes
+      .filter(|_| !is_out_of_view && !self.has_folded.load(Ordering::Relaxed));
     let inside = is_open.then(|| {
       let mut held = Column::new()
         .key("inside")
@@ -558,7 +618,7 @@ impl Component for Unfolding {
       if !is_still {
         held = held.exit_animation(Animation::new(STAYS).duration(FOLDS));
       }
-      if let Some(from) = self.comes {
+      if let Some(from) = comes {
         let comes = Animation::new(from_seen(COMES_FROM, from.seen))
           .duration(PASSES_OVER)
           .easing(STANDARD);
@@ -578,6 +638,12 @@ impl Component for Unfolding {
       }
     });
     room.with_children(inside)
+  }
+}
+
+impl Unfolding {
+  fn folds_from(&self) -> MutexGuard<'_, Option<f32>> {
+    self.folds_from.lock().unwrap_or_else(PoisonError::into_inner)
   }
 }
 

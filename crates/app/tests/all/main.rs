@@ -40,6 +40,7 @@ mod look;
 mod looks;
 mod mail;
 mod message_box;
+mod moving_rows;
 mod naming;
 mod new_chat;
 mod on_screen;

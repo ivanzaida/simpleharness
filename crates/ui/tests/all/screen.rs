@@ -109,6 +109,18 @@ fn screen_presses_what_goes_on_moving_after_the_pointer_came() {
 }
 
 #[test]
+fn screen_says_where_that_is_which_has_only_just_come() {
+  let is_there = Signal::new(false);
+  let comes = is_there.clone();
+  let mut screen = Screen::of((400, 300), move |_| {
+    let new = comes.get().then(|| Row::new().id("new").size(20.0, 10.0));
+    Column::new().with_children(new).into()
+  });
+  is_there.set(true);
+  assert_eq!(screen.bounds("new").height, 10.0);
+}
+
+#[test]
 fn screen_says_what_can_be_pressed_and_what_the_pointer_shows_there() {
   let mut screen = Screen::of((400, 300), |_| {
     let forgets = Row::new().on_click(|_| {}).child(Text::new("Forgets its cursor"));

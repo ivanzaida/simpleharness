@@ -10,12 +10,13 @@ use simpleharness_ui::dialog;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::menu::{Handle, item, menu};
+use simpleharness_ui::motion::come_and_go;
 use simpleharness_ui::page::{heading, note, section, setting, settings};
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::words::mode_symbol;
 
 use crate::desk::Desk;
-use crate::settings::choice::{Choice, closes_without_a_runner, with_menu};
+use crate::settings::choice::{Choice, closes_without_a_runner, with_menu, with_refusal};
 use crate::settings::crash_reports::CrashReports;
 use crate::settings::search_with::SearchWith;
 use crate::settings::secrets::{Secrets, SecretsProps};
@@ -79,7 +80,10 @@ impl Component for NewChats {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
     let start_with = settings([self.start_with.setting(&words)]);
-    section(&words.t("general.new_chats"), None, start_with).with_children(self.start_with.refused(&words))
+    with_refusal(
+      section(&words.t("general.new_chats"), None, start_with),
+      self.start_with.refused(&words),
+    )
   }
 }
 
@@ -123,9 +127,11 @@ impl Component for Modes {
         chooses,
       )
     });
-    section(&title, None, dialog::choices(&title, modes))
-      .with_children(self.choice.refused(&words))
-      .child(note(&words.t("general.workspace")))
+    come_and_go("modes")
+      .gap(Space::Sm)
+      .row("modes", section(&title, None, dialog::choices(&title, modes)))
+      .row_if("refused", self.choice.refused(&words))
+      .row("note", note(&words.t("general.workspace")))
   }
 }
 
@@ -164,7 +170,10 @@ impl Component for Suggestions {
         }
       });
     let setting = setting(&name, &words.t("general.suggest_next_says"), turn);
-    section(&words.t("general.message_box"), None, settings([setting])).with_children(self.turns.refused(&words))
+    with_refusal(
+      section(&words.t("general.message_box"), None, settings([setting])),
+      self.turns.refused(&words),
+    )
   }
 }
 
@@ -221,7 +230,10 @@ impl Component for Notifications {
       .items(lines);
     let title = words.t("general.notify");
     let row = setting(&title, &words.t("general.notify_says"), with_menu(&title, button, menu));
-    section(&words.t("general.notifications"), None, settings([row])).with_children(self.choice.refused(&words))
+    with_refusal(
+      section(&words.t("general.notifications"), None, settings([row])),
+      self.choice.refused(&words),
+    )
   }
 }
 
@@ -266,7 +278,10 @@ impl Component for Programs {
       false => ("general.programs.title", "general.programs.note"),
     };
     let row = setting(&name, &words.t(note), turn);
-    section(&words.t(title), None, settings([row])).with_children(self.turns.refused(&words))
+    with_refusal(
+      section(&words.t(title), None, settings([row])),
+      self.turns.refused(&words),
+    )
   }
 }
 
@@ -317,6 +332,9 @@ impl Component for Look {
       .items(lines);
     let title = words.t("general.theme");
     let theme = setting(&title, "", with_menu(&title, button, menu));
-    section(&words.t("general.look"), None, settings([theme])).with_children(self.choice.refused(&words))
+    with_refusal(
+      section(&words.t("general.look"), None, settings([theme])),
+      self.choice.refused(&words),
+    )
   }
 }
