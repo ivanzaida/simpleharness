@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use super::git::GitError;
-use crate::tools::path::plain;
+use crate::tools::path::{is_volume_in_a_folder, plain};
 
 const PLACE: [&str; 2] = [".simpleharness", "worktrees"];
 /// With a slash in its middle a pattern would else count only from the top of the repository on, and a project can be
@@ -110,8 +110,19 @@ pub fn is_folder(path: &Path) -> bool {
   path.symlink_metadata().is_ok_and(|found| found.is_dir())
 }
 
+/// From the drive on: a look at what is below a link would already ask the server that it leads to, with the sign-in of the person.
+pub fn is_through_a_link(path: &Path) -> bool {
+  let mut outward: Vec<_> = path.ancestors().collect();
+  outward.reverse();
+  let mut below_the_drive = outward.into_iter().skip(1);
+  below_the_drive.any(|around| is_link(around) && !is_volume_in_a_folder(around))
+}
+
 /// Not if a folder above it has become a link either.
 pub fn is_itself(path: &Path) -> bool {
+  if is_through_a_link(path) {
+    return false;
+  }
   let real = path.canonicalize().map(|real| plain(&real).to_lowercase());
   is_folder(path) && real.is_ok_and(|real| real == path.to_string_lossy().to_lowercase())
 }

@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 use crate::instructions::project::{git_folder, git_line};
 use crate::keys::unique;
 use crate::store::{Store, StoreError};
-use crate::tools::path::{Workspace, plain};
+use crate::tools::path::{Workspace, is_on_the_network, plain};
 use committed::Committed;
 pub use folder::is_place;
 use git::{Git, GitError};
@@ -1237,6 +1237,9 @@ impl From<Refused> for WorktreeError {
 
 /// A folder is another worktree if it has another mark, whatever its name.
 fn other_than(top: &Path, mark: &str) -> Result<Option<Found>, GitError> {
+  if folder::is_through_a_link(top) {
+    return Ok(Some(Found::Replaced));
+  }
   if top.symlink_metadata().is_err() {
     return Ok(Some(Found::Gone));
   }
@@ -1246,13 +1249,17 @@ fn other_than(top: &Path, mark: &str) -> Result<Option<Found>, GitError> {
   let Some(own) = own_of(top)? else {
     return Ok(Some(Found::Forgotten));
   };
-  let is_ours = fs::read_to_string(own.join(MARK)).is_ok_and(|there| there == mark);
+  // The mark can have become a link as well.
+  let there = Workspace::open(&own, &[], None)?.find(MARK).ok();
+  let is_ours = there
+    .and_then(|there| git_line(&there))
+    .is_some_and(|there| there == mark);
   Ok((!is_ours).then_some(Found::Replaced))
 }
 
-/// It blocks.
+/// It blocks. No server is asked: git's part of a worktree on a share is never found.
 pub fn is_still(top: &Path, mark: &str) -> bool {
-  matches!(other_than(top, mark), Ok(None))
+  !is_on_the_network(top) && matches!(other_than(top, mark), Ok(None))
 }
 
 /// `None` also if that belongs to another folder: whoever copies a worktree has two that name it.

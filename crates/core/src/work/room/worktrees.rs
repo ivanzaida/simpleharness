@@ -97,6 +97,8 @@ async fn add(kit: Arc<Kit>, name: String) -> Result<Answer, String> {
       shortened(&name)
     ));
   }
+  let is_there = kit.has_its_folder().await;
+  is_there.map_err(|gone| format!("Nothing was made. {}", gone.told.whole().sentence))?;
   let given_up = CancellationToken::new();
   let _until_the_end = given_up.clone().drop_guard();
   let make = {

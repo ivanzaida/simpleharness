@@ -17,10 +17,14 @@ use super::means;
 use super::near::near_in;
 use super::screen::{Screen, with};
 use crate::room::office::{CLAUDE, CODEX, Cast, Scene, Stage, scene};
+#[cfg(windows)]
+use crate::support::files::link_to_folder;
 use crate::support::files::{junction, native};
 use crate::support::program::SLEEPS;
 use crate::support::project::{refused, succeeds};
 use crate::support::repository::{commit, git, git_says, is_there, stand_in, waits_for_go};
+#[cfg(windows)]
+use crate::support::share::Share;
 
 fn branch(name: &str) -> Value {
   json!({"branch_name": name})
@@ -365,6 +369,54 @@ fn runner_asks_before_it_reads_through_a_link_in_place_of_a_made_worktree() {
       }
       set.one.until_ended(chat, turn).await;
       all_went_well(&set, chat);
+    }
+  });
+}
+
+/// Windows 11 follows no junction to a share, so only a symbolic link shows that somebody goes there.
+#[cfg(windows)]
+#[test]
+fn runner_asks_no_server_that_a_link_in_place_of_a_made_worktree_leads_to() {
+  with_cast(async |near, cast| {
+    let mut share = Share::open().await;
+    let mut set = set(near).await;
+    let there = format!(r"{}\git", share.path);
+    match link_to_folder(&near.folder.join("a-link"), there.as_ref()) {
+      // ERROR_PRIVILEGE_NOT_HELD
+      Err(error) if error.raw_os_error() == Some(1314) => {
+        eprintln!("skipped: Windows does not let this account make symbolic links");
+        return;
+      }
+      made => made.unwrap(),
+    }
+    let chat = begins(&mut set, Mode::Autopilot, true).await;
+    for turn in 1..=2 {
+      let (project, there, top) = (set.folder.clone(), there.clone(), made_in(&set.folder, "winter"));
+      let play = async move |stage: Stage| {
+        if turn == 1 {
+          succeeds(stage.uses("worktree_add", branch("winter")).await);
+          git(&project, &["worktree", "remove", top.to_str().unwrap()]);
+          link_to_folder(&top, there.as_ref()).unwrap();
+        }
+        let file = top.join("HEAD");
+        let read = stage.uses("read_file", json!({"path": file})).await;
+        refused(read, "network share");
+        for (tool, arguments) in [
+          ("write_file", json!({"path": file, "content": "x"})),
+          ("list_files", json!({"path": top})),
+          ("run_command", json!({"command": "echo x", "workdir": top})),
+        ] {
+          assert!(stage.uses(tool, arguments).await.failed, "{tool}");
+        }
+        if turn == 2 {
+          let told = succeeds(stage.uses("worktree_delete", branch("winter")).await);
+          assert!(told.contains("Something else lies in the folder"), "{told}");
+          assert!(top.is_symlink());
+        }
+      };
+      cast.plays(CLAUDE, scene(play));
+      goes_well(&mut set, chat).await;
+      assert_eq!(share.came(), [""; 0], "in turn {turn}");
     }
   });
 }
