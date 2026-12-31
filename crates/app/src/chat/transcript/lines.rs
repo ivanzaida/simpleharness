@@ -9,6 +9,7 @@ use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use simpleharness_link::chat::{Goes, Waiting};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::HoldsStill;
 use simpleharness_ui::step::{PICTURES_REACH, Thought};
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::under_message::HIGH;
@@ -639,6 +640,10 @@ impl Component for Lines {
     reading.comes_back();
     reading.hears_frames(ctx);
     ctx.provide(reading.clone());
+    ctx.provide({
+      let (folds, opens) = (reading.clone(), reading.clone());
+      HoldsStill::with(move |button| folds.stays(button, true), move || opens.opens_below())
+    });
     let pointed = Pointed::new(ctx);
     ctx.provide(pointed);
     let standing = Standing::new(ctx, &desk, &of);

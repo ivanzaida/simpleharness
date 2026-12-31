@@ -12,6 +12,7 @@ use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::border::Border;
+use lurq::node::dimension::Dimension;
 use lurq::node::{BackgroundColor, CursorIcon, Element, EventHandler, FocusGroup, IntoMouseEventHandler, Style};
 use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::changes::Lines;
@@ -23,9 +24,11 @@ pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
 use crate::controls::{focus, plain, spinner, symbol};
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::motion::{HoldsStill, unfolds};
 use crate::sight::InPlace;
 use crate::theme::{Radius, Shade, Space, Type, even_digits, height, icon, pointed_in_pane};
 
+const ALL: Dimension = Dimension::Pct(100.0);
 const CROSS: f32 = 14.0;
 const WIDTH_OF_DOT_AND_ELLIPSIS: f32 = 24.0;
 const LEAST_CONTROL: f32 = 72.0;
@@ -667,24 +670,75 @@ pub(crate) fn folding_away(
   mut rows: Vec<Element>,
 ) -> Column {
   let is_open = open.get();
-  if !is_open {
-    rows.truncate(first);
+  let rest = rows.split_off(first.min(rows.len()));
+  // Also where nothing is behind it yet: only a press opens it, and what comes later is there at once.
+  let behind = ctx.element_ref();
+  let rest = is_open.then(|| Column::new().ref_element(behind.clone()).with_children(rest).into());
+  let folds = (hidden > 0).then(|| {
+    let folds = Folds {
+      id: id.into(),
+      behind,
+      hidden: (!is_open).then_some(hidden),
+      open: open.clone(),
+    };
+    ctx.mount_keyed::<FoldsRows>(id, folds)
+  });
+  Column::new()
+    .child(unfolds("rows", rest).below(rows))
+    .with_children(folds)
+}
+
+#[derive(Clone)]
+struct Folds {
+  id: Arc<str>,
+  behind: ElementRef,
+  hidden: Option<usize>,
+  open: Signal<bool>,
+}
+
+impl PartialEq for Folds {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, self.hidden) == (&other.id, other.hidden) && self.open.id() == other.open.id()
   }
-  let list = Column::new().with_children(rows);
-  if hidden == 0 {
-    return list;
+}
+
+struct FoldsRows {
+  at: ElementRef,
+}
+
+impl Component for FoldsRows {
+  type Props = Folds;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self { at: ElementRef::new() }
   }
-  let (control, open) = (Keys::of(ctx).presses().control(id), open.clone());
-  list.child(show_more(
-    &Words::of(ctx),
-    id,
-    (!is_open).then_some(hidden),
-    move || {
-      if control.hears() {
-        open.set(!is_open);
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Folds {
+      id,
+      behind,
+      hidden,
+      open,
+    } = ctx.props::<Folds>().clone();
+    let (control, holds, at) = (
+      Keys::of(ctx).presses().control(&id),
+      ctx.use_context::<HoldsStill>(),
+      self.at.clone(),
+    );
+    let more = show_more(&Words::of(ctx), &id, hidden, move || {
+      if !control.hears() {
+        return;
       }
-    },
-  ))
+      let is_open = hidden.is_none();
+      match &holds {
+        Some(holds) if is_open => holds.folds(&at),
+        Some(holds) => holds.opens(&at, &behind),
+        None => {}
+      }
+      open.set(!is_open);
+    });
+    Column::new().width(ALL).ref_element(self.at.clone()).child(more)
+  }
 }
 
 pub fn show_more(

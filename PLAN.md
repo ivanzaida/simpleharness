@@ -413,6 +413,15 @@ movement stays where it is.
   options", the names and values of a server, and why something was refused. What is typed or pressed meanwhile is not lost, and a view
   that scrolls goes along. The line at work stays where it is while its thoughts open and fold
   above it. What is turned round on its way goes on from how high and how bright it is.
+- So do the cards beside a chat and what is behind "Show more", "Show earlier" and "Show less", in the cards, the panes, the dialogs, the
+  plan, a long message, what a tool was sent and gave back, and the memory of a chat. The rows that are always there stay, the others
+  come below or above them. A list gets that from `rows::folding`, a card with an arrow from its heading, a card that is not always
+  there from `details::card_if_any`, together with its distance, and a text that is only cut goes up and down with `motion::reaches`.
+  Only a press moves them: a row that comes by itself into an open list, or a new number, is there at once.
+- "Show more" and "Show less" of a list stay under the pointer while its rows come or go above them, as far as there is something to
+  scroll: `motion::HoldsStill`, which what scrolls provides, scrolls along with them in each frame until somebody scrolls. If more rows
+  come than have room in view above the button, it goes down, and what stands above them stays. So it is in a chat too, and with a text that
+  was only cut, for what one reads stays where it is. At the end of a chat both stay at the end.
 - Numbers that count have digits of even width, so that no line trembles. The words of the line at work pass over into the next ones,
   whether they are ours or those of the agent.
 - Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.
