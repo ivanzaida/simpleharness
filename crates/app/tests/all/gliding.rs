@@ -265,6 +265,35 @@ fn gliding_ends_where_it_is_for_whoever_does_something_in_the_chat() {
 }
 
 #[test]
+fn gliding_that_is_over_before_the_next_frame_moves_nothing() {
+  let stage = long(TURNS);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.settle();
+  screen.hold_still();
+  for by in ["the button", "the key"] {
+    screen.click(LINES);
+    screen.scroll(LINES, -1_500.0);
+    screen.rest();
+    screen.before_the_next_frame(|screen| {
+      match by {
+        "the button" => screen.click(END),
+        _ => screen.key("End"),
+      }
+      screen.key("Home");
+    });
+    screen.after(FRAME);
+    screen.after(TO_THE_END);
+    screen.rest();
+    assert!(screen.shows("Answer 1,") && screen.is_there(END), "{by}");
+    screen.key("End");
+    screen.after(TO_THE_END);
+    screen.rest();
+    assert!(!screen.is_there(END), "{by}");
+  }
+}
+
+#[test]
 fn gliding_is_none_without_the_animations_of_windows() {
   let stage = long(TURNS);
   let (mut screen, lines) = scrolled_up(&stage, 400.0);

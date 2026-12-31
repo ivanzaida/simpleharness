@@ -128,6 +128,7 @@ struct Glides {
 /// How high the last lines are is only estimated until they are laid out, and one view before the end could be past it.
 struct Begins {
   not_above: f32,
+  is_under_way: bool,
   tries_left: u8,
 }
 
@@ -286,11 +287,9 @@ impl Reading {
     // What lies further up is neither built nor waited for.
     let begins = (left > scroll.viewport_height()).then_some(Begins {
       not_above: y,
+      is_under_way: false,
       tries_left: LAID_OUT_AGAIN,
     });
-    if begins.is_some() {
-      scroll.scroll_to_bottom_pending();
-    }
     kept.glides = Some(Glides {
       way: WayToTheEnd::default(),
       begins,
@@ -308,7 +307,9 @@ impl Reading {
     let scroll = &self.scrolled().scroll;
     let mut kept = self.lock();
     let Some(glides) = &mut kept.glides else { return };
-    let Some(begins) = &mut glides.begins else { return };
+    let Some(begins) = glides.begins.as_mut().filter(|begins| begins.is_under_way) else {
+      return;
+    };
     let y = scroll.scroll_y();
     let to = (y - self.missing_below() - scroll.viewport_height()).max(begins.not_above);
     if (to - y).abs() <= NEAR || begins.tries_left == 0 {
@@ -338,7 +339,12 @@ impl Reading {
       kept.glides = None;
       return false;
     }
-    if glides.begins.is_some() {
+    if let Some(begins) = &mut glides.begins {
+      // Not at the press: a key before this frame could not take it back.
+      if !begins.is_under_way {
+        begins.is_under_way = true;
+        scroll.scroll_to_bottom_pending();
+      }
       return true;
     }
     let left = -self.missing_below();
