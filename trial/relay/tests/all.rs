@@ -1,0 +1,242 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use futures_util::{SinkExt, StreamExt};
+use relay::Relay;
+use relay::list::{List, own_keys};
+use secret::keys::{Keys, Public};
+use secret::session::Opening;
+use secret::wire::comes_in::{ComesIn, Then};
+use secret::wire::lets_in::{self, LetsIn};
+use secret::wire::{GUEST_SAYS, JOIN, KNOWN, LET_IN, NO, OFFER, PASS, THERE, message, split};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::time::timeout;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+
+struct Place {
+  relay: Arc<Relay>,
+  address: String,
+  folder: PathBuf,
+}
+
+impl Drop for Place {
+  fn drop(&mut self) {
+    let _ = std::fs::remove_dir_all(&self.folder);
+  }
+}
+
+async fn place(name: &str) -> Place {
+  let folder = std::env::temp_dir().join(format!("relay-trial-{name}-{}", std::process::id()));
+  let _ = std::fs::remove_dir_all(&folder);
+  std::fs::create_dir_all(&folder).unwrap();
+  let relay = Relay::new("relay.example".into(), List::load(&folder).unwrap(), own_keys(&folder).unwrap());
+  let listens = TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let address = format!("ws://{}/connect", listens.local_addr().unwrap());
+  let router = relay.router();
+  tokio::spawn(async move { axum::serve(listens, router).await });
+  Place { relay, address, folder }
+}
+
+struct Line(WebSocketStream<MaybeTlsStream<TcpStream>>);
+
+impl Line {
+  async fn new(place: &Place) -> Self {
+    Self(connect_async(&place.address).await.unwrap().0)
+  }
+
+  async fn say(&mut self, kind: u8, parts: &[&[u8]]) {
+    let _ = self.0.send(Message::Binary(message(kind, parts).into())).await;
+  }
+
+  async fn any(&mut self) -> Option<Vec<u8>> {
+    loop {
+      match timeout(Duration::from_secs(5), self.0.next()).await.expect("nothing came")? {
+        Ok(Message::Binary(bytes)) => return Some(bytes.into()),
+        Ok(Message::Close(_)) | Err(_) => return None,
+        Ok(_) => {}
+      }
+    }
+  }
+
+  async fn hear(&mut self, kind: u8) -> Vec<u8> {
+    loop {
+      let heard = self.any().await.expect("the connection ended");
+      if heard[0] == kind {
+        return heard[1..].to_vec();
+      }
+      assert_ne!(heard[0], NO, "{}", String::from_utf8_lossy(&heard[1..]));
+    }
+  }
+}
+
+fn code(relay: &Relay) -> String {
+  relay.new_first_code().unwrap().rsplit_once('/').unwrap().1.to_owned()
+}
+
+/// Gives what the one that let it in said first.
+async fn join(line: &mut Line, keys: &Keys, code: &str) -> Result<(serde_json::Value, Public), String> {
+  let (mut comes, first) = ComesIn::new(code, [3; 16]).unwrap();
+  line.say(JOIN, &[&first]).await;
+  loop {
+    let heard = line.any().await.ok_or("ended")?;
+    if heard[0] == NO {
+      return Err(String::from_utf8_lossy(&heard[1..]).into_owned());
+    }
+    match comes.hears(keys, &heard[1..]).map_err(|error| error.to_string())? {
+      Then::Say(says) => line.say(JOIN, &[&says]).await,
+      Then::In { mut session, there } => {
+        let said = session.open(&line.hear(JOIN).await).unwrap().unwrap();
+        return Ok((serde_json::from_slice(&said).unwrap(), there));
+      }
+    }
+  }
+}
+
+async fn known(place: &Place, keys: &Keys, relay: &Public) -> Line {
+  let mut line = Line::new(place).await;
+  let mut opening = Opening::again(keys, relay, true).unwrap();
+  line.say(KNOWN, &[&keys.public().id(), &opening.says().unwrap()]).await;
+  opening.hears(&line.hear(KNOWN).await).unwrap();
+  let mut session = opening.done().unwrap();
+  let proof = session.seal(b"here").unwrap();
+  line.say(KNOWN, &[&proof[0]]).await;
+  assert_eq!(session.open(&line.hear(KNOWN).await).unwrap().unwrap(), b"welcome");
+  line
+}
+
+async fn first(place: &Place) -> (Keys, Public) {
+  let keys = Keys::new().unwrap();
+  let (said, there) = join(&mut Line::new(place).await, &keys, &code(&place.relay)).await.unwrap();
+  let relay = Public::from_bytes(&STANDARD.decode(said["relay"].as_str().unwrap()).unwrap()).unwrap();
+  assert_eq!(relay, there);
+  (keys, relay)
+}
+
+#[tokio::test]
+async fn a_computer_comes_in_by_the_log_and_a_phone_by_the_computer() {
+  let place = place("whole").await;
+  let (computer, relay) = first(&place).await;
+  assert_eq!(place.relay.new_first_code(), None);
+  let mut at_computer = known(&place, &computer, &relay).await;
+  at_computer.say(OFFER, &[&[1]]).await;
+
+  let phone = Keys::new().unwrap();
+  let phones = phone.public();
+  let computers = computer.public();
+  let mut at_phone = Line::new(&place).await;
+  let comes = tokio::spawn(async move {
+    let joined = join(&mut at_phone, &phone, "271828").await;
+    (joined, phone)
+  });
+  let mut lets_in = LetsIn::Waits;
+  let mut lets = loop {
+    let heard = at_computer.hear(GUEST_SAYS).await;
+    let (guest, heard) = split::<8>(&heard).unwrap();
+    match lets_in.hears("271828", &computer, heard).unwrap() {
+      lets_in::Then::Say(says) => at_computer.say(GUEST_SAYS, &[&guest, &says]).await,
+      lets_in::Then::In { last, session, new } => {
+        assert_eq!(new, phones);
+        at_computer.say(LET_IN, &[&guest, &new.to_bytes()]).await;
+        assert_eq!(at_computer.hear(LET_IN).await, guest);
+        at_computer.say(GUEST_SAYS, &[&guest, &last]).await;
+        break (guest, session);
+      }
+    }
+  };
+  let sealed = lets.1.seal(br#"{"name":"PC"}"#).unwrap();
+  at_computer.say(GUEST_SAYS, &[&lets.0, &sealed[0]]).await;
+  let (joined, phone) = comes.await.unwrap();
+  let (said, there) = joined.unwrap();
+  assert_eq!((said["name"].as_str(), there), (Some("PC"), computers.clone()));
+
+  let mut at_phone = known(&place, &phone, &relay).await;
+  assert_eq!(at_phone.hear(THERE).await, [&computers.id()[..], &[1]].concat());
+  assert_eq!(at_computer.hear(THERE).await, [&phones.id()[..], &[1]].concat());
+
+  at_phone.say(PASS, &[&computers.id(), b"sealed"]).await;
+  assert_eq!(at_computer.hear(PASS).await, [&phones.id()[..], b"sealed"].concat());
+  drop(at_phone);
+  assert_eq!(at_computer.hear(THERE).await, [&phones.id()[..], &[0]].concat());
+  at_computer.say(PASS, &[&phones.id(), b"sealed"]).await;
+  assert_eq!(at_computer.hear(THERE).await, [&phones.id()[..], &[0]].concat());
+
+  let kept = List::load(&place.folder).unwrap();
+  assert_eq!(kept.len(), 2);
+  assert_eq!(own_keys(&place.folder).unwrap().public(), relay);
+}
+
+#[tokio::test]
+async fn a_newer_connection_of_a_device_ends_the_older_one() {
+  let place = place("newer").await;
+  let (keys, relay) = first(&place).await;
+  let mut old = known(&place, &keys, &relay).await;
+  let _new = known(&place, &keys, &relay).await;
+  old.say(OFFER, &[&[1]]).await;
+  while old.any().await.is_some() {}
+}
+
+#[tokio::test]
+async fn a_stranger_is_refused_also_with_the_id_of_a_device() {
+  let place = place("stranger").await;
+  let (keys, relay) = first(&place).await;
+  let stranger = Keys::new().unwrap();
+  for id in [stranger.public().id(), keys.public().id()] {
+    let mut line = Line::new(&place).await;
+    let mut opening = Opening::again(&stranger, &relay, true).unwrap();
+    line.say(KNOWN, &[&id, &opening.says().unwrap()]).await;
+    assert_eq!(line.any().await.unwrap()[0], NO);
+    assert_eq!(line.any().await, None);
+  }
+}
+
+/// Without its proof it would be enough to send again what a device once sent.
+#[tokio::test]
+async fn what_a_device_once_sent_lets_nobody_in() {
+  let place = place("again").await;
+  let (keys, relay) = first(&place).await;
+  let hello = Opening::again(&keys, &relay, true).unwrap().says().unwrap();
+  let mut line = Line::new(&place).await;
+  line.say(KNOWN, &[&keys.public().id(), &hello]).await;
+  line.hear(KNOWN).await;
+  line.say(PASS, &[&keys.public().id(), b"hello"]).await;
+  assert_eq!(line.any().await.unwrap()[0], NO);
+}
+
+#[tokio::test]
+async fn wrong_codes_use_a_code_up_and_in_the_end_there_is_none() {
+  let place = place("wrong").await;
+  let keys = Keys::new().unwrap();
+  for _ in 0..4 {
+    let right = code(&place.relay);
+    let wrong = if right == "000000" { "000001" } else { "000000" };
+    for _ in 0..5 {
+      assert!(join(&mut Line::new(&place).await, &keys, wrong).await.is_err());
+    }
+    let error = join(&mut Line::new(&place).await, &keys, &right).await.unwrap_err();
+    assert_eq!(error, "no code holds at the moment");
+  }
+  timeout(Duration::from_secs(20), async {
+    while place.relay.new_first_code().is_some() {
+      tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+  })
+  .await
+  .unwrap();
+}
+
+#[tokio::test]
+async fn a_page_of_another_site_and_too_long_a_message_are_refused() {
+  let place = place("site").await;
+  let mut request = place.address.clone().into_client_request().unwrap();
+  request.headers_mut().insert("origin", "https://evil.example".parse().unwrap());
+  assert!(connect_async(request).await.is_err());
+
+  let mut line = Line::new(&place).await;
+  line.say(JOIN, &[&vec![0; 100_000]]).await;
+  assert_eq!(line.any().await, None);
+}

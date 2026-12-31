@@ -1,0 +1,239 @@
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::extract::State;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::http::header::{HOST, ORIGIN};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use futures_util::stream::{SplitSink, SplitStream};
+use futures_util::{SinkExt, StreamExt};
+use secret::keys::Public;
+use secret::session::Opening;
+use secret::wire::lets_in::{LetsIn, Then};
+use secret::wire::{GUEST_SAYS, Id, JOIN, KNOWN, LET_IN, LONGEST, NO, OFFER, PASS, THERE, message, split};
+use tokio::sync::mpsc;
+use tokio::time::{MissedTickBehavior, interval, timeout};
+
+use crate::{Answers, CODE_HOLDS, Guest, Offer, Relay, Sender, TRIES, Waits};
+
+const QUEUE: usize = 64;
+const PING: Duration = Duration::from_secs(25);
+const SILENT: Duration = Duration::from_secs(60);
+const BEGINS_WITHIN: Duration = Duration::from_secs(15);
+const TAKES_WITHIN: Duration = Duration::from_secs(10);
+
+type Ends = Result<(), &'static str>;
+
+pub async fn connect(State(relay): State<Arc<Relay>>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
+  if let Some(origin) = headers.get(ORIGIN).and_then(|origin| origin.to_str().ok()) {
+    let host = headers.get(HOST).and_then(|host| host.to_str().ok());
+    let from = origin.split_once("://").map(|(_, from)| from);
+    if from != host {
+      return StatusCode::FORBIDDEN.into_response();
+    }
+  }
+  let Ok(place) = relay.room.clone().try_acquire_owned() else {
+    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+  };
+  upgrade
+    .max_message_size(LONGEST)
+    .max_frame_size(LONGEST)
+    .on_upgrade(async move |socket| {
+      serve(&relay, socket).await;
+      drop(place);
+    })
+}
+
+async fn serve(relay: &Arc<Relay>, socket: WebSocket) {
+  let (outgoing, incoming) = socket.split();
+  let (to, queue) = mpsc::channel(QUEUE);
+  let writes = tokio::spawn(write(outgoing, queue));
+  let mut hears = Hears(incoming);
+  let ended = match timeout(BEGINS_WITHIN, hears.next()).await {
+    Ok(Some(first)) => match first.split_first() {
+      Some((&KNOWN, rest)) => known(relay, &mut hears, to.clone(), rest).await,
+      Some((&JOIN, rest)) => joins(relay, &mut hears, &to, rest).await,
+      _ => Err("this is not one of ours"),
+    },
+    _ => Ok(()),
+  };
+  if let Err(why) = ended {
+    let _ = to.try_send(message(NO, &[why.as_bytes()]));
+  }
+  drop(to);
+  let _ = timeout(TAKES_WITHIN, writes).await;
+}
+
+struct Hears(SplitStream<WebSocket>);
+
+impl Hears {
+  /// `None` once the other side is gone, or has not even answered a ping.
+  async fn next(&mut self) -> Option<Vec<u8>> {
+    loop {
+      match timeout(SILENT, self.0.next()).await.ok()??.ok()? {
+        Message::Binary(bytes) => return Some(bytes.into()),
+        Message::Ping(_) | Message::Pong(_) => {}
+        Message::Text(_) | Message::Close(_) => return None,
+      }
+    }
+  }
+}
+
+async fn write(mut outgoing: SplitSink<WebSocket, Message>, mut queue: mpsc::Receiver<Vec<u8>>) {
+  let mut pings = interval(PING);
+  pings.set_missed_tick_behavior(MissedTickBehavior::Delay);
+  loop {
+    let next = tokio::select! {
+      next = queue.recv() => match next {
+        Some(bytes) => Message::Binary(bytes.into()),
+        None => break,
+      },
+      _ = pings.tick() => Message::Ping(Vec::new().into()),
+    };
+    if !matches!(timeout(TAKES_WITHIN, outgoing.send(next)).await, Ok(Ok(()))) {
+      return;
+    }
+  }
+  let _ = timeout(TAKES_WITHIN, outgoing.close()).await;
+}
+
+async fn known(relay: &Arc<Relay>, hears: &mut Hears, to: Sender, first: &[u8]) -> Ends {
+  const NOT_IN: &str = "this device is not in the list";
+  let (id, first) = split::<16>(first).ok_or(NOT_IN)?;
+  let device = relay.state().list.get(&id).cloned().ok_or(NOT_IN)?;
+  let mut opening = Opening::again(&relay.keys, &device, false).map_err(|_| NOT_IN)?;
+  opening.hears(first).map_err(|_| NOT_IN)?;
+  let answer = opening.says().map_err(|_| NOT_IN)?;
+  let mut session = opening.done().map_err(|_| NOT_IN)?;
+  say(&to, message(KNOWN, &[&answer])).await;
+
+  let Ok(Some(proof)) = timeout(BEGINS_WITHIN, hears.next()).await else {
+    return Ok(());
+  };
+  let proof = proof.strip_prefix(&[KNOWN]).ok_or(NOT_IN)?;
+  if session.open(proof).map_err(|_| NOT_IN)?.as_deref() != Some(b"here") {
+    return Err(NOT_IN);
+  }
+  for piece in session.seal(b"welcome").map_err(|_| NOT_IN)? {
+    say(&to, message(KNOWN, &[&piece])).await;
+  }
+
+  let (number, others) = relay.comes(id, to.clone());
+  for other in others {
+    say(&to, message(THERE, &[&other, &[1]])).await;
+  }
+  // Only the list has our sender from here on, so that a newer connection closes this one.
+  let replaced = to.downgrade();
+  drop(to);
+  while let Some(heard) = hears.next().await {
+    let Some(to) = replaced.upgrade() else { break };
+    if relay.state().here.get(&id).is_none_or(|here| here.number != number) {
+      break;
+    }
+    of_a_device(relay, id, &to, &heard).await;
+  }
+  relay.goes(id, number);
+  Ok(())
+}
+
+async fn of_a_device(relay: &Arc<Relay>, id: Id, to: &Sender, heard: &[u8]) {
+  let Some((kind, rest)) = heard.split_first() else { return };
+  match *kind {
+    PASS => {
+      let Some((other, rest)) = split::<16>(rest) else { return };
+      let there = relay.state().here.get(&other).map(|there| there.to.clone());
+      match there {
+        Some(there) => say(&there, message(PASS, &[&id, rest])).await,
+        None => say(to, message(THERE, &[&other, &[0]])).await,
+      }
+    }
+    OFFER => {
+      relay.state().offer = (!rest.is_empty()).then(|| Offer {
+        by: id,
+        until: Instant::now() + CODE_HOLDS,
+        tries: TRIES,
+      });
+    }
+    GUEST_SAYS => {
+      let Some((guest, rest)) = split::<8>(rest) else { return };
+      if let Some(there) = guest_of(relay, &guest, &id) {
+        say(&there, message(JOIN, &[rest])).await;
+      }
+    }
+    LET_IN => {
+      let Some((guest, rest)) = split::<8>(rest) else { return };
+      let Ok(new) = Public::from_bytes(rest) else { return };
+      if guest_of(relay, &guest, &id).is_some() && relay.let_in(&new).is_ok() {
+        say(to, message(LET_IN, &[&guest])).await;
+      }
+    }
+    _ => {}
+  }
+}
+
+fn guest_of(relay: &Relay, guest: &Guest, id: &Id) -> Option<Sender> {
+  let state = relay.state();
+  let waits = state.guests.get(guest).filter(|waits| waits.answers == *id)?;
+  Some(waits.to.clone())
+}
+
+async fn joins(relay: &Arc<Relay>, hears: &mut Hears, to: &Sender, first: &[u8]) -> Ends {
+  const NO_CODE: &str = "no code holds at the moment";
+  match relay.who_answers().ok_or(NO_CODE)? {
+    Answers::Us(code) => answers(relay, hears, to, &code, first).await,
+    Answers::Device(answers, there) => {
+      let mut guest = Guest::default();
+      getrandom::fill(&mut guest).map_err(|_| NO_CODE)?;
+      relay.state().guests.insert(guest, Waits { to: to.clone(), answers });
+      say(&there, message(GUEST_SAYS, &[&guest, first])).await;
+      // A new device has three messages to say.
+      for _ in 0..4 {
+        let Ok(Some(heard)) = timeout(BEGINS_WITHIN, hears.next()).await else { break };
+        let Some(rest) = heard.strip_prefix(&[JOIN]) else { break };
+        say(&there, message(GUEST_SAYS, &[&guest, rest])).await;
+      }
+      relay.state().guests.remove(&guest);
+      Ok(())
+    }
+  }
+}
+
+/// While nobody is in the list the relay itself knows the code: whoever reads its log runs it.
+async fn answers(relay: &Relay, hears: &mut Hears, to: &Sender, code: &str, first: &[u8]) -> Ends {
+  const WRONG: &str = "this code is wrong";
+  let mut lets_in = LetsIn::Waits;
+  let mut heard = first.to_vec();
+  loop {
+    match lets_in.hears(code, &relay.keys, &heard) {
+      Ok(Then::Say(says)) => say(to, message(JOIN, &[&says])).await,
+      Ok(Then::In { last, mut session, new }) => {
+        relay.let_in(&new).map_err(|_| "the relay can't save its list")?;
+        say(to, message(JOIN, &[&last])).await;
+        let ours = serde_json::json!({ "relay": STANDARD.encode(relay.keys.public().to_bytes()) });
+        for piece in session.seal(ours.to_string().as_bytes()).map_err(|_| WRONG)? {
+          say(to, message(JOIN, &[&piece])).await;
+        }
+        return Ok(());
+      }
+      Err(_) => {
+        relay.wrong_code();
+        return Err(WRONG);
+      }
+    }
+    match timeout(BEGINS_WITHIN, hears.next()).await {
+      Ok(Some(next)) => heard = next.strip_prefix(&[JOIN]).ok_or(WRONG)?.to_vec(),
+      _ => {
+        relay.wrong_code();
+        return Ok(());
+      }
+    }
+  }
+}
+
+/// One that takes nothing any more loses this message, and its session with it. The rest goes on.
+async fn say(to: &Sender, message: Vec<u8>) {
+  let _ = to.send_timeout(message, TAKES_WITHIN).await;
+}

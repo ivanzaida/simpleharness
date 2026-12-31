@@ -2,6 +2,7 @@ pub mod code;
 pub mod keys;
 pub mod notice;
 pub mod session;
+pub mod wire;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Refused {
