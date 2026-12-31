@@ -16,6 +16,7 @@ pub const HERE: &str = "KIM-DESKTOP";
 pub const MINI: &str = "0123456789abcdef0123456789abcdef";
 pub const LAPTOP: &str = "fedcba9876543210fedcba9876543210";
 pub const LINE: &str = "relay.kim.dev/7hk2m9x4pqrs3tvw8yza";
+pub const FOR_PHONE: &str = "relay.kim.dev/418206";
 
 /// In the place of the program that keeps the connection to the relay.
 #[derive(Clone, Default)]
@@ -37,6 +38,7 @@ pub fn device(id: &str, name: &str, is_here: bool) -> Device {
     name: name.into(),
     is_here,
     is_known: true,
+    is_phone: false,
     by: String::new(),
     since: scene::time("2026-03-02 09:10"),
   }
@@ -110,6 +112,7 @@ impl Service for Keeper {
         Ask::Offer => {
           return Ok(Reply::Offered(Offered {
             line: LINE.into(),
+            for_phone: FOR_PHONE.into(),
             until: scene::now() + 600_000,
           }));
         }
@@ -128,7 +131,11 @@ impl Service for Keeper {
           };
         }),
         Ask::LetsUse(lets_use) => self.change(|stands| stands.lets_use = lets_use),
-        Ask::Follow | Ask::TakeBack => {}
+        Ask::Rename { device, name } => self.change(|stands| {
+          let named = stands.devices.iter_mut().find(|of| of.id == device);
+          named.unwrap().name = name;
+        }),
+        Ask::Follow | Ask::TakeBack | Ask::TryAgain => {}
       }
       Ok(Reply::Done)
     })

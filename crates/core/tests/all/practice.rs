@@ -45,6 +45,7 @@ use crate::support::files::quiet;
 use crate::support::program::here;
 use crate::support::repository::{commit, git};
 
+mod phone;
 #[cfg(windows)]
 mod programs;
 

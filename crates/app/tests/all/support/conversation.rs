@@ -138,6 +138,7 @@ impl Conversation {
         now: Now::Idle,
         ended: None,
         agent_at_work: None,
+        last_agent: None,
         over_before: 0,
         still_open: Vec::new(),
         next_planned: None,

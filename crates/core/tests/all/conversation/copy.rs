@@ -87,6 +87,7 @@ async fn conversation_begins_from_another_one_through_a_reply() {
     written: new.begun,
     put_away: false,
     agent_at_work: None,
+    last_agent: Some("Claude Code".into()),
     over_before: 0,
     ..old.clone()
   };

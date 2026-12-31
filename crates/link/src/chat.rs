@@ -43,6 +43,9 @@ pub struct Listed {
   /// Called by the name that the person knows. `None` also from an older runner, or if only a command works.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub agent_at_work: Option<String>,
+  /// The one that has answered last. `None` before the first answer, and from an older runner.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub last_agent: Option<String>,
   /// While a turn runs, this is still about the one before it.
   pub ended: Option<Outcome>,
   /// Each turn that began with an entry before this one is over, also while `now` says that the chat works: the next one can

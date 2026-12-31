@@ -15,16 +15,31 @@ pub struct Hello {
   name: String,
   #[serde(default)]
   devices: Vec<Device>,
+  /// On their own, for a computer from before there were phones would give them its runner.
+  #[serde(default)]
+  phones: Vec<Device>,
   #[serde(default)]
   gone: Vec<String>,
 }
 
 impl Hello {
   pub fn of(said: &Said) -> Self {
+    let (phones, devices) = said.devices.iter().cloned().partition(|device| device.is_phone);
     Self {
       name: said.name.clone(),
-      devices: said.devices.clone(),
+      devices,
+      phones,
       gone: said.gone.clone(),
+    }
+  }
+
+  /// A phone adds and removes nobody else, so nobody would hear it.
+  pub fn of_a_phone(said: &Said) -> Self {
+    Self {
+      name: said.name.clone(),
+      devices: Vec::new(),
+      phones: Vec::new(),
+      gone: Vec::new(),
     }
   }
 
@@ -33,6 +48,7 @@ impl Hello {
     Self {
       name: String::new(),
       devices: Vec::new(),
+      phones: Vec::new(),
       gone: vec![hex(id)],
     }
   }
@@ -43,6 +59,12 @@ impl Hello {
 
   /// Changes the list here, and gives those that are gone.
   pub fn goes_into(self, from: Id, own: Id, said: &mut Said) -> Vec<Id> {
+    if let Some(phone) = said.phone(&from) {
+      if phone.name.is_empty() {
+        phone.name = short(&self.name);
+      }
+      return Vec::new();
+    }
     let gone = self.gone.iter().filter_map(|gone| id_of(gone));
     let gone = gone.filter(|id| *id != own && !said.gone.contains(&hex(id)));
     let (known, mut unknown): (Vec<Id>, Vec<Id>) = gone.partition(|id| said.device(id).is_some());
@@ -55,8 +77,13 @@ impl Hello {
     for id in &gone {
       said.removes(&hex(id));
     }
-    for device in &self.devices {
+    let computers = self.devices.iter().map(|device| (device, false));
+    for (device, is_phone) in computers.chain(self.phones.iter().map(|device| (device, true))) {
       let Some(id) = device.id() else { continue };
+      if let Some(known) = said.phone(&id).filter(|known| is_phone && known.named < device.named) {
+        known.name = short(&device.name);
+        known.named = device.named;
+      }
       let is_gone = self.has_removed(&id) || said.gone.contains(&hex(&id));
       if id != own && !is_gone && said.device(&id).is_none() && said.devices.len() < MOST_DEVICES {
         said.devices.push(Device {
@@ -65,6 +92,8 @@ impl Hello {
           by_name: String::new(),
           since: now(),
           key: device.key.clone(),
+          is_phone,
+          named: device.named,
         });
       }
     }
@@ -86,7 +115,7 @@ mod tests {
     let public = Keys::new().unwrap().public();
     let device = Device {
       name: name.into(),
-      ..Device::new(&public)
+      ..Device::new(&public, false)
     };
     (device, public.id())
   }
@@ -102,6 +131,7 @@ mod tests {
     Hello {
       name: name.into(),
       devices: devices.iter().copied().cloned().collect(),
+      phones: Vec::new(),
       gone,
     }
   }
@@ -135,6 +165,44 @@ mod tests {
     hello("Mini PC", &[&renamed], Vec::new()).goes_into(mini_id, own, &mut said);
     let names = [mini_id, tower_id].map(|id| said.device(&id).unwrap().name.clone());
     assert_eq!(names, ["Mini PC", "Tower"]);
+  }
+
+  #[test]
+  fn phone_changes_no_list_and_is_called_as_a_computer_has_named_it_last() {
+    let ((phone, phone_id), (mini, mini_id), (tower, tower_id)) = (device("iPhone"), device("Mini"), device("Tower"));
+    let own = device("Desk").1;
+    let phone = Device {
+      is_phone: true,
+      ..phone
+    };
+    let mut said = said(&[&phone, &mini]);
+    let gone = hello("Mine", &[&tower], vec![hex(&mini_id)]).goes_into(phone_id, own, &mut said);
+    assert!(gone.is_empty() && said.device(&tower_id).is_none() && said.device(&mini_id).is_some());
+    let named = |name: &str, named| Hello {
+      phones: vec![Device {
+        name: name.into(),
+        named,
+        ..phone.clone()
+      }],
+      ..hello("Mini", &[], Vec::new())
+    };
+    for (name, at, wanted) in [("Kim", 20, "Kim"), ("Old", 10, "Kim"), ("Kim's", 30, "Kim's")] {
+      named(name, at).goes_into(mini_id, own, &mut said);
+      assert_eq!(said.device(&phone_id).unwrap().name, wanted);
+    }
+  }
+
+  #[test]
+  fn phone_that_a_computer_tells_of_stays_one() {
+    let ((phone, phone_id), (mini, mini_id), (_, own)) = (device("iPhone"), device("Mini"), device("Desk"));
+    let mut said = said(&[&mini]);
+    let tells = Hello {
+      phones: vec![phone.clone()],
+      ..hello("Mini", &[], Vec::new())
+    };
+    tells.goes_into(mini_id, own, &mut said);
+    hello("Mini", &[&phone], Vec::new()).goes_into(mini_id, own, &mut said);
+    assert!(said.device(&phone_id).unwrap().is_phone);
   }
 
   #[test]

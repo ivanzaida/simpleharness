@@ -41,6 +41,10 @@ pub fn message(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
   message
 }
 
+/// The session of a [`JOIN`] by a phone begins with it, so that whoever answers takes the code for phones. Both sides put the
+/// session into the key, so nobody between them can change it.
+pub const OF_A_PHONE: [u8; 6] = *b"phone\0";
+
 pub fn split<const N: usize>(rest: &[u8]) -> Option<([u8; N], &[u8])> {
   let (first, rest) = rest.split_first_chunk::<N>()?;
   Some((*first, rest))

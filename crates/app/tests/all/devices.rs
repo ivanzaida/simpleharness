@@ -138,6 +138,7 @@ fn devices_show_one_that_only_the_relay_knows_and_open_it_not() {
   stage.keeper.change(|stands| {
     stands.devices.push(Device {
       is_known: false,
+      is_phone: false,
       ..device("bb", "", true)
     });
   });

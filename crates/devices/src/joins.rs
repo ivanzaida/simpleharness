@@ -7,14 +7,13 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_sealed::keys::{Keys, Public};
 use simpleharness_sealed::session::Session;
-use simpleharness_sealed::wire::JOIN;
 use simpleharness_sealed::wire::comes_in::{ComesIn, Then};
+use simpleharness_sealed::wire::{JOIN, OF_A_PHONE};
 use url::Url;
 
 use super::line::{Line, LineError};
 
-/// The shortest is that of a phone.
-const LEAST: usize = 6;
+const OF_PHONES: usize = 6;
 
 /// The first that a new device hears from whoever has let it in.
 #[derive(Serialize, Deserialize)]
@@ -41,15 +40,19 @@ pub fn split(line: &str) -> Option<(String, String)> {
   let is_address = !relay.is_empty()
     && !relay.contains(['/', '@', '?', '#', ' '])
     && Url::parse(&format!("https://{relay}")).is_ok_and(|url| url.host_str().is_some());
-  let is_code = code.len() >= LEAST && code.bytes().all(|letter| letter.is_ascii_alphanumeric());
+  let is_code = code.len() >= OF_PHONES && code.bytes().all(|letter| letter.is_ascii_alphanumeric());
   (is_address && is_code).then(|| (relay.to_ascii_lowercase(), code.to_ascii_lowercase()))
 }
 
-pub async fn joins(relay: &str, code: &str) -> Result<Joined, Told> {
+pub fn is_for_a_phone(code: &str) -> bool {
+  code.len() == OF_PHONES && code.bytes().all(|letter| letter.is_ascii_digit())
+}
+
+pub async fn joins(relay: &str, code: &str, is_phone: bool) -> Result<Joined, Told> {
   let mut line = Line::new(relay)
     .await
     .map_err(|_| told!("device.not_reached", relay = relay))?;
-  let joined = with_code(&mut line, code).await;
+  let joined = with_code(&mut line, code, is_phone).await;
   line.close().await;
   joined.map_err(|error| match error {
     LineError::No | LineError::Keys(_) => told!("device.code_refused"),
@@ -58,10 +61,13 @@ pub async fn joins(relay: &str, code: &str) -> Result<Joined, Told> {
   })
 }
 
-async fn with_code(line: &mut Line, code: &str) -> Result<Joined, LineError> {
+async fn with_code(line: &mut Line, code: &str, is_phone: bool) -> Result<Joined, LineError> {
   let keys = Keys::new()?;
   let mut id = [0; 16];
   getrandom::fill(&mut id).map_err(|_| LineError::Unknown)?;
+  if is_phone {
+    id[..OF_A_PHONE.len()].copy_from_slice(&OF_A_PHONE);
+  }
   let (mut comes, first) = ComesIn::new(code, id)?;
   line.say(JOIN, &[&first]).await?;
   let mut talks: Option<(Box<Session>, Public)> = None;

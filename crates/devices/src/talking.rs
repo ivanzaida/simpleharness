@@ -7,6 +7,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use simpleharness_link::devices::{Ask, Line as LineIs, Offered, Reply};
+use simpleharness_link::messages::Messages;
+use simpleharness_link::phone::Phone;
 use simpleharness_link::runner::Way;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
@@ -14,15 +16,15 @@ use simpleharness_sealed::code;
 use simpleharness_sealed::keys::Keys;
 use simpleharness_sealed::session::{Opening, Session};
 use simpleharness_sealed::wire::lets_in::{LetsIn, Then};
-use simpleharness_sealed::wire::{GUEST_SAYS, Id, LET_IN, LISTED, OFFER, PASS, REMOVE, THERE, split};
+use simpleharness_sealed::wire::{GUEST_SAYS, Id, LET_IN, LISTED, OF_A_PHONE, OFFER, PASS, REMOVE, THERE, split};
 
-use super::hello::Hello;
-use super::joins::Welcome;
-use super::keeper::Keeper;
-use super::kept::{Device, hex, id_of};
-use super::line::{Line, LineError};
-use super::streams::Streams;
-use super::{Asked, refuse, refusing};
+use crate::hello::Hello;
+use crate::joins::Welcome;
+use crate::keeper::Keeper;
+use crate::kept::{Device, hex, id_of};
+use crate::line::{Line, LineError};
+use crate::streams::Streams;
+use crate::{Asked, Gives, refuse_here, refusing};
 
 /// Before what the one says who has begun a session, and before the answers of the other. Each of two computers begins one: in
 /// it, it is given the runner of the other.
@@ -37,6 +39,8 @@ const LOST: u8 = 4;
 const HELLO: u8 = 1;
 const STREAM: u8 = 2;
 
+/// Each allows one guess of six digits. Nobody else counts them, and the relay itself could be the one that guesses.
+const TRIES: u32 = 5;
 const CODE_HOLDS: Duration = Duration::from_secs(600);
 /// The relay says who they are, and can say what it likes.
 const MOST_HERE: usize = 100;
@@ -78,12 +82,17 @@ enum Ours {
 
 struct Offer {
   code: String,
+  for_phone: String,
+  tries_of_phones: u32,
   until: Instant,
   guests: HashMap<[u8; 8], (Instant, Guest)>,
 }
 
 enum Guest {
-  Comes(LetsIn),
+  Comes {
+    is_phone: bool,
+    lets_in: LetsIn,
+  },
   /// It is in once the relay has it in its list.
   Saved {
     last: Vec<u8>,
@@ -93,6 +102,18 @@ enum Guest {
 }
 
 impl Offer {
+  fn begins(&mut self, is_phone: bool) -> Result<(Instant, Guest), LineError> {
+    if is_phone {
+      self.tries_of_phones += 1;
+      if self.tries_of_phones > TRIES {
+        return Err(LineError::Unknown);
+      }
+    }
+    self.has_room();
+    let lets_in = LetsIn::Waits;
+    Ok((Instant::now(), Guest::Comes { is_phone, lets_in }))
+  }
+
   /// Those that only begin and never go on are strangers. An honest one is through in a moment.
   fn has_room(&mut self) {
     if self.guests.len() >= MOST_GUESTS {
@@ -212,6 +233,11 @@ impl<'a> Talking<'a> {
         }
         None => Err(told!("device.not_there")),
       },
+      Ask::Rename { device, name } => {
+        let done = self.keeper.renames(&device, &name);
+        self.greets_all().await?;
+        done
+      }
       Ask::LetsUse(lets_use) => {
         let done = self.keeper.lets_use(lets_use);
         if !lets_use {
@@ -227,7 +253,7 @@ impl<'a> Talking<'a> {
         self.line.say(REMOVE, &[&self.own]).await?;
         done
       }
-      Ask::Follow => Ok(Reply::Done),
+      Ask::TryAgain | Ask::Follow => Ok(Reply::Done),
       Ask::Connect { .. } => Err(told!("device.connected_already")),
     };
     self.looks_for_unknown();
@@ -240,14 +266,17 @@ impl<'a> Talking<'a> {
     let Some(relay) = self.keeper.kept.said().map(|said| said.relay.clone()) else {
       return Ok(Err(told!("device.not_connected")));
     };
-    let code = code::to_paste()?;
+    let (code, for_phone) = (code::to_paste()?, code::to_type()?);
     let until = SystemTime::now() + CODE_HOLDS;
     let offered = Offered {
       line: format!("{relay}/{code}"),
+      for_phone: format!("{relay}/{for_phone}"),
       until: until.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64,
     };
     self.offer = Some(Offer {
       code,
+      for_phone,
+      tries_of_phones: 0,
       until: Instant::now() + CODE_HOLDS,
       guests: HashMap::new(),
     });
@@ -257,7 +286,7 @@ impl<'a> Talking<'a> {
 
   async fn lets_a_window_in(&mut self, id: Id, window: Way) -> Result<(), LineError> {
     if !self.here.contains(&id) {
-      refuse(window, told!("device.offline"));
+      refuse_here(self.keeper.is_phone(), window, told!("device.offline"));
       return Ok(());
     }
     match self.ours.get_mut(&id) {
@@ -350,7 +379,7 @@ impl<'a> Talking<'a> {
       Some(Ours::Shakes { windows, .. }) => {
         self.strangers.insert(id);
         for window in windows {
-          refuse(window, told!("device.offline"));
+          refuse_here(self.keeper.is_phone(), window, told!("device.offline"));
         }
         Ok(())
       }
@@ -440,16 +469,18 @@ impl<'a> Talking<'a> {
     let offer = self.offer.as_mut().filter(|offer| offer.until > Instant::now());
     let offer = offer.ok_or(LineError::Unknown)?;
     if !offer.guests.contains_key(&guest) {
-      offer.has_room();
+      let begins = offer.begins(says.starts_with(&OF_A_PHONE))?;
+      offer.guests.insert(guest, begins);
     }
-    let begins = || (Instant::now(), Guest::Comes(LetsIn::Waits));
-    let (_, Guest::Comes(comes)) = offer.guests.entry(guest).or_insert_with(begins) else {
+    let Some((_, Guest::Comes { is_phone, lets_in })) = offer.guests.get_mut(&guest) else {
       return Err(LineError::Unknown);
     };
-    match comes.hears(&offer.code, &self.keys, says)? {
+    let is_phone = *is_phone;
+    let code = if is_phone { &offer.for_phone } else { &offer.code };
+    match lets_in.hears(code, &self.keys, says)? {
       Then::Say(says) => self.line.say(GUEST_SAYS, &[&guest, &says]).await,
       Then::In { last, session, new } => {
-        let device = Device::new(&new);
+        let device = Device::new(&new, is_phone);
         let saved = Guest::Saved { last, session, device };
         offer.guests.insert(guest, (Instant::now(), saved));
         self.line.say(LET_IN, &[&guest, &new.to_bytes()]).await
@@ -535,13 +566,27 @@ impl<'a> Talking<'a> {
             self.is_greeted(id, hello).await
           }
           Some((&STREAM, frame)) => {
-            let is_given = self.keeper.kept.said().is_some_and(|said| said.lets_use);
-            let runner = self.keeper.runner.clone();
+            let said = self.keeper.kept.said();
+            let is_given = said.is_some_and(|said| said.lets_use);
+            let is_phone = said
+              .and_then(|said| said.device(&id))
+              .is_none_or(|device| device.is_phone);
+            let refuses = if is_phone {
+              refusing::<Phone>
+            } else {
+              refusing::<Messages>
+            };
+            let runner = match &self.keeper.gives {
+              _ if !is_given => None,
+              Gives::Computer { phones, .. } if is_phone => Some(phones.clone()),
+              Gives::Computer { runner, .. } => Some(runner.clone()),
+              Gives::Nothing => None,
+            };
             let opens = move || async move {
-              if !is_given {
-                return refusing(told!("device.not_let"));
-              }
-              runner.reach().await.unwrap_or_else(|error| refusing(error.told()))
+              let Some(runner) = runner else {
+                return refuses(told!("device.not_let"));
+              };
+              runner.reach().await.unwrap_or_else(|error| refuses(error.told()))
             };
             self.heard_of_stream(id, false, frame, Some(opens))
           }
@@ -578,18 +623,24 @@ impl<'a> Talking<'a> {
     let Some(said) = self.keeper.kept.said() else {
       return Ok(());
     };
-    let hello = serde_json::to_vec(&Hello::of(said)).map_err(|_| LineError::Unknown)?;
+    let hello = match self.keeper.is_phone() {
+      true => Hello::of_a_phone(said),
+      false => Hello::of(said),
+    };
+    let hello = serde_json::to_vec(&hello).map_err(|_| LineError::Unknown)?;
     self.seals(id, true, HELLO, &hello).await
   }
 
   /// What is new to us here goes on to the others. It ends, for a device that is gone never comes back with the same keys.
   async fn is_greeted(&mut self, from: Id, hello: Hello) -> Result<(), LineError> {
-    if hello.has_removed(&self.own) {
-      return Err(LineError::Removed);
-    }
     let Some(said) = self.keeper.kept.said() else {
       return Ok(());
     };
+    // A lost phone must not disconnect the computers.
+    let is_phone = said.device(&from).is_none_or(|device| device.is_phone);
+    if !is_phone && hello.has_removed(&self.own) {
+      return Err(LineError::Removed);
+    }
     let mut now = said.clone();
     let gone = hello.goes_into(from, self.own, &mut now);
     let is_changed = now.devices != said.devices || now.gone != said.gone;

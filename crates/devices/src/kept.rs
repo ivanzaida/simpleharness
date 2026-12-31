@@ -9,14 +9,14 @@ use serde::{Deserialize, Serialize};
 use simpleharness_link::devices::FILE;
 use simpleharness_sealed::keys::{Keys as Pair, Public};
 use simpleharness_sealed::wire::Id;
+use zeroize::Zeroizing;
 
-use crate::keys::{Keys, unique};
-use crate::secret::Secret;
+use crate::Safe;
 
 /// What this computer knows of its relay and of the others. Its own secret keys are only in the store of the system.
 pub struct Kept {
   folder: PathBuf,
-  keys: Arc<dyn Keys>,
+  safe: Arc<dyn Safe>,
   said: Option<Said>,
 }
 
@@ -44,16 +44,21 @@ pub struct Device {
   pub by_name: String,
   /// In milliseconds since 1970.
   pub since: u64,
+  #[serde(default)]
+  pub is_phone: bool,
+  /// When a computer has given a phone its name, in milliseconds since 1970. The last one counts on all of them.
+  #[serde(default)]
+  pub named: u64,
 }
 
 impl Kept {
-  pub fn load(folder: PathBuf, keys: Arc<dyn Keys>) -> io::Result<Self> {
+  pub fn load(folder: PathBuf, safe: Arc<dyn Safe>) -> io::Result<Self> {
     let said = match fs::read(folder.join(FILE)) {
       Ok(bytes) => Some(serde_json::from_slice(&bytes)?),
       Err(error) if error.kind() == io::ErrorKind::NotFound => None,
       Err(error) => return Err(error),
     };
-    Ok(Self { folder, keys, said })
+    Ok(Self { folder, safe, said })
   }
 
   pub fn said(&self) -> Option<&Said> {
@@ -62,9 +67,8 @@ impl Kept {
 
   pub fn begin(&mut self, relay: String, name: String, own: &Pair, relay_key: &Public) -> io::Result<()> {
     let key = format!("relay-{}", unique()?);
-    self
-      .keys
-      .write(&key, &Secret::new(STANDARD.encode(&own.to_bytes()[..])))?;
+    let secret = Zeroizing::new(STANDARD.encode(&own.to_bytes()[..]));
+    self.safe.write(&key, &secret)?;
     let said = Said {
       relay,
       relay_key: STANDARD.encode(relay_key.to_bytes()),
@@ -91,14 +95,17 @@ impl Kept {
   /// Each on its own: if one of them stays, nobody can use it without the other.
   pub fn forget(&mut self) -> io::Result<()> {
     let Some(said) = self.said.take() else { return Ok(()) };
-    let keys = self.keys.remove(&said.key);
+    let keys = self.safe.remove(&said.key);
     fs::remove_file(self.folder.join(FILE)).and(keys)
   }
 
   pub fn own_keys(&self) -> io::Result<Option<Pair>> {
     let Some(said) = &self.said else { return Ok(None) };
-    let secret = self.keys.read(&said.key)?.ok_or(io::ErrorKind::NotFound)?;
-    let bytes = STANDARD.decode(secret.reveal()).map_err(io::Error::other)?;
+    let secret = self.safe.read(&said.key)?.ok_or(io::ErrorKind::NotFound)?;
+    let bytes = STANDARD
+      .decode(secret.as_str())
+      .map(Zeroizing::new)
+      .map_err(io::Error::other)?;
     Pair::from_bytes(&bytes).map(Some).map_err(io::Error::other)
   }
 
@@ -117,6 +124,18 @@ impl Said {
 
   pub fn device(&self, id: &Id) -> Option<&Device> {
     self.devices.iter().find(|device| device.id() == Some(*id))
+  }
+
+  pub fn renames(&mut self, id: &str, name: String) {
+    if let Some(phone) = id_of(id).and_then(|id| self.phone(&id)) {
+      phone.name = name;
+      phone.named = now().max(phone.named + 1);
+    }
+  }
+
+  pub fn phone(&mut self, id: &Id) -> Option<&mut Device> {
+    let mut devices = self.devices.iter_mut();
+    devices.find(|device| device.is_phone && device.id() == Some(*id))
   }
 
   pub fn name_of_who_brought(&self, device: &Device) -> String {
@@ -142,13 +161,15 @@ impl Said {
 }
 
 impl Device {
-  pub fn new(public: &Public) -> Self {
+  pub fn new(public: &Public, is_phone: bool) -> Self {
     Self {
       key: STANDARD.encode(public.to_bytes()),
       name: String::new(),
       by: String::new(),
       by_name: String::new(),
       since: now(),
+      is_phone,
+      named: 0,
     }
   }
 
@@ -168,6 +189,12 @@ fn public(text: &str) -> Option<Public> {
 pub fn now() -> u64 {
   let now = SystemTime::now().duration_since(UNIX_EPOCH);
   now.unwrap_or_default().as_millis() as u64
+}
+
+fn unique() -> io::Result<String> {
+  let mut bytes = [0; 8];
+  getrandom::fill(&mut bytes).map_err(io::Error::other)?;
+  Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 pub fn hex(id: &Id) -> String {

@@ -356,7 +356,7 @@ impl Overview {
           Some(count) => self.told.insert(chat.id, *count),
           None => self.told.remove(&chat.id),
         };
-        News::Chat(self.shown(chat))
+        News::Chat(self.shown(*chat))
       }
       ListNews::Gone(chat) => {
         self.told.remove(&chat);
@@ -374,7 +374,7 @@ impl Overview {
     others.extend(changed.map(|(chat, _)| *chat));
     for chat in others {
       match self.parts.chats.listed(chat).await {
-        Ok(chat) => self.tell_of(ListNews::Chat(chat)).await?,
+        Ok(chat) => self.tell_of(ListNews::Chat(Box::new(chat))).await?,
         // The list itself says so.
         Err(ChatError::Gone) => _ = self.told.remove(&chat),
         // With the next change it is looked up again.

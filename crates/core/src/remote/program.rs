@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
+use simpleharness_devices::{Gives, Keeper, Means};
 use simpleharness_link::data_folder::{HOME, Home};
 #[cfg(debug_assertions)]
 use simpleharness_link::devices::PRACTICE;
@@ -18,7 +19,7 @@ use tokio::task::spawn_blocking;
 use tokio_util::task::AbortOnDropHandle;
 
 use super::at_sign_in::command;
-use super::{AtSignIn, Keeper, Means};
+use super::{AtSignIn, OfSystem, Phones, Pipes};
 use crate::keys::{Keys, SystemKeys};
 use crate::process::{leave_no_crash_report, show_no_box};
 use crate::work::log;
@@ -66,13 +67,18 @@ fn serve(home: &Path, runner: &Path, folder: PathBuf, given: &[OsString]) -> io:
         AtSignIn::Starts(command(&[&program, of_home, home, of_runner, runner, &folder])?)
       }
     };
+    let runner = Arc::new(OfThisComputer {
+      program: runner.into(),
+      home: home.into(),
+    });
     let (keeper, remote) = Keeper::new(Means {
-      keys: keys(given, &folder),
-      runner: Arc::new(OfThisComputer {
-        program: runner.into(),
-        home: home.into(),
-      }),
-      at_sign_in,
+      safe: Arc::new(OfSystem(keys(given, &folder))),
+      gives: Gives::Computer {
+        phones: Arc::new(Phones::new(runner.clone())),
+        runner,
+      },
+      doors: Box::new(Pipes::new(folder.clone())),
+      is_there: Box::new(move |is_there| at_sign_in.set(is_there)),
       name: name_of_this_computer(),
       folder,
     })?;

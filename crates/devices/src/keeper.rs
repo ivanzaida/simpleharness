@@ -6,7 +6,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use simpleharness_link::devices::{self, Ask, Line as LineIs, Reply, Source, Stands};
-use simpleharness_link::runner::Runner;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_sealed::code;
@@ -14,13 +13,11 @@ use simpleharness_sealed::wire::Id;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until};
 
-use super::doors::Doors;
-use super::joins::{joins, split};
-use super::kept::{Device, Kept, Said, hex};
-use super::line::{Line, LineError};
-use super::talking::{Ended, Talking};
-use super::{Asked, AtSignIn, Remote, Shown, refuse};
-use crate::keys::Keys;
+use crate::joins::{is_for_a_phone, joins, split};
+use crate::kept::{Device, Kept, Said, hex};
+use crate::line::{Line, LineError};
+use crate::talking::{Ended, Talking};
+use crate::{Asked, Doors, Gives, Remote, Safe, Shown, refuse_here};
 
 /// At once, then a little later each time, and every minute in the end.
 const AGAIN: [u64; 7] = [0, 1, 2, 5, 10, 30, 60];
@@ -28,20 +25,22 @@ const LONGEST_NAME: usize = 60;
 
 pub struct Means {
   pub folder: PathBuf,
-  pub keys: Arc<dyn Keys>,
-  pub runner: Arc<dyn Runner>,
-  pub at_sign_in: AtSignIn,
+  pub safe: Arc<dyn Safe>,
+  pub gives: Gives,
+  pub doors: Box<dyn Doors>,
+  /// Told at the start and with every change whether this device is there for the others.
+  pub is_there: Box<dyn Fn(bool) + Send>,
   /// As long as the person has not chosen another one.
   pub name: String,
 }
 
 pub struct Keeper {
   pub(super) kept: Kept,
-  pub(super) runner: Arc<dyn Runner>,
+  pub(super) gives: Gives,
   pub(super) shown: Arc<Shown>,
   pub(super) asked: mpsc::Receiver<Asked>,
-  pub(super) doors: Doors,
-  at_sign_in: AtSignIn,
+  pub(super) doors: Box<dyn Doors>,
+  is_there: Box<dyn Fn(bool) + Send>,
   name: String,
   removed_from: Option<String>,
   /// While this computer is not at the relay.
@@ -60,20 +59,21 @@ impl Keeper {
   pub fn new(means: Means) -> io::Result<(Self, Arc<Remote>)> {
     let Means {
       folder,
-      keys,
-      runner,
-      at_sign_in,
+      safe,
+      gives,
+      doors,
+      is_there,
       name,
     } = means;
     let (asks, asked) = mpsc::channel(8);
     let shown = Arc::new(Shown::default());
     let keeper = Self {
-      kept: Kept::load(folder.clone(), keys)?,
-      runner,
+      kept: Kept::load(folder, safe)?,
+      gives,
       shown: shown.clone(),
       asked,
-      doors: Doors::new(folder),
-      at_sign_in,
+      doors,
+      is_there,
       name,
       removed_from: None,
       line_is: LineIs::Connecting,
@@ -86,7 +86,7 @@ impl Keeper {
   pub async fn keep(mut self) {
     // The app can lie elsewhere now, or was installed again.
     if let Some(said) = self.kept.said() {
-      self.at_sign_in.set(said.lets_use);
+      (self.is_there)(said.lets_use);
     }
     let mut tries = 0;
     loop {
@@ -117,20 +117,25 @@ impl Keeper {
       }
       if self.kept.said().is_some() {
         self.shows_nobody_here();
-        self.waits(Duration::from_secs(AGAIN[tries.min(AGAIN.len() - 1)])).await;
-        tries += 1;
+        let time = Duration::from_secs(AGAIN[tries.min(AGAIN.len() - 1)]);
+        tries = if self.waits(time).await { tries + 1 } else { 0 };
       }
     }
   }
 
   pub(super) fn follows_the_list(&mut self) {
     let devices = self.kept.said().map(|said| said.devices.as_slice()).unwrap_or_default();
-    let ids: Vec<Id> = devices.iter().filter_map(Device::id).collect();
+    let computers = devices.iter().filter(|device| !device.is_phone);
+    let ids: Vec<Id> = computers.filter_map(Device::id).collect();
     self.doors.are_for(&ids);
   }
 
   fn shows_nobody_here(&self) {
     self.shows(self.line_is, &HashSet::new(), &[]);
+  }
+
+  pub(super) fn is_phone(&self) -> bool {
+    matches!(self.gives, Gives::Nothing)
   }
 
   fn why_away(&self) -> Told {
@@ -169,12 +174,19 @@ impl Keeper {
 
   pub(super) fn lets_use(&mut self, lets_use: bool) -> Result<Reply, Told> {
     let done = self.changes(|said| said.lets_use = lets_use);
-    self.at_sign_in.set(lets_use);
+    (self.is_there)(lets_use);
     done
   }
 
+  pub(super) fn renames(&mut self, device: &str, name: &str) -> Result<Reply, Told> {
+    match short(name) {
+      name if name.is_empty() => Ok(Reply::Done),
+      name => self.changes(|said| said.renames(device, name)),
+    }
+  }
+
   pub(super) fn disconnects(&mut self) -> Result<Reply, Told> {
-    self.at_sign_in.set(false);
+    (self.is_there)(false);
     self.kept.forget().map(|()| Reply::Done).map_err(not_kept)
   }
 
@@ -199,13 +211,18 @@ impl Keeper {
 
   async fn comes_in(&mut self, line: &str, name: &str, from: Source) -> Result<Reply, Told> {
     let (relay, code) = split(line).ok_or_else(|| told!("device.no_line"))?;
+    match (self.is_phone(), is_for_a_phone(&code)) {
+      (true, false) => return Err(told!("device.code_for_a_computer")),
+      (false, true) => return Err(told!("device.code_for_a_phone")),
+      _ => {}
+    }
     // Before the code is used up: most who choose the wrong one only did not look.
     match (from, code::is_from_the_log(&code)) {
       (Source::Computer, true) => return Err(told!("device.from_the_log")),
       (Source::Log, false) => return Err(told!("device.from_a_computer")),
       _ => {}
     }
-    let joined = joins(&relay, &code).await?;
+    let joined = joins(&relay, &code, self.is_phone()).await?;
     // The relay knows its own first code. If it could answer that one as a computer, it would be given the runner here.
     if joined.by.is_some() != (from == Source::Computer) {
       tracing::error!("not the one has answered from whom the line is said to be");
@@ -219,9 +236,9 @@ impl Keeper {
     begun.map_err(not_kept)?;
     self.removed_from = None;
     if let Some(by) = joined.by {
-      self.changes(|said| said.devices.push(Device::new(&by)))?;
+      self.changes(|said| said.devices.push(Device::new(&by, false)))?;
     }
-    self.at_sign_in.set(true);
+    (self.is_there)(true);
     Ok(Reply::Done)
   }
 
@@ -229,9 +246,10 @@ impl Keeper {
   fn asked_while_away(&mut self, Asked { ask, answer }: Asked) -> bool {
     let reply = match ask {
       Ask::Remove(id) => self.changes(|said| said.removes(&id)),
+      Ask::Rename { device, name } => self.renames(&device, &name),
       Ask::LetsUse(lets_use) => self.lets_use(lets_use),
       Ask::Disconnect => self.disconnects(),
-      Ask::TakeBack | Ask::Follow => Ok(Reply::Done),
+      Ask::TakeBack | Ask::TryAgain | Ask::Follow => Ok(Reply::Done),
       Ask::Offer => Err(self.why_away()),
       Ask::Connect { .. } => Err(told!("device.connected_already")),
     };
@@ -248,6 +266,7 @@ impl Keeper {
         return Connects::NotReached;
       }
     };
+    let is_phone = self.is_phone();
     let mut connecting = pin!(Line::known(&said.relay, &keys, &relay_key));
     loop {
       tokio::select! {
@@ -262,20 +281,24 @@ impl Keeper {
         Some(asked) = self.asked.recv() => if !self.asked_while_away(asked) {
           return Connects::NoMore;
         },
-        (_, window) = self.doors.next() => refuse(window, self.why_away()),
+        (_, window) = self.doors.next() => refuse_here(is_phone, window, self.why_away()),
       }
     }
   }
 
-  async fn waits(&mut self, time: Duration) {
+  /// `false` if somebody does not want to wait.
+  async fn waits(&mut self, time: Duration) -> bool {
     let end = Instant::now() + time;
     loop {
       tokio::select! {
-        () = sleep_until(end) => return,
-        Some(asked) = self.asked.recv() => if !self.asked_while_away(asked) {
-          return;
-        },
-        (_, window) = self.doors.next() => refuse(window, self.why_away()),
+        () = sleep_until(end) => return true,
+        Some(asked) = self.asked.recv() => {
+          let goes_on = asked.ask == Ask::TryAgain;
+          if !self.asked_while_away(asked) || goes_on {
+            return false;
+          }
+        }
+        (_, window) = self.doors.next() => refuse_here(self.is_phone(), window, self.why_away()),
       }
     }
   }
@@ -289,6 +312,7 @@ fn listed(said: &Said, here: &HashSet<Id>, unknown: &[Id]) -> Vec<devices::Devic
       name: device.name.clone(),
       is_here: here.contains(&id),
       is_known: true,
+      is_phone: device.is_phone,
       by: said.name_of_who_brought(device),
       since: device.since,
     })
@@ -298,6 +322,7 @@ fn listed(said: &Said, here: &HashSet<Id>, unknown: &[Id]) -> Vec<devices::Devic
     name: String::new(),
     is_here: here.contains(id),
     is_known: false,
+    is_phone: false,
     by: String::new(),
     since: 0,
   });

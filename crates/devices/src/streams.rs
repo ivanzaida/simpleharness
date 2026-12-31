@@ -246,7 +246,7 @@ mod tests {
   use tokio::time::timeout;
 
   use super::*;
-  use crate::remote::way;
+  use crate::way;
 
   const DEVICE: Id = [1; 16];
   const NOBODY: Option<fn() -> Ready<Way>> = None;

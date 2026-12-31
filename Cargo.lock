@@ -4984,7 +4984,6 @@ dependencies = [
  "rmcp",
  "rquickjs",
  "rusqlite",
- "rustls",
  "saphyr-parser",
  "security-framework",
  "semver",
@@ -4995,6 +4994,7 @@ dependencies = [
  "shipmap-sdk",
  "shipmap-updater",
  "simpleharness-core",
+ "simpleharness-devices",
  "simpleharness-link",
  "simpleharness-relay",
  "simpleharness-sealed",
@@ -5006,11 +5006,33 @@ dependencies = [
  "toml",
  "tracing",
  "url",
- "webpki-roots 1.0.12",
  "windows 0.62.2",
  "windows-core 0.62.2",
  "windows-sys 0.61.2",
  "winresource",
+ "zeroize",
+]
+
+[[package]]
+name = "simpleharness-devices"
+version = "0.9.0"
+dependencies = [
+ "base64 0.23.1",
+ "futures-util",
+ "getrandom 0.4.4",
+ "rustls",
+ "serde",
+ "serde_json",
+ "simpleharness-link",
+ "simpleharness-sealed",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
+ "tracing",
+ "url",
+ "webpki-roots 1.0.12",
+ "zeroize",
 ]
 
 [[package]]

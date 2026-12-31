@@ -2526,7 +2526,7 @@ impl Sidebar {
     let news = in_time(self.watch.next()).await.unwrap();
     for news in &news {
       match news.clone() {
-        ListNews::Chat(chat) => _ = self.chats.insert(chat.id, chat),
+        ListNews::Chat(chat) => _ = self.chats.insert(chat.id, *chat),
         ListNews::Gone(chat) => _ = self.chats.remove(&chat),
       }
     }
