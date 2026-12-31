@@ -174,7 +174,7 @@ impl Queue {
           .entered
           .iter()
           .copied()
-          .filter(|(_, entry)| *entry > point)
+          .filter(|(_, entry)| known.is_none() || *entry > point)
           .collect(),
         takes_messages: true,
         entries: entries.pop().unwrap_or_default(),

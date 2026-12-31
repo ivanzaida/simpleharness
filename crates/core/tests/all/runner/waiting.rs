@@ -16,7 +16,7 @@ use tokio::sync::{Semaphore, watch};
 
 use super::means;
 use super::near::{asks, near, near_in, near_with_the_longest, until};
-use super::screen::{FOR_THE_LONGEST, Screen, is_a_sentence, say, with};
+use super::screen::{FOR_THE_LONGEST, Opened, Screen, is_a_sentence, say, with};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Is {
@@ -471,6 +471,7 @@ fn runner_keeps_the_longest_message_through_steering_editing_and_delivery() {
         waiting,
         message: taken.message,
         with: taken.with,
+        once: None,
       })
       .await;
     assert_eq!(unread(&mut one, chat, &text).await, waiting);
@@ -620,6 +621,7 @@ fn runner_stops_a_message_whose_turn_is_about_to_begin() {
             waiting: two,
             message: taken_out.message,
             with: taken_out.with,
+            once: None,
           };
           one.done(back).await;
           until_rows(&mut one, chat, &[("Two", NOT_SENT)]).await;
@@ -733,6 +735,7 @@ fn runner_gives_a_message_that_waits_to_one_window_and_takes_it_back() {
         command: None,
       },
       with: taken_out.with.clone(),
+      once: None,
     };
     is_a_sentence(&other.refused(empty).await);
     let back = Ask::PutBack {
@@ -740,6 +743,7 @@ fn runner_gives_a_message_that_waits_to_one_window_and_takes_it_back() {
       waiting: two,
       message: taken_out.message,
       with: taken_out.with,
+      once: None,
     };
     other.done(back).await;
     for screen in [&mut one, &mut other] {
@@ -755,6 +759,7 @@ fn runner_gives_a_message_that_waits_to_one_window_and_takes_it_back() {
         ..taken_out.message
       },
       with: taken_out.with,
+      once: None,
     };
     other.done(back).await;
     for screen in [&mut one, &mut other] {
@@ -875,6 +880,7 @@ fn runner_holds_back_what_waits_behind_one_in_a_box_until_its_window_lets_go_or_
             waiting: two,
             message: taken_out.message,
             with: taken_out.with,
+            once: None,
           };
           other.done(back).await;
           &["One", "Two", "Three", "Four"]
@@ -939,6 +945,7 @@ fn runner_puts_a_message_back_as_it_was_before_it_refuses_its_change() {
           command: None,
         },
         with: taken_out.with,
+        once: None,
       };
       for _ in 0..2 {
         assert_eq!(one.refused(changed.clone()).await.told.key, why);
@@ -993,6 +1000,7 @@ fn breaks_off_and_asks_again(breaks: &Breaks, change: &str, ends: bool) {
       waiting: two,
       message: message.clone(),
       with: with.clone(),
+      once: Some(1),
     };
     let changed = |text: &str| Ask::PutBackChanged {
       chat,
@@ -1002,6 +1010,7 @@ fn breaks_off_and_asks_again(breaks: &Breaks, change: &str, ends: bool) {
         ..message
       },
       with,
+      once: Some(1),
     };
     let asked = match change {
       "refused" => changed(" "),
@@ -1046,12 +1055,15 @@ async fn asks_again(
   words: &str,
   goes: Goes,
 ) {
-  match change {
-    "refused" => {
-      assert_eq!(one.refused(asked).await.told.key, "chat.empty_message");
-      one.done(back).await;
-    }
-    _ => one.done(asked).await,
+  let again = match breaks {
+    Breaks::BeforeItWasHeard => Reply::Done,
+    Breaks::WhileItWaits | Breaks::OnceItWasRead => Reply::WentBackBefore,
+  };
+  if change == "refused" {
+    assert_eq!(one.refused(asked).await.told.key, "chat.empty_message");
+    assert_eq!(one.ask(back).await, Ok(again));
+  } else {
+    assert_eq!(one.ask(asked).await, Ok(again));
   }
   match breaks {
     Breaks::OnceItWasRead => {
@@ -1063,4 +1075,148 @@ async fn asks_again(
       assert_eq!(said(one, chat), ["One"]);
     }
   }
+}
+
+/// While the first window is cut off, another one takes the message.
+#[test]
+fn runner_answers_a_window_that_asks_again_whatever_another_one_has_done_with_the_message_since_then() {
+  std::thread::scope(|all| {
+    for how in ["puts it back", "holds it", "throws it away", "sends it", "it is read", "sends it at once"] {
+      all.spawn(move || {
+        for change in ["refused", "taken", "none"] {
+          for ends in [false, true] {
+            another_takes_it(how, change, ends);
+          }
+        }
+      });
+    }
+  });
+}
+
+fn another_takes_it(how: &str, change: &str, ends: bool) {
+  let case = format!("{how}, {change}, {ends}");
+  let folder = tempfile::tempdir().unwrap();
+  let desk = Desk::new();
+  let mut left = None;
+  near_in(folder.path(), means(Arc::new(Seats(desk.clone()))), async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    let mut other = Screen::following(near).await;
+    other.open(chat).await;
+    one.say(chat, &account, "One").await;
+    one.say(chat, &account, "Two").await;
+    until_rows(&mut one, chat, &[("Two", after_it())]).await;
+    let two = number(&one, chat, "Two");
+    let TakenOut { message, with, .. } = take_out(&one, chat, two).await.unwrap();
+    let back = |once| Ask::PutBack {
+      chat,
+      waiting: two,
+      message: message.clone(),
+      with: with.clone(),
+      once: Some(once),
+    };
+    let changed = |text: &str| Ask::PutBackChanged {
+      chat,
+      waiting: two,
+      message: Message {
+        text: text.into(),
+        ..message.clone()
+      },
+      with: with.clone(),
+      once: Some(1),
+    };
+    let asked = match change {
+      "refused" => changed(" "),
+      "taken" => changed("Two, and"),
+      _ => back(1),
+    };
+    assert_eq!(one.ask(asked.clone()).await.is_err(), change == "refused", "{case}");
+    let entries = one.open[&chat].clone();
+    drop(one);
+
+    if how == "sends it at once" {
+      other.done(Ask::Stop(chat)).await;
+      until(|| !near.work.works()).await;
+    }
+    assert!(take_out(&other, chat, two).await.is_some(), "{case}");
+    let mut sent = say(chat, &account, "Two, but");
+    if let Ask::Say { place, .. } = &mut sent {
+      *place = Some(two);
+    }
+    let rows: &[(&str, Goes)] = match how {
+      "puts it back" => {
+        other.done(back(2)).await;
+        &[("Two", after_it())]
+      }
+      "throws it away" => {
+        other.done(Ask::LetGo { chat, waiting: two }).await;
+        &[]
+      }
+      "sends it" => {
+        other.done(sent).await;
+        &[("Two, but", after_it())]
+      }
+      "it is read" => {
+        other.done(sent).await;
+        desk.ends(1);
+        &[]
+      }
+      "sends it at once" => {
+        other.done(sent).await;
+        &[]
+      }
+      _ => &[],
+    };
+    until_rows(&mut other, chat, rows).await;
+    let is_read = how == "it is read" || how == "sends it at once";
+    if is_read {
+      other.until(|other| said(other, chat) == ["One", "Two, but"]).await;
+    }
+    if ends {
+      if how != "holds it" {
+        other.done(Ask::Stop(chat)).await;
+        let rows: Vec<_> = rows.iter().map(|(words, _)| (*words, NOT_SENT)).collect();
+        until_rows(&mut other, chat, &rows).await;
+        left = Some((chat, two, asked, back(1), rows, is_read));
+      }
+      return;
+    }
+    let mut one = Screen::following(near).await;
+    one.look_at(chat, Opened { waiting: None, ..entries }).await;
+    until_rows(&mut one, chat, rows).await;
+    let knows = one.open[&chat].entered.iter().any(|(waited_as, _)| *waited_as == two);
+    assert_eq!(knows, is_read, "{case}");
+    changes_nothing(&mut one, chat, change, [asked, back(1)], rows, &case).await;
+    other.done(Ask::Stop(chat)).await;
+  });
+  if let Some((chat, two, asked, back, rows, is_read)) = left {
+    near_in(folder.path(), means(Arc::new(Seats(desk))), async |near| {
+      let mut one = Screen::following(near).await;
+      one.open(chat).await;
+      until_rows(&mut one, chat, &rows).await;
+      let knows = one.open[&chat].entered.iter().any(|(waited_as, _)| *waited_as == two);
+      assert_eq!(knows, is_read, "{case}");
+      changes_nothing(&mut one, chat, change, [asked, back], &rows, &case).await;
+    });
+  }
+}
+
+async fn changes_nothing(
+  one: &mut Screen,
+  chat: ChatId,
+  change: &str,
+  [asked, back]: [Ask; 2],
+  rows: &[(&str, Goes)],
+  case: &str,
+) {
+  if change == "refused" {
+    assert_eq!(one.refused(asked).await.told.key, "chat.empty_message", "{case}");
+  } else {
+    assert_eq!(one.ask(asked).await, Ok(Reply::WentBackBefore), "{case}");
+  }
+  assert_eq!(one.ask(back).await, Ok(Reply::WentBackBefore), "{case}");
+  one.close(chat).await;
+  one.open(chat).await;
+  until_rows(one, chat, rows).await;
 }

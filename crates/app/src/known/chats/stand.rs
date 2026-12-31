@@ -37,7 +37,6 @@ pub struct Stand {
   suggestion: Option<Suggestion>,
   /// The window alone has these, until there is a runner again.
   go_back_later: Vec<Arc<Waiting>>,
-  /// By the numbers with which they waited, the entries of the messages that are in the chat.
   entered: BTreeMap<u64, u64>,
   look: Option<Look>,
   works: Works,
@@ -55,6 +54,7 @@ struct Look {
   /// It can be told before the chat is said to be open.
   gone_behind: Option<u64>,
   has_heard: bool,
+  has_heard_of_queue: bool,
   parts: WaitingParts,
 }
 
@@ -242,6 +242,7 @@ impl Stand {
       until: None,
       gone_behind: None,
       has_heard: false,
+      has_heard_of_queue: false,
       parts: WaitingParts::default(),
     });
     Some((number, after))
@@ -286,13 +287,16 @@ impl Stand {
     self.view.waiting = with(&self.view.waiting, &self.go_back_later);
   }
 
-  pub fn went_back(&mut self, number: u64, is_taken: bool) {
+  pub fn went_back(&mut self, number: u64, answer: &Result<Reply, No>) {
     let is_it = |row: &mut Arc<Waiting>| row.number == number;
     let own: Vec<_> = self.go_back_later.extract_if(.., is_it).collect();
-    match is_taken {
+    let knows_what_waits = self.look.as_ref().is_some_and(|look| look.has_heard_of_queue);
+    match answer {
+      // Somebody else has taken it since then, or it would have been told.
+      Ok(Reply::WentBackBefore) if knows_what_waits => self.view.waiting = without(&self.view.waiting, &own),
       // The runner can tell of it later than it answers.
-      true => self.waiting = with(&self.waiting, &own),
-      false => self.view.waiting = without(&self.view.waiting, &own),
+      Ok(_) => self.waiting = with(&self.waiting, &own),
+      Err(_) => self.view.waiting = without(&self.view.waiting, &own),
     }
   }
 
@@ -347,6 +351,9 @@ impl Stand {
             ..
           } = &mut next
           {
+            if let Some(look) = &mut self.look {
+              look.has_heard_of_queue = true;
+            }
             chat.read_messages(entered);
             self.entered.extend(entered.iter().copied());
             self.takes_messages = *takes_messages;

@@ -2626,3 +2626,75 @@ fn breaks_off_before_the_answer(is_refused: bool, got_it: GotIt, crashes: bool) 
   let in_box = if is_refused { &*changed } else { "" };
   assert_eq!(screen.value(TEXT), in_box, "{case}");
 }
+
+#[test]
+fn waiting_message_that_another_window_takes_meanwhile_is_nowhere_twice_and_no_words_are_lost() {
+  for is_refused in [true, false] {
+    for how in ["puts it back", "sends it", "it is read"] {
+      for is_late in [false, true] {
+        another_window_takes_it(is_refused, how, is_late);
+      }
+    }
+  }
+}
+
+fn another_window_takes_it(is_refused: bool, how: &str, is_late: bool) {
+  let case = format!("{is_refused} {how} {is_late}");
+  let stage = working();
+  let mut screen = opened(&stage);
+  sends(&mut screen, KEEP, with_the_same());
+  let number = row(&mut screen, KEEP).trim_start_matches("waiting-").parse().unwrap();
+  screen.key("Up");
+  has_in_the_box(&mut screen, KEEP);
+  screen.write("Please. ");
+  shown(&screen).chosen.set(Some(with(CODEX)));
+  let (ask, answer) = (
+    stage.holds(is_put_back_changed),
+    stage.holds_replies(is_put_back_changed),
+  );
+  screen.key("Down");
+  screen.settle();
+  if is_refused {
+    stage.change(|world| world.settings.accounts.retain(|account| account.id != CODEX));
+  }
+  ask.go();
+  stage.rests();
+  stage.reach(Reach::Waits);
+  stage.cut();
+  drop(answer);
+  screen.until("the runner is gone", |screen| !screen.desk.known.is_there());
+
+  stage.chat(CSV, |chat| {
+    let taken = chat.take_out(number).expect("it is back");
+    match how {
+      "puts it back" => chat.put_back(number, taken, scene::claude()),
+      _ => chat.waits(taken, scene::claude(), Some(number), false),
+    }
+    if how == "it is read" {
+      chat.ends(Ended::Done);
+    }
+  });
+  let again = is_late.then(|| stage.holds(is_put_back_changed));
+  stage.reach(Reach::Works);
+  screen.until("it was asked again", |screen| {
+    screen.desk.known.is_there() && stage.asked(|ask| is_put_back_changed(ask).then_some(())).len() == 2
+  });
+  if how == "it is read" {
+    screen.until("it is in the chat", |screen| screen.text("lines").contains(KEEP));
+    stage.rests();
+    is_only_in_one_place(&mut screen, &case);
+  }
+  drop(again);
+  stage.rests();
+  screen.settle();
+
+  let changed = format!("Please. {KEEP}");
+  let words = if is_refused { KEEP } else { &changed };
+  match how {
+    "it is read" => waits(&mut screen, &[]),
+    _ => waits(&mut screen, &[(words, AFTER_CLAUDE)]),
+  }
+  assert!(!screen.text("lines").contains(NOT_SENT), "{case}");
+  let in_box = if is_refused { &*changed } else { "" };
+  assert_eq!(screen.value(TEXT), in_box, "{case}");
+}

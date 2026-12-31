@@ -204,7 +204,7 @@ impl Chat {
         return Ok(None);
       };
       let begun = self.begin_compacting(state, by, keep, letter.planned.is_some());
-      state.has_entered(waiting, begun, letter.change_refused.clone());
+      state.has_entered(letter.waited_as(waiting), begun);
       Ok(Some(begun))
     })?;
     if let Some(begun) = begun {

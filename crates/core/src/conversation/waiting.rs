@@ -41,14 +41,20 @@ pub(crate) const TABLES: &str = "
 ";
 
 pub(crate) const ENTERED: &str = "
-  -- Which messages that waited are in the chat: a window that has lost its connection can put one back once more.
+  -- A window that has lost its connection can put a message back once more that is in the chat by now.
   CREATE TABLE chat_entered (
     chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
     waited_as INTEGER NOT NULL,
     entry INTEGER NOT NULL,
-    -- JSON: why it went as it was and not as the person had changed it.
-    change_refused TEXT,
     PRIMARY KEY (chat, waited_as)
+  ) STRICT;
+  -- Or that somebody else has taken since then, and sent or thrown away.
+  CREATE TABLE chat_went_back (
+    chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
+    once INTEGER NOT NULL,
+    -- JSON: why it went back as it was and not as the person had changed it.
+    refused TEXT,
+    PRIMARY KEY (chat, once)
   ) STRICT;
 ";
 
@@ -79,9 +85,9 @@ pub(super) struct Letter {
   /// `None` of one that was planned, and of one that a runner before this one has kept without.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub sent_at: Option<u64>,
-  /// Then it is back as it was, and the window may not have heard why.
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub change_refused: Option<Refusal>,
+  /// The numbers of those in whose place it was sent. A window that has lost its connection can still show them.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub instead_of: Vec<u64>,
 }
 
 struct Count(usize);
@@ -126,6 +132,10 @@ impl Letter {
 
   pub fn planned_by(&self) -> Option<PlannedBy> {
     self.planned.as_ref()?.planned_by()
+  }
+
+  pub fn waited_as(&self, number: u64) -> impl Iterator<Item = u64> {
+    self.instead_of.iter().copied().chain([number])
   }
 
   fn is_of_an_allowed_plan(&self) -> bool {
@@ -222,6 +232,7 @@ pub(super) struct ToSave {
   pub images: Vec<(Picture, Image)>,
   gone: Vec<(u64, Arc<Letter>)>,
   entered: Vec<Entered>,
+  went_back: Vec<WentBack>,
 }
 
 impl ToSave {
@@ -241,7 +252,12 @@ impl ToSave {
 pub(super) struct Entered {
   pub waited_as: u64,
   pub entry: u64,
-  pub change_refused: Option<Refusal>,
+}
+
+#[derive(Clone)]
+pub(super) struct WentBack {
+  once: u64,
+  refused: Option<Refusal>,
 }
 
 pub(super) enum Fate {
@@ -262,14 +278,18 @@ pub(super) struct Queue {
   gone: Vec<(u64, Arc<Letter>)>,
   entered: Vec<Entered>,
   entered_saved: usize,
+  went_back: Vec<WentBack>,
+  went_back_saved: usize,
 }
 
 impl Queue {
-  pub fn new(base: u64, slots: Vec<Slot>, entered: Vec<Entered>) -> Self {
+  pub fn new(base: u64, slots: Vec<Slot>, entered: Vec<Entered>, went_back: Vec<WentBack>) -> Self {
     Self {
       slots,
       entered_saved: entered.len(),
       entered,
+      went_back_saved: went_back.len(),
+      went_back,
       last: base + FIRST,
       ..Self::default()
     }
@@ -295,6 +315,7 @@ impl Queue {
       images: self.images.clone(),
       gone: self.gone.clone(),
       entered: self.entered[self.entered_saved..].to_vec(),
+      went_back: self.went_back[self.went_back_saved..].to_vec(),
     }
   }
 
@@ -369,6 +390,7 @@ impl Queue {
     self.images.drain(..saved.images.len());
     self.gone.drain(..saved.gone.len());
     self.entered_saved += saved.entered.len();
+    self.went_back_saved += saved.went_back.len();
   }
 
   pub fn picture(&self, name: &str) -> Option<Image> {
@@ -524,9 +546,13 @@ impl Queue {
   ) -> u64 {
     let taken_out = |slot: &Slot| slot.is_taken_out && Some(slot.number) == place;
     let at = self.slots.iter().position(taken_out);
-    let previous = at.map(|at| self.slots.remove(at)).filter(|slot| slot.steers);
+    let previous = at.map(|at| self.slots.remove(at));
     self.last += 1;
-    let letter = self.keep(message, by, None, script, Some(since_1970()));
+    let mut letter = self.keep(message, by, None, script, Some(since_1970()));
+    if let Some(slot) = &previous {
+      Arc::make_mut(&mut letter).instead_of = slot.letter.waited_as(slot.number).collect();
+    }
+    let previous = previous.filter(|slot| slot.steers);
     // Another agent may have begun a turn while this message was in the box.
     let keeps_place = previous
       .as_ref()
@@ -574,7 +600,7 @@ impl Queue {
       script,
       size,
       sent_at,
-      change_refused: None,
+      instead_of: Vec::new(),
     })
   }
 
@@ -599,20 +625,13 @@ impl Queue {
     true
   }
 
-  /// `None` as long as somebody still has to put it back, and otherwise what they were told of their change.
-  fn was_put_back(&self, number: u64) -> Option<Result<(), Refusal>> {
-    let change_refused = match self.find(number) {
-      Some(slot) => &slot.letter.change_refused,
-      None => {
-        let mut entered = self.entered.iter();
-        &entered.find(|entered| entered.waited_as == number)?.change_refused
-      }
-    };
-    Some(change_refused.clone().map_or(Ok(()), Err))
+  fn went_back(&self, once: Option<u64>) -> Option<Result<(), Refusal>> {
+    let went_back = self.went_back.iter().find(|went_back| Some(went_back.once) == once)?;
+    Some(went_back.refused.clone().map_or(Ok(()), Err))
   }
 
   /// Without a place of its own, after a new start, it stands where its number says and is not sent.
-  fn put_back(&mut self, number: u64, message: Message, by: Begun, change_refused: Option<Refusal>) {
+  fn put_back(&mut self, number: u64, message: Message, by: Begun) {
     let at = self.slots.iter().position(|slot| slot.number == number);
     let (at, is_sent, is_sent_alone, steered, why, before) = match at {
       Some(at) => {
@@ -632,12 +651,17 @@ impl Queue {
         (behind.unwrap_or(self.slots.len()), false, false, None, None, None)
       }
     };
-    let (planned, script, sent_at) = match before.as_deref() {
-      Some(before) => (before.planned.clone(), before.script.clone(), before.sent_at),
-      None => (None, None, Some(since_1970())),
+    let (planned, script, sent_at, instead_of) = match before.as_deref() {
+      Some(before) => (
+        before.planned.clone(),
+        before.script.clone(),
+        before.sent_at,
+        before.instead_of.clone(),
+      ),
+      None => (None, None, Some(since_1970()), Vec::new()),
     };
     let mut letter = self.keep(message, by, planned, script, sent_at);
-    Arc::make_mut(&mut letter).change_refused = change_refused;
+    Arc::make_mut(&mut letter).instead_of = instead_of;
     // Changed, it can be for another agent, or a command.
     let steers = steered.as_ref().is_some_and(|by| letter.goes_into_a_turn_of(by));
     let at = match steered.is_some() && !steers {
@@ -933,15 +957,25 @@ impl State {
   fn put_back(
     &mut self,
     number: u64,
+    once: Option<u64>,
     message: Message,
     by: Begun,
-    change_refused: Option<Refusal>,
+    refused: Option<Refusal>,
   ) -> Result<(), ChatError> {
     self.can_be_saved()?;
-    if self.queue.was_put_back(number).is_some() {
+    let is_there = self.queue.find(number).is_some() || self.queue.has_entered(number, u64::MAX);
+    self.change_queue(|queue| {
+      if let Some(once) = once {
+        queue.went_back.push(WentBack { once, refused });
+        queue.version += 1;
+      }
+      if !is_there {
+        queue.put_back(number, message, by);
+      }
+    });
+    if is_there {
       return Ok(());
     }
-    self.change_queue(|queue| queue.put_back(number, message, by, change_refused));
     // Whoever goes back in the chat meanwhile can begin a turn at the same moment.
     if self.goes_back {
       self.hold_back();
@@ -961,17 +995,26 @@ impl State {
       return false;
     };
     let entry = self.append(New::of(&letter, what));
-    self.has_entered(number, entry, letter.change_refused.clone());
+    self.has_entered(letter.waited_as(number), entry);
     true
   }
 
-  pub fn has_entered(&mut self, waited_as: u64, entry: u64, change_refused: Option<Refusal>) {
-    self.queue.entered.push(Entered {
-      waited_as,
-      entry,
-      change_refused,
-    });
+  pub fn has_entered(&mut self, waited_as: impl IntoIterator<Item = u64>, entry: u64) {
+    let entered = waited_as.into_iter().map(|waited_as| Entered { waited_as, entry });
+    self.queue.entered.extend(entered);
     self.queue.version += 1;
+  }
+
+  pub fn is_sent_as(&mut self, place: u64, entry: u64) {
+    let slot = self
+      .queue
+      .slots
+      .iter()
+      .find(|slot| slot.number == place && slot.is_taken_out);
+    if let Some(letter) = slot.map(|slot| slot.letter.clone()) {
+      self.has_entered(letter.waited_as(place), entry);
+      self.save_queue();
+    }
   }
 
   /// `None` if it is not the next one any more.
@@ -1144,7 +1187,7 @@ impl Shared {
       if gone.as_mut().now_or_never().is_none() {
         return Ok(Some((message, by)));
       }
-      self.put_back(number, message, by).await?;
+      self.put_back(number, None, message, by).await?;
       return Ok(None);
     }
   }
@@ -1171,15 +1214,19 @@ impl Shared {
     Some(slot.letter.by.clone())
   }
 
-  pub async fn put_back(&self, number: u64, message: Message, by: Begun) -> Result<(), ChatError> {
-    self.change(|state| state.put_back(number, message, by, None))?;
+  /// The same can have come over another connection meanwhile, and then nothing happens.
+  pub async fn put_back(&self, number: u64, once: Option<u64>, message: Message, by: Begun) -> Result<(), ChatError> {
+    self.change(|state| match state.queue.went_back(once) {
+      Some(_) => Ok(()),
+      None => state.put_back(number, once, message, by, None),
+    })?;
     self.queue_saved().await;
     Ok(())
   }
 
   /// Whoever is told that it is back forgets it, so it has to be saved first.
-  pub async fn was_put_back(&self, number: u64) -> Option<Result<(), Refusal>> {
-    let answer = self.state().queue.was_put_back(number)?;
+  pub async fn went_back(&self, once: Option<u64>) -> Option<Result<(), Refusal>> {
+    let answer = self.state().queue.went_back(once)?;
     self.queue_saved().await;
     Some(answer)
   }
@@ -1187,20 +1234,21 @@ impl Shared {
   pub async fn put_back_changed(
     &self,
     number: u64,
+    once: Option<u64>,
     window: u64,
     changed: Result<(Message, Begun), Refusal>,
   ) -> Result<Result<(), Refusal>, ChatError> {
     let answer = self.change(|state| {
       // The same change can have come over another connection while this one was looked at.
-      if let Some(answer) = state.queue.was_put_back(number) {
+      if let Some(answer) = state.queue.went_back(once) {
         return Ok(answer);
       }
       let refusal = match changed {
-        Ok((message, by)) => return state.put_back(number, message, by, None).map(Ok),
+        Ok((message, by)) => return state.put_back(number, once, message, by, None).map(Ok),
         Err(refusal) => refusal,
       };
       if let Some((message, by)) = state.queue.as_it_was(number, window) {
-        state.put_back(number, message, by, Some(refusal.clone()))?;
+        state.put_back(number, once, message, by, Some(refusal.clone()))?;
       }
       Ok(Err(refusal))
     })?;
@@ -1299,28 +1347,43 @@ pub(super) fn save(change: &Transaction, chat: ChatId, new: &ToSave) -> rusqlite
   new
     .entered
     .iter()
-    .try_for_each(|entered| save_entered(change, chat, entered))
+    .try_for_each(|entered| save_entered(change, chat, entered))?;
+  let mut add = change.prepare_cached("INSERT OR REPLACE INTO chat_went_back VALUES (?, ?, ?)")?;
+  for WentBack { once, refused } in &new.went_back {
+    let refused = refused.as_ref().map(json).transpose()?;
+    add.execute(params![id, sql(*once), refused])?;
+  }
+  Ok(())
 }
 
 pub(super) fn save_entered(change: &Transaction, chat: ChatId, entered: &Entered) -> rusqlite::Result<()> {
-  let refused = entered.change_refused.as_ref().map(json).transpose()?;
-  let mut add = change.prepare_cached("INSERT OR REPLACE INTO chat_entered VALUES (?, ?, ?, ?)")?;
-  add.execute(params![sql(chat), sql(entered.waited_as), sql(entered.entry), refused])?;
+  let mut add = change.prepare_cached("INSERT OR REPLACE INTO chat_entered VALUES (?, ?, ?)")?;
+  add.execute(params![sql(chat), sql(entered.waited_as), sql(entered.entry)])?;
   Ok(())
 }
 
 pub(super) fn find_entered(look: &Connection, chat: ChatId) -> rusqlite::Result<Vec<Entered>> {
-  let find = "SELECT waited_as, entry, change_refused FROM chat_entered WHERE chat = ? ORDER BY entry";
+  let find = "SELECT waited_as, entry FROM chat_entered WHERE chat = ? ORDER BY entry";
   let mut find = look.prepare_cached(find)?;
   let entered = find.query_map([sql(chat)], |row| {
-    let refused = row.get_ref(2)?.as_str_or_null()?;
     Ok(Entered {
       waited_as: row.get::<_, i64>(0)?.unsigned_abs(),
       entry: row.get::<_, i64>(1)?.unsigned_abs(),
-      change_refused: refused.and_then(|refused| serde_json::from_str(refused).ok()),
     })
   })?;
   entered.collect()
+}
+
+pub(super) fn find_went_back(look: &Connection, chat: ChatId) -> rusqlite::Result<Vec<WentBack>> {
+  let mut find = look.prepare_cached("SELECT once, refused FROM chat_went_back WHERE chat = ?")?;
+  let went_back = find.query_map([sql(chat)], |row| {
+    let refused = row.get_ref(1)?.as_str_or_null()?;
+    Ok(WentBack {
+      once: row.get::<_, i64>(0)?.unsigned_abs(),
+      refused: refused.and_then(|refused| serde_json::from_str(refused).ok()),
+    })
+  })?;
+  went_back.collect()
 }
 
 pub(super) fn remove_pictures_without_a_name(

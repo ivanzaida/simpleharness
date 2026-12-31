@@ -750,7 +750,7 @@ async fn conversation_change_that_comes_once_more_gets_the_same_answer_and_puts_
         shown.until(|shown| shown.words() == ["1"]).await;
         let number = shown.number("1");
         let (original, who) = chat.take_into_box(number, 7, pending()).await.unwrap().unwrap();
-        assert_eq!(chat.was_put_back(number).await, None, "{case}");
+        assert_eq!(chat.went_back(Some(1)).await, None, "{case}");
 
         let changed = || Ok((message("1, but"), begun_by("Codex")));
         let refused = || Err(too_many.clone());
@@ -758,7 +758,7 @@ async fn conversation_change_that_comes_once_more_gets_the_same_answer_and_puts_
           true => (refused(), changed(), refused().map(|_: (Message, Begun)| ()), "1"),
           false => (changed(), refused(), Ok(()), "1, but"),
         };
-        assert_eq!(chat.put_back_changed(number, 7, first).await.unwrap(), answer, "{case}");
+        assert_eq!(chat.put_back_changed(number, Some(1), 7, first).await.unwrap(), answer, "{case}");
         if reached != Reached::Queue {
           plays.sends(read("a")).await;
           let given = plays.looks().await;
@@ -776,9 +776,9 @@ async fn conversation_change_that_comes_once_more_gets_the_same_answer_and_puts_
           false => runner,
         };
         let chat = runner.chats.chat(id).await.unwrap();
-        assert_eq!(chat.was_put_back(number).await, Some(answer.clone()), "{case}");
-        assert_eq!(chat.put_back_changed(number, 8, again).await.unwrap(), answer, "{case}");
-        chat.put_back(number, original, who).await.unwrap();
+        assert_eq!(chat.went_back(Some(1)).await, Some(answer.clone()), "{case}");
+        assert_eq!(chat.put_back_changed(number, Some(1), 8, again).await.unwrap(), answer, "{case}");
+        chat.put_back_once(number, Some(1), original, who).await.unwrap();
 
         let mut shown = Shown::of(&chat);
         let waits = reached == Reached::Queue || reached == Reached::Given && !crashes;
@@ -819,12 +819,54 @@ async fn conversation_message_whose_refused_change_was_heard_can_be_changed_agai
     told: Told::said("Too many pictures."),
   };
   chat.take_into_box(number, 7, pending()).await.unwrap().unwrap();
-  let refused = chat.put_back_changed(number, 7, Err(refusal.clone())).await.unwrap();
+  let refused = chat.put_back_changed(number, Some(1), 7, Err(refusal.clone())).await.unwrap();
   assert_eq!(refused, Err(refusal));
   chat.take_into_box(number, 7, pending()).await.unwrap().unwrap();
-  assert_eq!(chat.was_put_back(number).await, None);
   let changed = Ok((message("1, but"), begun_by("Codex")));
-  assert_eq!(chat.put_back_changed(number, 7, changed).await.unwrap(), Ok(()));
+  assert_eq!(chat.put_back_changed(number, Some(2), 7, changed).await.unwrap(), Ok(()));
   shown.until_waiting(&[("1, but", after("Codex"))]).await;
   in_time(chat.stop()).await;
+}
+
+/// Its history is longer than what is read at once, so the first news come without what waits.
+#[tokio::test]
+async fn conversation_window_that_reads_a_long_history_again_hears_which_messages_are_in_the_chat() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let long = || does(vec![text(&"x".repeat(1_200_000))]);
+  let agent = Script::new([hangs(vec![]), long(), long()]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  waits(&chat, "1", "Codex").await;
+  shown.until(|shown| shown.words() == ["1"]).await;
+  let number = shown.number("1");
+  in_time(chat.stop()).await;
+  chat.send_now(number).unwrap();
+  begins_next(&chat, by("Codex", &agent)).await;
+  shown.until_ended(2).await;
+  chat.say(message("On."), by("Codex", &agent)).await.unwrap();
+  shown.until_ended(3).await;
+  let [(_, entry)] = shown.entered[..] else {
+    panic!("{:?}", shown.entered);
+  };
+
+  let id = chat.id();
+  drop((chat, shown));
+  let runner = runner.crash().await;
+  let chat = runner.chats.chat(id).await.unwrap();
+  // It breaks off once more after the first piece, and that has said nothing of what waited.
+  let mut watch = chat.watch(entry - 1);
+  let Next::Entries(first) = in_time(watch.next()).await.unwrap() else {
+    panic!("the first piece has all");
+  };
+  assert_eq!(first[0].number, entry);
+  let reached = first.last().unwrap().number;
+  for mut watch in [watch, chat.watch(reached)] {
+    let told = loop {
+      if let Next::Waiting { entered, .. } = in_time(watch.next()).await.unwrap() {
+        break entered;
+      }
+    };
+    assert_eq!(told, [(number, entry)]);
+  }
 }

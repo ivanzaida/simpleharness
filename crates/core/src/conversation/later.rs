@@ -258,7 +258,7 @@ impl Later {
       // It goes alone, whatever its size.
       size: 0,
       sent_at: None,
-      change_refused: None,
+      instead_of: Vec::new(),
     }
   }
 

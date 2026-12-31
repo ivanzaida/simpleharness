@@ -179,11 +179,24 @@ pub fn let_go_planned(chat: &OpenChat, planned: u64) {
 }
 
 pub fn put_back(chat: &OpenChat, place: InQueue, taken: TakenOut) {
-  let ask = |chat, waiting, message, with| Ask::PutBack {
+  puts_back(chat, place, taken, once());
+}
+
+/// Without it the runner goes by the number of the message alone, which another window can have changed.
+fn once() -> Option<u64> {
+  let mut bytes = [0; 8];
+  getrandom::fill(&mut bytes).ok()?;
+  // The database of the runner has numbers with a sign.
+  Some(u64::from_ne_bytes(bytes) >> 1)
+}
+
+fn puts_back(chat: &OpenChat, place: InQueue, taken: TakenOut, once: Option<u64>) {
+  let ask = move |chat, waiting, message, with| Ask::PutBack {
     chat,
     waiting,
     message,
     with,
+    once,
   };
   gives_back(chat, place, taken, ask, move |chat, number, _| {
     chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&number));
@@ -195,11 +208,13 @@ pub fn put_back(chat: &OpenChat, place: InQueue, taken: TakenOut) {
 /// window since the message was taken out. Whether it did before the connection was lost, only the runner knows: if so, it does
 /// nothing when it is asked once more.
 pub fn put_back_changed(chat: &OpenChat, place: InQueue, changed: TakenOut, as_it_was: TakenOut) {
-  let ask = |chat, waiting, message, with| Ask::PutBackChanged {
+  let once = once();
+  let ask = move |chat, waiting, message, with| Ask::PutBackChanged {
     chat,
     waiting,
     message,
     with,
+    once,
   };
   let changed_place = with_message(place.clone(), &changed.message);
   gives_back(chat, changed_place, changed, ask, move |chat, number, refusal| {
@@ -207,8 +222,9 @@ pub fn put_back_changed(chat: &OpenChat, place: InQueue, changed: TakenOut, as_i
     let taken_over = chat.own::<TakenOver>(Key::Entry(0));
     taken_over.update(|TakenOver(all)| before = all.remove(&number).flatten());
     let now = chat.known.upgrade().and_then(|known| connection(&Known(known)));
-    if refusal.told.key == "runner.not_sent" || before.is_none() || before != now {
-      put_back(chat, place, as_it_was);
+    let may_be_lost = refusal.told.key == "runner.not_sent" || before.is_none() || before != now;
+    if may_be_lost && !stand(chat).change(|stand| stand.has_entered(number)) {
+      puts_back(chat, place, as_it_was, once);
     } else {
       chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&number));
     }
@@ -259,10 +275,11 @@ fn gives_back(
   until_answered(&known, ask, when_lost, move |known, answer| {
     let _kept_open = kept_open;
     let has_entered = stand(&chat).change(|stand| {
-      stand.went_back(number, answer.is_ok());
+      stand.went_back(number, &answer);
       stand.has_entered(number)
     });
     match answer {
+      Ok(Reply::WentBackBefore) => chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&number)),
       Ok(_) if has_entered => chat.given_back.update(|all| _ = Arc::make_mut(all).remove(&number)),
       // If an agent has read it meanwhile, it is not there any more.
       Ok(_) => chat.given_back.update(|all| {

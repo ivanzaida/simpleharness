@@ -408,7 +408,7 @@ impl Room {
           let by = self.answerer(with, given_up).await?;
           begun = by.begun();
           self.wants_plan_for(command).await.map_err(of_chat)?;
-          self.chat.say_at(message.clone(), by, thinking_since).await
+          self.chat.say_at(message.clone(), by, thinking_since, place).await
         }
       };
       match said {
