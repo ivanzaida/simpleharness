@@ -1177,8 +1177,11 @@ impl Shared {
     Ok(())
   }
 
-  pub fn was_put_back(&self, number: u64) -> Option<Result<(), Refusal>> {
-    self.state().queue.was_put_back(number)
+  /// Whoever is told that it is back forgets it, so it has to be saved first.
+  pub async fn was_put_back(&self, number: u64) -> Option<Result<(), Refusal>> {
+    let answer = self.state().queue.was_put_back(number)?;
+    self.queue_saved().await;
+    Some(answer)
   }
 
   pub async fn put_back_changed(

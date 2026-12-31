@@ -750,7 +750,7 @@ async fn conversation_change_that_comes_once_more_gets_the_same_answer_and_puts_
         shown.until(|shown| shown.words() == ["1"]).await;
         let number = shown.number("1");
         let (original, who) = chat.take_into_box(number, 7, pending()).await.unwrap().unwrap();
-        assert_eq!(chat.was_put_back(number), None, "{case}");
+        assert_eq!(chat.was_put_back(number).await, None, "{case}");
 
         let changed = || Ok((message("1, but"), begun_by("Codex")));
         let refused = || Err(too_many.clone());
@@ -776,7 +776,7 @@ async fn conversation_change_that_comes_once_more_gets_the_same_answer_and_puts_
           false => runner,
         };
         let chat = runner.chats.chat(id).await.unwrap();
-        assert_eq!(chat.was_put_back(number), Some(answer.clone()), "{case}");
+        assert_eq!(chat.was_put_back(number).await, Some(answer.clone()), "{case}");
         assert_eq!(chat.put_back_changed(number, 8, again).await.unwrap(), answer, "{case}");
         chat.put_back(number, original, who).await.unwrap();
 
@@ -822,7 +822,7 @@ async fn conversation_message_whose_refused_change_was_heard_can_be_changed_agai
   let refused = chat.put_back_changed(number, 7, Err(refusal.clone())).await.unwrap();
   assert_eq!(refused, Err(refusal));
   chat.take_into_box(number, 7, pending()).await.unwrap().unwrap();
-  assert_eq!(chat.was_put_back(number), None);
+  assert_eq!(chat.was_put_back(number).await, None);
   let changed = Ok((message("1, but"), begun_by("Codex")));
   assert_eq!(chat.put_back_changed(number, 7, changed).await.unwrap(), Ok(()));
   shown.until_waiting(&[("1, but", after("Codex"))]).await;

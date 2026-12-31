@@ -678,8 +678,8 @@ impl Chat {
 
   /// `None` as long as somebody still has to put it back. Otherwise what they were told of it, which a connection that broke off
   /// can have kept from them.
-  pub fn was_put_back(&self, waiting: u64) -> Option<Result<(), Refusal>> {
-    self.shared.was_put_back(waiting)
+  pub async fn was_put_back(&self, waiting: u64) -> Option<Result<(), Refusal>> {
+    self.shared.was_put_back(waiting).await
   }
 
   /// If the change is refused, it is back as it was, but only if this window has got it with [`Self::take_into_box`] and has not

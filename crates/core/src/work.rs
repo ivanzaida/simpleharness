@@ -608,7 +608,7 @@ impl Work {
       } => {
         says_something(&message)?;
         let chat = chats.chat(chat).await?;
-        if chat.was_put_back(waiting).is_some() {
+        if chat.was_put_back(waiting).await.is_some() {
           return Ok(Reply::Done);
         }
         prepare_to_wait(&mut message, &CancellationToken::new()).await?;
@@ -625,7 +625,7 @@ impl Work {
         with,
       } => {
         let chat = chats.chat(id).await?;
-        if let Some(answer) = chat.was_put_back(waiting) {
+        if let Some(answer) = chat.was_put_back(waiting).await {
           return answer.map(|()| Reply::Done);
         }
         let ready = async {
