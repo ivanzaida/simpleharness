@@ -307,19 +307,24 @@ fn pictures_come_and_go_at_once_and_only_the_dark_around_them_fades() {
     screen.click("open");
     assert!(is_open(&screen));
     if !is_reduced {
+      screen.after(Duration::ZERO);
       screen.after(LINE_GROWS / 2);
+      screen.after(Duration::ZERO);
       let seen: Vec<_> = screen.scrims().into_iter().map(|(.., seen)| seen).collect();
       assert!(
         matches!(*seen, [bar, page] if bar == page && page > 0.0 && page < 1.0),
         "{seen:?}"
       );
       screen.after(LINE_GROWS / 2);
+      screen.after(Duration::ZERO);
     }
     assert_eq!(screen.scrims(), whole);
     screen.key("Esc");
     assert!(!is_open(&screen));
     if !is_reduced {
+      screen.after(Duration::ZERO);
       screen.after(GOES);
+      screen.after(Duration::ZERO);
     }
     assert_eq!(screen.scrims(), []);
   }

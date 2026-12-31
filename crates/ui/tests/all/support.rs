@@ -10,6 +10,7 @@ use lurq::app::ctx::Ctx;
 use lurq::core::{Memo, Signal};
 use lurq::layout::quad::Quad;
 use lurq::node::Element;
+use lurq::node::color::Color;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::dialogs::{Dialog, Dialogs, Own};
 use simpleharness_ui::keys::Keys;
@@ -86,15 +87,18 @@ impl<D: Dialog> Screen<D> {
   /// From above, how high and how much of each is seen.
   #[track_caller]
   pub fn scrims(&self) -> Vec<(f32, f32, f32)> {
+    let rgb = |color: Color| [color.r(), color.g(), color.b()];
     let (list, shade) = (self.drawn(), Shade::Scrim.value(self.theme.get_untracked()));
     let mut all: Vec<_> = list
       .rects
       .iter()
-      .filter(|rect| rect.color == shade)
+      // lurq fades a single rectangle by its colour, without a layer.
+      .filter(|rect| rect.x == 0.0 && rect.color.a() > 0 && rgb(rect.color) == rgb(shade))
       .map(|rect| {
         let layers = list.layers.iter();
         let around = layers.filter(|layer| (layer.start_order..layer.end_order).contains(&rect.order));
-        (rect.y, rect.height, around.map(|layer| layer.opacity).product())
+        let seen: f32 = around.map(|layer| layer.opacity).product();
+        (rect.y, rect.height, seen * f32::from(rect.color.a()) / f32::from(shade.a()))
       })
       .collect();
     all.sort_by(|one, other| one.0.total_cmp(&other.0));

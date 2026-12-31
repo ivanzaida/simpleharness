@@ -231,14 +231,16 @@ impl<D: Dialog> Component for Dimmed<D> {
       .iter()
       .filter(|opened| opened.dialog().dims())
       .map(|opened| dark(veils.seen(opened.number())).id(format!("scrim-{}", opened.number())));
-    let title_bar = Stack::new()
-      .width(ALL)
-      .height(self.window.title_bar_inset())
-      .with_children(scrims);
+    let title_bar = (!open.is_empty()).then(|| {
+      Stack::new()
+        .width(ALL)
+        .height(self.window.title_bar_inset())
+        .with_children(scrims)
+    });
     Stack::new()
       .size(ALL, ALL)
       .hit_test(HitTestBehavior::None)
-      .child(title_bar)
+      .with_children(title_bar)
       .with_children(veils.leaving().into_iter().map(dark))
   }
 }

@@ -275,6 +275,12 @@ fn opens(screen: &mut Screen<Asks>, asks: Asks) {
   screen.after(Duration::ZERO);
 }
 
+/// The dark is drawn a frame after its time has passed.
+fn passes(screen: &mut Screen<Asks>, time: Duration) {
+  screen.after(time);
+  screen.after(Duration::ZERO);
+}
+
 /// How much is seen of what dims the page, and of what dims the title bar.
 fn dark(screen: &Screen<Asks>) -> [f32; 2] {
   [300.0, TITLE_BAR / 2.0].map(|at| {
@@ -294,16 +300,16 @@ fn window_has_a_dialog_at_once_and_only_the_dark_behind_it_fades() {
   opens(&mut screen, Asks::Question);
   assert_eq!(dark(&screen), [0.0; 2], "it only begins");
   assert_eq!(screen.seen("dialog"), 1.0, "the dialog itself is there");
-  screen.after(LINE_GROWS / 2);
+  passes(&mut screen, LINE_GROWS / 2);
   assert!(is_half_way(dark(&screen)), "{:?}", dark(&screen));
   assert_eq!(screen.seen("dialog"), 1.0);
-  screen.after(LINE_GROWS / 2);
+  passes(&mut screen, LINE_GROWS / 2);
   assert_eq!(dark(&screen), [1.0; 2]);
   screen.key("Esc");
   assert_eq!((open(&screen), screen.is_there("dialog")), (Vec::new(), false));
-  screen.after(GOES / 2);
+  passes(&mut screen, GOES / 2);
   assert!(is_half_way(dark(&screen)), "{:?}", dark(&screen));
-  screen.after(GOES / 2);
+  passes(&mut screen, GOES / 2);
   assert_eq!(dark(&screen), [0.0; 2]);
 }
 
@@ -323,17 +329,17 @@ fn window_takes_a_press_while_the_dark_goes() {
 fn window_turns_the_dark_round_from_where_it_is() {
   let mut screen = still();
   opens(&mut screen, Asks::Question);
-  screen.after(LINE_GROWS / 2);
+  passes(&mut screen, LINE_GROWS / 2);
   let half = dark(&screen);
   screen.key("Esc");
   screen.after(Duration::ZERO);
   assert_eq!(dark(&screen), half, "it goes from there");
-  screen.after(GOES / 4);
+  passes(&mut screen, GOES / 4);
   let less = dark(&screen);
   assert!(less[0] < half[0] && less[0] > 0.0, "{less:?} after {half:?}");
   opens(&mut screen, Asks::Another);
   assert_eq!(dark(&screen), less, "and comes back from there");
-  screen.after(LINE_GROWS);
+  passes(&mut screen, LINE_GROWS);
   assert_eq!(dark(&screen), [1.0; 2]);
 }
 
@@ -345,7 +351,7 @@ fn window_stays_as_dark_when_a_dialog_comes_in_the_place_of_another() {
   opens(&mut screen, Asks::Another);
   for _ in 0..10 {
     assert_eq!(dark(&screen), [1.0; 2]);
-    screen.after(Duration::from_millis(16));
+    passes(&mut screen, Duration::from_millis(16));
   }
   assert_eq!(open(&screen), [Asks::Another]);
 }
