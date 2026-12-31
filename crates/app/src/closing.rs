@@ -23,7 +23,8 @@ use crate::web::pages::Use;
 const AT_FIRST: usize = 3;
 
 pub fn ask(desk: &Desk) {
-  if !GoesOn::now(desk).is_asked_about {
+  // What goes on there is up to that computer, and this window is not the one that keeps it.
+  if desk.known.elsewhere().is_some() || !GoesOn::now(desk).is_asked_about {
     close(desk);
     return;
   }

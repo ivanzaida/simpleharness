@@ -44,6 +44,7 @@ impl Component for Scripts {
     let words = Words::of(ctx);
     let known = self.desk.known.clone();
     let here = known.is_there();
+    let is_elsewhere = known.elsewhere().is_some();
     let key = (self.revision.get(), here, self.desk.places.in_front().get());
     let folder = project.clone();
     let listed = ctx.future(key, move |_| {
@@ -75,7 +76,8 @@ impl Component for Scripts {
       .disabled(disabled || adding.get())
       .id("new-command")
       .on_click(self.desk.keys.presses().once("new-command", move || adding.set(true)));
-    let buttons = Row::new().spacing(Space::Sm).child(open).child(new);
+    let open = (!is_elsewhere).then_some(open);
+    let buttons = Row::new().spacing(Space::Sm).with_children(open).child(new);
     let is_adding = self.adding.get();
     let mut content = come_and_go("commands")
       .gap(Space::Sm)
@@ -121,12 +123,15 @@ impl Scripts {
           name: name.get_untracked(),
         };
         let (outside, name, adding, revision) = (desk.outside.clone(), name.clone(), adding.clone(), revision.clone());
+        let is_elsewhere = desk.known.elsewhere().is_some();
         action.ask(&desk, ask, move |reply| {
           if let Reply::Changed(Some(file)) = reply {
             name.set(String::new());
             adding.set(false);
             revision.update(|n| *n += 1);
-            outside.edit_script(&file);
+            if !is_elsewhere {
+              outside.edit_script(&file);
+            }
           }
         });
       }));

@@ -71,7 +71,7 @@ use windows::Windows;
 use worktrees::is_to_be_made;
 
 pub mod limits;
-mod log;
+pub(crate) mod log;
 pub mod notices;
 pub mod on_screen;
 pub mod pages;

@@ -34,13 +34,17 @@ pub fn id_of(mode: Mode) -> &'static str {
   }
 }
 
-pub struct GeneralPage;
+pub struct GeneralPage {
+  is_elsewhere: bool,
+}
 
 impl Component for GeneralPage {
   type Props = ();
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      is_elsewhere: Desk::of(ctx).known.elsewhere().is_some(),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -58,7 +62,7 @@ impl Component for GeneralPage {
       .child(ctx.mount::<Secrets>(SecretsProps { project: None }))
       .child(ctx.mount_keyed::<super::scripts::Scripts>("personal-commands", None))
       .child(ctx.mount::<Storage>(()))
-      .child(ctx.mount::<Updates>(()))
+      .with_children((!self.is_elsewhere).then(|| ctx.mount::<Updates>(())))
       .with_children((!IS_A_MAC).then(|| ctx.mount::<CrashReports>(())))
   }
 }

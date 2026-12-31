@@ -20,6 +20,7 @@ pub mod mcp;
 pub mod process;
 pub mod question;
 mod reach;
+pub mod remote;
 pub mod scripts;
 pub mod secret;
 pub mod secrets;

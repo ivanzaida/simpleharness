@@ -11,7 +11,7 @@ param([string] $Folder = (Join-Path $env:LOCALAPPDATA 'Programs'))
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $to = Join-Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Folder) 'simpleharness'
-$programs = 'simpleharness', 'simpleharness-runner', 'simpleharness-pdf', 'simpleharness-hands'
+$programs = 'simpleharness', 'simpleharness-runner', 'simpleharness-pdf', 'simpleharness-hands', 'simpleharness-remote'
 
 if (-not (Get-Command cargo -ErrorAction Ignore)) { throw 'Rust is missing. Install it from https://rustup.rs and try again.' }
 
@@ -37,8 +37,14 @@ foreach ($source in $files.Values) {
 
 # Whatever ends the runner ends the work of agents, so that is left to the person.
 $running = Get-Process -Name $programs -ErrorAction Ignore | Where-Object { $_.Path -and (Split-Path $_.Path) -eq $to }
+$others = $running | Where-Object { $_.Name -ne 'simpleharness-remote' }
+if ($others) {
+  throw "simpleharness is still running: $(($others.Name | Sort-Object -Unique) -join ', '). Close it with everything it does, then run this again. Nothing was changed."
+}
+# This one has no window that could be closed. The next window starts it again.
 if ($running) {
-  throw "simpleharness is still running: $(($running.Name | Sort-Object -Unique) -join ', '). Close it with everything it does, then run this again. Nothing was changed."
+  $running | Stop-Process -Force
+  $running | Wait-Process -Timeout 10
 }
 
 New-Item -ItemType Directory -Force $to | Out-Null
