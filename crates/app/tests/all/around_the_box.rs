@@ -502,7 +502,7 @@ fn around_the_box_a_goal_and_a_refusal_come_and_go_and_then_nothing_is_drawn() {
 fn around_the_box_the_line_of_the_changes_goes_on_as_the_sidebar_comes_or_goes() {
   let stage = quiet_world(Far::Passed);
   let mut screen = Screen::on(&stage);
-  screen.resize(1100, 900);
+  screen.resize(900, 900);
   screen.open(CSV);
   screen.desk.side.details().set(false);
   screen.settle();
@@ -517,11 +517,11 @@ fn around_the_box_the_line_of_the_changes_goes_on_as_the_sidebar_comes_or_goes()
     screen.turn();
     screen.after(Duration::ZERO);
     screen.after(lasts / 4);
-    let (before, wide) = (above_the_box(&mut screen), screen.bounds("lines-in-sight").width);
+    let (before, wide) = (above_the_box(&mut screen), screen.bounds("message").width);
     is_between(before, from, to);
     screen.click("title-bar-sidebar");
     screen.after(Duration::ZERO);
-    assert_ne!(screen.bounds("lines-in-sight").width, wide);
+    assert_ne!(screen.bounds("message").width, wide);
     assert_eq!(above_the_box(&mut screen), before, "it stays where it is");
     screen.after(lasts / 8);
     let then = above_the_box(&mut screen);
