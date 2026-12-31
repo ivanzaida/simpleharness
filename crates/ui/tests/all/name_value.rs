@@ -527,7 +527,7 @@ fn name_value_stands_in_a_list_that_can_grow() {
         label: "Headers".into(),
         add: "Add header".into(),
         note: "The lock keeps a value.".into(),
-        pairs: vec![shown.get().into()],
+        pairs: vec![("header".into(), shown.get().into())],
         is_busy: is_busy.get(),
         adds: ElementRef::new(),
         on_add: Arc::new(move || {

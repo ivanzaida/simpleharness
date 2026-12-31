@@ -14,6 +14,7 @@ use simpleharness_link::settings::Theme;
 use simpleharness_ui::dialogs::{Dialog, Dialogs, Own};
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::screen::{self, Backstage, PATIENCE};
+use simpleharness_ui::theme::Shade;
 use simpleharness_ui::window::Around;
 
 pub struct Screen<D: Dialog = Own> {
@@ -80,6 +81,24 @@ impl<D: Dialog> Screen<D> {
   #[track_caller]
   pub fn renders(&mut self, does: impl FnOnce(&mut Self)) -> BTreeMap<&'static str, usize> {
     screen::renders(self, does)
+  }
+
+  /// From above, how high and how much of each is seen.
+  #[track_caller]
+  pub fn scrims(&self) -> Vec<(f32, f32, f32)> {
+    let (list, shade) = (self.drawn(), Shade::Scrim.value(self.theme.get_untracked()));
+    let mut all: Vec<_> = list
+      .rects
+      .iter()
+      .filter(|rect| rect.color == shade)
+      .map(|rect| {
+        let layers = list.layers.iter();
+        let around = layers.filter(|layer| (layer.start_order..layer.end_order).contains(&rect.order));
+        (rect.y, rect.height, around.map(|layer| layer.opacity).product())
+      })
+      .collect();
+    all.sort_by(|one, other| one.0.total_cmp(&other.0));
+    all
   }
 
   /// lurq draws it, and gives it presses, only once the pointer is over what scrolls.

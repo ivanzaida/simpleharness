@@ -1,4 +1,5 @@
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -14,6 +15,7 @@ use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{icon_button, input, plain, quiet};
 use simpleharness_ui::dialog::dialog;
 use simpleharness_ui::dialogs::{Dialog, Dialogs, Opened};
+use simpleharness_ui::motion::{GOES, LINE_GROWS};
 use simpleharness_ui::screen::CORNERS;
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::theme::height::TITLE_BAR;
@@ -25,7 +27,7 @@ use crate::support::Screen;
 /// From its top to its bottom. Above that the edge of the window begins.
 const ACROSS: [f32; 3] = [4.0, TITLE_BAR / 2.0, TITLE_BAR - 1.0];
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Asks {
   Question,
   Another,
@@ -60,7 +62,7 @@ impl Component for Asked {
           .id("search")
           .on_dismiss(move || dialogs.close(&opened)),
       ),
-      Asks::Question | Asks::Another => dialog(ctx, &opened, "Delete this chat?").into(),
+      Asks::Question | Asks::Another => dialog(ctx, &opened, "Delete this chat?").id("dialog").into(),
     }
   }
 }
@@ -257,6 +259,116 @@ fn title_bar_is_dimmed_as_often_as_the_page() {
     assert_eq!(screen.ids("scrim-").len(), left);
     screen.key("Esc");
   }
+}
+
+const SECOND: Duration = Duration::from_secs(1);
+
+fn still() -> Screen<Asks> {
+  let mut screen = window();
+  screen.hold_still();
+  screen
+}
+
+fn opens(screen: &mut Screen<Asks>, asks: Asks) {
+  screen.dialogs.open(asks);
+  screen.turn();
+  screen.after(Duration::ZERO);
+}
+
+/// How much is seen of what dims the page, and of what dims the title bar.
+fn dark(screen: &Screen<Asks>) -> [f32; 2] {
+  [300.0, TITLE_BAR / 2.0].map(|at| {
+    let over = screen.scrims().into_iter();
+    let over = over.filter(|(top, high, _)| (*top..top + high).contains(&at));
+    1.0 - over.map(|(.., seen)| 1.0 - seen).product::<f32>()
+  })
+}
+
+fn is_half_way([page, bar]: [f32; 2]) -> bool {
+  page == bar && page > 0.05 && page < 0.95
+}
+
+#[test]
+fn window_has_a_dialog_at_once_and_only_the_dark_behind_it_fades() {
+  let mut screen = still();
+  opens(&mut screen, Asks::Question);
+  assert_eq!(dark(&screen), [0.0; 2], "it only begins");
+  assert_eq!(screen.seen("dialog"), 1.0, "the dialog itself is there");
+  screen.after(LINE_GROWS / 2);
+  assert!(is_half_way(dark(&screen)), "{:?}", dark(&screen));
+  assert_eq!(screen.seen("dialog"), 1.0);
+  screen.after(LINE_GROWS / 2);
+  assert_eq!(dark(&screen), [1.0; 2]);
+  screen.key("Esc");
+  assert_eq!((open(&screen), screen.is_there("dialog")), (Vec::new(), false));
+  screen.after(GOES / 2);
+  assert!(is_half_way(dark(&screen)), "{:?}", dark(&screen));
+  screen.after(GOES / 2);
+  assert_eq!(dark(&screen), [0.0; 2]);
+}
+
+#[test]
+fn window_takes_a_press_while_the_dark_goes() {
+  let mut screen = still();
+  opens(&mut screen, Asks::Question);
+  screen.rest();
+  screen.key("Esc");
+  screen.click("details");
+  assert!(screen.shows("Pressed 1"));
+  screen.click("message");
+  assert_eq!(screen.focus().as_deref(), Some("message"));
+}
+
+#[test]
+fn window_turns_the_dark_round_from_where_it_is() {
+  let mut screen = still();
+  opens(&mut screen, Asks::Question);
+  screen.after(LINE_GROWS / 2);
+  let half = dark(&screen);
+  screen.key("Esc");
+  screen.after(Duration::ZERO);
+  assert_eq!(dark(&screen), half, "it goes from there");
+  screen.after(GOES / 4);
+  let less = dark(&screen);
+  assert!(less[0] < half[0] && less[0] > 0.0, "{less:?} after {half:?}");
+  opens(&mut screen, Asks::Another);
+  assert_eq!(dark(&screen), less, "and comes back from there");
+  screen.after(LINE_GROWS);
+  assert_eq!(dark(&screen), [1.0; 2]);
+}
+
+#[test]
+fn window_stays_as_dark_when_a_dialog_comes_in_the_place_of_another() {
+  let mut screen = still();
+  opens(&mut screen, Asks::Question);
+  screen.rest();
+  opens(&mut screen, Asks::Another);
+  for _ in 0..10 {
+    assert_eq!(dark(&screen), [1.0; 2]);
+    screen.after(Duration::from_millis(16));
+  }
+  assert_eq!(open(&screen), [Asks::Another]);
+}
+
+#[test]
+fn window_is_dark_at_once_with_less_motion() {
+  let mut screen = still();
+  screen.reduce_motion();
+  opens(&mut screen, Asks::Question);
+  assert_eq!(dark(&screen), [1.0; 2]);
+  screen.key("Esc");
+  assert_eq!(dark(&screen), [0.0; 2]);
+}
+
+#[test]
+fn window_draws_no_frame_once_the_dark_is_there_or_gone() {
+  let mut screen = still();
+  opens(&mut screen, Asks::Question);
+  assert!(screen.draws_in(SECOND) > 4);
+  assert_eq!(screen.draws_in(SECOND), 0);
+  screen.key("Esc");
+  assert!(screen.draws_in(SECOND) > 4);
+  assert_eq!(screen.draws_in(SECOND), 0);
 }
 
 const BARE: (u32, u32) = (900, 600);

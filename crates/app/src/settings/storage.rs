@@ -6,13 +6,13 @@ use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::storage::{Stands, Storage as Kept};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::quiet;
-use simpleharness_ui::dialog::refused;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::page::{section, setting, settings};
 
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::place::Dialog;
+use crate::settings::choice::{refused, with_refusal};
 
 pub struct Storage {
   desk: Desk,
@@ -36,7 +36,7 @@ impl Component for Storage {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
     let Some(now) = self.desk.known.storage().get() else {
-      return Column::new();
+      return Element::from(Column::new());
     };
     let (desk, choosing, stands) = (self.desk.clone(), self.choosing.clone(), now.stands.clone());
     let presses = self.desk.keys.presses();
@@ -49,9 +49,9 @@ impl Component for Storage {
         _ => chooses(&desk, &choosing),
       }));
     let row = setting(&words.t("storage.general.name"), &says(&words, &now), moves);
-    let refusal = self.choosing.refused();
-    section(&words.t("storage.general.title"), None, settings([row]))
-      .with_children(refusal.map(|refusal| refused(&words.told(&refusal.told))))
+    let refused = refused(&words, self.choosing.refused());
+    let title = words.t("storage.general.title");
+    with_refusal(section(&title, None, settings([row])), refused).into()
   }
 }
 

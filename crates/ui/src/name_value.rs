@@ -16,6 +16,7 @@ use crate::controls::{
 };
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::motion::{come_and_go, turned, unfolds};
 use crate::presses::Presses;
 use crate::theme::{Radius, Shade, Space, Type, height};
 use crate::words::in_one_line;
@@ -122,7 +123,8 @@ pub struct Pairs {
   pub label: Arc<str>,
   pub add: Arc<str>,
   pub note: Arc<str>,
-  pub pairs: Vec<Element>,
+  /// Each with its key.
+  pub pairs: Vec<(Arc<str>, Element)>,
   pub is_busy: bool,
   pub adds: ElementRef,
   pub on_add: Arc<dyn Fn() + Send + Sync>,
@@ -149,12 +151,15 @@ impl From<Pairs> for Element {
     Column::new()
       .id(&*pairs.id)
       .width(ALL)
-      .spacing(Space::Sm)
       .describe("a11y_role", "group")
       .describe("a11y_name", pairs.label)
-      .child(heading)
-      .with_children(pairs.pairs)
-      .child(note)
+      .child(
+        come_and_go("pairs")
+          .gap(Space::Sm)
+          .row("heading", heading)
+          .rows(pairs.pairs)
+          .row("note", note),
+      )
       .into()
   }
 }
@@ -224,7 +229,7 @@ impl Component for More {
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
       .rounded(Radius::Md)
-      .child(symbol(if is_open { "chevron-down" } else { "chevron-right" }))
+      .child(turned(symbol("chevron-right"), is_open, true))
       .child(says);
     if self.button.focus_visible() {
       // Before the arrow it goes over the edge of the fields, above and below it stays in the button.
@@ -284,20 +289,21 @@ impl Component for Fields {
       .child(name)
       .child(value)
       .child(Element::component::<Cross>(pair.clone()));
-    let wrong = [&pair.wrong_name, &pair.wrong_value];
-    let wrong = wrong.into_iter().flatten().map(|why| {
-      Text::new(&written_out(why))
-        .variant(Type::Caption.wrapped())
-        .color(Shade::Attention)
-    });
+    let wrong = |id: &str, why: &Option<String>| {
+      let says = why.as_ref().map(|why| {
+        let says = Text::new(&written_out(why)).variant(Type::Caption.wrapped());
+        says.color(Shade::Attention).into()
+      });
+      unfolds(id, says).above(Space::Sm.px())
+    };
     Column::new()
       .id(&*pair.id)
       .width(ALL)
-      .spacing(Space::Sm)
       .describe("a11y_role", "group")
       .describe("a11y_name", words.t(pair.pair.title()))
       .child(fields)
-      .with_children(wrong)
+      .child(wrong("wrong-name", &pair.wrong_name))
+      .child(wrong("wrong-value", &pair.wrong_value))
   }
 }
 
