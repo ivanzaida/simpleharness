@@ -9214,6 +9214,21 @@
                           "library": "lucide",
                           "icon": "panel-right",
                           "fill": "$soft"
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "mLRJc",
+                          "x": 18,
+                          "y": 3,
+                          "name": "Button Dot",
+                          "enabled": false,
+                          "layoutPosition": "absolute",
+                          "width": 7,
+                          "height": 7,
+                          "stroke": "$frame",
+                          "strokeWidth": 1.5,
+                          "strokeAlignment": "outer",
+                          "fill": "$attention"
                         }
                       ]
                     },
@@ -19922,6 +19937,98 @@
                           }
                         },
                         {
+                          "id": "hKrFA",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Made Worktree Row 1",
+                          "width": "fill_container(0)",
+                          "enabled": false,
+                          "descendants": {
+                            "K3TEhL": {
+                              "icon": "git-branch"
+                            },
+                            "Z0TLrJ": {
+                              "content": "csv-crate"
+                            },
+                            "Qx5cF": {
+                              "content": "· worktree",
+                              "enabled": true
+                            },
+                            "bp4ui": {
+                              "content": "2 commits",
+                              "enabled": true
+                            },
+                            "TmPjI": {
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "G4rslI",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Made Worktree Row 2",
+                          "width": "fill_container(0)",
+                          "enabled": false,
+                          "descendants": {
+                            "K3TEhL": {
+                              "icon": "git-branch"
+                            },
+                            "Z0TLrJ": {
+                              "content": "csv-crate"
+                            },
+                            "Qx5cF": {
+                              "content": "· worktree",
+                              "enabled": true
+                            },
+                            "bp4ui": {
+                              "content": "2 commits",
+                              "enabled": true
+                            },
+                            "TmPjI": {
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "nU2Lw",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Made Worktree Row 3",
+                          "width": "fill_container(0)",
+                          "enabled": false,
+                          "descendants": {
+                            "K3TEhL": {
+                              "icon": "git-branch"
+                            },
+                            "Z0TLrJ": {
+                              "content": "csv-crate"
+                            },
+                            "Qx5cF": {
+                              "content": "· worktree",
+                              "enabled": true
+                            },
+                            "bp4ui": {
+                              "content": "2 commits",
+                              "enabled": true
+                            },
+                            "TmPjI": {
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "V8TMj",
+                          "type": "ref",
+                          "ref": "mXujx",
+                          "name": "More Worktrees",
+                          "variant": {
+                            "state": "more"
+                          },
+                          "width": "fill_container(0)",
+                          "enabled": false
+                        },
+                        {
                           "id": "WZ3Dm",
                           "type": "ref",
                           "ref": "MFwrd",
@@ -23102,6 +23209,21 @@
                             },
                             "ZSZAk": {
                               "content": "MCP servers"
+                            }
+                          }
+                        },
+                        {
+                          "id": "OF3FB",
+                          "type": "ref",
+                          "ref": "LA8P9",
+                          "name": "Worktrees Link",
+                          "width": "fill_container",
+                          "descendants": {
+                            "gosdx": {
+                              "icon": "git-branch"
+                            },
+                            "ZSZAk": {
+                              "content": "Worktrees"
                             }
                           }
                         },
@@ -104492,6 +104614,2291 @@
               ]
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "jdKxx",
+          "x": 0,
+          "y": 4900,
+          "name": "Settings Worktrees",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "LsZFY",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "qX3w5",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "icon": "settings"
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "Settings"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "YgUkS",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "JzuTo",
+                      "type": "ref",
+                      "ref": "K1uSh8",
+                      "name": "Settings Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "ZCVKQ": {
+                          "fill": "$frame"
+                        },
+                        "EhQfr": {
+                          "fill": "$frame"
+                        },
+                        "OF3FB": {
+                          "fill": "$raised"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "lLjm8",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        "$space-section",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "GRaNJ",
+                          "name": "Page Column",
+                          "width": 800,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "children": [
+                            {
+                              "id": "h4wHf9",
+                              "type": "ref",
+                              "ref": "Q2X8mD",
+                              "name": "Page Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "RLhgv": {
+                                  "content": "Worktrees"
+                                },
+                                "K1fJWB": {
+                                  "content": "Folders beside a project, each with a branch of its own. None goes by itself."
+                                },
+                                "GogO6": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "gReha",
+                              "name": "ferry-times Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "jjSYC",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "ferry-times Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "ferry-times"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "xCZQX",
+                                  "name": "ferry-times Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "padding": "$space-xs",
+                                  "children": [
+                                    {
+                                      "id": "mhtmu",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "csv-crate Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "csv-crate"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· Last CSV row missing",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "merged",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "xJTZe",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "own-reader Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "own-reader"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· Last CSV row missing",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "1 commit, 2 files not committed",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "IMbYo",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "quoted-commas Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "quoted-commas"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· helper tests in Last CSV row missing",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "2 commits",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "pt7xK",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "winter-timetable Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "winter-timetable"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· Winter timetable parser",
+                                          "enabled": true
+                                        },
+                                        "zsUY5": {
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "still working",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "h2WqdO",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "route-cache Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "route-cache"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· Speed up route search",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "folder is gone",
+                                          "enabled": true
+                                        },
+                                        "fRPmH": {
+                                          "content": "Restore",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "eplt7",
+                              "name": "photo-sorter Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "J5r2Uk",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "photo-sorter Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "photo-sorter"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "C772ql",
+                                  "name": "photo-sorter Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "padding": "$space-xs",
+                                  "children": [
+                                    {
+                                      "id": "ajdcq",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "heic-dates Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "heic-dates"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· Read HEIC photo dates",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "3 files not committed",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "Q9aFLk",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "try-libheif Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "try-libheif"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· made with git, no chat works in it",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "5 commits",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "Lc7Ap",
+          "x": 4848,
+          "y": 4900,
+          "name": "Settings Worktrees Empty",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "T7oFEV",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "mSSP2",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "icon": "settings"
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "Settings"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "vidMJ",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "ppVpK",
+                      "type": "ref",
+                      "ref": "K1uSh8",
+                      "name": "Settings Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "ZCVKQ": {
+                          "fill": "$frame"
+                        },
+                        "EhQfr": {
+                          "fill": "$frame"
+                        },
+                        "OF3FB": {
+                          "fill": "$raised"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "K2ON9",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        "$space-section",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "m2b2jp",
+                          "name": "Page Column",
+                          "width": 800,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "children": [
+                            {
+                              "id": "a59ApW",
+                              "type": "ref",
+                              "ref": "Q2X8mD",
+                              "name": "Page Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "RLhgv": {
+                                  "content": "Worktrees"
+                                },
+                                "K1fJWB": {
+                                  "content": "Folders beside a project, each with a branch of its own. None goes by itself."
+                                },
+                                "GogO6": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "l4fts",
+                              "name": "Empty Card",
+                              "width": "fill_container",
+                              "fill": "$raised",
+                              "cornerRadius": "$radius-xl",
+                              "layout": "vertical",
+                              "padding": "$space-lg",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "HFtZv",
+                                  "name": "Empty Text",
+                                  "width": "fill_container",
+                                  "fill": "$soft",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-label",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "No worktrees. Choose “New worktree” under the message box of a new chat, and it works in a folder of its own. Agents can make some as well.",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "JfUiO",
+          "x": 1616,
+          "y": 4900,
+          "name": "Settings Worktrees Menu",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "dQuMg",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "xzScR",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "icon": "settings"
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "Settings"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "J2PGQ",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "Z6YgT",
+                      "type": "ref",
+                      "ref": "K1uSh8",
+                      "name": "Settings Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "ZCVKQ": {
+                          "fill": "$frame"
+                        },
+                        "EhQfr": {
+                          "fill": "$frame"
+                        },
+                        "OF3FB": {
+                          "fill": "$raised"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "WSpBH",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        "$space-section",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "oXspd",
+                          "name": "Page Column",
+                          "width": 800,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "children": [
+                            {
+                              "id": "i4Td1",
+                              "type": "ref",
+                              "ref": "Q2X8mD",
+                              "name": "Page Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "RLhgv": {
+                                  "content": "Worktrees"
+                                },
+                                "K1fJWB": {
+                                  "content": "Folders beside a project, each with a branch of its own. None goes by itself."
+                                },
+                                "GogO6": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "S2OG9X",
+                              "name": "ferry-times Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "Ofum1",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "ferry-times Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "ferry-times"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "jfoYF",
+                                  "name": "ferry-times Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "padding": "$space-xs",
+                                  "children": [
+                                    {
+                                      "id": "az2n0",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "csv-crate Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "csv-crate"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Last CSV row missing"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "merged"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "RByed",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "own-reader Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "own-reader"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Last CSV row missing"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "1 commit, 2 files not committed"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "PAfnY",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "quoted-commas Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "quoted-commas"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· helper tests in Last CSV row missing"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "2 commits"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "l0rXuO",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "winter-timetable Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "winter-timetable"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Winter timetable parser"
+                                        },
+                                        "zsUY5": {
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "still working"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "eN4HU",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "route-cache Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "route-cache"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Speed up route search"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "folder is gone"
+                                        },
+                                        "fRPmH": {
+                                          "enabled": true,
+                                          "content": "Restore"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "XiiPK",
+                              "name": "photo-sorter Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "EbscC",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "photo-sorter Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "photo-sorter"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "FBOWa",
+                                  "name": "photo-sorter Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "padding": "$space-xs",
+                                  "children": [
+                                    {
+                                      "id": "e7qG3",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "heic-dates Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "heic-dates"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Read HEIC photo dates"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "3 files not committed"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "WRBK2",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "try-libheif Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "try-libheif"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· made with git, no chat works in it"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "5 commits"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "o1rn6",
+              "x": 1088,
+              "y": 264,
+              "name": "Worktree Menu Layer",
+              "width": 200,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "r2hYm4",
+                  "type": "ref",
+                  "ref": "Kgdsy",
+                  "name": "Worktree Menu",
+                  "width": "fill_container",
+                  "descendants": {
+                    "b1Dblz": {
+                      "type": "frame",
+                      "id": "SNE8c",
+                      "name": "Menu Rows",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "children": [
+                        {
+                          "id": "JQnpL",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Open chat Row",
+                          "width": "fill_container",
+                          "fill": "$raised-2",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Open chat"
+                            }
+                          }
+                        },
+                        {
+                          "id": "UQK8Q",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Open folder Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Open folder"
+                            }
+                          }
+                        },
+                        {
+                          "id": "ptgZe",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Copy path Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Copy path"
+                            }
+                          }
+                        },
+                        {
+                          "id": "Fpplz",
+                          "type": "ref",
+                          "ref": "SeviN",
+                          "name": "Menu Divider",
+                          "width": "fill_container"
+                        },
+                        {
+                          "id": "vygID",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Remove worktree Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Remove worktree"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "tgqvW",
+          "x": 3232,
+          "y": 4900,
+          "name": "Settings Worktrees Many",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "rRI6o",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "w05o7",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "icon": "settings"
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "Settings"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "BxlZB",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "Cl5BZ",
+                      "type": "ref",
+                      "ref": "K1uSh8",
+                      "name": "Settings Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "ZCVKQ": {
+                          "fill": "$frame"
+                        },
+                        "EhQfr": {
+                          "fill": "$frame"
+                        },
+                        "OF3FB": {
+                          "fill": "$raised"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "x6CKHz",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        "$space-section",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "Z6brxI",
+                          "name": "Page Column",
+                          "width": 800,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "children": [
+                            {
+                              "id": "eP9mD",
+                              "type": "ref",
+                              "ref": "Q2X8mD",
+                              "name": "Page Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "RLhgv": {
+                                  "content": "Worktrees"
+                                },
+                                "K1fJWB": {
+                                  "content": "Folders beside a project, each with a branch of its own. None goes by itself."
+                                },
+                                "GogO6": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "SAmOB",
+                              "name": "ferry-times Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "hCUWC",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "ferry-times Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "ferry-times"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "OsQjL",
+                                  "name": "ferry-times Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "padding": "$space-xs",
+                                  "children": [
+                                    {
+                                      "id": "gtOyr",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "skip-duplicate-imports-from-two… Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "skip-duplicate-imports-fr…"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· Skip duplicate imports from two harb…",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "12 commits, 148 files not committed",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "B4VJ2",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "winter-timetable Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "winter-timetable"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· Winter timetable parser",
+                                          "enabled": true
+                                        },
+                                        "zsUY5": {
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "still working",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "LkKuu",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "csv-crate Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "csv-crate"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· Last CSV row missing",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "merged",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "Omybt",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "own-reader Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "own-reader"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· Last CSV row missing",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "1 commit, 2 files not committed",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "u7aWF",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "quoted-commas Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "quoted-commas"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· helper tests in Last CSV row missing",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "2 commits",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "q0iM84",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "tide-tables Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "tide-tables"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· Show the tides beside each crossing",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "4 commits",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "MkoBn",
+                                      "type": "ref",
+                                      "ref": "mXujx",
+                                      "name": "Show more",
+                                      "variant": {
+                                        "state": "more"
+                                      },
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "N7qzm": {
+                                          "content": "· 9"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "x7iSJG",
+                              "name": "photo-sorter Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "U94lhV",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "photo-sorter Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "photo-sorter"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "bDKXF",
+                                  "name": "photo-sorter Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "padding": "$space-xs",
+                                  "children": [
+                                    {
+                                      "id": "M3MhE",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "heic-dates Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "heic-dates"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· Read HEIC photo dates",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "3 files not committed",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "d3Ph2",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "try-libheif Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "try-libheif"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· made with git, no chat works in it",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "5 commits",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "eLEjz",
+                              "name": "notes-site Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "hgV9F",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "notes-site Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "notes-site"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "lI5RY",
+                                  "name": "notes-site Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "padding": "$space-xs",
+                                  "children": [
+                                    {
+                                      "id": "UYNG5",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "search-in-header Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "search-in-header"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· Move search to header",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "7 commits",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "D71ynK",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "mobile-links Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "mobile-links"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· Broken links on mobile",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "merged",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "q68yT",
+          "x": 6464,
+          "y": 4900,
+          "name": "Settings Remove Worktree",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "TwgI4",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "j6FupK",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "icon": "settings"
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "Settings"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "SYMpC",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "yLsbU",
+                      "type": "ref",
+                      "ref": "K1uSh8",
+                      "name": "Settings Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "ZCVKQ": {
+                          "fill": "$frame"
+                        },
+                        "EhQfr": {
+                          "fill": "$frame"
+                        },
+                        "OF3FB": {
+                          "fill": "$raised"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "ziiJT",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        "$space-section",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "NCyPw",
+                          "name": "Page Column",
+                          "width": 800,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "children": [
+                            {
+                              "id": "TySzb",
+                              "type": "ref",
+                              "ref": "Q2X8mD",
+                              "name": "Page Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "RLhgv": {
+                                  "content": "Worktrees"
+                                },
+                                "K1fJWB": {
+                                  "content": "Folders beside a project, each with a branch of its own. None goes by itself."
+                                },
+                                "GogO6": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "cEKQo",
+                              "name": "ferry-times Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "glVvx",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "ferry-times Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "ferry-times"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "K6h7l",
+                                  "name": "ferry-times Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "padding": "$space-xs",
+                                  "children": [
+                                    {
+                                      "id": "mc26i",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "csv-crate Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "csv-crate"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Last CSV row missing"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "merged"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "h23LrM",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "own-reader Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "own-reader"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Last CSV row missing"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "1 commit, 2 files not committed"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "Q7BiH",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "quoted-commas Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "quoted-commas"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· helper tests in Last CSV row missing"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "2 commits"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "MSB6q",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "winter-timetable Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "winter-timetable"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Winter timetable parser"
+                                        },
+                                        "zsUY5": {
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "still working"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "dZCRZ",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "route-cache Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "route-cache"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Speed up route search"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "folder is gone"
+                                        },
+                                        "fRPmH": {
+                                          "enabled": true,
+                                          "content": "Restore"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "oKiDI",
+                              "name": "photo-sorter Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "LrHxS",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "photo-sorter Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "photo-sorter"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "JfFS6",
+                                  "name": "photo-sorter Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "padding": "$space-xs",
+                                  "children": [
+                                    {
+                                      "id": "j5ynUG",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "heic-dates Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "heic-dates"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Read HEIC photo dates"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "3 files not committed"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "VYypP",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "try-libheif Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "try-libheif"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· made with git, no chat works in it"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "5 commits"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "z6s92w",
+              "x": 0,
+              "y": 0,
+              "name": "Dialog Layer",
+              "width": 1536,
+              "height": 900,
+              "fill": "$scrim",
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "x5fCRT",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Dialog",
+                  "width": 480,
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Remove this worktree?"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "a3f8Uf",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "lPThk",
+                          "name": "Worktree Card",
+                          "width": "fill_container",
+                          "fill": "$raised",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "padding": "$space-xs",
+                          "children": [
+                            {
+                              "id": "IZmSg",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "own-reader Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "git-branch"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "own-reader"
+                                },
+                                "Qx5cF": {
+                                  "content": "· ferry-times",
+                                  "enabled": true
+                                },
+                                "bp4ui": {
+                                  "content": "1 commit",
+                                  "enabled": true
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "YQ2U2",
+                          "name": "Remove Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "Its folder is deleted, also what git ignores there, such as .env. The chat “Last CSV row missing” stays, and the commit stays on the branch own-reader.",
+                          "textGrowth": "fixed-width"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "YCdj0",
+                          "name": "Lost",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "AKijS",
+                              "name": "Warning",
+                              "width": "fill_container",
+                              "fill": "$attention",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "2 files are not committed and will be lost:",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "w6FWa",
+                              "name": "Files Lost",
+                              "width": "fill_container",
+                              "fill": "$raised",
+                              "cornerRadius": "$radius-xl",
+                              "layout": "vertical",
+                              "padding": "$space-xs",
+                              "children": [
+                                {
+                                  "id": "QjNGP",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "src/reader.rs Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "file"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "src/reader.rs"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "t6XD45",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "tests/quotes.rs Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "file"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "tests/quotes.rs"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "sniXz/eCKuh": {
+                      "content": "Remove"
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Cancel"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -131391,8 +133798,99 @@
                   "fontSize": "$size-label",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "A proposed change and a page that an agent opens come to the front, in a tab of their own. Once a proposed change is over, its tab goes and the one from before is in front again. Neither takes the keyboard. While you write in the terminal or in a page, and where the sidebar would lie over the chat, they stay behind: a dot stands at the tab, or at the arrows if it is among those, orange for a change that waits for you and blue for a page. A press on the approval brings its change to the front.",
+                  "content": "A proposed change and a page that an agent opens come to the front, in a tab of their own. Once a proposed change is over, its tab goes and the one from before is in front again. Neither takes the keyboard. While you write in the terminal or in a page, and where the sidebar would lie over the chat, they stay behind: a dot stands at the tab, or at the arrows if it is among those, orange for a change that waits for you and blue for a page. A press on the approval brings its change to the front. If the sidebar is put away, the dot stands at its button in the title bar, orange before blue.",
                   "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "frame",
+                  "id": "gBgx3",
+                  "name": "Buttons with a Dot",
+                  "gap": "$space-xl",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "I1tFzL",
+                      "name": "Change waits Buttons",
+                      "fill": "$frame",
+                      "cornerRadius": "$radius-lg",
+                      "gap": "$space-xs",
+                      "padding": "$space-xs",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "id": "a4s3lS",
+                          "type": "ref",
+                          "ref": "xbWyw",
+                          "name": "Details Button",
+                          "variant": {
+                            "state": "on"
+                          },
+                          "descendants": {
+                            "j1BYJ": {
+                              "icon": "layout-list"
+                            }
+                          }
+                        },
+                        {
+                          "id": "B2jjEW",
+                          "type": "ref",
+                          "ref": "xbWyw",
+                          "name": "Side Button",
+                          "variant": {
+                            "state": "off"
+                          },
+                          "descendants": {
+                            "mLRJc": {
+                              "enabled": true,
+                              "fill": "$attention"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "hYVq8",
+                      "name": "Page is new Buttons",
+                      "fill": "$frame",
+                      "cornerRadius": "$radius-lg",
+                      "gap": "$space-xs",
+                      "padding": "$space-xs",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "id": "zTrzi",
+                          "type": "ref",
+                          "ref": "xbWyw",
+                          "name": "Details Button",
+                          "variant": {
+                            "state": "on"
+                          },
+                          "descendants": {
+                            "j1BYJ": {
+                              "icon": "layout-list"
+                            }
+                          }
+                        },
+                        {
+                          "id": "MPtVJ",
+                          "type": "ref",
+                          "ref": "xbWyw",
+                          "name": "Side Button",
+                          "variant": {
+                            "state": "off"
+                          },
+                          "descendants": {
+                            "mLRJc": {
+                              "enabled": true,
+                              "fill": "$link"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               ]
             },
@@ -227274,6 +229772,163 @@
                       ]
                     }
                   ]
+                },
+                {
+                  "type": "frame",
+                  "id": "SSUVT",
+                  "name": "Side by Side",
+                  "gap": "$space-lg",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "b6PvD",
+                      "name": "Environment with Worktrees made in the Chat",
+                      "width": 300,
+                      "fill": "$raised",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": "$space-xs",
+                      "children": [
+                        {
+                          "id": "bNqud",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "ferry-times Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "icon": "folder"
+                            },
+                            "Z0TLrJ": {
+                              "content": "ferry-times"
+                            },
+                            "Qx5cF": {
+                              "content": "· E:\\code",
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "i2HpVF",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "main Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "icon": "git-branch"
+                            },
+                            "Z0TLrJ": {
+                              "content": "main"
+                            }
+                          }
+                        },
+                        {
+                          "id": "R0iFej",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "old-parser Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "icon": "git-branch"
+                            },
+                            "Z0TLrJ": {
+                              "content": "old-parser"
+                            },
+                            "Qx5cF": {
+                              "content": "· folder is gone",
+                              "enabled": true
+                            },
+                            "fRPmH": {
+                              "content": "Restore",
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "GxnRA",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "csv-crate Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "icon": "git-branch"
+                            },
+                            "Z0TLrJ": {
+                              "content": "csv-crate"
+                            },
+                            "Qx5cF": {
+                              "content": "· worktree",
+                              "enabled": true
+                            },
+                            "bp4ui": {
+                              "content": "merged",
+                              "enabled": true
+                            },
+                            "TmPjI": {
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "Nv0ZR",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "own-reader Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "icon": "git-branch"
+                            },
+                            "Z0TLrJ": {
+                              "content": "own-reader"
+                            },
+                            "Qx5cF": {
+                              "content": "· worktree",
+                              "enabled": true
+                            },
+                            "bp4ui": {
+                              "content": "2 files",
+                              "enabled": true
+                            },
+                            "TmPjI": {
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "N06ae",
+                          "type": "ref",
+                          "ref": "mXujx",
+                          "name": "Show more",
+                          "variant": {
+                            "state": "more"
+                          },
+                          "width": "fill_container",
+                          "descendants": {
+                            "N7qzm": {
+                              "content": "· 2"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "ouBFF",
+                      "name": "Made in the Chat Words",
+                      "width": 320,
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-caption",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": "$leading",
+                      "content": "Below the branch that the chat works on stand the worktrees that its agents have made beside it, each with the same menu. Three are named, the newest first, and one whose folder is gone before the others. Those of helpers stand in the card Helpers and in their pane",
+                      "textGrowth": "fixed-width"
+                    }
+                  ]
                 }
               ]
             },
@@ -229028,7 +231683,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "A chat with a worktree, a chat whose helpers have some, and a worktree alone. Archiving a chat keeps its worktrees",
+                  "content": "A chat that works in a worktree, a chat that has made some beside it or whose helpers have some, and a worktree alone. Those of a chat are said and named apart from what was said in it. Archiving a chat keeps its worktrees",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -229214,7 +231869,7 @@
                   "id": "fcuy9",
                   "type": "ref",
                   "ref": "v6iq2",
-                  "name": "Delete a Chat whose Helpers have Worktrees",
+                  "name": "Delete a Chat with several Worktrees",
                   "width": 480,
                   "descendants": {
                     "u7Pytl/U9PJy": {
@@ -229234,8 +231889,8 @@
                       "children": [
                         {
                           "type": "frame",
-                          "id": "QtnWN",
-                          "name": "Card",
+                          "id": "B7FMnp",
+                          "name": "Chat Card",
                           "width": "fill_container",
                           "fill": "$raised",
                           "cornerRadius": "$radius-xl",
@@ -229243,7 +231898,7 @@
                           "padding": "$space-xs",
                           "children": [
                             {
-                              "id": "MFi2h",
+                              "id": "FFuC1",
                               "type": "ref",
                               "ref": "MFwrd",
                               "name": "Last CSV row missing Row",
@@ -229268,98 +231923,121 @@
                           ]
                         },
                         {
-                          "type": "frame",
-                          "id": "J55Vd",
-                          "name": "Card",
-                          "width": "fill_container",
-                          "fill": "$raised",
-                          "cornerRadius": "$radius-xl",
-                          "layout": "vertical",
-                          "padding": "$space-xs",
-                          "children": [
-                            {
-                              "id": "Z4xrY",
-                              "type": "ref",
-                              "ref": "MFwrd",
-                              "name": "winter Row",
-                              "width": "fill_container",
-                              "descendants": {
-                                "K3TEhL": {
-                                  "icon": "git-branch"
-                                },
-                                "Z0TLrJ": {
-                                  "content": "winter"
-                                },
-                                "Qx5cF": {
-                                  "content": "· still working",
-                                  "enabled": true
-                                },
-                                "bp4ui": {
-                                  "content": "2 commits",
-                                  "enabled": true
-                                }
-                              }
-                            },
-                            {
-                              "id": "k0Ddq",
-                              "type": "ref",
-                              "ref": "MFwrd",
-                              "name": "routes Row",
-                              "width": "fill_container",
-                              "descendants": {
-                                "K3TEhL": {
-                                  "icon": "git-branch"
-                                },
-                                "Z0TLrJ": {
-                                  "content": "routes"
-                                },
-                                "Qx5cF": {
-                                  "content": "· still working",
-                                  "enabled": true
-                                },
-                                "bp4ui": {
-                                  "content": "1 commit",
-                                  "enabled": true
-                                }
-                              }
-                            },
-                            {
-                              "id": "a8pZs",
-                              "type": "ref",
-                              "ref": "MFwrd",
-                              "name": "last-row Row",
-                              "width": "fill_container",
-                              "descendants": {
-                                "K3TEhL": {
-                                  "icon": "git-branch"
-                                },
-                                "Z0TLrJ": {
-                                  "content": "last-row"
-                                },
-                                "bp4ui": {
-                                  "content": "merged",
-                                  "enabled": true
-                                }
-                              }
-                            }
-                          ]
-                        },
-                        {
                           "type": "text",
-                          "id": "VnKyt",
-                          "name": "Note",
+                          "id": "gLBvR",
+                          "name": "Said Note",
                           "width": "fill_container",
                           "fill": "$soft",
                           "fontFamily": "$font-ui",
                           "fontSize": "$size-label",
                           "fontWeight": "$weight-regular",
                           "lineHeight": "$leading",
-                          "content": "All that was said in it is gone for good, and its 2 helpers are stopped. The folders of these 3 worktrees are deleted, also what git ignores there, such as .env. Commits that are merged nowhere stay on their branches.",
+                          "content": "All that was said in it is gone for good, and its 2 helpers are stopped.",
                           "textGrowth": "fixed-width"
                         },
                         {
                           "type": "frame",
-                          "id": "C2g6ZE",
+                          "id": "EAurg",
+                          "name": "Worktrees Deleted",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "cGU6F",
+                              "name": "Worktrees Heading",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "Its 3 worktrees are deleted too:",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "OCpf4",
+                              "name": "Worktrees Card",
+                              "width": "fill_container",
+                              "fill": "$raised",
+                              "cornerRadius": "$radius-xl",
+                              "layout": "vertical",
+                              "padding": "$space-xs",
+                              "children": [
+                                {
+                                  "id": "kcmq7",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "winter Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "git-branch"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "winter"
+                                    },
+                                    "Qx5cF": {
+                                      "content": "· still working",
+                                      "enabled": true
+                                    },
+                                    "bp4ui": {
+                                      "content": "2 commits",
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "Xqz46",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "routes Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "git-branch"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "routes"
+                                    },
+                                    "Qx5cF": {
+                                      "content": "· still working",
+                                      "enabled": true
+                                    },
+                                    "bp4ui": {
+                                      "content": "1 commit",
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "JQ4WX",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "csv-crate Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "git-branch"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "csv-crate"
+                                    },
+                                    "bp4ui": {
+                                      "content": "merged",
+                                      "enabled": true
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "nsccx",
                           "name": "Lost",
                           "width": "fill_container",
                           "layout": "vertical",
@@ -229367,7 +232045,7 @@
                           "children": [
                             {
                               "type": "text",
-                              "id": "edUIo",
+                              "id": "yes1a",
                               "name": "Warning",
                               "width": "fill_container",
                               "fill": "$attention",
@@ -229380,7 +232058,7 @@
                             },
                             {
                               "type": "frame",
-                              "id": "N4hqV",
+                              "id": "Omqr9",
                               "name": "Files Lost",
                               "width": "fill_container",
                               "fill": "$raised",
@@ -229389,7 +232067,7 @@
                               "padding": "$space-xs",
                               "children": [
                                 {
-                                  "id": "mm8Ai",
+                                  "id": "NxA2L",
                                   "type": "ref",
                                   "ref": "MFwrd",
                                   "name": "winter: src/time.rs Row",
@@ -229406,6 +232084,19 @@
                               ]
                             }
                           ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "RuI6Z",
+                          "name": "Ignored Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "What git ignores there goes too, such as .env. Commits that are merged nowhere stay on their branches.",
+                          "textGrowth": "fixed-width"
                         }
                       ]
                     },
@@ -231282,6 +233973,1043 @@
                       ]
                     }
                   ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "SGkZm",
+          "x": 8080,
+          "y": 0,
+          "name": "Chat with Worktrees",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "hrVFC",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "wLWZF",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container"
+                },
+                {
+                  "type": "frame",
+                  "id": "LA1AB",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "VgUcC",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "pmfhk",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "wkhz3",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "O0Px4p",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "QqnJM",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "vYWD4",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "long"
+                                      },
+                                      "descendants": {
+                                        "k4FKWd": {
+                                          "content": "Try it with the csv crate as well, and once with a reader of our own. Keep them apart, so that I can compare."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "edtfj",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "children": [
+                                        {
+                                          "id": "Rq9FT",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "x6PBtv",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Made Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Made"
+                                            },
+                                            "nhFzp": {
+                                              "content": "2 worktrees",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "EqIcR",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "Each version gets a folder and a branch of its own. The project stays as it is."
+                                        },
+                                        {
+                                          "id": "wRpyQ",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "content": "5 files, ran 4 commands",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "content": "2 min 8 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "lZJtW",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "With the csv crate all 14 tests pass. Our own reader still loses a comma inside quotes, and two of its files are not committed yet."
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "lMOZj",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "The crate it is. Merge it."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "f3Cre",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "children": [
+                                        {
+                                          "id": "zBrj6",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "OmtoX",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Merged Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "git merge csv-crate"
+                                            },
+                                            "hwRjb": {
+                                              "content": "1 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "juJ8K",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "Merged into main. The worktree own-reader is still there. If you don’t need it I can delete it, and you are asked first, for two files in it would be lost."
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "lR4Gy",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "TScSF",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container"
+                                },
+                                {
+                                  "id": "ol45U",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "j5sUc": {
+                                      "enabled": false
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "g4rFq",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "yBrkD",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "lgOnw/Qx5cF": {
+                                  "enabled": true,
+                                  "content": "· E:\\code"
+                                },
+                                "ahZYk/K3TEhL": {
+                                  "icon": "git-branch"
+                                },
+                                "ahZYk/Z0TLrJ": {
+                                  "content": "main"
+                                },
+                                "ahZYk/Qx5cF": {
+                                  "enabled": false,
+                                  "content": "· from main"
+                                },
+                                "ahZYk/bp4ui": {
+                                  "enabled": false,
+                                  "content": "2 commits"
+                                },
+                                "ahZYk/TmPjI": {
+                                  "enabled": false,
+                                  "icon": "chevron-right"
+                                },
+                                "hKrFA": {
+                                  "enabled": true
+                                },
+                                "hKrFA/bp4ui": {
+                                  "content": "merged"
+                                },
+                                "G4rslI": {
+                                  "enabled": true
+                                },
+                                "G4rslI/Z0TLrJ": {
+                                  "content": "own-reader"
+                                },
+                                "G4rslI/bp4ui": {
+                                  "content": "2 files"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "W2NNbc",
+          "x": 9696,
+          "y": 0,
+          "name": "Delete Chat with Worktrees",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "YknEe",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "A10fY6",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container"
+                },
+                {
+                  "type": "frame",
+                  "id": "c8Ab4",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "V9ZBjI",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "x3BwPC",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "jPvfV",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "a2adKS",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "YLzwg",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "W59IEG",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "long"
+                                      },
+                                      "descendants": {
+                                        "k4FKWd": {
+                                          "content": "Try it with the csv crate as well, and once with a reader of our own. Keep them apart, so that I can compare."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "w88gC",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "children": [
+                                        {
+                                          "id": "HtfIr",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "wDvCf",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Made Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Made"
+                                            },
+                                            "nhFzp": {
+                                              "content": "2 worktrees",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "L59Ii2",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "Each version gets a folder and a branch of its own. The project stays as it is."
+                                        },
+                                        {
+                                          "id": "zkiH6",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "content": "5 files, ran 4 commands",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "content": "2 min 8 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "udP7G",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "With the csv crate all 14 tests pass. Our own reader still loses a comma inside quotes, and two of its files are not committed yet."
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "RjZ3w",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "The crate it is. Merge it."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "ZuYp1",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "children": [
+                                        {
+                                          "id": "Yr70L",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "nTcEm",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Merged Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "git merge csv-crate"
+                                            },
+                                            "hwRjb": {
+                                              "content": "1 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "fKb07",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "Merged into main. The worktree own-reader is still there. If you don’t need it I can delete it, and you are asked first, for two files in it would be lost."
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "y2ClM",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "kj1ZG",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container"
+                                },
+                                {
+                                  "id": "Yjnkf",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "j5sUc": {
+                                      "enabled": false
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "tMUTB",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "lzfNB",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "lgOnw/Qx5cF": {
+                                  "enabled": true,
+                                  "content": "· E:\\code"
+                                },
+                                "ahZYk/K3TEhL": {
+                                  "icon": "git-branch"
+                                },
+                                "ahZYk/Z0TLrJ": {
+                                  "content": "main"
+                                },
+                                "ahZYk/Qx5cF": {
+                                  "enabled": false,
+                                  "content": "· from main"
+                                },
+                                "ahZYk/bp4ui": {
+                                  "enabled": false,
+                                  "content": "2 commits"
+                                },
+                                "ahZYk/TmPjI": {
+                                  "enabled": false,
+                                  "icon": "chevron-right"
+                                },
+                                "hKrFA": {
+                                  "enabled": true
+                                },
+                                "hKrFA/bp4ui": {
+                                  "content": "merged"
+                                },
+                                "G4rslI": {
+                                  "enabled": true
+                                },
+                                "G4rslI/Z0TLrJ": {
+                                  "content": "own-reader"
+                                },
+                                "G4rslI/bp4ui": {
+                                  "content": "2 files"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "kp6l8",
+              "x": 0,
+              "y": 0,
+              "name": "Dialog Layer",
+              "width": 1536,
+              "height": 900,
+              "fill": "$scrim",
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "e498Gc",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Dialog",
+                  "width": 480,
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Delete this chat?"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "ASU4Z",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "V5Bly",
+                          "name": "Chat Card",
+                          "width": "fill_container",
+                          "fill": "$raised",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "padding": "$space-xs",
+                          "children": [
+                            {
+                              "id": "n3uMSc",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Last CSV row missing Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "enabled": false
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Last CSV row missing"
+                                },
+                                "Qx5cF": {
+                                  "content": "· ferry-times",
+                                  "enabled": true
+                                },
+                                "bp4ui": {
+                                  "content": "now",
+                                  "enabled": true
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "OD8gv",
+                          "name": "Said Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "All that was said in it is gone for good.",
+                          "textGrowth": "fixed-width"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "b15EmD",
+                          "name": "Worktrees Deleted",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "h9AC2N",
+                              "name": "Worktrees Heading",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "Its 3 worktrees are deleted too:",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "jlEfv",
+                              "name": "Worktrees Card",
+                              "width": "fill_container",
+                              "fill": "$raised",
+                              "cornerRadius": "$radius-xl",
+                              "layout": "vertical",
+                              "padding": "$space-xs",
+                              "children": [
+                                {
+                                  "id": "RmV7t",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "csv-crate Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "git-branch"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "csv-crate"
+                                    },
+                                    "bp4ui": {
+                                      "content": "merged",
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "p9VLro",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "own-reader Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "git-branch"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "own-reader"
+                                    },
+                                    "bp4ui": {
+                                      "content": "1 commit",
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "F1IyO",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "quoted-commas Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "git-branch"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "quoted-commas"
+                                    },
+                                    "Qx5cF": {
+                                      "content": "· of the helper tests",
+                                      "enabled": true
+                                    },
+                                    "bp4ui": {
+                                      "content": "2 commits",
+                                      "enabled": true
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "vKaPr",
+                          "name": "Lost",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "T2ITKd",
+                              "name": "Warning",
+                              "width": "fill_container",
+                              "fill": "$attention",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "3 files are not committed and will be lost:",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "SCbO8",
+                              "name": "Files Lost",
+                              "width": "fill_container",
+                              "fill": "$raised",
+                              "cornerRadius": "$radius-xl",
+                              "layout": "vertical",
+                              "padding": "$space-xs",
+                              "children": [
+                                {
+                                  "id": "JxM5T",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "own-reader: src/reader.rs Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "file"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "own-reader: src/reader.rs"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "bVJrO",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "own-reader: tests/quotes.rs Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "file"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "own-reader: tests/quotes.rs"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "itVSZ",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "quoted-commas: src/time.rs Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "file"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "quoted-commas: src/time.rs"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "Bt4rO",
+                          "name": "Ignored Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "What git ignores there goes too, such as .env. Commits that are merged nowhere stay on their branches.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "sniXz/eCKuh": {
+                      "content": "Delete"
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Cancel"
+                    }
+                  }
                 }
               ]
             }
