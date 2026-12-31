@@ -1,5 +1,5 @@
 use std::env;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -97,7 +97,7 @@ fn name_of_this_computer() -> String {
 
 #[cfg(debug_assertions)]
 fn keys(given: &[OsString], folder: &Path) -> Arc<dyn Keys> {
-  match given.iter().any(|argument| argument == OsStr::new(PRACTICE)) {
+  match given.iter().any(|argument| argument == PRACTICE) {
     true => Arc::new(practice::FileKeys(folder.into())),
     false => Arc::new(SystemKeys::default()),
   }

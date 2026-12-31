@@ -96,7 +96,6 @@ impl Component for ChatScreen {
     let (tells, follows) = (covered.clone(), scrolled.clone());
     bottom.observe_rect_before_paint(move |rect| {
       if tells.get_untracked() != rect.height {
-        // A talk that was shorter than the screen does not stick to its end by itself.
         follows.stick_to_bottom_if_near_end(1.0);
         tells.set(rect.height);
       }
@@ -164,7 +163,10 @@ fn follows(ctx: &mut Ctx, here: &Here, scrolled: &ScrollState) {
     match from.get_untracked() {
       None => scrolled.scroll_to_bottom_pending(),
       Some(from) if before < from => scrolled.preserve_prepend_anchor_pending(),
-      Some(_) => {}
+      // A talk that was shorter than the screen does not stick to its end by itself.
+      Some(_) => {
+        scrolled.stick_to_bottom_if_near_end(1.0);
+      }
     }
     from.set(Some(before));
   });

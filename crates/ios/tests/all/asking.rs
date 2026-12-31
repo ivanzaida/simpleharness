@@ -1,125 +1,212 @@
-use simpleharness_ios::made_up::Entry;
+use lurq::app::biometry::AuthError;
 use simpleharness_link::approval::Mode;
+use simpleharness_link::phone::{Answer, Answered, Ask, Asked, Asks, Line, Now, Picked};
 
-use crate::support::{connected, keyboard_comes, keyboard_goes, last_sent, opens, presses, rests};
+use crate::support::computer::{Computer, SEARCH_IN_HEADER, SPEED_UP_SEARCH, WINTER_TIMETABLE};
+use crate::support::{App, connected, opens};
+
+fn answers(computer: &Computer) -> Vec<(u64, Answer)> {
+  let asked = computer.asked().into_iter().map(|ask| match ask {
+    Ask::Answer { question, answer, .. } => (question, answer),
+    ask => panic!("{ask:?}"),
+  });
+  asked.collect()
+}
+
+fn opens_a_plan() -> App {
+  let mut app = connected();
+  app.studio().changes(SEARCH_IN_HEADER, |known| {
+    known.chat.now = Now::HasPlan;
+    known.asks.push(Asked {
+      question: 7,
+      who: "DeepSeek".into(),
+      what: Asks::Plan {
+        title: "Search that finds a stop while you type".into(),
+        plan: "1. Write all stops into `stops.json`\n2. Find by the start of each word, also without accents\n3. Add \
+               tests for names with a hyphen"
+          .into(),
+      },
+    });
+  });
+  app.settle();
+  app.presses("chat-8");
+  app
+}
 
 #[test]
 fn iphone_asks_for_the_next_thing_when_one_is_allowed() {
-  let (mut screen, _) = opens("winter-timetable");
-  assert!(screen.shows("Run a Command?"));
-  screen.picture_of_a_moment("iphone-command");
-  presses(&mut screen, "allow-once");
-  assert!(screen.shows("Change a File?"));
-  screen.picture_of_a_moment("iphone-change");
-  presses(&mut screen, "deny");
-  assert!(!screen.is_there("deny"));
-  presses(&mut screen, "back");
-  assert!(screen.shows("Brings in the winter timetable"));
+  let mut app = opens(WINTER_TIMETABLE);
+  assert!(app.shows("Run a Command?"));
+  app.picture_of_a_moment("iphone-command");
+  app.presses("allow-once");
+  assert_eq!(app.iphone.looked(), 1);
+  assert!(app.shows("Change a File?"));
+  app.picture_of_a_moment("iphone-change");
+  app.presses("deny");
+  assert_eq!(app.iphone.looked(), 0, "whoever says no needs no face");
+  assert!(!app.is_there("deny"));
+  let said = [(200, Answer::Allow { in_chat: false }), (201, Answer::Deny)];
+  assert_eq!(answers(&app.studio()), said);
+}
+
+#[test]
+fn iphone_allows_nothing_to_a_stranger() {
+  let mut app = opens(WINTER_TIMETABLE);
+  app.iphone.sees_a_stranger(AuthError::Failed);
+  app.presses("allow-in-chat");
+  assert!(app.shows("This was not recognized as you, so nothing was allowed."));
+  assert!(app.is_there("allow-once"));
+  app.iphone.sees_a_stranger(AuthError::Cancelled);
+  app.presses("allow-once");
+  assert!(!app.is_there("asks-trouble") && app.is_there("allow-once"));
+  assert_eq!(app.studio().asked(), []);
+
+  app.connection.around.kept.asks_the_face(false);
+  app.iphone.looked();
+  app.presses("allow-in-chat");
+  assert_eq!(app.iphone.looked(), 0);
+  assert_eq!(answers(&app.studio()), [(200, Answer::Allow { in_chat: true })]);
+}
+
+#[test]
+fn iphone_asks_again_if_the_answer_was_refused() {
+  let mut app = opens(WINTER_TIMETABLE);
+  app.studio().refuses(Some("The chat cannot be saved."));
+  app.presses("deny");
+  app.rests();
+  assert!(app.shows("The chat cannot be saved."));
+  assert!(app.is_there("review") || app.is_there("deny"));
+}
+
+#[test]
+fn iphone_puts_away_what_was_answered_at_the_computer() {
+  let mut app = opens(WINTER_TIMETABLE);
+  app.studio().changes(WINTER_TIMETABLE, |known| {
+    known.asks.clear();
+    known.chat.now = Now::AtWork;
+  });
+  app.rests();
+  assert!(!app.is_there("allow-once") && !app.is_there("review"));
 }
 
 #[test]
 fn iphone_leads_back_to_what_was_only_put_away() {
-  let (mut screen, phone) = opens("winter-timetable");
-  presses(&mut screen, "sheet-close");
-  assert!(!screen.is_there("allow-once"));
-  assert!(screen.shows("Codex wants to run a command"));
-  assert!(screen.shows("Codex waits for your answer"));
-  screen.picture_of_a_moment("iphone-put-away");
-  presses(&mut screen, "review");
-  assert!(screen.is_there("allow-once"));
-  presses(&mut screen, "sheet-close");
-  presses(&mut screen, "stop");
-  assert!(!screen.is_there("waits"));
-  assert!(screen.shows("You stopped Codex here."));
-  assert!(!phone.live("winter-timetable").works.get_untracked());
+  let mut app = opens(WINTER_TIMETABLE);
+  app.presses("sheet-close");
+  assert!(!app.is_there("allow-once"));
+  assert!(app.shows("Codex wants to run a command"));
+  app.picture_of_a_moment("iphone-put-away");
+  app.presses("review");
+  assert!(app.is_there("allow-once"));
+  app.presses("sheet-close");
+  app.presses("stop");
+  assert!(!app.is_there("waits"));
+  assert!(app.shows("Codex was stopped here."));
+  let stop = Ask::Stop { chat: WINTER_TIMETABLE };
+  assert_eq!(app.studio().asked(), [stop]);
 }
 
 #[test]
 fn iphone_asks_one_question_after_the_other() {
-  let (mut screen, phone) = opens("speed-up-search");
-  assert!(screen.shows("Claude Asks, 1 of 3"));
-  assert!(!screen.is_there("question-back"));
-  presses(&mut screen, "answer");
-  assert!(screen.shows("Claude Asks, 1 of 3"), "nothing is chosen");
-  presses(&mut screen, "choice-0");
-  presses(&mut screen, "choice-1");
-  screen.picture_of_a_moment("iphone-question");
-  presses(&mut screen, "answer");
+  let mut app = opens(SPEED_UP_SEARCH);
+  assert!(app.shows("Claude Code Asks, 1 of 3"));
+  assert!(!app.is_there("question-back"));
+  app.presses("answer");
+  assert!(app.shows("Claude Code Asks, 1 of 3"), "nothing is chosen");
+  app.presses("choice-0");
+  app.presses("choice-1");
+  app.picture_of_a_moment("iphone-question");
+  app.presses("answer");
 
-  assert!(screen.shows("Choose all that fit."));
-  presses(&mut screen, "choice-1");
-  presses(&mut screen, "choice-0");
-  let own = screen.ids("choice-").len() - 1;
-  presses(&mut screen, &format!("choice-{own}"));
-  keyboard_comes(&mut screen);
-  assert_eq!(screen.focus().as_deref(), Some("own-words"));
-  screen.write("An empty field, and one that has only spaces in it");
-  screen.settle();
-  screen.picture_of_a_moment("iphone-own-words");
-  presses(&mut screen, "own-done");
-  keyboard_goes(&mut screen);
-  assert!(screen.shows("An empty field, and one that has only spaces in it"));
-  screen.picture_of_a_moment("iphone-question-several");
-  presses(&mut screen, "answer");
+  assert!(app.shows("Choose all that fit."));
+  app.presses("choice-1");
+  app.presses("choice-0");
+  let own = app.ids("choice-").len() - 1;
+  app.presses(&format!("choice-{own}"));
+  app.keyboard_comes();
+  assert_eq!(app.focus().as_deref(), Some("own-words"));
+  app.write("An empty field");
+  app.settle();
+  app.picture_of_a_moment("iphone-own-words");
+  app.presses("own-done");
+  app.keyboard_goes();
+  assert!(app.shows("An empty field"));
+  app.picture_of_a_moment("iphone-question-several");
+  app.presses("answer");
 
-  assert!(screen.shows("Claude Asks, 3 of 3"));
-  presses(&mut screen, "question-back");
-  assert!(screen.shows("Claude Asks, 2 of 3"));
-  presses(&mut screen, "answer");
-  presses(&mut screen, "skip");
-  assert!(!screen.is_there("skip"));
+  assert!(app.shows("Claude Code Asks, 3 of 3"));
+  app.presses("question-back");
+  assert!(app.shows("Claude Code Asks, 2 of 3"));
+  app.presses("answer");
+  app.presses("skip");
+  assert!(!app.is_there("skip"));
 
-  let talk = phone.live("speed-up-search").talk.get_untracked();
-  let answers = talk.iter().find_map(|entry| match entry {
-    Entry::Answers { answers } => Some(answers.clone()),
-    _ => None,
-  });
-  let said: Vec<_> = answers.unwrap().into_iter().map(|answer| answer.said).collect();
-  assert_eq!(said[0].as_deref(), Some("Stops and routes"));
+  let picked = |labels: &[&str], words: Option<&str>| Picked {
+    labels: labels.iter().map(|label| (*label).into()).collect(),
+    words: words.map(Into::into),
+  };
+  let all = vec![
+    picked(&["Stops and routes"], None),
+    picked(&["Names with a hyphen", "Names with accents"], Some("An empty field")),
+    Picked::default(),
+  ];
+  assert_eq!(answers(&app.studio()), [(300, Answer::Picked { all })]);
+  assert!(app.shows("Not answered"));
+  app.picture_of_a_moment("iphone-answers");
+  let lines = app.studio().chat(SPEED_UP_SEARCH).unwrap().lines;
+  let Some(Line::Answers { all }) = lines.last() else {
+    panic!("{lines:?}");
+  };
   assert_eq!(
-    said[1].as_deref(),
-    Some("Names with a hyphen. Names with accents. An empty field, and one that has only spaces in it.")
+    all[2],
+    Answered {
+      said: None,
+      ..all[2].clone()
+    }
   );
-  assert_eq!(said[2], None);
-  screen.picture_of_a_moment("iphone-answers");
-  presses(&mut screen, "back");
-  assert!(screen.shows("Changes the search"));
 }
 
 #[test]
 fn iphone_sends_a_plan_back_with_what_should_be_different() {
-  let (mut screen, phone) = connected();
-  presses(&mut screen, "new-chat");
-  screen.begins_to_write_in("first-message");
-  screen.write("Also for the harbours.");
-  presses(&mut screen, "start-chat");
-  assert!(screen.shows("Search that finds a stop while you type"));
-  screen.picture_of_a_moment("iphone-plan");
-  screen.begins_to_write_in("different");
-  keyboard_comes(&mut screen);
-  screen.write("Leave out the accents, nobody types them.");
-  screen.settle();
-  assert!(!screen.is_there("start"));
-  screen.picture_of_a_moment("iphone-plan-different");
-  presses(&mut screen, "send-back");
-  rests(&mut screen);
-  assert_eq!(
-    last_sent(&phone, "stop-search"),
-    "Leave out the accents, nobody types them."
-  );
+  let mut app = opens_a_plan();
+  assert!(app.shows("Search that finds a stop while you type"));
+  app.picture_of_a_moment("iphone-plan");
+  app.begins_to_write_in("different");
+  app.keyboard_comes();
+  app.write("Leave out the accents, nobody types them.");
+  app.settle();
+  assert!(!app.is_there("start"));
+  app.picture_of_a_moment("iphone-plan-different");
+  app.presses("send-back");
+  app.rests();
+  let different = "Leave out the accents, nobody types them.".into();
+  assert_eq!(answers(&app.studio()), [(7, Answer::SendPlanBack { different })]);
 }
 
 #[test]
 fn iphone_starts_a_plan_that_asks_before_each_edit() {
-  let (mut screen, phone) = connected();
-  phone.live("stop-search").is_listed.set(true);
-  screen.settle();
-  presses(&mut screen, "chat-stop-search");
-  presses(&mut screen, "edits");
-  screen.picture_of_a_moment("iphone-plan-edits");
-  presses(&mut screen, "edits-1");
-  assert!(screen.shows("Ask Before Each"));
-  presses(&mut screen, "start");
-  assert!(!screen.is_there("start"));
-  assert_eq!(phone.live("stop-search").mode.get_untracked(), Mode::Read);
+  let mut app = opens_a_plan();
+  app.presses("edits");
+  app.picture_of_a_moment("iphone-plan-edits");
+  app.presses("edits-1");
+  assert!(app.shows("Ask Before Each"));
+  app.presses("start");
+  assert!(!app.is_there("start"));
+  assert_eq!(app.iphone.looked(), 1);
+  assert_eq!(answers(&app.studio()), [(7, Answer::StartPlan { allow_edits: false })]);
+}
+
+#[test]
+fn iphone_changes_the_mode_of_a_chat() {
+  let mut app = opens(SEARCH_IN_HEADER);
+  app.begins_to_write_in("message");
+  app.settle();
+  app.presses("agent-choice");
+  app.presses("agent-mode");
+  app.presses("agent-mode-2");
+  let mode = Ask::Mode {
+    chat: SEARCH_IN_HEADER,
+    mode: Mode::Autopilot,
+  };
+  assert_eq!(app.studio().asked(), [mode]);
 }

@@ -8,5 +8,5 @@ mod chat_menu;
 mod connecting;
 mod i18n;
 mod lists;
-mod stubs;
+mod reaching;
 mod talking;

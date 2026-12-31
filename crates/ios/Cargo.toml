@@ -26,8 +26,8 @@ objc2-foundation.workspace = true
 security-framework.workspace = true
 
 [dev-dependencies]
-jiff.workspace = true
 simpleharness-ui = { workspace = true, features = ["driven"] }
+tempfile.workspace = true
 
 [lints]
 workspace = true
