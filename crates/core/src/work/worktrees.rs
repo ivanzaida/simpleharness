@@ -260,13 +260,19 @@ impl Work {
 
   pub(super) async fn worktrees_of_chat(&self, chat: ChatId) -> Result<Vec<WorktreeOfChat>, Refusal> {
     let all = self.all_there_of_chat(chat).await?.into_iter();
-    let looks = all.map(async |OfChat { helper, made_by_chat, id }| {
-      Ok(WorktreeOfChat {
-        helper,
-        made_by_chat,
-        look: self.look_at_worktree(id).await?,
-      })
-    });
+    let looks = all.map(
+      async |OfChat {
+               helper,
+               made_by_chat,
+               id,
+             }| {
+        Ok(WorktreeOfChat {
+          helper,
+          made_by_chat,
+          look: self.look_at_worktree(id).await?,
+        })
+      },
+    );
     join_all(looks).await.into_iter().collect()
   }
 
@@ -283,7 +289,9 @@ impl Work {
       made_by_chat: true,
       ..of(row.id, None)
     });
-    let all = own.into_iter().chain(of_helpers.map(|own| of(own.worktree, own.helper)));
+    let all = own
+      .into_iter()
+      .chain(of_helpers.map(|own| of(own.worktree, own.helper)));
     let mut there = Vec::new();
     for of in all.chain(made) {
       if matches!(worktrees.row(of.id).await?.shown().stage, Stage::Making | Stage::Made) {

@@ -280,7 +280,11 @@ fn helper_goes_on_and_its_worktree_goes_with_the_chat() {
   let all = [
     (None, false, look(None, Stand::NotMade)),
     (None, true, look(None, Stand::NotMade)),
-    (Some(3), false, look(Some(Busy::Working), Stand::There(Default::default()))),
+    (
+      Some(3),
+      false,
+      look(Some(Busy::Working), Stand::There(Default::default())),
+    ),
     (Some(4), false, look(None, Stand::Gone)),
   ];
   let all = all.map(|(helper, made_by_chat, look)| WorktreeOfChat {

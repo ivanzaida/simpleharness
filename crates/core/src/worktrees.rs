@@ -293,12 +293,7 @@ impl Worktrees {
     self.make_called(id, name, given_up, on_making).await
   }
 
-  async fn make_exactly(
-    &self,
-    id: WorktreeId,
-    name: &str,
-    given_up: &CancellationToken,
-  ) -> Result<Row, WorktreeError> {
+  async fn make_exactly(&self, id: WorktreeId, name: &str, given_up: &CancellationToken) -> Result<Row, WorktreeError> {
     self.make_called(id, Name::Only(name.into()), given_up, &|_| {}).await
   }
 

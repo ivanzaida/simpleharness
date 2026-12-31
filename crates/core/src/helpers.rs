@@ -388,7 +388,9 @@ fn names_worktree(task: &str, worktree: &Path) -> bool {
   let name = small(&worktree.file_name().unwrap_or_default().to_string_lossy());
   let place = format!(".simpleharness/worktrees/{name}");
   let task = small(task);
-  let mut behind = task.match_indices(&place).map(|(at, _)| task[at + place.len()..].chars().next());
+  let mut behind = task
+    .match_indices(&place)
+    .map(|(at, _)| task[at + place.len()..].chars().next());
   behind.any(|next| next.is_none_or(|next| !next.is_ascii_alphanumeric() && next != '-'))
 }
 
@@ -489,7 +491,9 @@ impl Helpers {
   /// As far as its calls show it, or its task before the first of them.
   pub(crate) fn one_that_works_in(&self, worktree: &Path) -> Option<u32> {
     let known = self.known();
-    let mut works = known.iter().filter_map(|(number, helper)| Some((number, helper, helper.works.as_ref()?)));
+    let mut works = known
+      .iter()
+      .filter_map(|(number, helper)| Some((number, helper, helper.works.as_ref()?)));
     let found = works.find(|(_, helper, works)| {
       let has_been_there = helper.tools.as_ref().is_some_and(|tools| tools.has_been_in(worktree));
       has_been_there || names_worktree(&works.task, worktree)

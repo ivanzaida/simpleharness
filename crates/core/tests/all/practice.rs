@@ -1351,6 +1351,25 @@ fn assert_helpers_committed_their_own_notes(all: &[WorktreeOfChat]) {
 }
 
 #[tokio::test]
+async fn practice_makes_a_worktree_beside_the_chat_and_deletes_it_after_a_yes() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
+  git(&chatting.project, &["init", "--quiet", "--initial-branch=main"]);
+  commit(&chatting.project, &[]);
+  let asked = chatting.say_and_allow("worktree").await;
+  let [Need::DeleteWorktree(look)] = &asked[..] else {
+    panic!("{asked:?}")
+  };
+  let Stand::There(contents) = &look.stand else {
+    panic!("{look:?}")
+  };
+  assert_eq!(contents.uncommitted.first, ["practice.md"]);
+  assert!(chatting.text().contains("is deleted"), "{}", chatting.text());
+  assert!(!Path::new(&look.worktree.folder).exists());
+  assert!(!chatting.project.join("practice.md").exists());
+}
+
+#[tokio::test]
 async fn practice_gives_two_tasks_away_at_once() {
   let practice = Practice::new().await;
   let mut chatting = practice.chat(None).await;

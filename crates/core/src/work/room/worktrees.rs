@@ -128,7 +128,9 @@ async fn is_taken(kit: &Kit, name: &str) -> String {
       own.shown().folder
     ),
     None => {
-      format!("The name `{name}` is taken: a branch, a tag or a folder has it already. Nothing was made. Take another name.")
+      format!(
+        "The name `{name}` is taken: a branch, a tag or a folder has it already. Nothing was made. Take another name."
+      )
     }
   }
 }
@@ -230,7 +232,9 @@ async fn delete(kit: Arc<Kit>, branch: String, asks: Asks) -> Result<Answer, Str
 
 fn is_deleted(branch: &str, stand: &Stand, stay: &[String]) -> String {
   let mut told = match stand {
-    Stand::Gone => format!("The folder of the worktree `{branch}` was gone already, and the chat no longer counts it as there."),
+    Stand::Gone => {
+      format!("The folder of the worktree `{branch}` was gone already, and the chat no longer counts it as there.")
+    }
     Stand::Replaced => format!(
       "Something else lies in the folder of the worktree `{branch}` by now, which was left as it is. The chat no longer counts the \
        worktree as there."
@@ -284,10 +288,13 @@ fn nobody_works_in(kit: &Kit, row: &Row) -> Result<(), String> {
 async fn find(kit: &Kit, branch: &str) -> Result<WorktreeId, String> {
   let worktrees = &kit.parts().worktrees;
   let failed = |error: WorktreeError| format!("Nothing was deleted: {}", in_words(&error));
-  let checked_out = worktrees.checked_out(&kit.project, branch).await.unwrap_or_else(|error| {
-    tracing::debug!(%error, "git does not say where a branch is");
-    None
-  });
+  let checked_out = worktrees
+    .checked_out(&kit.project, branch)
+    .await
+    .unwrap_or_else(|error| {
+      tracing::debug!(%error, "git does not say where a branch is");
+      None
+    });
   let is_there = |row: &Row| matches!(row.stage, Stage::Making | Stage::Made);
   let is_at = |row: &Row| match &checked_out {
     Some(CheckedOut::InAWorktree(top)) => is_same(top, row.top.as_ref()),
@@ -345,7 +352,12 @@ async fn of_somebody_else(kit: &Kit, row: &Row, branch: &str) -> Result<String, 
   let Some(chat) = worktrees.chats(row.id).await?.first().copied() else {
     return Ok(format!("The worktree `{branch}` belongs to no chat any more"));
   };
-  let title = kit.chats().listed(chat).await.map(|chat| chat.title).unwrap_or_default();
+  let title = kit
+    .chats()
+    .listed(chat)
+    .await
+    .map(|chat| chat.title)
+    .unwrap_or_default();
   Ok(match helpers.is_empty() {
     true => format!("The worktree `{branch}` belongs to chat {chat}, {title:?}"),
     false => format!("The worktree `{branch}` belongs to a helper of chat {chat}, {title:?}"),

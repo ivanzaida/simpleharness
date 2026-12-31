@@ -268,7 +268,11 @@ fn lost_with(words: &Words, look: &Look) -> Vec<Listed> {
   };
   let files = |key: &str, names: &Names| {
     let more = names.count.saturating_sub(names.first.len() as u64);
-    let more = (more > 0).then(|| words.t_count("approvals.delete_worktree.more", more as usize).to_string());
+    let more = (more > 0).then(|| {
+      words
+        .t_count("approvals.delete_worktree.more", more as usize)
+        .to_string()
+    });
     let shown = names.first.iter().map(|name| written_out(name).into_owned());
     (names.count > 0).then(|| Listed {
       name: words.t(key).to_string(),
