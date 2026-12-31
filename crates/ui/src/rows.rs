@@ -24,7 +24,7 @@ use crate::controls::{focus, plain, spinner, symbol};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::sight::InPlace;
-use crate::theme::{Radius, Shade, Space, Type, height, icon, pointed_in_pane};
+use crate::theme::{Radius, Shade, Space, Type, even_digits, height, icon, pointed_in_pane};
 
 const CROSS: f32 = 14.0;
 const WIDTH_OF_DOT_AND_ELLIPSIS: f32 = 24.0;
@@ -120,6 +120,7 @@ pub struct Entry {
   name: String,
   is_code: bool,
   detail: Option<String>,
+  is_a_value: bool,
   whole: Option<Arc<str>>,
   is_whole_code: bool,
   said: Option<Arc<str>>,
@@ -141,6 +142,7 @@ pub struct Entry {
   is_soft: bool,
   has_the_name_cut_last: bool,
   has_one_gap_before_its_note: bool,
+  note_stands_still: bool,
   is_heading: bool,
   is_in_sidebar: bool,
   is_tip_disabled: bool,
@@ -179,6 +181,12 @@ impl Entry {
   pub fn detail(mut self, detail: impl Into<String>) -> Self {
     self.detail = Some(detail.into());
     self
+  }
+
+  /// A detail that the name reads on into, without a dot between them.
+  pub fn value(mut self, value: impl Into<String>) -> Self {
+    self.is_a_value = true;
+    self.detail(value)
   }
 
   pub fn lines(mut self, lines: Option<Lines>) -> Self {
@@ -292,6 +300,12 @@ impl Entry {
     self
   }
 
+  /// It does not count, so its digits need no more room than they have by themselves.
+  pub(crate) fn note_stands_still(mut self) -> Self {
+    self.note_stands_still = true;
+    self
+  }
+
   pub(crate) fn with_one_gap_before_its_note(mut self) -> Self {
     self.has_one_gap_before_its_note = true;
     self
@@ -384,6 +398,7 @@ impl From<Entry> for Element {
     }
     values.extend(entry.note.map(|note| match note {
       Note::Says(says, shade) if entry.is_in_sidebar => noted(&says, Type::Caption, shade).into(),
+      Note::Says(says, shade) if entry.note_stands_still => said(&says, Type::Label, shade).into(),
       Note::Says(says, shade) => noted(&says, Type::Label, shade).into(),
       Note::Drawn(note) => note,
     }));
@@ -527,6 +542,10 @@ impl From<Entry> for Element {
 }
 
 pub(crate) fn noted(says: &str, of: Type, shade: Shade) -> Text {
+  even_digits(said(says, of, shade))
+}
+
+fn said(says: &str, of: Type, shade: Shade) -> Text {
   Text::new(says).variant(of).color(shade).nowrap().flex_shrink(0.0)
 }
 
@@ -548,7 +567,7 @@ fn named(entry: &Entry, of: Type) -> components::Row {
     false => ShrinkLimit::MinSize,
   };
   let detail = entry.detail.as_ref();
-  let detail = detail.map(|detail| behind(detail, tip).shrink_limit(least));
+  let detail = detail.map(|detail| behind(detail, !entry.is_a_value, tip).shrink_limit(least));
   components::Row::new()
     .spacing(if entry.is_quiet { Space::Sm } else { Space::Xs })
     .align_items(Alignment::Center)
@@ -558,7 +577,8 @@ fn named(entry: &Entry, of: Type) -> components::Row {
     .with_children(detail)
 }
 
-fn behind(detail: &str, tip: Tip) -> components::Row {
+fn behind(detail: &str, has_dot: bool, tip: Tip) -> components::Row {
+  let dot = has_dot.then(|| middle_dot().min_width(0.0).flex_shrink(1.0).shrink_order(3));
   components::Row::new()
     .spacing(Space::Xs)
     .align_items(Alignment::Center)
@@ -566,7 +586,7 @@ fn behind(detail: &str, tip: Tip) -> components::Row {
     .flex_shrink(1.0)
     .shrink_order(1)
     // Where there is no room for the detail, there is none for its dot.
-    .child(middle_dot().min_width(0.0).flex_shrink(1.0).shrink_order(3))
+    .with_children(dot)
     .child(cut(detail, Type::Label).detail().tip(tip))
 }
 

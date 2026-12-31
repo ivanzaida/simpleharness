@@ -174,6 +174,11 @@ impl Screen {
       }
       self.tree.set_animation_clock(Some(self.moving));
       self.pass();
+      while self.pen.is_none() && self.tree.has_frame_callbacks() {
+        self.moving += Duration::from_millis(100);
+        self.tree.set_animation_clock(Some(self.moving));
+        self.pass();
+      }
     }
   }
 
@@ -268,6 +273,20 @@ impl Screen {
     seen.fold(0.0, f32::max)
   }
 
+  /// In degrees, of the letter or symbol that is turned the most.
+  #[track_caller]
+  pub fn turned(&mut self, id: &str) -> f32 {
+    let (bounds, list) = (self.bounds(id), self.drawn());
+    let glyphs = list.glyphs.iter().filter(|glyph| {
+      // What is turned has its first corner where that is after the turn.
+      let ([a, b, c, d], (across, down)) = (glyph.transform, (glyph.width / 2.0, glyph.height / 2.0));
+      let (x, y) = (glyph.x + a * across + c * down, glyph.y + b * across + d * down);
+      (bounds.x..bounds.x + bounds.width).contains(&x) && (bounds.y..bounds.y + bounds.height).contains(&y)
+    });
+    let angles = glyphs.map(|glyph| glyph.transform[1].atan2(glyph.transform[0]).to_degrees().abs());
+    angles.fold(0.0, f32::max)
+  }
+
   /// For what moves alone. What waits for its time, such as a tip, comes with `wait`.
   #[track_caller]
   pub fn after(&mut self, time: Duration) {
@@ -301,6 +320,26 @@ impl Screen {
       }
     }
     drawn
+  }
+
+  #[track_caller]
+  pub fn glides(&mut self, lasts: Duration, measure: impl Fn(&mut Self) -> f32, does: impl FnOnce(&mut Self)) {
+    self.hold_still();
+    let begins = measure(self);
+    does(self);
+    self.settle();
+    self.after(Duration::ZERO);
+    assert_eq!(measure(self), begins, "it only begins");
+    self.after(lasts / 2);
+    let half = measure(self);
+    self.after(lasts - lasts / 2);
+    self.after(Duration::ZERO);
+    let ends = measure(self);
+    let (least, most) = (begins.min(ends), begins.max(ends));
+    assert!(half > least && half < most, "from {begins} by {half} to {ends}");
+    self.draws_in(Duration::from_secs(1));
+    assert_eq!(measure(self), ends, "it stays there");
+    assert_eq!(self.draws_in(Duration::from_secs(1)), 0, "it draws on");
   }
 
   #[track_caller]

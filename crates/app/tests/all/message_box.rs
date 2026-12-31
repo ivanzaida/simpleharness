@@ -173,7 +173,7 @@ fn thought_time_survives_reopening_during_and_after_a_delayed_first_send() {
   let begin = stage.holds(|ask| matches!(ask, Ask::Begin { .. }));
   screen.write("Read the timetable");
   screen.key("Enter");
-  screen.awaits("Thinking");
+  screen.awaits_id(TAKE_BACK);
   screen.wait(Duration::from_secs(5));
   begin.go();
   screen.awaits_id(STOP);
@@ -207,10 +207,12 @@ fn thought_counts_from_send_through_begin_say_and_the_first_news() {
     screen.write("Read the winter timetable");
     screen.key("Enter");
     screen.awaits_id(TAKE_BACK);
-    assert!(screen.shows("Thinking"), "{}", screen.texts());
+    assert_eq!(screen.shows("Thinking"), !first, "{}", screen.texts());
     screen.wait(Duration::from_secs(4));
-    screen.awaits("Thinking 4 s");
-    assert!(screen.in_view("at-work"), "first message: {first}");
+    if !first {
+      screen.awaits("Thinking 4 s");
+      assert!(screen.in_view("at-work"));
+    }
     begin.go();
     screen.until("the chat has a number", |s| shown(s).number.get_untracked().is_some());
     screen.wait(Duration::from_secs(1));
@@ -1305,7 +1307,7 @@ fn message_box_of_a_new_chat_stands_in_the_middle() {
   let stage = Stage::drawn();
   let mut screen = new_chat(&stage);
   let (page, message) = (screen.bounds("page"), screen.bounds("message"));
-  assert_eq!(message.width, 680.0);
+  assert_eq!(message.width, 760.0);
   let middle = |x: f32, width: f32| x + width / 2.0;
   assert_eq!(middle(message.x, message.width), middle(page.x, page.width));
   assert!(screen.shows("What should we work on in ferry-times?"));

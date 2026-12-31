@@ -462,7 +462,7 @@ impl Component for Says {
       .flex_shrink(1.0)
       .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_NAME))
       .describe("a11y_role", "status")
-      .child(cut(&says, Type::Label).color(shade));
+      .child(cut(&says, Type::Label).color(shade).counts());
     match &stands {
       Stands::Reached {
         judged: Some(judged), ..

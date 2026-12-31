@@ -56,7 +56,7 @@ impl Room {
       return;
     };
     let ready = async {
-      let ready = self.ready(&with(&due.by)).await?;
+      let ready = self.ready(&with(&due.by), given_up).await?;
       self.has_room_for(&due.by)?;
       self.wants_plan_as_before().await.map_err(of_chat)?;
       Ok(ready)

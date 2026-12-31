@@ -16,8 +16,10 @@ use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{WIDTH, buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::imports::row;
+use simpleharness_ui::motion::{come_and_go, unfolds};
 use simpleharness_ui::rows::card;
 use simpleharness_ui::signals::{set, until};
+use simpleharness_ui::theme::Space;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::desk::Desk;
@@ -149,7 +151,12 @@ impl Component for ImportServers {
     let words = Words::of(ctx);
     let refusal = self.state.imports.refused().map(|refusal| refusal.told);
     let told = self.told.get().into_iter().chain(refusal);
-    let told: Vec<Element> = told.map(|told| refused(&words.told(&told)).into()).collect();
+    let told = told.map(|told| words.told(&told));
+    let told = told.map(|told| (told.to_string(), refused(&told)));
+    let below = come_and_go("below")
+      .gap(Space::Lg)
+      .row("keys", says(&words.t("servers.import.keys")))
+      .rows(told);
     let bottom = BottomProps {
       state: self.state.clone(),
       opened: opened.clone(),
@@ -160,8 +167,7 @@ impl Component for ImportServers {
       .width(WIDTH)
       .child(says(&words.t("servers.import.note")))
       .child(Element::component_keyed::<List>("list", self.state.clone()))
-      .child(says(&words.t("servers.import.keys")))
-      .children(told)
+      .child(below)
       .footer(Element::component_keyed::<Bottom>("bottom", bottom))
   }
 }
@@ -182,12 +188,14 @@ impl Component for List {
         one: one.clone(),
         state: self.0.clone(),
       };
-      Element::component_keyed::<Line>(one.id.clone(), props)
+      (one.id.as_str(), Element::component_keyed::<Line>(one.id.clone(), props))
     });
+    let is_there = !found.servers.is_empty();
     // Without a server the failure below says what became of them.
-    Column::new()
-      .width(Dimension::Pct(100.0))
-      .with_children((!found.servers.is_empty()).then(|| card().with_children(rows)))
+    Column::new().width(Dimension::Pct(100.0)).child(unfolds(
+      "found",
+      is_there.then(|| card().child(come_and_go("rows").rows(rows)).into()),
+    ))
   }
 }
 
