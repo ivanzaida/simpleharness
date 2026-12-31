@@ -256,8 +256,10 @@ fn runner_asks_before_an_agent_writes_into_the_git_folder_of_a_made_worktree() {
     let top = made_in(&set.folder, "winter");
     let play = async move |stage: Stage| {
       succeeds(stage.uses("worktree_add", branch("winter")).await);
-      let hook = json!({"path": top.join(".git"), "content": "gitdir: elsewhere"});
-      assert!(stage.uses("write_file", hook).await.failed);
+      let file = top.join(".git");
+      succeeds(stage.uses("read_file", json!({"path": file})).await);
+      let elsewhere = json!({"path": file, "content": "gitdir: elsewhere"});
+      assert!(stage.uses("write_file", elsewhere).await.failed);
     };
     cast.plays(CLAUDE, scene(play));
     set.one.say(chat, CLAUDE, "Go.").await;

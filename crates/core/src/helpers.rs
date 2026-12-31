@@ -2015,6 +2015,24 @@ mod tests {
   }
 
   #[test]
+  fn delegate_knows_the_worktree_that_a_task_names() {
+    let worktree = Path::new("project")
+      .join(".simpleharness")
+      .join("worktrees")
+      .join("winter");
+    for (task, is_named) in [
+      (r"Work in C:\code\app\.simpleharness\worktrees\winter.", true),
+      ("Look at .SimpleHarness/worktrees/Winter/a.txt", true),
+      ("Work in .simpleharness/worktrees/winter", true),
+      ("Work in .simpleharness/worktrees/winter-2", false),
+      ("Work in .simpleharness/worktrees/winters and so on", false),
+      ("Write about the winter", false),
+    ] {
+      assert_eq!(names_worktree(task, &worktree), is_named, "{task}");
+    }
+  }
+
+  #[test]
   fn delegate_gives_no_name_twice() {
     let named = ["tests", "Tests 2", "winter"].map(|name| Helper::new("Codex", name));
     let known: BTreeMap<_, _> = (1..).zip(named).collect();

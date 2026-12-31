@@ -1,6 +1,9 @@
+use std::time::Duration;
+
 use simpleharness_core::worktrees::WorktreeError;
 use simpleharness_core::worktrees::of_chats::{CheckedOut, instead_of};
 use simpleharness_core::worktrees::table::Stage;
+use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
 use crate::support::files::native;
@@ -8,11 +11,11 @@ use crate::support::repository::{Desk, git, is_there, stand_in, top, waits_for_e
 
 #[test]
 fn worktree_of_an_agent_has_the_rules_for_names_of_all_others() {
-  let longest = "a".repeat(40);
+  let longest = "w".repeat(40);
   for name in ["winter", "fix-csv-2", "v1", &longest] {
     assert_eq!(instead_of(name), None, "{name}");
   }
-  let too_long = "a".repeat(41);
+  let too_long = "w".repeat(41);
   for (name, instead) in [
     ("Winter", "winter"),
     ("winter feed", "winter-feed"),
@@ -112,6 +115,13 @@ async fn worktree_of_an_agent_whose_deleting_a_crash_has_cut_off_is_gone_or_whol
     desk.again(None).await;
     desk.worktrees.forget_unmade().await.unwrap();
     desk.worktrees.finish().await;
+    // The folder is cleared behind the back of whoever goes on.
+    let is_gone = async {
+      while !desk.left().is_empty() {
+        sleep(Duration::from_millis(20)).await;
+      }
+    };
+    timeout(Duration::from_secs(60), is_gone).await.expect("in time");
     desk.is_as_before();
     assert_eq!(desk.row(row.id).await.stage, Stage::Removed);
     assert_eq!(git(&desk.project, &["status", "--porcelain"]), "");
