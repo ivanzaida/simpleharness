@@ -173,6 +173,7 @@ fn worktree_stands_with_its_chat_in_the_list() {
     title: "Last CSV row missing".into(),
     begun: 1,
     changed: 2,
+    written: 2,
     put_away: false,
     mode: Mode::Write,
     now: Now::Idle,

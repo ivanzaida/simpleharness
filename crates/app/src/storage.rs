@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::components::Column;
 use lurq::core::{Memo, Signal};
 use lurq::node::Element;
 use simpleharness_link::messages::Ask;
@@ -10,15 +11,18 @@ use simpleharness_link::storage::{Stands, Target};
 use simpleharness_link::told::Told;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{main, quiet};
-use simpleharness_ui::dialog::{buttons, progress, question, refused, says, whole_path};
+use simpleharness_ui::dialog::{self, buttons, progress, question, says, whole_path};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::rows::{card, folding};
+use simpleharness_ui::motion::{come_and_go, grows};
+use simpleharness_ui::rows::{card, show_more};
 use simpleharness_ui::signals::set;
+use simpleharness_ui::theme::Space;
 
 use crate::closing::{self, ChatThatGoesOn, busy_chats};
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::place::{Dialog, Opened};
+use crate::settings::choice::refused;
 use crate::updates::closes_if;
 
 const AT_FIRST: usize = 3;
@@ -165,9 +169,13 @@ impl Component for MoveData {
     };
     question(ctx, &opened, &words.t("storage.move.title"))
       .id("move")
-      .child(card().child(from).child(to))
-      .child(says(&words.t("storage.move.says")))
-      .children(self.asking.refused().map(|refusal| refused(&words.told(&refusal.told))))
+      .child(
+        come_and_go("body")
+          .gap(Space::Lg)
+          .row("folders", card().child(from).child(to))
+          .row("says", says(&words.t("storage.move.says")))
+          .row_if("refused", refused(&words, self.asking.refused())),
+      )
       .footer(buttons([cancel, begin]))
   }
 }
@@ -215,10 +223,8 @@ impl Component for MoveDataWaits {
     let words = Words::of(ctx);
     let (is_under_way, chats) = (self.is_under_way.get(), self.chats.get());
     let is_off = self.asking.is_busy() || self.desk.known.is_away();
-    let rows = chats.iter().map(|chat| chat.row(&words, &self.desk.clock));
-    let rows: Vec<_> = rows.collect();
-    let is_busy = !rows.is_empty();
-    let waits_for = is_busy.then(|| card().child(folding(ctx, "move-more", &self.has_all, AT_FIRST, rows)));
+    let is_busy = !chats.is_empty();
+    let waits_for = is_busy.then(|| self.waits_for(&chats, &words));
     let presses = self.desk.keys.presses();
     let press = |id: &'static str, does: fn(&Desk, &Errand, &Opened, &str)| {
       let (desk, asking, opened, to) = (self.desk.clone(), self.asking.clone(), opened.clone(), to.clone());
@@ -262,10 +268,34 @@ impl Component for MoveDataWaits {
     };
     question(ctx, &opened, &words.t(title))
       .id("move-waits")
-      .children(waits_for)
-      .child(says(&words.t(what)))
-      .children(self.asking.refused().map(|refusal| refused(&words.told(&refusal.told))))
+      .child(
+        come_and_go("body")
+          .gap(Space::Lg)
+          .row_if("chats", waits_for)
+          .row("says", grows("says", says(&words.t(what))))
+          .row_if("refused", refused(&words, self.asking.refused())),
+      )
       .footer(buttons(take_back.into_iter().chain(stop).chain([wait])))
+  }
+}
+
+impl MoveDataWaits {
+  fn waits_for(&self, chats: &[ChatThatGoesOn], words: &Words) -> Column {
+    const MORE: &str = "move-more";
+    let has_all = self.has_all.get();
+    let shown = if has_all { chats.len() } else { AT_FIRST };
+    let rows = chats.iter().take(shown);
+    let rows = rows.map(|chat| (chat.key(), chat.row(words, &self.desk.clock)));
+    let hidden = chats.len().saturating_sub(AT_FIRST);
+    let more = (hidden > 0).then(|| {
+      let (control, shows_all) = (self.desk.keys.presses().control(MORE), self.has_all.clone());
+      show_more(words, MORE, (!has_all).then_some(hidden), move || {
+        if control.hears() {
+          shows_all.set(!has_all);
+        }
+      })
+    });
+    card().child(come_and_go("chats").rows(rows).row_if("more", more))
   }
 }
 
@@ -335,8 +365,12 @@ impl Component for MovingData {
       .dismiss_on_escape(false)
       .close_button(false)
       .child(progress("moving-bar", &title, percent, &what))
-      .child(says(&what))
-      .children(self.asking.refused().map(|refusal| refused(&words.told(&refusal.told))))
+      .child(
+        come_and_go("body")
+          .gap(Space::Lg)
+          .row("says", says(&what))
+          .row_if("refused", refused(&words, self.asking.refused())),
+      )
       .footer(buttons([cancel]))
   }
 }
@@ -370,7 +404,7 @@ impl Component for DataNotMoved {
     };
     question(ctx, &opened, &words.t("storage.not_moved.title"))
       .id("not-moved")
-      .child(refused(&words.told(&why)))
+      .child(dialog::refused(&words.told(&why)))
       .child(says(&words.t("storage.not_moved.stays")))
       .footer(buttons([close]))
   }

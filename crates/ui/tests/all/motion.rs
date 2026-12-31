@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
-use lurq::components::{Column, Row, Text};
+use lurq::components::{Column, Row, ScrollVertical, Text};
 use lurq::core::{ElementRect, ElementRef, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
@@ -11,11 +11,12 @@ use simpleharness_ui::at_work::{self as drawn, AtWork, Does};
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::motion::{
-  FOLDS, GOES, LEAST, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shown, TAKES_A_PLACE, comes_behind, fades_away,
-  fades_in_place, folds_away, glides, grows, room_above, room_beside, unfolds,
+  FOLDS, GOES, LEAST, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shift, Shown, TAKES_A_PLACE, come_and_go, comes_behind,
+  fades_away, fades_in_place, folds_away, glides, grows, reaches, room_above, room_beside, takes_a_place, unfolds,
 };
 use simpleharness_ui::plan::{self, Plan, PlanState, PlanStep};
 use simpleharness_ui::step::{Opens, State, Word, step};
+use simpleharness_ui::theme::Space;
 
 use crate::support::Screen;
 
@@ -420,6 +421,161 @@ fn motion_folds_away_what_is_gone_and_says_so_once() {
   assert_eq!(room_between(&mut screen), 0.0);
   screen.after(SECOND);
   assert_eq!(gone.load(Ordering::Relaxed), 1);
+}
+
+type Rows = Vec<&'static str>;
+
+fn list(first: &[&'static str]) -> (Screen, Signal<Rows>) {
+  between(SIZE, first.to_vec(), |_, rows| {
+    let rows = rows.into_iter().map(|id| (id, bar(id, HIGH)));
+    come_and_go("list").gap(Space::Sm).rows(rows).into()
+  })
+}
+
+const ROW: f32 = HIGH + GAP;
+
+#[test]
+fn motion_of_a_list_opens_a_row_that_comes_and_folds_one_that_goes() {
+  let (mut screen, rows) = list(&["one", "two"]);
+  let both = HIGH + ROW;
+  assert_eq!(
+    room_between(&mut screen),
+    both,
+    "what comes with the list is there at once"
+  );
+  assert_eq!(screen.seen("two-text"), 1.0);
+  turns(&mut screen, &rows, vec!["one", "new", "two"]);
+  assert_eq!(room_between(&mut screen), both);
+  screen.after(OPENS / 2);
+  let half = room_between(&mut screen);
+  assert!(is_on_its_way(half, both, both + ROW), "{half}");
+  assert_eq!(screen.seen("two-text"), 1.0);
+  let seen = screen.seen("new-text");
+  assert!(seen > 0.0 && seen < 1.0, "{seen}");
+  screen.after(OPENS / 2);
+  assert_eq!(room_between(&mut screen), both + ROW);
+  assert_eq!(screen.seen("new-text"), 1.0);
+  turns(&mut screen, &rows, vec!["one", "two"]);
+  assert_eq!(room_between(&mut screen), both + ROW, "it goes from where it was");
+  assert!(!screen.is_there("new"), "and takes no press on its way");
+  screen.after(FOLDS / 2);
+  let half = room_between(&mut screen);
+  assert!(is_on_its_way(half, both, both + ROW), "{half}");
+  screen.after(FOLDS / 2);
+  assert_eq!(room_between(&mut screen), both);
+}
+
+#[test]
+fn motion_of_a_list_goes_on_smoothly_where_its_first_row_goes_or_comes() {
+  let (mut screen, rows) = list(&["one", "two"]);
+  for (to, end) in [(vec!["two"], HIGH), (vec!["one", "two"], HIGH + ROW), (vec![], 0.0)] {
+    let mut before = room_between(&mut screen);
+    turns(&mut screen, &rows, to);
+    assert_eq!(room_between(&mut screen), before);
+    let grows = end > before;
+    while screen.draws_in(Duration::from_millis(16)) > 0 {
+      let now = room_between(&mut screen);
+      assert!(
+        if grows { now >= before } else { now <= before },
+        "{now} after {before}"
+      );
+      before = now;
+    }
+    assert_eq!(before, end);
+  }
+}
+
+#[test]
+fn motion_of_a_row_turns_round_from_where_it_is() {
+  let (mut screen, rows) = list(&[]);
+  turns(&mut screen, &rows, vec!["new"]);
+  screen.after(OPENS / 2);
+  let (high, seen) = (room_between(&mut screen), seen_between(&mut screen));
+  assert!(
+    is_on_its_way(high, 0.0, HIGH) && seen > 0.0 && seen < 0.95,
+    "{high} {seen}"
+  );
+  turns(&mut screen, &rows, vec![]);
+  assert_eq!(room_between(&mut screen), high);
+  let begins = seen_between(&mut screen);
+  assert!((begins - seen).abs() < 0.05, "{seen}, then {begins}");
+  screen.after(FOLDS / 2);
+  let folding = room_between(&mut screen);
+  assert!(is_on_its_way(folding, 0.0, high), "{folding} of {high}");
+  turns(&mut screen, &rows, vec!["new"]);
+  assert_eq!(room_between(&mut screen), folding);
+  screen.after(OPENS);
+  assert_eq!(room_between(&mut screen), HIGH);
+  assert_eq!(screen.seen("new-text"), 1.0);
+}
+
+#[test]
+fn motion_of_a_list_is_none_with_less_of_it_and_ends() {
+  let (mut screen, rows) = list(&["one"]);
+  for to in [vec!["one", "two"], vec!["two"]] {
+    rows.set(to.clone());
+    assert!(screen.draws_in(SECOND) > 4);
+    assert_eq!(screen.draws_in(SECOND), 0, "{to:?}");
+  }
+  screen.reduce_motion();
+  for (to, high) in [(vec!["two", "three"], HIGH + ROW), (vec!["three"], HIGH), (vec![], 0.0)] {
+    rows.set(to);
+    screen.turn();
+    assert_eq!(room_between(&mut screen), high);
+  }
+}
+
+#[test]
+fn motion_is_none_of_a_row_that_nobody_sees() {
+  let (mut screen, rows) = between(SIZE, Vec::new(), |_, rows: Rows| {
+    let rows = rows.into_iter().map(|id| (id, bar(id, HIGH)));
+    Column::new()
+      .width(ALL)
+      .child(Column::new().height(2.0 * SIZE.1 as f32))
+      .child(come_and_go("list").rows(rows))
+      .into()
+  });
+  let before = room_between(&mut screen);
+  turns(&mut screen, &rows, vec!["new"]);
+  screen.after(Duration::from_millis(1));
+  assert_eq!(room_between(&mut screen), before + HIGH);
+}
+
+#[test]
+fn motion_leaves_nothing_faint_that_is_scrolled_into_view_at_once() {
+  const OUT_OF_VIEW: f32 = 2.0 * SIZE.1 as f32;
+  let (mut screen, now) = between(SIZE, false, |_, comes: bool| {
+    let rows = come_and_go("list").row_if("row", comes.then(|| bar("row", HIGH)));
+    let all = Column::new()
+      .width(ALL)
+      .child(bar("room", OUT_OF_VIEW))
+      .child(unfolds("it", comes.then(|| bar("inside", HIGH))))
+      .child(rows);
+    Column::new()
+      .id("scrolls")
+      .width(ALL)
+      .height(400.0)
+      .child(ScrollVertical::new(all).width(ALL).flex(1.0))
+      .into()
+  });
+  for _ in 0..2 {
+    turns(&mut screen, &now, true);
+    screen.after(Duration::from_millis(16));
+    screen.scroll("scrolls", OUT_OF_VIEW);
+    screen.after(Duration::from_millis(16));
+    for id in ["inside", "row"] {
+      assert!(screen.in_view(id), "{id}");
+      assert_eq!(
+        (screen.bounds(id).height, screen.seen(&format!("{id}-text"))),
+        (HIGH, 1.0),
+        "{id}"
+      );
+    }
+    screen.scroll("scrolls", -2.0 * OUT_OF_VIEW);
+    screen.after(SECOND);
+    turns(&mut screen, &now, false);
+    screen.rest();
+  }
 }
 
 #[test]
@@ -925,6 +1081,81 @@ fn motion_is_none_in_a_line_whose_time_goes_on() {
   for time in ["10 s", "44 s", "47 s", "88 s"] {
     assert!((ends(time) - before).abs() < 0.01, "{time}");
   }
+}
+
+fn placed() -> (Screen, Signal<Shift>) {
+  between(SIZE, Shift::default(), |_, shift| {
+    takes_a_place("it", shift, 0, &ElementRef::new(), bar("inside", BAR))
+  })
+}
+
+#[test]
+fn motion_of_what_takes_another_place_ends_there_and_begins_anew_where_it_is() {
+  let (mut screen, now) = placed();
+  let place = |screen: &mut Screen| screen.bounds("inside").y - BAR;
+  for by in [HIGH, -HIGH] {
+    let times = now.get_untracked().times + 1;
+    turns(&mut screen, &now, Shift { times, by });
+    assert_eq!(place(&mut screen), by, "it only begins");
+    assert_eq!(room_between(&mut screen), BAR, "its room is there already");
+    screen.after(TAKES_A_PLACE / 2);
+    let half = place(&mut screen);
+    assert!(is_on_its_way(half, by, 0.0), "{half}");
+    turns(&mut screen, &now, Shift { times: times + 1, by });
+    assert_eq!(place(&mut screen), half + by);
+    screen.after(TAKES_A_PLACE);
+    assert_eq!(place(&mut screen), 0.0);
+    screen.draws_in(SECOND);
+    assert_eq!(screen.draws_in(SECOND), 0);
+  }
+  screen.reduce_motion();
+  let times = now.get_untracked().times + 1;
+  turns(&mut screen, &now, Shift { times, by: HIGH });
+  assert_eq!(place(&mut screen), 0.0);
+}
+
+#[test]
+fn motion_of_what_reaches_further_keeps_what_is_in_it_until_it_is_there() {
+  let there = Arc::new(AtomicUsize::new(0));
+  let counts: Arc<dyn Fn() + Send + Sync> = {
+    let there = there.clone();
+    Arc::new(move || _ = there.fetch_add(1, Ordering::Relaxed))
+  };
+  let (mut screen, now) = between(SIZE, (0, LESS, LESS), move |_, (times, high, inside)| {
+    reaches("it", times, high, bar("inside", inside), counts.clone())
+  });
+  turns(&mut screen, &now, (1, HIGH, HIGH));
+  assert_eq!(room_between(&mut screen), LESS, "it only begins");
+  screen.after(OPENS / 2);
+  let half = room_between(&mut screen);
+  assert!(is_on_its_way(half, LESS, HIGH), "{half}");
+  turns(&mut screen, &now, (2, LESS, HIGH));
+  assert_eq!(room_between(&mut screen), half);
+  assert_eq!(there.load(Ordering::Relaxed), 0);
+  screen.after(FOLDS / 2);
+  assert!(is_on_its_way(room_between(&mut screen), LESS, half));
+  screen.after(FOLDS / 2);
+  assert_eq!(there.load(Ordering::Relaxed), 1);
+  turns(&mut screen, &now, (2, LESS, LESS));
+  assert_eq!(room_between(&mut screen), LESS);
+  screen.draws_in(SECOND);
+  assert_eq!(screen.draws_in(SECOND), 0);
+
+  let much = 10.0 * SIZE.1 as f32;
+  turns(&mut screen, &now, (3, much, much));
+  screen.after(OPENS / 2);
+  assert!(
+    room_between(&mut screen) < LESS + SIZE.1 as f32,
+    "the rest is below the edge"
+  );
+  screen.after(OPENS / 2);
+  screen.after(Duration::ZERO);
+  assert_eq!(room_between(&mut screen), much);
+  screen.reduce_motion();
+  turns(&mut screen, &now, (4, LESS, much));
+  assert_eq!(there.load(Ordering::Relaxed), 3);
+  turns(&mut screen, &now, (4, LESS, LESS));
+  assert_eq!(room_between(&mut screen), LESS);
 }
 
 #[test]

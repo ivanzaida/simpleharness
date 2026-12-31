@@ -13,7 +13,7 @@ use simpleharness_ui::controls::menu_button;
 use simpleharness_ui::file_menu::Names;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::message_box::{Edits, MessageBox, Press, State};
-use simpleharness_ui::screen::REDO;
+use simpleharness_ui::screen::{DELETES_WORD_AFTER, DELETES_WORD_BEFORE, REDO};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
 
@@ -365,6 +365,53 @@ fn file_menu_replaces_the_whole_word_and_no_other() {
   assert_eq!(writes.written(), "Compare @src/import/csv.rs with (it).");
   screen.write("|");
   assert_eq!(writes.written(), "Compare @src/import/csv.rs |with (it).");
+}
+
+#[test]
+fn file_menu_goes_with_a_name_that_is_deleted_as_a_word() {
+  let writes = Writes::new("Compare ", &FILES);
+  let mut screen = writes.screen();
+  screen.write("@csv");
+  assert!(screen.is_there("message-files"));
+  screen.key(DELETES_WORD_BEFORE);
+  assert_eq!(writes.written(), "Compare ");
+  assert!(!screen.is_there("message-files"));
+  assert_eq!(writes.looked_for(), [Some("csv".to_owned()), None]);
+  screen.key("Ctrl+Z");
+  assert_eq!(writes.written(), "Compare @csv");
+  assert!(!screen.is_there("message-files"), "nothing was typed");
+
+  let writes = Writes::new("Compare @src/import/csv.rs with it", &FILES);
+  let mut screen = writes.screen();
+  for (key, written) in [
+    (DELETES_WORD_BEFORE, "Compare @src/import/csv.rs with "),
+    (DELETES_WORD_BEFORE, "Compare @src/import/csv.rs "),
+    (DELETES_WORD_BEFORE, "Compare "),
+    ("Ctrl+Z", "Compare @src/import/csv.rs "),
+    ("Ctrl+Home", "Compare @src/import/csv.rs "),
+    (DELETES_WORD_AFTER, "@src/import/csv.rs "),
+    (DELETES_WORD_AFTER, ""),
+  ] {
+    screen.key(key);
+    assert_eq!(writes.written(), written, "{key}");
+    assert!(!screen.is_there("message-files"), "{key}");
+  }
+  assert_eq!(writes.looked_for(), []);
+}
+
+#[test]
+fn file_menu_goes_on_with_what_is_left_of_a_name_after_its_end_is_deleted() {
+  let writes = Writes::new("", &FILES);
+  let mut screen = writes.screen();
+  screen.write("@csv");
+  screen.key("Left");
+  assert_eq!(rows(&mut screen).len(), 5);
+  screen.key(DELETES_WORD_AFTER);
+  assert_eq!(writes.written(), "@cs");
+  assert!(screen.is_there("message-files"));
+  assert_eq!(writes.looked_for(), [Some("csv".to_owned()), Some("cs".to_owned())]);
+  screen.key("Enter");
+  assert_eq!(writes.written(), "@src/import/csv.rs ");
 }
 
 #[test]

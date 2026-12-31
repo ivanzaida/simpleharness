@@ -456,6 +456,7 @@ impl From<Radius> for RadiusValue {
 
 const SYMBOL: &[(&str, char)] = &[
   ("archive", '\u{e041}'),
+  ("archive-restore", '\u{e2cd}'),
   ("arrow-down", '\u{e042}'),
   ("arrow-left", '\u{e048}'),
   ("arrow-right", '\u{e049}'),

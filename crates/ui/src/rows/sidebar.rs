@@ -21,6 +21,7 @@ use crate::controls::{focus, icon_button, symbol, tip_beside};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::marks::{SIDE, at_work};
+use crate::motion::turned;
 use crate::theme::{Radius, Shade, Space, Type, height};
 use crate::words::split_path;
 
@@ -204,9 +205,8 @@ impl Component for SidebarRow {
     let sign = match shown.sign {
       Sign::Chat => place(None).into(),
       Sign::Folder { is_folded } => {
-        let chevron = if is_folded { "chevron-right" } else { "chevron-down" };
         let folder = place([symbol("folder").into()]);
-        let chevron = place([symbol(chevron).into()]);
+        let chevron = place([turned(symbol("chevron-right"), !is_folded, true).into()]);
         Element::from(Stack::with(
           StackAlignment::Center,
           [at_rest(folder, is_lit), under_pointer(chevron, is_lit)],

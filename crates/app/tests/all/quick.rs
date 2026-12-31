@@ -220,8 +220,8 @@ fn quick_200_chats_are_no_more_to_go_through_than_fit_into_the_sidebar() {
   let sizes = [Size { chats: 0, ..MANY }, MANY];
   let moves = |_: &Stage, screen: &mut Screen| screen.hover("message-text");
   let [none, many] = costs(sizes, &nothing, &moves).map(|cost| cost.nodes_in_tree);
-  // 21 rows of 16.
-  assert!(none > 0 && many <= none + 340, "{none} without them, {many} with them");
+  // 21 rows of 19.
+  assert!(none > 0 && many <= none + 400, "{none} without them, {many} with them");
 }
 
 #[test]
@@ -295,7 +295,7 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   at_most(&cost, 3, 852);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 354, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 361, "{cost:?}");
 }
 
 #[test]
@@ -321,8 +321,8 @@ fn quick_scrolling_renders_no_more_in_a_long_chat() {
 #[test]
 fn quick_scrolling_the_sidebar_renders_the_rows_that_come() {
   let scrolls = |_: &Stage, screen: &mut Screen| (0..20).for_each(|_| screen.scroll("sidebar", 100.0));
-  let cost = the_same(costs([Size { chats: 100, ..MANY }, MANY], &nothing, &scrolls));
-  at_most(&cost, 25, 1_530);
+  let cost = the_same(costs([Size { chats: 500, ..MANY }, MANY], &nothing, &scrolls));
+  at_most(&cost, 25, 1_765);
   // 2,000 are 63 rows, and it goes on four rows at a time.
   assert!(cost.renders["ListedChat"] <= 64, "{cost:?}");
   assert!(cost.renders["ChatsOfProject"] <= 20, "{cost:?}");
@@ -382,13 +382,17 @@ fn quick_a_new_chat_in_the_sidebar_renders_its_own_row() {
   };
   let renders = [
     ("ChatsOfProject", 1),
+    ("Reaching", 1),
+    ("Placed", 1),
+    // Of the project, whose slot it is in, and of the row.
+    ("Unfolding", 2),
     ("ListedChat", 1),
     ("SidebarRow", 1),
     ("AtWork", 1),
     ("TooltipHost", 2),
     ("Drawn", 1),
   ];
-  both(costs([FEW, MANY], &nothing, &begins), renders, 3, 45);
+  both(costs([FEW, MANY], &nothing, &begins), renders, 4, 100);
 }
 
 fn all_ends(stage: &Stage, screen: &mut Screen) {
@@ -488,7 +492,7 @@ fn quick_a_menu_renders_alone() {
     ("Begins", 1),
     ("TooltipHost", 1),
   ];
-  both(costs([FEW, MANY], &nothing, &opens), renders, 6, 160);
+  both(costs([FEW, MANY], &nothing, &opens), renders, 7, 160);
   let closes = |_: &Stage, screen: &mut Screen| screen.key("Esc");
   let renders = [("ModeMenu", 1), ("Floats", 1), ("Line", 1), ("TooltipHost", 2)];
   both(costs([FEW, MANY], &opens, &closes), renders, 3, 5);

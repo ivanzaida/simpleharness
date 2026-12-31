@@ -29,11 +29,11 @@ use tokio::io::{DuplexStream, duplex};
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, mpsc};
 use tokio::task::unconstrained;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
-use super::screen::{Opened, Screen, is_a_sentence, say, soon, with};
+use super::screen::{FOR_THE_LONGEST, Opened, SOON, SaysItWorks, Screen, is_a_sentence, say, soon, with};
 use super::{means, project, waits_for, writes};
 use crate::sign_in::{World, browse};
 use crate::support::model::{Model, Say, serve};
@@ -94,7 +94,17 @@ pub fn near(agents: Arc<dyn Agents>, test: impl AsyncFnOnce(&Near)) {
   near_in(folder.path(), means(agents), test);
 }
 
+pub fn near_with_the_longest(agents: Arc<dyn Agents>, test: impl AsyncFnOnce(&Near)) {
+  let _says = SaysItWorks::begin();
+  let folder = tempfile::tempdir().unwrap();
+  near_for(FOR_THE_LONGEST, folder.path(), means(agents), test);
+}
+
 pub fn near_in(folder: &Path, means: Means, test: impl AsyncFnOnce(&Near)) {
+  near_for(SOON, folder, means, test);
+}
+
+fn near_for(patience: Duration, folder: &Path, means: Means, test: impl AsyncFnOnce(&Near)) {
   let runtime = Runtime::new().unwrap();
   runtime.block_on(async {
     std::fs::create_dir_all(data(folder)).unwrap();
@@ -103,19 +113,21 @@ pub fn near_in(folder: &Path, means: Means, test: impl AsyncFnOnce(&Near)) {
       folder: folder.into(),
     };
     test(&near).await;
-    soon(near.work.close()).await;
+    timeout(patience, near.work.close()).await.expect("in time");
     // What was said last is still being saved.
-    until(|| !near.work.works()).await;
+    let saved = waits_until(|| !near.work.works());
+    timeout(patience, saved).await.expect("in time");
   });
 }
 
 pub async fn until(is_so: impl Fn() -> bool) {
-  let waits = async {
-    while !is_so() {
-      sleep(Duration::from_millis(10)).await;
-    }
-  };
-  soon(waits).await;
+  soon(waits_until(is_so)).await;
+}
+
+async fn waits_until(is_so: impl Fn() -> bool) {
+  while !is_so() {
+    sleep(Duration::from_millis(10)).await;
+  }
 }
 
 #[derive(Default)]

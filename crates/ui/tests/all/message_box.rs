@@ -17,7 +17,7 @@ use simpleharness_ui::message_box::{Drops, Edits, MessageBox, Press, SameBox, St
 use simpleharness_ui::motion::OPENS;
 use simpleharness_ui::picture::Attached;
 use simpleharness_ui::presses::DOUBLE;
-use simpleharness_ui::screen::{REDO, STEERS};
+use simpleharness_ui::screen::{DELETES_WORD_AFTER, DELETES_WORD_BEFORE, REDO, STEERS};
 use simpleharness_ui::theme::{Shade, Space};
 
 use crate::controls::{Paper, rgb};
@@ -1695,6 +1695,26 @@ fn message_box_gives_a_suggestion_back_with_ctrl_z() {
   screen.settle();
   assert_eq!(draft.written(), "");
   assert!(screen.shows(SUGGESTED) && screen.is_there(TAKES));
+}
+
+#[test]
+fn message_box_deletes_words_and_gives_each_back() {
+  let draft = suggesting(0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  screen.write("Skip blank lines");
+  for (key, written) in [
+    (DELETES_WORD_BEFORE, "Skip blank "),
+    (DELETES_WORD_BEFORE, "Skip "),
+    ("Ctrl+Z", "Skip blank "),
+    ("Ctrl+Home", "Skip blank "),
+    (DELETES_WORD_AFTER, "blank "),
+    (DELETES_WORD_AFTER, ""),
+  ] {
+    screen.key(key);
+    screen.settle();
+    assert_eq!(draft.written(), written, "{key}");
+  }
 }
 
 #[test]

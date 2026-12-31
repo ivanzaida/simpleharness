@@ -407,7 +407,11 @@ movement stays where it is.
 - What opens is `motion::unfolds`: it takes its room in whole pixels of the screen, its content fades in once there is some, and what is
   higher than the window has the rest below the edge at once. What gets higher by itself is `motion::grows`, a distance that changes with
   either is `room_above` or `room_beside`, and what is no longer there goes with `folds_away`. Steps, thoughts, plans and the lines about
-  what woke an agent open and fold with them, and their arrow turns. The line at work stays where it is while its thoughts open and fold
+  what woke an agent open and fold with them, and their arrow turns. A list whose rows come and go is `motion::come_and_go`: a row that
+  comes later opens and one that is left out folds, but what comes together with the list is there at once, and so is a row that nobody
+  sees. So move the rows in the settings and in their dialogs: servers, accounts, secrets, folders, commands, the fields behind "More
+  options", the names and values of a server, and why something was refused. What is typed or pressed meanwhile is not lost, and a view
+  that scrolls goes along. The line at work stays where it is while its thoughts open and fold
   above it. What is turned round on its way goes on from how high and how bright it is.
 - In a chat the text of an agent uncovers its new lines in 120 ms, and never has more than one line still to uncover, however fast the
   agent writes. A plan opens in 200 ms from nothing (`grows` with `comes`), its content fades in within that. At the end of the turn a
@@ -431,13 +435,22 @@ movement stays where it is.
   applied" if it was denied or failed. Closed or replaced by you it does not come back in this turn, but the approval opens it.
   Opened by you it also stays after the turn. For a helper that works on after the turn it stays until the helper is done. What
   stood there before comes back after it, and a page that an agent opens takes its place once nobody has to decide any more.
-- Chats in the sidebar stand in the order in which you last wrote in them, or began them. What an agent does shows in the mark alone,
-  and under the pointer no row changes its place.
+- Chats in the sidebar stand in the order in which you last wrote in them, or began them. A message that waits counts from when you sent
+  it, a planned one of yours once it goes. What agents, helpers and other chats write changes no order: it shows in the mark and in the time
+  beside the chat, which is still that of the last thing that happened there. So a chat can say "now" below one that says "2h".
+- While the pointer is over the list, no chat of any project changes its place, and a chat that has just begun elsewhere comes into the
+  list only once the pointer leaves it. Only one that you open yourself, or that goes, moves the rows then.
+- A chat that takes another place there glides to it with `motion::takes_a_place`, a new one opens its line and one that is gone folds it.
+  A project folds with `motion::unfolds`, and "Show more" and "Show less" go up and down with `motion::reaches`, while the rows that come
+  or go fade with `motion::Fades`. What stands below the view moves at once. What opens or folds above it glides, for it moves what is in
+  view. A project that opens, or shows more, for a chat that you open from elsewhere does so at once: the list scrolls to it.
 - The message box of a new chat is as wide as that of any other, and glides to its place below as the first message goes. The heading
   fades out, and the message and the line at work fade in behind it. Until then only the box itself says that the message goes.
 - The message box grows at once while one types. Only when a message was sent and it gets lower by more than a line does that take a moment.
 - At once are what one types, another chat or page, tooltips, search, another theme and the size of the window. A dialog is there at
-  once, only the dark behind it fades.
+  once and can be used at once. Only the dark behind it fades, over the title bar as well: in 120 ms when it comes, in 100 when it goes,
+  and it takes no press on its way. If one dialog comes in the place of another, it stays as dark as it is. What a dialog
+  leaves free above and below what scrolls in it comes and goes with what no longer fits, so that no field is pushed at once.
 
 | Page | Holds |
 |---|---|
@@ -482,7 +495,7 @@ What the screens share:
   dot until you have looked at it.
   - A click on a project folds its chats away. Then it shows how many there are and one mark: that a chat needs you, else that one
     is working, else that one has finished. Under the pointer it has a button for a new chat and a menu: new chat, project
-    settings, remove from the list.
+    settings, remove from the list. While the menu is open, N and S choose the first two.
   - Removing a project asks first. Its folder, files and chats stay, and the chats are back when you add it again; only its trusted
     folders and what its new chats start with are forgotten. The question lists the chats in which something still works, waits or
     runs. That is stopped: "The agent at work is stopped", "The command is stopped", or with several chats "What runs in these chats
@@ -492,7 +505,8 @@ What the screens share:
 - Search, Ctrl+K: a small box over the window. It begins with the chats you used last and finds others by their name or project,
   archived ones too. It does not look into what was said.
 - Menu of a chat: at the arrow beside its name, by a right click on it in the sidebar, or at the dots it has there under the
-  pointer. It has Rename, Archive and Delete.
+  pointer. It has Rename, Archive and Delete, which R, A and D choose while it is open. A letter stands at the end of its line, or
+  in its place why the line cannot be chosen now. The icons in menus are grey.
   - A name is changed where it stands. Enter or a click elsewhere saves it, Esc does not. If the runner refuses it, the field stays
     open with the reason below it.
   - An archived chat leaves the sidebar and can still be found, opened and read. Its menu has "Bring back", and a message in it
@@ -1405,9 +1419,9 @@ permissions by the app's signature and its name `dev.lurq.simpleharness`, so nei
 Not in the first version, and drawn on the pages `iPhone - Components` and `iPhone - Screens`. The app is one more window onto the
 runner of your computer, built with lurq: agents, files and keys stay on the computer.
 
-The phone begins with the page that the relay gives it, see "Relay". That takes the place of what is said here of the Wi-Fi, of connecting
-and of notices. The screens for writing, allowing, answering and planning are what its second step is made from. Whether there is an
-app of its own after that is open.
+The app connects over the relay, see "Relay". That takes the place of what is said here of the Wi-Fi, of connecting and of notices. It only
+looks at first, and the screens for writing, allowing, answering and planning are what its second step is made from. There is no page in a
+browser beside it.
 
 - **Only in your own Wi-Fi.** Nothing goes over a server of ours. What is sent is encrypted there as well. The page `Phone` in the
   settings of the computer turns it on; it is off at first, and then the runner does not listen on the network.
@@ -1432,8 +1446,11 @@ everywhere: to see on the phone who works on what while they are away from the P
 
 - **It only passes on.** Each device connects to it by itself, so no port is opened at home. What the devices say is encrypted from one to
   the other: the relay sees which device is there, when, and how much it says, but no chat, no code and no name of a project.
-- **What that leaves open:** the phone gets its page from the relay, so whoever has taken over the server could give it another page. That is
-  accepted for a server of one's own, and only an app would close it.
+- **The encryption is post-quantum**, so that what somebody records today can't be read with a quantum computer later. X25519 and ML-KEM-768
+  are used together, and both have to be broken. Two devices that can't do both don't connect: there is no way back to X25519 alone. The same
+  holds for the TLS around it. The text of a notice is encrypted by us as well.
+- **Only our own programs connect.** The phone has an app of its own. The relay gives out no page and refuses a browser, so whoever has taken
+  over the server can't give the phone anything that runs there.
 - **It keeps no chat.** What was said lies on the computer where the chat works, and is read from there each time: the last entries first,
   older ones as one scrolls up, the output of a command and pictures only when they are opened. After a break only what is new comes. The
   relay keeps the devices, their public keys and where their notices go, and whoever loses that only connects the devices anew.
@@ -1442,10 +1459,10 @@ everywhere: to see on the phone who works on what while they are away from the P
   first device, and a new one whenever that has expired, as long as no device is connected. A command on the server makes one at any
   time, for whoever has lost all devices.
 - **The address** is typed nowhere twice. A line such as `relay.kim.dev/418206` holds the address and a code. It is pasted on the page
-  `Devices` of a computer, together with a name for that computer. A phone scans a QR code, which only opens the page, and types the
-  code there, for a page on the Home Screen of an iPhone knows nothing of what was open in the browser.
+  `Devices` of a computer, together with a name for that computer. The app on a phone scans it as a QR code, or it is typed there.
 - **A code** works once and for 10 minutes, and the relay lets nobody try many. The two devices make their keys from it in such a way that the
   relay learns neither the code nor the keys, with a known method for short codes and none of our own.
+  That method need not be post-quantum: whoever breaks it later learns a code that is used up, and no chat.
 - **All computers are equal**, and each sees the same list. Any of them adds and removes a device. A removed one is told so, deletes what it
   had of the others, for it may be a lost one, and gets in again only with a new code. "Disconnect" does the same with this computer.
 - **Nobody uses a computer before it was connected there.** The dialog says that the others can use it from then on, also while no window
@@ -1458,8 +1475,9 @@ everywhere: to see on the phone who works on what while they are away from the P
 - **It may only look at first.** What a phone may do is chosen on a computer and kept by each runner, so neither the phone nor the relay can
   get around it. Allowing, answering, stopping and writing are the second step.
   Until then a chat that waits shows what the agent wants, and says that it is answered at a computer.
-- **Notices** on the phone say that an agent needs you or is done. They go over the service of the maker of the phone, encrypted. On an
-  iPhone they need the page on the Home Screen, so it asks for that first, and for notices once it is connected.
+- **Notices** on the phone say that an agent needs you or is done. They go over the service of the maker of the phone, encrypted, and the app
+  opens them there. Apple takes them only from whoever has the key of the app's maker, which can't be on everybody's relay: who sends
+  them is still open.
 - **What it says to the phone is a format of its own**, small and able to grow, for a window and a runner have to be of the same version, and a
   phone must not break with every update.
 - **When the relay doesn't answer**, each computer works on as before, and only the others are out of sight.

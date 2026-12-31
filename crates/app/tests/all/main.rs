@@ -41,6 +41,7 @@ mod looks;
 mod mail;
 mod message_box;
 mod movement;
+mod moving_rows;
 mod naming;
 mod new_chat;
 mod on_screen;

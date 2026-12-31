@@ -1,5 +1,6 @@
 mod folders;
 mod here;
+mod moving;
 mod near;
 mod onward;
 mod pictures;
@@ -213,6 +214,38 @@ fn says(screen: &Screen, id: &str) -> String {
   let words = text.split_whitespace();
   let words = words.filter(|word| !word.starts_with(|letter| ('\u{E000}'..='\u{F8FF}').contains(&letter)));
   words.collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn sidebar_menu_of_a_project_hears_a_letter_for_its_lines() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  let photos = project(PHOTO_SORTER);
+  let menu = format!("{photos}-menu");
+  let opens = |screen: &mut Screen| {
+    screen.wait(DOUBLE);
+    screen.hover(&photos);
+    screen.click(&format!("{photos}-more"));
+    screen.settle();
+    assert!(screen.is_there(&menu));
+  };
+  opens(&mut screen);
+  assert_eq!(
+    says(&screen, &menu),
+    "New chat N Project settings S Remove from the list"
+  );
+  assert_eq!(screen.sticks_out_of(&menu), [""; 0]);
+  screen.key("N");
+  screen.settle();
+  assert_eq!(page(&screen), new_chat(PHOTO_SORTER));
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  assert_eq!(screen.value("message-text"), "", "the letter is not written there");
+
+  opens(&mut screen);
+  screen.key("S");
+  screen.settle();
+  assert_eq!(page(&screen), Place::Settings(Page::Project(PHOTO_SORTER.to_owned())));
 }
 
 #[test]

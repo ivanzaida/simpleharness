@@ -67,6 +67,18 @@ pub const REDO: &str = if cfg!(target_os = "macos") {
   "Ctrl+Y"
 };
 
+pub const DELETES_WORD_BEFORE: &str = if cfg!(target_os = "macos") {
+  "Alt+Backspace"
+} else {
+  "Ctrl+Backspace"
+};
+
+pub const DELETES_WORD_AFTER: &str = if cfg!(target_os = "macos") {
+  "Alt+Delete"
+} else {
+  "Ctrl+Delete"
+};
+
 pub const STEERS: &str = if cfg!(target_os = "macos") {
   "⌘↩ to steer"
 } else {
@@ -323,6 +335,26 @@ impl Screen {
   }
 
   #[track_caller]
+  pub fn glides(&mut self, lasts: Duration, measure: impl Fn(&mut Self) -> f32, does: impl FnOnce(&mut Self)) {
+    self.hold_still();
+    let begins = measure(self);
+    does(self);
+    self.settle();
+    self.after(Duration::ZERO);
+    assert_eq!(measure(self), begins, "it only begins");
+    self.after(lasts / 2);
+    let half = measure(self);
+    self.after(lasts - lasts / 2);
+    self.after(Duration::ZERO);
+    let ends = measure(self);
+    let (least, most) = (begins.min(ends), begins.max(ends));
+    assert!(half > least && half < most, "from {begins} by {half} to {ends}");
+    self.draws_in(Duration::from_secs(1));
+    assert_eq!(measure(self), ends, "it stays there");
+    assert_eq!(self.draws_in(Duration::from_secs(1)), 0, "it draws on");
+  }
+
+  #[track_caller]
   pub fn rest(&mut self) {
     for _ in 0..3 {
       self.after(Duration::from_secs(1));
@@ -458,10 +490,14 @@ impl Screen {
 
   #[track_caller]
   pub fn bounds(&mut self, id: &str) -> ElementRect {
-    let Some(bounds) = self.laid_out(id) else {
-      self.lacks(id)
-    };
-    bounds
+    // News from another thread can have rebuilt it since the last frame, and then it has no place yet.
+    for _ in 0..5 {
+      if let Some(bounds) = self.laid_out(id) {
+        return bounds;
+      }
+      self.turn();
+    }
+    self.lacks(id)
   }
 
   /// None as well for what has been built since the last frame.
@@ -608,26 +644,18 @@ impl Screen {
     self.press(id, MouseButton::Right, 1);
   }
 
-  /// For a test that itself stops the runtime, or has something happen during the press: any other press waits for the runtime
-  /// and holds it still.
-  #[track_caller]
-  pub fn click_while_all_goes_on(&mut self, id: &str) {
-    self.hover(id);
-    let (x, y) = self.point(id);
-    self.presses(x, y, MouseButton::Left, 1);
-    self.turn();
-  }
-
   #[track_caller]
   fn press(&mut self, id: &str, button: MouseButton, times: u32) -> (f32, f32) {
     self.hover(id);
-    // lurq 0.90 loses a press during which another thread adds or removes something beside what is pressed.
-    let still = self.backstage.holds_still();
-    // Something can have come up under the pointer and moved it.
-    let (x, y) = self.point(id);
-    self.presses(x, y, button, times);
-    drop(still);
-    self.turn();
+    let (mut x, mut y) = self.point(id);
+    // What came up meanwhile moves it only once it is laid out, and on some screens something comes all the time.
+    for _ in 0..5 {
+      if !self.tree.needs_redraw() {
+        break;
+      }
+      (x, y) = self.point(id);
+    }
+    self.click_at(x, y, button, times);
     (x, y)
   }
 
@@ -644,9 +672,7 @@ impl Screen {
 
   #[track_caller]
   pub fn click_at(&mut self, x: f32, y: f32, button: MouseButton, times: u32) {
-    let still = (times > 0).then(|| self.backstage.holds_still());
     self.presses(x, y, button, times);
-    drop(still);
     self.turn();
   }
 
@@ -670,11 +696,9 @@ impl Screen {
   pub fn tap_at(&mut self, x: f32, y: f32) {
     self.pressed += Duration::from_secs(2);
     self.tree.set_press_clock(Some(self.pressed));
-    let still = self.backstage.holds_still();
     for phase in [TouchPhase::Start, TouchPhase::End] {
       self.tree.finger(1, phase, x, y, None);
     }
-    drop(still);
     self.turn();
   }
 
@@ -691,6 +715,8 @@ impl Screen {
   /// the title bar it is to drag the window, at an edge to resize it.
   #[track_caller]
   pub fn click_drags(&mut self, (x, y): (f32, f32)) -> bool {
+    // The first press after a key takes the ring from the focus, and what is drawn anew for that forgets who has asked for it.
+    self.click_at(-1.0, -1.0, MouseButton::Middle, 1);
     self.click_at(x, y, MouseButton::Left, 0);
     // What comes from another thread wakes the window in the same way.
     self.settle();

@@ -6,6 +6,7 @@ use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, Text};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
+use lurq::node::color::Color;
 use lurq::node::{CursorIcon, Element, FocusGroup};
 use lurq::ui::{Dialog, DialogPart};
 
@@ -35,13 +36,12 @@ pub fn dialog<D: dialogs::Dialog>(ctx: &mut Ctx, opened: &Opened<D>, title: &str
   let window = ctx.window();
   let bar = window.title_bar_inset();
   let high = window.logical_height();
-  // As much is left free below as the bar takes above, so that it stands in the middle of the window.
   let room = high - 2.0 * (bar + Space::Section.px());
   let highest = room.min(HIGH.max(high - 2.0 * FROM_EDGE));
   Dialog::new(opened.open().clone())
     .title(title)
     .width(WIDTH)
-    .style(DialogPart::Veil, |style| style.padding_bottom(bar))
+    .style(DialogPart::Veil, |style| style.background(Color::new(0, 0, 0, 0)))
     .style(DialogPart::Panel, |style| style.max_height(highest))
     .scrollable(true)
     .close_button(true)
