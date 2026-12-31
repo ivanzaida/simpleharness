@@ -312,11 +312,13 @@ fn browser_real_agent_sees_and_presses_what_stands_in_elements_without_a_box() {
       is_there: true,
       within: 100,
     });
-    assert!(
-      matches!(&waits, Err(WhyNot::Failed(why)) if why.contains("is in the page, but hidden")),
-      "{hidden}: {waits:?}"
-    );
+    assert!(matches!(waits, Err(WhyNot::TooLate)), "{hidden}: {waits:?}");
   }
+  let pressed = real.does(click("Gone 4"));
+  assert!(
+    matches!(&pressed, Err(WhyNot::Failed(why)) if why.contains("It is there but hidden")),
+    "{pressed:?}"
+  );
 }
 
 #[test]
