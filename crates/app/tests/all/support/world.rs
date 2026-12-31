@@ -337,7 +337,12 @@ impl World {
         waiting,
         message,
         with,
+        once,
       } => {
+        let once = once.expect("a window of today says it");
+        if self.chat_mut(*chat)?.went_back.contains_key(&once) {
+          return Ok(Reply::WentBackBefore);
+        }
         let by = match self.chat_mut(*chat)?.was_for(*waiting) {
           Some(by) => by,
           None => self.begun(with)?,
@@ -350,14 +355,28 @@ impl World {
         let chat = self.chat_mut(*chat)?;
         chat.at = now;
         chat.put_back(*waiting, taken, by);
+        chat.went_back.insert(once, Ok(()));
       }
       Ask::PutBackChanged {
         chat,
         waiting,
         message,
         with,
+        once,
       } => {
-        let by = self.begun(with)?;
+        let once = once.expect("a window of today says it");
+        if let Some(answer) = self.chat_mut(*chat)?.went_back.get(&once) {
+          return answer.clone().map(|()| Reply::WentBackBefore);
+        }
+        let by = match self.begun(with) {
+          Ok(by) => by,
+          Err(refusal) => {
+            let chat = self.chat_mut(*chat)?;
+            chat.put_back_as_it_was(*waiting);
+            chat.went_back.insert(once, Err(refusal.clone()));
+            return Err(refusal);
+          }
+        };
         let taken = TakenOut {
           message: message.clone(),
           with: with.clone(),
@@ -366,6 +385,7 @@ impl World {
         let chat = self.chat_mut(*chat)?;
         chat.at = now;
         chat.put_back(*waiting, taken, by);
+        chat.went_back.insert(once, Ok(()));
       }
       Ask::SendFirst { chat } => {
         self.has_its_project(*chat)?;

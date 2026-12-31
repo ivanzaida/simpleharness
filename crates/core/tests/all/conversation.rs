@@ -644,7 +644,7 @@ async fn thought_survives_a_restart_apart_from_the_reply() {
   let chat = runner.chat().await;
   let thought = Step::Thought("Private preview.".into());
   let agent = by("Codex", &Script::new([does(vec![thought.clone(), text("Reply.")])]));
-  chat.say_at(message("Go."), agent, Some(4567)).await.unwrap();
+  chat.say_at(message("Go."), agent, Some(4567), None).await.unwrap();
   let live = to_the_end(&mut chat.watch(0)).await;
   assert_eq!(live[1].thinking_since, Some(4567));
   let id = chat.id();
@@ -2748,7 +2748,7 @@ async fn conversation_chats_from_before_know_when_the_person_has_last_written() 
       .execute(add, (waits as i64, number as i64, letter))
       .unwrap();
   }
-  let older = "ALTER TABLE chats DROP COLUMN written; PRAGMA user_version = 16;";
+  let older = "DROP TABLE chat_entered; DROP TABLE chat_went_back; DROP TABLE worktrees_of_chats; ALTER TABLE chats DROP COLUMN written; PRAGMA user_version = 16;";
   drop(window);
   let look = runner.look();
   let folder = {
