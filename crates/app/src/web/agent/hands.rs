@@ -33,9 +33,7 @@ pub struct Hands {
   were_an_agents_last: AtomicBool,
   an_agent_has_led_the_focus_away: AtomicBool,
   acting: Mutex<Option<u64>>,
-  /// The site that a page of the person may not leave until it has come to where an agent has sent it. A redirect can come long after
-  /// the act was given up, and nothing says that it is one.
-  leads_within: Mutex<Option<String>>,
+  led: Mutex<Option<Led>>,
   trace: Mutex<Trace>,
   pub secrets: Secrets,
   pub one_agent_at_a_time: tokio::sync::Mutex<()>,
@@ -101,6 +99,18 @@ pub struct Over {
 impl Over {
   fn has(&self, turn: u64) -> bool {
     turn < self.before && !self.but_for.contains(&turn)
+  }
+}
+
+/// By an agent. A redirect can come long after the act was given up, and nothing says that it is one.
+struct Led {
+  /// Of a page of the person: the site that it may not leave on this way.
+  within: Option<String>,
+}
+
+impl Led {
+  fn may_not_go_to(&self, site: &str) -> bool {
+    self.within.as_ref().is_some_and(|own| own != site)
   }
 }
 
@@ -222,7 +232,7 @@ impl Hands {
       were_an_agents_last: AtomicBool::new(false),
       an_agent_has_led_the_focus_away: AtomicBool::new(false),
       acting: Mutex::default(),
-      leads_within: Mutex::default(),
+      led: Mutex::default(),
       trace: Mutex::new(trace),
       secrets: Secrets::default(),
       one_agent_at_a_time: tokio::sync::Mutex::default(),
@@ -433,7 +443,7 @@ impl Hands {
   pub fn may_go_to(&self, address: &str) -> bool {
     let Some(site) = site_of(address) else { return true };
     let is_acting = self.is_acting();
-    let is_led_elsewhere = lock(&self.leads_within).take_if(|own| *own != site).is_some();
+    let is_led_elsewhere = lock(&self.led).take_if(|led| led.may_not_go_to(&site)).is_some();
     let is_kept = self.truth.look(|kept| match &kept.shared {
       Shared::OnlyAt(own) => *own != site,
       _ => false,
@@ -454,17 +464,20 @@ impl Hands {
   }
 
   pub fn leads_the_page(&self) {
-    let own = self.truth.look(|kept| match &kept.shared {
+    let within = self.truth.look(|kept| match &kept.shared {
       Shared::OnlyAt(own) => Some(own.clone()),
       _ => None,
     });
-    if own.is_some() {
-      *lock(&self.leads_within) = own;
-    }
+    *lock(&self.led) = Some(Led { within });
+  }
+
+  /// Where it was sent nothing has come yet.
+  pub fn is_led(&self) -> bool {
+    lock(&self.led).is_some()
   }
 
   pub fn leads_the_page_no_more(&self) {
-    *lock(&self.leads_within) = None;
+    *lock(&self.led) = None;
   }
 
   pub fn is_at(&self, address: &str) {

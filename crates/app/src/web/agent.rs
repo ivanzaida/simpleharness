@@ -696,7 +696,7 @@ impl Work {
     }
     if plan.acts.leaves() {
       let passed = self.clock.passed().saturating_sub(sent_at);
-      self.arrives(at, free, is_at, within.saturating_sub(passed)).await?;
+      self.arrives(at, free, within.saturating_sub(passed)).await?;
     } else if let Err(NotDone::Never(why)) = page.comes_to_rest().await {
       return Err(WhyNot::Failed(why));
     }
@@ -707,7 +707,7 @@ impl Work {
     Ok(Tried::Done)
   }
 
-  async fn arrives(&self, at: &At, free: Free, from: &str, within: Duration) -> Result<(), WhyNot> {
+  async fn arrives(&self, at: &At, free: Free, within: Duration) -> Result<(), WhyNot> {
     let mut over = pin!(self.clock.after(within));
     let still_comes = || at.page.loads().get_untracked() && at.hands.is_still_free(free);
     let mut has_come = false;
@@ -723,13 +723,14 @@ impl Work {
       if has_come || !still_comes() {
         return Ok(());
       }
-      has_come = where_it_is(at).await.address != from;
+      // Asked where it is, a page that is on its way says nothing before the next one is there.
+      has_come = !at.hands.is_led();
       tokio::select! {
         () = self.clock.after(AGAIN) => {}
         () = &mut over => break,
       }
     }
-    match still_comes() && where_it_is(at).await.address == from {
+    match still_comes() && at.hands.is_led() {
       true => Err(WhyNot::Failed(words::STILL_ON_ITS_WAY.into())),
       false => Ok(()),
     }

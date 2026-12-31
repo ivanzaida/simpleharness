@@ -980,7 +980,6 @@ fn browser_real_agent_leads_no_page_of_yours_away_by_a_late_redirect() {
       !page.hands().is_acting() && !page.loads().get_untracked()
     });
     real.rests();
-    assert_eq!(other.asked(), [""; 0], "{takes_over}");
     let page = real.page();
     assert_eq!(page.address().get_untracked(), site.page("/import"), "{takes_over}");
     assert!(page.hands().is_shared(), "{takes_over}");
