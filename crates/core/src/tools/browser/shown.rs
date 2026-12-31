@@ -15,7 +15,9 @@ use simpleharness_link::visible::written_out;
 use tokio::time::timeout;
 use url::{Origin, Url};
 
-use super::calls::{Clicking, Given, Hands, LastSeenAt, Limit, Looking, State, Waiting, address_of, milliseconds, one_part};
+use super::calls::{
+  Clicking, Given, Hands, LastSeenAt, Limit, Looking, State, Waiting, address_of, milliseconds, one_part,
+};
 use crate::browser::{Button, Choice, Fault, Host, Pressed, Target, is_same_site, says_it_is_here};
 use crate::question::Questions;
 use crate::work::pages::{Asking, Heard, Pages as Windows};
