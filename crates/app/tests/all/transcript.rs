@@ -1511,6 +1511,7 @@ fn transcript_goes_through_thousands_of_lines_with_the_wheel_held_down() {
       assert!(frames < 500, "{until} does not come: {before:?}");
     }
     assert!(before.contains_key(&until), "{before:?}");
+    screen.rest();
     assert_eq!(screen.is_there("lines-end"), up);
     screen.release_wheel();
   }
@@ -2806,7 +2807,10 @@ fn thought_held_below_a_group_folds_from_where_it_stood() {
   assert_eq!(below.y - held.y - held.height, BETWEEN_PARTS);
   screen.hold_still();
   screen.click("lines-end");
-  screen.until("they fold", |screen| !screen.is_there(&words));
+  screen.until("they fold", |screen| {
+    screen.after(Duration::from_millis(16));
+    !screen.is_there(&words)
+  });
   let apart = screen.bounds(&reply).y - screen.bounds(&group).y;
   let stood = below.y - line.y;
   assert!((apart - stood).abs() < 1.0, "{stood}, then {apart}");

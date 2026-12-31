@@ -8,7 +8,7 @@ use lurq::components::VirtualizedList;
 use lurq::core::{ElementRef, Signal};
 use simpleharness_ui::at_work::AtWork;
 use simpleharness_ui::controls::scrolled::{NEAR, Scrolled, WheelWithin};
-use simpleharness_ui::motion::{Folding, FoldingNow, LEAST, LONGEST, Shown, ShownNow};
+use simpleharness_ui::motion::{Folding, FoldingNow, LEAST, LONGEST, Shown, ShownNow, WayToTheEnd};
 use simpleharness_ui::signals::set;
 
 use crate::chat::at_work::OpenSteps;
@@ -17,6 +17,9 @@ use crate::story::Key;
 
 /// As much as is free below the last block at the end. The button that leads there is lower.
 const BELOW_WHAT_OPENS: f32 = 72.0;
+
+/// So often lurq lays a frame out again before it paints it.
+const LAID_OUT_AGAIN: u8 = 4;
 
 #[derive(Clone)]
 pub struct Reading(Arc<Inner>);
@@ -31,6 +34,7 @@ struct Inner {
   within: WheelWithin,
   turned: Mutex<Option<Turned>>,
   turns: Signal<u64>,
+  placed: Signal<u64>,
   frames: Mutex<Option<FrameCallback>>,
   kept: Mutex<Kept>,
   plan_seen: ShownNow,
@@ -46,6 +50,7 @@ struct Kept {
   opened: Option<Opened>,
   words: HashMap<u64, WordsCome>,
   folded: Option<Folded>,
+  glides: Option<Glides>,
   opens: HashMap<Key, u64>,
   opened_so_far: u64,
   work: Option<WorkShown>,
@@ -106,6 +111,20 @@ struct Folded {
   y: f32,
 }
 
+struct Glides {
+  way: WayToTheEnd,
+  begins: Option<Begins>,
+  /// Where the last layout has left it: what has scrolled since then is a person.
+  y: f32,
+}
+
+/// How high the last lines are is only estimated until they are laid out, and one view before the end could be past it.
+struct Begins {
+  not_above: f32,
+  is_under_way: bool,
+  tries_left: u8,
+}
+
 impl PartialEq for Reading {
   fn eq(&self, other: &Self) -> bool {
     Arc::ptr_eq(&self.0, &other.0)
@@ -127,6 +146,7 @@ impl Default for Reading {
       within: WheelWithin::default(),
       turned: Mutex::default(),
       turns: Signal::new(0),
+      placed: Signal::new(0),
       frames: Mutex::default(),
       kept: Mutex::new(Kept {
         heights: HashMap::new(),
@@ -138,6 +158,7 @@ impl Default for Reading {
         opened: None,
         words: HashMap::new(),
         folded: None,
+        glides: None,
         opens: HashMap::new(),
         opened_so_far: 0,
         work: None,
@@ -210,7 +231,11 @@ impl Reading {
     self.0.turns.get();
     let turned = lock(&self.0.turned).take();
     let scroll = &self.scrolled().scroll;
-    match turned.filter(|_| !self.0.within.is_taken()) {
+    let turned = turned.filter(|_| !self.0.within.is_taken());
+    if turned.is_some() {
+      self.stops_gliding();
+    }
+    match turned {
       Some(Turned::By(by)) => scroll.scroll_by(0.0, by),
       Some(Turned::Glides(to)) => ctx.scroll_state_to(scroll, 0.0, to),
       None => {}
@@ -228,11 +253,101 @@ impl Reading {
     let mut kept = self.lock();
     // Without the room the lines change, and no row that is in view until then may be kept there.
     kept.stays = None;
+    kept.glides = None;
     kept.is_at_end = true;
     if kept.opened.is_none() {
       scroll.set_sticks_to_end(true);
     }
     scroll.scroll_to_bottom_pending();
+  }
+
+  pub fn glides_to_the_end(&self, moves: bool) {
+    let left = -self.missing_below();
+    if !moves || left <= NEAR {
+      self.to_the_end();
+      return;
+    }
+    let scroll = &self.scrolled().scroll;
+    let mut kept = self.lock();
+    if kept.glides.is_some() {
+      return;
+    }
+    (kept.opened, kept.folded, kept.stays) = (None, None, None);
+    scroll.set_sticks_to_end(true);
+    let y = scroll.scroll_y();
+    scroll.set_scroll(scroll.scroll_x(), y);
+    // What lies further up is neither built nor waited for.
+    let begins = (left > scroll.viewport_height()).then_some(Begins {
+      not_above: y,
+      is_under_way: false,
+      tries_left: LAID_OUT_AGAIN,
+    });
+    kept.glides = Some(Glides {
+      way: WayToTheEnd::default(),
+      begins,
+      y,
+    });
+    drop(kept);
+    self.0.placed.update(|times| *times += 1);
+    if let Some(frames) = &*lock(&self.0.frames) {
+      frames.start();
+    }
+  }
+
+  /// In the first layout it stands at the end, so that the last lines are measured.
+  fn begins_to_glide(&self) {
+    let scroll = &self.scrolled().scroll;
+    let mut kept = self.lock();
+    let Some(glides) = &mut kept.glides else { return };
+    let Some(begins) = glides.begins.as_mut().filter(|begins| begins.is_under_way) else {
+      return;
+    };
+    let y = scroll.scroll_y();
+    let to = (y - self.missing_below() - scroll.viewport_height()).max(begins.not_above);
+    if (to - y).abs() <= NEAR || begins.tries_left == 0 {
+      glides.begins = None;
+      return;
+    }
+    begins.tries_left -= 1;
+    scroll.set_scroll(scroll.scroll_x(), to);
+    drop(kept);
+    self.0.placed.update(|times| *times += 1);
+  }
+
+  pub fn placed(&self) -> &Signal<u64> {
+    &self.0.placed
+  }
+
+  pub fn stops_gliding(&self) {
+    self.lock().glides = None;
+  }
+
+  fn glides_on(&self, time: Duration) -> bool {
+    let scroll = &self.scrolled().scroll;
+    let mut kept = self.lock();
+    let Some(glides) = &mut kept.glides else { return false };
+    let (y, goes_to) = (scroll.scroll_y(), scroll.scroll_target().1);
+    if scroll.is_dragging() || (y - glides.y).abs() > NEAR / 2.0 || goes_to != y {
+      kept.glides = None;
+      return false;
+    }
+    if let Some(begins) = &mut glides.begins {
+      // Not at the press: a key before this frame could not take it back.
+      if !begins.is_under_way {
+        begins.is_under_way = true;
+        scroll.scroll_to_bottom_pending();
+      }
+      return true;
+    }
+    let left = -self.missing_below();
+    let Some(still_left) = glides.way.passes(time).filter(|_| left > 0.0) else {
+      drop(kept);
+      self.to_the_end();
+      return false;
+    };
+    scroll.scroll_by(0.0, left * (1.0 - still_left));
+    glides.y = scroll.scroll_y();
+    true
   }
 
   pub fn measured(&self, line: Key, height: f32) {
@@ -305,7 +420,12 @@ impl Reading {
     kept.work_goes = None;
     kept.rows.clear();
     kept.stays = None;
+    let was_on_its_way = kept.glides.is_some();
+    drop(kept);
     self.scrolled().scroll.set_sticks_to_end(true);
+    if was_on_its_way {
+      self.to_the_end();
+    }
   }
 
   /// What is opened at the end would push its own line away from under the pointer. So nothing moves then but what has to,
@@ -319,6 +439,7 @@ impl Reading {
     let mut kept = self.lock();
     kept.opened = None;
     kept.folded = None;
+    kept.glides = None;
     drop(kept);
     self.scrolled().scroll.set_sticks_to_end(true);
   }
@@ -357,6 +478,7 @@ impl Reading {
     // lurq also stays where it was asked to go, until it is asked for something else.
     scroll.set_scroll_pending(0.0, scroll.scroll_y());
     let mut kept = self.lock();
+    kept.glides = None;
     kept.y = scroll.scroll_y();
     kept.opened = Some(Opened {
       step: step.clone(),
@@ -370,6 +492,7 @@ impl Reading {
     if !what.is_attached() {
       return;
     }
+    self.stops_gliding();
     self.lock().folded = Some(Folded {
       what: what.clone(),
       ended_at: what.y() + what.height(),
@@ -385,7 +508,10 @@ impl Reading {
     let reading = Arc::downgrade(&self.0);
     let frames = ctx.on_frame(move |frame| {
       let reading = reading.upgrade().map(Self);
-      reading.is_some_and(|reading| reading.still_holds(frame.delta))
+      reading.is_some_and(|reading| {
+        let holds = reading.still_holds(frame.delta);
+        reading.glides_on(frame.delta) || holds
+      })
     });
     frames.cancel();
     *lock(&self.0.frames) = Some(frames);
@@ -441,10 +567,11 @@ impl Reading {
     }
   }
 
-  /// From the topmost one down. None at the end, which has the view stay there, nor while something else is put in place.
+  /// From the topmost one down. None at the end, which has the view stay there, nor on the way to it, nor while something else is
+  /// put in place.
   pub fn rows_in_view(&self) -> Vec<RowInView> {
     let kept = self.lock();
-    if kept.is_at_end || kept.folded.is_some() || kept.stays.is_some() {
+    if kept.is_at_end || kept.glides.is_some() || kept.folded.is_some() || kept.stays.is_some() {
       return Vec::new();
     }
     let view = self.scrolled().region.bounds();
@@ -464,9 +591,11 @@ impl Reading {
 
   /// Before the lines change: enough for all that can be folded, until it is known how much the row that stays needs.
   pub fn makes_room(&self) {
-    if self.lock().is_at_end {
+    let kept = self.lock();
+    if kept.is_at_end || kept.glides.is_some() {
       return;
     }
+    drop(kept);
     let scroll = &self.scrolled().scroll;
     scroll.set_sticks_to_end(false);
     let room = self.0.room.get_untracked().max(scroll.viewport_height());
@@ -556,6 +685,7 @@ impl Reading {
     let has_revealed = self.follows_what_was_opened();
     let is_in_place = self.puts_back_in_place();
     self.keeps_the_end_of_what_was_folded();
+    self.begins_to_glide();
     let missing = self.missing_below();
     if is_in_place {
       self.takes_room_back(missing);
@@ -566,7 +696,10 @@ impl Reading {
     let (is_at_end, is_left_behind) = {
       let mut kept = self.lock();
       let goes_up = goes_to.min(y) < kept.y - NEAR / 2.0;
-      let is_left_behind = !has_revealed && kept.is_at_end && left > NEAR && !goes_up;
+      if let Some(glides) = &mut kept.glides {
+        glides.y = y;
+      }
+      let is_left_behind = !has_revealed && kept.glides.is_none() && kept.is_at_end && left > NEAR && !goes_up;
       kept.y = y;
       kept.is_at_end = left <= NEAR || is_left_behind;
       (kept.is_at_end, is_left_behind)

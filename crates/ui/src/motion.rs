@@ -1,3 +1,4 @@
+mod appears;
 mod come_and_go;
 mod holds;
 mod slides;
@@ -19,6 +20,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::node::transform::Transform2D;
 
+pub use self::appears::Appears;
 pub use self::come_and_go::{ComeAndGo, come_and_go};
 pub use self::holds::HoldsStill;
 pub use self::slides::{DrawnUntil, Slides, slides_over};
@@ -34,6 +36,7 @@ pub const FOLDS: Duration = Duration::from_millis(140);
 pub const OPENS: Duration = Duration::from_millis(160);
 pub const TAKES_A_PLACE: Duration = Duration::from_millis(200);
 pub const LONGEST: Duration = Duration::from_millis(240);
+pub const TO_THE_END: Duration = Duration::from_millis(300);
 const CONTENT_COMES_AFTER: Duration = Duration::from_millis(40);
 const LARGE_COMES_WITHIN: Duration = Duration::from_millis(150);
 const LARGE_COMES_AFTER: Duration = Duration::from_millis(50);
@@ -106,6 +109,22 @@ fn from_seen(first: u16, seen: f32) -> KeyframesId {
 
 fn faded(passed: Duration, lasts: Duration) -> f32 {
   STANDARD.evaluate((passed.as_secs_f64() / lasts.as_secs_f64()).min(1.0)) as f32
+}
+
+#[derive(Default)]
+pub struct WayToTheEnd {
+  passed: Duration,
+}
+
+impl WayToTheEnd {
+  /// Which part of what is left now is still left after `time`, so that an end that moves meanwhile is reached in time. None
+  /// once it is there.
+  pub fn passes(&mut self, time: Duration) -> Option<f32> {
+    let left = |passed| 1.0 - faded(passed, TO_THE_END);
+    let before = left(self.passed).max(AS_GOOD_AS_GONE);
+    self.passed += time;
+    (self.passed < TO_THE_END).then(|| (left(self.passed) / before).min(1.0))
+  }
 }
 
 pub(crate) fn fades() -> Transition {
