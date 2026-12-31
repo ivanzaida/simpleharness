@@ -9,7 +9,7 @@ use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::page::{section, setting, settings};
 
 use crate::desk::Desk;
-use crate::settings::choice::{Choice, closes_without_a_runner, with_menu};
+use crate::settings::choice::{Choice, closes_without_a_runner, with_menu, with_refusal};
 
 pub struct CrashReports {
   kept: Memo<Reports>,
@@ -68,6 +68,9 @@ impl Component for CrashReports {
       &words.t("crashed.reports.says"),
       with_menu(&title, button, menu),
     );
-    section(&words.t("crashed.reports.title"), None, settings([row])).with_children(self.choice.refused(&words))
+    with_refusal(
+      section(&words.t("crashed.reports.title"), None, settings([row])),
+      self.choice.refused(&words),
+    )
   }
 }

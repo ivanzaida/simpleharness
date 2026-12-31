@@ -1,4 +1,5 @@
 mod failed;
+mod follows;
 mod form;
 mod pairs;
 mod trying;
@@ -17,16 +18,20 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{CODE, field, main, quiet, segments, working};
 use simpleharness_ui::dialog::{buttons, dialog, refused, says};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::{ComeAndGo, come_and_go, grows};
 use simpleharness_ui::name_value::{self, NameAndValue, Pair, Press, Secret, Value, line, more};
 use simpleharness_ui::servers::what_it_said;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 
+use self::follows::{Followed, Follows, Goes};
 use self::form::{At, Form, Runs, Wrong};
 use self::pairs::One;
 use self::trying::{Stands, Trying};
 use crate::desk::Desk;
 use crate::place::Opened;
+
+type Rows = Vec<(&'static str, Element)>;
 
 const OF_THE_ENVIRONMENT: &str = "${NAME}";
 const LOCK_NOTE: &str = match cfg!(target_os = "macos") {
@@ -51,6 +56,7 @@ pub struct ServerForm {
   shows_more: Signal<bool>,
   leads_to_more: Arc<AtomicBool>,
   led: Ref<Led>,
+  follows: Ref<Followed>,
   on_secret: Arc<dyn Fn(Press) + Send + Sync>,
   _checks: Effect,
 }
@@ -99,6 +105,7 @@ impl Component for ServerForm {
       shows_more: Signal::new(false),
       leads_to_more: Arc::default(),
       led: Ref::new(Led::default()),
+      follows: Ref::new(Followed::default()),
       _checks: checks,
     }
   }
@@ -115,7 +122,7 @@ impl Component for ServerForm {
       is_busy: stands.is_busy(),
       words: words.clone(),
     };
-    self.shows_what_opened(ctx);
+    self.shows_what_opened();
     let send = self.sends();
     opened.on_enter(send.clone());
     let title = match &self.edits {
@@ -134,19 +141,24 @@ impl Component for ServerForm {
       self.leaves(&opened, stays, &words),
       self.goes_on(stands, &words).on_click(presses.once("server-save", send)),
     ]);
+    let name = shown.line(
+      At::Name,
+      &form.places.name,
+      &words.t("common.name"),
+      &form.name,
+      None,
+      |name| name.id("server-name"),
+    );
+    let fields = come_and_go("fields")
+      .gap(Space::Lg)
+      .row("name", name)
+      .row("runs", runs)
+      .rows(own)
+      .rows(self.options(&shown));
+    let follows = Element::component_keyed::<Follows>("follows", self.follows.get());
     dialog(ctx, &opened, &title)
       .id("server-form")
-      .child(shown.line(
-        At::Name,
-        &form.places.name,
-        &words.t("common.name"),
-        &form.name,
-        None,
-        |name| name.id("server-name"),
-      ))
-      .child(runs)
-      .children(own)
-      .children(self.options(&shown))
+      .child(Column::new().child(fields).child(follows))
       .footer(self.footer(&shown, stays, buttons))
   }
 
@@ -186,7 +198,7 @@ impl ServerForm {
     }
   }
 
-  fn leads(&self, ctx: &mut Ctx, wrong: &[Wrong]) {
+  fn leads(&self, ctx: &Ctx, wrong: &[Wrong]) {
     let leads = self.trying.leads.get();
     if self.led.with(|led| led.times == leads) {
       return;
@@ -197,7 +209,7 @@ impl ServerForm {
       _ => None,
     };
     if let Some(place) = at.and_then(|at| self.form.place_of(at)) {
-      ctx.scroll_into_view(&place);
+      self.follows(place.clone(), Goes::IntoView);
       if to_value.is_none() {
         ctx.focus(&place);
       }
@@ -206,10 +218,15 @@ impl ServerForm {
   }
 
   /// The dialog ends with what has opened, so there is more above it wherever there is room.
-  fn shows_what_opened(&self, ctx: &mut Ctx) {
+  fn shows_what_opened(&self) {
     if self.leads_to_more.swap(false, Ordering::Relaxed) {
-      ctx.scroll_into_view_start(&self.form.places.more);
+      self.follows(self.form.places.more.clone(), Goes::ToTheTop);
     }
+  }
+
+  fn follows(&self, place: ElementRef, goes: Goes) {
+    let times = self.follows.with(|last| last.times) + 1;
+    self.follows.set(Followed { place, goes, times });
   }
 
   fn runs(&self, ctx: &mut Ctx, shown: &Shown) -> Element {
@@ -232,7 +249,7 @@ impl ServerForm {
     field(&label, control).into()
   }
 
-  fn on_the_web(&self, shown: &Shown) -> Vec<Element> {
+  fn on_the_web(&self, shown: &Shown) -> Rows {
     let (form, words) = (&self.form, &shown.words);
     let note = match self.edits {
       Some(_) => words.t("server_form.address_note_edit"),
@@ -247,10 +264,10 @@ impl ServerForm {
       Some(&note),
       |address| address.state(CODE, true).id("server-address"),
     );
-    vec![address, self.pairs(shown)]
+    vec![("address", address), self.pairs(shown)]
   }
 
-  fn here(&self, shown: &Shown) -> Vec<Element> {
+  fn here(&self, shown: &Shown) -> Rows {
     let (form, words) = (&self.form, &shown.words);
     let (label, note) = (words.t("server_form.command"), words.t("server_form.command_note"));
     let command = shown.line(
@@ -262,11 +279,10 @@ impl ServerForm {
       |command| command.state(CODE, true).id("server-command"),
     );
     let printed = self.trying.printed.get();
-    let command = Column::new()
-      .key("command")
-      .spacing(Space::Md)
-      .child(command)
-      .with_children(printed.map(|printed| what_it_said(words, "server-printed", printed)));
+    let command = come_and_go("command").gap(Space::Md).row("command", command).row_if(
+      "printed",
+      printed.map(|printed| what_it_said(words, "server-printed", printed)),
+    );
     let (label, note) = (words.t("server_form.folder"), words.t("server_form.folder_note"));
     let hint = words.t("server_form.folder_hint");
     let folder = shown.line(
@@ -277,10 +293,10 @@ impl ServerForm {
       Some(&note),
       |folder| folder.placeholder(&hint).id("server-folder"),
     );
-    vec![command.into(), folder, self.pairs(shown)]
+    vec![("command", command.into()), ("folder", folder), self.pairs(shown)]
   }
 
-  fn pairs(&self, shown: &Shown) -> Element {
+  fn pairs(&self, shown: &Shown) -> (&'static str, Element) {
     let words = &shown.words;
     let pairs = self.form.pairs();
     let (id, label, add) = match pairs.pair {
@@ -303,7 +319,10 @@ impl ServerForm {
       label,
       add,
       note: words.t_args(LOCK_NOTE, [("example", OF_THE_ENVIRONMENT)]),
-      pairs: all.iter().map(|one| shown.pair(pairs.pair, one)).collect(),
+      pairs: all
+        .iter()
+        .map(|one| (one.id.clone(), shown.pair(pairs.pair, one)))
+        .collect(),
       is_busy: shown.is_busy,
       adds: button,
       on_add: Arc::new(move || {
@@ -312,10 +331,10 @@ impl ServerForm {
         }
       }),
     };
-    Column::new().key(id).child(list).into()
+    (id, list.into())
   }
 
-  fn options(&self, shown: &Shown) -> Vec<Element> {
+  fn options(&self, shown: &Shown) -> Rows {
     let (form, words) = (&self.form, &shown.words);
     let runs = form.runs.get();
     let behind = match runs {
@@ -335,7 +354,7 @@ impl ServerForm {
       }
     };
     let turns = more("server-more", &label, &behind, is_open, turns);
-    let mut options = vec![placed("more", &form.places.more, turns)];
+    let mut options = vec![("more", placed("more", &form.places.more, turns))];
     if !is_open {
       return options;
     }
@@ -358,46 +377,43 @@ impl ServerForm {
         is_busy: shown.is_busy,
         on_press: self.on_secret.clone(),
       };
-      let client = Row::new()
-        .key("client")
-        .spacing(Space::Lg)
-        .child(half(id))
-        .child(half(placed("client-secret", &form.places.client_secret, secret)));
+      let client = Row::new().spacing(Space::Lg).child(half(id)).child(half(placed(
+        "client-secret",
+        &form.places.client_secret,
+        secret,
+      )));
       let label = words.t("server_form.scopes");
       let scopes = line(&label, &form.scopes, shown.is_busy)
         .state(CODE, true)
         .id("server-scopes");
       let scopes = field(&label, scopes).description(&words.t("server_form.scopes_note"));
-      options.push(client.into());
-      options.push(Column::new().key("scopes").child(scopes).into());
+      options.push(("client", client.into()));
+      options.push(("scopes", scopes.into()));
     }
     let label = words.t("server_form.time");
-    options.push(
-      shown.line(At::Time, &form.places.time, &label, &form.time.text, None, |time| {
-        time.id("server-time")
-      }),
-    );
+    let time = shown.line(At::Time, &form.places.time, &label, &form.time.text, None, |time| {
+      time.id("server-time")
+    });
+    options.push(("time", time));
     options
   }
 
   /// What it says belongs to no field, and above the buttons it is seen however far the fields are scrolled.
-  fn footer(&self, shown: &Shown, stays: bool, buttons: Row) -> Column {
-    Column::new()
-      .width(Dimension::Pct(100.0))
-      .spacing(Space::Lg)
-      .with_children(self.says(shown, stays))
-      // With a key: a line that comes above them would else take their place, and the focus would be lost.
-      .child(buttons.key("buttons").width(Dimension::Pct(100.0)))
+  fn footer(&self, shown: &Shown, stays: bool, buttons: Row) -> ComeAndGo {
+    come_and_go("footer")
+      .gap(Space::Lg)
+      .rows(self.says(shown, stays))
+      .row("buttons", buttons.width(Dimension::Pct(100.0)))
   }
 
-  fn says(&self, shown: &Shown, stays: bool) -> Option<Element> {
+  fn says(&self, shown: &Shown, stays: bool) -> Option<(&'static str, Element)> {
     if let Some(refusal) = shown.says(&At::Nowhere) {
-      return Some(refused(&refusal).id("server-refused").into());
+      return Some(("refused", refused(&refusal).id("server-refused").into()));
     }
     let saved = self.trying.saved.get().filter(|_| stays)?;
     let name = written_out(&saved.server.name);
     let stays = shown.words.t_args("server_form.stays", [("name", name)]);
-    Some(says(&stays).id("server-stays").into())
+    Some(("stays", says(&stays).id("server-stays").into()))
   }
 
   fn leaves(&self, opened: &Opened, stays: bool, words: &Words) -> Button {
@@ -491,6 +507,7 @@ impl Shown {
 }
 
 fn placed(key: &str, place: &ElementRef, what: impl Into<Element>) -> Element {
+  let what = grows("what", what);
   Column::new().key(key).ref_element(place.clone()).child(what).into()
 }
 

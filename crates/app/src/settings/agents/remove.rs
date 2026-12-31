@@ -7,16 +7,18 @@ use lurq::node::Element;
 use simpleharness_link::settings::{AgentKind, Change, deepseek};
 use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::controls::{main, quiet};
-use simpleharness_ui::dialog::{buttons, question, refused, says};
+use simpleharness_ui::dialog::{buttons, question, says};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::come_and_go;
 use simpleharness_ui::rows::{Entry, card, row};
+use simpleharness_ui::theme::Space;
 use simpleharness_ui::words::{agent_symbol, in_one_line};
 
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::Known;
 use crate::place::Opened;
-use crate::settings::choice::ask_and_wait;
+use crate::settings::choice::{ask_and_wait, refused};
 
 #[derive(Clone, PartialEq)]
 struct Going {
@@ -140,10 +142,14 @@ impl Component for RemoveAccount {
     };
     question(ctx, &opened, &words.t("agents.remove.title"))
       .id("remove-account")
-      .children(shown)
-      .children(what_goes)
-      .children(api)
-      .children(refusal.map(|refusal| refused(&words.told(&refusal.told))))
+      .child(
+        come_and_go("body")
+          .gap(Space::Lg)
+          .row_if("shown", shown)
+          .row_if("what-goes", what_goes)
+          .row_if("api", api)
+          .row_if("refused", refused(&words, refusal)),
+      )
       .footer(buttons([remove, cancel]))
   }
 }

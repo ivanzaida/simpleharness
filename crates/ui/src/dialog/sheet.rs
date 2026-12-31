@@ -5,16 +5,19 @@ use std::sync::{Arc, Mutex, PoisonError};
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FocusHandle};
 use lurq::app::events::MouseEvent;
+use lurq::app::window::WindowHandle;
 use lurq::components::{Column, Row, ScrollVertical};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use lurq::node::padding::Padding;
 use lurq::ui::{DialogPart, DialogView, Length};
 
 use crate::controls::{focus, icon_button};
 use crate::keys::Keys;
+use crate::motion::before_the_dark;
 use crate::signals::set;
 use crate::theme::Space;
 
@@ -131,26 +134,33 @@ impl Component for Cross {
 
 struct Ground {
   keys: Keys,
+  window: Option<WindowHandle>,
 }
 
 impl Component for Ground {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    Self { keys: Keys::of(ctx) }
+    Self {
+      keys: Keys::of(ctx),
+      window: ctx.use_context(),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let keys = self.keys.clone();
-    Column::new()
+    // As much is left free below as the bar takes above, so that the panel stands in the middle of the window.
+    let bar = self.window.as_ref().map_or(0.0, WindowHandle::title_bar_inset);
+    let ground = Column::new()
       .size(ALL, ALL)
       .align_items(Alignment::Center)
       .justify(Justify::Center)
-      .padding(Space::Section)
+      .padding(Padding::all(Space::Section).bottom(Space::Section.px() + bar))
       // Without it a press beside the dialog, or on a text in it, takes the focus out of the dialog.
       .focusable(false)
       .on_mouse_down(move |event: MouseEvent| keys.pressed(&event, &[]))
-      .with_children(ctx.children().to_vec())
+      .with_children(ctx.children().to_vec());
+    before_the_dark(ground)
   }
 }
 
