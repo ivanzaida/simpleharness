@@ -263,6 +263,7 @@ fn of_chat(screen: &Screen<'_>) -> Arc<OfChat> {
   screen.desk.pages.of(&chat)
 }
 
+#[cfg(windows)]
 pub use system::processes_in as lines_of_processes_in;
 
 pub fn processes_in(folder: &Path) -> usize {
