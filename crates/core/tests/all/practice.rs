@@ -1375,6 +1375,40 @@ async fn practice_gives_two_tasks_away_at_once() {
 }
 
 #[tokio::test]
+async fn practice_says_which_of_two_helpers_still_works_when_it_is_steered() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let (chat, account) = (chatting.chat, chatting.account.clone());
+  chatting.say("pair").await;
+  let named = |screen: &Screen, wanted: &str| {
+    helped(&screen.open[&chat])
+      .into_iter()
+      .find_map(|news| match news.what {
+        HelperNews::Begun { name, .. } if name == wanted => Some(news.helper),
+        _ => None,
+      })
+  };
+  let is_over = |screen: &Screen, name: &str| {
+    named(screen, name).is_some_and(|helper| end_of(&screen.open[&chat], helper).is_some())
+  };
+  chatting
+    .screen
+    .until(|screen| named(screen, "times").is_some() && is_over(screen, "import"))
+    .await;
+  chatting
+    .screen
+    .done(screen::steer(chat, &account, "Leave out the README."))
+    .await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert!(!is_over(&chatting.screen, "times"));
+  let text = chatting.text();
+  assert!(
+    text.ends_with("1 of 2 are done with it: `import` is done, `times` still works."),
+    "{text}"
+  );
+}
+
+#[tokio::test]
 async fn practice_has_its_work_reviewed_by_one_that_only_reads() {
   let practice = Practice::new().await;
   let mut chatting = practice.chat(Some(Mode::Write)).await;
