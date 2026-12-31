@@ -815,11 +815,11 @@ async fn script_may_do_everything_again_once_the_plan_was_closed_and_nobody_wait
   let office = Office::new(&[]).await;
   write(&office, "tidy", &script(TIDY, WRITES));
   let waits = here(
-    "await project.run('cmd', ['/c', 'wait.cmd']);\nconst { args } = app;\n",
+    "await project.run('cmd', ['/c', '.\\\\wait.cmd']);\nconst { args } = app;\n",
     "await project.run('sh', ['wait.cmd']);\nconst { args } = app;\n",
   );
   let uses = here(
-    "project: { write: ['out.txt'], run: ['cmd /c wait.cmd'] }",
+    "project: { write: ['out.txt'], run: ['cmd /c .\\\\wait.cmd'] }",
     "project: { write: ['out.txt'], run: ['sh wait.cmd'] }",
   );
   write(&office, "waits", &script(uses, &(waits.to_owned() + WRITES)));
