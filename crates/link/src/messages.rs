@@ -281,20 +281,25 @@ pub enum Ask {
     waiting: u64,
   },
   /// Gives back what was taken out, to its place and as it was. Not sent is what was not sent before, or was stopped
-  /// meanwhile with all that waits.
+  /// meanwhile with all that waits. A window that has lost the answer asks again with the same `once`, and whatever has become of
+  /// the message since then stays: [`Reply::WentBackBefore`]. One from before there was `once` leaves it out.
   PutBack {
     chat: ChatId,
     waiting: u64,
     message: Message,
     with: With,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    once: Option<u64>,
   },
   /// As [`Ask::PutBack`], of one that the person has changed: then `with` counts as well. It is no more sent by this than it was
-  /// before.
+  /// before. Asked again, it is refused again if it was.
   PutBackChanged {
     chat: ChatId,
     waiting: u64,
     message: Message,
     with: With,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    once: Option<u64>,
   },
   /// If an agent works, one for it comes to the front. One for another, or with a command, is the next after this turn.
   /// Otherwise its turn begins at once, and this is refused like [`Ask::Say`]. Nothing happens if it does not wait any more.
@@ -575,6 +580,8 @@ pub enum Reply {
   TookOut(Option<TakenOut>),
   /// Instead of [`Reply::TookOut`].
   AgentHasIt,
+  /// Only to a question with `once`. The message need not wait any more: another window can have taken it since then.
+  WentBackBefore,
   /// `false` if none could go.
   SentFirst(bool),
   /// Those that stay come first.

@@ -609,36 +609,40 @@ impl Work {
         waiting,
         mut message,
         with,
+        once,
       } => {
         says_something(&message)?;
         let chat = chats.chat(chat).await?;
+        if chat.went_back(once).await.is_some() {
+          return Ok(Reply::WentBackBefore);
+        }
         prepare_to_wait(&mut message, &CancellationToken::new()).await?;
         let by = match chat.taken_out(waiting) {
           Some(by) => by,
           None => begun(&settings.now(), &with)?,
         };
-        chat.put_back(waiting, message, by).await?;
+        chat.put_back_once(waiting, once, message, by).await?;
       }
       Ask::PutBackChanged {
         chat: id,
         waiting,
         mut message,
         with,
+        once,
       } => {
         let chat = chats.chat(id).await?;
+        if let Some(answer) = chat.went_back(once).await {
+          return answer.map(|()| Reply::WentBackBefore);
+        }
         let ready = async {
           says_something(&message)?;
           self.can_be_used(id, &message).await?;
           prepare_message(&mut message, &CancellationToken::new()).await?;
           begun(&settings.now(), &with)
         };
-        match ready.await {
-          Ok(by) => chat.put_back(waiting, message, by).await?,
-          Err(refusal) => {
-            chat.put_back_as_it_was(waiting, self.windows.number(window)).await?;
-            return Err(refusal);
-          }
-        }
+        let changed = ready.await.map(|by| (message, by));
+        let holder = self.windows.number(window);
+        chat.put_back_changed(waiting, once, holder, changed).await??;
       }
       Ask::SendNow { chat, waiting } => {
         let door = self.rooms.door_to_begin(chat).await?;

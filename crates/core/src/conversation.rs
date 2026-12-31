@@ -95,7 +95,7 @@ pub(crate) use servers::{Moved, TABLES as SERVERS};
 pub(crate) use suggestion::TABLES as SUGGESTIONS;
 pub use suggestion::{Spent, SuggestionDue};
 pub(crate) use turns::TABLES as TURNS;
-pub(crate) use waiting::{TABLES as WAITING, size};
+pub(crate) use waiting::{ENTERED, TABLES as WAITING, size};
 pub use watch::Watch;
 pub(crate) use woken::TABLES as UNTOLD;
 pub(crate) use woken::asking::Answered;
@@ -551,21 +551,28 @@ impl Chat {
   /// Comes back when the message is saved, and the turn goes on by itself. If only saving it fails, that is no error
   /// here: the turn then fails, and can be tried again.
   pub async fn say(&self, message: Message, by: Answerer) -> Result<(), ChatError> {
-    self.say_at(message, by, None).await
+    self.say_at(message, by, None, None).await
   }
 
-  pub async fn say_at(&self, message: Message, by: Answerer, thinking_since: Option<u64>) -> Result<(), ChatError> {
+  /// `place` is of a message that somebody has taken out and sends with this one.
+  pub async fn say_at(
+    &self,
+    message: Message,
+    by: Answerer,
+    thinking_since: Option<u64>,
+    place: Option<u64>,
+  ) -> Result<(), ChatError> {
     self
-      .begin(Some(New::said(message, thinking_since)), by, Reason::Person)
+      .begin(Some(New::said(message, thinking_since)), place, by, Reason::Person)
       .await
       .map(drop)
   }
 
   pub async fn try_again(&self, by: Answerer) -> Result<(), ChatError> {
-    self.begin(None, by, Reason::TryAgain).await.map(drop)
+    self.begin(None, None, by, Reason::TryAgain).await.map(drop)
   }
 
-  async fn begin(&self, said: Option<New>, by: Answerer, reason: Reason) -> Result<u64, ChatError> {
+  async fn begin(&self, said: Option<New>, place: Option<u64>, by: Answerer, reason: Reason) -> Result<u64, ChatError> {
     let begun = self.shared.change(|state| {
       state.can_begin()?;
       match (&said, state.outcome) {
@@ -578,7 +585,10 @@ impl Chat {
       state.tell_first(&by.name);
       let thinking_since = said.and_then(|mut said| {
         let since = said.thinking_since.take();
-        state.append(said);
+        let entry = state.append(said);
+        if let Some(place) = place {
+          state.is_sent_as(place, entry);
+        }
         since
       });
       Ok(self.begin_turn(state, by, reason, thinking_since))
@@ -673,12 +683,35 @@ impl Chat {
   }
 
   pub async fn put_back(&self, waiting: u64, message: Message, by: Begun) -> Result<(), ChatError> {
-    self.shared.put_back(waiting, message, by).await
+    self.shared.put_back(waiting, None, message, by).await
   }
 
-  /// Only one that this window has got with [`Self::take_into_box`] and has not given back.
-  pub async fn put_back_as_it_was(&self, waiting: u64, window: u64) -> Result<(), ChatError> {
-    self.shared.put_back_as_it_was(waiting, window).await
+  /// As [`Self::put_back`], but nothing happens if [`Self::went_back`] knows `once`.
+  pub async fn put_back_once(
+    &self,
+    waiting: u64,
+    once: Option<u64>,
+    message: Message,
+    by: Begun,
+  ) -> Result<(), ChatError> {
+    self.shared.put_back(waiting, once, message, by).await
+  }
+
+  /// What somebody was told who has put a message back with this `once`, for a connection that broke off can have kept it from them.
+  pub async fn went_back(&self, once: Option<u64>) -> Option<Result<(), Refusal>> {
+    self.shared.went_back(once).await
+  }
+
+  /// If the change is refused, it is back as it was, but only if this window has got it with [`Self::take_into_box`] and has not
+  /// given it back.
+  pub async fn put_back_changed(
+    &self,
+    waiting: u64,
+    once: Option<u64>,
+    window: u64,
+    changed: Result<(Message, Begun), Refusal>,
+  ) -> Result<Result<(), Refusal>, ChatError> {
+    self.shared.put_back_changed(waiting, once, window, changed).await
   }
 
   /// `true` if nobody works in the chat, so that somebody has to begin its turn now, as after [`Self::follows`].
