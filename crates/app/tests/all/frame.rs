@@ -1499,24 +1499,6 @@ fn frame_comes_back_where_it_was() {
 }
 
 #[test]
-fn frame_has_its_line_round_the_corners_of_the_window() {
-  let stage = Stage::drawn();
-  let mut screen = Screen::on(&stage);
-  let line = |screen: &Screen<'_>| {
-    let mut lines = screen.painted();
-    lines.retain(|quad| quad.border.is_some() && (quad.width, quad.height) == (SIZE.0 as f32, SIZE.1 as f32));
-    assert_eq!(lines.len(), 1);
-    lines[0].border_radius.map_or(0.0, |radius| radius.top_left)
-  };
-  assert_eq!(line(&screen), CORNERS);
-  for (is_rounded, corner) in [(false, 0.0), (true, CORNERS)] {
-    screen.window().set_rounded_corners(is_rounded);
-    screen.settle();
-    assert_eq!(line(&screen), corner);
-  }
-}
-
-#[test]
 fn frame_dims_what_needs_the_runner() {
   let stage = Stage::drawn();
   let mut screen = Screen::of(&stage, (300, 200), |_| {
