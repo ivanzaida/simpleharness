@@ -2588,6 +2588,7 @@ fn breaks_off_before_the_answer(is_refused: bool, got_it: GotIt, crashes: bool) 
   }
   is_only_in_one_place(&mut screen, &case);
 
+  stage.reach(Reach::Waits);
   if crashes {
     stage.crash();
   } else {
@@ -2596,6 +2597,7 @@ fn breaks_off_before_the_answer(is_refused: bool, got_it: GotIt, crashes: bool) 
   drop((answer, news));
   screen.until("the runner is gone", |screen| !screen.desk.known.is_there());
   is_only_in_one_place(&mut screen, &case);
+  stage.reach(Reach::Works);
   screen.until("the runner is there again", |screen| {
     is_only_in_one_place(screen, &case);
     screen.desk.known.is_there()
