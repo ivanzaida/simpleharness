@@ -5,7 +5,7 @@ use serde_json::Value;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::step::State;
 
-use super::words::{one_line, said, text, wanted};
+use super::words::{agent_of_helper, one_line, said, text, wanted};
 use super::{Call, sum};
 use crate::story::{Brought, Did, Line, Opens, Outcome, Says, Step, Word};
 
@@ -37,6 +37,8 @@ fn same(path: &str) -> String {
 #[derive(Default)]
 pub struct Summary {
   steps: usize,
+  helpers: usize,
+  helped_by: Vec<Word>,
   edits: HashSet<String>,
   commands: usize,
   files: HashSet<String>,
@@ -47,6 +49,8 @@ pub struct Summary {
   servers: Vec<String>,
   lines: Option<Lines>,
   millis: u64,
+  /// From the beginning of the first to the end of the last.
+  span: Option<(u64, u64)>,
   failed: usize,
   last_back: u64,
   last_failed: bool,
@@ -75,11 +79,21 @@ impl Call {
     (!server.is_empty() && !tool.is_empty()).then_some(server)
   }
 
+  fn span(&self) -> (u64, u64) {
+    let back = self.back.as_ref().map(|(at, _)| *at);
+    let (since, until) = match &self.handed {
+      Some(handed) => (handed.since, handed.over.as_ref().map(|(at, _)| *at).or(back)),
+      None => (self.since(), back),
+    };
+    (since, until.unwrap_or(since).max(since))
+  }
+
   pub fn same_tool(&self, other: &Call) -> bool {
     if self.looks.is_some() && other.looks.is_some() {
       return true;
     }
     self.tool_name() == other.tool_name()
+      && !self.is("delegate")
       && (!matches!(&*self.tool, "list_mcp_resources" | "read_mcp_resource") || self.server() == other.server())
       && (!self.is("use_command") || self.arguments.get("name") == other.arguments.get("name"))
       && (!self.is("run_command") || self.arguments.get("command") == other.arguments.get("command"))
@@ -99,7 +113,7 @@ impl Summary {
   }
 
   fn only_looks(&self) -> bool {
-    self.edits.is_empty() && self.commands == 0 && self.other == 0 && self.servers.is_empty()
+    self.helpers == 0 && self.edits.is_empty() && self.commands == 0 && self.other == 0 && self.servers.is_empty()
   }
 
   pub fn only_reads(&self) -> bool {
@@ -131,6 +145,9 @@ impl Summary {
     };
     let elapsed = after.or_else(|| call.back.as_ref().map(|(at, _)| at.saturating_sub(call.since())));
     self.millis = self.millis.saturating_add(elapsed.unwrap_or_default());
+    let (since, until) = call.span();
+    let (first, last) = self.span.unwrap_or((since, until));
+    self.span = Some((first.min(since), last.max(until)));
     match &call.looks {
       Some(Looks::At(file)) => _ = self.files.insert(file.clone()),
       Some(Looks::Into(folder)) => _ = self.folders.insert(folder.clone()),
@@ -145,6 +162,13 @@ impl Summary {
           } else {
             self.edits.extend(paths.iter().map(|(path, _)| same(path)));
           }
+        }
+      }
+      None if call.is("delegate") => {
+        self.helpers += 1;
+        let agent = agent_of_helper(call);
+        if !self.helped_by.contains(&agent) {
+          self.helped_by.push(agent);
         }
       }
       None if call.is("run_command") => self.commands += 1,
@@ -164,9 +188,17 @@ impl Summary {
   fn did(&self) -> Did {
     let mut counts = Vec::new();
     let mut key = "steps.group.used";
+    if self.helpers > 0 {
+      key = "steps.group.delegated";
+      counts.push(("steps.counts.tasks", self.helpers));
+    }
     if !self.edits.is_empty() {
-      key = "steps.group.edited";
-      counts.push(("steps.counts.files", self.edits.len()));
+      if counts.is_empty() {
+        key = "steps.group.edited";
+        counts.push(("steps.counts.files", self.edits.len()));
+      } else {
+        counts.push(("steps.counts.edited", self.edits.len()));
+      }
     }
     if self.commands > 0 {
       if counts.is_empty() {
@@ -213,19 +245,32 @@ impl Summary {
         self.other,
       ));
     }
+    let mut places = Vec::new();
+    if let [agent] = &*self.helped_by {
+      places.push(("tasks", Word::Counts(vec![counts.remove(0)])));
+      places.push(("agent", agent.clone()));
+      key = match counts.is_empty() {
+        true => "steps.group.delegated_to",
+        false => "steps.group.delegated_to_and",
+      };
+    }
+    places.push(("what", Word::Counts(counts)));
+    places.push(("servers", Word::Servers(self.servers.clone())));
     Did {
       key,
       key_of_helper: key,
-      places: vec![
-        ("what", Word::Counts(counts)),
-        ("servers", Word::Servers(self.servers.clone())),
-      ],
+      places,
       has_chat: false,
     }
   }
 
   pub fn step(&self, inside: Arc<[Arc<Line>]>, repeated: Option<(&Call, &Step)>) -> Step {
-    let after = (self.millis > 0).then_some(self.millis);
+    // Helpers work at the same time, so a sum would say more than has passed.
+    let millis = match self.span {
+      Some((since, until)) if self.helpers > 0 => until.saturating_sub(since),
+      _ => self.millis,
+    };
+    let after = (millis > 0).then_some(millis);
     let (state, mut result) = if self.last_failed {
       (State::Failed { after }, vec![Outcome::StepsFailed(self.failed)])
     } else if let Some(result) = &self.stopped {

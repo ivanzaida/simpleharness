@@ -4,6 +4,7 @@ use std::sync::Arc;
 use simpleharness_ui::step::State;
 
 use crate::story::lines::lane::{Item, What};
+use crate::story::steps::Call;
 use crate::story::steps::explored::Summary;
 use crate::story::{Key, Line, Made, Opens, Says, Step};
 
@@ -29,7 +30,9 @@ impl Kind {
   fn joins_over(self, between: &[Item]) -> bool {
     match self {
       Self::Steps => true,
-      Self::Text => between.iter().all(|item| item.kind != Self::KeepsTextsApart),
+      Self::Text => between
+        .iter()
+        .all(|item| matches!(item.kind, Self::Hidden | Self::Text)),
       _ => false,
     }
   }
@@ -110,7 +113,10 @@ impl Rows {
 
   pub fn has_steps_to_hold(&self, items: &[Item]) -> bool {
     let mut held = self.0[self.begins_anew(items)..].iter();
-    held.any(|row| row.kind == Kind::Steps && row.items.iter().any(|at| items[*at].step().is_some()))
+    held.any(|row| {
+      let steps = || row.items.iter().filter_map(|at| items[*at].step());
+      row.kind == Kind::Steps && steps().next().is_some() && !is_one_helper(steps())
+    })
   }
 
   fn begins_anew(&self, items: &[Item]) -> usize {
@@ -261,7 +267,10 @@ impl Row {
       self.thoughts_beside = thoughts.len();
       return;
     };
-    let inside = match self.is_held {
+    let is_one_helper = is_one_helper(steps.iter().filter_map(|at| items[*at].step()));
+    let is_held = self.is_held && !is_one_helper;
+    let inside = match is_held {
+      _ if is_one_helper => 0,
       true => thoughts.len().saturating_sub(self.thoughts_beside.max(1)),
       false => thoughts.partition_point(|at| at < last),
     };
@@ -272,7 +281,10 @@ impl Row {
       Some((call, _)) => call.came_back.unwrap_or(u64::MAX),
       None => items[*at].number,
     });
-    if self.is_held {
+    if is_one_helper {
+      self.thoughts_beside = outside.len();
+    }
+    if is_held {
       let began = steps.iter().filter_map(|at| Some(items[*at].step()?.0.since()));
       self.made = Some(Made {
         steps: steps.len(),
@@ -293,6 +305,11 @@ impl Row {
     self.lines.extend(below.iter().filter_map(line));
     self.lines.extend(plans.iter().filter_map(line));
   }
+}
+
+fn is_one_helper<'i>(mut steps: impl Iterator<Item = (&'i Call, &'i Step)>) -> bool {
+  let first = steps.next();
+  first.is_some_and(|(call, _)| call.is("delegate")) && steps.next().is_none()
 }
 
 fn text(row: &Row, items: &[Item]) -> Line {

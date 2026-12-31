@@ -630,12 +630,14 @@ What the screens share:
     folded line names it, "Read the output of `npm run dev` 3 times", and opens straight into each reading if nothing came between
     them. The only step of the line at work, while it runs, is said by that line already: opened, it has its command and output right
     below it, and no line of its own in between.
-  - Never put together are a question, a plan, a helper, a pipeline and a command in the background: each stands alone and
-    divides the steps around it. To read the output of that command is a step like any other.
-  - Decided, not built: helpers that are done do not fill the chat. From the second on they fold into one grey line, with the steps
-    between them: "Delegated 12 tasks to Codex, explored 8 files 1 min 4 s". Opened, it has each of them as a line of its own, which
-    opens as it does now. One that still works, waits for you, has failed or was stopped keeps its own line and is always seen. What is
-    done folds up to the first that still works, so that nothing moves among those that do.
+  - Never put together are a question, a plan, a pipeline, a command in the background and a helper that is not done: each stands
+    alone and divides the steps around it. To read the output of that command is a step like any other.
+  - Helpers that are done do not fill the chat. They fold into the grey line of the steps around them, which begins with them:
+    "Delegated 12 tasks to Codex, explored 8 files 1 min 4 s", or "Delegated 12 tasks" if they were given to several agents. Its time
+    goes from the beginning of the first to the end of the last, for they work at the same time. Opened, it has each of them as a line of
+    its own, which leads to its work. A single one without steps beside it keeps its line. One that still works, waits for you, has
+    failed or was stopped keeps its own line, is always seen and divides what is done above it from what is done below. Once it is done,
+    it goes in as well and both sides become one line, open if one of them was. One in the background keeps "Started" until it is done.
 - A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
   with the exit code if that was not 0, and the time; or the line that it has printed. A click opens its output. The agent goes on below
   it under its name.
@@ -814,7 +816,7 @@ What the screens share:
     if need be with room above the first line or below the last until more comes or you scroll.
   - A thought that you have opened in a line of its own opens no other line. When it goes into a folded one, that one stays folded,
     and the thought keeps its own line with its words next to it until you open the other.
-  - What always stands alone, such as a helper or a command in the background, has its line above this one. It is not counted, and
+  - What always stands alone, such as a helper at work or a command in the background, has its line above this one. It is not counted, and
     the count goes on over it.
   - While a question or an approval waits and nothing else runs, the steps so far are in the grey line above it, and in
     the line at work again afterwards, open only if you have opened the grey line meanwhile.
