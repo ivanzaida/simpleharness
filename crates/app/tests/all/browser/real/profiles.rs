@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use simpleharness::web::rules::profile_of_project;
 
 use super::*;
-use crate::browser::beside;
+use crate::browser::{beside, closes_all};
 use crate::support::scene::{FERRY_TIMES, HEIC};
 
 fn kept_in(folder: &Folder) -> PathBuf {
@@ -14,7 +14,7 @@ fn kept_in(folder: &Folder) -> PathBuf {
 fn of_chats(folder: &Folder) -> Vec<String> {
   let all = fs::read_dir(kept_in(folder)).into_iter().flatten().flatten();
   let names = all.filter_map(|entry| entry.file_name().into_string().ok());
-  names.filter(|name| name.starts_with("k-chat-")).collect()
+  names.filter(|name| name.starts_with("WV2Profile_k-chat-")).collect()
 }
 
 impl Window<'_> {
@@ -39,12 +39,7 @@ fn browser_real_sign_in_is_kept_for_a_chat_and_goes_with_it() {
     title(screen) == "Signed in as Kim"
   });
   window.shows(&berths("beside"), "Signed in as Kim");
-  while let Some(tab) = window.screen.ids("browser-close-").first().cloned() {
-    window.screen.click(&tab);
-    window.screen.settle();
-  }
-  window.screen.click("browser-close");
-  window.screen.settle();
+  closes_all(&mut window.screen);
   assert_eq!(window.tabs(), 0);
   window.shows(&berths("closed"), "Signed in as Kim");
   window.screen.open(HEIC);
@@ -94,7 +89,7 @@ fn browser_real_profiles_of_projects_are_removed() {
     "project-of-one-that-is-gone".to_owned(),
     "chat-0".to_owned(),
   ];
-  let old = old.map(|name| kept_in(&folder).join(format!("k-{name}")));
+  let old = old.map(|name| kept_in(&folder).join(format!("WV2Profile_k-{name}")));
   for old in &old {
     fs::create_dir_all(old.join("Network")).unwrap();
     fs::write(old.join("Network").join("Cookies"), "who=kim").unwrap();

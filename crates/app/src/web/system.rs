@@ -45,10 +45,10 @@ use crate::web::{Act, Aim, Asked, NotDone, OnWindow, Opened, Page, Read, Reading
 const WITHOUT_PAGES: Duration = Duration::from_secs(5 * 60);
 /// Of the addresses that the browser tells while it loads, each is looked at as it comes, and none is kept.
 const LONGEST_ADDRESS: usize = 4096;
-/// WebView2 makes it in the folder that it is given, and has a folder for each profile in it. `lurq_browser` puts the letter before
-/// the name of one that is kept.
+/// WebView2 makes it in the folder that it is given, and in it `WV2Profile_` and the name for each profile. `lurq_browser` puts the
+/// `k-` before the name of one that is kept.
 const OF_WEBVIEW2: &str = "EBWebView";
-const KEPT: &str = "k-";
+const KEPT: &str = "WV2Profile_k-";
 
 pub struct Browser(Arc<Inner>);
 

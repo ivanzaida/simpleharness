@@ -68,6 +68,15 @@ fn beside(screen: &mut Screen<'_>, address: &str) {
   screen.settle();
 }
 
+fn closes_all(screen: &mut Screen<'_>) {
+  let pages = screen.desk.pages.clone();
+  let chat = screen.desk.known.shown().get_untracked();
+  for tab in pages.of(&chat).tabs().get_untracked().iter() {
+    assert!(pages.closes_unless_it_is_used(&chat, tab.number, false));
+  }
+  screen.settle();
+}
+
 fn parsed(address: &str) -> Url {
   Url::parse(address).unwrap()
 }
@@ -721,10 +730,10 @@ fn browser_has_the_pages_of_each_chat_apart() {
   assert!(!screen.is_there("browser") && !screen.is_there("played-page"));
   beside(&mut screen, TIMES);
   assert_eq!(addresses(&stage), [TIMES, TIMES]);
-  let [of_csv, of_heic] = &stage.web().pages()[..] else {
+  let whose: Vec<_> = stage.web().pages().iter().map(|page| page.whose.clone()).collect();
+  let [of_csv, of_heic] = &whose[..] else {
     panic!("each chat has one")
   };
-  let (of_csv, of_heic) = (of_csv.whose.clone(), of_heic.whose.clone());
   assert_ne!(of_csv, of_heic, "at the same site as well");
   screen.open(CSV);
   screen.click("close-browser");
@@ -761,12 +770,7 @@ fn browser_has_one_profile_for_all_pages_of_a_chat() {
   assert_eq!(stage.web().last().whose, first);
   beside(&mut screen, OFFICE);
   assert_eq!(stage.web().last().whose, Whose::Yours);
-  while let Some(tab) = screen.ids("browser-close-").first().cloned() {
-    screen.click(&tab);
-    screen.settle();
-  }
-  screen.click("browser-close");
-  screen.settle();
+  closes_all(&mut screen);
   assert!(stage.web().pages().is_empty());
   // The window forgets a chat that nobody looks at any more.
   for _ in 0..2 {

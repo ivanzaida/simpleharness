@@ -57,10 +57,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       "URL Protocol",
     ],
   ),
-  (
-    "app/src/side/browser.rs",
-    &["Ctrl+Enter", "Ctrl+V", "Ctrl+Shift+V", "Shift+Insert", "Ctrl+X"],
-  ),
+  ("app/src/side/browser.rs", &["Ctrl+Enter"]),
   ("app/src/sidebar/project.rs", &["N", "S"]),
   (
     "app/src/start.rs",
@@ -82,7 +79,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ),
   ("app/src/web/agent/secrets.rs", &["Secrets"]),
   ("app/src/web/rules.rs", &["yours"]),
-  ("app/src/web/system.rs", &["Tab"]),
+  ("app/src/web/system.rs", &["EBWebView", "Tab"]),
   (
     "app/src/web/system/complaints/mac.rs",
     &["Uncaught: {first}{}", "the server responded with a status of {status}"],
