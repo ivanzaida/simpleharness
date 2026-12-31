@@ -104732,7 +104732,7 @@
                                   "content": "Worktrees"
                                 },
                                 "K1fJWB": {
-                                  "content": "Folders beside a project, each with a branch of its own. None goes by itself."
+                                  "content": "Extra folders of a project, each with a branch of its own. They stay until they are removed or their chat is deleted."
                                 },
                                 "GogO6": {
                                   "enabled": false
@@ -104772,6 +104772,41 @@
                                   "layout": "vertical",
                                   "padding": "$space-xs",
                                   "children": [
+                                    {
+                                      "id": "h2WqdO",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "route-cache Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "route-cache"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· Speed up route search",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "folder is gone",
+                                          "enabled": true
+                                        },
+                                        "fRPmH": {
+                                          "content": "Restore",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
                                     {
                                       "id": "mhtmu",
                                       "type": "ref",
@@ -104850,11 +104885,11 @@
                                           "content": "quoted-commas"
                                         },
                                         "Qx5cF": {
-                                          "content": "· helper tests in Last CSV row missing",
+                                          "content": "· helper “tests” in Last CSV row missing",
                                           "enabled": true
                                         },
                                         "bp4ui": {
-                                          "content": "2 commits",
+                                          "content": "2 commits, 1 file not committed",
                                           "enabled": true
                                         },
                                         "TmPjI": {
@@ -104889,41 +104924,6 @@
                                         },
                                         "bp4ui": {
                                           "content": "still working",
-                                          "enabled": true
-                                        },
-                                        "TmPjI": {
-                                          "enabled": true,
-                                          "width": 14,
-                                          "height": 14,
-                                          "icon": "ellipsis"
-                                        }
-                                      }
-                                    },
-                                    {
-                                      "id": "h2WqdO",
-                                      "type": "ref",
-                                      "ref": "MFwrd",
-                                      "name": "route-cache Row",
-                                      "width": "fill_container",
-                                      "height": 36,
-                                      "cornerRadius": "$radius-lg",
-                                      "descendants": {
-                                        "K3TEhL": {
-                                          "icon": "git-branch"
-                                        },
-                                        "Z0TLrJ": {
-                                          "content": "route-cache"
-                                        },
-                                        "Qx5cF": {
-                                          "content": "· Speed up route search",
-                                          "enabled": true
-                                        },
-                                        "bp4ui": {
-                                          "content": "folder is gone",
-                                          "enabled": true
-                                        },
-                                        "fRPmH": {
-                                          "content": "Restore",
                                           "enabled": true
                                         },
                                         "TmPjI": {
@@ -105164,7 +105164,7 @@
                                   "content": "Worktrees"
                                 },
                                 "K1fJWB": {
-                                  "content": "Folders beside a project, each with a branch of its own. None goes by itself."
+                                  "content": "Extra folders of a project, each with a branch of its own. They stay until they are removed or their chat is deleted."
                                 },
                                 "GogO6": {
                                   "enabled": false
@@ -105323,7 +105323,7 @@
                                   "content": "Worktrees"
                                 },
                                 "K1fJWB": {
-                                  "content": "Folders beside a project, each with a branch of its own. None goes by itself."
+                                  "content": "Extra folders of a project, each with a branch of its own. They stay until they are removed or their chat is deleted."
                                 },
                                 "GogO6": {
                                   "enabled": false
@@ -105363,6 +105363,41 @@
                                   "layout": "vertical",
                                   "padding": "$space-xs",
                                   "children": [
+                                    {
+                                      "id": "eN4HU",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "route-cache Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "route-cache"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Speed up route search"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "folder is gone"
+                                        },
+                                        "fRPmH": {
+                                          "enabled": true,
+                                          "content": "Restore"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
                                     {
                                       "id": "az2n0",
                                       "type": "ref",
@@ -105442,11 +105477,11 @@
                                         },
                                         "Qx5cF": {
                                           "enabled": true,
-                                          "content": "· helper tests in Last CSV row missing"
+                                          "content": "· helper “tests” in Last CSV row missing"
                                         },
                                         "bp4ui": {
                                           "enabled": true,
-                                          "content": "2 commits"
+                                          "content": "2 commits, 1 file not committed"
                                         },
                                         "TmPjI": {
                                           "enabled": true,
@@ -105481,41 +105516,6 @@
                                         "bp4ui": {
                                           "enabled": true,
                                           "content": "still working"
-                                        },
-                                        "TmPjI": {
-                                          "enabled": true,
-                                          "width": 14,
-                                          "height": 14,
-                                          "icon": "ellipsis"
-                                        }
-                                      }
-                                    },
-                                    {
-                                      "id": "eN4HU",
-                                      "type": "ref",
-                                      "ref": "MFwrd",
-                                      "name": "route-cache Row",
-                                      "width": "fill_container",
-                                      "height": 36,
-                                      "cornerRadius": "$radius-lg",
-                                      "descendants": {
-                                        "K3TEhL": {
-                                          "icon": "git-branch"
-                                        },
-                                        "Z0TLrJ": {
-                                          "content": "route-cache"
-                                        },
-                                        "Qx5cF": {
-                                          "enabled": true,
-                                          "content": "· Speed up route search"
-                                        },
-                                        "bp4ui": {
-                                          "enabled": true,
-                                          "content": "folder is gone"
-                                        },
-                                        "fRPmH": {
-                                          "enabled": true,
-                                          "content": "Restore"
                                         },
                                         "TmPjI": {
                                           "enabled": true,
@@ -105640,7 +105640,7 @@
               "type": "frame",
               "id": "o1rn6",
               "x": 1088,
-              "y": 264,
+              "y": 300,
               "name": "Worktree Menu Layer",
               "width": 200,
               "layout": "vertical",
@@ -105853,7 +105853,7 @@
                                   "content": "Worktrees"
                                 },
                                 "K1fJWB": {
-                                  "content": "Folders beside a project, each with a branch of its own. None goes by itself."
+                                  "content": "Extra folders of a project, each with a branch of its own. They stay until they are removed or their chat is deleted."
                                 },
                                 "GogO6": {
                                   "enabled": false
@@ -105893,6 +105893,41 @@
                                   "layout": "vertical",
                                   "padding": "$space-xs",
                                   "children": [
+                                    {
+                                      "id": "W86n9",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "route-cache Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "route-cache"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· Speed up route search",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "folder is gone",
+                                          "enabled": true
+                                        },
+                                        "fRPmH": {
+                                          "content": "Restore",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
                                     {
                                       "id": "gtOyr",
                                       "type": "ref",
@@ -106036,42 +106071,11 @@
                                           "content": "quoted-commas"
                                         },
                                         "Qx5cF": {
-                                          "content": "· helper tests in Last CSV row missing",
+                                          "content": "· helper “tests” in Last CSV row missing",
                                           "enabled": true
                                         },
                                         "bp4ui": {
-                                          "content": "2 commits",
-                                          "enabled": true
-                                        },
-                                        "TmPjI": {
-                                          "enabled": true,
-                                          "width": 14,
-                                          "height": 14,
-                                          "icon": "ellipsis"
-                                        }
-                                      }
-                                    },
-                                    {
-                                      "id": "q0iM84",
-                                      "type": "ref",
-                                      "ref": "MFwrd",
-                                      "name": "tide-tables Row",
-                                      "width": "fill_container",
-                                      "height": 36,
-                                      "cornerRadius": "$radius-lg",
-                                      "descendants": {
-                                        "K3TEhL": {
-                                          "icon": "git-branch"
-                                        },
-                                        "Z0TLrJ": {
-                                          "content": "tide-tables"
-                                        },
-                                        "Qx5cF": {
-                                          "content": "· Show the tides beside each crossing",
-                                          "enabled": true
-                                        },
-                                        "bp4ui": {
-                                          "content": "4 commits",
+                                          "content": "2 commits, 1 file not committed",
                                           "enabled": true
                                         },
                                         "TmPjI": {
@@ -106426,7 +106430,7 @@
                                   "content": "Worktrees"
                                 },
                                 "K1fJWB": {
-                                  "content": "Folders beside a project, each with a branch of its own. None goes by itself."
+                                  "content": "Extra folders of a project, each with a branch of its own. They stay until they are removed or their chat is deleted."
                                 },
                                 "GogO6": {
                                   "enabled": false
@@ -106466,6 +106470,41 @@
                                   "layout": "vertical",
                                   "padding": "$space-xs",
                                   "children": [
+                                    {
+                                      "id": "dZCRZ",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "route-cache Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "route-cache"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Speed up route search"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "folder is gone"
+                                        },
+                                        "fRPmH": {
+                                          "enabled": true,
+                                          "content": "Restore"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
                                     {
                                       "id": "mc26i",
                                       "type": "ref",
@@ -106545,11 +106584,11 @@
                                         },
                                         "Qx5cF": {
                                           "enabled": true,
-                                          "content": "· helper tests in Last CSV row missing"
+                                          "content": "· helper “tests” in Last CSV row missing"
                                         },
                                         "bp4ui": {
                                           "enabled": true,
-                                          "content": "2 commits"
+                                          "content": "2 commits, 1 file not committed"
                                         },
                                         "TmPjI": {
                                           "enabled": true,
@@ -106584,41 +106623,6 @@
                                         "bp4ui": {
                                           "enabled": true,
                                           "content": "still working"
-                                        },
-                                        "TmPjI": {
-                                          "enabled": true,
-                                          "width": 14,
-                                          "height": 14,
-                                          "icon": "ellipsis"
-                                        }
-                                      }
-                                    },
-                                    {
-                                      "id": "dZCRZ",
-                                      "type": "ref",
-                                      "ref": "MFwrd",
-                                      "name": "route-cache Row",
-                                      "width": "fill_container",
-                                      "height": 36,
-                                      "cornerRadius": "$radius-lg",
-                                      "descendants": {
-                                        "K3TEhL": {
-                                          "icon": "git-branch"
-                                        },
-                                        "Z0TLrJ": {
-                                          "content": "route-cache"
-                                        },
-                                        "Qx5cF": {
-                                          "enabled": true,
-                                          "content": "· Speed up route search"
-                                        },
-                                        "bp4ui": {
-                                          "enabled": true,
-                                          "content": "folder is gone"
-                                        },
-                                        "fRPmH": {
-                                          "enabled": true,
-                                          "content": "Restore"
                                         },
                                         "TmPjI": {
                                           "enabled": true,
@@ -106893,6 +106897,254 @@
                     },
                     "dqA5l/jSGPN": {
                       "content": "Cancel"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "ArQuS",
+          "x": 8080,
+          "y": 4900,
+          "name": "Item Worktree Menus",
+          "width": 784,
+          "layout": "vertical",
+          "gap": "$space-lg",
+          "children": [
+            {
+              "type": "text",
+              "id": "ll3Un",
+              "name": "Caption",
+              "width": "fill_container",
+              "fill": "$soft",
+              "fontFamily": "$font-ui",
+              "fontSize": "$size-caption",
+              "fontWeight": "$weight-regular",
+              "lineHeight": "$leading",
+              "content": "The menu of a worktree in the settings: while somebody works in it, when its folder is gone, and one that was made with git",
+              "textGrowth": "fixed-width"
+            },
+            {
+              "type": "frame",
+              "id": "UnAIo",
+              "name": "Menus",
+              "width": "fill_container",
+              "gap": "$space-lg",
+              "children": [
+                {
+                  "id": "WMZoo",
+                  "type": "ref",
+                  "ref": "Kgdsy",
+                  "name": "Menu Still Working",
+                  "width": 240,
+                  "descendants": {
+                    "b1Dblz": {
+                      "type": "frame",
+                      "id": "U5boxk",
+                      "name": "Menu Rows",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "children": [
+                        {
+                          "id": "YEuFg",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Open chat Row",
+                          "width": "fill_container",
+                          "fill": "$raised-2",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Open chat"
+                            }
+                          }
+                        },
+                        {
+                          "id": "CIh2r",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Open folder Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Open folder"
+                            }
+                          }
+                        },
+                        {
+                          "id": "UKkml",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Copy path Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Copy path"
+                            }
+                          }
+                        },
+                        {
+                          "id": "g9eHs",
+                          "type": "ref",
+                          "ref": "SeviN",
+                          "name": "Menu Divider",
+                          "width": "fill_container"
+                        },
+                        {
+                          "id": "d0gGQd",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Remove worktree Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Remove worktree",
+                              "opacity": 0.45
+                            },
+                            "bp4ui": {
+                              "content": "still working",
+                              "enabled": true
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "b7oSQ",
+                  "type": "ref",
+                  "ref": "Kgdsy",
+                  "name": "Menu Folder Gone",
+                  "width": 240,
+                  "descendants": {
+                    "b1Dblz": {
+                      "type": "frame",
+                      "id": "GASdF",
+                      "name": "Menu Rows",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "children": [
+                        {
+                          "id": "ZZQ7D",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Open chat Row",
+                          "width": "fill_container",
+                          "fill": "$raised-2",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Open chat"
+                            }
+                          }
+                        },
+                        {
+                          "id": "QSjPl",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Copy path Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Copy path"
+                            }
+                          }
+                        },
+                        {
+                          "id": "PzKZ9",
+                          "type": "ref",
+                          "ref": "SeviN",
+                          "name": "Menu Divider",
+                          "width": "fill_container"
+                        },
+                        {
+                          "id": "M7iFs9",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Restore Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Restore"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "AiRC0",
+                  "type": "ref",
+                  "ref": "Kgdsy",
+                  "name": "Menu Made with Git",
+                  "width": 240,
+                  "descendants": {
+                    "b1Dblz": {
+                      "type": "frame",
+                      "id": "miJSm",
+                      "name": "Menu Rows",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "children": [
+                        {
+                          "id": "OtbTG",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Open folder Row",
+                          "width": "fill_container",
+                          "fill": "$raised-2",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Open folder"
+                            }
+                          }
+                        },
+                        {
+                          "id": "jKYaB",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Copy path Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Copy path"
+                            }
+                          }
+                        }
+                      ]
                     }
                   }
                 }
@@ -229925,7 +230177,7 @@
                       "fontSize": "$size-caption",
                       "fontWeight": "$weight-regular",
                       "lineHeight": "$leading",
-                      "content": "Below the branch that the chat works on stand the worktrees that its agents have made beside it, each with the same menu. Three are named, the newest first, and one whose folder is gone before the others. Those of helpers stand in the card Helpers and in their pane",
+                      "content": "Below the branch that the chat works on stand the worktrees that its agents have made beside it, each with the same menu. Three are named, the newest first, and one whose folder is gone before the others. A helper in a worktree has the branch behind its name in the card Helpers, where its icon already says which agent it is",
                       "textGrowth": "fixed-width"
                     }
                   ]
@@ -231683,7 +231935,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "A chat that works in a worktree, a chat that has made some beside it or whose helpers have some, and a worktree alone. Those of a chat are said and named apart from what was said in it. Archiving a chat keeps its worktrees",
+                  "content": "A chat that works in a worktree, a chat whose agents or helpers have some, a chat with many, and a worktree alone. They are said and named apart from what was said in the chat. Of many three are named, and a long branch is cut before the name of a file is. Archiving a chat keeps its worktrees",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -231753,8 +232005,65 @@
                           "fontSize": "$size-label",
                           "fontWeight": "$weight-regular",
                           "lineHeight": "$leading",
-                          "content": "All that was said in it is gone for good, and the folder of its worktree is deleted, also what git ignores there, such as .env. Its 2 commits stay on the branch last-csv-row.",
+                          "content": "All that was said in it is gone for good.",
                           "textGrowth": "fixed-width"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "vOBmW",
+                          "name": "Worktrees Deleted",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "c60i2",
+                              "name": "Worktrees Heading",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "Its worktree is deleted too:",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "FFTCj",
+                              "name": "Worktrees Card",
+                              "width": "fill_container",
+                              "fill": "$raised",
+                              "cornerRadius": "$radius-xl",
+                              "layout": "vertical",
+                              "padding": "$space-xs",
+                              "children": [
+                                {
+                                  "id": "mGoO0",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "last-csv-row Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "git-branch"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "last-csv-row"
+                                    },
+                                    "Qx5cF": {
+                                      "enabled": false
+                                    },
+                                    "bp4ui": {
+                                      "content": "2 commits",
+                                      "enabled": true
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
                         },
                         {
                           "type": "frame",
@@ -231854,6 +232163,19 @@
                               ]
                             }
                           ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "d97sFA",
+                          "name": "Ignored Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "What git ignores there goes too, such as .env. Its 2 commits stay on the branch.",
+                          "textGrowth": "fixed-width"
                         }
                       ]
                     },
@@ -232088,6 +232410,317 @@
                         {
                           "type": "text",
                           "id": "RuI6Z",
+                          "name": "Ignored Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "What git ignores there goes too, such as .env. Commits that are merged nowhere stay on their branches.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "sniXz/eCKuh": {
+                      "content": "Delete"
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Cancel"
+                    }
+                  }
+                },
+                {
+                  "id": "X3NnI1",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Delete a Chat with many Worktrees",
+                  "width": 480,
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Delete this chat?"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "a5c293",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "pLD4r",
+                          "name": "Chat Card",
+                          "width": "fill_container",
+                          "fill": "$raised",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "padding": "$space-xs",
+                          "children": [
+                            {
+                              "id": "RQcpH",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Last CSV row missing Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "enabled": false
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Last CSV row missing"
+                                },
+                                "Qx5cF": {
+                                  "content": "· ferry-times",
+                                  "enabled": true
+                                },
+                                "bp4ui": {
+                                  "content": "2h",
+                                  "enabled": true
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "R4u5i",
+                          "name": "Said Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "All that was said in it is gone for good.",
+                          "textGrowth": "fixed-width"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "E2MOL",
+                          "name": "Worktrees Deleted",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "r1OAvK",
+                              "name": "Worktrees Heading",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "Its 7 worktrees are deleted too:",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "SLSnL",
+                              "name": "Worktrees Card",
+                              "width": "fill_container",
+                              "fill": "$raised",
+                              "cornerRadius": "$radius-xl",
+                              "layout": "vertical",
+                              "padding": "$space-xs",
+                              "children": [
+                                {
+                                  "id": "j2cJc8",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "skip-duplicate-imports Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "git-branch"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "skip-duplicate-imports-from-two-harb…"
+                                    },
+                                    "Qx5cF": {
+                                      "content": "· still working",
+                                      "enabled": false
+                                    },
+                                    "bp4ui": {
+                                      "content": "12 commits",
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "Y5cLaO",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "tide-tables Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "git-branch"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "tide-tables"
+                                    },
+                                    "Qx5cF": {
+                                      "content": "· still working",
+                                      "enabled": false
+                                    },
+                                    "bp4ui": {
+                                      "content": "4 commits",
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "d2j0dR",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "csv-crate Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "git-branch"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "csv-crate"
+                                    },
+                                    "bp4ui": {
+                                      "content": "merged",
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "Iv0lr",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Show more Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "chevron-down"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Show more"
+                                    },
+                                    "Qx5cF": {
+                                      "content": "· 4",
+                                      "enabled": true
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "wLEgp",
+                          "name": "Lost",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "T1C0E",
+                              "name": "Warning",
+                              "width": "fill_container",
+                              "fill": "$attention",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "151 files are not committed and will be lost:",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "ciHFu",
+                              "name": "Files Lost",
+                              "width": "fill_container",
+                              "fill": "$raised",
+                              "cornerRadius": "$radius-xl",
+                              "layout": "vertical",
+                              "padding": "$space-xs",
+                              "children": [
+                                {
+                                  "id": "scEJP",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "dedupe.rs Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "file"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "skip-duplicate-imports-f…: src/import/dedupe.rs"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "MqYU2",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "skip-duplicate-imports-f…: tests/two_harbours.rs Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "file"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "skip-duplicate-imports-f…: tests/two_harbours.rs"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "p94fP",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "tide-tables: src/tides.rs Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "file"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "tide-tables: src/tides.rs"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "LWWOx",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Show more Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "chevron-down"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Show more"
+                                    },
+                                    "Qx5cF": {
+                                      "content": "· 148",
+                                      "enabled": true
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "PKGbE",
                           "name": "Ignored Note",
                           "width": "fill_container",
                           "fill": "$soft",
@@ -234342,6 +234975,9 @@
                                 },
                                 "G4rslI/bp4ui": {
                                   "content": "2 files"
+                                },
+                                "fvKIw/Qx5cF": {
+                                  "content": "· quoted-commas"
                                 }
                               }
                             }
@@ -234719,6 +235355,9 @@
                                 },
                                 "G4rslI/bp4ui": {
                                   "content": "2 files"
+                                },
+                                "fvKIw/Qx5cF": {
+                                  "content": "· quoted-commas"
                                 }
                               }
                             }
@@ -234792,7 +235431,7 @@
                                   "enabled": true
                                 },
                                 "bp4ui": {
-                                  "content": "now",
+                                  "content": "1 command",
                                   "enabled": true
                                 }
                               }
@@ -234809,7 +235448,7 @@
                           "fontSize": "$size-label",
                           "fontWeight": "$weight-regular",
                           "lineHeight": "$leading",
-                          "content": "All that was said in it is gone for good.",
+                          "content": "All that was said in it is gone for good. The command in it is stopped.",
                           "textGrowth": "fixed-width"
                         },
                         {
@@ -234895,7 +235534,7 @@
                                       "content": "quoted-commas"
                                     },
                                     "Qx5cF": {
-                                      "content": "· of the helper tests",
+                                      "content": "· helper “tests”",
                                       "enabled": true
                                     },
                                     "bp4ui": {

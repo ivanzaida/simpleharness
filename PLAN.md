@@ -539,8 +539,10 @@ What the screens share:
   - Where a chat or its helpers have worktrees, the question names each with its commits, and every file that is not committed and would
     be lost, three of them and then "Show more". It says that what git ignores there goes too. Commits that are merged nowhere stay on
     their branches. Archiving a chat keeps its worktrees.
-    Drawn, not built: with more than the one it works in, "Its 3 worktrees are deleted too" stands apart from what was said in the chat,
-    above their names: those that its agents have made beside it, and those of its helpers with the name of the helper.
+    Drawn, not built: "Its worktree is deleted too", or "Its 3 worktrees are deleted too", stands apart from what was said in the chat,
+    above their names: the one it works in, those that its agents have made beside it, and those of its helpers with the name of the
+    helper. Three are named and then "Show more". Before a file stands its branch if there are several, and a long branch is cut before
+    the name of the file is.
   - If the open chat was archived or deleted, you are back where you were before it.
 - Where the window asks before it deletes, removes or closes something, the white button is one that does no harm, such as "Cancel".
   Removing a project in which nothing runs loses nothing, so there "Remove" is white. A chat in such a question has its state beside
@@ -556,8 +558,8 @@ What the screens share:
   - "Worktrees", drawn and not built, has those of all projects, for each project six at first and then "Show more". A line has the
     branch, the chat or the helper that it belongs to, and what is in it and nowhere else: "1 commit, 2 files not committed", or "merged",
     or "still working". Its menu has "Open chat", "Open folder", "Copy path" and "Remove worktree", which asks and names the files as
-    in the chat. One whose folder is gone has "Restore"; one that you have removed is not in the list. One that was made with git says
-    so, and has only its folder and its path.
+    in the chat, and is grey while somebody works in it. The newest stand first, but those whose folder is gone before them, with
+    "Restore"; one that you have removed is not in the list. One that was made with git says so, and has only its folder and its path.
 - Chat: one reading column. Your messages sit in a bubble, replies are plain text under the agent's name, and tool calls
   and delegated work are single quiet lines that open for details.
   - Under each of your messages, and under each reply once it has ended, a quiet row says when that was: "3 minutes ago", and
@@ -873,7 +875,8 @@ What the screens share:
   its menu.
   - Drawn, not built: below that branch stand the worktrees that agents of the chat have made beside it, "csv-crate · worktree", each with
     the same menu. Three are named, the newest first, but one whose folder is gone before the others, and then "Show more". The first
-    branch is always the one that the chat works on.
+    branch is always the one that the chat works on. A helper in a worktree has its branch behind its name in the card Helpers, in place
+    of its agent, which its icon shows.
 - Code wraps instead of scrolling sideways. A diff shows three lines around each change and folds the rest.
 - Code has five quiet colours by its language, in replies, files and changes. What a command prints keeps its own.
 - Side pane: stands beside the chat and holds what needs room, each thing in a tab. Opening something again leads to its tab. The step that
