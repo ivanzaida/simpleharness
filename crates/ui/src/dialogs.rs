@@ -1,3 +1,4 @@
+use std::marker::PhantomData;
 use std::mem;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -8,6 +9,7 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 
+use crate::motion::{Behind, Veils};
 use crate::signals::{Truth, set};
 
 pub trait Dialog: Clone + PartialEq + Send + Sync + 'static {
@@ -122,6 +124,7 @@ struct Inner<D> {
   drawn: Mutex<Open<D>>,
   open: Truth<Vec<Opened<D>>, Open<D>>,
   next: AtomicU64,
+  veils: Veils,
 }
 
 impl<D: Dialog> Default for Dialogs<D> {
@@ -136,6 +139,7 @@ impl<D: Dialog> Default for Dialogs<D> {
       drawn: Mutex::default(),
       open: Truth::new(Vec::new(), |open: &Vec<Opened<D>>| open.as_slice().into(), show),
       next: AtomicU64::new(1),
+      veils: Veils::default(),
     }))
   }
 }
@@ -207,6 +211,17 @@ impl<D: Dialog> Dialogs<D> {
     self.has(dialog) || is_in(&self.drawn(), dialog)
   }
 
+  pub(crate) fn veils(&self) -> &Veils {
+    &self.0.veils
+  }
+
+  /// Whether the dark behind them is on its way.
+  pub(crate) fn dim(&self, ctx: &Ctx, open: &[Opened<D>]) -> bool {
+    let dimming = open.iter().filter(|opened| opened.dialog.dims());
+    let dimming: Vec<_> = dimming.map(Opened::number).collect();
+    self.0.veils.follow(ctx, &dimming)
+  }
+
   fn drawn(&self) -> MutexGuard<'_, Open<D>> {
     self.0.drawn.lock().unwrap_or_else(PoisonError::into_inner)
   }
@@ -239,6 +254,29 @@ impl<D: Dialog> Component for Host<D> {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let open = self.dialogs.all().get();
     self.dialogs.drawn().clone_from(&open);
-    Column::new().with_children(open.iter().map(|opened| D::draw(ctx, opened.clone())))
+    self.dialogs.dim(ctx, &open);
+    Column::new().with_children(
+      open
+        .iter()
+        .map(|opened| Element::component_keyed::<Place<D>>(opened.number().to_string(), opened.clone())),
+    )
+  }
+}
+
+struct Place<D>(PhantomData<D>);
+
+impl<D: Dialog> Component for Place<D> {
+  type Props = Opened<D>;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let number = ctx.props::<Opened<D>>().number();
+    let veils = Dialogs::<D>::of(ctx).veils().clone();
+    ctx.provide(Behind { number, veils });
+    Self(PhantomData)
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let opened = ctx.props::<Opened<D>>().clone();
+    D::draw(ctx, opened)
   }
 }
