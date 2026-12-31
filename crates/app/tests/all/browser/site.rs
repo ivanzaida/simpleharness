@@ -304,6 +304,10 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>, may_close: impl Fn
       ("200 OK", fields(title, which))
     }
     "/asks" => ("200 OK", wishes(include_str!("asks.html"))),
+    "/boxless" => (
+      "200 OK",
+      include_str!("../../../../core/tests/all/browser/boxless.html").to_owned(),
+    ),
     "/import" => ("200 OK", wishes(include_str!("agents.html"))),
     "/leaky" => ("200 OK", LEAKY.to_owned()),
     "/kinds-of-field" => ("200 OK", KINDS_OF_FIELD.to_owned()),

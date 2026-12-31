@@ -285,6 +285,41 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
 }
 
 #[test]
+fn browser_real_agent_sees_and_presses_what_stands_in_elements_without_a_box() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/boxless"));
+  let expected = include_str!("../../../../../core/tests/all/browser/boxless.txt");
+  assert_eq!(real.look().trim(), expected.trim_end());
+  for words in [
+    "Edit",
+    "Save it",
+    "Deeper",
+    "Slotted",
+    "Whole card",
+    "Far below",
+    "In a box",
+  ] {
+    real.is_done(click(words));
+    let looked = real.look();
+    assert!(looked.contains(&format!("Pressed {words}\n")), "{words}: {looked}");
+  }
+  let shown = real.does(Does::Picture(Shot::Only(text("Far below"))));
+  assert!(matches!(shown, Ok(Said::Picture { .. })), "{shown:?}");
+  for hidden in 1..=10 {
+    let waits = real.does(Does::WaitForText {
+      text: format!("Gone {hidden}"),
+      is_there: true,
+      within: 100,
+    });
+    assert!(
+      matches!(&waits, Err(WhyNot::Failed(why)) if why.contains("is in the page, but hidden")),
+      "{hidden}: {waits:?}"
+    );
+  }
+}
+
+#[test]
 fn browser_real_agent_works_where_nobody_looks() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
