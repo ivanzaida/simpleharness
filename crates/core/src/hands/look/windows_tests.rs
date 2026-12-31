@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Gdi::UpdateWindow;
 use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
@@ -150,12 +151,17 @@ impl Looking {
     unsafe { CoIncrementMTAUsage() }.unwrap();
     let eyes = Eyes::new(limits).unwrap();
     let mut looking = Self { eyes, window };
+    looking.until_it_is_drawn();
+    looking
+  }
+
+  fn until_it_is_drawn(&mut self) {
     let began = Instant::now();
     loop {
-      let mark = looking.mark();
+      let mark = self.mark();
       thread::sleep(Duration::from_millis(100));
-      if !looking.has_changed(mark) {
-        return looking;
+      if !self.has_changed(mark) {
+        return;
       }
       assert!(began.elapsed() < MINUTE, "the window is still drawn");
     }
@@ -1048,8 +1054,11 @@ fn look_takes_a_field_for_the_same_that_only_has_another_border_in_front() {
       SetWindowLongPtrW(own.into(), GWL_EXSTYLE, WS_EX_CLIENTEDGE.0 as isize);
       let how = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
       SetWindowPos(own.into(), None, 0, 0, 0, 0, how).unwrap();
+      // A busy thread would draw it only later, between the two pictures that are compared below.
+      let _ = UpdateWindow(own.into());
     }
   }
+  looking.until_it_is_drawn();
   for point in [point, on_the_text, below_the_files] {
     assert_eq!(looking.aim(point).unwrap_err(), looks_different());
   }
