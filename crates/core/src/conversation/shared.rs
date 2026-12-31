@@ -35,7 +35,7 @@ use super::database::{self, Batch, Ends, Found, Session};
 use super::goal::Own as OwnGoal;
 use super::kind::Kind;
 use super::later::{Later, Timetable};
-use super::list::{Happened, List};
+use super::list::{Happened, List, Open};
 use super::scripts::Runs;
 use super::suggestion::Own as OwnSuggestion;
 use super::turns::Turn;
@@ -489,8 +489,7 @@ impl Shared {
 
   pub fn change<T>(&self, work: impl FnOnce(&mut State) -> T) -> T {
     let mut state = self.state();
-    let what_is_open = |state: &State| (state.now(), state.outcome, state.ended, state.go_on_after_the_turn());
-    let (save_at, before) = (state.save_at, what_is_open(&state));
+    let (save_at, before) = (state.save_at, state.what_is_open());
     let later = state.later.version();
     let goal = state.goal.shown().map(|goal| goal.state.clone());
     let known = state.unsaved.len();
@@ -508,7 +507,7 @@ impl Shared {
     if now.map(|now| &now.state) != goal.as_ref() {
       self.list.tells(self.chat, Happened::Goal(now.cloned().map(Box::new)));
     }
-    let after = what_is_open(&state);
+    let after = state.what_is_open();
     if after != before {
       self.list.set_now(self.chat, after);
     }
@@ -1414,6 +1413,26 @@ impl State {
       None if !self.follows => Now::Idle,
       _ => Now::Working,
     }
+  }
+
+  fn what_is_open(&self) -> Open {
+    let now = self.now();
+    Open {
+      now,
+      agent: self.agent_at_work().filter(|_| now != Now::Idle).map(str::to_owned),
+      outcome: self.outcome,
+      last_end: self.ended,
+      still_open: self.go_on_after_the_turn(),
+    }
+  }
+
+  fn agent_at_work(&self) -> Option<&str> {
+    let of_the_newest_helper = || {
+      let (helper, _) = self.helpers.iter().max_by_key(|(_, begun)| **begun)?;
+      self.helpers_work_for.get(helper)
+    };
+    let by = self.turn.as_ref().map(|turn| &turn.by).or_else(of_the_newest_helper);
+    by.map(|by| by.agent.as_str())
   }
 
   pub fn works(&self) -> bool {

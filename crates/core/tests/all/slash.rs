@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use simpleharness_core::commands::{Commands, OfProject, SoFar};
+use simpleharness_core::tools::path::OwnData;
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::commands::{Command, Offered, Whose};
 use simpleharness_link::question::Who;
@@ -66,7 +67,7 @@ impl Place {
     OfProject {
       project: self.path(APP),
       trusted: self.trusted.clone(),
-      data: self.path("data"),
+      data: OwnData::new(self.path("data"), Vec::new()),
       home: Some(self.path("home")),
       worktree: None,
     }

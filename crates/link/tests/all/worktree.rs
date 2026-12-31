@@ -64,11 +64,13 @@ fn worktree_is_asked_for_in_whole() {
       project: FERRY_TIMES.into(),
       mode: Some(Mode::Write),
       from: None,
+      servers: Default::default(),
     },
     Ask::BeginInWorktree {
       project: FERRY_TIMES.into(),
       mode: None,
       from: Some("v1.2".into()),
+      servers: Default::default(),
     },
     Ask::LookAtWorktree(5),
     Ask::RemoveWorktree {
@@ -175,11 +177,13 @@ fn worktree_stands_with_its_chat_in_the_list() {
     mode: Mode::Write,
     now: Now::Idle,
     ended: None,
+    agent_at_work: None,
     over_before: 0,
     still_open: Vec::new(),
     next_planned: None,
     missed: None,
     agent_has_planned: false,
+    servers: Default::default(),
     worktree: Some(Box::new(worktree(Stage::Made))),
   };
   let news = News::Chat(Shown { chat, commands: 0 });

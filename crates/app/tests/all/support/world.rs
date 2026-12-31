@@ -18,6 +18,7 @@ use simpleharness_link::project::{Folder, FolderKind, Found, Page, Surroundings}
 use simpleharness_link::question::PlanReply;
 use simpleharness_link::server::{Server, ServerPlace, ServerState, ServerStatus, ServerTool};
 use simpleharness_link::settings::{Account, AgentKind, CrashReports, Settings, deepseek};
+use simpleharness_link::storage::{self, Storage, Target};
 use simpleharness_link::task::Printed;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Failure, FailureKind, Image};
@@ -42,6 +43,7 @@ const MOST_REMEMBERED: usize = 64 * 1024;
 pub struct World {
   pub settings: Settings,
   pub servers: Vec<ServerStatus>,
+  pub on_in_new: Vec<String>,
   pub held: Vec<HeldFile>,
   pub tools: BTreeMap<String, Vec<ServerTool>>,
   pub limits: Vec<Limit>,
@@ -49,6 +51,9 @@ pub struct World {
   pub quotas: BTreeMap<String, Quota>,
   pub usage: Vec<AccountUsage>,
   pub update: Update,
+  /// `None`: on a Mac nothing is moved.
+  pub storage: Option<Storage>,
+  pub room_there: Option<Target>,
   pub crash: Option<Box<Crash>>,
   pub chats: Vec<Conversation>,
   pub trees: Vec<Tree>,
@@ -110,6 +115,12 @@ pub(super) fn refused<T>(sentence: &str) -> Result<T, Refusal> {
 }
 
 impl World {
+  pub fn stores(&mut self, stands: storage::Stands) {
+    if let Some(storage) = &mut self.storage {
+      storage.stands = stands;
+    }
+  }
+
   pub fn first() -> Self {
     let account = |id: &str, agent| Account {
       id: id.to_owned(),
@@ -127,6 +138,8 @@ impl World {
         ],
         ..Settings::default()
       },
+      storage: None,
+      room_there: None,
       crash: None,
       update: Update {
         version: "1.0.0".to_owned(),
@@ -212,12 +225,33 @@ impl World {
       }
       Ask::Remembered => return Ok(Reply::Remembered(self.remembered.clone())),
 
-      Ask::Begin { project, mode } | Ask::BeginInWorktree { project, mode, .. } => {
+      Ask::Begin { project, mode, servers }
+      | Ask::BeginInWorktree {
+        project, mode, servers, ..
+      } => {
         let in_worktree = matches!(ask, Ask::BeginInWorktree { .. });
-        return self.begins(project, *mode, now, in_worktree, true).map(Reply::Begun);
+        let id = self.begins(project, *mode, now, in_worktree, true)?;
+        self.chat_mut(id)?.listed.servers = servers.clone();
+        self.connects_what_is_on();
+        return Ok(Reply::Begun(id));
       }
-      Ask::BeginDraft { project, in_worktree } => {
-        return self.begins(project, None, now, *in_worktree, false).map(Reply::Begun);
+      Ask::SwitchServer { chat, server, on } => {
+        self.chat_mut(*chat)?.listed.servers.insert(server.clone(), *on);
+        self.connects_what_is_on();
+      }
+      Ask::ServersOfNewChat(servers) => {
+        self.on_in_new.clone_from(servers);
+        self.connects_what_is_on();
+      }
+      Ask::BeginDraft {
+        project,
+        in_worktree,
+        servers,
+      } => {
+        let id = self.begins(project, None, now, *in_worktree, false)?;
+        self.chat_mut(id)?.listed.servers = servers.clone();
+        self.connects_what_is_on();
+        return Ok(Reply::Begun(id));
       }
       Ask::Rename { chat, title } => {
         let chat = self.chat_mut(*chat)?;
@@ -486,6 +520,15 @@ impl World {
           version: version.clone(),
         };
       }
+      Ask::CountData | Ask::LeavesData => {}
+      Ask::LookAtFolder(folder) => {
+        return match &self.room_there {
+          Some(target) => Ok(Reply::Target(target.clone())),
+          None => refused(&format!("{folder} is on a network drive.")),
+        };
+      }
+      Ask::MoveData { to, .. } => self.stores(storage::Stands::WhenDone { to: to.clone() }),
+      Ask::DoNotMove | Ask::SawNotMoved => self.stores(storage::Stands::AtRest),
       Ask::DoNotUpdate => self.update.stands = Stands::AtRest,
       Ask::Importable { at_start } => {
         let found = match *at_start && self.saw_import {
@@ -828,6 +871,22 @@ impl World {
     }
   }
 
+  pub(super) fn connects_what_is_on(&mut self) {
+    for server in self.settings.servers.clone() {
+      let is_on = self.is_on(&server.name);
+      let status = self.servers.iter().find(|status| status.name == server.name);
+      if status.is_some_and(|status| (status.state == ServerState::Off) == is_on) {
+        self.server(&server.name, super::settings::begins(is_on));
+      }
+    }
+  }
+
+  pub(super) fn takes_switches_back(&mut self, server: &str) {
+    for chat in &mut self.chats {
+      chat.listed.servers.remove(server);
+    }
+  }
+
   fn connects_anew(&mut self, server: &str) {
     if self.is_on(server) {
       self.server(server, ServerState::Connecting);
@@ -835,7 +894,12 @@ impl World {
   }
 
   pub(super) fn is_on(&self, server: &str) -> bool {
-    self.settings.server(server).is_some_and(|server| server.on)
+    let is_own = |chat: &Conversation| chat.listed.servers.get(server) == Some(&true);
+    let is_on_in_one = self.chats.iter().any(is_own) || self.on_in_new.iter().any(|own| own == server);
+    self
+      .settings
+      .server(server)
+      .is_some_and(|server| server.on || is_on_in_one)
   }
 
   pub(super) fn folder(&self, path: &str) -> Result<Folder, Refusal> {

@@ -24,6 +24,7 @@ use simpleharness_core::tasks::Outputs;
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::computer::{Computer, Means};
 use simpleharness_core::tools::log::Record;
+use simpleharness_core::tools::path::OwnData;
 use simpleharness_core::tools::web_search::WebSearch;
 use simpleharness_core::tools::{ToolAnswer, ToolCall};
 use simpleharness_core::work::limits::Limits;
@@ -487,7 +488,7 @@ impl Office {
       browser: Browser::with(options),
       pages: Arc::default(),
       search: Arc::new(WebSearch::new(Arc::new(searching))),
-      data: folder.path().join("data"),
+      data: OwnData::new(folder.path().join("data"), Vec::new()),
       logs: path("logs"),
       home: Some(path("home")),
       outputs: Outputs::default(),
