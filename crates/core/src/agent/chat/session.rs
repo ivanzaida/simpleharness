@@ -7,7 +7,7 @@ use futures_util::FutureExt;
 use rusqlite::{Transaction, params};
 
 use super::both_ways;
-use super::message::{Message, UNANSWERED};
+use super::message::{Message, UNANSWERED, forget_counts, limit_screenshots};
 use super::stream::{Call, Reply};
 use crate::agent::CHAT_BEGINS;
 use crate::halves;
@@ -118,6 +118,7 @@ impl Session {
 
   fn with(mut messages: Vec<Message>, said: Vec<Message>, kept: Option<Kept>) -> Self {
     let unsaved = messages.len();
+    limit_screenshots(&mut messages, true);
     messages.extend(said);
     Self {
       messages,
@@ -172,12 +173,7 @@ impl Session {
       text.insert_str(0, CHAT_BEGINS);
     }
     self.messages.splice(..place, [summary]);
-    for message in &mut self.messages {
-      // They count what is no longer there.
-      if let Message::Model { tokens_so_far, .. } = message {
-        *tokens_so_far = None;
-      }
-    }
+    forget_counts(&mut self.messages);
     self.unsaved = saved + 1;
     // Other changes to it wait for the API as well.
     self.is_rewritten |= !at_once;
@@ -237,6 +233,7 @@ impl Session {
       call: call.id.clone(),
       text: UNANSWERED.into(),
       images: Vec::new(),
+      omitted: 0,
     }));
     self.save().await?;
     Ok(calls)
@@ -251,6 +248,7 @@ impl Session {
       call: id.into(),
       text: answer.text.clone(),
       images: answer.images.clone(),
+      omitted: 0,
     };
     self.unsaved = self.unsaved.min(place);
     self.save().await
