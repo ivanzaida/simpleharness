@@ -130,7 +130,6 @@ impl<D: Dialog> TitleBar<D> {
     self
   }
 
-  /// For whoever moves the title along with the sidebar. It is made once.
   pub fn before_title(mut self, room: &BeforeTitle) -> Self {
     self.shown.before_title = Some(room.clone());
     self

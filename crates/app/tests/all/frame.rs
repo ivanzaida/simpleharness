@@ -392,7 +392,9 @@ fn frame_lets_everything_go_in_its_order() {
       sidebar,
       details,
       panes,
+      covers_details,
     } = fit(window, View::Chat, has_sidebar, panes);
+    assert!(!covers_details);
     (sidebar, details, panes)
   };
   for (window, has_sidebar, panes, fits) in [
@@ -416,6 +418,22 @@ fn frame_lets_everything_go_in_its_order() {
       fits,
       "{window} {has_sidebar} {panes:?}"
     );
+  }
+  for (window, has_sidebar, sidebar, covers_details, panes) in [
+    (1064.0, true, false, false, beside(480.0)),
+    (1063.0, true, true, false, over),
+    (900.0, false, true, true, over),
+    (875.0, false, true, false, over),
+    (835.0, true, false, false, over),
+  ] {
+    let expected = Fit {
+      sidebar,
+      details: false,
+      covers_details,
+      panes,
+    };
+    let fits = fit(window, View::Chat, has_sidebar, Panes::OpenedByItself);
+    assert_eq!(fits, expected, "{window} {has_sidebar}");
   }
   let new = |window, panes| fit(window, View::NewChat, true, panes);
   assert_eq!(new(1064.0, Panes::Open).panes, beside(480.0));

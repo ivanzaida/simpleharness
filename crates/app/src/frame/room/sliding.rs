@@ -49,6 +49,7 @@ pub struct Beside {
   pub window: f32,
   pub has_sidebar: bool,
   pub has_details: bool,
+  pub covers_details: bool,
   pub panes: Option<Stands>,
 }
 
@@ -204,7 +205,10 @@ impl Now<'_> {
 
   pub fn details(&self, ctx: &Ctx, details: Option<Element>) -> Row {
     let is_there = details.is_some();
-    let details = details.map(|details| place(ctx, "place-of-details", DETAILS, details));
+    let details = details.map(|details| {
+      let place = place(ctx, "place-of-details", DETAILS, details);
+      place.inert(self.beside.covers_details)
+    });
     let before = Row::new()
       .ref_element(self.rooms.before_details.clone())
       .width(0.0)

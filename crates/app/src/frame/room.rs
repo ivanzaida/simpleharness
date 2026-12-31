@@ -41,6 +41,7 @@ pub enum View {
 pub enum Panes {
   Closed,
   Open,
+  OpenedByItself,
   Large,
 }
 
@@ -49,6 +50,8 @@ pub enum Panes {
 pub struct Fit {
   pub sidebar: bool,
   pub details: bool,
+  /// A pane lies over them, and they keep their place below it.
+  pub covers_details: bool,
   pub panes: Option<Stands>,
 }
 
@@ -68,12 +71,14 @@ pub fn fit(window: f32, view: View, has_sidebar: bool, panes: Panes) -> Fit {
     Fit {
       sidebar,
       details: view == View::Chat && has_room(panel, DETAILS),
+      covers_details: false,
       panes: None,
     }
   };
   let large = |stands| Fit {
     sidebar: false,
     details: false,
+    covers_details: false,
     panes: Some(stands),
   };
   match (view, panes) {
@@ -83,7 +88,7 @@ pub fn fit(window: f32, view: View, has_sidebar: bool, panes: Panes) -> Fit {
       rest if rest >= NARROW_PANES => large(Stands::Beside(rest)),
       _ => without_panes,
     },
-    (_, Panes::Open) => {
+    (_, Panes::Open | Panes::OpenedByItself) => {
       let sidebar = has_room(beside_sidebar, GAP + PANES);
       let is_whole = if has_sidebar {
         sidebar
@@ -97,9 +102,12 @@ pub fn fit(window: f32, view: View, has_sidebar: bool, panes: Panes) -> Fit {
       } else {
         Stands::Over { is_large: false }
       };
+      // Nobody has asked for it, so nothing moves for it.
+      let stays = panes == Panes::OpenedByItself && !matches!(stands, Stands::Beside(_));
       Fit {
-        sidebar,
+        sidebar: if stays { without_panes.sidebar } else { sidebar },
         details: false,
+        covers_details: stays && without_panes.details,
         panes: Some(stands),
       }
     }
@@ -145,7 +153,8 @@ struct ShownPage {
 impl ReckonedFor {
   fn is_resized_from(&self, before: &Self) -> bool {
     let is_there = self.panes != Panes::Closed && before.panes != Panes::Closed;
-    self.window != before.window || is_there && self.panes != before.panes
+    let is_enlarged = (self.panes == Panes::Large) != (before.panes == Panes::Large);
+    self.window != before.window || is_there && is_enlarged
   }
 }
 
@@ -181,10 +190,15 @@ impl Layout {
     };
     let panes = {
       let (panes, large) = (side.panes().clone(), side.large().clone());
-      Memo::new(move || match (panes.with(|panes| panes.is_empty()), large.get()) {
-        (true, _) => Panes::Closed,
-        (false, false) => Panes::Open,
-        (false, true) => Panes::Large,
+      let opened_by_itself = side.opened_by_itself().clone();
+      Memo::new(move || {
+        let is_closed = panes.with(|panes| panes.is_empty());
+        match (is_closed, large.get(), opened_by_itself.get()) {
+          (true, ..) => Panes::Closed,
+          (false, true, _) => Panes::Large,
+          (false, false, true) => Panes::OpenedByItself,
+          (false, false, false) => Panes::Open,
+        }
       })
     };
     let (page, over_anchor, around_lines) = (
@@ -304,6 +318,10 @@ impl Layout {
 
   pub fn has_details(&self) -> bool {
     self.0.fit.get().details && self.0.desk.side.details().get()
+  }
+
+  pub fn covers_details(&self) -> bool {
+    self.0.fit.get().covers_details && self.0.desk.side.details().get()
   }
 
   pub fn shows_chats(&self) -> Memo<bool> {

@@ -112,9 +112,10 @@ impl Component for Middle {
     let is_shown = has_sidebar || laid_over == Some(Part::Sidebar);
     let sidebar = mount_sidebar(ctx, view, is_off, is_shown);
     let (sidebar, sidebar_over) = beside_or_over(sidebar, has_sidebar);
-    let is_shown = has_details || laid_over == Some(Part::Details);
+    let (covers_details, are_laid_over) = (layout.covers_details(), laid_over == Some(Part::Details));
+    let is_shown = has_details || covers_details || are_laid_over;
     let details = mount_details(ctx, &chat, view, is_off, is_shown);
-    let (details, details_over) = beside_or_over(details, has_details);
+    let (details, details_over) = beside_or_over(details, has_details || covers_details && !are_laid_over);
     let hears = {
       let (pages, chat) = (desk.pages.clone(), chat.clone());
       move |event: KeyboardEvent| {
@@ -127,7 +128,8 @@ impl Component for Middle {
     let beside = Beside {
       window: layout.window(),
       has_sidebar: sidebar.is_some(),
-      has_details: details.is_some(),
+      has_details: details.is_some() || covers_details,
+      covers_details,
       panes: stands,
     };
     let sliding = layout.sliding();

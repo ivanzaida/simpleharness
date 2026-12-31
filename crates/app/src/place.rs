@@ -357,6 +357,7 @@ struct SideInner {
   asks: Signal<u64>,
   pinned: Signal<Arc<[OpenPane]>>,
   large: Signal<bool>,
+  opened_by_itself: Signal<bool>,
   stand: Truth<Stand, OnScreen>,
   shown: Signal<Option<Proposal>>,
   proposed: Truth<Proposed, Option<Proposal>>,
@@ -403,6 +404,7 @@ struct OnScreen {
   panes: Vec<OpenPane>,
   pinned: Vec<OpenPane>,
   is_large: bool,
+  opened_by_itself: bool,
 }
 
 const PANES: usize = 2;
@@ -414,13 +416,19 @@ impl Default for Side {
       Signal::new(Arc::default()),
       Signal::new(false),
     );
-    let led = Signal::new(None::<Led>);
+    let (opened_by_itself, led) = (Signal::new(false), Signal::new(None::<Led>));
     let show = {
       let (panes, pinned, large, led) = (panes.clone(), pinned.clone(), large.clone(), led.clone());
+      let opened_by_itself = opened_by_itself.clone();
       move |on_screen: OnScreen| {
         let is_gone = |led: &Led| !on_screen.panes.iter().any(|open| open.pane.is_like(&led.into));
         let has_gone = led.with_untracked(|led| led.as_ref().is_some_and(is_gone));
+        // Another thread can draw between the two, and would lay it over the page as one that the person has opened.
+        if on_screen.opened_by_itself {
+          set(&opened_by_itself, true);
+        }
         set(&panes, on_screen.panes.into());
+        set(&opened_by_itself, on_screen.opened_by_itself);
         set(&pinned, on_screen.pinned.into());
         set(&large, on_screen.is_large);
         if has_gone {
@@ -440,6 +448,7 @@ impl Default for Side {
       asks: Signal::new(0),
       pinned,
       large,
+      opened_by_itself,
       stand: Truth::new(Stand::default(), Stand::says, show),
       shown,
       proposed: Truth::new(Proposed::default(), |proposed| proposed.shown, show_proposed),
@@ -468,6 +477,11 @@ impl Side {
 
   pub fn large(&self) -> &Signal<bool> {
     &self.0.large
+  }
+
+  /// Not so for a change that takes the place of a pane which the person has opened.
+  pub fn opened_by_itself(&self) -> &Signal<bool> {
+    &self.0.opened_by_itself
   }
 
   pub fn enlarge(&self, is_large: bool) {
@@ -722,6 +736,7 @@ impl Stand {
     OnScreen {
       pinned: self.everywhere(),
       is_large: self.is_large && !panes.is_empty(),
+      opened_by_itself: self.own.is_empty() && self.change.shown.is_some_and(|shown| shown.opened_by_itself),
       panes,
     }
   }

@@ -1,12 +1,18 @@
 use std::time::Duration;
 
 use lurq::app::events::MouseButton;
+use lurq::node::color::Color;
+use serde_json::Value;
 use simpleharness::place::{Page, Pane, Place};
+use simpleharness_link::approval::{Approval, Need};
+use simpleharness_link::chat::{Question, What};
+use simpleharness_link::turn::ToolCall;
 use simpleharness_ui::motion::{GOES, OPENS, TAKES_A_PLACE};
 use simpleharness_ui::sidebar;
 use url::Url;
 
 use super::{CHANGES, at, loses_the_runner};
+use crate::support::conversation::who;
 use crate::support::scene::{self, CSV, PARSER};
 use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::Stage;
@@ -43,7 +49,6 @@ fn is_between(now: f32, one: f32, other: f32) -> bool {
   now > one.min(other) + 1.0 && now < one.max(other) - 1.0
 }
 
-/// Of all that is not wholly seen, such as what is dimmed.
 fn faded(screen: &Screen<'_>) -> Vec<f32> {
   let list = screen.drawn();
   let mut faded: Vec<f32> = list.layers.iter().map(|layer| layer.opacity).collect();
@@ -53,7 +58,6 @@ fn faded(screen: &Screen<'_>) -> Vec<f32> {
   faded
 }
 
-/// Also those of what is on its way out, which has no name any more.
 fn letters_between(screen: &Screen<'_>, (from, to): (f32, f32)) -> usize {
   let list = screen.drawn();
   let letters = list.glyphs.iter();
@@ -375,7 +379,6 @@ fn sliding_stands_still_without_a_runner() {
   assert_eq!(page(&mut screen).0, 8.0);
 }
 
-/// By their own ids, for what is in view of a list changes with it.
 fn rows(screen: &mut Screen<'_>) -> Vec<(String, f32, f32)> {
   let lines = super::lines(screen);
   let ids = screen.ids("step-");
@@ -423,6 +426,109 @@ fn sliding_wraps_the_text_once_and_keeps_the_line_one_reads() {
   }
 }
 
+type Sheet = (f32, f32, (f32, f32));
+
+/// Where the paper of the played page begins and ends, and what is left of that in the window.
+fn sheet(screen: &Screen<'_>) -> Option<Sheet> {
+  let paper = Color::new(252, 252, 250, 255);
+  let list = screen.drawn();
+  let page = list
+    .rects
+    .iter()
+    .find(|rect| rect.color == paper && rect.height > 100.0)?;
+  let (begins, ends) = (page.x, page.x + page.width);
+  let (from, to) = match page.clip.active {
+    true => (page.clip.x, page.clip.x + page.clip.width),
+    false => (0.0, f32::INFINITY),
+  };
+  let seen = (begins.max(from).max(0.0), ends.min(to).min(SIZE.0 as f32));
+  (seen.1 > seen.0).then_some((begins, ends, seen))
+}
+
+#[track_caller]
+fn is_drawn_whole(
+  page: Option<Sheet>,
+  chat_ends: f32,
+  wide: f32,
+  before: Option<f32>,
+  goes_on: impl Fn(f32, f32) -> bool,
+) -> f32 {
+  let (begins, ends, seen) = page.expect("the page is drawn in each frame");
+  assert_eq!(ends - begins, wide, "it is not drawn anew for another size");
+  assert!(seen.0 >= chat_ends, "it lies over the chat");
+  assert!(
+    before.is_none_or(|before| goes_on(begins, before)),
+    "{before:?}, then {begins}"
+  );
+  begins
+}
+
+#[test]
+fn sliding_moves_nothing_for_a_change_that_opens_by_itself_over_the_chat() {
+  let stage = Stage::drawn();
+  for (has_sidebar, has_details) in [(true, false), (false, true)] {
+    let mut screen = Screen::on(&stage);
+    screen.resize(900, 760);
+    screen.open(CSV);
+    screen.desk.side.sidebar().set(has_sidebar);
+    screen.settle();
+    screen.hold_still();
+    let stands = |screen: &mut Screen<'_>| {
+      let sides = ["place-of-sidebar", "place-of-details"].map(|side| at(screen, side));
+      let lines = super::lines(screen);
+      (page(screen), sides, (lines.x, lines.width))
+    };
+    let before = stands(&mut screen);
+    assert_eq!(before.1.map(|side| side.is_some()), [has_sidebar, has_details]);
+
+    let question = stage.chat(CSV, |chat| {
+      let call = ToolCall {
+        id: "e1".to_owned(),
+        tool: "edit_file".to_owned(),
+        arguments: Value::Null,
+      };
+      let change = Need::Change {
+        path: "src/import/csv.rs".to_owned(),
+        outside: false,
+        special: None,
+      };
+      let edit = Approval {
+        call,
+        needs: vec![change],
+        changes: vec![scene::loop_change()],
+        offers: Vec::new(),
+      };
+      chat.asks(who("Codex"), Question::Approval(edit))
+    });
+    let change = Pane::Proposed { question };
+    screen.until("the change is there", |screen| screen.desk.side.is_open(&change));
+    for _ in 0..12 {
+      assert_eq!(stands(&mut screen), before);
+      screen.after(FRAME);
+    }
+    screen.rest();
+    assert!(screen.is_there("place-of-panes"));
+    assert_eq!(stands(&mut screen), before);
+    if has_details {
+      presses(&mut screen, DETAILS);
+      assert!(screen.is_there("details-over"), "one would not see them below the pane");
+      assert_eq!(page(&mut screen), before.0);
+      screen.rest();
+      presses(&mut screen, DETAILS);
+      screen.rest();
+    }
+    stage.chat(CSV, |chat| chat.add(What::Withdrawn { question }));
+    screen.desk.side.close(&change);
+    for _ in 0..12 {
+      screen.after(FRAME);
+      assert_eq!(stands(&mut screen), before);
+    }
+    screen.rest();
+    assert!(!screen.is_there("place-of-panes"));
+    assert_eq!(stands(&mut screen), before);
+  }
+}
+
 #[test]
 fn sliding_takes_a_page_of_the_browser_along() {
   let stage = Stage::with(scene::world_with(scene::csv_server_runs()));
@@ -430,23 +536,29 @@ fn sliding_takes_a_page_of_the_browser_along() {
   let times = Url::parse("http://localhost:8080/").unwrap();
   screen.desk.show_beside(&times);
   screen.after(Duration::ZERO);
-  let wide = screen.bounds("browser-page").width;
-  for _ in 0..4 {
+  let wide = screen.bounds("played-page").width;
+  screen.after(FRAME);
+  let mut before = None;
+  for _ in 0..8 {
     screen.after(FRAME);
-    let (shown, ends) = (screen.bounds("browser-page"), page(&mut screen).1);
-    assert_eq!(shown.width, wide, "it is not drawn anew for another size");
-    assert!(shown.x >= ends, "it lies over the chat");
+    let (page, seen) = (sheet(&screen), page(&mut screen));
+    before = Some(is_drawn_whole(page, seen.1, wide, before, |now, before| now <= before));
   }
   screen.rest();
+  let there = sheet(&screen).expect("the page is drawn");
+  assert_eq!(there.1 - there.0, wide, "all of it is in the window");
   screen.click("title-bar-details");
   screen.rest();
   screen.key("Esc");
   screen.rest();
   screen.click("close-browser");
-  screen.after(LONG_ENOUGH);
-  let ends = page(&mut screen).1;
-  assert!(is_between(ends, 1000.0, 1528.0), "{ends}");
-  assert!(letters_between(&screen, (ends + 8.0, SIZE.0 as f32)) > 0);
+  let mut before = None;
+  for _ in 0..8 {
+    screen.after(FRAME);
+    let (page, seen) = (sheet(&screen), page(&mut screen));
+    before = Some(is_drawn_whole(page, seen.1, wide, before, |now, before| now >= before));
+  }
   screen.rest();
+  assert_eq!(sheet(&screen), None, "it has gone");
   assert_eq!(stage.web().pages().len(), 1, "the page goes on");
 }
