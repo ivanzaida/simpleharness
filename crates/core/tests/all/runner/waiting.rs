@@ -15,7 +15,7 @@ use simpleharness_link::wire::{LONGEST, LONGEST_MESSAGE};
 use tokio::sync::{Semaphore, watch};
 
 use super::means;
-use super::near::{asks, near, near_in, until};
+use super::near::{asks, near, near_in, near_with_the_longest, until};
 use super::screen::{FOR_THE_LONGEST, Screen, is_a_sentence, say, with};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -286,7 +286,7 @@ fn runner_hands_a_message_over_after_a_step_to_the_one_who_works() {
 fn runner_reopens_with_two_unread_messages_larger_together_than_one_update() {
   let desk = Desk::new();
   desk.takes.store(true, Ordering::SeqCst);
-  near(Arc::new(Seats(desk.clone())), async |near| {
+  near_with_the_longest(Arc::new(Seats(desk.clone())), async |near| {
     let Set {
       mut one, chat, account, ..
     } = set(near).await;
@@ -347,7 +347,7 @@ async fn unread(screen: &mut Screen, chat: ChatId, text: &str) -> u64 {
 #[test]
 fn runner_refuses_a_model_that_would_leave_no_room_to_take_the_message_out() {
   let desk = Desk::new();
-  near(Arc::new(Seats(desk.clone())), async |near| {
+  near_with_the_longest(Arc::new(Seats(desk.clone())), async |near| {
     let Set {
       mut one, chat, account, ..
     } = set(near).await;
@@ -442,7 +442,7 @@ fn runner_counts_the_encoded_model_and_effort_inherited_from_the_account() {
 fn runner_keeps_the_longest_message_through_steering_editing_and_delivery() {
   let desk = Desk::new();
   desk.takes.store(true, Ordering::SeqCst);
-  near(Arc::new(Seats(desk.clone())), async |near| {
+  near_with_the_longest(Arc::new(Seats(desk.clone())), async |near| {
     let Set {
       mut one, chat, account, ..
     } = set(near).await;
@@ -498,7 +498,7 @@ fn runner_keeps_the_longest_message_through_steering_editing_and_delivery() {
 fn runner_begins_a_turn_with_the_longest_steer_and_refuses_an_extra_encoded_byte() {
   let desk = Desk::new();
   desk.takes.store(true, Ordering::SeqCst);
-  near(Arc::new(Seats(desk.clone())), async |near| {
+  near_with_the_longest(Arc::new(Seats(desk.clone())), async |near| {
     let Set {
       mut one, chat, account, ..
     } = set(near).await;

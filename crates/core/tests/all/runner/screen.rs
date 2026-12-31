@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{Write, stdout};
-use std::pin::pin;
-use std::time::Duration;
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::thread::{JoinHandle, spawn};
+use std::time::{Duration, Instant};
 
 use simpleharness_link::agent::{AccountUsage, Checked, Limit, Standing};
 use simpleharness_link::approval::{Decision, Mode};
@@ -27,33 +28,51 @@ use tokio::time::timeout;
 use url::Url;
 
 /// Up to three builds run beside the tests.
-const SOON: Duration = Duration::from_secs(60);
+pub const SOON: Duration = Duration::from_secs(60);
 
 /// Not optimized, one ask with 63 MiB takes 40 seconds on a computer that does nothing else.
 pub const FOR_THE_LONGEST: Duration = Duration::from_secs(600);
 /// `scripts/dev.py test` stops a program that says nothing for two minutes.
 const SAYS_SOMETHING: Duration = Duration::from_secs(45);
+const WHOLE_TEST: Duration = Duration::from_secs(3600);
 
 pub async fn soon<T>(what: impl Future<Output = T>) -> T {
-  within(SOON, what).await.expect("in time")
+  timeout(SOON, what).await.expect("in time")
 }
 
-pub async fn within<T>(patience: Duration, what: impl Future<Output = T>) -> Option<T> {
-  let mut what = pin!(what);
-  let mut left = patience;
-  while !left.is_zero() {
-    let part = left.min(SAYS_SOMETHING);
-    if let Ok(done) = timeout(part, what.as_mut()).await {
-      return Some(done);
+pub struct SaysItWorks {
+  is_over: Option<Sender<()>>,
+  says: Option<JoinHandle<()>>,
+}
+
+impl SaysItWorks {
+  /// In a thread of its own, for a runtime also waits for its threads after its last task has ended.
+  pub fn begin() -> Self {
+    let (is_over, over) = channel::<()>();
+    let says = spawn(move || {
+      let begun = Instant::now();
+      // It ends as well, so that a test that stands still is stopped.
+      while begun.elapsed() < WHOLE_TEST && over.recv_timeout(SAYS_SOMETHING) == Err(RecvTimeoutError::Timeout) {
+        // Not with `println`, which is kept back until the test is over.
+        let _ = writeln!(
+          stdout().lock(),
+          "A test with the longest message works for {} s",
+          begun.elapsed().as_secs()
+        );
+      }
+    });
+    Self {
+      is_over: Some(is_over),
+      says: Some(says),
     }
-    left -= part;
-    // Not with `println`, which is kept back until the test is over.
-    let _ = writeln!(
-      stdout().lock(),
-      "A test of the runner still waits, for {left:?} at most"
-    );
   }
-  None
+}
+
+impl Drop for SaysItWorks {
+  fn drop(&mut self) {
+    self.is_over.take();
+    let _ = self.says.take().map(JoinHandle::join);
+  }
 }
 
 pub struct Screen {
@@ -201,7 +220,7 @@ impl Screen {
   }
 
   pub async fn ask(&self, ask: Ask) -> Result<Reply, Refusal> {
-    let answer = within(self.patience, self.link.ask(ask)).await;
+    let answer = timeout(self.patience, self.link.ask(ask)).await;
     answer.expect("in time").unwrap()
   }
 
@@ -310,9 +329,9 @@ impl Screen {
   pub async fn until(&mut self, is_so: impl Fn(&Self) -> bool) {
     while !is_so(self) {
       // For each of the news, because a busy computer can take minutes for a long turn.
-      match within(self.patience, self.hear()).await {
-        Some(heard) => heard.unwrap(),
-        None => panic!("{:#?}\n{:#?}", self.chats, self.open),
+      match timeout(self.patience, self.hear()).await {
+        Ok(heard) => heard.unwrap(),
+        Err(_) => panic!("{:#?}\n{:#?}", self.chats, self.open),
       }
     }
   }
