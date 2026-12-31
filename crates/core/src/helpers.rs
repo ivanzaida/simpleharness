@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::future::pending;
+use std::iter;
 use std::mem;
 use std::panic::AssertUnwindSafe;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -199,6 +200,7 @@ struct Works {
   /// Of the call that has ended with a question, for the one that answers it.
   left_waiting: Option<Waited>,
   has_asked: bool,
+  task: String,
   /// Not while it waits for an answer, or six that ask could keep the one from beginning that their agent waits for.
   place: Option<OwnedSemaphorePermit>,
 }
@@ -381,6 +383,41 @@ impl Drop for WorktreeInHand {
   }
 }
 
+/// A path that is not whole counts from `folder`.
+fn names_worktree(task: &str, folder: &Path, worktree: &Path) -> bool {
+  let small = |text: &str| text.replace('\\', "/").to_lowercase();
+  let (task, worktree) = (small(task), small(&worktree.to_string_lossy()));
+  let ends = |at: usize| {
+    let next = task[at..].chars().next();
+    next.is_none_or(|next| !next.is_ascii_alphanumeric() && next != '-')
+  };
+  // Git Bash has `/c/` in place of `C:/`.
+  let in_git_bash = worktree
+    .split_once(":/")
+    .map(|(drive, rest)| format!("/{drive}/{rest}"));
+  let mut whole = iter::once(&worktree).chain(&in_git_bash);
+  if whole.any(|path| task.match_indices(path).any(|(at, _)| ends(at + path.len()))) {
+    return true;
+  }
+  let Some(place) = worktree.rfind("/.simpleharness/").map(|at| &worktree[at + 1..]) else {
+    return false;
+  };
+  let folder = small(&folder.to_string_lossy());
+  task.match_indices(place).any(|(at, _)| {
+    let is_before = |c: char| c.is_whitespace() || "`'\"“‘([<=:,;".contains(c);
+    let above = task[..at].rsplit(is_before).next().unwrap_or_default();
+    let mut parts: Vec<_> = folder.trim_end_matches('/').split('/').collect();
+    for part in above.split('/') {
+      match part {
+        "" | "." => {}
+        ".." => _ = parts.pop(),
+        part => parts.push(part),
+      }
+    }
+    !above.starts_with('/') && ends(at + place.len()) && format!("{}/{place}", parts.join("/")) == worktree
+  })
+}
+
 impl Helpers {
   /// `news` has to be received also after the turn: a helper can go on after it, and the end of one that was stopped with it can come
   /// a moment later.
@@ -473,6 +510,20 @@ impl Helpers {
 
   pub(crate) fn is_at_work(&self, helper: u32) -> bool {
     self.at_work.borrow().contains(&helper)
+  }
+
+  /// As far as its calls show it, or its task before the first of them.
+  pub(crate) fn one_that_works_in(&self, worktree: &Path) -> Option<u32> {
+    let known = self.known();
+    let mut works = known
+      .iter()
+      .filter_map(|(number, helper)| Some((number, helper, helper.works.as_ref()?)));
+    let found = works.find(|(_, helper, works)| {
+      let has_been_there = helper.tools.as_ref().is_some_and(|tools| tools.has_been_in(worktree));
+      let desk = helper.tools.as_ref().map_or(&self.desk, |tools| tools.desk());
+      has_been_there || names_worktree(&works.task, &desk.folder(), worktree)
+    });
+    found.map(|(number, ..)| *number)
   }
 
   /// `None` while it works. It gets no task before what comes back is dropped.
@@ -1318,6 +1369,7 @@ impl Helpers {
       awaited,
       left_waiting: None,
       has_asked: false,
+      task: ready.task.clone(),
       place: None,
     });
     let entered = Entered {
@@ -1985,6 +2037,35 @@ mod tests {
   async fn delegate_ends_a_helper_whose_task_breaks() {
     let ended = unbroken(3, async { panic!("on purpose") }).await;
     assert!(matches!(ended, Ended::Failed(_)), "{ended:?}");
+  }
+
+  #[test]
+  fn delegate_knows_the_worktree_that_a_task_names() {
+    let project = Path::new(r"C:\my code\app");
+    let worktree = Path::new(r"C:\my code\app\.simpleharness\worktrees\winter");
+    for (task, folder, is_named) in [
+      (r"Work in C:\my code\app\.simpleharness\worktrees\winter.", "", true),
+      ("Work in `c:/My Code/app/.simpleharness/worktrees/winter/src`", "", true),
+      ("Work in /c/my code/app/.simpleharness/worktrees/winter", "", true),
+      (r"Work in C:\my code\other\.simpleharness\worktrees\winter", "", false),
+      ("Work in /d/other/.simpleharness/worktrees/winter", "", false),
+      ("Look at .SimpleHarness/worktrees/Winter/a.txt", "", true),
+      ("Work in ./.simpleharness/worktrees/winter", "", true),
+      ("Work in ../.simpleharness/worktrees/winter", "src", true),
+      ("Work in .simpleharness/worktrees/winter", "src", false),
+      ("Work in .simpleharness/worktrees/winter-2", "", false),
+      ("Work in .simpleharness/worktrees/winters and so on", "", false),
+      ("Write about the winter", "", false),
+    ] {
+      let folder = project.join(folder);
+      assert_eq!(names_worktree(task, &folder, worktree), is_named, "{task}");
+    }
+    let elsewhere = Path::new(r"D:\other");
+    assert!(!names_worktree(
+      "Work in .simpleharness/worktrees/winter",
+      elsewhere,
+      worktree
+    ));
   }
 
   #[test]

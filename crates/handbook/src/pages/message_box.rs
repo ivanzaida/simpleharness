@@ -19,7 +19,7 @@ use simpleharness_ui::clock::Clock;
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::file_menu::Names;
 use simpleharness_ui::menu::{Handle, item, menu};
-use simpleharness_ui::message_box::{Edits, MessageBox, Press, Slash, State, add_account, agent_picker};
+use simpleharness_ui::message_box::{Edits, MessageBox, Press, SameBox, Slash, State, add_account, agent_picker};
 use simpleharness_ui::notice::{refused, stopped};
 use simpleharness_ui::picture::{Attached, Got, Picture, Whose};
 use simpleharness_ui::signals::set;
@@ -402,6 +402,7 @@ enum Said {
 struct Chat {
   id: &'static str,
   text: Signal<String>,
+  taken: Signal<u64>,
   edits: Signal<Option<Edits>>,
   held: Signal<Vec<Held>>,
   said: Signal<Vec<Said>>,
@@ -442,6 +443,7 @@ impl Component for Tried {
     let chat = Chat {
       id: begins.id,
       text: Signal::new(begins.text.to_owned()),
+      taken: Signal::new(0),
       edits: Signal::new(match begins {
         Begins { is_edited: true, .. } => Some(Edits::Earlier),
         Begins { is_waiting: true, .. } => Some(Edits::Waiting),
@@ -490,6 +492,7 @@ impl Component for Tried {
       move || chat.is_taken(&works)
     });
     ctx.provide(Slash(Arc::new(Practice)));
+    ctx.provide(SameBox::new(chat.taken.clone()));
     let agent = match begins.state {
       State::NoAccount => adds(&chat),
       _ => picks(&chat, Handle::new(ctx)),
@@ -697,6 +700,7 @@ impl Chat {
       pictures: pictures.collect(),
     };
     self.said.update(|said| said.push(yours));
+    self.taken.update(|taken| *taken += 1);
     self.is_emptied();
     set(&self.at_work, self.chosen.get_untracked());
     set(&self.state, State::Ready);

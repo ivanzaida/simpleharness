@@ -86,6 +86,16 @@ function Copy-Item($LiteralPath, $Destination) {
         self.assertEqual((neighbour / name).read_bytes(), b"neighbour")
         self.assertEqual((neighbour / (name + ".old")).read_bytes(), b"backup")
 
+    def test_data_beside_the_programs_stay_as_they_are(self):
+        data = self.installed / "data"
+        data.mkdir(parents=True)
+        (data / "simpleharness.db").write_bytes(b"chats")
+        for state in ("fresh", "update"):
+            with self.subTest(state=state):
+                result = self.install()
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual([(file.name, file.read_bytes()) for file in data.iterdir()], [("simpleharness.db", b"chats")])
+
     def test_missing_licence_stops_before_touching_the_installation(self):
         for name in LICENCES:
             with self.subTest(name=name):

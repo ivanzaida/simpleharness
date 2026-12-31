@@ -4,18 +4,19 @@ use simpleharness_link::chat::{ChatId, Question, Reply};
 use simpleharness_link::helper::Stage;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::Ended;
-use simpleharness_ui::step::State;
 
 use super::words::{one_line, text};
 use super::{Call, Handed, Stands};
 use crate::place::Pane;
-use crate::story::{Did, Message, Outcome, Says, Unread, Waits, Word};
+use crate::story::{Did, Fate, Outcome, Says, Unread, Waits, Word, Wrote};
 
 const STOPPED_UNREAD: &str = "helper.stopped_unread";
 const FAILED_UNREAD: &str = "helper.failed_unread";
 /// The runner says the same words to the helper.
 const ALONE: &str = "Nobody can answer you now";
 const STOPPED: &str = "You were stopped.";
+const CALL_STOPPED: &str = "The call was stopped before it was over.";
+const CHAT_WAS_STOPPED: &str = "That chat was stopped before the message was there.";
 
 #[derive(Default)]
 pub struct OfMail {
@@ -24,6 +25,7 @@ pub struct OfMail {
   pub is_asked: bool,
   pub is_held_back: bool,
   pub is_not_read_yet: bool,
+  pub is_read: bool,
   pub unread: Option<Told>,
 }
 
@@ -52,6 +54,10 @@ impl OfMail {
 impl Call {
   pub fn chat(&self) -> Option<ChatId> {
     self.arguments.get("chat")?.as_u64()
+  }
+
+  pub fn helper(&self) -> Option<u32> {
+    self.arguments.get("helper")?.as_u64()?.try_into().ok()
   }
 
   pub fn waits_for(&self, helper: u32) -> bool {
@@ -115,7 +121,7 @@ impl Call {
     })
   }
 
-  pub(super) fn mail_stands(&self, over: Option<&Ended>) -> Option<Stands> {
+  pub(super) fn mail_stands(&self) -> Option<Stands> {
     if self.is("start_chat") {
       let reply = self.asking.as_ref()?.reply.as_deref()?;
       return Some(Stands {
@@ -135,76 +141,97 @@ impl Call {
         ..Stands::done(Some(at.saturating_sub(handed.since)))
       });
     }
-    if !self.is("send_message") {
-      return None;
+    None
+  }
+
+  pub(super) fn wrote(&self, over: Option<&Ended>) -> Option<Wrote> {
+    let text = text(&self.arguments, "message").filter(|_| self.is("send_message"))?;
+    let fate = self.fate(over.filter(|_| self.back.is_none()));
+    let waits = matches!(fate, None | Some(Fate::NotReadYet)) && over.is_none();
+    Some(Wrote {
+      to: match &self.mail.asks {
+        Some(agent) => Word::Plain(one_line(agent)),
+        None => self.reader(),
+      },
+      text: text.into(),
+      waits: self.awaits().filter(|_| waits),
+      fate,
+    })
+  }
+
+  fn fate(&self, over: Option<&Ended>) -> Option<Fate> {
+    let was_never_sent = self.back.as_ref().is_none_or(|(_, back)| back.answer.failed);
+    if self.permit.is_denied {
+      return Some(Fate::Denied);
     }
-    let outcome = |outcome: Outcome, stands: Stands| {
-      Some(Stands {
-        result: vec![outcome],
-        ..stands
-      })
-    };
+    if was_never_sent && (self.permit.is_withdrawn || !self.permit.open().is_empty()) {
+      return Some(ended(over));
+    }
     if let Some(why) = &self.mail.unread {
-      return match why.key.as_str() {
-        STOPPED_UNREAD => outcome(Outcome::StoppedUnread, Stands::done(None)),
-        FAILED_UNREAD => outcome(Outcome::FailedUnread, Stands::failed(None)),
-        _ if self.chat().is_none() => outcome(Outcome::FailedUnread, Stands::failed(None)),
-        _ => outcome(Outcome::NotDelivered, Stands::failed(None)),
-      };
+      return Some(match why.key.as_str() {
+        STOPPED_UNREAD => Fate::StoppedUnread,
+        FAILED_UNREAD => Fate::FailedUnread,
+        _ => Fate::NotDelivered {
+          why: Unread::Told(why.clone()),
+          after_stop: why.sentence == CHAT_WAS_STOPPED,
+        },
+      });
     }
     if self.mail.is_not_read_yet {
-      return outcome(Outcome::NotReadYet, Stands::done(None));
+      return Some(Fate::NotReadYet);
     }
-    match &self.back {
-      Some((_, back)) if self.mail.asks.is_some() => match &*back.answer.text {
-        STOPPED => Some(Stands::stopped(None, over)),
-        text if back.answer.failed || text.starts_with(ALONE) => outcome(Outcome::WentOnAlone, Stands::done(None)),
-        _ => Some(Stands::done(None)),
-      },
-      Some((_, back)) if back.answer.failed => outcome(Outcome::NotDelivered, Stands::failed(None)),
-      Some(_) => Some(Stands::done(None)),
-      None if over.is_none() && self.waits_since().is_some() => Some(Stands::done(None)),
-      None => None,
+    // The call can go on after that until the helper is done, and fail with it.
+    if self.mail.is_read {
+      return None;
     }
-  }
-
-  fn waits_since(&self) -> Option<u64> {
-    let waits = self.back.is_none() && !self.mail.is_asked && (self.mail.asks.is_some() || self.mail.answers());
-    waits.then_some(self.at)
-  }
-
-  pub(super) fn message(&self, stands: State) -> Option<Message> {
     let is_question = self.mail.asks.is_some();
-    let text = match &*self.tool {
-      "send_message" => text(&self.arguments, "message")?,
-      "start_chat" => text(&self.arguments, "brief")?,
-      _ => return None,
+    let Some((_, back)) = &self.back else {
+      return match over? {
+        Ended::Stopped | Ended::Done if is_question => Some(Fate::StoppedUnanswered),
+        how => Some(ended(Some(how))),
+      };
     };
-    let refused = self.back.as_ref().filter(|(_, back)| back.answer.failed);
-    let refused = refused.filter(|_| self.is("send_message") && !is_question);
-    let unread = match &self.mail.unread {
-      Some(why) if [STOPPED_UNREAD, FAILED_UNREAD].contains(&why.key.as_str()) => None,
-      Some(why) => Some(Unread::Told(why.clone())),
-      None => refused.map(|(_, back)| Unread::Said(back.answer.text.as_str().into())),
-    };
-    // Once the turn is over nobody waits any more, and its step does not count as done then.
-    let is_done = matches!(stands, State::Done { .. });
-    let since = self.waits_since().filter(|_| is_done && self.is("send_message"));
-    let waits = since.map(|since| Waits {
+    let answer = &*back.answer.text;
+    let is_stopped = [STOPPED, CALL_STOPPED].contains(&answer);
+    match is_question {
+      true if is_stopped => Some(Fate::StoppedUnanswered),
+      true => (back.answer.failed || answer.starts_with(ALONE)).then_some(Fate::WentOnAlone),
+      false if !back.answer.failed => None,
+      false if is_stopped => Some(Fate::Stopped),
+      false => Some(Fate::NotDelivered {
+        // What comes below the first lines only the agent can use.
+        why: Unread::Said(answer.split("\n\n").next().unwrap_or_default().into()),
+        after_stop: answer == CHAT_WAS_STOPPED,
+      }),
+    }
+  }
+
+  fn awaits(&self) -> Option<Waits> {
+    let is_question = self.mail.asks.is_some();
+    let waits = self.back.is_none() && !self.mail.is_asked && (is_question || self.mail.answers());
+    waits.then(|| Waits {
       did: Did::waits_for(match &self.mail.asks {
         Some(agent) => Word::Plain(one_line(agent)),
         None => self.reader(),
       }),
-      since,
+      since: self.at,
       opens: self.mail.to.as_ref().filter(|_| !is_question).map(|to| Pane::Helpers {
         helper: Some(to.helper),
       }),
-    });
-    Some(Message {
-      text: text.into(),
-      unread,
-      waits,
     })
+  }
+
+  pub(super) fn brief(&self) -> Option<Arc<str>> {
+    text(&self.arguments, "brief")
+      .filter(|_| self.is("start_chat"))
+      .map(Arc::from)
+  }
+}
+
+fn ended(over: Option<&Ended>) -> Fate {
+  match over {
+    None | Some(Ended::Stopped | Ended::Done) => Fate::Stopped,
+    Some(Ended::Interrupted | Ended::Failed(_)) => Fate::BrokeOff,
   }
 }
 

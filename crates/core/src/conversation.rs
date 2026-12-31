@@ -12,6 +12,7 @@ use simpleharness_link::later::{Planned, Times, When};
 use simpleharness_link::mail::SuggestedChat;
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::question::Who;
+use simpleharness_link::server::Switches;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::tools::OfProgram;
@@ -60,6 +61,7 @@ mod memory;
 mod pieces;
 mod plan_first;
 mod scripts;
+mod servers;
 mod shared;
 mod suggestion;
 mod turns;
@@ -74,8 +76,8 @@ pub(crate) use between::TABLES as BETWEEN;
 pub use between::{Between, Gate, MOST_WITHOUT_A_WORD, ToHold};
 pub use changes::returning::Reach;
 pub use copy::BegunFrom;
-pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
+pub(crate) use database::{TABLES, WRITTEN};
 pub(crate) use fill::TABLES as WINDOWS;
 pub use goal::Due;
 pub(crate) use goal::TABLES as GOALS;
@@ -89,6 +91,7 @@ pub(crate) use look_back::{LookBack, Said as SaidBefore, Search as SearchBack, W
 pub use memory::{Around, Cover};
 pub(crate) use scripts::Wrote;
 pub use scripts::{NotAnswered, Sent, TurnReply};
+pub(crate) use servers::{Moved, TABLES as SERVERS};
 pub(crate) use suggestion::TABLES as SUGGESTIONS;
 pub use suggestion::{Spent, SuggestionDue};
 pub(crate) use turns::TABLES as TURNS;
@@ -256,10 +259,16 @@ impl Chats {
   }
 
   pub async fn begin(&self, project: &str, mode: Mode) -> Result<Arc<Chat>, ChatError> {
-    self.begin_in(project, mode, None).await
+    self.begin_in(project, mode, None, Switches::new()).await
   }
 
-  pub async fn begin_in(&self, project: &str, mode: Mode, worktree: Option<Row>) -> Result<Arc<Chat>, ChatError> {
+  pub async fn begin_in(
+    &self,
+    project: &str,
+    mode: Mode,
+    worktree: Option<Row>,
+    servers: Switches,
+  ) -> Result<Arc<Chat>, ChatError> {
     let (project, now) = (project.to_owned(), since_1970());
     let found = Found {
       project: project.clone(),
@@ -267,7 +276,8 @@ impl Chats {
     };
     let begin = move |change: &Transaction| {
       let worktree = worktree.map(|worktree| table::add(change, &worktree)).transpose()?;
-      database::begin(change, &project, mode, worktree, now).map(Some)
+      let chat = database::begin(change, &project, mode, worktree, now)?;
+      servers::put(change, chat, &servers)
     };
     let id = self.list.write(begin).await?;
     Ok(self.enter(id, || Shared::new(id, self.list.clone(), 0, found)))
@@ -579,12 +589,13 @@ impl Chat {
   }
 
   fn begin_turn(&self, state: &mut State, by: Answerer, reason: Reason, thinking_since: Option<u64>) -> u64 {
+    let by_a_message_of_the_person = (reason != Reason::TryAgain).then(|| state.has_just_heard_the_person());
     state.begins(reason);
     let mut entry = New::from(What::Begun(by.begun()));
     entry.thinking_since = thinking_since;
     let begun = state.append(entry);
     let stop = CancellationToken::new();
-    state.turn = Some(Running::new(begun, &by, stop.clone()));
+    state.turn = Some(Running::new(begun, &by, by_a_message_of_the_person, stop.clone()));
     // The keeper is there as long as the chat is not gone.
     let begin = Begin {
       begun,
@@ -696,7 +707,8 @@ impl Chat {
 
   /// Then it changes nothing about a plan that the person waits for.
   pub fn is_no_word_of_the_person(&self, waiting: u64) -> bool {
-    matches!(self.shared.state().queue.reason(waiting), Reason::Plan | Reason::Script)
+    let reason = self.shared.state().queue.reason(waiting);
+    matches!(reason, Reason::Plan | Reason::AllowedPlan | Reason::Script)
   }
 
   pub fn hold_back(&self) {
@@ -734,8 +746,9 @@ impl Chat {
     }
   }
 
+  /// One of an agent counts as not allowed. What it plans with the yes of the person goes through [`Self::plans`].
   pub async fn plan(&self, to_plan: ToPlan, now: &ZonedDateTime) -> Result<Planned, ChatError> {
-    self.shared.plan(to_plan, now).await
+    self.shared.plan(to_plan, false, now).await
   }
 
   pub(crate) fn look_back(&self) -> LookBack {

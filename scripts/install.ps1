@@ -4,7 +4,7 @@ Builds simpleharness as a person uses it and installs it, without an administrat
   .\scripts\install.ps1                    into %LOCALAPPDATA%\Programs\simpleharness
   .\scripts\install.ps1 -Folder D:\apps    into D:\apps\simpleharness
 
-Chats, keys and settings lie elsewhere and stay as they are.
+Chats, keys and settings stay as they are, also those in `data` beside the programs.
 #>
 param([string] $Folder = (Join-Path $env:LOCALAPPDATA 'Programs'))
 

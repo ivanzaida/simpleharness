@@ -283,6 +283,27 @@ class Installing(Package):
                 self.remove("new", ui)
                 self.assert_gone(folder)
 
+    def test_data_beside_the_programs_stay_through_all_of_it(self):
+        for folder in (USUAL, LOCAL / "Größe" / "simpleharness"):
+            with self.subTest(folder=folder):
+                self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+                kept = {"simpleharness.db": b"chats", "accounts\\main\\sign-in.json": b"made up", "simpleharness.exe": b"of the person"}
+                for name, what in kept.items():
+                    (folder / "data" / name).parent.mkdir(parents=True, exist_ok=True)
+                    (folder / "data" / name).write_bytes(what)
+                self.install("old", folder)
+                self.assertEqual(content(folder / "data"), kept)
+                self.install("new")
+                self.assertEqual(self.opened(20), f"new simpleharness.exe in {folder}\\")
+                self.assertEqual(content(folder / "data"), kept)
+                self.assertEqual((folder / "simpleharness.exe").read_bytes(), (FOLDER / "new/simpleharness.exe").read_bytes())
+                self.remove("new")
+                self.assertEqual(content(folder), {f"data\\{name}": what for name, what in kept.items()})
+                self.assertEqual((listed(), known()), ([], []))
+                self.install("old", folder)
+                self.assertEqual(content(folder / "data"), kept)
+                self.remove("old")
+
     def test_entry_under_the_installed_apps_removes_it(self):
         self.install("old")
         self.install("new")

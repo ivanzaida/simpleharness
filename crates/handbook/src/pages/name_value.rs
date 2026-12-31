@@ -110,7 +110,7 @@ fn lists() -> Shown {
         .into(),
     pairs: pairs
       .into_iter()
-      .map(|begins| one(Begins { is_busy, ..begins }))
+      .map(|begins| (begins.id.into(), one(Begins { is_busy, ..begins })))
       .collect(),
     is_busy,
     adds: ElementRef::new(),

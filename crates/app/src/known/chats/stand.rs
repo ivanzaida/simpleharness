@@ -1,10 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Compacted, Entry, Goes, Next, Suggestion, Waiting, WaitingParts, What};
 use simpleharness_link::goal::{Goal, State, Why};
 use simpleharness_link::later::Planned;
+use simpleharness_link::mail::NotRead;
 use simpleharness_link::messages::Reply;
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::task::{Task, TaskState};
@@ -12,9 +13,11 @@ use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews};
 use simpleharness_ui::signals::set;
 
+use crate::chat::asking::holds_the_lines;
+use crate::chat::step::has_any;
 use crate::known::connection::No;
 use crate::known::{OpenChat, Opening, WhoHelps};
-use crate::story::{Story, Told};
+use crate::story::{Line, Story, Told};
 
 pub enum OfLook {
   Next(Next),
@@ -118,14 +121,29 @@ impl View {
   }
 
   pub fn show(self, chat: &OpenChat) {
+    // In between, one that an agent has got would be neither among the lines nor among those that wait.
+    let is_moved_to_the_lines = chat.waiting.with_untracked(|waiting| *waiting != self.waiting)
+      || chat.mail.with_untracked(|mail| *mail != self.told.mail);
+    let comes_back = self.told.work.is_some() && chat.work.with_untracked(Option::is_none);
+    let is_as_open = chat.opening.with_untracked(|opening| *opening == self.opening);
     let told = self.told;
-    crate::chat::step::keep_open(chat, &told);
-    crate::chat::transcript::makes_room(chat, &told);
-    // Before the lines, which look there for a thought that has just gone into the line at work.
-    set(&chat.work, told.work);
-    set(&chat.lines, told.lines);
-    set(&chat.thinking, told.thinking);
-    set(&chat.held, told.held);
+    let stays = holds_the_lines(chat, &told.asked);
+    if stays && comes_back && is_as_open {
+      if is_moved_to_the_lines {
+        set(&chat.lines, with_steps_kept(&chat.lines.get_untracked(), &told));
+      }
+    } else {
+      crate::chat::step::keep_open(chat, &told);
+      crate::chat::transcript::makes_room(chat, &told);
+      // Before the lines, which look there for a thought that has just gone into the line at work.
+      set(&chat.work, told.work);
+      set(&chat.lines, told.lines);
+      set(&chat.thinking, told.thinking);
+      set(&chat.held, told.held);
+    }
+    // Before what is asked, for a pane goes on from the one to the other.
+    set(&chat.decided, told.decided);
+    set(&chat.turn, told.turn);
     set(&chat.asked, told.asked);
     set(&chat.who_helps, told.helpers.iter().map(WhoHelps::of).collect());
     set(&chat.helpers, told.helpers);
@@ -143,6 +161,27 @@ impl View {
     set(&chat.surroundings, self.around);
     set(&chat.opening, self.opening);
   }
+}
+
+/// The steps that go into the line at work stay where they are among the lines until that is shown.
+fn with_steps_kept(shown: &[Arc<Line>], told: &Told) -> Arc<[Arc<Line>]> {
+  let is_told: HashSet<_> = told.lines.iter().map(|line| line.key).collect();
+  let at_work = told.work.as_ref().map_or(&[][..], |work| &work.made.lines);
+  let mut kept_behind = HashMap::<_, Vec<_>>::new();
+  let mut behind = None;
+  for line in shown {
+    if is_told.contains(&line.key) {
+      behind = Some(line.key);
+    } else if has_any(at_work, line) {
+      kept_behind.entry(behind).or_default().push(line.clone());
+    }
+  }
+  let mut lines = kept_behind.remove(&None).unwrap_or_default();
+  for line in told.lines.iter() {
+    lines.push(line.clone());
+    lines.extend(kept_behind.remove(&Some(line.key)).unwrap_or_default());
+  }
+  lines.into()
 }
 
 pub struct BrokeOff {
@@ -223,6 +262,12 @@ impl Stand {
     self.view.goal = self.goal.as_deref().map(as_broken_off);
     self.waiting = self.waiting.iter().map(not_sent).collect();
     self.view.waiting = with(&self.waiting, &self.go_back_later);
+  }
+
+  pub fn is_not_read_there(&mut self, all: Vec<NotRead>) {
+    if self.story.is_not_read_there(all) && self.view.opening == Opening::There {
+      self.view.told = self.story.told();
+    }
   }
 
   pub fn goes_back_later(&mut self, row: &Arc<Waiting>) {

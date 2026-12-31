@@ -1,14 +1,21 @@
 use std::any::Any;
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::sync::{Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
+use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
+use simpleharness_link::data_folder::DATABASE;
+use simpleharness_link::local::NOT_OURS;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::sync::{mpsc, oneshot};
+use url::Url;
 
 use crate::agent::chat;
 use crate::scripts::trust;
@@ -32,6 +39,9 @@ const VERSIONS: &[&[&str]] = &[
   &[conversation::BETWEEN],
   &[conversation::SUGGESTIONS],
   &[conversation::WINDOWS],
+  &[conversation::SERVERS],
+  &[conversation::WRITTEN],
+  &[worktrees::of_chats::TABLES],
 ];
 /// Another program may look into the file, and that can hold it for a moment.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -43,6 +53,8 @@ pub enum StoreError {
   Open { file: PathBuf, source: rusqlite::Error },
   #[error("{}", self.told())]
   Newer { file: PathBuf },
+  #[error("{}", self.told())]
+  NotOurs { file: PathBuf },
   #[error("{}", self.told())]
   Failed(#[from] rusqlite::Error),
   #[error("{}", self.told())]
@@ -57,6 +69,10 @@ impl StoreError {
         told!("database.not_opened", file, why = source.to_string())
       }
       Self::Newer { file } => told!("database.newer", file = file.display().to_string()),
+      Self::NotOurs { file } => {
+        let folder = file.parent().unwrap_or(file).display().to_string();
+        told!("data_folder.no_data", folder)
+      }
       Self::Failed(error) => told!("database.not_used", why = error.to_string()),
       Self::Broken => told!("database.fault"),
     }
@@ -81,6 +97,9 @@ impl Store {
       file: file.into(),
       source,
     };
+    if fs::metadata(file).is_ok_and(|file| file.len() > 0) && holds(file).map_err(failed)? == Holds::SomethingElse {
+      return Err(StoreError::NotOurs { file: file.into() });
+    }
     let mut connection = Connection::open(file).map_err(failed)?;
     prepare(&connection).map_err(failed)?;
     let found: u32 = connection
@@ -196,6 +215,72 @@ impl Drop for Store {
     {
       let _ = writer.join();
     }
+  }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Holds {
+  Nothing,
+  OurTables,
+  SomethingElse,
+}
+
+/// It writes nothing into the file. Only if that has a log SQLite can put its index of the log beside it.
+fn holds(file: &Path) -> rusqlite::Result<Holds> {
+  let mut log = file.as_os_str().to_owned();
+  log.push("-wal");
+  let has_a_log = fs::metadata(log).is_ok_and(|log| log.len() > 0);
+  let address = std::path::absolute(file)
+    .ok()
+    .and_then(|file| Url::from_file_path(file).ok());
+  let connection = match address.filter(|_| !has_a_log) {
+    Some(mut address) => {
+      address.set_query(Some("immutable=1"));
+      let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_URI;
+      Connection::open_with_flags(address.as_str(), flags)?
+    }
+    None => reader(file)?,
+  };
+  let version: i32 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+  let version = usize::try_from(version).unwrap_or_default();
+  let found = columns(&connection)?;
+  if version == 0 {
+    return Ok(match found.is_empty() {
+      true => Holds::Nothing,
+      false => Holds::SomethingElse,
+    });
+  }
+  let ours = Connection::open_in_memory()?;
+  // What a newer version still has of the later tables is not known here.
+  let known = if version > VERSIONS.len() { 1 } else { version };
+  for tables in VERSIONS[..known].iter().copied().flatten() {
+    ours.execute_batch(tables)?;
+  }
+  Ok(match columns(&ours)?.is_subset(&found) {
+    true => Holds::OurTables,
+    false => Holds::SomethingElse,
+  })
+}
+
+fn columns(connection: &Connection) -> rusqlite::Result<HashSet<(String, String)>> {
+  let all = "SELECT m.name, c.name FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE m.type = 'table'";
+  let mut all = connection.prepare(all)?;
+  let all = all.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+  all.collect()
+}
+
+/// The end of the program is the answer, see [`Local::holds_data`](simpleharness_link::local::Local::holds_data).
+pub fn checks(folder: Option<OsString>) -> ExitCode {
+  let Some(folder) = folder else { return ExitCode::from(2) };
+  match holds(&Path::new(&folder).join(DATABASE)) {
+    Ok(Holds::OurTables) => ExitCode::SUCCESS,
+    Ok(_) => ExitCode::from(NOT_OURS as u8),
+    Err(rusqlite::Error::SqliteFailure(error, _))
+      if matches!(error.code, ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt) =>
+    {
+      ExitCode::from(NOT_OURS as u8)
+    }
+    Err(_) => ExitCode::FAILURE,
   }
 }
 

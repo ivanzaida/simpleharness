@@ -3,7 +3,7 @@ use simpleharness_link::goal::{OfGoal, State};
 use simpleharness_link::woken::Held;
 
 use super::back::{answers, go_back};
-use super::later::{at, looks, morning, now, once, plans_by_itself, when};
+use super::later::{at, looks, morning, now, once, plans_by_itself, plans_unallowed, when};
 use super::meanwhile::{Played, read};
 use super::picked::codex;
 use super::waiting::{Shown, begins_next, begun_by};
@@ -23,10 +23,10 @@ async fn by_itself_an_agent_goes_on_twenty_times_with_tasks_and_plans_together()
   let chat = runner.chat().await;
   let mut shown = Shown::of(&chat);
   let mut turns = 0;
-  let plans = plans_by_itself(&chat);
-  let agent = Script::new([plans].into_iter().chain((0..22).map(|_| answers("And the next one."))));
+  let agent = Script::new((0..23).map(|_| answers("And the next one.")));
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
   ends_so_often(&mut shown, &mut turns).await;
+  plans_unallowed(&chat, "Look at the log.", &when("2026-12-10T09:00", None)).await;
   for task in 0..19 {
     tells(&chat, "Codex", &of_task(task));
     assert!(wakes(&chat, by("Codex", &agent)).await);

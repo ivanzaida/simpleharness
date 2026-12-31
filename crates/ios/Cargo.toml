@@ -1,0 +1,24 @@
+[package]
+name = "simpleharness-ios"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+lurq.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+simpleharness-link.workspace = true
+simpleharness-ui.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[target.'cfg(all(target_os = "ios", target_abi = "sim"))'.dependencies]
+objc2.workspace = true
+
+[dev-dependencies]
+simpleharness-ui = { workspace = true, features = ["driven"] }
+
+[lints]
+workspace = true
