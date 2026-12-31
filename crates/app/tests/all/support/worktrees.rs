@@ -203,6 +203,7 @@ impl World {
       .map(|tree| {
         Ok(WorktreeOfChat {
           helper: tree.helper.map(|(_, helper)| helper),
+          made_by_chat: false,
           look: self.look(tree.worktree.id)?,
         })
       })

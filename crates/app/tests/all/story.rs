@@ -805,6 +805,18 @@ fn tools() -> Vec<ToolSays> {
       "Holding src/feed.rs “I rewrite it”",
       "Held src/feed.rs “I rewrite it”",
     ),
+    (
+      "worktree_add",
+      json!({"branch_name": "winter-feed"}),
+      "Using `worktree_add`",
+      "Used `worktree_add`",
+    ),
+    (
+      "worktree_delete",
+      json!({"branch_name": "winter-feed"}),
+      "Using `worktree_delete`",
+      "Used `worktree_delete`",
+    ),
     ("computer", json!({}), "Using `computer`", "Used `computer`"),
     ("Mystery", json!({}), "Using `Mystery`", "Used `Mystery`"),
   ]

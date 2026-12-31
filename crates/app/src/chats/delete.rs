@@ -220,7 +220,7 @@ impl What<'_> {
   }
 
   fn has_only_its_own(&self) -> bool {
-    matches!(self.worktrees, [WorktreeOfChat { helper: None, look }] if look.worktree.id == self.own_id())
+    matches!(self.worktrees, [WorktreeOfChat { helper: None, look, .. }] if look.worktree.id == self.own_id())
   }
 
   fn own_id(&self) -> WorktreeId {

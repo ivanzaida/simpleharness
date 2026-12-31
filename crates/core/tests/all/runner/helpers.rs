@@ -38,13 +38,13 @@ use crate::support::computer::Drawn;
 use crate::support::project::succeeds;
 use crate::support::repository::{commit, commits, git, is_there, stand_in, waits_for_ever, waits_for_go};
 
-struct Set {
-  one: Screen,
-  project: String,
-  folder: PathBuf,
+pub(super) struct Set {
+  pub(super) one: Screen,
+  pub(super) project: String,
+  pub(super) folder: PathBuf,
 }
 
-async fn set(near: &Near) -> Set {
+pub(super) async fn set(near: &Near) -> Set {
   let folder = project(&near.folder);
   git(&folder, &["init", "--quiet", "--initial-branch=main"]);
   commit(&folder, &[("a.txt", "one\n")]);
@@ -54,46 +54,46 @@ async fn set(near: &Near) -> Set {
 }
 
 impl Set {
-  async fn begin(&mut self) -> ChatId {
+  pub(super) async fn begin(&mut self) -> ChatId {
     let chat = self.one.begin(&self.project, Some(Mode::Autopilot)).await;
     self.one.open(chat).await;
     chat
   }
 
-  async fn says(&mut self, chat: ChatId, text: &str) {
+  pub(super) async fn says(&mut self, chat: ChatId, text: &str) {
     let ended = self.one.open[&chat].ends().len();
     self.one.say(chat, CLAUDE, text).await;
     self.one.until_ended(chat, ended + 1).await;
   }
 
-  async fn worktrees(&self, chat: ChatId) -> Vec<WorktreeOfChat> {
+  pub(super) async fn worktrees(&self, chat: ChatId) -> Vec<WorktreeOfChat> {
     match self.one.ask(Ask::WorktreesOfChat(chat)).await {
       Ok(Reply::WorktreesOfChat(all)) => all,
       other => panic!("{other:?}"),
     }
   }
 
-  async fn delete(&self, chat: ChatId, all: &[WorktreeOfChat]) -> Result<Reply, Refusal> {
+  pub(super) async fn delete(&self, chat: ChatId, all: &[WorktreeOfChat]) -> Result<Reply, Refusal> {
     let seen = all.iter().map(|of| (of.look.worktree.id, contents(of).seen.clone()));
     let seen: BTreeMap<WorktreeId, String> = seen.collect();
     self.one.ask(Ask::DeleteWithWorktrees { chat, seen }).await
   }
 
-  async fn gone(&mut self, chat: ChatId) {
+  pub(super) async fn gone(&mut self, chat: ChatId) {
     let is_gone = |one: &Screen| !one.chats.as_ref().unwrap().contains_key(&chat);
     self.one.until(is_gone).await;
   }
 }
 
 #[track_caller]
-fn contents(of: &WorktreeOfChat) -> &Contents {
+pub(super) fn contents(of: &WorktreeOfChat) -> &Contents {
   match &of.look.stand {
     Stand::There(contents) => contents,
     other => panic!("{other:?}"),
   }
 }
 
-fn order(name: &str, worktree: bool) -> Value {
+pub(super) fn order(name: &str, worktree: bool) -> Value {
   json!({"agent": "Codex", "name": name, "task": "Do it.", "background": true, "worktree": worktree})
 }
 
@@ -114,7 +114,7 @@ fn runs_for_ever() -> Scene {
   })
 }
 
-fn writes_down(file: &'static str) -> Scene {
+pub(super) fn writes_down(file: &'static str) -> Scene {
   scene(async move |stage: Stage| {
     stage.step(Step::Session("h1".into())).await;
     succeeds(stage.uses("write_file", json!({"path": file, "content": "x"})).await);
@@ -122,7 +122,7 @@ fn writes_down(file: &'static str) -> Scene {
   })
 }
 
-fn with_cast(test: impl AsyncFnOnce(&Near, &Cast)) {
+pub(super) fn with_cast(test: impl AsyncFnOnce(&Near, &Cast)) {
   let cast = Cast::default();
   near(Arc::new(cast.clone()), async |near| test(near, &cast).await);
 }
