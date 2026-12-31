@@ -23,6 +23,7 @@ use crate::controls::scrolled::WheelWithin;
 use crate::controls::{icon_button, scroll, tip};
 use crate::i18n::{Part, Words};
 use crate::keys::{CTRL_ENTER, Keys};
+use crate::motion::{OPENS, grows, unfolds};
 use crate::pane::{begin, in_one_line, joined};
 use crate::reply::{self, leads};
 use crate::rows::{LEAST_OF_A_NAME, Tip, cut, noted};
@@ -123,6 +124,8 @@ pub struct Waiting {
   pub id: Arc<str>,
   pub messages: Arc<[Message]>,
   pub ctrl_enter_sends: Option<u64>,
+  /// Not while the page that it stands on only comes to know what waits there.
+  pub moves: bool,
   /// Made once, in `create`: a new one in each `render` would render all rows each time.
   pub on_press: OnPress,
   pub on_link: reply::OnPress,
@@ -131,6 +134,7 @@ pub struct Waiting {
 impl PartialEq for Waiting {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, &self.messages, self.ctrl_enter_sends) == (&other.id, &other.messages, other.ctrl_enter_sends)
+      && self.moves == other.moves
       && Arc::ptr_eq(&self.on_press, &other.on_press)
       && Arc::ptr_eq(&self.on_link, &other.on_link)
   }
@@ -240,6 +244,7 @@ impl Component for Rows {
       id,
       messages,
       ctrl_enter_sends,
+      moves,
       on_press,
       on_link,
     } = ctx.props::<Waiting>().clone();
@@ -267,11 +272,11 @@ impl Component for Rows {
       .size(0.0, 0.0)
       .tab_index(-1)
       .ref_element(self.rest.clone());
-    let card = Column::new().id(id.clone()).width(ALL).child(rest);
+    let whole = Column::new().width(ALL).child(rest);
     if places.is_empty() {
       // It hears of no pointer that leaves it.
       self.places.is_pointed.store(false, Ordering::Relaxed);
-      return card;
+      return whole.id(id).child(unfolds("rows", None).moves(moves));
     }
     let rows = places.into_iter().map(|number| {
       let id = format!("{id}-{number}");
@@ -295,7 +300,7 @@ impl Component for Rows {
       .width(ALL)
       .padding(Space::Xs)
       .with_children(rows.collect::<Vec<Element>>());
-    let moves = {
+    let points = {
       let (places, rested) = (self.places.clone(), self.rested.clone());
       move |_| {
         if places.has_empty() {
@@ -305,14 +310,16 @@ impl Component for Rows {
     };
     let (comes, leaves) = (self.places.clone(), closes(&self.places, &self.closed));
     let leaving = self.places.clone();
-    card
+    let card = Column::new()
+      .id(id)
+      .width(ALL)
       .rounded(Radius::Xl)
       .background(Shade::Raised)
       .border_inside(1.0, Shade::Line)
       .describe("a11y_role", "list")
       .describe("a11y_name", Words::of(ctx).t("waiting.messages"))
       .on_mouse_enter(move || comes.is_pointed.store(true, Ordering::Relaxed))
-      .on_mouse_move(moves)
+      .on_mouse_move(points)
       .on_mouse_leave(move || {
         leaving.is_pointed.store(false, Ordering::Relaxed);
         leaves();
@@ -322,7 +329,10 @@ impl Component for Rows {
           .max_height(MOST)
           .scroll_state(self.scrolled.clone())
           .on_scroll(WheelWithin::takes(ctx)),
-      )
+      );
+    let card = Column::new().width(ALL).padding_bottom(Space::Sm).child(card);
+    let card = grows("card", card).within(OPENS).moves(moves);
+    whole.child(unfolds("rows", Some(card.into())).moves(moves))
   }
 
   fn after_layout(&self) {

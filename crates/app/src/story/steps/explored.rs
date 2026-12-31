@@ -42,6 +42,7 @@ pub struct Summary {
   files: HashSet<String>,
   folders: HashSet<String>,
   searches: usize,
+  outputs: usize,
   other: usize,
   servers: Vec<String>,
   lines: Option<Lines>,
@@ -82,7 +83,13 @@ impl Call {
       && (!matches!(&*self.tool, "list_mcp_resources" | "read_mcp_resource") || self.server() == other.server())
       && (!self.is("use_command") || self.arguments.get("name") == other.arguments.get("name"))
       && (!self.is("run_command") || self.arguments.get("command") == other.arguments.get("command"))
+      && (!self.is("task_output") || self.reads_the_same_task(other))
       && said(self).map(|said| said.says) == said(other).map(|said| said.says)
+  }
+
+  /// A runner that starts again counts its tasks from 1, so the number alone can be that of another command.
+  fn reads_the_same_task(&self, other: &Call) -> bool {
+    self.arguments.get("task") == other.arguments.get("task") && self.aims == other.aims
   }
 }
 
@@ -91,8 +98,16 @@ impl Summary {
     self.steps
   }
 
-  pub fn only_reads(&self) -> bool {
+  fn only_looks(&self) -> bool {
     self.edits.is_empty() && self.commands == 0 && self.other == 0 && self.servers.is_empty()
+  }
+
+  pub fn only_reads(&self) -> bool {
+    self.only_looks() && self.outputs == 0
+  }
+
+  pub fn only_reads_outputs(&self) -> bool {
+    self.only_looks() && self.files.is_empty() && self.folders.is_empty() && self.searches == 0
   }
 
   pub fn add(&mut self, call: &Call, step: &Step) {
@@ -133,6 +148,7 @@ impl Summary {
         }
       }
       None if call.is("run_command") => self.commands += 1,
+      None if call.is("task_output") => self.outputs += 1,
       None => match call.server() {
         Some(server) => {
           let name = one_line(server);
@@ -179,6 +195,14 @@ impl Summary {
       counts.push((if first && !counts.is_empty() { phrase } else { noun }, many));
       first = false;
     }
+    if self.outputs > 0 {
+      if counts.is_empty() {
+        key = "steps.group.read";
+        counts.push(("steps.counts.output", self.outputs));
+      } else {
+        counts.push(("steps.counts.read_output", self.outputs));
+      }
+    }
     if self.other > 0 {
       counts.push((
         if counts.is_empty() {
@@ -216,7 +240,7 @@ impl Summary {
       Some((call, first)) if !self.only_reads() && self.edits.is_empty() => {
         if inside
           .iter()
-          .all(|line| matches!(&line.says, Says::Step(step) if step.did == first.did))
+          .all(|line| !matches!(&line.says, Says::Step(step) if step.did != first.did))
         {
           first.did.clone()
         } else {

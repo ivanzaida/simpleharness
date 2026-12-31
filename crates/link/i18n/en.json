@@ -197,7 +197,8 @@
     "in_use": "Windows does not let go of the folder `{{folder}}`: {{why}}. Another program has something open in it. Close that and try again; nothing was removed",
     "in_use_on_a_mac": "This Mac does not let go of the folder `{{folder}}`: {{why}}. Mend that and try again; nothing was removed",
     "changed_since": "something was added to this worktree that you have not been told of. Nothing was removed: look at it again",
-    "holds_another": "another worktree lies in this one, `{{folder}}`, and would go with it. Remove that one first"
+    "holds_another": "another worktree lies in this one, `{{folder}}`, and would go with it. Remove that one first",
+    "name_taken": "a branch, a tag or a folder is called `{{name}}` already"
   },
   "helper": {
     "gone": "This helper is no longer there.",
@@ -431,6 +432,7 @@
       "other": "Wants to change {{count}} files"
     },
     "close_input": "Wants to close the input of {{command}}",
+    "delete_worktree": "Wants to delete the worktree {{branch}} with what is in it",
     "later": "Wants to go on later: {{message}}",
     "list_resources": "Wants to list the resources of {{server}}",
     "open": "Wants to open {{page}}",
@@ -715,5 +717,48 @@
     "newer_came": "Version {{newer}} came out meanwhile, so {{version}} was not installed. Read below what is new in {{newer}} before you update.",
     "other_version": "The newest version is {{newest}} now. Look at what is new in it and say it again.",
     "fault": "A fault in simpleharness kept it from being updated."
+  },
+  "data_folder": {
+    "missing": "The folder with your chats and settings isn’t there: {{folder}}",
+    "unreadable": "The file that says where your chats and settings are can’t be read: {{why}}. Choose the folder that has them.",
+    "no_data": "There are no chats and settings of simpleharness in {{folder}}. Choose the folder that has them.",
+    "not_written": "It can’t be noted where the app data is: {{why}}.",
+    "new_one_missing": "The new folder was gone before simpleharness opened on it."
+  },
+  "storage": {
+    "elsewhere": "The app data is in {{folder}} now. Close simpleharness and start it again.",
+    "not_here": "The app data can’t be moved from here.",
+    "not_a_folder": "{{folder}} is not a folder on this computer.",
+    "network": "{{folder}} is on a network drive, and the app data can’t be kept there.",
+    "leads_elsewhere": "{{folder}} leads to another place. Choose another folder.",
+    "not_private": "Other people on this computer could read the app data in {{folder}}. Choose a folder on a drive that uses NTFS.",
+    "same": "The app data is in {{folder}} already.",
+    "inside": "{{folder}} is inside the folder where the app data is now. Choose one outside of it.",
+    "in_project": "The app data can’t be kept in a project, for agents work there: {{project}}. Choose a folder outside of it.",
+    "other_copy": "{{folder}} holds the app data of another copy of simpleharness. Choose another folder.",
+    "not_empty": "{{folder}} has something in it now. Choose the folder again.",
+    "not_writable": "simpleharness can’t write to {{folder}}: {{why}}.",
+    "no_room": "There is too little free space in {{folder}}.",
+    "under_way": "The app data is being moved to another folder already.",
+    "updates": "An update is under way. Move the app data when it is done.",
+    "moves": "The app data is being moved. Say it again when the window is back.",
+    "not_noted": "What was to be moved can’t be noted: {{why}}.",
+    "browser_stays": "The browser of simpleharness doesn’t end, so nothing was moved. Restart the computer and try again.",
+    "in_use": "Another program is using {{folder}}, so nothing was moved. Close it and try again.",
+    "no_window": "The window that shows the move did not open in time, so nothing was moved. Try again.",
+    "another_database": "The database in {{folder}} is missing or is not the one that was copied.",
+    "not_let_go": "Something in simpleharness still uses the app data.",
+    "not_read": "{{file}} can’t be read: {{why}}.",
+    "not_copied": "{{file}} can’t be copied: {{why}}.",
+    "not_the_same": "{{file}} arrived damaged.",
+    "changes": "Another program is still changing {{file}}.",
+    "name": "The name of {{file}} can’t be written down.",
+    "link": "The link {{file}} can’t be made again in the new folder: {{why}}.",
+    "not_begun": "It can’t be noted that simpleharness works in {{folder}} now: {{why}}.",
+    "left_over": "What the last move left behind can’t be deleted yet. Try again later.",
+    "broken_off": "simpleharness was ended before all of it was copied.",
+    "not_opened": "simpleharness could not open on the new folder: {{why}}",
+    "went_back": "What was left in {{folder}} stays there: simpleharness deletes nothing in it. {{why}}",
+    "fault": "A fault in simpleharness kept the app data from being moved."
   }
 }

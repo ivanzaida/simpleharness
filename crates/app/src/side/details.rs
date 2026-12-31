@@ -10,10 +10,9 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
-use simpleharness_ui::details::{OnPress, Press, column};
+use simpleharness_ui::details::{OnPress, Press, card_if_any, column};
 use simpleharness_ui::i18n::Words;
 
 use self::browser::BrowserOfChat;
@@ -53,16 +52,17 @@ impl Component for Details {
       chat: ctx.props::<DetailsProps>().chat.clone(),
       on_press: self.on_press.clone(),
     };
+    // Mounted here, they would not know what the column provides.
     column([
-      ctx.mount_keyed::<EnvironmentOfChat>("environment", card.clone()),
-      ctx.mount_keyed::<BrowserOfChat>("browser", card.clone()),
-      ctx.mount_keyed::<ChangesOfChat>("changes", card.clone()),
-      ctx.mount_keyed::<ContextOfChat>("context", card.clone()),
-      ctx.mount_keyed::<UsageOfChat>("usage", card.clone()),
-      ctx.mount_keyed::<HelpersOfChat>("helpers", card.clone()),
-      ctx.mount_keyed::<TasksOfChat>("tasks", card.clone()),
-      ctx.mount_keyed::<HeldOfChat>("held", card.clone()),
-      ctx.mount_keyed::<ServersOfChat>("servers", card),
+      Element::component_keyed::<EnvironmentOfChat>("environment", card.clone()),
+      Element::component_keyed::<BrowserOfChat>("browser", card.clone()),
+      Element::component_keyed::<ChangesOfChat>("changes", card.clone()),
+      Element::component_keyed::<ContextOfChat>("context", card.clone()),
+      Element::component_keyed::<UsageOfChat>("usage", card.clone()),
+      Element::component_keyed::<HelpersOfChat>("helpers", card.clone()),
+      Element::component_keyed::<TasksOfChat>("tasks", card.clone()),
+      Element::component_keyed::<HeldOfChat>("held", card.clone()),
+      Element::component_keyed::<ServersOfChat>("servers", card),
     ])
   }
 }
@@ -77,15 +77,6 @@ impl PartialEq for CardProps {
   fn eq(&self, other: &Self) -> bool {
     self.chat == other.chat && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
-}
-
-/// lurq leaves neither room nor a gap for what is placed over a column.
-fn no_card() -> Element {
-  Column::new().absolute_position(0.0, 0.0).into()
-}
-
-fn card_if_any(card: Option<impl Into<Element>>) -> Element {
-  card.map_or_else(no_card, Into::into)
 }
 
 /// A pane takes the place of the cards, and after it they are to be as they were.

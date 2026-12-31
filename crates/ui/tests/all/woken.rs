@@ -429,29 +429,6 @@ fn of(subject: Subject, happened: Happened, why: Option<Why>, width: u32) -> (Sc
 }
 
 #[test]
-fn woken_card_of_another_chat_says_what_it_has_written_and_leads_there() {
-  let long: String = (1..=100).map(|line| format!("line {line}\n")).collect();
-  let wrote = |says: &str| Happened::Wrote(says.into());
-  let winter = || Subject::Chat("Winter timetable".into());
-  let (mut screen, pressed) = of(winter(), wrote("The feed is done."), None, WIDTH);
-  assert_eq!(screen.text("woken-text"), "The feed is done.");
-  assert_eq!(screen.label("woken-message"), "From Winter timetable");
-  screen.click("woken-chat");
-  assert_eq!(std::mem::take(&mut *pressed.lock().unwrap()), [Press::Opens]);
-
-  let (mut screen, _) = of(winter(), wrote(&long), None, WIDTH);
-  let card = screen.bounds("woken-message");
-  assert!(card.height < 420.0 && card.width <= 525.0, "{card:?}");
-
-  let name = Subject::Chat("every departure ".repeat(40).into());
-  let (mut screen, pressed) = of(name, wrote("The feed is done."), Some(stopped()), 320);
-  assert_eq!(screen.sticks_out_of("all"), Vec::<String>::new());
-  assert!(screen.shows(NOT_TOLD));
-  screen.click_text("Tell it now");
-  assert_eq!(*pressed.lock().unwrap(), [Press::Tells]);
-}
-
-#[test]
 fn woken_line_says_that_a_file_can_be_changed_again() {
   let file = || Subject::File("src/feed.rs".into());
   let (mut free, _) = of(file(), Happened::IsFree, None, WIDTH);

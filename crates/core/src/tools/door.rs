@@ -20,8 +20,9 @@ use url::Url;
 use super::approval::{Approval, Grant, Mode, Need, NotAllowed, Request, Verdict};
 use super::change::{Changes, FileChange, Ready};
 use super::changing::{Changing, door_of};
+use super::in_worktrees::{self, AtWork};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
-use super::path::{Place, Workspace, holds_keys, plain, shortened};
+use super::path::{OwnData, Place, Workspace, holds_keys, plain, shortened};
 use super::steered::Steered;
 use super::tool::{Act, Actions, Answer, Call, Plan, Shelf, Tool, Work};
 use super::written::{Writer, Written};
@@ -33,6 +34,8 @@ use crate::scripts::{named, written};
 use crate::worktrees;
 
 const LONGEST_PATH: usize = 4096;
+const IS_BEING_DELETED: &str = "Somebody is just deleting the worktree in which this would work, or looks at what would be lost with it. \
+                                Nothing was done. Try it again if you still need it: if it is gone by then, the answer says so.";
 const NAMED_BY_A_SECRET: &str = "The name of the file has a secret of the user in it, and the chat would keep that name. Nothing was done; take \
                                  another name.";
 const LOSES_A_SECRET: &str = "The file has a secret of the user in it, which you read as `[hidden]`, and this would write that word in its \
@@ -42,7 +45,7 @@ pub struct Setup {
   pub workspace: PathBuf,
   pub trusted: Vec<PathBuf>,
   /// The runner's own data, which is never a part of the workspace.
-  pub data: Option<PathBuf>,
+  pub data: Option<OwnData>,
   pub mode: Mode,
   pub log: ToolLog,
   pub questions: Questions,
@@ -89,7 +92,7 @@ impl Desk {
   pub fn open(setup: Setup) -> io::Result<Arc<Self>> {
     let working = TaskTracker::new();
     working.close();
-    let workspace = Workspace::open(&setup.workspace, &setup.trusted, setup.data.as_deref())?;
+    let workspace = Workspace::open(&setup.workspace, &setup.trusted, setup.data.as_ref())?;
     Ok(Arc::new(Self {
       changing_folder: door_of(workspace.root()),
       workspace,
@@ -208,6 +211,22 @@ impl Desk {
         top.display()
       )),
       _ => Ok(()),
+    }
+  }
+
+  /// As with the one that an agent works in: git would take what is put there for a part of the project around it.
+  fn has_what_it_made(&self, needs: &[Need]) -> Result<(), String> {
+    let changing = needs.iter().filter(|need| !matches!(need, Need::Read(_)));
+    let mut made = changing
+      .filter_map(Need::path)
+      .filter_map(|place| self.workspace.made_around(place));
+    match made.find(|made| !worktrees::is_still(plain(&made.top).as_ref(), &made.mark)) {
+      Some(gone) => Err(format!(
+        "The worktree `{}` that this chat had made is no longer there, so nothing was done. Make a new one with `worktree_add` if \
+         you still need one.",
+        plain(&gone.top)
+      )),
+      None => Ok(()),
     }
   }
 
@@ -496,6 +515,9 @@ impl Inner {
     if let Some(tool) = tools.iter().find(|tool| tool.definition().name == name) {
       return Ok(tool.clone());
     }
+    if let Some(why) = self.shelves.iter().find_map(|shelf| shelf.why_not(name)) {
+      return Err(why);
+    }
     let offered = tools.iter().filter(|tool| !tool.on_demand());
     let names: Vec<_> = offered.map(|tool| format!("`{}`", tool.definition().name)).collect();
     Err(format!(
@@ -726,6 +748,12 @@ impl Visit {
     if let Some(held) = self.door.desk.held(&needs) {
       return Next::Answered(self.refuse(&about, held));
     }
+    if let Err(gone) = self.door.desk.has_what_it_made(&needs) {
+      return Next::Answered(self.refuse(&about, gone));
+    }
+    let Some(in_worktrees) = in_worktrees::begins(needs.iter().filter_map(Need::path)) else {
+      return Next::Answered(self.refuse(&about, IS_BEING_DELETED.into()));
+    };
     let changes = Arc::new(changes);
     let is_all_allowed = |shown: &[Need]| {
       let mut each = needs.iter().zip(shown);
@@ -769,6 +797,7 @@ impl Visit {
             let asks = Asks {
               visit: self.clone(),
               call: call.clone(),
+              said_yes: matches!(about.decided, Some(Decided::Person)),
               files_with_keys: Arc::clone(&files_with_keys),
             };
             let work = match act {
@@ -788,6 +817,7 @@ impl Visit {
               files_with_keys,
               answer: Some(ToolAnswer::failed("The call was stopped before it was over.")),
               works: self.door.desk.working.token(),
+              _in_worktrees: in_worktrees,
             };
             Next::Run(work, open)
           }
@@ -992,6 +1022,7 @@ pub(crate) enum Yes {
 pub struct Asks {
   visit: Arc<Visit>,
   call: Arc<ToolCall>,
+  said_yes: bool,
   files_with_keys: Arc<Mutex<BTreeSet<String>>>,
 }
 
@@ -1006,6 +1037,11 @@ impl Asks {
 
   pub fn workspace(&self) -> &Workspace {
     &self.visit.door.desk.workspace
+  }
+
+  /// The person, to the needs of the plan. `false` if they were not asked.
+  pub fn has_said_yes(&self) -> bool {
+    self.said_yes
   }
 
   pub(super) fn hidden(&self) -> &Hidden {
@@ -1090,6 +1126,8 @@ struct Open {
   about: About,
   files_with_keys: Arc<Mutex<BTreeSet<String>>>,
   answer: Option<ToolAnswer>,
+  _in_worktrees: AtWork,
+  /// The last to be dropped: whoever waits for it deletes the worktree then.
   works: TaskTrackerToken,
 }
 

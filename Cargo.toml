@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/link", "crates/core", "crates/ui", "crates/handbook", "crates/app"]
+members = ["crates/link", "crates/core", "crates/ui", "crates/handbook", "crates/app", "crates/ios"]
 
 [workspace.package]
 version = "0.9.0"
@@ -31,9 +31,9 @@ image = { version = "0.25.10", default-features = false, features = ["gif", "jpe
 imara-diff = { version = "0.2.0", default-features = false }
 jiff = "1.1.1"
 libc = "0.2.192"
-lurq = { version = "0.90.0", features = ["markdown", "tokio"] }
+lurq = { version = "0.90.2", features = ["markdown", "tokio"] }
 # Always the version of lurq. For Windows, and for macOS from 14.4 on.
-lurq_browser = "0.90.0"
+lurq_browser = "0.90.2"
 # As lurq has it.
 objc2 = "0.6.5"
 objc2-app-kit = "0.3.2"

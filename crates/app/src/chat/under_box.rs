@@ -156,8 +156,8 @@ impl Component for OfChat {
       })
     };
     let tools_on = {
-      let known = desk.known.clone();
-      ctx.memo(move || tools_on(&known))
+      let (known, chat) = (desk.known.clone(), chat.clone());
+      ctx.memo(move || tools_on(&known, &chat))
     };
     let [project_menu, places_menu, account_menu, mode_menu, servers_menu] = menus;
     self::menus(&chat).set(Menus {
@@ -344,9 +344,10 @@ fn gets_short(desk: &Desk, chat: &OpenChat) -> Option<Room> {
   is_short.then_some(room)
 }
 
-fn tools_on(known: &Known) -> usize {
+fn tools_on(known: &Known, chat: &OpenChat) -> usize {
   let (settings, servers) = (known.settings().get(), known.servers().get());
-  let is_on = |name: &str| settings.server(name).is_some_and(|server| server.on);
+  let switches = chat.switches();
+  let is_on = |name: &str| settings.server(name).is_some_and(|server| server.is_on_in(&switches));
   let own = servers.iter().filter(|status| is_on(&status.name));
   let own = own.map(|status| match &status.state {
     ServerState::Ready { tools, .. } => tools.len(),

@@ -118,7 +118,10 @@ pub struct Left {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorktreeOfChat {
-  /// `None` for that of the chat itself, and for one whose helper somebody has gone back behind.
+  /// `None` for that of the chat itself, for one that the chat has made, and for one whose helper somebody has gone back behind.
   pub helper: Option<u32>,
+  /// With `worktree_add`, whichever of its agents it was.
+  #[serde(default)]
+  pub made_by_chat: bool,
   pub look: Look,
 }
