@@ -19,6 +19,7 @@ use simpleharness_ui::theme::{NOT_NOW, Radius, Shade, Space};
 use simpleharness_ui::window::{Around, chrome, title_bar, with_buttons};
 use tokio_util::task::AbortOnDropHandle;
 
+use crate::chat::transcript::SeenLast;
 use crate::chat::{Chat, ChatProps};
 use crate::desk::Desk;
 use crate::first_start::FirstStart;
@@ -91,22 +92,33 @@ impl Component for Frame {
 struct Middle {
   desk: Desk,
   layout: Layout,
+  seen_last: SeenLast,
 }
 
 impl Component for Middle {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
+    let seen_last = SeenLast::default();
+    ctx.provide(seen_last.clone());
     Self {
       desk: Desk::of(ctx),
       layout: Layout::of(ctx),
+      seen_last,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Self { desk, layout } = self;
+    let Self {
+      desk,
+      layout,
+      seen_last,
+    } = self;
     layout.focus().enters(ctx);
     let (view, laid_over) = (layout.view(), layout.laid_over().get());
+    if view != View::Chat {
+      seen_last.is_nothing();
+    }
     let chat = desk.known.shown().get();
     // Before the runner was ever there the sidebar has nothing that could be pressed, and is dimmed by itself.
     let is_off = desk.known.is_away() && view != View::NothingYet;

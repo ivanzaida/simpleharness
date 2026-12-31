@@ -10,7 +10,7 @@ use lurq::node::dimension::Dimension;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::motion::{
   self, FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shift, TAKES_A_PLACE, come_and_go, comes_behind,
-  fades_away, folds_away, glides, grows, reaches, room_above, room_beside, takes_a_place, unfolds,
+  fades_away, fades_in_place, folds_away, glides, grows, reaches, room_above, room_beside, takes_a_place, unfolds,
 };
 use simpleharness_ui::step::{Opens, State, step};
 use simpleharness_ui::theme::{Radius, Shade, Space, Type, height};
@@ -67,7 +67,17 @@ fn draw(ctx: &mut Ctx) -> Element {
       "A row that comes opens, one that goes folds",
       Part::Rows,
     ),
-    part(ctx, "motion::grows", "It is as high as its text", Part::Grows),
+    component("motion::grows")
+      .within(
+        COLUMN,
+        "It is as high as its text",
+        ctx.mount_keyed::<Tried>("motion::grows", of(Part::Grows)),
+      )
+      .within(
+        COLUMN,
+        "What is large comes from nothing, as a plan does",
+        ctx.mount_keyed::<Tried>("comes", of(Part::Comes)),
+      ),
     part(
       ctx,
       "motion::room_above",
@@ -76,6 +86,12 @@ fn draw(ctx: &mut Ctx) -> Element {
     ),
     part(ctx, "motion::room_beside", "The same to the side", Part::Beside),
     part(ctx, "motion::folds_away", "What is gone folds away once", Part::Away),
+    part(
+      ctx,
+      "motion::fades_in_place",
+      "What is gone fades over what comes in its place",
+      Part::InPlace,
+    ),
     part(
       ctx,
       "motion::takes_a_place",
@@ -126,9 +142,11 @@ enum Part {
   Step,
   Rows,
   Grows,
+  Comes,
   Above,
   Beside,
   Away,
+  InPlace,
   Places,
   Reaches,
   Glides,
@@ -225,6 +243,13 @@ impl Component for Tried {
         };
         grows("it", sheet(says, 0.0)).into()
       }
+      Part::Comes if is_on => grows("it", sheet("It has come", HIGH))
+        .within(TAKES_A_PLACE)
+        .comes(Some(1))
+        .fades(true)
+        .into(),
+      Part::InPlace if is_on => fades_in_place("it", sheet("It was here", 0.0)),
+      Part::Comes | Part::InPlace => Column::new().into(),
       Part::Above => Column::new()
         .width(ALL)
         .child(room_above("it", distance))

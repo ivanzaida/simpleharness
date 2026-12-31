@@ -266,6 +266,11 @@ fn waited() -> u64 {
   millis(Duration::try_from_secs_f64(waited).unwrap_or_default())
 }
 
+#[cfg(not(any(windows, target_os = "macos")))]
+fn waited() -> u64 {
+  0
+}
+
 fn millis(time: Duration) -> u64 {
   u64::try_from(time.as_millis()).unwrap_or(u64::MAX)
 }
