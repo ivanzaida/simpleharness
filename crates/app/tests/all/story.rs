@@ -1928,6 +1928,24 @@ fn story_a_single_helper_that_is_done_keeps_its_line() {
 }
 
 #[test]
+fn story_thoughts_around_helpers_keep_their_lines_when_a_step_is_over() {
+  let mut chat = begun();
+  for (number, thought) in [(1, "One should look."), (2, "Another as well.")] {
+    chat.step(Step::Thought(thought.into()));
+    let call = gives_on(&mut chat, number, &waited_for("look", codex()));
+    is_done(&mut chat, number, &call);
+  }
+  let seen = ["One should look.", "Delegated 2 tasks to Codex", "Another as well."];
+  assert_eq!(below_the_byline(&chat), seen);
+  reads(&mut chat, "a.rs");
+  assert_eq!(below_the_byline(&chat), seen);
+  assert_eq!(read(&told(&chat).work.unwrap().made.lines), ["Read [a.rs]"]);
+  chat.step(Step::Thought("Now I know.".into()));
+  reads(&mut chat, "b.rs");
+  assert_eq!(below_the_byline(&chat).len(), seen.len(), "nothing below moves");
+}
+
+#[test]
 fn story_a_helper_that_is_not_done_keeps_its_line_and_divides_those_that_are() {
   let mut chat = begun();
   let names = ["a", "b", "c", "d", "e", "f"];

@@ -49,7 +49,6 @@ pub struct Summary {
   servers: Vec<String>,
   lines: Option<Lines>,
   millis: u64,
-  /// From the beginning of the first to the end of the last.
   span: Option<(u64, u64)>,
   failed: usize,
   last_back: u64,

@@ -42,11 +42,9 @@ struct Row {
   items: Vec<usize>,
   lines: Vec<Arc<Line>>,
   is_stale: bool,
-  summary: Option<Box<Summary>>,
+  summary: Option<Box<Counted>>,
   counted: usize,
   is_held: bool,
-  /// While its steps are held no thought that has a line loses it, or what is below would move up.
-  thoughts_beside: usize,
   made: Option<Made>,
 }
 
@@ -60,7 +58,6 @@ impl Row {
       summary: None,
       counted: 0,
       is_held: false,
-      thoughts_beside: 0,
       made: None,
     }
   }
@@ -243,22 +240,14 @@ impl Row {
     if self.summary.is_none() {
       self.counted = 0;
     }
-    let mut group = self.summary.take().unwrap_or_default();
-    let new = self.items.iter().skip(self.counted);
-    for (call, step) in new.filter_map(|at| items[*at].step()) {
-      group.add(call, step);
+    let mut counted = self.summary.take().unwrap_or_default();
+    for at in self.items.iter().skip(self.counted) {
+      counted.add(&items[*at]);
     }
     self.counted = self.items.len();
-    let has_steps_to_hold = self
-      .items
-      .iter()
-      .any(|at| items[*at].step().is_some() && !is_helper(&items[*at]));
-    if !has_steps_to_hold {
-      self.thoughts_beside = self.items.iter().filter(|at| items[**at].is_thought()).count();
-    }
     let mut helpers = (0..self.items.len()).filter(|at| is_helper(&items[self.items[*at]]));
     match (helpers.next(), helpers.next()) {
-      _ if self.is_held => self.holds_steps(items, &group, keep),
+      _ if self.is_held => self.holds_steps(items, &counted, keep),
       (Some(only), None) => {
         let (above, rest) = self.items.split_at(only);
         let (helper, below) = rest.split_at(1);
@@ -266,34 +255,32 @@ impl Row {
         let parts = parts.map(|part| one_line(part, &summary(part, items), items, &keep));
         self.lines.extend(parts.into_iter().flatten());
       }
-      _ => self.lines = one_line(&self.items, &group, items, &keep),
+      (None, _) => self.lines = one_line(&self.items, &counted.others, items, &keep),
+      _ => self.lines = one_line(&self.items, &summary(&self.items, items), items, &keep),
     }
-    self.summary = Some(group);
+    self.summary = Some(counted);
   }
 
   /// Helpers that are done stay in sight above the line at work, and only the other steps go into it.
-  fn holds_steps(&mut self, items: &[Item], group: &Summary, keep: impl Fn(Line) -> Arc<Line>) {
+  fn holds_steps(&mut self, items: &[Item], counted: &Counted, keep: impl Fn(Line) -> Arc<Line>) {
     let Parts { steps, thoughts, .. } = Parts::of(&self.items, items);
     let (helpers, others): (Vec<usize>, Vec<usize>) = steps.iter().partition(|at| is_helper(&items[**at]));
-    let inside = match others.is_empty() {
-      true => 0,
-      false => thoughts.len().saturating_sub(self.thoughts_beside.max(1)),
+    // As many thoughts keep a line as had one when the first step was over, or what is below would move up.
+    let first_over = others.iter().filter_map(|at| items[*at].step()?.0.came_back).min();
+    let beside = match first_over {
+      Some(over) => thoughts.iter().filter(|at| items[**at].number < over).count().max(1),
+      None => thoughts.len(),
     };
-    let (inside, outside) = thoughts.split_at(inside);
+    let (inside, outside) = thoughts.split_at(thoughts.len().saturating_sub(beside));
     if !others.is_empty() {
       let places = in_their_order([&others, inside].concat(), items);
       let began = others.iter().filter_map(|at| Some(items[*at].step()?.0.since()));
-      let lines = match helpers.is_empty() {
-        true => each(group, &places, items),
-        false => each(&summary(&others, items), &places, items),
-      };
       self.made = Some(Made {
         steps: others.len(),
         since: began.min().unwrap_or(u64::MAX),
-        lines,
+        lines: each(&counted.others, &places, items),
       });
     }
-    self.thoughts_beside = outside.len();
     let line = |at: &usize| items[*at].line.clone();
     let above = helpers
       .first()
@@ -304,12 +291,31 @@ impl Row {
       [only] => line(only),
       _ => {
         let places = in_their_order(helpers.clone(), items);
-        Some(keep(folded(&summary(&helpers, items), &places, items)))
+        Some(keep(folded(&counted.helpers, &places, items)))
       }
     };
     self.lines.extend(above.iter().filter_map(line));
     self.lines.extend(together);
     self.lines.extend(below.iter().filter_map(line));
+  }
+}
+
+#[derive(Default)]
+struct Counted {
+  helpers: Summary,
+  others: Summary,
+}
+
+impl Counted {
+  fn add(&mut self, item: &Item) {
+    if let Some((call, step)) = item.step() {
+      let own = if is_helper(item) {
+        &mut self.helpers
+      } else {
+        &mut self.others
+      };
+      own.add(call, step);
+    }
   }
 }
 
