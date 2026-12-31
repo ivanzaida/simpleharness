@@ -15,7 +15,7 @@ use simpleharness_link::chat::{Begun, ChatId, Next, Picture, Question};
 use simpleharness_link::commands::Command;
 use simpleharness_link::helper::Stopper;
 use simpleharness_link::later::{Every, PlannedBy};
-use simpleharness_link::mail::{Mail, OfFile, SuggestedChat};
+use simpleharness_link::mail::{Mail, NotRead, OfFile, SuggestedChat};
 use simpleharness_link::memory::Memory;
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
@@ -48,6 +48,10 @@ impl Story {
 
   pub fn tasks(&mut self, tasks: &[Task]) {
     self.0.tasks(tasks);
+  }
+
+  pub fn is_not_read_there(&mut self, all: Vec<NotRead>) -> bool {
+    self.0.is_not_read_there(all)
   }
 
   /// A runner that is lost tells of no end. What still went on then has broken off at that time, until there is `None`.
@@ -245,6 +249,7 @@ pub enum Says {
   Text(String),
   Thought(Thinking),
   Step(Step),
+  Wrote(Wrote),
   Plan(Plan),
   Answers(Answers),
   ProposedPlan(ProposedPlan),
@@ -376,12 +381,7 @@ pub enum Outcome {
   OnlyReads,
   WaitsForPlace,
   HasQuestion,
-  NotReadYet,
-  StoppedUnread,
-  FailedUnread,
-  NotDelivered,
   HeldByAnother,
-  WentOnAlone,
   NotNow,
   Times(usize),
   StepsFailed(usize),
@@ -429,7 +429,7 @@ pub enum Opens {
   Pane(Pane),
   Written(Arc<str>),
   Reason(Arc<str>),
-  Message(Message),
+  Brief(Arc<str>),
 }
 impl Opens {
   pub fn is_below(&self) -> bool {
@@ -438,10 +438,24 @@ impl Opens {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Message {
+pub struct Wrote {
+  pub to: Word,
   pub text: Arc<str>,
-  pub unread: Option<Unread>,
+  pub fate: Option<Fate>,
   pub waits: Option<Waits>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fate {
+  NotReadYet,
+  Denied,
+  Stopped,
+  BrokeOff,
+  StoppedUnread,
+  FailedUnread,
+  StoppedUnanswered,
+  WentOnAlone,
+  NotDelivered { why: Unread, after_stop: bool },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

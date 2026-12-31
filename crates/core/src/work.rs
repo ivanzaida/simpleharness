@@ -44,6 +44,7 @@ use crate::store::Store;
 use crate::tasks::Outputs;
 use crate::times::Rule;
 use crate::tools::computer::{self, Computer};
+use crate::tools::in_worktrees::keep_empty;
 use crate::tools::web_search::WebSearch;
 use crate::update::{Ready, Updates};
 use crate::worktrees::Worktrees;
@@ -235,6 +236,9 @@ impl Work {
     let worktrees = Arc::new(Worktrees::new(store.clone(), folder.to_owned(), git));
     let listed = chats.clone();
     worktrees.tell(Box::new(move |chat| listed.mark(chat)));
+    if let Err(error) = worktrees.forget_unmade().await {
+      tracing::warn!(%error, "some worktrees that were never made are still known");
+    }
     let finishes = worktrees.clone();
     let finishes = tokio::spawn(async move { finishes.finish().await });
 
@@ -1174,7 +1178,10 @@ impl Work {
     let delete = async || {
       chats.chat(chat).await?.stop().await;
       let go = self.goes_with(chat, &seen).await?;
+      let mut nobody = Vec::new();
       for (worktree, seen) in &go {
+        let row = worktrees.row(*worktree).await?;
+        nobody.push(keep_empty(row.top.as_ref()).ok_or_else(rooms::busy)?);
         worktrees.can_go(*worktree, seen).await?;
       }
       for (worktree, seen) in go {

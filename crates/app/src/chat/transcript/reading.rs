@@ -6,10 +6,12 @@ use lurq::app::ctx::{Ctx, FrameCallback};
 use lurq::app::events::ScrollEvent;
 use lurq::components::VirtualizedList;
 use lurq::core::{ElementRef, Signal};
+use simpleharness_ui::at_work::AtWork;
 use simpleharness_ui::controls::scrolled::{NEAR, Scrolled, WheelWithin};
-use simpleharness_ui::motion::{LONGEST, Shown, ShownNow};
+use simpleharness_ui::motion::{Folding, FoldingNow, LEAST, LONGEST, Shown, ShownNow};
 use simpleharness_ui::signals::set;
 
+use crate::chat::at_work::OpenSteps;
 use crate::known::lock;
 use crate::story::Key;
 
@@ -31,6 +33,7 @@ struct Inner {
   turns: Signal<u64>,
   frames: Mutex<Option<FrameCallback>>,
   kept: Mutex<Kept>,
+  plan_seen: ShownNow,
 }
 
 struct Kept {
@@ -44,6 +47,23 @@ struct Kept {
   words: HashMap<u64, WordsCome>,
   beside_words: HashMap<Key, f32>,
   folded: Option<Folded>,
+  opens: HashMap<Key, u64>,
+  opened_so_far: u64,
+  work: Option<WorkShown>,
+  work_goes: Option<(String, WorkGoes)>,
+}
+
+#[derive(Clone)]
+pub struct WorkShown {
+  pub line: AtWork,
+  pub steps: OpenSteps,
+  pub folding: FoldingNow,
+}
+
+pub struct WorkGoes {
+  pub work: WorkShown,
+  pub high: f32,
+  pub steps: Folding,
 }
 
 #[derive(Clone, Copy)]
@@ -88,8 +108,6 @@ pub struct RowInView {
 struct Folded {
   what: ElementRef,
   ended_at: f32,
-  /// Else only one that got shorter is moved back.
-  stays: bool,
   left: Duration,
   /// What has scrolled between two frames is a person, and nothing holds them back.
   y: f32,
@@ -128,7 +146,12 @@ impl Default for Reading {
         words: HashMap::new(),
         beside_words: HashMap::new(),
         folded: None,
+        opens: HashMap::new(),
+        opened_so_far: 0,
+        work: None,
+        work_goes: None,
       }),
+      plan_seen: ShownNow::from(Shown::whole(0.0)),
     }))
   }
 }
@@ -227,7 +250,51 @@ impl Reading {
     {
       words.from = None;
     }
+    kept.opens.remove(&line);
     kept.heights.insert(line, height);
+  }
+
+  /// Until it is measured, or it would open once more when it is scrolled into view.
+  pub fn row_opens(&self, line: Key) {
+    let mut kept = self.lock();
+    kept.opened_so_far += 1;
+    let number = kept.opened_so_far;
+    kept.opens.insert(line, number);
+    kept.heights.insert(line, LEAST);
+  }
+
+  pub fn opening(&self, line: Key) -> Option<u64> {
+    self.lock().opens.get(&line).copied()
+  }
+
+  pub fn plan_seen(&self) -> &ShownNow {
+    &self.0.plan_seen
+  }
+
+  pub fn row_in_view(&self, line: Key) -> Option<f32> {
+    let (row, view) = (self.row(line)?, self.scrolled().region.bounds());
+    let at = row.bounds();
+    let is_in_view = row.is_attached() && at.y < view.y + view.height && at.y + at.height > view.y;
+    is_in_view.then_some(at.height)
+  }
+
+  pub fn work_is(&self, work: WorkShown) {
+    self.lock().work = Some(work);
+  }
+
+  pub fn work_goes(&self, row_in_its_place: String) {
+    let high = self.row_in_view(Key::AtWork);
+    let mut kept = self.lock();
+    let work = kept.work.take();
+    kept.work_goes = work.zip(high).map(|(work, high)| {
+      let steps = work.folding.get();
+      (row_in_its_place, WorkGoes { work, high, steps })
+    });
+  }
+
+  pub fn takes_the_work_that_goes(&self, name: &str) -> Option<WorkGoes> {
+    let goes = self.lock().work_goes.take_if(|(place, _)| place == name)?;
+    Some(goes.1)
   }
 
   pub fn heights(&self, tells: impl FnOnce(&HashMap<Key, f32>)) {
@@ -242,6 +309,8 @@ impl Reading {
   pub fn comes_back(&self) {
     let mut kept = self.lock();
     kept.opened = None;
+    kept.opens.clear();
+    kept.work_goes = None;
     kept.rows.clear();
     kept.stays = None;
     self.scrolled().scroll.set_sticks_to_end(true);
@@ -251,6 +320,15 @@ impl Reading {
   /// for it to be seen. An output or a picture can come some time after it was opened, and is seen as well.
   pub fn opens(&self, step: &ElementRef) {
     self.follows(step, None);
+  }
+
+  /// For what is long, and is read on from where it was cut: at the end of a chat one stays there, and else nothing scrolls.
+  pub fn opens_below(&self) {
+    let mut kept = self.lock();
+    kept.opened = None;
+    kept.folded = None;
+    drop(kept);
+    self.scrolled().scroll.set_sticks_to_end(true);
   }
 
   pub fn opens_thought(&self, step: &ElementRef, thought: u64, from: Option<Shown>) {
@@ -297,16 +375,6 @@ impl Reading {
   }
 
   /// For what is folded at its end: that stays where it was pressed, or all of it could be gone above the view.
-  pub fn folds(&self, what: &ElementRef) {
-    self.lock().folded = Some(Folded {
-      what: what.clone(),
-      ended_at: what.y() + what.height(),
-      stays: false,
-      left: Duration::ZERO,
-      y: self.scrolled().scroll.scroll_y(),
-    });
-  }
-
   pub fn stays(&self, what: &ElementRef, moves: bool) {
     if !what.is_attached() {
       return;
@@ -314,7 +382,6 @@ impl Reading {
     self.lock().folded = Some(Folded {
       what: what.clone(),
       ended_at: what.y() + what.height(),
-      stays: true,
       left: if moves { LONGEST } else { Duration::ZERO },
       y: self.scrolled().scroll.scroll_y(),
     });
@@ -381,7 +448,7 @@ impl Reading {
     Some(kept.rows.get(&line.to_string())?.element.clone())
   }
 
-  /// lurq leaves an element that is gone attached for a while, with the bounds that it had. Its place can be taken by then.
+  /// By its number, for a row with the same name can have come by then.
   pub fn row_leaves(&self, name: &str, number: u64) {
     let mut kept = self.lock();
     if kept.rows.get(name).is_some_and(|row| row.number == number) {
@@ -531,7 +598,7 @@ impl Reading {
     };
     let (what, scroll) = (&folded.what, &self.scrolled().scroll);
     let by = what.y() + what.height() - folded.ended_at;
-    if by < 0.0 || folded.stays && by > 0.0 {
+    if by != 0.0 {
       scroll.set_scroll(0.0, scroll.scroll_y() + by);
     }
     if !folded.left.is_zero() && what.is_attached() {

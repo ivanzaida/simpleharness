@@ -3,14 +3,16 @@ use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::{Column, Row, Text};
+use lurq::components::{Column, Row, Stack, Text};
 use lurq::core::{ElementRect, ElementRef, Signal};
+use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::motion::{
-  self, FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shift, TAKES_A_PLACE, come_and_go, comes_behind,
-  fades_away, folds_away, glides, grows, reaches, room_above, room_beside, takes_a_place, unfolds,
+  self, DrawnUntil, FOLDS, GOES, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shift, TAKES_A_PLACE, come_and_go,
+  comes_behind, fades_away, fades_in_place, folds_away, glides, grows, reaches, room_above, room_beside, slides_over,
+  takes_a_place, unfolds,
 };
 use simpleharness_ui::step::{Opens, State, step};
 use simpleharness_ui::theme::{Radius, Shade, Space, Type, height};
@@ -53,6 +55,11 @@ fn draw(ctx: &mut Ctx) -> Element {
       )
       .within(
         COLUMN,
+        "A list shows more, and its first rows stay",
+        ctx.mount_keyed::<Tried>("below", of(Part::Below)),
+      )
+      .within(
+        COLUMN,
         "A step opens with it",
         ctx.mount_keyed::<Tried>("step", of(Part::Step)),
       ),
@@ -62,7 +69,17 @@ fn draw(ctx: &mut Ctx) -> Element {
       "A row that comes opens, one that goes folds",
       Part::Rows,
     ),
-    part(ctx, "motion::grows", "It is as high as its text", Part::Grows),
+    component("motion::grows")
+      .within(
+        COLUMN,
+        "It is as high as its text",
+        ctx.mount_keyed::<Tried>("motion::grows", of(Part::Grows)),
+      )
+      .within(
+        COLUMN,
+        "What is large comes from nothing, as a plan does",
+        ctx.mount_keyed::<Tried>("comes", of(Part::Comes)),
+      ),
     part(
       ctx,
       "motion::room_above",
@@ -71,6 +88,17 @@ fn draw(ctx: &mut Ctx) -> Element {
     ),
     part(ctx, "motion::room_beside", "The same to the side", Part::Beside),
     part(ctx, "motion::folds_away", "What is gone folds away once", Part::Away),
+    component("motion::slides_over").within(
+      COLUMN,
+      "It comes over what is there, and moves nothing",
+      ctx.mount_keyed::<Over>("slides-over", ()),
+    ),
+    part(
+      ctx,
+      "motion::fades_in_place",
+      "What is gone fades over what comes in its place",
+      Part::InPlace,
+    ),
     part(
       ctx,
       "motion::takes_a_place",
@@ -117,12 +145,15 @@ fn part(ctx: &mut Ctx, name: &'static str, word: &str, shows: Part) -> Shown {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Part {
   Unfolds,
+  Below,
   Step,
   Rows,
   Grows,
+  Comes,
   Above,
   Beside,
   Away,
+  InPlace,
   Places,
   Reaches,
   Glides,
@@ -194,6 +225,9 @@ impl Component for Tried {
     let distance = if is_on { 48.0 } else { 0.0 };
     let shown: Element = match part {
       Part::Unfolds => unfolds("it", is_on.then(|| sheet("It was folded", HIGH))).into(),
+      Part::Below => unfolds("it", is_on.then(|| sheet("It was folded", HIGH)))
+        .below(vec![line("A line that stays"), line("Another one")])
+        .into(),
       Part::Step => {
         let line = step("motion-step", State::Done { after: None }, "Read")
           .opens(Opens::Below { is_open: is_on }, Arc::new(turns.clone()));
@@ -216,6 +250,13 @@ impl Component for Tried {
         };
         grows("it", sheet(says, 0.0)).into()
       }
+      Part::Comes if is_on => grows("it", sheet("It has come", HIGH))
+        .within(TAKES_A_PLACE)
+        .comes(Some(1))
+        .fades(true)
+        .into(),
+      Part::InPlace if is_on => fades_in_place("it", sheet("It was here", 0.0)),
+      Part::Comes | Part::InPlace => Column::new().into(),
       Part::Above => Column::new()
         .width(ALL)
         .child(room_above("it", distance))
@@ -307,5 +348,47 @@ impl Component for Tried {
       )
       .child(shown)
       .child(sheet("What stands below", 0.0))
+  }
+}
+
+const BESIDE: f32 = 160.0;
+
+struct Over {
+  is_on: Signal<bool>,
+}
+
+impl Component for Over {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      is_on: ctx.signal(false),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let is_on = self.is_on.get();
+    let over = is_on.then(|| {
+      let held = Column::new()
+        .key("over")
+        .width(BESIDE)
+        .child(sheet("It lies over", HIGH));
+      DrawnUntil::Faded.holds(ctx, held)
+    });
+    let room = slides_over(Column::new().width(ALL), -24.0, is_on, true).with_children(over);
+    let button = quiet("Move").id("motion-slides-over");
+    let button = button.on_click({
+      let is_on = self.is_on.clone();
+      move |_| is_on.update(|is_on| *is_on = !*is_on)
+    });
+    let stack = Stack::new()
+      .width(ALL)
+      .stack_align(StackAlignment::TopStart)
+      .child(sheet("", HIGH))
+      .child(room);
+    Column::new()
+      .width(ALL)
+      .child(Row::new().padding_bottom(Space::Sm).child(button))
+      .child(stack)
   }
 }

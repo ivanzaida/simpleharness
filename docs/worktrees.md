@@ -2,7 +2,7 @@
 
 A chat works in the project's folder, or in a worktree of its own: a second folder with all that is committed, and with a branch of
 its own. So two chats can change the same project and never write over each other. You choose it for a new chat, and it stays so. An agent
-can also give one to [a helper](tools/helpers.md#in-a-worktree-of-its-own). Part of what the runner does is git's own `git worktree`, with the
+can also give one to [a helper](tools/helpers.md#in-a-worktree-of-its-own), and [make some beside its chat](#one-that-an-agent-makes). Part of what the runner does is git's own `git worktree`, with the
 git that is installed.
 
 | Word | Means |
@@ -55,6 +55,35 @@ settings of git helps with that.
   another branch, the worktree goes on with that.
 - Once its folder or the file `.git` in it is gone, no tool changes anything there: git would take what is in it for a part of the
   project around it.
+
+## One that an agent makes
+
+With `worktree_add` an agent makes a worktree beside its chat, as many as it needs. The chat stays where it is: the agent is told the path,
+and names it to its tools. `worktree_delete` deletes one. Both take only `branch_name`.
+
+- The branch begins at the commit that the folder of the chat is at. If the chat works in a worktree, that is the commit of this one, and the new
+  one lies in the project beside it.
+- The name follows the rules [above](#beginning-in-one), but is not changed for the agent. One that breaks a rule is refused with one that would do,
+  and one that is taken is refused with that as the reason.
+- The answer has the path, the branch and the commit, and what is not in it: the files that are not committed, up to 20 by name, and how many
+  a filter such as LFS still has to make. Files that git was told to look away from are named with those that are not committed.
+- It belongs to [the workspace of the chat](tools/approval.md#trusted-folders), so files and commands in it ask as they do in the folder of the
+  chat. Once it is gone, nothing is written where it was, and what lies there instead, such as a link to another folder, does not belong
+  to the workspace.
+- `worktree_delete` takes only what `worktree_add` has made in the same chat, whichever agent did it. The worktree of the chat itself, that of a
+  helper, of another chat, or one made with git is refused, and the answer says whose it is. That holds too for one that git has put
+  where one of the chat was.
+- If nothing would be lost, it goes without a question. Before files that are not committed or that git ignores, and commits that are merged
+  nowhere, you are asked, in Autopilot too, and the question names them. The yes holds for what was named: if more has been added since, you
+  are asked again. If nobody can say what is in it, you are asked as well.
+- The branch stays if it has commits that are merged nowhere, and the answer says so.
+- It is not deleted while a command or a helper works in it. Of a helper without a worktree of its own that counts as soon as its task names the
+  folder or it has used a tool there. While it is looked through and deleted, no tool of any chat begins in it: such a call is refused
+  and can be tried again.
+- After `/plan` both are refused, and so they are for every helper: it tells its agent that it needs one.
+- If you go back in the chat to before it was made, it stays with the chat. A chat that begins from another one has it as well, and then
+  deleting one of the two leaves it there.
+- Deleting the chat takes it along, with what is lost in it named first, as for those of helpers.
 
 ## When it is over
 

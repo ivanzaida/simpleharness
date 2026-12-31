@@ -17,7 +17,6 @@ use crate::controls::tip;
 use crate::explained::scrolls;
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
-use crate::mail::Received;
 use crate::pane::joined;
 use crate::signals::set;
 use crate::step::{Frame, Opens, can_hold_a_card, cut, marks, whole_if_one_is_cut, whole_under_the_pointer};
@@ -50,7 +49,6 @@ pub enum Happened {
     commits: usize,
     not_committed: usize,
   },
-  Wrote(Arc<str>),
   IsFree,
   Released,
 }
@@ -73,14 +71,13 @@ pub enum Became {
 pub enum Subject {
   Command(Arc<str>),
   Helper { name: Arc<str>, agent: Arc<str> },
-  Chat(Arc<str>),
   File(Arc<str>),
 }
 
 impl Subject {
   fn name(&self) -> &str {
     match self {
-      Self::Command(name) | Self::Helper { name, .. } | Self::Chat(name) | Self::File(name) => name,
+      Self::Command(name) | Self::Helper { name, .. } | Self::File(name) => name,
     }
   }
 
@@ -96,7 +93,6 @@ impl Subject {
     match self {
       Self::Command(_) => "square-terminal",
       Self::Helper { agent, .. } => agent_symbol(agent),
-      Self::Chat(_) => "messages-square",
       Self::File(_) => "lock-open",
     }
   }
@@ -105,7 +101,6 @@ impl Subject {
     match self {
       Self::Command(_) => "command",
       Self::Helper { .. } => "helper",
-      Self::Chat(_) => "chat",
       Self::File(_) => "file",
     }
   }
@@ -202,18 +197,7 @@ impl Component for Line {
     if room > 0.0 && needs > room {
       happened.cut_what_was_printed(app, room - AROUND_TEXTS - name.min(READABLE));
     }
-    let on_press = woken.on_press.clone();
-    let line = match &woken.happened {
-      Happened::Wrote(says) => Received {
-        id: &woken.id,
-        symbol: woken.of.symbol(),
-        from: woken.of.name(),
-        says,
-        on_open: (woken.opens != Opens::Nothing).then(|| Arc::new(move || on_press(Press::Opens)) as _),
-      }
-      .drawn(ctx),
-      _ => line(ctx, &woken, &happened),
-    };
+    let line = line(ctx, &woken, &happened);
     let whole = Column::new()
       .width(ALL)
       .overflow_visible()
@@ -222,24 +206,12 @@ impl Component for Line {
     let Some(untold) = &woken.untold else {
       return whole.child(line);
     };
-    let (says, why) = said_of(&words, untold);
-    let button = button(ctx, &words, &woken, untold);
-    let is_a_line = !matches!(woken.happened, Happened::Wrote(_));
-    let has_room = is_a_line && why.is_none() && needs + Space::Lg.px() + wide_of_note(ctx, &says, &button.0) <= room;
+    let on_press = woken.on_press.clone();
+    let note = Note::of(ctx, &woken.id, untold, Arc::new(move || on_press(Press::Tells)));
+    let has_room = note.why.is_none() && needs + Space::Lg.px() + note.wide(ctx) <= room;
     let is_beside = has_room && matches!(untold.why, Why::NotTold { .. });
-    let row = match is_beside {
-      true => Row::new(),
-      false => Row::new().width(ALL).wrap(),
-    };
-    let note = row
-      .spacing(Space::Sm)
-      .align_items(Alignment::Center)
-      .describe("a11y_role", "status")
-      .child(note(&says, Shade::Soft))
-      .with_children(why.map(|why| note(&why, Shade::Attention)))
-      .child(button.1);
+    let note = note.drawn(is_beside);
     match untold.why {
-      Why::NotTold { .. } if !is_a_line => whole.spacing(Space::Sm).child(line).child(note),
       _ if is_beside => whole.child(
         Row::new()
           .overflow_visible()
@@ -298,7 +270,6 @@ impl Said {
         commits,
         not_committed,
       } => return Self::of_helper(words, how, *commits, *not_committed),
-      Happened::Wrote(_) => (Vec::new(), Shade::Soft, Vec::new()),
       Happened::IsFree => (words.t_parts("woken.file.is_free"), Shade::Soft, Vec::new()),
       Happened::Released => (words.t_parts("woken.file.released"), Shade::Soft, Vec::new()),
     };
@@ -462,7 +433,53 @@ fn said_of(words: &Words, untold: &Untold) -> (Arc<str>, Option<Arc<str>>) {
   }
 }
 
-fn button(ctx: &mut Ctx, words: &Words, woken: &Woken, untold: &Untold) -> (Arc<str>, Element) {
+pub(crate) struct Note {
+  says: Arc<str>,
+  why: Option<Arc<str>>,
+  label: Arc<str>,
+  button: Element,
+}
+
+impl Note {
+  pub fn of(ctx: &mut Ctx, id: &str, untold: &Untold, on_tell: Arc<dyn Fn() + Send + Sync>) -> Self {
+    let words = Words::of(ctx);
+    let (says, why) = said_of(&words, untold);
+    let (label, button) = button(ctx, &words, id, untold, on_tell);
+    Self {
+      says,
+      why,
+      label,
+      button,
+    }
+  }
+
+  fn wide(&self, ctx: &Ctx) -> f32 {
+    let wide = |text: &str, of: Type| wide(ctx.app_ref(), text, of);
+    wide(&self.says, Type::Label) + Space::Sm.px() + wide(&self.label, Type::Name) + 2.0 * Space::Sm.px()
+  }
+
+  pub fn drawn(self, is_beside: bool) -> Row {
+    let row = match is_beside {
+      true => Row::new(),
+      false => Row::new().width(ALL).wrap(),
+    };
+    row
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .describe("a11y_role", "status")
+      .child(note(&self.says, Shade::Soft))
+      .with_children(self.why.map(|why| note(&why, Shade::Attention)))
+      .child(self.button)
+  }
+}
+
+fn button(
+  ctx: &mut Ctx,
+  words: &Words,
+  id: &str,
+  untold: &Untold,
+  on_tell: Arc<dyn Fn() + Send + Sync>,
+) -> (Arc<str>, Element) {
   let label = match &untold.why {
     Why::NotTold {
       other_account: Some(account),
@@ -471,8 +488,7 @@ fn button(ctx: &mut Ctx, words: &Words, woken: &Woken, untold: &Untold) -> (Arc<
     Why::NotTold { .. } => words.t("woken.tell_now"),
     Why::WentOnAlone { .. } => words.t("woken.go_on"),
   };
-  let id = format!("{}-tell", woken.id);
-  let on_press = woken.on_press.clone();
+  let id = format!("{id}-tell");
   let button = Button::new(&label)
     .variant(ButtonVariant::Ghost)
     .size(ButtonSize::Sm)
@@ -480,7 +496,7 @@ fn button(ctx: &mut Ctx, words: &Words, woken: &Woken, untold: &Untold) -> (Arc<
     .ref_element(untold.button.clone())
     .loading(untold.tells == Tells::Already)
     .disabled(untold.tells == Tells::NotNow)
-    .on_click(Keys::of(ctx).presses().once(&id, move || on_press(Press::Tells)));
+    .on_click(Keys::of(ctx).presses().once(&id, move || on_tell()));
   let button = match untold.why {
     Why::NotTold { .. } => button.tooltip_when_cut(true),
     Why::WentOnAlone { times } => {
@@ -500,9 +516,4 @@ fn note(says: &str, shade: Shade) -> Text {
 
 pub(crate) fn wide(app: &App, text: &str, of: Type) -> f32 {
   app.measure_text(text, &of.style()).width
-}
-
-fn wide_of_note(ctx: &Ctx, says: &str, label: &str) -> f32 {
-  let wide = |text: &str, of: Type| wide(ctx.app_ref(), text, of);
-  wide(says, Type::Label) + Space::Sm.px() + wide(label, Type::Name) + 2.0 * Space::Sm.px()
 }

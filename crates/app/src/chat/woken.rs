@@ -13,6 +13,7 @@ use simpleharness_link::turn::{Failure, FailureKind, ToolAnswer};
 use simpleharness_link::woken::Held;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::mail::{Leads, Message, Name, Pressed, Writer};
 use simpleharness_ui::motion::unfolds;
 use simpleharness_ui::output::in_place_of_output;
 use simpleharness_ui::signals::set;
@@ -22,9 +23,11 @@ use simpleharness_ui::woken::{self as drawn, Press, Subject, Tells, Why};
 
 use super::end::again::{free_of_its_agent, is_used_up, model_in};
 use super::end::mended::is_mended;
+use super::mail::{title_or_new, turns};
 use super::step::output::AnsweredProps;
 use super::title::TitleNow;
 use super::transcript::reading::Reading;
+use super::transcript::under::BETWEEN_BLOCKS;
 use super::waiting::agent_of;
 use crate::desk::Desk;
 use crate::known::{Known, OpenChat};
@@ -68,14 +71,22 @@ impl Component for WokenLines {
         WokenBy::Mail(of) => format!("mail-{}-{at}", of.at),
         WokenBy::File(of) => format!("file-{}-{at}", of.at),
       };
-      ctx.mount_keyed::<One>(&of, props)
+      let is_mail = |at: usize| matches!(woken.by.get(at), Some(WokenBy::Mail(_)));
+      let above = match at.checked_sub(1) {
+        None => 0.0,
+        Some(before) if is_mail(before) || is_mail(at) => BETWEEN_BLOCKS,
+        Some(_) => Space::Sm.px(),
+      };
+      let one = ctx.mount_keyed::<One>(&of, props);
+      let one = Column::new()
+        .width(ALL)
+        .overflow_visible()
+        .padding_top(above)
+        .child(one);
+      Element::from(one).key(of)
     });
     let lines: Vec<Element> = lines.collect();
-    Column::new()
-      .width(ALL)
-      .overflow_visible()
-      .spacing(Space::Sm)
-      .with_children(lines)
+    Column::new().width(ALL).overflow_visible().with_children(lines)
   }
 }
 
@@ -90,6 +101,9 @@ struct OneProps {
 
 #[derive(Clone, Default)]
 struct OpenWithoutPane(BTreeSet<(usize, u32, u64)>);
+
+#[derive(Clone, Default)]
+struct WholeMessages(BTreeSet<usize>);
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct IsBeingTold(bool);
@@ -106,7 +120,10 @@ struct One {
   tells: Now,
   button: ElementRef,
   element: ElementRef,
+  is_whole: Memo<bool>,
+  title_here: TitleNow,
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
+  on_message: Arc<dyn Fn(Pressed) + Send + Sync>,
 }
 
 impl Component for One {
@@ -134,7 +151,7 @@ impl Component for One {
       WokenBy::Mail(mail) => {
         let (known, helpers, from) = (desk.known.clone(), chat.helpers.clone(), mail.from.clone());
         let is_there = move || match &from {
-          Party::Chat { chat, .. } => known.title_of(*chat).is_some(),
+          Party::Chat { chat, .. } => known.leads_to(*chat),
           Party::Helper { helper, .. } => helpers.with(|helpers| helpers.iter().any(|own| own.number == *helper)),
           Party::Agent(_) => false,
         };
@@ -152,10 +169,15 @@ impl Component for One {
       let open = open.clone();
       ctx.memo(move || open.with(|OpenWithoutPane(open)| open.contains(&own)))
     };
+    let whole = chat.own::<WholeMessages>(key);
+    let is_whole = {
+      let whole = whole.clone();
+      ctx.memo(move || whole.with(|WholeMessages(whole)| whole.contains(&at)))
+    };
     let is_being_told = chat.own::<IsBeingTold>(key);
-    let (tells, element) = (Now::default(), ElementRef::new());
-    let on_press = {
-      let (desk, element, reading) = (desk.clone(), element.clone(), ctx.use_context::<Reading>());
+    let (tells, element, reading) = (Now::default(), ElementRef::new(), ctx.use_context::<Reading>());
+    let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
+      let (desk, element, reading) = (desk.clone(), element.clone(), reading.clone());
       let (has_pane, is_being_told, tells) = (has_pane.clone(), is_being_told.clone(), tells.clone());
       Arc::new(move |press| match press {
         Press::Opens if has_pane.get() => match goes_to {
@@ -183,9 +205,28 @@ impl Component for One {
         }
       })
     };
+    let on_message = {
+      let (on_press, element) = (on_press.clone(), element.clone());
+      Arc::new(move |press| match press {
+        Pressed::To | Pressed::Writer => on_press(Press::Opens),
+        Pressed::Tells => on_press(Press::Tells),
+        Pressed::Folds => {
+          let was_whole = whole.with_untracked(|WholeMessages(whole)| whole.contains(&at));
+          turns(reading.as_ref(), &element, was_whole);
+          whole.update(|WholeMessages(whole)| {
+            if !whole.remove(&at) {
+              whole.insert(at);
+            }
+          });
+        }
+      })
+    };
     Self {
       desk,
       title: TitleNow::default(),
+      title_here: TitleNow::default(),
+      is_whole,
+      on_message,
       has_pane,
       is_in_pane,
       is_open,
@@ -222,12 +263,25 @@ impl Component for One {
     }
     let of = match of {
       WokenBy::Task(of) => of,
-      WokenBy::Helper(_) | WokenBy::Mail(_) | WokenBy::File(_) => {
+      WokenBy::Mail(mail) => {
+        let message = Message {
+          id: id.into(),
+          from: Some(self.writer(&words, &chat, &mail)),
+          to: self.reader(&words, &chat, &mail),
+          says: mail.text.into(),
+          became: None,
+          untold,
+          is_open: self.is_whole.get(),
+          on_press: self.on_message.clone(),
+        };
+        return Column::new()
+          .width(ALL)
+          .overflow_visible()
+          .ref_element(self.element.clone())
+          .child(Element::from(message));
+      }
+      WokenBy::Helper(_) | WokenBy::File(_) => {
         let (of, happened) = match of {
-          WokenBy::Mail(mail) => (
-            self.sender(&words, &chat, &mail),
-            drawn::Happened::Wrote(mail.text.into()),
-          ),
           WokenBy::File(of) => {
             let happened = match of.now {
               FileNow::Free => drawn::Happened::IsFree,
@@ -240,7 +294,7 @@ impl Component for One {
             let (name, agent) = (of.name, of.agent);
             (Subject::Helper { name, agent }, happened)
           }
-          WokenBy::Task(_) => unreachable!("it is drawn below"),
+          WokenBy::Task(_) | WokenBy::Mail(_) => unreachable!("they are drawn by themselves"),
         };
         let line = drawn::Woken {
           id: id.into(),
@@ -306,23 +360,41 @@ impl Component for One {
 }
 
 impl One {
-  fn sender(&self, words: &Words, chat: &OpenChat, mail: &Mail) -> Subject {
-    match &mail.from {
-      Party::Chat { chat, title } => {
+  fn writer(&self, words: &Words, chat: &OpenChat, mail: &Mail) -> Writer {
+    let (agent, says) = match &mail.from {
+      Party::Chat { chat, title, agent } => {
         let now = self.title.get(&self.desk.known, *chat).unwrap_or_else(|| title.clone());
-        Subject::Chat(match now.is_empty() {
-          true => words.t("words.new_chat"),
-          false => now.into(),
-        })
+        (agent.clone(), title_or_new(words, &now))
       }
-      Party::Helper { helper, name } => Subject::Helper {
-        name: name.as_str().into(),
-        agent: agent_of(chat, *helper).unwrap_or_default().into(),
+      Party::Helper { helper, name } => (agent_of(chat, *helper).unwrap_or_default(), name.as_str().into()),
+      Party::Agent(agent) => (agent.clone(), "".into()),
+    };
+    Writer {
+      agent: agent.into(),
+      place: Name {
+        says,
+        leads: self.leads(),
       },
-      Party::Agent(agent) => Subject::Helper {
-        name: agent.as_str().into(),
-        agent: agent.as_str().into(),
-      },
+    }
+  }
+
+  fn leads(&self) -> Leads {
+    match self.has_pane.get() {
+      true => Leads::There,
+      false => Leads::Nowhere,
+    }
+  }
+
+  fn reader(&self, words: &Words, chat: &OpenChat, mail: &Mail) -> Name {
+    let title = || self.title_here.get(&self.desk.known, chat.number.get()?);
+    let says = match (&mail.from, &mail.to) {
+      (Party::Chat { .. }, _) => title_or_new(words, &title().unwrap_or_default()),
+      (_, Party::Agent(agent)) => agent.as_str().into(),
+      (_, Party::Helper { name, .. } | Party::Chat { title: name, .. }) => name.as_str().into(),
+    };
+    Name {
+      says,
+      leads: self.leads(),
     }
   }
 

@@ -11,6 +11,7 @@ use simpleharness_link::messages::Ask;
 use simpleharness_link::question::{Choice, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, HelperNews, ToolCall};
+use simpleharness_link::worktree::{Beginning, Look, Stage as Stands, Stand, Worktree};
 use simpleharness_ui::i18n::{self, Texts};
 use simpleharness_ui::keys::BACK;
 use simpleharness_ui::screen::time;
@@ -19,6 +20,7 @@ use crate::support::conversation::{Conversation, helper, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PARSER};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
+use crate::support::worktrees::{contents, names};
 use crate::support::world::World;
 
 const CHANGES: Pane = Pane::Changes { file: None };
@@ -334,6 +336,51 @@ fn approvals_have_words_for_everything_that_is_needed() {
     let shown = format!("{asks:?}");
     assert_eq!(says(&mut screen, asks), expected, "{shown}");
   }
+}
+
+#[test]
+fn approvals_name_what_is_lost_with_a_worktree() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let asks_with = |stand| {
+    let worktree = Worktree {
+      id: 1,
+      branch: "winter-feed".to_owned(),
+      stage: Stands::Made,
+      folder: format!(r"{FERRY_TIMES}\.simpleharness\worktrees\winter-feed"),
+      from: Beginning::default(),
+    };
+    let look = Look {
+      worktree,
+      stand,
+      chats: vec![CSV],
+      busy: None,
+    };
+    asks("worktree_delete", [Need::DeleteWorktree(Box::new(look))])
+  };
+  let mut lost = contents("winter-feed", 3, 2, &["src/feed.rs", "notes.md"]);
+  lost.uncommitted.count = 12;
+  lost.ignored = names(&[".env"]);
+  let question = asked(&mut screen, asks_with(Stand::There(lost)));
+  let says = screen.text("approval-body");
+  for part in [
+    "Delete the worktree winter-feed",
+    "Not committed src/feed.rs\nnotes.md\nand 10 more",
+    "Ignored by git .env",
+    "Not merged 2 commits stay on their branch",
+  ] {
+    assert!(says.contains(part), "{part}: {says}");
+  }
+  assert!(!screen.is_there("approval-offers"), "each one is asked for");
+  screen.picture("worktree-to-delete");
+  withdrawn(&mut screen, question);
+
+  let unseen = Stand::Forgotten {
+    unseen: Some("1".to_owned()),
+  };
+  asked(&mut screen, asks_with(unseen));
+  let says = screen.text("approval-body");
+  assert!(says.contains("can’t be named"), "{says}");
 }
 
 #[test]
@@ -1183,7 +1230,7 @@ fn approvals_keep_the_change_of_a_helper_that_works_on_after_the_turn() {
 fn approvals_leave_the_sidebar_over_the_page_when_only_the_change_is_another_one() {
   let stage = in_a_turn();
   let mut screen = opened(&stage);
-  screen.resize(900, 900);
+  screen.resize(800, 900);
   let first = wants_to_edit(&mut screen, "e1", "src/1.rs");
   screen.click("title-bar-sidebar");
   screen.settle();

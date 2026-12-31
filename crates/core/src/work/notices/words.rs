@@ -195,6 +195,7 @@ fn wants(approval: &Approval) -> Told {
     Need::Message { title, .. } => told!("notice.write_to", title),
     Need::App { name, .. } => told!("notice.use", tool = name),
     Need::MouseAndKeyboard { .. } => told!("notice.use_mouse"),
+    Need::DeleteWorktree(look) => told!("notice.delete_worktree", branch = &look.worktree.branch),
   }
 }
 

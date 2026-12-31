@@ -23,7 +23,7 @@ use lurq::app::open_url::{self, StandIn};
 use lurq::app::profiler::{Phase, RecordingOptions, SampleData};
 use lurq::app::runtime::{ClipboardReader, ClipboardWriter};
 use lurq::app::theme::MotionDuration;
-use lurq::app::window::{Appearance, WindowHandle};
+use lurq::app::window::{Appearance, SafeAreaInsets, WindowHandle};
 use lurq::app::{App, Tree};
 use lurq::components::{
   ChromeBorderPolicy, ChromeTitleBar, Column, OBJECT_CHARACTER, ResizeHandlePolicy, WindowChrome,
@@ -65,6 +65,18 @@ pub const REDO: &str = if cfg!(target_os = "macos") {
   "Ctrl+Shift+Z"
 } else {
   "Ctrl+Y"
+};
+
+pub const DELETES_WORD_BEFORE: &str = if cfg!(target_os = "macos") {
+  "Alt+Backspace"
+} else {
+  "Ctrl+Backspace"
+};
+
+pub const DELETES_WORD_AFTER: &str = if cfg!(target_os = "macos") {
+  "Alt+Delete"
+} else {
+  "Ctrl+Delete"
 };
 
 pub const STEERS: &str = if cfg!(target_os = "macos") {
@@ -478,10 +490,14 @@ impl Screen {
 
   #[track_caller]
   pub fn bounds(&mut self, id: &str) -> ElementRect {
-    let Some(bounds) = self.laid_out(id) else {
-      self.lacks(id)
-    };
-    bounds
+    // News from another thread can have rebuilt it since the last frame, and then it has no place yet.
+    for _ in 0..5 {
+      if let Some(bounds) = self.laid_out(id) {
+        return bounds;
+      }
+      self.turn();
+    }
+    self.lacks(id)
   }
 
   /// None as well for what has been built since the last frame.
@@ -628,26 +644,18 @@ impl Screen {
     self.press(id, MouseButton::Right, 1);
   }
 
-  /// For a test that itself stops the runtime, or has something happen during the press: any other press waits for the runtime
-  /// and holds it still.
-  #[track_caller]
-  pub fn click_while_all_goes_on(&mut self, id: &str) {
-    self.hover(id);
-    let (x, y) = self.point(id);
-    self.presses(x, y, MouseButton::Left, 1);
-    self.turn();
-  }
-
   #[track_caller]
   fn press(&mut self, id: &str, button: MouseButton, times: u32) -> (f32, f32) {
     self.hover(id);
-    // lurq 0.90 loses a press during which another thread adds or removes something beside what is pressed.
-    let still = self.backstage.holds_still();
-    // Something can have come up under the pointer and moved it.
-    let (x, y) = self.point(id);
-    self.presses(x, y, button, times);
-    drop(still);
-    self.turn();
+    let (mut x, mut y) = self.point(id);
+    // What came up meanwhile moves it only once it is laid out, and on some screens something comes all the time.
+    for _ in 0..5 {
+      if !self.tree.needs_redraw() {
+        break;
+      }
+      (x, y) = self.point(id);
+    }
+    self.click_at(x, y, button, times);
     (x, y)
   }
 
@@ -664,9 +672,7 @@ impl Screen {
 
   #[track_caller]
   pub fn click_at(&mut self, x: f32, y: f32, button: MouseButton, times: u32) {
-    let still = (times > 0).then(|| self.backstage.holds_still());
     self.presses(x, y, button, times);
-    drop(still);
     self.turn();
   }
 
@@ -690,11 +696,9 @@ impl Screen {
   pub fn tap_at(&mut self, x: f32, y: f32) {
     self.pressed += Duration::from_secs(2);
     self.tree.set_press_clock(Some(self.pressed));
-    let still = self.backstage.holds_still();
     for phase in [TouchPhase::Start, TouchPhase::End] {
       self.tree.finger(1, phase, x, y, None);
     }
-    drop(still);
     self.turn();
   }
 
@@ -711,6 +715,8 @@ impl Screen {
   /// the title bar it is to drag the window, at an edge to resize it.
   #[track_caller]
   pub fn click_drags(&mut self, (x, y): (f32, f32)) -> bool {
+    // The first press after a key takes the ring from the focus, and what is drawn anew for that forgets who has asked for it.
+    self.click_at(-1.0, -1.0, MouseButton::Middle, 1);
     self.click_at(x, y, MouseButton::Left, 0);
     // What comes from another thread wakes the window in the same way.
     self.settle();
@@ -906,6 +912,12 @@ impl Screen {
     self.turn();
   }
 
+  /// What a phone keeps for itself at the edges, and its keyboard.
+  pub fn keeps_clear(&mut self, edges: SafeAreaInsets) {
+    self.tree.window().set_safe_area(edges);
+    self.turn();
+  }
+
   pub fn resize(&mut self, width: u32, height: u32) {
     self.size = (width, height);
     self.tree.resize(width, height);
@@ -1018,6 +1030,15 @@ pub fn renders<S: DerefMut<Target = Screen>>(own: &mut S, does: impl FnOnce(&mut
 
 #[track_caller]
 pub fn cost<S: DerefMut<Target = Screen>>(own: &mut S, does: impl FnOnce(&mut S)) -> Cost {
+  own.settle();
+  // The caret asks for a frame of its own each half second. Right after one, the next is far enough away not to be counted.
+  for _ in 0..6 {
+    own.tree.request_redraw();
+    own.turn();
+    if own.tree.needs_redraw() {
+      break;
+    }
+  }
   own.settle();
   let profiler = own.tree.profiling_handle();
   let recording = profiler
