@@ -339,9 +339,4 @@ fn png(image: &NSImage, size: NSSize) -> Option<Vec<u8>> {
 pub fn listens(_page: &WebPage, _hands: &Arc<Hands>) {}
 
 /// `Arrivals` tells of each.
-pub fn follows_documents(
-  _page: &WebPage,
-  _if_it_is_there: impl Fn() -> Option<WebPage> + Clone + Send + 'static,
-  _nothing_watches: impl Fn() + Clone + Send + 'static,
-) {
-}
+pub fn follows_documents(_page: &WebPage, _if_it_is_there: impl Fn() -> Option<WebPage> + Clone + Send + 'static) {}

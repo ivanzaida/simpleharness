@@ -45,7 +45,6 @@ struct Kept {
   is_at_end: bool,
   opened: Option<Opened>,
   words: HashMap<u64, WordsCome>,
-  beside_words: HashMap<Key, f32>,
   folded: Option<Folded>,
   opens: HashMap<Key, u64>,
   opened_so_far: u64,
@@ -86,12 +85,6 @@ pub struct WordsCome {
   pub from: Option<Shown>,
   pub now: ShownNow,
   pub are_above_the_work: bool,
-}
-
-impl Kept {
-  fn beside(&self, part: &Key) -> f32 {
-    self.beside_words.get(part).copied().unwrap_or_default()
-  }
 }
 
 struct Row {
@@ -144,7 +137,6 @@ impl Default for Reading {
         is_at_end: true,
         opened: None,
         words: HashMap::new(),
-        beside_words: HashMap::new(),
         folded: None,
         opens: HashMap::new(),
         opened_so_far: 0,
@@ -357,7 +349,6 @@ impl Reading {
     let mut kept = self.lock();
     kept.heights.retain(|key, _| !is_of_it(key));
     kept.words.remove(&thought);
-    kept.beside_words.retain(|key, _| !is_of_it(key));
   }
 
   fn follows(&self, step: &ElementRef, thought: Option<u64>) {
@@ -412,11 +403,6 @@ impl Reading {
     true
   }
 
-  /// Less than nothing where the row before has a part of the room above them.
-  pub fn has_beside_its_words(&self, part: Key, room: f32) {
-    self.lock().beside_words.insert(part, room);
-  }
-
   pub fn words_shown(&self, thought: u64) -> Shown {
     let kept = self.lock();
     let come = kept.words.get(&thought);
@@ -426,9 +412,8 @@ impl Reading {
     }
     let heights = kept.heights.iter();
     let own = heights.filter(|(key, _)| matches!(key, Key::Thought(of, _) if *of == thought));
-    let own = own.map(|(key, height)| height - kept.beside(key));
     Shown {
-      high: own.sum(),
+      high: own.map(|(_, height)| height).sum(),
       seen: now.map_or(1.0, |now| now.seen),
     }
   }
@@ -623,8 +608,7 @@ impl Reading {
       Key::Thought(of, _) if Some(*of) == thought => {
         // While it opens, what was measured is that of the layout before.
         let row = kept.rows.get(&key.to_string()).filter(|row| row.element.is_attached());
-        let height = row.map_or(*height, |row| row.element.height());
-        Some(height - kept.beside(key))
+        Some(row.map_or(*height, |row| row.element.height()))
       }
       _ => None,
     });

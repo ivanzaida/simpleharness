@@ -601,11 +601,6 @@ impl Component for Sight {
       let hands = page.hands().clone();
       move || of_what(&hands)
     };
-    let (turns, touches, drops) = (
-      hears(Hands::is_touched),
-      hears(Hands::is_touched),
-      hears(Hands::is_touched),
-    );
     let (presses, begins_to_touch) = (
       hears(Hands::is_pressed_or_written_in),
       hears(Hands::is_pressed_or_written_in),
@@ -614,13 +609,10 @@ impl Component for Sight {
       hears(Hands::is_pressed_or_written_in),
       hears(Hands::is_pressed_or_written_in),
     );
-    // lurq_browser knows by itself when somebody does something in the page, but tells nobody.
+    // lurq_browser says that somebody does something in the page, and not whether it leads the focus elsewhere.
     let heard = Row::new()
       .size(ALL, ALL)
       .on_mouse_down(move |_: MouseEvent| presses())
-      .on_wheel(move |_| turns())
-      .on_touch_move(move |_| touches())
-      .on_file_drop(move |_| drops())
       .on_key_down(move |event: KeyboardEvent| {
         if event.focus_within {
           types();

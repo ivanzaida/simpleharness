@@ -210,7 +210,7 @@ impl PlayedPage {
   }
 
   pub fn goes_by_itself_to(&self, address: &str) {
-    if self.hands.may_go_to(address) {
+    if self.hands.may_go_to(address, false) {
       set(&self.address, address.to_owned());
     }
   }
@@ -452,7 +452,9 @@ impl Page for PlayedPage {
 
   fn go(&self, address: &Url) {
     self.is_sent(format!("go {address}"));
-    self.goes_by_itself_to(address.as_str());
+    if self.hands.may_go_to(address.as_str(), true) {
+      set(&self.address, address.to_string());
+    }
   }
 
   fn back(&self) {
@@ -487,8 +489,11 @@ impl Page for PlayedPage {
   fn view(&self) -> Element {
     let says = format!("The page {}", self.address.get_untracked());
     let asked = self.asked.clone();
+    // As lurq_browser tells of it.
+    let turns = self.hands.clone();
     Column::new()
       .id("played-page")
+      .on_wheel(move |_| turns.is_touched())
       .size(ALL, ALL)
       .padding(16.0)
       .background(Color::new(252, 252, 250, 255))
