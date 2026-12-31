@@ -1,0 +1,14 @@
+{
+  "back": "Back",
+  "more": "More",
+  "plan": "Plan",
+  "done": "{{done}} of {{all}} done",
+  "hint": "Ask for a follow-up",
+  "message": "Message",
+  "attach": "Add a picture",
+  "picture": "Remove the picture",
+  "agent": "Agent and model",
+  "dictate": "Dictate",
+  "send": "Send",
+  "stop": "Stop"
+}

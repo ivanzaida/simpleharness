@@ -4858,6 +4858,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "simpleharness-ios"
+version = "0.9.0"
+dependencies = [
+ "lurq",
+ "objc2 0.6.5",
+ "serde",
+ "serde_json",
+ "simpleharness-link",
+ "simpleharness-ui",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "simpleharness-link"
 version = "0.9.0"
 dependencies = [

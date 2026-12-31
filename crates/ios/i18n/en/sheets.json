@@ -1,0 +1,22 @@
+{
+  "close": "Close",
+  "command": "Run a Command?",
+  "change": "Change a File?",
+  "asks": "{{agent}} Asks",
+  "says": "{{agent}} says: {{why}}",
+  "allow_once": "Allow Once",
+  "allow_in_chat": "Allow in This Chat",
+  "deny": "Deny",
+  "skip": "Skip",
+  "answer": "Answer",
+  "plan": "Plan",
+  "edits": "Edits",
+  "edits_allowed": "Allowed",
+  "different": "Or say what should be different",
+  "start": "Start",
+  "new_chat": "New Chat",
+  "project": "Project",
+  "agent": "Agent",
+  "mode": "Mode",
+  "what": "What should be done?"
+}
