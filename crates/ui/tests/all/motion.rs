@@ -11,8 +11,8 @@ use simpleharness_ui::at_work::{self as drawn, AtWork, Does};
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::motion::{
-  FOLDS, GOES, LEAST, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shown, TAKES_A_PLACE, fades_away, folds_away, grows, room_above,
-  room_beside, unfolds,
+  FOLDS, GOES, LEAST, LINE_GROWS, LONGEST, OPENS, PASSES_OVER, Shown, TAKES_A_PLACE, fades_away, folds_away, grows,
+  room_above, room_beside, unfolds,
 };
 use simpleharness_ui::plan::{self, Plan, PlanState, PlanStep};
 use simpleharness_ui::step::{Opens, State, Word, step};
@@ -259,6 +259,23 @@ fn motion_of_what_grows_is_at_most_a_line_behind() {
 }
 
 #[test]
+fn motion_is_none_of_the_distance_around_what_grows() {
+  let (mut screen, now) = between(SIZE, (LESS, GAP), |_, (high, around)| {
+    grows("it", bar("inside", high + around)).around(around).into()
+  });
+  turns(&mut screen, &now, (LESS, 0.0));
+  assert_eq!(room_between(&mut screen), LESS);
+  turns(&mut screen, &now, (HIGH, 0.0));
+  screen.after(LINE_GROWS / 4);
+  let before = room_between(&mut screen);
+  assert!(is_on_its_way(before, LESS, HIGH), "{before}");
+  turns(&mut screen, &now, (HIGH, GAP));
+  assert_eq!(room_between(&mut screen), before + GAP);
+  screen.after(LINE_GROWS);
+  assert_eq!(room_between(&mut screen), HIGH + GAP);
+}
+
+#[test]
 fn motion_opens_what_grows_from_nothing_each_time_that_it_comes() {
   let (mut screen, now) = between(SIZE, (None, HIGH), |_, (comes, high)| {
     grows("it", bar("inside", high)).only_comes().comes(comes).into()
@@ -299,8 +316,10 @@ fn motion_fades_away_over_what_comes_in_its_place() {
       continue;
     }
     screen.after(PASSES_OVER / 2);
-    let half = screen.seen("inside-text");
-    assert!(half > 0.0 && half < 1.0, "{half}");
+    // What it lies over is as bright as ever.
+    let letters = screen.drawn().glyphs;
+    let faint = letters.iter().filter(|glyph| glyph.color[3] > 0.0 && glyph.color[3] < 1.0);
+    assert!(faint.count() > 0);
     screen.after(PASSES_OVER / 2);
     screen.after(Duration::ZERO);
     assert!(!screen.is_there("inside"));

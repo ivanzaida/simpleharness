@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -15,10 +15,10 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::motion::{LEAST, Shown, TAKES_A_PLACE, fades_away, folds_away, grows, unfolds};
 use simpleharness_ui::output;
 use simpleharness_ui::picture::Whose;
-use simpleharness_ui::reply::{Pressed, Reply};
+use simpleharness_ui::reply::{APART, Pressed, Reply};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::step::{Thought, sums_up};
-use simpleharness_ui::theme::{Space, Type, height, text};
+use simpleharness_ui::theme::{Space, Type, height};
 use simpleharness_ui::under_message::{self, LEFT_OF_WORDS};
 use simpleharness_ui::waiting::{OnPress as OnWaiting, UnreadLine};
 use simpleharness_ui::words::is_on_this_pc;
@@ -45,7 +45,7 @@ use crate::chat::step::{StepLine, StepLineProps};
 use crate::chat::unanswered::{UnansweredLine, UnansweredLineProps};
 use crate::chat::woken::{WokenLines, WokenLinesProps};
 use crate::desk::Desk;
-use crate::known::OpenChat;
+use crate::known::{OpenChat, lock};
 use crate::place::Pane;
 use crate::side::helpers::{HelperTask, HelperTaskProps};
 use crate::story::{Key, Line, Opens, Says, Showed, WokenBy, line_of_thought};
@@ -275,7 +275,7 @@ pub struct LineRow {
   part: Option<Part>,
   goes_with_the_edited: Option<Memo<bool>>,
   opens: bool,
-  work_goes: Option<WorkGoes>,
+  work_goes: Mutex<Option<WorkGoes>>,
   has_steps_that_go: Signal<bool>,
   on_steps_gone: Arc<dyn Fn() + Send + Sync>,
 }
@@ -358,7 +358,7 @@ impl Component for LineRow {
     Self {
       line,
       opens,
-      work_goes,
+      work_goes: Mutex::new(work_goes),
       has_steps_that_go,
       on_steps_gone,
       grows: ctx.memo(move || growing.get().is_some_and(|growing| Some(growing) == key)),
@@ -451,7 +451,7 @@ impl Component for LineRow {
         return dims(Column::new().width(ALL).child(folds.within(TAKES_A_PLACE))).ref_element(self.element.clone());
       }
       Item::Under { above, under } => {
-        let goes = self.work_goes.as_ref().map(|goes| {
+        let goes = lock(&self.work_goes).as_ref().map(|goes| {
           let line = line_that_goes(&Words::of(ctx), &goes.work);
           fades_away(
             "work-goes",
@@ -577,6 +577,7 @@ impl Component for LineRow {
 impl LineRow {
   fn opening(&self, row: Column, line: &Line, around_it: f32) -> Column {
     let row = grows("grows", row)
+      .around(around_it)
       .moves(!self.reading.is_away().get())
       .comes(self.key.and_then(|key| self.reading.opening(key)));
     let row = match &line.says {
@@ -585,15 +586,17 @@ impl LineRow {
         .only_comes()
         .fades(true)
         .tells(Some(self.reading.plan_seen().clone())),
-      _ => row.at_most_behind(Type::Body.wrapped_line(), text::APART.px().max(around_it)),
+      _ => row.at_most_behind(Type::Body.wrapped_line(), APART.px().max(around_it)),
     };
     Column::new().width(ALL).overflow_visible().child(row)
   }
 
   fn with_the_steps_that_go(&self, of: &TranscriptProps, above: f32, row: Column) -> Column {
-    let Some(goes) = self.work_goes.as_ref().filter(|_| self.has_steps_that_go.get()) else {
+    if !self.has_steps_that_go.get() {
       return row;
-    };
+    }
+    let goes = lock(&self.work_goes);
+    let Some(goes) = goes.as_ref() else { return row };
     let steps = column(of.helper, 0.0).child(steps_that_go(of, &goes.work));
     let from = Shown::whole((goes.high - above - ROW).max(0.0));
     let folds = folds_away("steps-go", from, around(of.helper, steps), self.on_steps_gone.clone());

@@ -60,7 +60,10 @@ fn goes_on(screen: &mut Screen<'_>, does: impl FnOnce(&mut Conversation)) {
 }
 
 fn asked(screen: &mut Screen<'_>) -> ElementRect {
-  let id = screen.ids("message-").into_iter().rfind(|id| screen.text(id).contains(MARK));
+  let id = screen
+    .ids("message-")
+    .into_iter()
+    .rfind(|id| screen.text(id).contains(MARK));
   screen.bounds(&id.expect("the message is there"))
 }
 
@@ -147,7 +150,10 @@ fn movement_of_a_text_that_grows_leaves_the_line_at_work_where_it_is() {
   goes_on(&mut screen, |chat| chat.text(PARAGRAPH));
   let turned = room(&mut screen);
   let end = after + 2.0 * (A_LINE + 8.0);
-  assert!(turned >= on_its_way && turned >= end - A_LINE - 8.0, "{on_its_way}, then {turned} of {end}");
+  assert!(
+    turned >= on_its_way && turned >= end - A_LINE - 8.0,
+    "{on_its_way}, then {turned} of {end}"
+  );
   screen.after(LINE_GROWS);
   assert_eq!(room(&mut screen), end);
   still.holds(&mut screen);
@@ -175,7 +181,10 @@ fn movement_of_a_text_that_comes_begins_from_nothing() {
     assert!((begins - before).abs() <= 1.0, "{before}, then {begins}");
     screen.after(LINE_GROWS / 2);
     let half = room(&mut screen);
-    assert!(is_between(half, before, before + A_LINE + BETWEEN_PARTS), "{half} from {before}");
+    assert!(
+      is_between(half, before, before + A_LINE + BETWEEN_PARTS),
+      "{half} from {before}"
+    );
     screen.after(LINE_GROWS / 2);
     assert_eq!(room(&mut screen), before + A_LINE + BETWEEN_PARTS);
     screen.after(SECOND);
@@ -186,21 +195,27 @@ fn movement_of_a_text_that_comes_begins_from_nothing() {
   }
 }
 
+/// From the first line of the text, for your message is far above the view by then.
+fn uncovered(screen: &mut Screen<'_>) -> f32 {
+  let text = reply(screen, "I look.");
+  screen.bounds("at-work").y - text.y
+}
+
 #[test]
 fn movement_of_a_text_is_never_more_than_a_line_behind_one_who_writes_fast() {
   let stage = at_work(filled(), |chat| chat.text("I look."));
   let mut screen = opened(&stage);
-  let (still, mut whole) = (Still::of(&mut screen), room(&mut screen));
+  let (still, mut whole) = (Still::of(&mut screen), uncovered(&mut screen));
   for _ in 0..20 {
     goes_on(&mut screen, |chat| chat.text(&PARAGRAPH.repeat(2)));
     whole += 2.0 * (A_LINE + 8.0);
-    let behind = whole - room(&mut screen);
+    let behind = whole - uncovered(&mut screen);
     assert!((0.0..=A_LINE + 0.5).contains(&behind), "{behind} behind");
     still.holds(&mut screen);
     screen.after(Duration::from_millis(16));
   }
   screen.after(LINE_GROWS);
-  assert_eq!(room(&mut screen), whole);
+  assert_eq!(uncovered(&mut screen), whole);
 }
 
 #[test]
@@ -260,8 +275,16 @@ fn block(screen: &Screen<'_>) -> String {
   blocks[0].clone()
 }
 
+fn frame(screen: &mut Screen<'_>) -> ElementRect {
+  let block = block(screen);
+  screen.bounds(&block)
+}
+
 fn reply(screen: &mut Screen<'_>, says: &str) -> ElementRect {
-  let id = screen.ids("reply-").into_iter().rfind(|id| screen.text(id).contains(says));
+  let id = screen
+    .ids("reply-")
+    .into_iter()
+    .rfind(|id| screen.text(id).contains(says));
   screen.bounds(&id.expect("the reply is there"))
 }
 
@@ -288,16 +311,30 @@ fn with_plan_and_text() -> Stage {
 fn movement_at_the_end_of_a_turn_closes_the_frame_while_its_line_opens() {
   let stage = with_plan_and_text();
   let mut screen = opened(&stage);
-  let (stood, text, before) = (Still::of(&mut screen), reply(&mut screen, "All is done."), asked(&mut screen));
-  let framed = screen.bounds(&block(&screen)).height;
+  let (stood, text, before) = (
+    Still::of(&mut screen),
+    reply(&mut screen, "All is done."),
+    asked(&mut screen),
+  );
+  let framed = frame(&mut screen).height;
   goes_on(&mut screen, is_done);
   assert!(!screen.is_there("at-work"));
-  assert_eq!(screen.ids("leaving-plan-").iter().filter(|id| id.ends_with("-block")).count(), 1);
+  assert_eq!(
+    screen
+      .ids("leaving-plan-")
+      .iter()
+      .filter(|id| id.ends_with("-block"))
+      .count(),
+    1
+  );
   let begins = (reply(&mut screen, "All is done."), asked(&mut screen));
   assert!((begins.0.y - text.y).abs() <= 1.0, "{text:?}, then {:?}", begins.0);
   assert!((begins.1.y - before.y).abs() <= 1.0, "{before:?}, then {:?}", begins.1);
   let faint = last_letter_of(&screen, stood.work);
-  assert!(faint.is_some_and(|seen| seen > 0.9), "the line at work is still there: {faint:?}");
+  assert!(
+    faint.is_some_and(|seen| seen > 0.9),
+    "the line at work is still there: {faint:?}"
+  );
 
   screen.after(PASSES_OVER / 2);
   let faint = last_letter_of(&screen, stood.work);
@@ -308,7 +345,7 @@ fn movement_at_the_end_of_a_turn_closes_the_frame_while_its_line_opens() {
   let end = asked(&mut screen).y;
   assert!(is_between(half, before.y, end), "{}, {half}, {end}", before.y);
   assert!(end > before.y + framed - 2.0 * A_ROW, "{} to {end}", before.y);
-  assert_eq!(screen.bounds(&block(&screen)).height, 20.0);
+  assert_eq!(frame(&mut screen).height, 20.0);
   screen.after(SECOND);
   assert_eq!(asked(&mut screen).y, end);
   assert!(screen.ids("leaving-plan-").is_empty() && screen.ids("at-work").is_empty());
@@ -340,7 +377,7 @@ fn movement_at_the_end_of_a_turn_is_none_with_less_of_it() {
   screen.reduce_motion();
   goes_on(&mut screen, is_done);
   assert!(screen.ids("leaving-plan-").is_empty() && screen.ids("at-work").is_empty());
-  assert_eq!(screen.bounds(&block(&screen)).height, 20.0);
+  assert_eq!(frame(&mut screen).height, 20.0);
   let stands = asked(&mut screen);
   screen.after(SECOND);
   assert_eq!(asked(&mut screen), stands);
@@ -350,7 +387,12 @@ fn with_open_steps() -> Stage {
   at_work(filled(), |chat| {
     chat.text("I look.");
     for step in 0..4 {
-      chat.uses(&format!("s{step}"), "search", json!({ "pattern": format!("row {step}") }), "a.rs:1: a row");
+      chat.uses(
+        &format!("s{step}"),
+        "search",
+        json!({ "pattern": format!("row {step}") }),
+        "a.rs:1: a row",
+      );
     }
   })
 }
@@ -390,7 +432,10 @@ fn movement_of_opened_steps_folds_them_at_the_end_of_a_turn() {
   let stood = asked(&mut screen).y;
   goes_on(&mut screen, is_done);
   let begins = asked(&mut screen).y;
-  assert!((stood - begins - A_ROW).abs() <= 1.0, "only the line of the steps comes: {stood}, then {begins}");
+  assert!(
+    (stood - begins - A_ROW).abs() <= 1.0,
+    "only the line of the steps comes: {stood}, then {begins}"
+  );
   screen.after(FOLDS / 2);
   let half = asked(&mut screen).y;
   screen.after(FOLDS);

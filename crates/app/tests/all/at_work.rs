@@ -200,6 +200,18 @@ impl Painted {
   }
 }
 
+/// A plan or a text on its way to its height.
+struct Coming {
+  until: u64,
+  ends_at: f32,
+}
+
+impl Coming {
+  fn is_on_its_way(&self, before: &Painted, now: &Painted) -> bool {
+    (before.work - 0.75..self.ends_at + 0.75).contains(&now.work)
+  }
+}
+
 /// Of the line at work, which are the only ones of their size in the chat.
 fn dots(screen: &mut Screen<'_>) -> Vec<RectCmd> {
   let view = screen.bounds("lines-in-sight");
@@ -286,7 +298,7 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
   let mut beats = score.beats.iter().peekable();
   let mut stood = painted(&mut screen);
   let mut told = BTreeSet::new();
-  let mut has_a_plan = false;
+  let (mut has_a_plan, mut coming) = (false, None::<Coming>);
   // Folding takes 160 ms.
   let (mut thinks, mut folds_until, mut pushed) = (false, 0, false);
   for now in (0..score.at).step_by(TICK as usize) {
@@ -314,27 +326,28 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
       stage.backstage.settle();
       screen.turn();
       let stands = painted(&mut screen);
-      assert!(has_its_plan(&stands, has_a_plan), "after {now} ms: {stands:?}");
-      let lower = stands.is_lower_than(&stood);
-      match comes.take() {
-        Some(Moves::Plan) if stood.plan.is_none() => {
-          let room = match is_short {
-            true => A_PLAN + 2.0 * AROUND_THE_PLAN - BETWEEN_PARTS,
-            false => 0.0,
-          };
-          assert!(
-            (lower - room).abs() < 0.75,
-            "after {now} ms: {stands:?}, before {stood:?}"
-          );
-        }
-        Some(Moves::Text) if is_short => {
-          // The line of the last thought was there before, and has the steps in it now.
-          assert!(
-            (lower - A_TEXT).abs() < 0.75 && stands.moved_as_one(&stood),
-            "after {now} ms: {stands:?}, before {stood:?}"
-          );
-        }
-        _ => {
+      let on_its_way = match comes.take() {
+        Some(Moves::Plan) if stood.plan.is_none() => Some(A_PLAN + 2.0 * AROUND_THE_PLAN - BETWEEN_PARTS),
+        // The line of the last thought was there before, and has the steps in it now.
+        Some(Moves::Text) => Some(A_TEXT),
+        _ => None,
+      };
+      if let Some(room) = on_its_way {
+        coming = Some(Coming {
+          until: now + TICK,
+          ends_at: stood.work + if is_short { room } else { 0.0 },
+        });
+      }
+      assert!(
+        coming.is_some() || has_its_plan(&stands, has_a_plan),
+        "after {now} ms: {stands:?}"
+      );
+      match &coming {
+        Some(coming) => assert!(
+          coming.is_on_its_way(&stood, &stands),
+          "after {now} ms: {stands:?}, before {stood:?}"
+        ),
+        None => {
           pushed |= !stands.stands_as(&stood);
           assert!(
             stands_well(&stands, &stood),
@@ -364,10 +377,24 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
     );
     screen.wait(Duration::from_millis(TICK));
     let stands = painted(&mut screen);
-    assert!(has_its_plan(&stands, has_a_plan), "after {now} ms: {stands:?}");
+    if let Some(on_its_way) = &coming {
+      assert!(
+        on_its_way.is_on_its_way(&stood, &stands),
+        "after {now} ms: {stands:?}, before {stood:?}"
+      );
+      if now >= on_its_way.until {
+        assert!((stands.work - on_its_way.ends_at).abs() < 0.75, "after {now} ms: {stands:?}");
+        coming = None;
+      }
+    } else {
+      assert!(
+        stands_well(&stands, &stood),
+        "after {now} ms: {stands:?}, before {stood:?}"
+      );
+    }
     assert!(
-      stands_well(&stands, &stood),
-      "after {now} ms: {stands:?}, before {stood:?}"
+      coming.is_some() || has_its_plan(&stands, has_a_plan),
+      "after {now} ms: {stands:?}"
     );
     stood = stands;
   }
@@ -697,6 +724,7 @@ fn at_work_no_answer_leaves_the_steps_where_they_are_and_open() {
   });
   screen.awaits("has summed up");
   screen.settle();
+  screen.rest();
   assert!(!screen.shows("a.rs:1: first"), "it has left the line at work");
 }
 

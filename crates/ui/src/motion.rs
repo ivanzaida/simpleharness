@@ -329,6 +329,19 @@ impl Moved {
     self.takes(shown);
   }
 
+  fn is_higher_by(&self, more: f32) {
+    let mut way = self.way();
+    let way = &mut *way;
+    let Some(leg) = way.leg.as_mut().filter(|_| more != 0.0) else {
+      return;
+    };
+    leg.from += more;
+    way.goal += more;
+    way.shown = (way.shown + more).max(LEAST);
+    let shown = way.shown;
+    self.takes(shown);
+  }
+
   fn is_there(&self) {
     self.way().leg = None;
     self.room.set_size(None, None);
@@ -616,6 +629,7 @@ pub fn grows(id: &str, inside: impl Into<Element>) -> Grows {
       only_comes: false,
       comes: None,
       fades: false,
+      around: 0.0,
       behind: None,
       now: None,
     },
@@ -637,6 +651,7 @@ struct Grown {
   only_comes: bool,
   comes: Option<u64>,
   fades: bool,
+  around: f32,
   behind: Option<Behind>,
   now: Option<ShownNow>,
 }
@@ -683,6 +698,12 @@ impl Grows {
 
   pub fn fades(mut self, fades: bool) -> Self {
     self.grown.fades = fades;
+    self
+  }
+
+  /// How much of its height is distance to what stands around it. With another one it is as high as that says at once.
+  pub fn around(mut self, around: f32) -> Self {
+    self.grown.around = around;
     self
   }
 
@@ -737,21 +758,27 @@ impl Component for Growing {
       let of = moved.clone();
       frames(ctx, &moved, move || Some(of.way().goal))
     };
-    let measured = Mutex::new(None::<ElementRect>);
+    let measured = Mutex::new(None::<(ElementRect, f32)>);
     inside.observe_rect_before_paint({
       let (moved, grown, frames) = (moved.clone(), grown.clone(), frames.clone());
       move |now| {
-        let before = measured.lock().unwrap_or_else(PoisonError::into_inner).replace(now);
+        let grown = grown.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let mut measured = measured.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = measured.replace((now, grown.around));
+        drop(measured);
         let has_moved = moved.moves();
         if before.is_none() && !has_moved {
           return;
         }
-        let before = before.map_or((now.width, 0.0), |before| (before.width, before.height));
+        let before = before.map_or((now.width, 0.0), |(before, around)| {
+          let more = grown.around - around;
+          moved.is_higher_by(more);
+          (before.width, before.height + more)
+        });
         let is_as_wide = before.0 == now.width;
         if is_as_wide && before.1 == now.height {
           return;
         }
-        let grown = grown.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let is_in_view = has_moved || !grown.only_comes && moved.is_in_view();
         let moves = is_as_wide && grown.moves && !moved.is_still() && is_in_view;
         if moves {

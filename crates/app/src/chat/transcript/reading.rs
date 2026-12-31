@@ -49,7 +49,7 @@ struct Kept {
   opens: HashMap<Key, u64>,
   opened_so_far: u64,
   work: Option<WorkShown>,
-  work_goes: Option<String>,
+  work_goes: Option<(String, WorkGoes)>,
 }
 
 #[derive(Clone)]
@@ -284,17 +284,15 @@ impl Reading {
 
   /// `name` is that of the row which comes in its place.
   pub fn work_goes(&self, name: String) {
-    self.lock().work_goes = Some(name);
+    let high = self.row_in_view(Key::AtWork);
+    let mut kept = self.lock();
+    let work = kept.work.take();
+    kept.work_goes = work.zip(high).map(|(work, high)| (name, WorkGoes { work, high }));
   }
 
   pub fn takes_the_work_that_goes(&self, name: &str) -> Option<WorkGoes> {
-    let high = self.row_in_view(Key::AtWork);
-    let mut kept = self.lock();
-    kept.work_goes.take_if(|goes| goes == name)?;
-    Some(WorkGoes {
-      work: kept.work.take()?,
-      high: high?,
-    })
+    let goes = self.lock().work_goes.take_if(|(place, _)| place == name)?;
+    Some(goes.1)
   }
 
   pub fn heights(&self, tells: impl FnOnce(&HashMap<Key, f32>)) {

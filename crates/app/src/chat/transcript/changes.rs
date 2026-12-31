@@ -60,7 +60,7 @@ impl Changes {
   /// Comes after all rows know the room that they lend each other, for what comes and goes here has its own with it.
   pub fn follow(&mut self, chat: &OpenChat, reading: &Reading, theme: &Theme, items: &mut Vec<Item>) {
     let gone = self.gone.get();
-    let now = Before {
+    let mut now = Before {
       plan: plan_at_work(items),
       text: last_text(items),
       works: items.iter().rev().any(|item| matches!(item, Item::AtWork { .. })),
@@ -69,7 +69,7 @@ impl Changes {
     if self.leaves.as_ref().is_some_and(|leaves| leaves.number <= gone) || !moves {
       self.leaves = None;
     }
-    if let Some(before) = self.before.as_ref().filter(|_| moves) {
+    if let Some(before) = self.before.take().filter(|_| moves) {
       if let Some(text) = now.text.filter(|text| is_later(*text, before.text)) {
         reading.row_opens(text);
       }
@@ -78,11 +78,12 @@ impl Changes {
         (Some(plan), None) => self.leaves = self.leaves(chat, reading, plan, items),
         _ => {}
       }
-      if before.works
-        && !now.works
-        && let Some(name) = in_place_of_the_work(items)
-      {
-        reading.work_goes(name);
+      if before.works && !now.works {
+        match in_place_of_the_work(items) {
+          Some(name) => reading.work_goes(name),
+          // It is told of its end before the lines are.
+          None => now.works = true,
+        }
       }
     }
     self.before = Some(now);

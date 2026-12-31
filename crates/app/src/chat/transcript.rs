@@ -149,18 +149,36 @@ fn has_the_same_steps(old: &Option<Arc<AtWork>>, new: &Option<Arc<AtWork>>) -> b
   }
 }
 
+/// The chat whose lines were seen last, for the page of the next one is another.
+#[derive(Clone)]
+pub struct SeenLast(Ref<Option<OpenChat>>);
+
+impl SeenLast {
+  pub fn new() -> Self {
+    Self(Ref::new(None))
+  }
+
+  pub fn is_nothing(&self) {
+    self.0.set(None);
+  }
+}
+
 pub struct Transcript {
-  before: Ref<Option<TranscriptProps>>,
-  has_waited_for: Signal<Option<u64>>,
+  seen_last: Option<SeenLast>,
+  before: Ref<Option<OpenChat>>,
+  has_waited: Signal<bool>,
 }
 
 impl Component for Transcript {
   type Props = TranscriptProps;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let is_of_the_page = ctx.props::<TranscriptProps>().helper.is_none();
+    let seen_last = ctx.use_context::<SeenLast>().filter(|_| is_of_the_page);
     Self {
-      before: Ref::new(None),
-      has_waited_for: ctx.signal(None),
+      before: Ref::new(seen_last.as_ref().and_then(|last| last.0.get())),
+      seen_last,
+      has_waited: ctx.signal(false),
     }
   }
 
@@ -173,17 +191,20 @@ impl Component for Transcript {
     let mut waits = None;
     let shown = match of.chat.opening.get() {
       Opening::There => {
-        self.before.set(Some(of.clone()));
+        self.before.set(None);
+        if let Some(last) = &self.seen_last {
+          last.0.set(Some(of.chat.clone()));
+        }
         lines(ctx, of)
       }
       Opening::Reading => {
-        let is_patient = self.has_waited_for.get() != Some(chat);
-        let before = self.before.get().filter(|_| is_patient);
-        self.before.set(before.clone());
-        let has_waited = self.has_waited_for.clone();
+        if self.has_waited.get() {
+          self.before.set(None);
+        }
+        let has_waited = self.has_waited.clone();
         waits = Some(ctx.mount_keyed::<Waits>(&format!("{chat} waits"), WaitsProps { of, has_waited }));
-        match before {
-          Some(before) => lines(ctx, before),
+        match self.before.get() {
+          Some(chat) => lines(ctx, TranscriptProps { chat, helper }),
           None => Column::new().into(),
         }
       }
@@ -204,7 +225,7 @@ impl Component for Transcript {
 #[derive(Clone)]
 struct WaitsProps {
   of: TranscriptProps,
-  has_waited: Signal<Option<u64>>,
+  has_waited: Signal<bool>,
 }
 
 impl PartialEq for WaitsProps {
@@ -226,11 +247,10 @@ impl Component for Waits {
     let is_long = ctx.signal(false);
     let waiting = {
       let (patience, moment) = (desk.clock.after(KEEPS_THE_ONE_BEFORE), desk.clock.after(MOMENT));
-      let WaitsProps { of, has_waited } = ctx.props::<WaitsProps>().clone();
-      let is_long = is_long.clone();
+      let (has_waited, is_long) = (ctx.props::<WaitsProps>().has_waited.clone(), is_long.clone());
       desk.runtime().spawn(async move {
         patience.await;
-        has_waited.set(Some(of.chat.identity));
+        has_waited.set(true);
         moment.await;
         is_long.set(true);
       })
