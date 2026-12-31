@@ -12819,10 +12819,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "pencil"
+                              "icon": "pencil",
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Rename"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "R"
                             }
                           }
                         },
@@ -12837,7 +12842,8 @@
                             "K3TEhL": {
                               "enabled": true,
                               "icon": "archive",
-                              "opacity": 0.45
+                              "opacity": 0.45,
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Archive",
@@ -12865,10 +12871,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "trash-2"
+                              "icon": "trash-2",
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Delete"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "D"
                             }
                           }
                         }
@@ -46394,10 +46405,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "pencil"
+                              "icon": "pencil",
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Rename"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "R"
                             }
                           }
                         },
@@ -46410,10 +46426,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "archive"
+                              "icon": "archive",
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Archive"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "A"
                             }
                           }
                         },
@@ -46433,10 +46454,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "trash-2"
+                              "icon": "trash-2",
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Delete"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "D"
                             }
                           }
                         }
@@ -48310,10 +48336,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "pencil"
+                              "icon": "pencil",
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Rename"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "R"
                             }
                           }
                         },
@@ -48327,10 +48358,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "archive-restore"
+                              "icon": "archive-restore",
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Bring back"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "A"
                             }
                           }
                         },
@@ -48350,10 +48386,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "trash-2"
+                              "icon": "trash-2",
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Delete"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "D"
                             }
                           }
                         }
@@ -48828,10 +48869,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "square-pen"
+                              "icon": "square-pen",
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "New chat"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "N"
                             }
                           }
                         },
@@ -48844,10 +48890,15 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "settings-2"
+                              "icon": "settings-2",
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Project settings"
+                            },
+                            "bp4ui": {
+                              "enabled": true,
+                              "content": "S"
                             }
                           }
                         },
@@ -48868,7 +48919,8 @@
                           "descendants": {
                             "K3TEhL": {
                               "enabled": true,
-                              "icon": "x"
+                              "icon": "x",
+                              "fill": "$soft"
                             },
                             "Z0TLrJ": {
                               "content": "Remove from the list"
@@ -226397,7 +226449,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "id": "ZQwKa",
@@ -226552,7 +226607,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "id": "JpRMX",
@@ -227108,7 +227166,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "id": "qCzX3",
@@ -227444,7 +227505,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "id": "sRqa7",
@@ -228321,7 +228385,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "id": "Q5Mau",
@@ -228473,7 +228540,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "type": "rectangle",
@@ -228777,7 +228847,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "type": "rectangle",
@@ -229151,7 +229224,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "type": "rectangle",
@@ -230025,7 +230101,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "type": "rectangle",
@@ -230379,7 +230458,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "id": "aKcO8",
@@ -230702,7 +230784,10 @@
               "ref": "djfFD",
               "x": 0,
               "y": 0,
-              "name": "Status Bar"
+              "name": "Status Bar",
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "id": "YUQVd",
@@ -232131,7 +232216,10 @@
               "ref": "djfFD",
               "name": "Status Bar",
               "x": 0,
-              "y": 0
+              "y": 0,
+              "theme": {
+                "mode": "dark"
+              }
             },
             {
               "type": "rectangle",
@@ -240453,6 +240541,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:23"
@@ -240841,6 +240932,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24"
@@ -241303,6 +241397,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24"
@@ -241628,6 +241725,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24"
@@ -242123,6 +242223,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:26"
@@ -242485,6 +242588,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:52"
@@ -242737,6 +242843,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24",
@@ -242896,6 +243005,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24"
@@ -246594,6 +246706,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:35"
@@ -246707,6 +246822,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24"
@@ -246895,6 +247013,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24"
@@ -247438,6 +247559,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:31"
@@ -247535,6 +247659,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24"
@@ -247588,6 +247715,9 @@
               "name": "Status Bar",
               "x": 0,
               "y": 0,
+              "theme": {
+                "mode": "dark"
+              },
               "descendants": {
                 "RdyhB": {
                   "content": "14:24"
