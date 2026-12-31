@@ -15,7 +15,6 @@ use lurq::node::dimension::Dimension;
 use simpleharness_ui::code::{File, Stands};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::mail;
-use simpleharness_ui::motion::unfolds;
 use simpleharness_ui::output::in_place_of_output;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::sent::{came_back, command, script, sent};
@@ -32,7 +31,7 @@ use crate::chat::transcript::reading::Reading;
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat};
 use crate::place::{Pane, Place, Side};
-use crate::story::{Line, Message, Opens, Says, Step, Unread};
+use crate::story::{Line, Opens, Says, Step};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -221,7 +220,6 @@ impl Component for StepLine {
       .link_in_pane(link_in_pane)
       .on_link(self.on_link.clone());
     let below = match &said.opens {
-      Opens::Message(message) => self.message(ctx, message, (&id, &named), is_open, shown_as),
       _ if is_open => below(ctx, (&chat, helper), &line, said, (&id, &named)),
       _ => None,
     };
@@ -268,61 +266,6 @@ impl Component for StepLine {
   }
 }
 
-impl StepLine {
-  fn message(
-    &self,
-    ctx: &mut Ctx,
-    message: &Message,
-    (id, name): (&str, &str),
-    is_open: bool,
-    shown_as: impl Fn(&Pane) -> Pane,
-  ) -> Option<Element> {
-    let words = Words::of(ctx);
-    let text = is_open.then(|| mail::message(&format!("{id}-message"), name, &message.text));
-    let why = message.unread.as_ref().filter(|_| is_open).map(|why| {
-      let why = match why {
-        Unread::Said(why) => why.clone(),
-        Unread::Told(why) => words.told(why),
-      };
-      in_place_of_output(&format!("{id}-why"), &why)
-    });
-    let waits: Option<Element> = message.waits.as_ref().map(|waits| {
-      let is_open = waits
-        .opens
-        .as_ref()
-        .is_some_and(|pane| self.pane.get(&self.desk.side, &shown_as(pane)));
-      let (did, about) = waits.did.says(&words, &self.desk.clock);
-      let line = step(format!("{id}-waits"), State::Running { since: waits.since }, &did);
-      line
-        .about(about)
-        .link_in_pane(is_open)
-        .on_link(self.on_link.clone())
-        .into()
-    });
-    let read = [text, why].into_iter().flatten().collect::<Vec<Element>>();
-    let read = (!read.is_empty()).then(|| {
-      let read = Column::new()
-        .width(ALL)
-        .overflow_visible()
-        .spacing(Space::Sm)
-        .with_children(read);
-      Element::from(read)
-    });
-    let Some(waits) = waits else { return read };
-    // It is there also while the message is folded, and moves with it.
-    let read = read.map(|read| {
-      Column::new()
-        .width(ALL)
-        .overflow_visible()
-        .padding_bottom(Space::Sm)
-        .child(read)
-        .into()
-    });
-    let all = Column::new().width(ALL).overflow_visible();
-    Some(all.child(unfolds("read", read)).child(waits).into())
-  }
-}
-
 fn now(line: &Mutex<Arc<Line>>) -> Arc<Line> {
   line.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
@@ -354,7 +297,8 @@ pub fn below(
   (id, name): (&str, &str),
 ) -> Option<Element> {
   match &step.opens {
-    Opens::Nothing | Opens::Pane(_) | Opens::Message(_) => None,
+    Opens::Nothing | Opens::Pane(_) => None,
+    Opens::Brief(brief) => Some(mail::brief(&format!("{id}-brief"), name, brief)),
     Opens::Output {
       task,
       answer,

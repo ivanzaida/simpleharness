@@ -68,7 +68,12 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ),
   (
     "app/src/story/steps/mail.rs",
-    &["Nobody can answer you now", "You were stopped."],
+    &[
+      "Nobody can answer you now",
+      "You were stopped.",
+      "The call was stopped before it was over.",
+      "That chat was stopped before the message was there.",
+    ],
   ),
   ("app/src/story/steps/scheduled.rs", &["%A, %d %B %Y, %H:%M"]),
   (

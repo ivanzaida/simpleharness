@@ -12,6 +12,7 @@ use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, SOON_REMOVED, byline, summed_up};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::mail::LINES as LONGEST_MESSAGE;
 use simpleharness_ui::motion::{LEAST, Shown, TAKES_A_PLACE, fades_in_place, folds_away, grows, unfolds};
 use simpleharness_ui::output;
 use simpleharness_ui::picture::Whose;
@@ -28,7 +29,7 @@ use super::goes_on::{GoesOn, GoesOnProps};
 use super::lines::{ABOVE_A_BUTTON, BELOW_UNREAD, Item, above_part, thought_of};
 use super::reading::{Reading, WorkGoes};
 use super::script::{FromScript, FromScriptProps, ScriptLine};
-use super::under::{Part, Pointed, ROW_BELOW, Under, UnderRow};
+use super::under::{BETWEEN_BLOCKS, Part, Pointed, ROW_BELOW, Under, UnderRow};
 use super::yours::{Yours, YoursProps};
 use super::{ALL, TranscriptProps};
 use crate::chat::answers;
@@ -36,6 +37,7 @@ use crate::chat::asks_you::{About, AsksYouLine, AsksYouLineProps};
 use crate::chat::at_work::{AtWorkLine, line_that_goes, steps_that_go};
 use crate::chat::compacts::{CompactsLine, CompactsLineProps};
 use crate::chat::end::{EndLine, EndLineProps};
+use crate::chat::mail::{WroteLine, WroteLineProps};
 use crate::chat::own_message::{OwnMessageLine, OwnMessageLineProps};
 use crate::chat::picture::small;
 use crate::chat::plan::{self, PlanLine, PlanLineProps};
@@ -108,6 +110,13 @@ pub fn about_text(text: &str) -> f32 {
   lines(text) as f32 * ROW
 }
 
+fn about_message(text: &str) -> f32 {
+  match lines(text) {
+    lines if lines > LONGEST_MESSAGE => (LONGEST_MESSAGE + 1) as f32 * ROW,
+    lines => lines as f32 * ROW,
+  }
+}
+
 pub fn about(says: &Says) -> f32 {
   let rows = about_text;
   let reply =
@@ -135,6 +144,7 @@ pub fn about(says: &Says) -> f32 {
     Says::Script(_) => ROW,
     Says::Task(text) => rows(text) + 2.0 * Space::Md.px(),
     Says::Text(text) => reply(text),
+    Says::Wrote(wrote) => about_message(&wrote.text) + if wrote.fate.is_some() { ROW } else { 0.0 },
     Says::Answers(card) => {
       let pairs = card
         .answers
@@ -166,7 +176,7 @@ pub fn about(says: &Says) -> f32 {
     Says::Woken(woken) => {
       let below = woken.untold.as_ref().map_or(0.0, |_| height::ROW);
       let all = woken.by.iter().map(|by| match by {
-        WokenBy::Mail(mail) => rows(&mail.text).min(output::HIGH) + ROW + 3.0 * Space::Sm.px(),
+        WokenBy::Mail(mail) => ROW + BETWEEN_PARTS + about_message(&mail.text) + BETWEEN_BLOCKS,
         WokenBy::Task(_) | WokenBy::Helper(_) | WokenBy::File(_) => ROW + Space::Sm.px(),
       });
       all.sum::<f32>() - Space::Sm.px() + below
@@ -700,6 +710,18 @@ impl LineRow {
         on_press: props.on_press.clone(),
       }
       .into(),
+      Says::Wrote(wrote) => {
+        let (helper, wrote) = (props.of.helper, wrote.clone());
+        ctx.mount_keyed::<WroteLine>(
+          "wrote",
+          WroteLineProps {
+            chat,
+            helper,
+            key,
+            wrote,
+          },
+        )
+      }
       Says::Thought(_) | Says::Step(_) => {
         let (helper, line) = (props.of.helper, line.clone());
         ctx.mount_keyed::<StepLine>(

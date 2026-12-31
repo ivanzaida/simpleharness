@@ -1511,6 +1511,7 @@ fn approval_of_a_message_to_another_chat_shows_it_whole_and_leads_there() {
       "Write to",
       About::MessageTo {
         to: "Winter timetable".to_owned(),
+        leads: true,
         words: "Is the feed done?\nTell me.".to_owned(),
         warns: warns.map(str::to_owned),
       },
