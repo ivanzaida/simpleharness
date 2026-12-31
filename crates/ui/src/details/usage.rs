@@ -11,7 +11,7 @@ use crate::bar::Bar;
 use crate::clock::Clock;
 use crate::i18n::Words;
 use crate::keys::Keys;
-use crate::rows::{Entry, card, row};
+use crate::rows::{Entry, row};
 use crate::usage::{Allowance, Limit};
 use crate::words::in_one_line;
 
@@ -60,31 +60,29 @@ impl Component for UsageCard {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let usage = ctx.props::<Usage>().clone();
     let (words, keys, now) = (Words::of(ctx), Keys::of(ctx), self.clock.by_the_minute());
-    let heading = heading(&words, &usage, now).drawn(keys.presses());
-    if !usage.is_open.get() {
-      return card().child(heading);
-    }
     let says = Says {
       words: &words,
       clock: &self.clock,
       now,
     };
-    let rows = usage
-      .allowances
-      .iter()
-      .flat_map(|allowance| says.rows(allowance, &usage.agent));
-    let rows = rows.enumerate().map(|(at, row)| row.id(format!("usage-{at}")));
-    let opens = keys.presses().once("all-accounts", {
-      let (on_press, at) = (usage.on_press.clone(), self.all.clone());
-      move || on_press(Press::Usage, &at)
-    });
-    let all = row(&words.t("details.usage.all_accounts"))
-      .id("all-accounts")
-      .ref_element(self.all.clone())
-      .quiet()
-      .opens()
-      .on_click(opens);
-    card().child(heading).with_children(rows).child(all)
+    heading(&words, &usage, now).over(keys.presses(), || {
+      let rows = usage
+        .allowances
+        .iter()
+        .flat_map(|allowance| says.rows(allowance, &usage.agent));
+      let rows = rows.enumerate().map(|(at, row)| row.id(format!("usage-{at}")));
+      let opens = keys.presses().once("all-accounts", {
+        let (on_press, at) = (usage.on_press.clone(), self.all.clone());
+        move || on_press(Press::Usage, &at)
+      });
+      let all = row(&words.t("details.usage.all_accounts"))
+        .id("all-accounts")
+        .ref_element(self.all.clone())
+        .quiet()
+        .opens()
+        .on_click(opens);
+      rows.chain([all]).map(Element::from).collect()
+    })
   }
 }
 

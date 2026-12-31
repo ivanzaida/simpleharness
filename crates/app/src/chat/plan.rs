@@ -4,12 +4,12 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{Ref, Signal};
+use lurq::core::{ElementRef, Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Keys;
-use simpleharness_ui::motion::room_above;
+use simpleharness_ui::motion::{room_above, unfolds};
 use simpleharness_ui::plan::{self, Fold as Row, PlanState, PlanStep};
 use simpleharness_ui::theme::Space;
 
@@ -17,6 +17,7 @@ use crate::chat::transcript::reading::Reading;
 use crate::known::{Fold, OpenChat};
 use crate::story::{Key, Plan};
 
+const ALL: Dimension = Dimension::Pct(100.0);
 const MOST: usize = 8;
 const NEXT: usize = 3;
 const AROUND_ITS_FRAME: f32 = Space::Xs.px();
@@ -30,7 +31,13 @@ pub struct PlanLineProps {
 
 pub struct PlanLine {
   folding: Folding,
+  buttons: Buttons,
   reading: Option<Reading>,
+}
+
+struct Buttons {
+  earlier: ElementRef,
+  later: ElementRef,
 }
 
 impl Component for PlanLine {
@@ -39,6 +46,10 @@ impl Component for PlanLine {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       folding: Folding::new(),
+      buttons: Buttons {
+        earlier: ElementRef::new(),
+        later: ElementRef::new(),
+      },
       reading: ctx.use_context(),
     }
   }
@@ -55,13 +66,13 @@ impl Component for PlanLine {
       headline: plan.headline.clone().filter(|_| is_open || plan.works),
       done,
       all: plan.steps.len(),
-      steps: is_open.then(|| steps(&words, &Keys::of(ctx), &chat, key, &plan)),
+      steps: is_open.then(|| self.steps(&words, &Keys::of(ctx), &chat, key, &plan)),
       on_press: self.folding.on_press(),
       moves,
     };
     let around = if is_open { AROUND_ITS_FRAME } else { 0.0 };
     Column::new()
-      .width(Dimension::Pct(100.0))
+      .width(ALL)
       .overflow_visible()
       .child(room_above("above-it", around).moves(moves))
       .child(plan::plan(&words, shown))
@@ -75,38 +86,55 @@ struct Unfolded {
   later: bool,
 }
 
-fn steps(words: &Words, keys: &Keys, chat: &OpenChat, key: Key, plan: &Plan) -> Vec<Element> {
-  let all = plan.steps.len();
-  let near = match plan.works && all > MOST {
-    true => around_the_one_at_work(&plan.steps),
-    false => 0..all,
-  };
-  let unfolded = chat.own::<Unfolded>(key);
-  let now = unfolded.get();
-  let from = if now.earlier { 0 } else { near.start };
-  let to = if now.later { all } else { near.end };
-  let shown = (from..to).map(|at| plan::step(words, &plan.steps[at]).key(format!("step-{at}")));
+impl PlanLine {
+  fn steps(&self, words: &Words, keys: &Keys, chat: &OpenChat, key: Key, plan: &Plan) -> Vec<Element> {
+    let all = plan.steps.len();
+    let near = match plan.works && all > MOST {
+      true => around_the_one_at_work(&plan.steps),
+      false => 0..all,
+    };
+    let unfolded = chat.own::<Unfolded>(key);
+    let now = unfolded.get();
+    let shown = |range: Range<usize>| {
+      range
+        .map(|at| plan::step(words, &plan.steps[at]).key(format!("step-{at}")))
+        .collect::<Vec<_>>()
+    };
+    let hidden = |id: &str, is_unfolded: bool, range: Range<usize>| {
+      let steps = is_unfolded.then(|| Column::new().width(ALL).with_children(shown(range)).into());
+      Element::from(unfolds(id, steps))
+    };
 
-  let folds = |name: &str, hidden: Row, is_unfolded: bool, turns: fn(&mut Unfolded)| {
-    let (unfolded, id) = (unfolded.clone(), format!("plan-{key}-{name}"));
-    let control = keys.presses().control(&id);
-    let row = if is_unfolded { Row::Less } else { hidden };
-    plan::fold(words, &id, row, move || {
-      if control.hears() {
-        unfolded.update(turns);
-      }
-    })
-    .key(name)
-  };
-  let earlier = (near.start > 0).then(|| {
-    let hidden = Row::Earlier { hidden: near.start };
-    folds("earlier", hidden, now.earlier, |now| now.earlier = !now.earlier)
-  });
-  let later = (near.end < all).then(|| {
-    let hidden = Row::More { hidden: all - near.end };
-    folds("more", hidden, now.later, |now| now.later = !now.later)
-  });
-  earlier.into_iter().chain(shown).chain(later).collect()
+    let folds = |name: &str, hidden: Row, (is_unfolded, at): (bool, &ElementRef), turns: fn(&mut Unfolded)| {
+      let (unfolded, id) = (unfolded.clone(), format!("plan-{key}-{name}"));
+      let control = keys.presses().control(&id);
+      let row = if is_unfolded { Row::Less } else { hidden };
+      let (reading, button) = (self.reading.clone().filter(|_| is_unfolded), at.clone());
+      let row = plan::fold(words, &id, row, move || {
+        if control.hears() {
+          if let Some(reading) = &reading {
+            reading.stays(&button, true);
+          }
+          unfolded.update(turns);
+        }
+      });
+      Element::from(Column::new().key(name).ref_element(at.clone()).child(row))
+    };
+    let earlier = (near.start > 0).then(|| {
+      let hidden = Row::Earlier { hidden: near.start };
+      let button = (now.earlier, &self.buttons.earlier);
+      folds("earlier", hidden, button, |now| now.earlier = !now.earlier)
+    });
+    let later = (near.end < all).then(|| {
+      let hidden = Row::More { hidden: all - near.end };
+      let button = (now.later, &self.buttons.later);
+      folds("more", hidden, button, |now| now.later = !now.later)
+    });
+    let before = hidden("those-before", now.earlier, 0..near.start);
+    let after = hidden("those-after", now.later, near.end..all);
+    let shown = [before].into_iter().chain(shown(near)).chain([after]);
+    earlier.into_iter().chain(shown).chain(later).collect()
+  }
 }
 
 fn around_the_one_at_work(steps: &[PlanStep]) -> Range<usize> {

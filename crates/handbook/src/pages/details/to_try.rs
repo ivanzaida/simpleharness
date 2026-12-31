@@ -10,7 +10,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::details::{
   Browser, Changes, Context, Environment, Held, Helpers, OnPress, Press, Server, ServerState, Servers, Tasks, Usage,
-  column,
+  card_if_any, column,
 };
 use simpleharness_ui::pane::{Helper, Task};
 use simpleharness_ui::theme::Space;
@@ -171,7 +171,7 @@ impl Component for ToTry {
     ];
     Column::new()
       .spacing(Space::Md)
-      .child(high(TOO_LOW_FOR_ALL, column(cards)))
+      .child(high(TOO_LOW_FOR_ALL, column(cards.map(Some).map(card_if_any))))
       .child(Element::component::<Said>(SaidProps(self.said.clone())))
   }
 }
