@@ -96,7 +96,8 @@ the words of those that they can use here, and never a value.
   its session, for the [model that judges a goal](later.md), for a task, a message or a question between an agent and its
   [helper](helpers.md) and what the helper says at its end, for a [message, a list or a brief](chats.md) that goes to another chat, for a
   message that was planned and the list of them, and for what a [command of your own](../scripts.md) reads of the chat. If the secrets cannot be read, nothing
-  of that is sent, and you or the agent are told why. **What you write yourself goes as it is** to the agent that you write to, but with
+  of that is sent, and you or the agent are told why. A [worktree](../worktrees.md) gets its name without them, but one that is made
+  already keeps the name of its folder and its branch. **What you write yourself goes as it is** to the agent that you write to, but with
   `[hidden]` to another agent or account with which you try it again. An agent still knows what it has read or written in its own session.
 - **Where it is kept**: in Windows Credential Manager, on a Mac in the Keychain, and nowhere else. It is never shown again and can only be
   replaced. The settings have the name, the words, the project and when it was used last. Removing a project from the list removes its

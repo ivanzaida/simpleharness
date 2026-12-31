@@ -1251,12 +1251,7 @@ impl Helpers {
       to_agent: why.clone(),
       to_person: Told::said(why),
     })?;
-    let short = |text: &str| beginning(text, LONGEST_NAME);
-    let name = order
-      .name
-      .as_deref()
-      .and_then(short)
-      .or_else(|| short(&cover(order.task.clone())));
+    let name = order.named(&cover);
     let known = order.helper.and_then(|number| {
       let known = self.known();
       let helper = known.get(&number)?;
@@ -1472,6 +1467,23 @@ impl Helpers {
     Ok(entered)
   }
 
+  /// The model is told of its folder and its branch, and `[hidden]` is not found in them any more.
+  async fn name_of_worktree(&self, helper: &Entered, order: &Order, ready: &Ready) -> Result<String, String> {
+    let cover = self.staff.cover().await?;
+    if !helper.is_new {
+      return Ok(match helper.name.contains('…') {
+        // Of what it was cut from nothing is known here, and half a secret is not found.
+        true => format!("helper {}", helper.number),
+        false => cover(helper.name.clone()),
+      });
+    }
+    let named = order.named(&cover);
+    Ok(match named == ready.name {
+      true => helper.name.clone(),
+      false => named.unwrap_or_else(|| helper.name.clone()),
+    })
+  }
+
   async fn run(
     self: &Arc<Self>,
     helper: &Entered,
@@ -1500,6 +1512,12 @@ impl Helpers {
       && grounds.has_to_make(worktree).await
     {
       is_late = true;
+      let name = self.name_of_worktree(helper, order, &ready);
+      let name = match stop.run_until_cancelled(name).await {
+        Some(Ok(name)) => name,
+        Some(Err(why)) => return failed(Told::said(why)),
+        None => return Ended::Stopped,
+      };
       let (making, mut was_making) = tokio::sync::watch::channel(false);
       let tell_making = async {
         if was_making.changed().await.is_ok() {
@@ -1510,7 +1528,7 @@ impl Helpers {
         let announce = move |_: &Row| {
           let _ = making.send(true);
         };
-        grounds.make(worktree, &helper.name, stop, &announce).await
+        grounds.make(worktree, &name, stop, &announce).await
       };
       let (made, ()) = tokio::join!(made, tell_making);
       match made {
@@ -1928,6 +1946,15 @@ async fn unbroken(helper: u32, work: impl Future<Output = Ended>) -> Ended {
     tracing::error!(helper, "a helper broke");
     failed(told!("agent.fault"))
   })
+}
+
+impl Order {
+  /// Covered before it is cut, for half a secret is not found.
+  fn named(&self, cover: &Cover) -> Option<String> {
+    let short = |text: &str| beginning(&cover(text.to_owned()), LONGEST_NAME);
+    let given = self.name.as_deref().and_then(short);
+    given.or_else(|| short(&self.task))
+  }
 }
 
 /// By its name the person knows a helper everywhere.

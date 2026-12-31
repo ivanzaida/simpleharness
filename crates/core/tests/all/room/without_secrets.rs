@@ -7,6 +7,7 @@ use tokio_util::task::AbortOnDropHandle;
 use super::office::Given;
 use super::waking::goes_on_as_in_rooms;
 use super::*;
+use crate::support::repository::{commit, git};
 
 const OF_PROJECT: &str = "made-up/Project.4711";
 const FOR_ALL: &str = "made-up/Everywhere.0815";
@@ -365,8 +366,8 @@ async fn no_secret_that_is_added_while_a_helper_waits_for_its_place_goes_to_it()
   office.cast.plays(CLAUDE, gives);
   screen.say(&room, "Use it.", CLAUDE).await;
   knows_both(&office).await;
-  let before = given_to(&office, CODEX).len();
-  assert_eq!(before, 1 + MOST_AT_WORK);
+  let before = 1 + MOST_AT_WORK;
+  until(|| given_to(&office, CODEX).len() == before).await;
   for _ in 0..2 {
     office.cast.plays(CODEX, answers("Done."));
   }
@@ -385,4 +386,84 @@ async fn no_secret_that_is_added_while_a_helper_waits_for_its_place_goes_to_it()
   told("Now [hidden] and [hidden].");
   has(&told("Once more, with [hidden]."), "Begin with [hidden].");
   until(|| !room.works()).await;
+}
+
+#[tokio::test]
+async fn no_secret_that_is_added_while_a_helper_waits_names_its_worktree() {
+  const CREDENTIAL: &str = "0123abcd4567ef";
+  let office = Office::new(&[]).await;
+  let app = office.path("app");
+  git(&app, &["init", "--quiet", "--initial-branch=main"]);
+  commit(&app, &[("a.txt", "one\n")]);
+  let (room, mut screen, _goes_on) = begins(&office).await;
+  let go = CancellationToken::new();
+  for _ in 0..MOST_AT_WORK {
+    let go = go.clone();
+    let works = scene(async move |stage: Stage| {
+      go.cancelled().await;
+      stage.step(Step::Text("Done.".into())).await;
+    });
+    office.cast.plays_for(CODEX, "Keep a place.", works);
+  }
+  let cut = format!("{}-{CREDENTIAL}-is-to-go", "w".repeat(30));
+  let tasks = [
+    format!("Remove {CREDENTIAL} from a.txt"),
+    cut.clone(),
+    format!("x{cut}"),
+  ];
+  let gives = scene(async move |stage: Stage| {
+    for _ in 0..MOST_AT_WORK {
+      let keeps = json!({"agent": "Codex", "task": "Keep a place.", "background": true});
+      succeeds(stage.uses("delegate", keeps).await);
+    }
+    for task in tasks {
+      let waits = json!({"agent": "Codex", "task": task, "background": true, "worktree": true});
+      has(&succeeds(stage.uses("delegate", waits).await), "waits");
+    }
+    succeeds(stage.uses("helpers", json!({"stop": MOST_AT_WORK + 3})).await);
+  });
+  office.cast.plays(CLAUDE, gives);
+  screen.say(&room, "Clean up.", CLAUDE).await;
+  until(|| given_to(&office, CODEX).len() == MOST_AT_WORK).await;
+  let secret = NewSecret {
+    name: "ALL".into(),
+    value: Typed::new(CREDENTIAL),
+    purpose: String::new(),
+    project: None,
+  };
+  office.change(Change::AddSecret(secret)).await;
+  for _ in 0..3 {
+    office.cast.plays(CODEX, answers("Done."));
+  }
+  for _ in 0..MOST_AT_WORK + 3 {
+    office.cast.plays_for(CLAUDE, "Helper", answers("Good."));
+  }
+  go.cancel();
+  until(|| given_to(&office, CODEX).len() == MOST_AT_WORK + 2).await;
+  until(|| !room.works()).await;
+  let goes_on = scene(async |stage: Stage| {
+    let on = json!({"agent": "Codex", "helper": MOST_AT_WORK + 3, "task": "Go on."});
+    succeeds(stage.uses("delegate", on).await);
+  });
+  office.cast.plays_for(CLAUDE, "Let the last one go on.", goes_on);
+  let again = message("Let the last one go on.");
+  room
+    .say(again, &with(CLAUDE), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  until(|| given_to(&office, CODEX).len() == MOST_AT_WORK + 3).await;
+  until(|| !room.works()).await;
+  let given = given_to(&office, CODEX);
+  let names = given[MOST_AT_WORK..].iter().map(|given| {
+    let name = given.workspace.file_name().unwrap().to_string_lossy().into_owned();
+    has(&given.instructions, &name);
+    for told in [&given.instructions, &given.prompt, &*given.workspace.to_string_lossy()] {
+      assert!(!told.contains("0123"), "{told}");
+    }
+    name
+  });
+  let names: std::collections::BTreeSet<_> = names.collect();
+  let cut = format!("{}-hidden", "w".repeat(30));
+  let last = format!("helper-{}", MOST_AT_WORK + 3);
+  assert_eq!(names, ["hidden".to_owned(), cut, last].into());
 }
