@@ -23,9 +23,11 @@ Mend: a way to let rows draw past their edges, such as `.rows_overflow_visible()
 
 With `estimate_height`, each change of the items sums all rows up again from the first one, and asks for the estimate of each that was
 not measured, also of those whose items are the same. In a chat at work that is every change of its last line. A row that only changes
-its height asks about none any more.
+its height asks about each row below it that was not measured, and about none above it: in each frame while a step opens high up in a
+long chat, and not at all at its end.
 
-Where: `prefix_dirty_from(0)` in `change_items`, `src/components/virtualized_list/changes.rs`.
+Where: `prefix_dirty_from(0)` in `change_items`, `src/components/virtualized_list/changes.rs`, and for a height `prefix_dirty_from(row)` in
+`src/components/virtualized_list.rs:649`, after which `rebuild_prefix_if_dirty` asks from that row on.
 
 ```rust
 let list = VirtualizedList::new_shared(ctx, items.get()).estimate_height(move |_| { asked.fetch_add(1, Relaxed); 20.0 });

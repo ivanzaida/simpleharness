@@ -230,6 +230,10 @@ impl Reading {
     kept.heights.insert(line, height);
   }
 
+  pub fn heights(&self, tells: impl FnOnce(&HashMap<Key, f32>)) {
+    tells(&self.lock().heights);
+  }
+
   /// With another height than it had, a line that is not built yet would move all that stands below it.
   pub fn height(&self, line: Key) -> Option<f32> {
     self.lock().heights.get(&line).copied()

@@ -28,7 +28,24 @@ use crate::story::{Does, Key, Line, Says, Showed, Thinking, line_of_thought, tho
 
 pub const BELOW_UNREAD: f32 = Space::Sm.px();
 
-/// lurq asks for the height of every row whenever one of them comes or changes.
+/// While a row grows, lurq asks in each frame about every line below it that it has not measured itself. With the height in
+/// the item that takes no lock.
+#[derive(Clone, Copy)]
+pub struct About {
+  content: f32,
+  measured: Option<f32>,
+}
+
+impl From<f32> for About {
+  fn from(content: f32) -> Self {
+    Self {
+      content,
+      measured: None,
+    }
+  }
+}
+
+/// lurq asks about every line that it has not measured whenever one of them comes or changes.
 #[derive(Default)]
 struct Estimates(Vec<(Arc<Line>, f32)>);
 
@@ -53,7 +70,7 @@ pub enum Item {
     below: f32,
     head: Option<Key>,
     beside: Option<Under>,
-    about: f32,
+    about: About,
   },
   AtWork {
     above: f32,
@@ -65,7 +82,7 @@ pub enum Item {
     above: f32,
     below: f32,
     head: Option<Key>,
-    about: f32,
+    about: About,
   },
   FoldsAboveTheWork {
     first: u64,
@@ -153,7 +170,7 @@ impl Item {
         ..
       } => {
         let known = reading.height(line.row());
-        known.unwrap_or(above + about + below)
+        known.unwrap_or(above + about.content + below)
       }
       Self::AtWork { above, .. } => reading.height(Key::AtWork).unwrap_or(above + ROW),
       Self::Thought {
@@ -165,7 +182,7 @@ impl Item {
         ..
       } => {
         let known = reading.height(Key::Thought(*first, *part));
-        known.unwrap_or(above + about + below)
+        known.unwrap_or(above + about.content + below)
       }
       Self::FoldsAboveTheWork { high, below, .. } => high + below,
       Self::Under { above, .. } => above + HIGH,
@@ -174,6 +191,18 @@ impl Item {
       Self::RoomBehindTheBox { more } => {
         more + reading.covered_below().get_untracked() + reading.laid_out_room().height()
       }
+    }
+  }
+
+  fn about(&self, reading: &Reading) -> f32 {
+    match self {
+      Self::Line {
+        above, below, about, ..
+      }
+      | Self::Thought {
+        above, below, about, ..
+      } => about.measured.unwrap_or(above + about.content + below),
+      _ => self.height(reading),
     }
   }
 
@@ -205,6 +234,13 @@ impl Item {
       | Self::Under { above, .. }
       | Self::Bottom(above) => Some(above),
       Self::FoldsAboveTheWork { .. } | Self::Unread(..) | Self::RoomBehindTheBox { .. } | Self::RoomAbove(_) => None,
+    }
+  }
+
+  fn is_measured(&mut self, heights: &HashMap<Key, f32>) {
+    let key = self.key();
+    if let Self::Line { about, .. } | Self::Thought { about, .. } = self {
+      about.measured = key.and_then(|key| heights.get(&key).copied());
     }
   }
 }
@@ -320,7 +356,7 @@ fn items_of_helper(lines: &[Arc<Line>], abouts: &[f32], works: bool) -> Vec<Item
     below: 0.0,
     head: None,
     beside: None,
-    about: abouts[at],
+    about: abouts[at].into(),
   });
   let mut items: Vec<_> = rows.collect();
   items.extend(works.then_some(Item::AtWork {
@@ -372,7 +408,7 @@ fn items(
       above: above_part(part),
       below: 0.0,
       head,
-      about: about_text(words),
+      about: about_text(words).into(),
     });
     parts.collect::<Vec<_>>()
   };
@@ -390,7 +426,7 @@ fn items(
         below: 0.0,
         head,
         beside: None,
-        about: about(&line.says),
+        about: about(&line.says).into(),
       };
       let words = thought_in(line, first).map(|thought| words(thought, head, is_open(thought)));
       (first, [own].into_iter().chain(words.into_iter().flatten()).collect())
@@ -473,7 +509,7 @@ fn items(
         below: 0.0,
         head,
         beside,
-        about: abouts[at],
+        about: abouts[at].into(),
       });
     }
     if let Says::Thought(thought) = &line.says {
@@ -614,7 +650,7 @@ impl Component for Lines {
         ctx.memo(move || of.work().is_some())
       };
       let room_above = reading.room_above().clone();
-      let estimates = Mutex::new(Estimates::default());
+      let (estimates, reading) = (Mutex::new(Estimates::default()), reading.clone());
       ctx.memo(move || {
         let (lines, works) = (of.lines(), works.get());
         let abouts = lock(&estimates).of(&lines);
@@ -663,6 +699,7 @@ impl Component for Lines {
         if above > 0.0 {
           items.insert(0, Item::RoomAbove(above));
         }
+        reading.heights(|heights| items.iter_mut().for_each(|item| item.is_measured(heights)));
         Arc::new(items)
       })
     };
@@ -722,7 +759,7 @@ impl Component for Lines {
     let list = self
       .reading
       .list(ctx, &items)
-      .estimate_height(move |item| item.height(&estimated))
+      .estimate_height(move |item| item.about(&estimated))
       .width(ALL)
       .flex(1.0)
       .mount_keyed::<LineRow, _, _, _>(Item::name, move |item| RowProps {
