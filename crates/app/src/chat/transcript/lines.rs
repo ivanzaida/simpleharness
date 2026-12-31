@@ -264,8 +264,7 @@ fn has_room_below_the_lines(items: &mut [Item]) {
   }
 }
 
-/// Of the room above this one, what the row before has.
-fn lent_above(items: &[Item], at: usize) -> f32 {
+fn lent_to_the_row_before(items: &[Item], at: usize) -> f32 {
   let before = at.checked_sub(1).map(|before| &items[before]);
   match before {
     Some(Item::Line { below, .. } | Item::Thought { below, .. } | Item::FoldsAboveTheWork { below, .. }) => *below,
@@ -807,7 +806,9 @@ impl Lines {
     let Some((number, at, mut row)) = left else { return };
     // What one reads stays, and not the edge of its row, which moves with the room that is lent.
     let was_at = before.iter().position(|item| item.name() == row.name);
-    let lent = was_at.map_or(0.0, |was_at| lent_above(items, at) - lent_above(&before, was_at));
+    let lent = was_at.map_or(0.0, |was_at| {
+      lent_to_the_row_before(items, at) - lent_to_the_row_before(&before, was_at)
+    });
     row.below_the_edge += lent;
     // Unless lurq is asked to go there, it puts the edge back.
     if number > 0 || lent != 0.0 {
