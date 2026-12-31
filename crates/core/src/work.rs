@@ -608,6 +608,9 @@ impl Work {
       } => {
         says_something(&message)?;
         let chat = chats.chat(chat).await?;
+        if chat.was_put_back(waiting).is_some() {
+          return Ok(Reply::Done);
+        }
         prepare_to_wait(&mut message, &CancellationToken::new()).await?;
         let by = match chat.taken_out(waiting) {
           Some(by) => by,
@@ -622,19 +625,18 @@ impl Work {
         with,
       } => {
         let chat = chats.chat(id).await?;
+        if let Some(answer) = chat.was_put_back(waiting) {
+          return answer.map(|()| Reply::Done);
+        }
         let ready = async {
           says_something(&message)?;
           self.can_be_used(id, &message).await?;
           prepare_message(&mut message, &CancellationToken::new()).await?;
           begun(&settings.now(), &with)
         };
-        match ready.await {
-          Ok(by) => chat.put_back(waiting, message, by).await?,
-          Err(refusal) => {
-            chat.put_back_as_it_was(waiting, self.windows.number(window)).await?;
-            return Err(refusal);
-          }
-        }
+        let changed = ready.await.map(|by| (message, by));
+        let holder = self.windows.number(window);
+        chat.put_back_changed(waiting, holder, changed).await??;
       }
       Ask::SendNow { chat, waiting } => {
         let door = self.rooms.door_to_begin(chat).await?;

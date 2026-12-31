@@ -39,6 +39,7 @@ pub struct Conversation {
   letters: Vec<Letter>,
   last_letter: u64,
   pub(super) entered: Vec<(u64, u64)>,
+  changes_refused: BTreeMap<u64, Refusal>,
   pub untold: Vec<Untold>,
   pub goal: Option<Goal>,
   pub suggestion: Option<Suggestion>,
@@ -153,6 +154,7 @@ impl Conversation {
       letters: Vec::new(),
       last_letter: 0,
       entered: Vec::new(),
+      changes_refused: BTreeMap::new(),
       untold: Vec::new(),
       goal: None,
       suggestion: None,
@@ -641,6 +643,7 @@ impl Conversation {
     let mut letters = self.letters.iter_mut();
     let letter = letters.find(|letter| letter.number == number && !letter.is_taken_out)?;
     letter.is_taken_out = true;
+    self.changes_refused.remove(&number);
     let taken = letter.taken.clone();
     let missed = self
       .letters
@@ -653,6 +656,21 @@ impl Conversation {
   pub(super) fn was_for(&self, number: u64) -> Option<Begun> {
     let mut letters = self.letters.iter();
     Some(letters.find(|letter| letter.number == number)?.by.clone())
+  }
+
+  pub(super) fn was_put_back(&self, number: u64) -> Option<Result<(), Refusal>> {
+    let waits = |letter: &Letter| letter.number == number && !letter.is_taken_out;
+    let is_back = self.letters.iter().any(waits) || self.entered.iter().any(|(entered, _)| *entered == number);
+    let refused = self.changes_refused.get(&number).cloned();
+    is_back.then(|| refused.map_or(Ok(()), Err))
+  }
+
+  pub(super) fn put_back_as_it_was(&mut self, number: u64, why: &Refusal) {
+    if let Some(letter) = self.letters.iter().find(|letter| letter.number == number) {
+      let (taken, by) = (letter.taken.clone(), letter.by.clone());
+      self.changes_refused.insert(number, why.clone());
+      self.put_back(number, taken, by);
+    }
   }
 
   pub(super) fn put_back(&mut self, number: u64, taken: TakenOut, by: Begun) {

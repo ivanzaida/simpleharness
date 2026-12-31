@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
@@ -36,6 +36,8 @@ pub struct Stand {
   suggestion: Option<Suggestion>,
   /// The window alone has these, until there is a runner again.
   go_back_later: Vec<Arc<Waiting>>,
+  /// By the numbers with which they waited, the entries of the messages that are in the chat.
+  entered: BTreeMap<u64, u64>,
   look: Option<Look>,
   works: Works,
   told_end: u64,
@@ -206,6 +208,7 @@ impl Stand {
       goal: None,
       suggestion: None,
       go_back_later: Vec::new(),
+      entered: BTreeMap::new(),
       look: None,
       works: Works::default(),
       told_end: 0,
@@ -263,7 +266,15 @@ impl Stand {
     self.view.waiting = with(&self.waiting, &self.go_back_later);
   }
 
+  pub fn has_entered(&self, number: u64) -> bool {
+    self.entered.contains_key(&number)
+  }
+
+  /// The runner can have put it back, and an agent have got it, without an answer that has come here.
   pub fn goes_back_later(&mut self, row: &Arc<Waiting>) {
+    if self.has_entered(row.number) {
+      return;
+    }
     self.go_back_later.push(not_sent(row));
     self.view.waiting = with(&self.view.waiting, &self.go_back_later);
   }
@@ -313,7 +324,10 @@ impl Stand {
             Next::Entries(entries) | Next::Waiting { entries, .. } => {
               entries.iter().for_each(|entry| self.works.hear(entry, &mut happened))
             }
-            Next::Back(to) => self.works.last_end = self.works.last_end.min(*to),
+            Next::Back(to) => {
+              self.works.last_end = self.works.last_end.min(*to);
+              self.entered.retain(|_, entry| *entry <= *to);
+            }
           }
           self.look.as_mut()?.hears(&next);
           if let Next::Waiting {
@@ -327,6 +341,7 @@ impl Stand {
           } = &mut next
           {
             chat.read_messages(entered);
+            self.entered.extend(entered.iter().copied());
             self.takes_messages = *takes_messages;
             if !waiting.is_empty() {
               self.story.sending(None);
@@ -336,7 +351,8 @@ impl Stand {
             self.planned = as_before(&self.planned, std::mem::take(planned));
             self.waiting = as_before(&self.waiting, std::mem::take(waiting));
             let is_told = |row: &Arc<Waiting>| self.waiting.iter().any(|told| told.number == row.number);
-            self.go_back_later.retain(|row| !is_told(row));
+            let has_entered = |row: &Arc<Waiting>| self.entered.contains_key(&row.number);
+            self.go_back_later.retain(|row| !is_told(row) && !has_entered(row));
           }
           self.story.take(next);
         }
