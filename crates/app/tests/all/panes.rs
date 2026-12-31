@@ -38,7 +38,7 @@ fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
   Screen::of(stage, size, |ctx| {
     let desk = Desk::of(ctx);
     let chat = desk.known.shown().get();
-    let is_open = !desk.side.panes().get().is_empty();
+    let is_open = desk.side.opened().get().is_open;
     let key = format!("panes-{}", chat.identity);
     let panes = is_open.then(|| ctx.mount_keyed::<Panes>(&key, PanesProps { chat }));
     Column::new().id("panes").size(ALL, ALL).with_children(panes).into()
@@ -75,6 +75,17 @@ fn says(screen: &Screen, id: &str) -> String {
   let is_symbol = |char| ('\u{e000}'..='\u{f8ff}').contains(&char);
   let text = screen.text(id).replace(is_symbol, "");
   text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_open(screen: &Screen) -> bool {
+  screen.desk.side.opened().get_untracked().is_open
+}
+
+fn tabs_to(screen: &mut Screen, id: &str) {
+  screen.until(&format!("`{id}` is reached"), |screen| {
+    screen.key("Tab");
+    screen.focus().as_deref() == Some(id)
+  });
 }
 
 fn is_chosen(screen: &mut Screen, id: &str) -> bool {
@@ -225,7 +236,7 @@ fn is_file(ask: &Ask) -> bool {
 }
 
 #[test]
-fn panes_have_a_pin_a_size_and_a_cross() {
+fn panes_have_tabs_a_size_and_a_cross() {
   let stage = Stage::drawn();
   let mut screen = page_of(&stage, &[changes(None)]);
   assert_eq!(
@@ -233,31 +244,106 @@ fn panes_have_a_pin_a_size_and_a_cross() {
     Some("Changes 2 files +23 −1")
   );
   let side = screen.desk.side.clone();
-  assert_eq!(screen.label("pin-changes"), "Keep open");
-  screen.click("pin-changes");
-  assert_eq!(screen.label("pin-changes"), "No longer keep open");
-  assert_eq!(side.pinned().len(), 1);
-  screen.key("Enter");
-  assert_eq!(screen.label("pin-changes"), "Keep open");
-  assert!(side.pinned().is_empty());
-
-  screen.click("enlarge-changes");
+  screen.click("enlarge-panes");
   assert!(side.large().get_untracked());
-  assert_eq!(screen.label("enlarge-changes"), "Make smaller");
-  screen.click("enlarge-changes");
+  assert_eq!(screen.label("enlarge-panes"), "Make smaller");
+  screen.click("enlarge-panes");
   assert!(!side.large().get_untracked());
 
+  screen.desk.side.open(file(CSV_RS));
+  screen.settle();
   let asked = screen.desk.places.message_box().get_untracked();
+  screen.click(&format!("close-file-{CSV_RS}"));
+  assert!(side.is_open(&changes(None)) && !screen.is_there("file-text"));
+  assert_eq!(screen.desk.places.message_box().get_untracked(), asked);
+
+  screen.click("close-panes");
+  assert!(!is_open(&screen) && !screen.is_there("tab-changes"));
+  assert_eq!(screen.desk.places.message_box().get_untracked(), asked + 1);
+  side.bring_back();
+  screen.settle();
+  assert!(side.is_open(&changes(None)));
   screen.click("close-changes");
-  assert!(side.panes().get_untracked().is_empty() && !screen.is_there("close-changes"));
+  assert!(!is_open(&screen) && side.opened().get_untracked().tabs.is_empty());
+  assert_eq!(screen.desk.places.message_box().get_untracked(), asked + 2);
+}
+
+#[test]
+fn panes_open_from_the_plus_what_there_is() {
+  let stage = stage_with(csv_server_runs());
+  let mut screen = page_of(&stage, &[changes(None)]);
+  screen.click("add-to-panes");
+  screen.settle();
+  let menu = says(&screen, "choices-of-panes");
+  assert_eq!(menu, "Changes +23 −1 Browser Helpers 1 Background tasks 1 running");
+  assert!(says(&screen, "add-changes").contains("+23 −1"));
+  screen.wait(TO_SEE_IT);
+  screen.click("add-tasks");
+  screen.settle();
+  let tasks = Pane::Tasks { task: None };
+  assert!(screen.desk.side.is_open(&tasks));
+  screen.click("add-to-panes");
+  screen.settle();
+  screen.wait(TO_SEE_IT);
+  screen.click("add-changes");
+  screen.settle();
+  let opened = screen.desk.side.opened().get_untracked();
+  assert_eq!(
+    (&*opened.tabs, opened.shown()),
+    (&[changes(None), tasks][..], Some(&changes(None)))
+  );
+}
+
+#[test]
+fn panes_without_a_tab_show_the_list_of_the_plus() {
+  let stage = stage_with(csv_server_runs());
+  let mut screen = page_of(&stage, &[]);
+  screen.desk.side.bring_back();
+  screen.settle();
+  let rows = ["open-changes", "open-browser", "open-helpers", "open-tasks"];
+  assert_eq!(screen.ids("open-"), rows);
+  screen.wait(TO_SEE_IT);
+  screen.click("open-helpers");
+  screen.settle();
+  assert!(screen.desk.side.is_open(&Pane::Helpers { helper: None }));
+  assert_eq!(screen.ids("open-"), [""; 0]);
+  drop(screen);
+
+  let mut screen = Screen::on(&stage);
+  screen.desk.new_chat();
+  screen.desk.side.bring_back();
+  screen.settle();
+  assert_eq!(screen.ids("open-"), ["open-browser"], "all else is empty");
+}
+
+#[test]
+fn panes_lead_the_focus_on_when_a_tab_goes() {
+  let stage = Stage::drawn();
+  let (csv, tasks) = (format!("tab-file-{CSV_RS}"), Pane::Tasks { task: None });
+  let mut screen = page_of(&stage, &[changes(None), tasks, file(CSV_RS)]);
+  tabs_to(&mut screen, &csv);
+  screen.key("Delete");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("tab-tasks"));
+  screen.key("Left");
+  assert_eq!(screen.focus().as_deref(), Some("tab-changes"));
+  screen.key("Enter");
+  screen.settle();
+  assert!(screen.desk.side.is_open(&changes(None)));
+  tabs_to(&mut screen, "close-changes");
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("tab-tasks"));
+  let asked = screen.desk.places.message_box().get_untracked();
+  screen.key("Delete");
+  assert!(!is_open(&screen));
   assert_eq!(screen.desk.places.message_box().get_untracked(), asked + 1);
 }
 
 #[test]
 fn panes_that_a_double_click_opens_unfold_nothing() {
   let mut chat = csv(Far::Passed);
-  let files = ["src/import/mod.rs", "src/import/row.rs"];
-  edits(&mut chat, files.map(|path| edited(path, 1, 1)).into());
+  edits(&mut chat, vec![edited("src/import/mod.rs", 1, 1)]);
   let stage = stage_with(chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
@@ -303,37 +389,16 @@ fn panes_and_chats_do_not_open_for_a_double_click_that_closes_a_picture() {
     screen.wait(DOUBLE / 2);
     screen.click_at(x, y, MouseButton::Left, 1);
     screen.settle();
-    let panes = screen.desk.side.panes().get_untracked();
     let place = screen.desk.places.now().get_untracked();
-    assert_eq!((panes.len(), place), (0, Place::Chat(CSV)), "by {beneath}");
+    assert_eq!((is_open(&screen), place), (false, Place::Chat(CSV)), "by {beneath}");
     screen.wait(DOUBLE);
   }
   screen.click("changes");
-  assert!(!screen.desk.side.panes().get_untracked().is_empty());
+  assert!(is_open(&screen));
 }
 
 #[test]
-fn panes_take_the_place_of_the_last_one_or_go_below_a_pinned_one() {
-  let stage = Stage::drawn();
-  let mut screen = page_of(&stage, &[changes(None), file(CSV_RS)]);
-  assert!(!screen.is_there("close-changes"));
-  assert_eq!(screen.bounds("close-file").y, 8.0);
-
-  screen.click("pin-file");
-  screen.desk.side.open(changes(None));
-  screen.settle();
-  let (above, below) = (screen.bounds("close-file"), screen.bounds("close-changes"));
-  assert_eq!((above.y, below.y), (8.0, 8.0 + 420.0 + 8.0));
-
-  screen.desk.side.open(Pane::Tasks { task: None });
-  screen.settle();
-  assert!(screen.is_there("close-file") && !screen.is_there("close-changes"));
-  screen.click("close-file");
-  assert_eq!(screen.bounds("close-tasks").y, 8.0);
-}
-
-#[test]
-fn panes_read_a_pinned_file_anew_in_another_project() {
+fn panes_read_a_file_of_the_same_path_anew_in_another_project() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
   let new_in = |project: &str| Place::NewChat {
@@ -344,7 +409,6 @@ fn panes_read_a_pinned_file_anew_in_another_project() {
     screen.desk.places.go(new_in(project));
     if !screen.desk.side.is_open(&file("README.md")) {
       screen.desk.side.open(file("README.md"));
-      screen.desk.side.pin(&file("README.md"), true);
     }
     screen.until(says, |screen| screen.shows(says));
   };
@@ -362,23 +426,25 @@ fn panes_leave_room_for_the_chat_in_the_window() {
   screen.settle();
   let (chat, pane) = (screen.bounds("page"), screen.bounds("file-text"));
   assert!(chat.width > 400.0 && pane.width > 400.0, "{chat:?} {pane:?}");
-  assert!(pane.height > 700.0 && screen.bounds("close-file").y < 100.0, "{pane:?}");
+  assert!(
+    pane.height > 700.0 && screen.bounds("close-panes").y < 100.0,
+    "{pane:?}"
+  );
 }
 
 #[test]
-fn panes_that_are_pinned_are_there_after_the_next_start() {
+fn panes_are_there_after_the_next_start() {
   let stage = Stage::drawn();
-  let mut screen = page_of(&stage, &[changes(Some(CSV_ROWS))]);
-  screen.click("pin-changes");
+  let screen = page_of(&stage, &[file("src/error.rs"), changes(Some(CSV_ROWS))]);
   stage.block_on(screen.desk.known.leave());
   drop(screen);
 
   let mut screen = page_of(&stage, &[]);
-  assert_eq!(screen.label("pin-changes"), "No longer keep open");
-  assert!(is_chosen(&mut screen, "changed-file-src/import/csv.rs"));
+  assert!(screen.is_there("tab-file-src/error.rs"));
+  assert!(is_chosen(&mut screen, "changed-file-tests/csv_rows.rs"));
   screen.desk.new_chat();
   screen.settle();
-  assert_eq!(says(&screen, "panes"), "Changes No changes yet");
+  assert!(!is_open(&screen), "that is another one");
 }
 
 #[test]
@@ -392,16 +458,16 @@ fn panes_say_how_many_helpers_and_commands_run() {
   let stage = stage_with(csv_server_runs());
   let mut screen = page_of(&stage, &[helpers]);
   assert!(says(&screen, "panes").starts_with("Helpers 1 done tests"));
-  screen.desk.side.open(tasks);
+  screen.desk.side.open(tasks.clone());
   screen.settle();
   assert!(
-    says(&screen, "panes").starts_with("Background tasks 1 running Starts the server"),
+    says(&screen, "panes").starts_with("Helpers Background tasks 1 running Starts the server"),
     "the tests ran in front"
   );
-  screen.click("pin-tasks");
   stage.chat(CSV, |chat| chat.is_over(2, 0));
   screen.awaits("1 finished");
   screen.open(ROUTES);
+  screen.desk.side.open(tasks);
   screen.settle();
   assert_eq!(
     says(&screen, "panes"),
@@ -637,11 +703,7 @@ fn panes_show_a_proposed_change_as_one() {
     })
   );
   screen.key("Tab");
-  assert_eq!(
-    screen.focus().as_deref(),
-    Some("enlarge-proposed"),
-    "nobody can press the pin"
-  );
+  assert_eq!(screen.focus().as_deref(), Some("tab-proposed"));
 
   let answer = Said::Decision(Decision::Allow { offer: None });
   stage.chat(CSV, |chat| chat.answered(question, answer));
@@ -662,20 +724,23 @@ fn panes_show_a_proposed_change_as_one() {
 }
 
 #[test]
-fn panes_keep_a_pinned_one_above_a_proposed_change() {
+fn panes_have_a_tab_for_a_proposed_change_beside_the_others() {
   let mut chat = asks_to_change(vec![change("a.rs", None, Some("one\n"))], &[]);
   edits(&mut chat, vec![edited(CSV_RS, 1, 1), edited(CSV_ROWS, 2, 0)]);
   let stage = stage_with(chat);
   let mut screen = page_of(&stage, &[changes(None)]);
-  screen.click("pin-changes");
-  screen.desk.side.open(proposed(&stage));
+  assert_eq!(shown(&screen), None, "it is behind the one that was opened");
+  screen.click("tab-proposed");
   screen.settle();
   screen.wait(TO_SEE_IT);
-  assert!(screen.bounds("close-changes").y < screen.bounds("close-proposed").y);
+  assert!(shown(&screen).is_some() && !screen.is_there("changed-file-tests/csv_rows.rs"));
+  screen.click("tab-changes");
+  screen.settle();
+  screen.wait(TO_SEE_IT);
   screen.click("changed-file-tests/csv_rows.rs");
   screen.settle();
   assert!(is_chosen(&mut screen, "changed-file-tests/csv_rows.rs"));
-  assert!(shown(&screen).is_some() && screen.is_there("close-proposed"));
+  assert!(shown(&screen).is_none() && screen.is_there("close-proposed"));
 }
 
 #[test]
@@ -981,11 +1046,12 @@ fn panes_say_what_a_file_is_and_how_much_of_it_is_missing() {
   screen.settle();
   assert_eq!(
     says(&screen, "panes"),
-    "ferries.sqlite data ferries.sqlite can’t be shown as text or as a picture. It is 4.2 MB large."
+    "logo.png ferries.sqlite data ferries.sqlite can’t be shown as text or as a picture. It is 4.2 MB large."
   );
   screen.desk.side.open(file("log.txt"));
   screen.settle();
-  assert_eq!(says(&screen, "panes"), "log.txt 1 one … 3.4 MB more");
+  assert_eq!(says(&screen, "panes"),
+    "logo.png ferries.sqlite log.txt 1 one … 3.4 MB more");
 }
 
 #[test]
@@ -1071,7 +1137,7 @@ fn panes_keep_what_they_show_without_a_runner() {
   screen.settle();
   assert_eq!(
     says(&screen, "panes"),
-    "csv.rs src/import The runner, which does the work, is not there."
+    "error.rs csv.rs src/import The runner, which does the work, is not there."
   );
   held.go();
   puts(&stage, CSV_RS, self::text("It is new\n"));
@@ -1134,28 +1200,28 @@ fn panes_hold_long_and_strange_names() {
 }
 
 #[test]
-fn panes_take_the_focus_with_the_place_of_another_one() {
+fn panes_give_the_focus_to_the_tab_of_what_takes_the_place_of_another_one() {
   let stage = stage_with(many(8));
   let mut screen = page_of(&stage, &[changes(None)]);
-  for _ in 0..2 {
-    screen.key("Tab");
-  }
-  assert_eq!(screen.focus().as_deref(), Some("enlarge-changes"));
+  tabs_to(&mut screen, "changed-file-src/file1.rs");
   screen.desk.side.open(changes(Some("src/file2.rs")));
   screen.settle();
   assert_eq!(
     screen.focus().as_deref(),
-    Some("enlarge-changes"),
+    Some("changed-file-src/file1.rs"),
     "it is still the same"
   );
   screen.desk.side.open(file(CSV_RS));
   screen.settle();
-  assert_eq!(screen.focus().as_deref(), Some("pin-file"));
-  screen.key("Enter");
-  screen.settle();
+  assert_eq!(screen.focus(), Some(format!("tab-file-{CSV_RS}")));
+  tabs_to(&mut screen, "enlarge-panes");
   screen.desk.side.open(changes(None));
   screen.settle();
-  assert_eq!(screen.focus().as_deref(), Some("pin-file"), "it is pinned, and stays");
+  assert_eq!(
+    screen.focus().as_deref(),
+    Some("enlarge-panes"),
+    "that is there for all"
+  );
 }
 
 #[test]
@@ -1163,14 +1229,16 @@ fn panes_can_be_used_with_the_keyboard_alone() {
   let stage = stage_with(many(8));
   let mut screen = page_of(&stage, &[changes(None)]);
   let mut stops = Vec::new();
-  for _ in 0..11 {
+  for _ in 0..13 {
     screen.key("Tab");
     stops.extend(screen.focus());
   }
   let mut all = vec![
-    "pin-changes".to_owned(),
-    "enlarge-changes".into(),
+    "tab-changes".to_owned(),
     "close-changes".into(),
+    "add-to-panes".into(),
+    "enlarge-panes".into(),
+    "close-panes".into(),
   ];
   all.extend((1..=6).map(|at| format!("changed-file-src/file{at}.rs")));
   all.extend(["more-changed-file".to_owned(), "chosen-change".to_owned()]);
@@ -1199,13 +1267,14 @@ fn panes_render_only_what_changed() {
 
   screen.wait(TO_SEE_IT);
   let rendered = screen.renders(|screen| screen.click("changed-file-src/file2.rs"));
-  assert!(!rendered.contains_key("HeadingView"), "{rendered:?}");
+  assert!(!rendered.contains_key("OneTab"), "{rendered:?}");
   assert_eq!(rendered.get("Changes"), Some(&1), "{rendered:?}");
 
-  screen.click("pin-changes");
+  screen.desk.side.open(file(CSV_RS));
+  screen.settle();
   let rendered = screen.renders(|screen| {
-    screen.desk.side.open(file(CSV_RS));
+    screen.desk.side.open(file("src/error.rs"));
     screen.settle();
   });
-  assert!(!rendered.contains_key("Changes"), "{rendered:?}");
+  assert!(!rendered.contains_key("Changes"), "it is behind: {rendered:?}");
 }

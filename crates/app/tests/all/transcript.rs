@@ -914,10 +914,7 @@ fn transcript_says_that_a_command_in_the_background_is_gone_with_its_runner() {
   let started = step(&mut screen, "Started npm run dev");
   screen.click(&started);
   screen.settle();
-  let is_open = |screen: &Screen<'_>| {
-    let panes = screen.desk.side.panes().get_untracked();
-    panes.iter().any(|open| open.pane == Pane::Tasks { task: Some(4) })
-  };
+  let is_open = |screen: &Screen<'_>| screen.desk.side.shows(&Pane::Tasks { task: Some(4) });
   assert!(is_open(&screen), "as long as the runner knows it");
 
   stage.chat(CSV, |chat| chat.tasks.clear());
@@ -1628,7 +1625,7 @@ fn transcript_does_nothing_but_scroll_when_the_wheel_is_pressed() {
     (last.x + last.width - 1.0, last.y + 10.0),
   );
   let focused = screen.focus();
-  for id in [&passed, "message-attach", "title-bar-changes", "sidebar-settings"] {
+  for id in [&passed, "message-attach", "title-bar-panes", "sidebar-settings"] {
     screen.press_wheel(id);
     screen.release_wheel();
     screen.settle();
@@ -1836,7 +1833,7 @@ fn transcript_leads_from_a_reply_to_a_page_and_to_a_file() {
   assert!(
     screen.desk.side.shows(&pane),
     "{:?}",
-    screen.desk.side.panes().get_untracked()
+    screen.desk.side.opened().get_untracked()
   );
 }
 

@@ -596,6 +596,12 @@ impl Side {
     self.0.asks.update(|asks| *asks += 1);
   }
 
+  /// To a tab that is there. A change that has come by itself still goes after its turn, while one that was opened stays.
+  pub fn goes_to(&self, pane: Pane) {
+    self.change(|stand| stand.goes_to(pane));
+    self.0.asks.update(|asks| *asks += 1);
+  }
+
   pub fn put_away(&self) {
     self.change(Stand::put_away);
   }
@@ -779,13 +785,22 @@ impl Stand {
     self.is_large &= self.own.is_open;
     self.own.is_open = true;
     if let Pane::Proposed { question } = pane {
-      self.change.is_asked_for(question, next);
+      let was_in_front = self.has_the_change_in_front();
+      self.change.is_asked_for(question, next, was_in_front);
       return;
     }
     self.goes_from_the_change();
     match self.own.find(&pane) {
       Some(tab) => *tab = Tab { pane, came: next },
       None => self.own.all.push(Tab { pane, came: next }),
+    }
+  }
+
+  fn goes_to(&mut self, pane: Pane) {
+    let opened_by_itself = self.change.shown.is_some_and(|shown| shown.opened_by_itself);
+    self.open(pane);
+    if let Some(shown) = &mut self.change.shown {
+      shown.opened_by_itself = opened_by_itself;
     }
   }
 
@@ -986,7 +1001,7 @@ impl Change {
     self.put_behind_in = Some(self.turn);
   }
 
-  fn is_asked_for(&mut self, question: u64, came: u64) {
+  fn is_asked_for(&mut self, question: u64, came: u64, was_in_front: bool) {
     let before = self.shown.filter(|shown| shown.question == question);
     let before = before.unwrap_or(ShownChange {
       question,
@@ -995,7 +1010,11 @@ impl Change {
       came,
       has_opened_the_pane: false,
     });
-    self.shown = Some(ShownChange { came, ..before });
+    self.shown = Some(ShownChange {
+      came,
+      opened_by_itself: before.opened_by_itself && was_in_front,
+      ..before
+    });
     (self.closed_in, self.put_behind_in) = (None, None);
   }
 

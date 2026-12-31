@@ -4,8 +4,9 @@ use std::time::Duration;
 
 use lurq::core::Effect;
 use serde_json::{Value, json};
+use simpleharness::desk::Desk;
 use simpleharness::known::{Seen, WindowPlace};
-use simpleharness::place::{OpenPane, Page, Pane, Place};
+use simpleharness::place::{Page, Pane, Place};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::turn::Ended;
 use simpleharness_ui::rows::Mark;
@@ -61,13 +62,14 @@ fn known_window_finds_again_how_it_was_left() {
   }]
   .into();
   remembered.used.set(used.clone());
+  let error = Pane::File {
+    path: "src/error.rs".to_owned(),
+  };
   side.sidebar().set(false);
   side.details().set(false);
   side.open(Pane::Changes { file: None });
-  side.pin(&Pane::Changes { file: None }, true);
-  side.open(Pane::File {
-    path: "src/error.rs".to_owned(),
-  });
+  side.open(error.clone());
+  side.open(Pane::Proposed { question: 7 });
   let seen = remembered.seen.get_untracked();
   assert!(seen.chats.contains_key(&ROUTES), "{seen:?}");
   closes(&stage, desk);
@@ -85,11 +87,9 @@ fn known_window_finds_again_how_it_was_left() {
     assert!(remembered.seen.get_untracked().knows(&shown.chat), "{chat}");
   }
   assert!(!side.sidebar().get_untracked() && !side.details().get_untracked());
-  let pinned = OpenPane {
-    pane: Pane::Changes { file: None },
-    pinned: true,
-  };
-  assert_eq!(*side.panes().get_untracked(), [pinned]);
+  let opened = side.opened().get_untracked();
+  assert_eq!(*opened.tabs, [Pane::Changes { file: None }, error.clone()]);
+  assert_eq!(opened.shown(), Some(&error));
   for (chat, text) in [
     (desk.known.shown().get_untracked(), "Another half"),
     (open(&stage, &desk, HEIC), "Half a sent"),
@@ -98,6 +98,44 @@ fn known_window_finds_again_how_it_was_left() {
     assert_eq!(chat.draft.text.get_untracked(), text);
     assert!(chat.draft.pictures.get_untracked().is_empty());
   }
+}
+
+#[test]
+fn known_window_finds_the_tabs_of_every_chat_again() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  open(&stage, &desk, HEIC);
+  desk.side.open(Pane::Browser);
+  desk.side.open(Pane::Changes { file: None });
+  desk.side.open(Pane::Browser);
+  desk.side.put_away();
+  new_chat(&desk);
+  desk.side.open(Pane::Browser);
+  open(&stage, &desk, ROUTES);
+  closes(&stage, desk);
+
+  let desk = stage.desk();
+  let opened = |desk: &Desk| desk.side.opened().get_untracked();
+  assert!(opened(&desk).tabs.is_empty());
+  open(&stage, &desk, HEIC);
+  assert_eq!(*opened(&desk).tabs, [Pane::Browser, Pane::Changes { file: None }]);
+  assert_eq!(
+    (opened(&desk).front(), opened(&desk).is_open),
+    (Some(&Pane::Browser), false)
+  );
+}
+
+#[test]
+fn known_leaves_out_the_panes_that_were_pinned_in_an_older_version() {
+  let pinned = json!([{"pane": {"Changes": {"file": null}}, "pinned": true}]);
+  let stage = remembering(json!({"page": {"Chat": ROUTES}, "sidebar": false, "pinned": pinned}));
+  let desk = stage.desk();
+  assert_eq!(page(&desk), Place::Chat(ROUTES));
+  assert!(!desk.side.sidebar().get_untracked());
+  let opened = desk.side.opened().get_untracked();
+  assert!(opened.tabs.is_empty() && !opened.is_open);
+  stage.block_on(desk.known.leave());
+  assert!(stage.asked(saved).iter().all(|value| value.get("pinned").is_none()));
 }
 
 #[test]

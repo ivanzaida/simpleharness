@@ -226,6 +226,12 @@ impl Window {
   }
 
   #[track_caller]
+  pub fn closes_the_file(&mut self) {
+    let cross = self.ids("close-file-").pop().expect("a file has a tab");
+    self.press(&cross);
+  }
+
+  #[track_caller]
   pub fn picks(&mut self, menu: &str, line: &str) {
     self.press(menu);
     self.picks_in_it(line);

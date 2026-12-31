@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use simpleharness::known::SignInTo;
-use simpleharness::place::{Dialog, Page, Place};
+use simpleharness::place::{Dialog, Page, Pane, Place};
 use simpleharness::web::Missing;
 use simpleharness_link::settings::Project;
 use simpleharness_link::turn::FailureKind;
@@ -196,7 +196,10 @@ fn drawn_rest_the_panes() {
     screen.awaits_id("place-of-panes");
     looks_at(&mut screen, size, name);
   };
-  let changes = |screen: &mut Screen<'_>| click(screen, "title-bar-changes");
+  let changes = |screen: &mut Screen<'_>| {
+    screen.desk.side.open(Pane::Changes { file: None });
+    screen.settle();
+  };
   let reads = |screen: &mut Screen<'_>| {
     presses(screen, "3 files");
     screen.desk.side.open(panes::file(panes::CSV_RS));

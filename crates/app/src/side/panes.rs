@@ -135,8 +135,11 @@ impl Panes {
       return before.place.clone();
     }
     let had_focus = stood.is_some_and(|before| before.place.focus_visible_within_signal().get_untracked());
-    let is_leaving = |layout: &Layout| layout.focus().is_leaving_for_the_message_box(Part::Panes);
-    if had_focus && !self.layout.as_ref().is_some_and(is_leaving) {
+    let is_leaving = |layout: &Layout| {
+      let focus = layout.focus();
+      focus.takes_that_it_was_led_back() || focus.is_leaving_for_the_message_box(Part::Panes)
+    };
+    if !self.layout.as_ref().is_some_and(is_leaving) && had_focus {
       ctx.focus(&self.way_in);
     }
     let place = ElementRef::new();
@@ -194,7 +197,7 @@ fn does(desk: &Desk, chat: &OpenChat, press: Press) {
   match press {
     Press::Front(key) => {
       if let Some(pane) = of(&key) {
-        side.open(pane);
+        side.goes_to(pane);
       }
     }
     Press::Add(key) => match of(&key).or_else(|| adds::pane_of(&key)) {

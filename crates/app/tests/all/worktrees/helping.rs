@@ -351,27 +351,22 @@ fn helping_renders_what_one_can_press_for_no_word_of_a_helper() {
   let stage = Stage::with(side_by_side());
   let mut screen = opened(&stage);
   helpers(&mut screen, Some(REVIEW));
-  screen.desk.side.pin(&Pane::Helpers { helper: Some(REVIEW) }, true);
-  screen.desk.side.open(Pane::Changes { file: None });
-  screen.settle();
-  let renders = screen.renders(|screen| {
-    for word in ["It ", "is ", "right."] {
-      screen
-        .stage
-        .chat(CSV, |chat| chat.as_helper(WINTER, |chat| chat.text(word)));
+  for (front, shown) in [("Helpers", None), ("Changes", Some(Pane::Changes { file: None }))] {
+    if let Some(shown) = shown {
+      screen.desk.side.open(shown);
       screen.settle();
     }
-  });
-  for own in [
-    "Chat",
-    "Asking",
-    "ApprovalRow",
-    "MessageBox",
-    "Changes",
-    "Works",
-    "Helpers",
-  ] {
-    assert_eq!(renders.get(own), None, "{own}: {renders:?}");
+    let renders = screen.renders(|screen| {
+      for word in ["It ", "is ", "right."] {
+        screen
+          .stage
+          .chat(CSV, |chat| chat.as_helper(WINTER, |chat| chat.text(word)));
+        screen.settle();
+      }
+    });
+    for own in ["Chat", "Asking", "ApprovalRow", "MessageBox", "Panes", "Works", front] {
+      assert_eq!(renders.get(own), None, "{own}: {renders:?}");
+    }
   }
 }
 
@@ -728,7 +723,7 @@ fn helping_files_are_opened_where_the_helper_works() {
   screen.click(&explored);
   screen.settle();
   screen.click_text("3.csv");
-  screen.awaits_id("close-file");
+  screen.awaits_id("file-text");
   let files = stage.asked(|ask| match ask {
     Ask::File { project, path } => Some((project.clone(), path.clone())),
     _ => None,

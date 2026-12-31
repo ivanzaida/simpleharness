@@ -21,6 +21,8 @@ pub struct Focus {
   owed: Arc<Mutex<Option<Owed>>>,
   led_at: Arc<Mutex<Option<Duration>>>,
   entered: AtomicU64,
+  /// Out of a pane of which another tab stays, which would take the focus over.
+  was_led_back: AtomicBool,
   _rules: [Effect; 3],
 }
 
@@ -146,6 +148,7 @@ impl Focus {
       owed,
       entered: AtomicU64::new(desk.places.asks_for_entry().get_untracked()),
       led_at,
+      was_led_back: AtomicBool::new(false),
       _rules: [pays, enters, leads],
     }
   }
@@ -215,22 +218,30 @@ impl Focus {
     opened_by.as_ref().filter(|opened_by| opened_by.is_by_key).cloned()
   }
 
-  /// To be called while what goes is still in the tree.
-  pub fn leaves(&self, part: Part, leaving: Leaving) {
+  pub fn was_led_back(&self) {
+    self.was_led_back.store(true, Ordering::Relaxed);
+  }
+
+  pub fn takes_that_it_was_led_back(&self) -> bool {
+    self.was_led_back.swap(false, Ordering::Relaxed)
+  }
+
+  /// To be called while what goes is still in the tree. Whether the focus goes back to where one came from.
+  pub fn leaves(&self, part: Part, leaving: Leaving) -> bool {
     let (own, led) = (self.of(part), self.desk.side.led().get_untracked());
     let is_in = own.had_the_focus.swap(false, Ordering::Relaxed) || self.is_in(part);
     let is_for_settings = shows_settings(&self.desk.places);
     let is_from_details = led.as_ref().is_some_and(Led::is_from_details);
     // The details are kept while the settings are open. An approval is built anew after them, and has another link then.
     if is_for_settings && part == Part::Panes && is_from_details {
-      return;
+      return false;
     }
     let opened_by = lock(&own.opened_by).take();
     // The settings have only the button of the sidebar, and what is asked for here would take the focus from their entry.
     let is_way_there = !is_for_settings || (part == Part::Sidebar && !leaving.has_entry);
     let (before, now) = (*lock(&own.as_the_focus_came), Asked::now(&self.desk));
     let Some(opened_by) = opened_by.filter(|_| is_in && is_way_there && now.message_box == before.message_box) else {
-      return;
+      return false;
     };
     let is_led = led.is_some();
     if part != Part::Panes && (leaving.panes_lie_over || is_led) && now.panes != before.panes {
@@ -248,6 +259,7 @@ impl Focus {
     } else {
       self.handle.focus(&opened_by.at);
     }
+    true
   }
 
   fn of(&self, part: Part) -> &Over {

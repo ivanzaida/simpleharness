@@ -395,8 +395,8 @@ impl Layout {
       opened_by => opened_by.is_some(),
     };
     let writes = has_message_box && is_in && !goes_back;
-    if others_stay {
-      self.leaves(part);
+    if others_stay && self.leaves(part) {
+      focus.was_led_back();
     }
     match closes_only {
       Some(led) => side.leaves(&led),
@@ -417,13 +417,13 @@ impl Layout {
     fit(self.window(), view, has_sidebar, Panes::Closed)
   }
 
-  fn leaves(&self, part: Part) {
+  fn leaves(&self, part: Part) -> bool {
     let has_sidebar = self.0.desk.side.sidebar().get_untracked();
     let leaving = Leaving {
       panes_lie_over: self.panes_lie_over(),
       has_entry: has_sidebar && self.fit_without_panes(View::Settings).sidebar,
     };
-    self.0.focus.leaves(part, leaving);
+    self.0.focus.leaves(part, leaving)
   }
 
   fn panes_hear_esc(&self) -> bool {

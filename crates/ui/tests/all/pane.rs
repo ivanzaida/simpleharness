@@ -7,6 +7,7 @@ use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use simpleharness_link::changes::{How, Lines};
 use simpleharness_ui::code;
+use simpleharness_ui::controls::icon_button;
 use simpleharness_ui::pane::{
   File, GoesOn, Helper, Item, List, NotApplied, Pane, Picked, Stands, Sum, Task, halves, nothing, pane,
 };
@@ -77,6 +78,11 @@ fn list<T: Item>(items: impl Into<Arc<[T]>>, chosen: Option<T::Key>) -> List<T> 
   }
 }
 
+fn goes_to_the_sum(screen: &mut Screen) {
+  screen.hover_at(200.0, 18.0);
+  screen.settle();
+}
+
 /// Without the symbols, which are letters of a font of their own.
 fn says(screen: &Screen, id: &str) -> String {
   let is_symbol = |char| ('\u{e000}'..='\u{f8ff}').contains(&char);
@@ -92,10 +98,11 @@ fn rendered(renders: &BTreeMap<&'static str, usize>, expected: &[(&str, usize)])
 
 /// So that a press counts from the start.
 fn in_a_pane<T: Item>(height: u32, draws: impl Fn() -> List<T> + Send + Sync + 'static) -> Screen {
-  let mut screen = Screen::of((WIDE, height), move |_| {
+  let mut screen = Screen::of((WIDE, height), move |ctx| {
+    let elsewhere = icon_button("x", "Elsewhere").id("elsewhere").mount(ctx);
     pane(sum())
       .list(draws())
-      .below(Row::new().id("below").height(4000.0))
+      .below(Row::new().id("below").height(4000.0).child(elsewhere))
       .into()
   });
   screen.wait(TO_SEE_IT);
@@ -444,7 +451,7 @@ fn pane_list_moves_no_row_while_somebody_is_in_it() {
   );
   shows(&mut screen, &[(3, works()), (1, over())]);
   assert_eq!(screen.ids("row-"), ["row-1", "row-3"]);
-  screen.hover("close-changes");
+  goes_to_the_sum(&mut screen);
   assert_eq!(screen.ids("row-"), ["row-3", "row-1"]);
   screen.hover("row-1");
   assert_eq!(screen.ids("row-"), ["row-3", "row-1"]);
@@ -831,9 +838,9 @@ fn pane_list_comes_to_what_is_chosen_again() {
 
 #[test]
 fn pane_list_leaves_room_for_what_is_below() {
-  let mut screen = in_a_pane(444, || list(files(100), Some("src/file50.rs".into())));
+  let mut screen = in_a_pane(436, || list(files(100), Some("src/file50.rs".into())));
   let below = screen.bounds("below").y;
-  assert_eq!(below, 44.0 + 220.0, "a little more than half");
+  assert_eq!(below, 36.0 + 220.0, "a little more than half");
   assert!(screen.in_view("row-src/file50.rs"));
   screen.scroll("row-src/file50.rs", 10_000.0);
   screen.settle();
@@ -986,7 +993,7 @@ fn stays_under_the_pointer(screen: &mut Screen, row: &str, whole: &str) {
   screen.leave();
   screen.wait(REST);
   // It fades out, and nothing but what the pointer comes to asks for a frame here.
-  screen.hover("close-changes");
+  screen.hover("elsewhere");
   assert!(!screen.shows(whole), "{row}");
 }
 
@@ -1068,7 +1075,7 @@ fn pane_list_lays_no_tip_over_the_row_that_is_pressed_next_in_a_pane_that_fills_
     for (from, to) in (2..=4).flat_map(|at| [(at - 1, at), (at, at - 1)]) {
       screen.leave();
       screen.wait(REST);
-      screen.hover("close-changes");
+      goes_to_the_sum(&mut screen);
       screen.wait(REST);
       screen.hover(&format!("row-{from}"));
       screen.wait(REST);
@@ -1172,7 +1179,7 @@ fn pane_list_says_what_the_agent_says_of_a_command_over_all_of_it() {
   );
   screen.picture("pane-explained");
   screen.leave();
-  screen.hover("close-changes");
+  goes_to_the_sum(&mut screen);
   screen.wait(REST);
   while screen.focus().as_deref() != Some("row-1") {
     screen.key("Tab");

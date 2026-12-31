@@ -175,7 +175,8 @@ fn pane_tabs_keep_the_one_in_front_in_view_at_any_width() {
       assert!(screen.label("more-pane").starts_with(&format!("{hidden} more tab")));
       screen.click("more-pane");
       screen.settle();
-      let others = screen.ids("hidden-");
+      let is_line = |id: &String| id.trim_start_matches("hidden-").parse::<usize>().is_ok();
+      let others: Vec<_> = screen.ids("hidden-").into_iter().filter(is_line).collect();
       assert_eq!(others.len(), hidden, "{case}");
       screen.click(&others[0]);
       screen.settle();
@@ -221,22 +222,26 @@ fn pane_tabs_never_lose_the_focus_with_a_tab() {
     }
   }
 
-  // One that is not in front, and one that has no room any more.
+  // One that is not in front, one that has no room any more, and none while the focus is elsewhere.
   let (mut screen, _now) = works(900, &[0, 1, 2, 3], 0);
   screen.key("Tab");
   screen.key("Right");
   screen.key("Delete");
   screen.settle();
   assert_eq!(screen.focus().as_deref(), Some("tab-0"));
-  screen.key("End");
-  assert_eq!(screen.focus().as_deref(), Some("tab-3"));
-  screen.resize(320, 400);
-  let (mut screen, now) = works(900, &[0, 1, 2, 3], 0);
+  let (mut screen, now) = works(520, &[0, 1, 2], 0);
   screen.key("Tab");
   screen.key("End");
-  now.update(|now| now.tabs = now.tabs.iter().cloned().chain((4..6).map(tab)).collect());
+  assert_eq!(screen.focus().as_deref(), Some("tab-2"));
+  now.update(|now| now.tabs = (4..6).map(tab).chain(now.tabs.iter().cloned()).collect());
   screen.settle();
-  assert!(!screen.is_there("tab-5") && screen.focus().is_some());
+  assert!(!screen.is_there("tab-2"));
+  assert_eq!(screen.focus().as_deref(), Some("tab-0"));
+  while screen.focus().as_deref() != Some("enlarge-pane") {
+    screen.key("Tab");
+  }
+  screen.key("Delete");
+  assert_eq!(now.get_untracked().tabs.len(), 5);
 }
 
 #[test]

@@ -9,10 +9,10 @@ use std::time::Duration;
 
 use lurq::app::events::MouseButton;
 use lurq_browser::{MenuItem, MenuKind};
-use serde_json::{Value, json};
+use serde_json::json;
 use simpleharness::chat::transcript::leads_there;
 use simpleharness::closing;
-use simpleharness::place::{OpenPane, Pane, Place};
+use simpleharness::place::{Pane, Place};
 use simpleharness::web::rules::{Whose, is_same_page, may_go_to, may_open, reachable, typed};
 use simpleharness::web::system::commands;
 use simpleharness::web::{Missing, Page};
@@ -271,11 +271,12 @@ fn browser_closes_the_only_page_with_its_pane() {
   assert!(stage.web().pages().is_empty());
   assert!(!screen.desk.side.is_open(&Pane::Browser) && !screen.is_there("browser"));
 
+  let changes = Pane::Changes { file: None };
+  screen.desk.side.open(changes.clone());
   beside(&mut screen, TIMES);
-  screen.click("pin-browser");
   chooses(&mut screen, "browser-close-page");
   assert!(stage.web().pages().is_empty());
-  assert!(screen.is_there("browser-new"), "a pane that is pinned stays");
+  assert!(screen.desk.side.is_open(&changes) && !screen.is_there("tab-browser"));
 }
 
 #[test]
@@ -810,25 +811,21 @@ fn browser_tells_the_runner_nothing_of_a_page() {
   beside(&mut screen, OFFICE);
   let page = stage.web().last();
   page.is_called("Berths of Kim");
-  screen.click("pin-browser");
   types(&mut screen, "https://harbour-office.example/?token=1");
   page.goes_by_itself_to("https://harbour-office.example/?token=2");
   screen.settle();
   screen.wait(Duration::from_secs(5));
-  assert!(is_told(&stage, "Browser"), "that the pane is pinned is kept");
+  assert!(is_told(&stage, "Browser"), "that its tab is open is kept");
   for secret in ["harbour-office", "token", "Kim"] {
     assert!(!is_told(&stage, secret), "{secret}");
   }
 }
 
 #[test]
-fn browser_that_was_pinned_comes_back_without_taking_the_focus() {
+fn browser_that_was_open_comes_back_without_taking_the_focus() {
   let stage = stage();
-  let pinned = OpenPane {
-    pane: Pane::Browser,
-    pinned: true,
-  };
-  let remembered: Value = json!({ "pinned": [pinned] });
+  let tabs = json!({"all": [{"pane": Pane::Browser, "came": 1}], "is_open": true});
+  let remembered = json!({ "tabs": { CSV.to_string(): tabs } });
   stage.change(|world| world.remembered = Some(remembered));
   let screen = screen_on(&stage);
   assert!(screen.is_there("browser-new"), "{}", screen.outline());

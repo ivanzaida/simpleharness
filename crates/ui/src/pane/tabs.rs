@@ -335,7 +335,9 @@ impl Component for OneTab {
         .id(id)
         .mount(ctx)
     };
+    // The arrows go from tab to tab, and Tab goes on to the cross.
     let cross = Row::new()
+      .focus_group(FocusGroup::none())
       .flex_shrink(0.0)
       .cursor(CursorIcon::Default)
       .on_click(|event: MouseEvent| event.stop_propagation())
@@ -370,7 +372,8 @@ impl Component for OneTab {
       .on_click(once(&id, Press::Front(key.clone())))
       .on_mouse_click(MouseButton::Middle, move |_: MouseEvent| closes())
       .on_key_down(move |event: KeyboardEvent| {
-        if event.key == "Delete" {
+        // It hears every key of the window.
+        if event.focus_within && event.key == "Delete" {
           event.stop_propagation();
           event.prevent_default();
           closes_by_key();

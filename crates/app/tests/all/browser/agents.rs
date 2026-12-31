@@ -1120,7 +1120,7 @@ fn browser_agent_page_takes_the_place_of_a_change_that_nobody_has_to_decide_abou
   window.screen.settle();
   assert!(window.screen.is_there("close-proposed"));
   window.shows(IMPORT, &who("Codex"));
-  assert!(window.screen.is_there("browser-page") && !window.screen.is_there("close-proposed"));
+  assert!(window.screen.is_there("browser-page") && !window.screen.is_there("proposed-file-0"));
 }
 
 #[test]

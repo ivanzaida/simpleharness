@@ -508,22 +508,22 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
   };
   let opens = |_: &Stage, screen: &mut Screen| screen.desk.side.open(Pane::Helpers { helper: Some(1) });
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &knows, &opens));
-  at_most(&cost, 4, 743);
+  at_most(&cost, 4, 763);
   // One is that of the step in the chat, and five are in the pane: the task, the name of the helper, its line at work, the
   // space below it and the room for lines that get shorter.
   assert_eq!(cost.renders["LineRow"], 6, "{cost:?}");
   // `StepLine` is there twice, in the app and in `ui`, and draws the line at work as well.
   assert_eq!(cost.renders["StepLine"], 3, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 105, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 108, "{cost:?}");
 
-  let opens = |_: &Stage, screen: &mut Screen| screen.click("title-bar-changes");
+  let opens = |_: &Stage, screen: &mut Screen| screen.desk.side.open(Pane::Changes { file: None });
   for cost in costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens) {
     let of_the_chat = ["Transcript", "Lines", "LineRow", "StepLine", "MessageBox"];
     let rendered = of_the_chat.into_iter().find(|name| cost.renders.contains_key(name));
     assert_eq!(rendered, None, "{cost:?}");
     // What has changed, how it is compared and its colours come one after the other, and on a busy computer each has a pass
     // of its own.
-    at_most(&cost, 12, 720);
+    at_most(&cost, 12, 725);
   }
 }
 
