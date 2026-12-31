@@ -64,6 +64,21 @@ async fn worktree_of_an_agent_gets_no_other_name_and_leaves_nothing_if_that_is_t
   assert_eq!(desk.branches(), ["main", "winter"]);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_of_an_agent_names_files_that_git_looks_away_from() {
+  let desk = Desk::new().await;
+  let (_, chat) = desk.wanted().await.unwrap();
+  git(&desk.project, &["update-index", "--assume-unchanged", "a.txt"]);
+  git(&desk.project, &["update-index", "--skip-worktree", "src/csv.rs"]);
+  write(&desk.project, &[("a.txt", "new\n"), ("src/csv.rs", "new\n")]);
+  assert_eq!(git(&desk.project, &["status", "--porcelain"]), "");
+  let given_up = CancellationToken::new();
+  let make = desk
+    .worktrees
+    .make_for_chat(chat, desk.named(), desk.named(), "winter", &given_up);
+  assert_eq!(make.await.unwrap().uncommitted.first, ["a.txt", "src/csv.rs"]);
+}
+
 /// The program is killed, or the computer loses its power.
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_of_an_agent_that_a_crash_has_cut_off_is_cleaned_up() {

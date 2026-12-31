@@ -66,17 +66,20 @@ and names it to its tools. `worktree_delete` deletes one. Both take only `branch
 - The name follows the rules [above](#beginning-in-one), but is not changed for the agent. One that breaks a rule is refused with one that would do,
   and one that is taken is refused with that as the reason.
 - The answer has the path, the branch and the commit, and what is not in it: the files that are not committed, up to 20 by name, and how many
-  a filter such as LFS still has to make.
+  a filter such as LFS still has to make. Files that git was told to look away from are named with those that are not committed.
 - It belongs to [the workspace of the chat](tools/approval.md#trusted-folders), so files and commands in it ask as they do in the folder of the
-  chat. Once it is gone, nothing is written where it was.
+  chat. Once it is gone, nothing is written where it was, and what lies there instead, such as a link to another folder, does not belong
+  to the workspace.
 - `worktree_delete` takes only what `worktree_add` has made in the same chat, whichever agent did it. The worktree of the chat itself, that of a
-  helper, of another chat, or one made with git is refused, and the answer says whose it is.
+  helper, of another chat, or one made with git is refused, and the answer says whose it is. That holds too for one that git has put
+  where one of the chat was.
 - If nothing would be lost, it goes without a question. Before files that are not committed or that git ignores, and commits that are merged
   nowhere, you are asked, in Autopilot too, and the question names them. The yes holds for what was named: if more has been added since, you
   are asked again. If nobody can say what is in it, you are asked as well.
 - The branch stays if it has commits that are merged nowhere, and the answer says so.
 - It is not deleted while a command or a helper works in it. Of a helper without a worktree of its own that counts as soon as its task names the
-  folder or it has used a tool there.
+  folder or it has used a tool there. While it is looked through and deleted, no tool of any chat begins in it: such a call is refused
+  and can be tried again.
 - After `/plan` both are refused, and so they are for every helper: it tells its agent that it needs one.
 - If you go back in the chat to before it was made, it stays with the chat. A chat that begins from another one has it as well, and then
   deleting one of the two leaves it there.

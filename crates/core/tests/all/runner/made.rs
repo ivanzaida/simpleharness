@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::{Value, json};
+use simpleharness_core::work::Means;
 use simpleharness_link::approval::{Decision, Mode, Need, Offer};
 use simpleharness_link::chat::{ChatId, Message, Question, Reply as Answer, What};
 use simpleharness_link::commands::Command;
@@ -11,12 +13,14 @@ use simpleharness_link::worktree::{Busy, Contents, Look, Stand};
 
 use super::back::{is_quiet, said};
 use super::helpers::{Set, contents, order, set, with_cast, writes_down};
+use super::means;
+use super::near::near_in;
 use super::screen::{Screen, with};
-use crate::room::office::{CLAUDE, CODEX, Scene, Stage, scene};
-use crate::support::files::native;
+use crate::room::office::{CLAUDE, CODEX, Cast, Scene, Stage, scene};
+use crate::support::files::{junction, native};
 use crate::support::program::SLEEPS;
 use crate::support::project::{refused, succeeds};
-use crate::support::repository::{commit, git, git_says};
+use crate::support::repository::{commit, git, git_says, is_there, stand_in, waits_for_go};
 
 fn branch(name: &str) -> Value {
   json!({"branch_name": name})
@@ -133,7 +137,6 @@ fn runner_makes_a_worktree_for_an_agent_and_says_what_is_not_in_it() {
       assert!(told.contains("git lfs pull"), "{told}");
       assert_eq!(git(&shown, &["rev-parse", "HEAD"]), head);
 
-      // The chat is still where it was.
       succeeds(
         stage
           .uses("write_file", json!({"path": "stays.txt", "content": "1"}))
@@ -318,12 +321,118 @@ fn runner_deletes_for_an_agent_only_what_its_chat_has_made() {
       assert!(made_in(&set.folder, name).join("a.txt").exists(), "{name}");
     }
 
-    // Another agent of the chat may do it as well.
     cast.plays(CODEX, deletes("mine"));
     set.one.say(chat, CODEX, "Delete it.").await;
     set.one.until_ended(chat, 2).await;
     all_went_well(&set, chat);
     assert!(!made_in(&set.folder, "mine").exists());
+  });
+}
+
+#[test]
+fn runner_asks_before_it_reads_through_a_link_in_place_of_a_made_worktree() {
+  with_cast(async |near, cast| {
+    let mut set = set(near).await;
+    let outside = near.folder.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("private.txt"), "lighthouse").unwrap();
+    let chat = begins(&mut set, Mode::Write, false).await;
+    let (project, top) = (set.folder.clone(), made_in(&set.folder, "winter"));
+    for turn in 1..=2 {
+      let (project, outside, top) = (project.clone(), outside.clone(), top.clone());
+      let play = async move |stage: Stage| {
+        if turn == 1 {
+          succeeds(stage.uses("worktree_add", branch("winter")).await);
+          git(&project, &["worktree", "remove", top.to_str().unwrap()]);
+          junction(&top, &outside);
+        }
+        for folder in [&outside, &top] {
+          let read = stage
+            .uses("read_file", json!({"path": folder.join("private.txt")}))
+            .await;
+          assert!(read.failed, "{read:?}");
+        }
+      };
+      cast.plays(CLAUDE, scene(play));
+      set.one.say(chat, CLAUDE, "Go.").await;
+      for _ in 0..2 {
+        let question = set.one.until_asked(chat).await;
+        let (needs, _) = asked(&set.one, chat, question);
+        assert!(matches!(&needs[..], [Need::Read { outside: true, .. }]), "{needs:?}");
+        let reply = Answer::Decision(Decision::Deny { why: None });
+        set.one.done(Ask::Answer { chat, question, reply }).await;
+        is_answered(&mut set, chat, question).await;
+      }
+      set.one.until_ended(chat, turn).await;
+      all_went_well(&set, chat);
+    }
+  });
+}
+
+#[test]
+fn runner_deletes_no_worktree_that_git_has_put_in_place_of_a_made_one() {
+  with_cast(async |near, cast| {
+    let mut set = set(near).await;
+    let chat = begins(&mut set, Mode::Autopilot, false).await;
+    let (project, top) = (set.folder.clone(), made_in(&set.folder, "winter"));
+    let play = async move |stage: Stage| {
+      succeeds(stage.uses("worktree_add", branch("winter")).await);
+      let there = top.to_str().unwrap();
+      git(&project, &["worktree", "remove", there]);
+      git(&project, &["worktree", "add", "--quiet", "-b", "summer", there]);
+      let deleted = stage.uses("worktree_delete", branch("summer")).await;
+      refused(deleted, "was made with git");
+      assert!(top.join("a.txt").exists());
+      assert!(has_branch(&project, "winter") && has_branch(&project, "summer"));
+    };
+    cast.plays(CLAUDE, scene(play));
+    goes_well(&mut set, chat).await;
+  });
+}
+
+#[test]
+fn runner_lets_nobody_begin_in_a_made_worktree_that_is_being_deleted() {
+  let folder = tempfile::tempdir().unwrap();
+  let (reached, go) = (folder.path().join("reached"), folder.path().join("go"));
+  let program = stand_in(folder.path(), "rev-list", &waits_for_go(&reached, &go), false);
+  let once = folder.path().join("git-rev-list-false.once");
+  fs::write(&go, "").unwrap();
+  let cast = Cast::default();
+  let means = Means {
+    git: Some(program),
+    ..means(Arc::new(cast.clone()))
+  };
+  near_in(folder.path(), means, async |near| {
+    let mut set = set(near).await;
+    let chat = begins(&mut set, Mode::Autopilot, false).await;
+    let top = made_in(&set.folder, "winter");
+    let (file, is_reached, goes_on) = (top.join("a.txt"), reached.clone(), go.clone());
+    let was_refused = near.folder.join("was-refused");
+    let is_refused = was_refused.clone();
+    let reads = async move |stage: Stage| {
+      is_there(&is_reached).await;
+      let read = stage.uses("read_file", json!({"path": file})).await;
+      fs::write(&goes_on, "").unwrap();
+      refused(read, "is just deleting the worktree");
+      fs::write(&is_refused, "").unwrap();
+      std::future::pending::<()>().await;
+    };
+    cast.plays(CODEX, scene(reads));
+    let play = async move |stage: Stage| {
+      succeeds(stage.uses("worktree_add", branch("winter")).await);
+      for file in [&go, &reached, &once] {
+        fs::remove_file(file).unwrap();
+      }
+      succeeds(stage.uses("delegate", order("reader", false)).await);
+      succeeds(stage.uses("worktree_delete", branch("winter")).await);
+      assert!(!top.exists());
+      is_there(&was_refused).await;
+      succeeds(stage.uses("helpers", json!({"stop": 1})).await);
+    };
+    cast.plays(CLAUDE, scene(play));
+    set.one.say(chat, CLAUDE, "Go.").await;
+    set.one.until_ended(chat, 1).await;
+    all_went_well(&set, chat);
   });
 }
 

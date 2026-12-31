@@ -372,12 +372,8 @@ impl Kit {
       top: row.top.into(),
       mark: row.mark,
     });
-    let (made, desk): (Vec<_>, _) = (made.collect(), self.desk.clone());
-    blocking(move || {
-      desk.workspace().set_made(made);
-      Ok(())
-    })
-    .await
+    self.desk.workspace().set_made(made.collect());
+    Ok(())
   }
 
   /// Also in the middle of a turn, for a command in JavaScript: the agent that works then asks about a folder that is no longer

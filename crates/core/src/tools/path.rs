@@ -12,6 +12,8 @@ use simpleharness_link::project::FolderKind;
 use simpleharness_link::told;
 use tokio::sync::watch;
 
+use crate::worktrees::is_still;
+
 mod special;
 #[cfg_attr(windows, path = "path/windows.rs")]
 #[cfg_attr(target_os = "macos", path = "path/mac.rs")]
@@ -189,11 +191,12 @@ impl Workspace {
     })
   }
 
-  /// It blocks. One that is gone stays among them, so that nothing is put where it was.
+  /// One that is gone stays among them, so that nothing is put where it was. A link that lies there by now is not followed.
   pub fn set_made(&self, made: Vec<MadeWorktree>) {
+    let as_spelled = |path: PathBuf| spelled(&path.to_string_lossy(), &self.root).unwrap_or(path);
     let made = made.into_iter().map(|made| MadeWorktree {
-      top: as_on_disk(&made.top, &made.top),
-      folder: as_on_disk(&made.folder, &made.folder),
+      top: as_spelled(made.top),
+      folder: as_spelled(made.folder),
       mark: made.mark,
     });
     *self.made.write().unwrap_or_else(PoisonError::into_inner) = made.collect();
@@ -322,10 +325,12 @@ impl Workspace {
     &self.root
   }
 
-  fn folders(&self) -> Vec<PathBuf> {
-    let made = self.made.read().unwrap_or_else(PoisonError::into_inner);
-    let made = made.iter().map(|made| made.top.clone());
-    self.trusted_and_root().into_iter().chain(made).collect()
+  /// It looks at the disk, each time: by the next call something else can lie there.
+  fn made_that_hold(&self, is_it: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let made = self.made.read().unwrap_or_else(PoisonError::into_inner).clone();
+    let held = made.into_iter().filter(|made| is_it(&made.top));
+    let still = held.filter(|made| is_still(plain(&made.top).as_ref(), &made.mark));
+    still.map(|made| made.top).collect()
   }
 
   /// The project first.
@@ -353,7 +358,9 @@ impl Workspace {
     if full.starts_with(&self.root) {
       return Some(self.root.clone());
     }
-    let holding = self.folders().into_iter().filter(|folder| full.starts_with(folder));
+    let holds = |folder: &Path| full.starts_with(folder);
+    let trusted = self.trusted_and_root().into_iter().filter(|folder| holds(folder));
+    let holding = trusted.chain(self.made_that_hold(holds));
     // They are all on the way to the same place, so the shortest holds the others.
     holding.min_by_key(|folder| folder.components().count())
   }
@@ -413,10 +420,12 @@ impl Workspace {
   }
 
   fn as_our_folders_are_spelled(&self, path: &Path) -> Option<PathBuf> {
-    let folders = self.folders();
-    folders
-      .iter()
-      .find_map(|folder| Some(folder.join(below(path, folder)?)))
+    let as_spelled = |folder: &PathBuf| Some(folder.join(below(path, folder)?));
+    let trusted = self.trusted_and_root();
+    trusted.iter().find_map(as_spelled).or_else(|| {
+      let made = self.made_that_hold(|top| below(path, top).is_some());
+      made.iter().find_map(as_spelled)
+    })
   }
 }
 

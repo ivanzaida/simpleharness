@@ -16,6 +16,7 @@ pub(crate) mod door;
 pub mod edit_file;
 pub mod find_tools;
 pub mod helpers;
+pub(crate) mod in_worktrees;
 pub mod list_files;
 pub mod log;
 pub mod path;

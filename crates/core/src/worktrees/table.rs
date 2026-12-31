@@ -198,7 +198,6 @@ pub fn of_chat(look: &Connection, chat: ChatId) -> rusqlite::Result<Vec<Row>> {
   find.query_map([sql(chat)], row)?.collect()
 }
 
-/// The newest first.
 pub fn there(look: &Connection) -> rusqlite::Result<Vec<Row>> {
   let mut find = look.prepare(&format!("{ALL} WHERE stage IN ('making', 'made') ORDER BY id DESC"))?;
   find.query_map([], row)?.collect()

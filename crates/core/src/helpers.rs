@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::future::pending;
+use std::iter;
 use std::mem;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -382,16 +383,39 @@ impl Drop for WorktreeInHand {
   }
 }
 
-/// However the path to it is written, it ends like this.
-fn names_worktree(task: &str, worktree: &Path) -> bool {
+/// A path that is not whole counts from `folder`.
+fn names_worktree(task: &str, folder: &Path, worktree: &Path) -> bool {
   let small = |text: &str| text.replace('\\', "/").to_lowercase();
-  let name = small(&worktree.file_name().unwrap_or_default().to_string_lossy());
-  let place = format!(".simpleharness/worktrees/{name}");
-  let task = small(task);
-  let mut behind = task
-    .match_indices(&place)
-    .map(|(at, _)| task[at + place.len()..].chars().next());
-  behind.any(|next| next.is_none_or(|next| !next.is_ascii_alphanumeric() && next != '-'))
+  let (task, worktree) = (small(task), small(&worktree.to_string_lossy()));
+  let ends = |at: usize| {
+    let next = task[at..].chars().next();
+    next.is_none_or(|next| !next.is_ascii_alphanumeric() && next != '-')
+  };
+  // Git Bash has `/c/` in place of `C:/`.
+  let in_git_bash = worktree
+    .split_once(":/")
+    .map(|(drive, rest)| format!("/{drive}/{rest}"));
+  let mut whole = iter::once(&worktree).chain(&in_git_bash);
+  if whole.any(|path| task.match_indices(path).any(|(at, _)| ends(at + path.len()))) {
+    return true;
+  }
+  let Some(place) = worktree.rfind("/.simpleharness/").map(|at| &worktree[at + 1..]) else {
+    return false;
+  };
+  let folder = small(&folder.to_string_lossy());
+  task.match_indices(place).any(|(at, _)| {
+    let is_before = |c: char| c.is_whitespace() || "`'\"“‘([<=:,;".contains(c);
+    let above = task[..at].rsplit(is_before).next().unwrap_or_default();
+    let mut parts: Vec<_> = folder.split('/').collect();
+    for part in above.split('/') {
+      match part {
+        "" | "." => {}
+        ".." => _ = parts.pop(),
+        part => parts.push(part),
+      }
+    }
+    !above.starts_with('/') && ends(at + place.len()) && format!("{}/{place}", parts.join("/")) == worktree
+  })
 }
 
 impl Helpers {
@@ -496,7 +520,8 @@ impl Helpers {
       .filter_map(|(number, helper)| Some((number, helper, helper.works.as_ref()?)));
     let found = works.find(|(_, helper, works)| {
       let has_been_there = helper.tools.as_ref().is_some_and(|tools| tools.has_been_in(worktree));
-      has_been_there || names_worktree(&works.task, worktree)
+      let desk = helper.tools.as_ref().map_or(&self.desk, |tools| tools.desk());
+      has_been_there || names_worktree(&works.task, &desk.folder(), worktree)
     });
     found.map(|(number, ..)| *number)
   }
@@ -2016,20 +2041,31 @@ mod tests {
 
   #[test]
   fn delegate_knows_the_worktree_that_a_task_names() {
-    let worktree = Path::new("project")
-      .join(".simpleharness")
-      .join("worktrees")
-      .join("winter");
-    for (task, is_named) in [
-      (r"Work in C:\code\app\.simpleharness\worktrees\winter.", true),
-      ("Look at .SimpleHarness/worktrees/Winter/a.txt", true),
-      ("Work in .simpleharness/worktrees/winter", true),
-      ("Work in .simpleharness/worktrees/winter-2", false),
-      ("Work in .simpleharness/worktrees/winters and so on", false),
-      ("Write about the winter", false),
+    let project = Path::new(r"C:\my code\app");
+    let worktree = Path::new(r"C:\my code\app\.simpleharness\worktrees\winter");
+    for (task, folder, is_named) in [
+      (r"Work in C:\my code\app\.simpleharness\worktrees\winter.", "", true),
+      ("Work in `c:/My Code/app/.simpleharness/worktrees/winter/src`", "", true),
+      ("Work in /c/my code/app/.simpleharness/worktrees/winter", "", true),
+      (r"Work in C:\my code\other\.simpleharness\worktrees\winter", "", false),
+      ("Work in /d/other/.simpleharness/worktrees/winter", "", false),
+      ("Look at .SimpleHarness/worktrees/Winter/a.txt", "", true),
+      ("Work in ./.simpleharness/worktrees/winter", "", true),
+      ("Work in ../.simpleharness/worktrees/winter", "src", true),
+      ("Work in .simpleharness/worktrees/winter", "src", false),
+      ("Work in .simpleharness/worktrees/winter-2", "", false),
+      ("Work in .simpleharness/worktrees/winters and so on", "", false),
+      ("Write about the winter", "", false),
     ] {
-      assert_eq!(names_worktree(task, &worktree), is_named, "{task}");
+      let folder = project.join(folder);
+      assert_eq!(names_worktree(task, &folder, worktree), is_named, "{task}");
     }
+    let elsewhere = Path::new(r"D:\other");
+    assert!(!names_worktree(
+      "Work in .simpleharness/worktrees/winter",
+      elsewhere,
+      worktree
+    ));
   }
 
   #[test]

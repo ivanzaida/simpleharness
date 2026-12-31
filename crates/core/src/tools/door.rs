@@ -20,6 +20,7 @@ use url::Url;
 use super::approval::{Approval, Grant, Mode, Need, NotAllowed, Request, Verdict};
 use super::change::{Changes, FileChange, Ready};
 use super::changing::{Changing, door_of};
+use super::in_worktrees::{self, AtWork};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
 use super::path::{OwnData, Place, Workspace, holds_keys, plain, shortened};
 use super::steered::Steered;
@@ -33,6 +34,8 @@ use crate::scripts::{named, written};
 use crate::worktrees;
 
 const LONGEST_PATH: usize = 4096;
+const IS_BEING_DELETED: &str = "Somebody is just deleting the worktree in which this would work, or looks at what would be lost with it. \
+                                Nothing was done. Try it again if you still need it: if it is gone by then, the answer says so.";
 const NAMED_BY_A_SECRET: &str = "The name of the file has a secret of the user in it, and the chat would keep that name. Nothing was done; take \
                                  another name.";
 const LOSES_A_SECRET: &str = "The file has a secret of the user in it, which you read as `[hidden]`, and this would write that word in its \
@@ -213,12 +216,10 @@ impl Desk {
 
   /// As with the one that an agent works in: git would take what is put there for a part of the project around it.
   fn has_what_it_made(&self, needs: &[Need]) -> Result<(), String> {
-    let places = needs.iter().filter_map(|need| match need {
-      Need::Change(place) | Need::Program { folder: place, .. } => Some(place.full.as_path()),
-      Need::Command { folder, .. } => Some(folder.as_path()),
-      _ => None,
-    });
-    let mut made = places.filter_map(|place| self.workspace.made_around(place));
+    let changing = needs.iter().filter(|need| !matches!(need, Need::Read(_)));
+    let mut made = changing
+      .filter_map(Need::path)
+      .filter_map(|place| self.workspace.made_around(place));
     match made.find(|made| !worktrees::is_still(plain(&made.top).as_ref(), &made.mark)) {
       Some(gone) => Err(format!(
         "The worktree `{}` that this chat had made is no longer there, so nothing was done. Make a new one with `worktree_add` if \
@@ -750,6 +751,9 @@ impl Visit {
     if let Err(gone) = self.door.desk.has_what_it_made(&needs) {
       return Next::Answered(self.refuse(&about, gone));
     }
+    let Some(in_worktrees) = in_worktrees::begins(needs.iter().filter_map(Need::path)) else {
+      return Next::Answered(self.refuse(&about, IS_BEING_DELETED.into()));
+    };
     let changes = Arc::new(changes);
     let is_all_allowed = |shown: &[Need]| {
       let mut each = needs.iter().zip(shown);
@@ -813,6 +817,7 @@ impl Visit {
               files_with_keys,
               answer: Some(ToolAnswer::failed("The call was stopped before it was over.")),
               works: self.door.desk.working.token(),
+              _in_worktrees: in_worktrees,
             };
             Next::Run(work, open)
           }
@@ -1121,6 +1126,8 @@ struct Open {
   about: About,
   files_with_keys: Arc<Mutex<BTreeSet<String>>>,
   answer: Option<ToolAnswer>,
+  _in_worktrees: AtWork,
+  /// The last to be dropped: whoever waits for it deletes the worktree then.
   works: TaskTrackerToken,
 }
 

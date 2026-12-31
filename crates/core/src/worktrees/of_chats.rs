@@ -5,6 +5,7 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::worktree::{Names, WorktreeId};
 use tokio_util::sync::CancellationToken;
 
+use super::index::Index;
 use super::name;
 use super::repository::Repository;
 use super::table::{self, Row, Stage, sql};
@@ -39,7 +40,6 @@ pub fn instead_of(name: &str) -> Option<String> {
 }
 
 impl Worktrees {
-  /// It begins at the commit that `folder` is at. If it fails or is given up, nothing of it is left.
   pub async fn make_for_chat(
     &self,
     chat: ChatId,
@@ -49,7 +49,7 @@ impl Worktrees {
     given_up: &CancellationToken,
   ) -> Result<MadeByChat, WorktreeError> {
     let start = self.start(folder, None).await?;
-    let uncommitted = self.uncommitted(&start).await?;
+    let uncommitted = self.uncommitted(&start, Index::kept_quiet).await?;
     let wanted = Row {
       project: project.into(),
       stage: Stage::Wanted,

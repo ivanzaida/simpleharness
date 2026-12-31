@@ -10,11 +10,10 @@ use super::Helpers;
 use super::rights::{Allowed, Rights};
 use crate::tools::approval::Need;
 use crate::tools::delegate::NAME;
-use crate::tools::path::plain;
+use crate::tools::in_worktrees::{around, small};
 use crate::tools::send_message::AskAgent;
 use crate::tools::tool::{Act, Call, Plan, Shelf, Tool};
 use crate::tools::{Desk, Door, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
-use crate::worktrees::is_place;
 
 const MOST_FILES: usize = 50;
 const MOST_NAMED: usize = 20;
@@ -226,20 +225,8 @@ fn worktrees_of(plan: &Plan) -> Vec<PathBuf> {
     _ => &[],
   };
   let changed = changed.iter().map(|change| change.place.full.as_path());
-  let named = plan.needs.iter().filter_map(|need| match need {
-    Need::Read(place) | Need::Change(place) | Need::Program { folder: place, .. } => Some(place.full.as_path()),
-    Need::Command { folder, .. } => Some(folder.as_path()),
-    _ => None,
-  });
-  let tops = named.chain(changed).filter_map(|path| {
-    let mut around = path.ancestors();
-    around.find(|folder| folder.parent().is_some_and(is_place))
-  });
-  tops.map(small).collect()
-}
-
-fn small(path: &Path) -> PathBuf {
-  plain(path).to_lowercase().into()
+  let named = plan.needs.iter().filter_map(Need::path);
+  named.chain(changed).flat_map(around).collect()
 }
 
 impl Did {

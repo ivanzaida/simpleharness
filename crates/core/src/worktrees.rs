@@ -129,7 +129,7 @@ impl Worktrees {
 
   pub async fn possible(&self, project: &str) -> Possible {
     match self.start(project, None).await {
-      Ok(start) => match self.uncommitted(&start).await {
+      Ok(start) => match self.uncommitted(&start, Index::changed).await {
         Ok(uncommitted) => Possible::Possible {
           from: Beginning {
             branch: start.branch,
@@ -147,10 +147,15 @@ impl Worktrees {
     }
   }
 
-  async fn uncommitted(&self, start: &Start) -> Result<Names, GitError> {
+  /// `silent` picks those that `git status` says nothing of.
+  async fn uncommitted<I: Iterator<Item = String>>(
+    &self,
+    start: &Start,
+    silent: impl FnOnce(Index) -> I,
+  ) -> Result<Names, GitError> {
     let index = Index::read(&self.git, &start.repository, &start.below).await?;
     let mut status = Status::read(&self.git, &start.repository, &index, Some(&start.below)).await?;
-    status.uncommitted.extend(index.changed());
+    status.uncommitted.extend(silent(index));
     Ok(look::names(status.uncommitted))
   }
 
@@ -723,6 +728,10 @@ impl Worktrees {
         folder: row.shown().folder,
       }),
     }
+  }
+
+  pub async fn is_replaced(&self, row: &Row) -> Result<bool, WorktreeError> {
+    Ok(matches!(self.other_than_ours(row).await?, Some(Found::Replaced)))
   }
 
   async fn found(&self, row: &Row) -> Result<Found, WorktreeError> {

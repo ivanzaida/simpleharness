@@ -173,6 +173,14 @@ impl Need {
     }
   }
 
+  pub(crate) fn path(&self) -> Option<&Path> {
+    match self {
+      Self::Read(place) | Self::Change(place) | Self::Program { folder: place, .. } => Some(&place.full),
+      Self::Command { folder, .. } => Some(folder),
+      _ => None,
+    }
+  }
+
   fn asks_in_every_mode(&self) -> bool {
     matches!(
       self,

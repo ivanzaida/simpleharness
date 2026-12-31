@@ -21,6 +21,7 @@ use super::room::refusal::fault;
 use super::room::{begun, kit, prepare_message, takes_no_pictures};
 use super::rooms::{AtDoor, Rooms, busy};
 use super::{Parts, Work};
+use crate::tools::in_worktrees::keep_empty;
 use crate::worktrees::of_helpers::OfHelper;
 use crate::worktrees::table::Row;
 
@@ -217,9 +218,13 @@ impl Work {
     let of_helpers = worktrees.helpers_with(id).await?;
     let chats = worktrees.chats(id).await?;
     if !worktrees.made_by_chats(id).await?.is_empty() {
-      let if_free = async |given_up: &CancellationToken| match self.busy(&worktrees.row(id).await?).await? {
-        Some(Busy::Making) | None => work(given_up).await,
-        Some(_) => Err(busy()),
+      let if_free = async |given_up: &CancellationToken| {
+        let row = worktrees.row(id).await?;
+        let _nobody = keep_empty(row.top.as_ref()).ok_or_else(busy)?;
+        match self.busy(&row).await? {
+          Some(Busy::Making) | None => work(given_up).await,
+          Some(_) => Err(busy()),
+        }
       };
       let done = self.rooms.while_nobody_begins(&chats, if_free).await?;
       self.parts.chats.refresh_open_changes(&chats);

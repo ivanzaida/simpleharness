@@ -7,6 +7,7 @@ use tokio_util::sync::CancellationToken;
 use super::kit::Kit;
 use crate::tools::approval::Need;
 use crate::tools::door::Asks;
+use crate::tools::in_worktrees::keep_empty;
 use crate::tools::path::shortened;
 use crate::tools::tool::{Answer, Work};
 use crate::tools::worktree::OwnWorktrees;
@@ -195,6 +196,10 @@ async fn delete(kit: Arc<Kit>, branch: String, asks: Asks) -> Result<Answer, Str
   let mut agreed = None;
   loop {
     let row = worktrees.row(id).await.map_err(failed)?;
+    let Some(nobody) = keep_empty(row.top.as_ref()) else {
+      nobody_works_in(&kit, &row)?;
+      return Err("It was not deleted: a tool is just at work in it. Try it again once that is over.".into());
+    };
     nobody_works_in(&kit, &row)?;
     let stand = worktrees.stand(&row).await.map_err(failed)?;
     let Some(lost) = Lost::with(&stand) else {
@@ -209,13 +214,18 @@ async fn delete(kit: Arc<Kit>, branch: String, asks: Asks) -> Result<Answer, Str
         chats: worktrees.chats(id).await.map_err(failed)?,
         busy: None,
       };
+      // They can take hours to answer.
+      drop(nobody);
       asks.allow(Need::DeleteWorktree(Box::new(look))).await?;
       agreed = Some(lost);
       continue;
     }
     let remove = {
       let (worktrees, seen) = (worktrees.clone(), lost.seen);
-      async move { worktrees.remove(id, &seen).await }
+      async move {
+        let _nobody = nobody;
+        worktrees.remove(id, &seen).await
+      }
     };
     match to_its_end(remove).await? {
       Ok(stay) => {
@@ -302,8 +312,12 @@ async fn find(kit: &Kit, branch: &str) -> Result<WorktreeId, String> {
   };
   let mut own = worktrees.of_chat(kit.chat).await.map_err(failed)?;
   own.retain(is_there);
-  if let Some(row) = own.iter().rfind(|row| is_at(row)) {
-    return Ok(row.id);
+  // Git can have put another one in the folder of one that was removed without us.
+  let is_other = async |row: &Row| checked_out.is_some() && worktrees.is_replaced(row).await.unwrap_or(false);
+  for row in own.iter().rev().filter(|row| is_at(row)) {
+    if !is_other(row).await {
+      return Ok(row.id);
+    }
   }
   let whose = match &checked_out {
     Some(CheckedOut::InTheRepository(top)) => format!(
@@ -314,7 +328,13 @@ async fn find(kit: &Kit, branch: &str) -> Result<WorktreeId, String> {
     _ => {
       let there = worktrees.there().await.map_err(failed)?;
       let of_project = |row: &&Row| checked_out.is_some() || row.project == kit.project;
-      match (there.iter().filter(of_project).find(|row| is_at(row)), &checked_out) {
+      let mut found = None;
+      for row in there.iter().filter(of_project).filter(|row| is_at(row)) {
+        if found.is_none() && !is_other(row).await {
+          found = Some(row);
+        }
+      }
+      match (found, &checked_out) {
         (Some(row), _) => of_somebody_else(kit, row, branch).await.map_err(failed)?,
         (None, Some(CheckedOut::InAWorktree(top))) => format!(
           "The worktree `{}`, in `{}`, was made with git and not by simpleharness",
