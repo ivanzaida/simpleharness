@@ -470,7 +470,6 @@ mod tests {
     assert_eq!(place.names(), Vec::<String>::new());
   }
 
-  /// It answers how often an entry was removed that comes back so many times, each time a moment after its removal.
   fn remove_what_comes_back(times: usize) -> (io::Result<()>, usize) {
     let removed_at = Cell::new(None::<Instant>);
     let removals = Cell::new(0);
