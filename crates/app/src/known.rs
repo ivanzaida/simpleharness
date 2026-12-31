@@ -764,6 +764,8 @@ pub struct OpenParts {
   pub editing: Signal<Option<Arc<Editing>>>,
   pub caret: Signal<Option<usize>>,
   pub sending: Signal<bool>,
+  /// It goes up with each message, and each edit of one, that the runner has taken.
+  pub taken: Signal<u64>,
   pub refused: Signal<Option<NotDone>>,
 
   known: Weak<Inner>,
@@ -1068,6 +1070,7 @@ impl OpenChat {
       editing: Signal::new(None),
       caret: Signal::new(None),
       sending: Signal::new(false),
+      taken: Signal::new(0),
       refused: Signal::new(None),
       known,
       kept_open: Arc::default(),
@@ -1278,6 +1281,10 @@ impl OpenChat {
     let editing = successors(self.editing.get(), |editing| editing.stood_there_before.clone());
     let planned = editing.filter_map(|editing| editing.planned());
     planned.collect()
+  }
+
+  pub fn shows_what_waited(&self) {
+    chats::show_what_waited(self);
   }
 
   pub fn waits_no_more(&self) {
