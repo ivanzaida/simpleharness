@@ -238,6 +238,8 @@ pub(crate) struct Order {
   pub task: String,
   pub helper: Option<u32>,
   pub call: String,
+  /// [`Mail::entry`] of the message that it is.
+  pub message: Option<u64>,
   pub workspace: PathBuf,
   pub helper_of: String,
   pub from_account: Option<String>,
@@ -842,6 +844,7 @@ impl Helpers {
           let order = Order {
             programs: self.staff.programs(),
             begins_by_itself: true,
+            message: left.entry,
             ..order
           };
           self.clone().begin(order, CancellationToken::new()).await
@@ -869,6 +872,7 @@ impl Helpers {
       return Err("This conversation is closed.".into());
     };
     mail.knows_secrets().await;
+    let entry = self.desk.changes.entry_of(&writer.call).await;
     let answered = {
       let mut known = self.known();
       let Some(helper) = known.get_mut(&number) else {
@@ -892,6 +896,7 @@ impl Helpers {
               name: helper.name.clone(),
             },
             written_by: writer.call.clone(),
+            entry,
             at: now(),
             text: text.clone(),
             waits: false,
@@ -945,6 +950,7 @@ impl Helpers {
           helper.map(|helper| Order {
             programs: writer.programs,
             steered: writer.steered,
+            message: entry,
             ..helper.goes_on(number, by, text, writer.call, writer.workspace)
           })
         };
@@ -974,6 +980,7 @@ impl Helpers {
         },
         to: Party::Agent(by.agent.clone()),
         written_by: call,
+        entry: None,
         at: now(),
         text,
         waits: true,
@@ -1426,6 +1433,7 @@ impl Helpers {
     helper.turn += 1;
     let terms = &mut helper.terms;
     terms.in_background = order.in_background;
+    terms.message = order.message;
     terms.read_only |= order.read_only == Some(true);
     match order.from {
       GivenBy::Agent => terms.works_for = Some(works_for),
@@ -2094,6 +2102,7 @@ impl Helper {
       task,
       helper: Some(number),
       call,
+      message: None,
       workspace,
       helper_of: works_for.agent,
       from_account: Some(works_for.account),

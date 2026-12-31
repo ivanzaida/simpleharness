@@ -70,7 +70,7 @@ pub struct Desk {
   /// Of all the agents of the chat. Always closed, so that it can be waited for at any time.
   working: TaskTracker,
   log: Arc<Mutex<ToolLog>>,
-  changes: Changes,
+  pub(crate) changes: Changes,
   /// The secrets that a command of the chat has had. No agent reads one, wherever a command has left it.
   hidden: Hidden,
   writer: Writer,
