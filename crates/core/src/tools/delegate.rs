@@ -132,7 +132,7 @@ impl Tool for Delegate {
       task,
       helper,
       call: call.id.into(),
-      sent_at: None,
+      message: None,
       workspace: PathBuf::from(plain(&call.workspace.find(".")?.full)),
       helper_of: call.who.agent.clone(),
       from_account: call.account.map(ToOwned::to_owned),

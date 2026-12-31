@@ -364,9 +364,6 @@ async fn helper_mail_lets_one_that_is_done_begin_again() {
 }
 
 async fn writes_with_the_same_id(stage: &Stage, message: &str) {
-  // Two of one millisecond would be the same message.
-  let now = SystemTime::now();
-  until(|| now.elapsed().is_ok_and(|since| since > Duration::from_millis(1))).await;
   let call = stage.uses_with("reused".into(), "send_message", to_helper(1, message));
   succeeds(call.await);
 }
@@ -390,35 +387,39 @@ async fn helper_mail_with_the_id_of_an_earlier_one_waits_until_the_helper_begins
     office.cast.plays(CLAUDE, says("c", "Good."));
   }
   say(&room, "Paint it.", CLAUDE).await;
-  let mut seen = Vec::new();
-  let ends = |seen: &[What]| {
-    let news = news_of(seen, 1).into_iter();
-    news.filter(|news| matches!(news, HelperNews::Ended(_))).count()
+  let is_end = |what: &What| {
+    matches!(
+      what,
+      What::Helped(Helped {
+        what: HelperNews::Ended(_),
+        ..
+      })
+    )
   };
-  while ends(&seen) < 3 {
-    let is_end = |what: &What| {
-      matches!(
-        what,
-        What::Helped(Helped {
-          what: HelperNews::Ended(_),
-          ..
-        })
-      )
-    };
-    seen.extend(screen.until(is_end).await.into_iter().map(|(_, what)| what));
+  let mut seen = Vec::new();
+  for _ in 0..3 {
+    seen.extend(screen.until(is_end).await);
   }
-  let begun: Vec<_> = news_of(&seen, 1)
-    .into_iter()
-    .filter_map(|news| match news {
-      HelperNews::Begun { task, terms, .. } => Some((task, terms.sent_at)),
+  let calls: Vec<_> = seen
+    .iter()
+    .filter(|(_, what)| matches!(what, What::Step(Step::ToolCall(call)) if call.id == "reused"))
+    .map(|(number, _)| Some(*number))
+    .collect();
+  let begun: Vec<_> = seen
+    .iter()
+    .filter_map(|(_, what)| match what {
+      What::Helped(Helped {
+        what: HelperNews::Begun { task, terms, .. },
+        ..
+      }) => Some((task.as_str(), terms.message)),
       _ => None,
     })
     .collect();
-  let [(_, None), (first, Some(first_at)), (second, Some(second_at))] = &begun[..] else {
-    panic!("{begun:?}")
-  };
-  assert_eq!([first, second], ["Make it blue.", "Then look at it."]);
-  assert!(first_at < second_at, "{begun:?}");
+  assert_eq!(calls.len(), 2);
+  assert_eq!(
+    begun[1..],
+    [("Make it blue.", calls[0]), ("Then look at it.", calls[1])]
+  );
   is_quiet(&room).await;
 }
 

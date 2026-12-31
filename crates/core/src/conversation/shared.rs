@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -49,6 +49,7 @@ use crate::tools::Image;
 use crate::tools::approval::{Decision, Request};
 use crate::tools::change::Meant;
 use crate::tools::log::hash;
+use crate::tools::send_message;
 use crate::tools::steered::{Steered, Steering};
 
 const LONGEST_UNSAVED: Duration = Duration::from_millis(500);
@@ -102,6 +103,8 @@ pub(super) struct State {
   unsaved_files: bool,
   /// Since the last turn began, for a helper goes on after its end.
   this_turn: Turn,
+  /// The last entry of its agent for each ID of a call that sends a message.
+  pub messages_of_turn: HashMap<String, u64>,
   pub goes_back: bool,
   backs: Vec<Back>,
   pub went_back: u64,
@@ -479,6 +482,7 @@ impl Shared {
         files: Arc::new(files),
         unsaved_files: false,
         this_turn: Turn::begun(saved),
+        messages_of_turn: HashMap::new(),
         goes_back: false,
         backs: Vec::new(),
         went_back: 0,
@@ -1167,14 +1171,18 @@ impl State {
     self.newest = self.last;
     if let What::Begun(_) = &what {
       self.this_turn = Turn::begun(self.last);
+      self.messages_of_turn.clear();
+    }
+    if let What::Step(Step::ToolCall(call)) = &what
+      && call.tool == send_message::NAME
+    {
+      self.messages_of_turn.insert(call.id.clone(), self.last);
     }
     if let What::Helped(Helped { helper, what }) = &what {
       match what {
         HelperNews::Begun { call, terms, .. } => {
           self.helpers.insert(*helper, self.last);
-          if let Some(sent_at) = terms.sent_at {
-            self.helper_begins_with(*helper, call, sent_at);
-          }
+          self.helper_begins_with(*helper, call, terms.message);
         }
         HelperNews::Woken(all) => self.helper_has_news(*helper, all),
         HelperNews::Read(all) => self.helper_has_read(*helper, all),
@@ -1390,6 +1398,7 @@ impl State {
     self.ended = self.ended.min(last);
     self.outcome = left.outcome;
     self.this_turn = Turn::begun(last);
+    self.messages_of_turn.clear();
   }
 
   pub fn back_since(&self, heard: u64) -> Option<u64> {

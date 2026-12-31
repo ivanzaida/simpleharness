@@ -327,8 +327,8 @@ impl Chat {
     if let News::Woken { mail, .. } = &event.news {
       mail.iter().for_each(|mail| self.has_mail(mail));
     }
-    if let News::Read { written_by, .. } = &event.news {
-      written_by.iter().for_each(|(call, at)| self.lane.is_read(call, *at));
+    if let News::Read { mail, .. } = &event.news {
+      mail.iter().for_each(|mail| self.lane.is_read(mail));
     }
     if let Some(deciding) = &mut self.deciding {
       deciding.hears(event);
@@ -342,7 +342,7 @@ impl Chat {
         call,
         terms,
       } => {
-        let message = helper.and_then(|helper| self.lane.message_it_begins_with(call, helper, terms.sent_at));
+        let message = helper.and_then(|helper| self.lane.message_it_begins_with(call, helper, terms.message));
         let order = Order {
           by,
           name,
@@ -581,9 +581,12 @@ impl Chat {
       self.has_mail(mail);
     }
     let to_helpers = mail().filter(|mail| mail.unread.is_none() && mail.to.helper().is_some());
-    let to_helpers = to_helpers.map(|mail| (mail.written_by.as_str(), mail.at));
-    let there = there.iter().map(|mail| (mail.written_by.as_str(), mail.at));
-    self.lane.is_not_read_yet(to_helpers.chain(there));
+    let to_helpers = to_helpers.map(|mail| self.lane.call_that_wrote(&mail.written_by, mail.at, mail.entry));
+    let there = there
+      .iter()
+      .map(|mail| self.lane.call_that_wrote(&mail.written_by, mail.at, None));
+    let places = to_helpers.chain(there).flatten().collect();
+    self.lane.is_not_read_yet(places);
   }
 
   fn helps(&mut self, helper: Option<u32>, does: impl FnOnce(&mut Helping)) {

@@ -25,10 +25,9 @@ pub struct Terms {
   /// `None` if it works in the folder of the chat.
   #[serde(default)]
   pub worktree: Option<WorktreeId>,
-  /// [`Mail::at`](crate::mail::Mail::at) of the message that it begins with, if that has waited for it. With the call it says which
-  /// one that is, for agents use the ID of a call more than once. `None` also in older chats.
+  /// [`Mail::entry`](crate::mail::Mail::entry) of the message that it begins with.
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub sent_at: Option<u64>,
+  pub message: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

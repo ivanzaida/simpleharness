@@ -54,6 +54,7 @@ fn mail(from: Party, text: &str) -> Mail {
     text: text.into(),
     waits: false,
     is_task: false,
+    entry: None,
     unread: None,
   }
 }
