@@ -205,7 +205,6 @@ impl Workspace {
     made.iter().rfind(|made| full.starts_with(&made.top)).cloned()
   }
 
-  /// The same place in the folder of the chat.
   pub(super) fn as_in_the_root(&self, full: &Path) -> Option<PathBuf> {
     let made = self.made_around(full)?;
     let below = full.strip_prefix(&made.folder).ok()?;

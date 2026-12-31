@@ -255,14 +255,14 @@ fn under_box_counts_the_tools_of_servers_that_are_on_and_ready() {
   };
   counts(|world| world.server("GitHub", ServerState::Connecting), "38 tools on");
   counts(|world| world.server("Postgres", failed()), "32 tools on");
-  counts(|world| world.connects("GitHub"), "48 tools on");
-  counts(|world| world.connects("Figma"), "52 tools on");
+  counts(|world| world.connects("GitHub"), "50 tools on");
+  counts(|world| world.connects("Figma"), "54 tools on");
   counts(
     |world| {
       let mut servers = world.settings.servers.iter_mut();
       servers.find(|server| server.name == "GitHub").unwrap().on = false;
     },
-    "34 tools on",
+    "36 tools on",
   );
 }
 
@@ -874,7 +874,7 @@ fn under_box_signs_in_to_a_server() {
   stage.signs_in(&figma());
   screen.settle();
   assert_eq!(says(&screen, "switch-server-Figma"), "F Figma · 4");
-  assert_eq!(says(&screen, "under-box-tools"), "58 tools on");
+  assert_eq!(says(&screen, "under-box-tools"), "60 tools on");
 }
 
 #[test]
@@ -1255,7 +1255,7 @@ fn under_box_switches_a_server_for_the_chat_that_is_shown_alone() {
   screen.settle();
   assert_eq!(says(&screen, "under-box-tools"), "56 tools on");
   presses(&mut screen, "Postgres");
-  assert_eq!(says(&screen, "under-box-tools"), "48 tools on");
+  assert_eq!(says(&screen, "under-box-tools"), "50 tools on");
   screen.open(CSV);
   screen.settle();
   assert_eq!(says(&screen, "under-box-tools"), "38 tools on");
@@ -1343,7 +1343,7 @@ fn under_box_of_a_chat_before_it_begins_follows_a_switch_for_all() {
   }
   stage.change(|world| world.connects("GitHub"));
   screen.settle();
-  assert_eq!(says(&screen, "under-box-tools"), "48 tools on");
+  assert_eq!(says(&screen, "under-box-tools"), "50 tools on");
 }
 
 fn renames(stage: &Stage, server: &str, name: &str, on: bool) {

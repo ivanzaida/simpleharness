@@ -26,7 +26,6 @@ pub struct MadeByChat {
   pub uncommitted: Names,
 }
 
-/// Where git has a branch that belongs to no worktree of ours.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CheckedOut {
   InTheRepository(PathBuf),

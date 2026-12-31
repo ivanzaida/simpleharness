@@ -30,7 +30,6 @@ impl OwnWorktrees for MadeHere {
   }
 }
 
-/// What the person has to agree to, and what they have agreed to.
 #[derive(PartialEq, Eq)]
 struct Lost {
   seen: String,
