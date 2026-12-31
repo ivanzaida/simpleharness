@@ -32,10 +32,10 @@ pub trait Web: Send + Sync + 'static {
 
   fn profiles(&self) -> &Profiles;
 
-  /// With all that is in it, once no page has it any more.
+  /// It waits until no page has it any more.
   fn deletes(&self, profile: &str);
 
-  /// What is left of the time before each chat had one. All projects that are known are named.
+  /// Only a Mac needs the names: elsewhere the folders are found by looking.
   fn deletes_those_of_projects(&self, folders: Vec<String>);
 
   fn tells_the_theme(&self, theme: Theme);

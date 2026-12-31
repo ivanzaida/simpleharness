@@ -11,7 +11,6 @@ pub const OF_A_PROJECT: &str = "project-";
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Whose {
   Yours,
-  /// With the name of its profile.
   OfChat(String),
 }
 

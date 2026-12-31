@@ -60,7 +60,6 @@ pub struct Use {
 pub struct OfChat {
   identity: u64,
   number: Signal<Option<ChatId>>,
-  /// Its name, once the first page needs it.
   profile: Mutex<Option<String>>,
   listed: Signal<Option<Arc<Shown>>>,
   tabs: Signal<Arc<[Tab]>>,
@@ -102,7 +101,6 @@ impl OfAgent {
   }
 }
 
-/// A window that a page opens is of the same.
 #[derive(Clone)]
 struct OpenedAs {
   whose: Whose,

@@ -21,7 +21,6 @@ pub const THIS_COMPUTER: &str = "here";
 /// `None` as long as nobody knows where the data are.
 pub type Folder = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
 
-/// Which profile of the browser belongs to which chat. Several windows share it.
 pub struct Profiles {
   folder: Folder,
   computer: String,

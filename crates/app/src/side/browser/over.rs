@@ -27,7 +27,6 @@ pub(super) struct Over {
 
 #[derive(Clone, Copy, Default)]
 struct Led {
-  /// The number of the question.
   shown: Option<u64>,
   entered: bool,
   times: u64,
