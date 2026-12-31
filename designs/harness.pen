@@ -134860,7 +134860,7 @@
                   "fontSize": "$size-label",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "A proposed change and a page that an agent opens come to the front, in a tab of their own. Once a proposed change is over, its tab goes and the one from before is in front again. Neither takes the keyboard, and neither comes to the front while you write in the terminal or in a page: then its tab has a blue dot.",
+                  "content": "A proposed change and a page that an agent opens come to the front, in a tab of their own. Once a proposed change is over, its tab goes and the one from before is in front again. Neither takes the keyboard. While you write in the terminal or in a page, and where the sidebar would lie over the chat, they stay behind: a dot stands at the tab, or at the arrows if it is among those, orange for a change that waits for you and blue for a page. A press on the approval brings its change to the front.",
                   "textGrowth": "fixed-width"
                 }
               ]
@@ -136949,7 +136949,14 @@
                       "type": "ref",
                       "ref": "yvHSe",
                       "name": "Sidebar",
-                      "height": "fill_container"
+                      "height": "fill_container",
+                      "descendants": {
+                        "cP69y": {
+                          "variant": {
+                            "status": "needs"
+                          }
+                        }
+                      }
                     },
                     {
                       "type": "frame",
@@ -137171,7 +137178,7 @@
                                           "ref": "Tphgc",
                                           "name": "Reply Text",
                                           "width": "fill_container",
-                                          "content": "The server is running at http://localhost:8080. It keeps running while we talk, and I can stop it when you’re done."
+                                          "content": "The server is running at http://localhost:8080. I’ll import harbour.csv once in your terminal, so you can see what it says."
                                         }
                                       ]
                                     }
@@ -137198,7 +137205,7 @@
                                       "content": "Type in the terminal"
                                     },
                                     "ceqmV": {
-                                      "content": "git push"
+                                      "content": "cargo run -- import harbour.csv"
                                     },
                                     "XnFXi": {
                                       "enabled": false
@@ -140603,74 +140610,8 @@
                                       "content": "45"
                                     },
                                     "Jn5Re": {
-                                      "fill": {
-                                        "type": "gradient",
-                                        "gradientType": "linear",
-                                        "enabled": true,
-                                        "rotation": 270,
-                                        "size": {
-                                          "height": 1
-                                        },
-                                        "colors": [
-                                          {
-                                            "color": "$text",
-                                            "position": 0
-                                          },
-                                          {
-                                            "color": "$text",
-                                            "position": 0.234
-                                          },
-                                          {
-                                            "color": "$code-function",
-                                            "position": 0.234
-                                          },
-                                          {
-                                            "color": "$code-function",
-                                            "position": 0.306
-                                          },
-                                          {
-                                            "color": "$text",
-                                            "position": 0.306
-                                          },
-                                          {
-                                            "color": "$text",
-                                            "position": 0.324
-                                          },
-                                          {
-                                            "color": "$code-function",
-                                            "position": 0.324
-                                          },
-                                          {
-                                            "color": "$code-function",
-                                            "position": 0.486
-                                          },
-                                          {
-                                            "color": "$text",
-                                            "position": 0.486
-                                          },
-                                          {
-                                            "color": "$text",
-                                            "position": 0.594
-                                          },
-                                          {
-                                            "color": "$code-function",
-                                            "position": 0.594
-                                          },
-                                          {
-                                            "color": "$code-function",
-                                            "position": 0.738
-                                          },
-                                          {
-                                            "color": "$text",
-                                            "position": 0.738
-                                          },
-                                          {
-                                            "color": "$text",
-                                            "position": 1
-                                          }
-                                        ]
-                                      },
-                                      "content": "        rows.push(parse_row(line.trim_end())?);"
+                                      "fill": "$text",
+                                      "content": "        rows.push(parse_row(\n            line.trim_end())?);"
                                     }
                                   }
                                 },
