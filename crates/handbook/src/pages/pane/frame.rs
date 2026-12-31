@@ -99,7 +99,6 @@ pub struct Begins {
   many: usize,
 }
 
-/// The one that is in front comes last in `before`.
 pub struct TabsToTry {
   tabs: Signal<Vec<Tab>>,
   before: Signal<Vec<Arc<str>>>,

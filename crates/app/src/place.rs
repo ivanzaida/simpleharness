@@ -293,7 +293,6 @@ impl Pane {
   }
 }
 
-/// The higher `came` is, the later it was brought to the front.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Tab {
   pane: Pane,
@@ -977,7 +976,6 @@ impl Stand {
   }
 }
 
-/// It comes to the front, but for a change there that somebody has to decide about.
 fn comes_by_itself(tabs: &mut Tabs, change: &mut Change, pane: Pane) {
   let latest = tabs.latest();
   let came = change.shown.map_or(latest, |shown| shown.came.max(latest)) + 1;

@@ -54,7 +54,6 @@ pub trait Line {
   fn beside(self, detail: &str) -> Self;
   /// As [`Self::beside`], for what is long: it is cut before the name is.
   fn says(self, words: &str) -> Self;
-  /// At the end of the line, where a detail stands otherwise.
   fn changed(self, lines: Lines) -> Self;
   fn trouble(self, detail: &str) -> Self;
   /// In place of [`Self::says`], whose tip nobody could see there.

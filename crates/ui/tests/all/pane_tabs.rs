@@ -85,7 +85,6 @@ fn shows(wide: u32, now: &Signal<PaneTabs>) -> Screen {
   screen
 }
 
-/// It closes and brings to the front as whoever has the pane does.
 fn works(wide: u32, tabs: &[usize], front: usize) -> (Screen, Signal<PaneTabs>) {
   let now = Signal::new(of(tabs, front, &hears().1));
   let on_press: OnPress = {

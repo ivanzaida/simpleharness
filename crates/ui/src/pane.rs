@@ -111,7 +111,6 @@ impl From<Pane> for Element {
   }
 }
 
-/// What is in front stands below its tab, or in an empty pane what can be opened there.
 pub fn framed(tabs: PaneTabs, holds: impl Into<Element>) -> Element {
   let front = tabs.tabs.iter().find(|tab| Some(&tab.key) == tabs.front.as_ref());
   let name = front.map(|tab| in_one_line(&tab.name));

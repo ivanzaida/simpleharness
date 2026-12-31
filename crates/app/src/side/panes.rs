@@ -45,7 +45,6 @@ pub struct Panes {
   adds: Arc<dyn Fn(Arc<str>) + Send + Sync>,
 }
 
-/// Without a pane it is the list of what can be opened.
 #[derive(Clone)]
 struct Standing {
   pane: Option<Pane>,

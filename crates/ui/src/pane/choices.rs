@@ -16,7 +16,6 @@ use crate::menu::{self, Line, item};
 use crate::rows::row;
 use crate::theme::Space;
 
-/// What a pane can open, both in the menu of its plus and in an empty one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Choice {
   pub key: Arc<str>,

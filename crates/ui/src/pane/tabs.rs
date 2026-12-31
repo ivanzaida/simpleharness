@@ -29,7 +29,6 @@ const CROSS: f32 = 14.0;
 const AROUND_THE_NAME: f32 = 4.0 * Space::Sm.px() + SYMBOL + CROSS;
 const BUTTON: f32 = height::ROW;
 const MORE: f32 = 40.0;
-/// The plus, the two buttons at the end and what is free around them.
 const BESIDE_THE_TABS: f32 = 3.0 * BUTTON + 2.0 * Space::Xs.px() + Space::Md.px();
 const ROOM_BEFORE_THE_FIRST_FRAME: f32 = 520.0;
 
@@ -79,7 +78,6 @@ impl From<PaneTabs> for Element {
   }
 }
 
-/// Of a tab, or of the button for those that have no room.
 type FocusIsIn = Arc<Mutex<Option<Arc<str>>>>;
 
 const THE_OTHERS: &str = "";
