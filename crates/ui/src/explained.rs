@@ -1,21 +1,25 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{CollisionStrategy, Ctx, Placement, Timeout};
 use lurq::app::events::MouseEvent;
-use lurq::app::theme::MotionDuration;
+use lurq::app::theme::{MotionDuration, MotionEasing};
 use lurq::app::window::WindowHandle;
-use lurq::components::{Column, Row, Text};
+use lurq::components::{Column, Row, Text, TextOverflow};
 use lurq::core::{ElementRect, ElementRef, Signal};
 use lurq::layout::quad::RichTextSpan;
 use lurq::layout::text_style::{FontWeight, TextStyle};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use lurq::ui::{FontFamily, HoverCard, HoverCardPart, Length, TOOLTIP_DELAY, TooltipPart};
+use lurq::ui::{
+  FADE_IN, FADE_OUT, FontFamily, HoverCard, HoverCardPart, Length, PartAnimation, TOOLTIP_DELAY, TooltipPart,
+};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{Scroll, edge, focus, scroll, tip};
 use crate::i18n::Words;
+use crate::motion::at_once;
 use crate::pane::{begin, from_the_left, joined};
 use crate::signals::{Watching, set};
 use crate::theme::{Radius, Shade, Space, Type, height};
@@ -26,6 +30,8 @@ const HIGHEST: f32 = 240.0;
 const ALL: Dimension = Dimension::Pct(100.0);
 /// That of the panel of a `HoverCard`.
 const PADDING: f32 = 16.0;
+/// With less room all that is said of a command would leave none for the command.
+const LOW: f32 = 160.0;
 /// What is longer than this has to scroll to be seen whole, which a tooltip cannot.
 const MOST_IN_TIP: usize = 600;
 const MOST_LINES: usize = 12;
@@ -122,11 +128,13 @@ impl KeptClear {
     let frame = self.frame.bounds();
     let end = frame.y + frame.height;
     let above = frame.y - height::TITLE_BAR;
-    let below = self.window.info().logical_height() - end;
+    let window = self.window.info();
+    let below = window.logical_height() - end;
     let is_above = above > below;
     Beside {
       is_above,
       room: above.max(below).max(0.0),
+      widest: WIDEST.min(window.logical_width()),
       away: match is_above {
         true => command.y - frame.y,
         false => end - command.y - command.height,
@@ -139,6 +147,7 @@ impl KeptClear {
 struct Beside {
   is_above: bool,
   room: f32,
+  widest: f32,
   /// Below zero for a command that is scrolled past the edge.
   away: f32,
 }
@@ -153,7 +162,10 @@ enum Pointer {
 struct Over {
   own: ElementRef,
   inside: ElementRef,
+  /// Of what is inside the card.
+  high: Signal<f32>,
   pointer: Signal<Pointer>,
+  comes: Arc<AtomicBool>,
   moves_again: Timeout,
   kept_clear: Option<KeptClear>,
   beside: Signal<Beside>,
@@ -201,10 +213,17 @@ impl Component for Over {
         }
       });
     }
+    let (inside, high) = (ElementRef::new(), ctx.signal(0.0));
+    inside.observe_rect_before_paint({
+      let high = high.clone();
+      move |inside| set(&high, inside.height)
+    });
     Self {
       own,
-      inside: ElementRef::new(),
+      inside,
+      high,
       pointer,
+      comes: Arc::default(),
       moves_again,
       kept_clear,
       beside,
@@ -253,26 +272,37 @@ impl Component for Over {
 }
 
 impl Over {
-  /// lurq says that the pointer has come also when something has moved or grown under it.
+  /// lurq says that the pointer has come also when something has moved or grown under it. Only one that has moved itself is
+  /// told as a move before that.
   fn hears(&self, holds: Row) -> Row {
-    let enters = {
-      let (pointer, moves_again, measures) = (self.pointer.clone(), self.moves_again.clone(), self.measures.clone());
-      move || {
-        moves_again.cancel();
-        measures();
-        if pointer.get_untracked() == Pointer::Moves {
-          pointer.set(Pointer::Rests);
+    let moves = {
+      let (own, comes) = (self.own.clone(), self.comes.clone());
+      let (pointer, moves_again) = (self.pointer.clone(), self.moves_again.clone());
+      move |_: MouseEvent| {
+        if !own.hovered() {
+          comes.store(true, Ordering::Relaxed);
+          return;
+        }
+        match pointer.get_untracked() {
+          Pointer::Moves => {}
+          Pointer::Rests => pointer.set(Pointer::Moves),
+          // A hand is not still as it presses.
+          Pointer::Pressed if !moves_again.is_active() => moves_again.restart(),
+          Pointer::Pressed => {}
         }
       }
     };
-    let moves = {
-      let (pointer, moves_again) = (self.pointer.clone(), self.moves_again.clone());
-      move |_: MouseEvent| match pointer.get_untracked() {
-        Pointer::Moves => {}
-        Pointer::Rests => pointer.set(Pointer::Moves),
-        // A hand is not still as it presses.
-        Pointer::Pressed if !moves_again.is_active() => moves_again.restart(),
-        Pointer::Pressed => {}
+    let enters = {
+      let (pointer, comes) = (self.pointer.clone(), self.comes.clone());
+      let (moves_again, measures) = (self.moves_again.clone(), self.measures.clone());
+      move || {
+        moves_again.cancel();
+        measures();
+        if comes.swap(false, Ordering::Relaxed) {
+          set(&pointer, Pointer::Moves);
+        } else if pointer.get_untracked() == Pointer::Moves {
+          pointer.set(Pointer::Rests);
+        }
       }
     };
     let presses = {
@@ -290,7 +320,12 @@ impl Over {
   }
 
   fn card(&self, id: &str, command: &str, said: Option<&str>, focusable: bool) -> HoverCard {
-    let said = said.map(|said| Text::new(said).variant(Type::Caption.wrapped()).flex_shrink(0.0));
+    let is_low = self.is_low();
+    let (padding, between) = match is_low {
+      true => (Space::Sm.px(), Space::Xs),
+      false => (PADDING, Space::Md),
+    };
+    let said = said.map(|said| above(said, is_low).flex_shrink(0.0));
     let all = all(id, command, command, true).focusable(focusable);
     let all = match self.kept_clear {
       Some(_) => all.max_height(ALL),
@@ -302,8 +337,12 @@ impl Over {
       .min_height(0.0)
       .max_height(HIGHEST)
       .child(all);
-    let inside = Column::new().spacing(Space::Md).with_children(said).child(all);
-    self.placed(id, command, inside, PADDING)
+    let inside = Column::new().spacing(between).with_children(said).child(all);
+    self.placed(id, command, inside, padding)
+  }
+
+  fn is_low(&self) -> bool {
+    self.kept_clear.is_some() && self.beside.get().room < LOW
   }
 
   /// It looks like a tooltip, which can neither scroll nor stand clear of something.
@@ -321,16 +360,21 @@ impl Over {
       .chain(said.map(|said| (said, &said_style)))
       .map(|(line, style)| ctx.app_ref().measure_text(line, style).width)
       .fold(0.0, f32::max);
-    let width = (widest.ceil() + 1.0 + 2.0 * Space::Sm.px()).min(WIDEST);
+    let width = (widest.ceil() + 1.0 + 2.0 * Space::Sm.px()).min(self.beside.get().widest);
     let command_in_mono = Text::rich([RichTextSpan::new(command, mono)]);
     let texts = Column::new()
       .width(ALL)
       .spacing(Space::Xxs)
-      .with_children(said.map(|said| Text::new(said).variant(caption)))
+      .with_children(said.map(|said| above(said, self.is_low())))
       .child(command_in_mono);
     let inside = Column::new().child(scroll(texts).focusable(false).max_height(ALL));
     self
       .placed(id, command, inside, Space::Xs.px())
+      .style(HoverCardPart::Root, |style| {
+        style
+          .enter(PartAnimation::new(FADE_IN, at_once(), MotionEasing::Enter))
+          .exit(PartAnimation::new(FADE_OUT, at_once(), MotionEasing::Exit))
+      })
       .style(HoverCardPart::Panel, |style| {
         style
           .width(Length::Auto)
@@ -351,7 +395,12 @@ impl Over {
     if self.kept_clear.is_none() {
       return card.placement(Placement::BottomStart).child(inside);
     }
-    let Beside { is_above, room, away } = self.beside.get();
+    let Beside {
+      is_above,
+      room,
+      widest,
+      away,
+    } = self.beside.get();
     let gap = Space::Sm.px();
     let is_scrolled = away < 0.0;
     let highest = (room - 2.0 * (gap + padding)).max(0.0);
@@ -364,13 +413,26 @@ impl Over {
       .offset(away.max(0.0) + gap)
       // Else what lies between the two could not be pressed.
       .pass_through(is_scrolled || away > gap)
+      .width(widest)
       .style(HoverCardPart::Panel, |style| style.padding_y(padding))
       .child(inside.max_height(highest));
-    match is_scrolled {
-      // lurq places it by the whole command, and would put it far away from what is seen of that.
-      true => card.style(HoverCardPart::Root, |style| style.min_height(room)),
-      false => card,
+    if !is_scrolled {
+      return card;
     }
+    // lurq places it by the whole command, which can end far away from what is seen of that. So it takes all the room.
+    let free = (room - self.high.get() - 2.0 * padding - gap).max(gap);
+    let (above, below) = if is_above { (free, gap) } else { (gap, free) };
+    card.style(HoverCardPart::Root, |style| {
+      style.padding_top(above).padding_bottom(below)
+    })
+  }
+}
+
+fn above(said: &str, is_low: bool) -> Text {
+  let said = Text::new(said).variant(Type::Caption.wrapped());
+  match is_low {
+    true => said.nowrap().text_overflow(TextOverflow::Elipsis).max_width(ALL),
+    false => said,
   }
 }
 

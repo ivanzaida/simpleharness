@@ -59,7 +59,12 @@ const GOES_FROM: u16 = 200;
 const STEPS_OF_SEEN: u8 = 20;
 const AS_GOOD_AS_GONE: f32 = 0.001;
 
+pub(crate) fn at_once() -> MotionDuration {
+  MotionDuration::extra("at-once")
+}
+
 pub(crate) fn look(look: &mut ThemeDefinition) {
+  look.durations.set(at_once(), Duration::ZERO);
   look.durations.set(MotionDuration::Fast, GOES);
   look.durations.set(MotionDuration::Base, OPENS);
   look.durations.set(MotionDuration::Slow, LONGEST);

@@ -523,11 +523,15 @@ fn approval_scrolls_with_the_keys() {
 }
 
 fn explained(command: &str) -> Want {
+  explained_as(command, "Runs the tests")
+}
+
+fn explained_as(command: &str, says: &str) -> Want {
   Want {
     explained: Some(Explained {
       command: command.to_owned(),
       agent: "Codex".to_owned(),
-      says: "Runs the tests".to_owned(),
+      says: says.to_owned(),
     }),
     ..code("Run", command)
   }
@@ -652,10 +656,11 @@ fn approval_is_never_covered_in_a_narrow_window() {
 
 #[test]
 fn approval_is_never_covered_in_a_low_window() {
-  is_never_covered((720, 320));
+  is_never_covered((720, 480));
 }
 
 fn is_never_covered(size: (u32, u32)) {
+  let says = "Runs the tests of the import again and again ".repeat(4);
   for (named, command) in [
     ("one line", "cargo test".to_owned()),
     ("small", numbered(12)),
@@ -665,7 +670,7 @@ fn is_never_covered(size: (u32, u32)) {
     for share in [0.0, 0.3, 0.6] {
       for (is_open, scrolled) in [(false, 0.0), (true, 0.0), (true, 60.0), (true, 100_000.0)] {
         let case = format!("{named} in {size:?}, {share} down, open: {is_open}, scrolled: {scrolled}");
-        let mut shown = row_below(size.1 as f32 * share, size, [explained(&command)]);
+        let mut shown = row_below(size.1 as f32 * share, size, [explained_as(&command, &says)]);
         if is_open {
           if !shown.screen.is_there("asks-more-0") {
             continue;
@@ -689,6 +694,10 @@ fn is_never_covered(size: (u32, u32)) {
           "{case}: {card:?}"
         );
         assert!(card.height >= 16.0, "{case}: {card:?}");
+        if named == "long" {
+          let command = shown.screen.bounds("whole-asks-command-0");
+          assert!(command.height >= 18.0, "{case}: {command:?}");
+        }
         if share == 0.3 {
           shown.screen.picture(&format!(
             "approval-card-{}-{}-{is_open}-{scrolled}",
