@@ -12,7 +12,7 @@ use simpleharness_link::chat::{ChatId, Entry, Next, Suggestion, Waiting};
 use simpleharness_link::crash::Crash;
 use simpleharness_link::goal::Goal;
 use simpleharness_link::later::Planned;
-use simpleharness_link::mail::HeldFile;
+use simpleharness_link::mail::{HeldFile, NotRead};
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown};
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::serve::{Service, Window, serve_one};
@@ -214,6 +214,7 @@ struct Before {
   settings: Settings,
   servers: Vec<ServerStatus>,
   held: Vec<HeldFile>,
+  not_read: Vec<NotRead>,
   limits: Vec<Limit>,
   usage: Vec<AccountUsage>,
   update: Update,
@@ -253,6 +254,7 @@ impl Before {
       settings: world.settings.clone(),
       servers: world.servers.clone(),
       held: world.held.clone(),
+      not_read: world.not_read.clone(),
       limits: world.limits.clone(),
       usage: world.usage.clone(),
       update: world.update.clone(),
@@ -308,6 +310,9 @@ impl Inside {
     }
     if world.held != before.held {
       queue.put_for_all(follow, &News::Held(world.held.clone()));
+    }
+    if world.not_read != before.not_read {
+      queue.put_for_all(follow, &News::NotRead(world.not_read.clone()));
     }
     if world.limits != before.limits {
       queue.put_for_all(follow, &News::Limits(world.limits.clone()));
@@ -389,6 +394,7 @@ impl Inside {
       News::Settings(world.settings.clone()),
       News::Servers(world.servers.clone()),
       News::Held(world.held.clone()),
+      News::NotRead(world.not_read.clone()),
       News::Limits(world.limits.clone()),
       News::Usage(world.usage.clone()),
       News::Update(world.update.clone()),

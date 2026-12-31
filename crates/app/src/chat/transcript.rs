@@ -6,7 +6,7 @@ mod lines;
 pub mod reading;
 mod row;
 mod script;
-mod under;
+pub mod under;
 mod yours;
 
 use std::sync::Arc;

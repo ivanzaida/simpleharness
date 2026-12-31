@@ -27,7 +27,7 @@ use crate::chat::at_work::is_unfolded;
 use crate::chat::step::thought::{self, Beside, Held, beside, held};
 use crate::desk::Desk;
 use crate::known::{Fold, lock};
-use crate::story::{Does, Key, Line, Says, Showed, Thinking, line_of_thought, thought_in};
+use crate::story::{Does, Key, Line, Says, Showed, Thinking, WokenBy, line_of_thought, thought_in};
 
 pub const BELOW_UNREAD: f32 = Space::Sm.px();
 
@@ -459,7 +459,7 @@ fn items(
   };
   let mut items = Vec::with_capacity(lines.len() + 2);
   let mut reply: Option<Reply> = None;
-  let mut woken_before = false;
+  let (mut woken_before, mut mail_before) = (false, false);
   let mut behind = 0;
   for (at, line) in lines.iter().enumerate() {
     let begins = matches!(line.says, Says::You { .. } | Says::OwnMessage(_) | Says::Agent { .. });
@@ -480,8 +480,9 @@ fn items(
     }
     let above = match items.last() {
       None => Space::Xl.px(),
+      Some(_) if mail_before && is_block => BETWEEN_BLOCKS,
       Some(_) if woken_before && matches!(line.says, Says::Agent { .. }) => Space::Lg.px(),
-      Some(_) if woken_before && is_woken => Space::Sm.px(),
+      Some(_) if woken_before && is_woken && !begins_with_mail(line) => Space::Sm.px(),
       Some(item) if is_block => item.below_its_row().unwrap_or(BETWEEN_BLOCKS),
       Some(_) => BETWEEN_PARTS,
     };
@@ -546,7 +547,7 @@ fn items(
         },
       });
     }
-    woken_before = is_woken;
+    (woken_before, mail_before) = (is_woken, ends_with_mail(line));
   }
   let head = reply.as_ref().map(|reply| reply.byline.key);
   let is_named = reply.is_some();
@@ -582,6 +583,14 @@ fn items(
   };
   items.push(Item::Bottom(below));
   items
+}
+
+fn begins_with_mail(line: &Line) -> bool {
+  matches!(&line.says, Says::Woken(woken) if matches!(woken.by.first(), Some(WokenBy::Mail(_))))
+}
+
+fn ends_with_mail(line: &Line) -> bool {
+  matches!(&line.says, Says::Woken(woken) if matches!(woken.by.last(), Some(WokenBy::Mail(_))))
 }
 
 fn is_in_place_of_the_work(line: &Line) -> bool {

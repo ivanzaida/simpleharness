@@ -12,7 +12,7 @@ use simpleharness_link::commands::{Command, Offered};
 use simpleharness_link::crash::Crash;
 use simpleharness_link::goal::{OfGoal, State};
 use simpleharness_link::import::Importable;
-use simpleharness_link::mail::HeldFile;
+use simpleharness_link::mail::{HeldFile, NotRead};
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, Until, With};
 use simpleharness_link::project::{Folder, FolderKind, Found, Page, Surroundings};
 use simpleharness_link::question::PlanReply;
@@ -45,6 +45,7 @@ pub struct World {
   pub servers: Vec<ServerStatus>,
   pub on_in_new: Vec<String>,
   pub held: Vec<HeldFile>,
+  pub not_read: Vec<NotRead>,
   pub tools: BTreeMap<String, Vec<ServerTool>>,
   pub limits: Vec<Limit>,
   /// An account that is not in it never says anything.
