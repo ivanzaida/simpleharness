@@ -58,6 +58,7 @@ async fn conversation_begins_from_another_one_through_a_reply() {
     text: text.into(),
     images: vec![image(text.as_bytes())],
     command: None,
+    device: None,
   };
   window.say(with("One?"), by("Codex", &agent)).await;
   clock_moves_on();
@@ -138,6 +139,7 @@ async fn conversation_has_nothing_to_do_with_the_one_it_began_from() {
     text: "One?".into(),
     images: vec![image(b"cat")],
     command: None,
+    device: None,
   };
   window.say(picture.clone(), by("Codex", &agent)).await;
   let two = window.ask("Two?", by("Codex", &agent)).await;
@@ -184,6 +186,7 @@ async fn conversation_begins_from_all_before_a_message() {
     text: "Two?".into(),
     images: vec![image(b"cat")],
     command: None,
+    device: None,
   };
   let two = window.say(second.clone(), by("Codex", &agent)).await;
   runner.is_quiet().await;
@@ -371,6 +374,7 @@ async fn conversation_gets_the_next_free_name() {
     text: String::new(),
     images: vec![image(b"cat")],
     command: None,
+    device: None,
   };
   let agent = Script::new([answers("A cat.")]);
   nameless.say(picture, by("Codex", &agent)).await.unwrap();

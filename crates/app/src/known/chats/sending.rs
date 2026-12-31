@@ -70,6 +70,7 @@ pub fn send(chat: &OpenChat) {
     text,
     images: pictures.iter().map(|picture| picture.image.clone()).collect(),
     command,
+    device: None,
   };
   if message.text.trim().is_empty() && message.images.is_empty() {
     return;

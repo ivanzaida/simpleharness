@@ -568,9 +568,9 @@ impl<'a> Talking<'a> {
           Some((&STREAM, frame)) => {
             let said = self.keeper.kept.said();
             let is_given = said.is_some_and(|said| said.lets_use);
-            let is_phone = said
-              .and_then(|said| said.device(&id))
-              .is_none_or(|device| device.is_phone);
+            let device = said.and_then(|said| said.device(&id));
+            let is_phone = device.is_none_or(|device| device.is_phone);
+            let name = device.map_or("", |device| &device.name);
             let refuses = if is_phone {
               refusing::<Phone>
             } else {
@@ -578,7 +578,7 @@ impl<'a> Talking<'a> {
             };
             let runner = match &self.keeper.gives {
               _ if !is_given => None,
-              Gives::Computer { phones, .. } if is_phone => Some(phones.clone()),
+              Gives::Computer { phones, .. } if is_phone => Some(phones(name)),
               Gives::Computer { runner, .. } => Some(runner.clone()),
               Gives::Nothing => None,
             };

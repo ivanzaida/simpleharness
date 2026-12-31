@@ -187,6 +187,7 @@ fn notice_of_a_turn_comes_once_the_chat_is_summed_up() {
         text: "/compact".into(),
         images: Vec::new(),
         command: Some(Command::Compact),
+        device: None,
       };
       one
         .done(Ask::Say {

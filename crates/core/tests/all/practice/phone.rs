@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use simpleharness_core::remote::Phones;
 use simpleharness_link::approval::Mode;
-use simpleharness_link::chat::ChatId;
+use simpleharness_link::chat::{ChatId, What};
 use simpleharness_link::phone::{
   Account, Agent, Answer, Answered, Ask, Asked, Asks, Became, Broke, Chat, Goes, Lasts, Line, Message, News, Now,
   Phone, Picked, Project, Reply, Stands, Transcript, WhenItGoes, With,
@@ -11,7 +11,7 @@ use simpleharness_link::phone::{
 use simpleharness_link::window::{Heard, Link};
 
 use super::Practice;
-use super::screen::soon;
+use super::screen::{Screen, soon};
 
 /// What the app on a phone knows of a computer.
 struct Held {
@@ -29,7 +29,7 @@ struct Held {
 
 impl Held {
   async fn new(practice: &Practice) -> Self {
-    let phones = Phones::new(Arc::new(practice.local()));
+    let phones = Phones::new(Arc::new(practice.local()), "Pocket");
     let (link, heard) = soon(Link::open(&phones)).await.unwrap();
     let mut held = Self {
       link,
@@ -371,4 +371,30 @@ async fn phone_renames_puts_away_and_deletes_a_chat() {
     .until(|held| !held.chats.as_ref().unwrap().contains_key(&chat) && held.lost.is_some())
     .await;
   assert!(!held.refused(Ask::Unknown).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn phone_is_named_with_what_was_written_on_it() {
+  let (practice, mut held) = with_a_project().await;
+  let chat = held.begins("wait").await;
+  let question = held.is_asked().await.question;
+  held.answers(question, Answer::Allow { in_chat: false }).await;
+  let (message, with) = (words("question"), held.with());
+  held.asks(Ask::Say { chat, message, with }).await;
+  held.until(|held| held.stands.waiting.len() == 1).await;
+  held.asks(Ask::Stop { chat }).await;
+  held.is(Now::Stopped).await;
+  let waiting = held.stands.waiting[0].number;
+  held.asks(Ask::Steer { chat, waiting }).await;
+  held.is_asked().await;
+
+  let mut screen = practice.window().await;
+  screen.open(chat).await;
+  let phones = |screen: &Screen| {
+    let entries = screen.open[&chat].entries.iter();
+    let said = entries.filter(|entry| matches!(entry.what, What::Said(_) | What::SaidMeanwhile(_)));
+    said.map(|entry| entry.device.clone()).collect::<Vec<_>>()
+  };
+  screen.until(|screen| phones(screen).len() == 2).await;
+  assert_eq!(phones(&screen), [Some("Pocket".to_owned()), Some("Pocket".to_owned())]);
 }

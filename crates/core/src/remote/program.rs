@@ -74,7 +74,10 @@ fn serve(home: &Path, runner: &Path, folder: PathBuf, given: &[OsString]) -> io:
     let (keeper, remote) = Keeper::new(Means {
       safe: Arc::new(OfSystem(keys(given, &folder))),
       gives: Gives::Computer {
-        phones: Arc::new(Phones::new(runner.clone())),
+        phones: {
+          let runner = runner.clone();
+          Arc::new(move |phone| Arc::new(Phones::new(runner.clone(), phone)))
+        },
         runner,
       },
       doors: Box::new(Pipes::new(folder.clone())),

@@ -128,7 +128,7 @@ impl Computer {
       safe: Arc::new(OfSystem(keys.clone())),
       gives: Gives::Computer {
         runner: Arc::new(Echo),
-        phones: Arc::new(Phones::new(Arc::new(Nobody))),
+        phones: Arc::new(|phone| Arc::new(Phones::new(Arc::new(Nobody), phone))),
       },
       doors: Box::new(Pipes::new(folder.path().into())),
       is_there: Box::new(|_| ()),

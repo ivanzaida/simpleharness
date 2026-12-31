@@ -72,6 +72,7 @@ fn message(text: &str) -> Message {
     text: text.to_owned(),
     images: Vec::new(),
     command: None,
+    device: None,
   }
 }
 

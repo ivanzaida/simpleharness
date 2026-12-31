@@ -31,6 +31,7 @@ pub enum News {
     was_planned: bool,
     is_meanwhile: bool,
     command: Option<Command>,
+    device: Option<Arc<str>>,
   },
   Woken {
     woken: Option<Woken>,
@@ -131,6 +132,7 @@ impl From<Entry> for Event {
       planned_by,
       was_planned,
       command,
+      device,
       ..
     } = entry;
     let said = |text, is_meanwhile| News::Said {
@@ -140,6 +142,7 @@ impl From<Entry> for Event {
       was_planned,
       is_meanwhile,
       command: command.clone(),
+      device: device.as_deref().map(Into::into),
     };
     let (helper, news) = match what {
       What::Said(text) => (None, said(text, false)),

@@ -16,6 +16,7 @@
     "saturday": "Saturday, {{day}} {{month}} {{year}}, {{time}}",
     "sunday": "Sunday, {{day}} {{month}} {{year}}, {{time}}"
   },
+  "from": "From {{device}}",
   "just_now": "just now",
   "minutes": {
     "one": "{{count}} minute ago",

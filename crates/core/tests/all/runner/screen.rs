@@ -479,6 +479,7 @@ pub fn say(chat: ChatId, account: &str, text: &str) -> Ask {
       text: text.into(),
       images: Vec::new(),
       command: None,
+      device: None,
     },
     with: with(account),
     place: None,

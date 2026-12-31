@@ -255,6 +255,7 @@ impl Later {
       by,
       planned: None,
       command: message.command,
+      device: message.device,
       script: None,
       // It goes alone, whatever its size.
       size: 0,
@@ -511,7 +512,13 @@ impl Shared {
     match self.images(&letter).await {
       Ok(images) => {
         let Letter { text, by, command, .. } = letter;
-        Ok(Some((Message { text, images, command }, by, times)))
+        let message = Message {
+          text,
+          images,
+          command,
+          device: None,
+        };
+        Ok(Some((message, by, times)))
       }
       Err(error) => {
         if is_new {
@@ -608,7 +615,13 @@ impl Shared {
     };
     // Nobody has it any more, whether that can be saved now or not.
     let _ = self.later_saved(version).await;
-    Ok(Some((Message { text, images, command }, by, times)))
+    let message = Message {
+      text,
+      images,
+      command,
+      device: None,
+    };
+    Ok(Some((message, by, times)))
   }
 
   pub async fn look_at_the_clock(&self, now: &ZonedDateTime, goes_since: Option<Timestamp>) -> Result<bool, ChatError> {
@@ -678,6 +691,7 @@ impl Plans {
       text,
       images: Vec::new(),
       command: None,
+      device: None,
     };
     let agent = Some(by.agent.clone());
     let to_plan = ToPlan {
@@ -823,6 +837,7 @@ mod tests {
         text: "Look.".into(),
         images: Vec::new(),
         command: None,
+        device: None,
       },
       by: Begun {
         agent: "Codex".into(),

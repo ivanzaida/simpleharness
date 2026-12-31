@@ -107,6 +107,8 @@ pub struct Message {
   pub images: Vec<Image>,
   /// Refused if `text` does not begin with it.
   pub command: Option<Command>,
+  /// The name of the phone on which it was written.
+  pub device: Option<String>,
 }
 
 /// An older runner would pass over the command and send `/plan` as a word, to an agent that may change everything. Without
@@ -119,11 +121,18 @@ struct Sent {
   with_command: Option<(Command, String)>,
   #[serde(default)]
   images: Vec<Image>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  device: Option<String>,
 }
 
 impl From<Message> for Sent {
   fn from(message: Message) -> Self {
-    let Message { text, images, command } = message;
+    let Message {
+      text,
+      images,
+      command,
+      device,
+    } = message;
     let (text, with_command) = match command {
       Some(command) => (None, Some((command, text))),
       None => (Some(text), None),
@@ -132,6 +141,7 @@ impl From<Message> for Sent {
       text,
       with_command,
       images,
+      device,
     }
   }
 }
@@ -149,6 +159,7 @@ impl TryFrom<Sent> for Message {
       text,
       images: sent.images,
       command,
+      device: sent.device,
     })
   }
 }
@@ -217,6 +228,9 @@ pub struct Entry {
   /// Only of [`What::Said`] and [`What::SentBy`].
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub command: Option<Command>,
+  /// As [`Message::device`].
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub device: Option<String>,
 }
 
 pub fn has_reply_text(text: &str) -> bool {

@@ -107,6 +107,7 @@ impl Set {
         true => Command::Script { name, file },
         false => Command::Skill { name, file },
       }),
+      device: None,
     }
   }
 

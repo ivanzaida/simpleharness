@@ -895,6 +895,7 @@ impl Host {
       },
       images: Vec::new(),
       command,
+      device: None,
     };
     let model = options.model.map(|model| self.covered(&model));
     let with = self.with(options.agent.as_deref(), model)?;

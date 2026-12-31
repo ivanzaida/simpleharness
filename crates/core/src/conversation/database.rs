@@ -781,16 +781,17 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
         letter.pictures,
         of_plan,
         waited_as,
+        letter.device,
       )
     });
-    let alone = |(at, what)| (at, what, Vec::new(), (None, false), Vec::new());
-    let with_time = |what| (heard, what, Vec::new(), (None, false), Vec::new());
+    let alone = |(at, what)| (at, what, Vec::new(), (None, false), Vec::new(), None);
+    let with_time = |what| (heard, what, Vec::new(), (None, false), Vec::new(), None);
     let before_helpers = calls.chain(questions).chain(woken).map(with_time).chain(given);
     let ends = before_helpers
       .chain(ended.into_iter().map(alone))
       .chain(turn.map(with_time))
       .chain(runs.map(with_time));
-    for ((at, what, pictures, (planned_by, was_planned), waited_as), number) in ends.zip(first..) {
+    for ((at, what, pictures, (planned_by, was_planned), waited_as, device), number) in ends.zip(first..) {
       let entry = Entry {
         thinking_since: None,
         number,
@@ -800,6 +801,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
         planned_by,
         was_planned,
         command: None,
+        device,
       };
       insert(change, chat, &entry)?;
       for waited_as in waited_as {

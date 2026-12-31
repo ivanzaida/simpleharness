@@ -409,6 +409,7 @@ impl Chat {
               is_meanwhile: false,
               was_planned: false,
               command: Some(command),
+              device: None,
             };
             ScriptPlace::InChat(lane.started(says, run.clone()))
           }
@@ -443,6 +444,7 @@ impl Chat {
         was_planned,
         is_meanwhile,
         command,
+        device,
       } => {
         let says = match planned_by.clone() {
           None => Says::You {
@@ -452,6 +454,7 @@ impl Chat {
             is_meanwhile: *is_meanwhile,
             was_planned: *was_planned,
             command: command.clone(),
+            device: device.clone(),
           },
           Some(by) => Says::OwnMessage(OwnMessage {
             text: text.as_str().into(),

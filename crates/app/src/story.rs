@@ -229,6 +229,7 @@ pub enum Says {
     is_meanwhile: bool,
     was_planned: bool,
     command: Option<Command>,
+    device: Option<Arc<str>>,
   },
   OwnMessage(OwnMessage),
   Script(Arc<Run>),

@@ -1433,6 +1433,7 @@ mod tests {
           planned_by: None,
           was_planned: false,
           command: None,
+          device: None,
         });
       }
       let pictures: Vec<_> = history.told().into_iter().flat_map(|part| part.images).collect();
@@ -1467,6 +1468,7 @@ mod tests {
         planned_by: None,
         was_planned: false,
         command: None,
+        device: None,
       });
     }
     history.turn_goes_on();
@@ -1503,6 +1505,7 @@ mod tests {
         planned_by: None,
         was_planned: false,
         command: None,
+        device: None,
       });
     }
     history.asks_for_summary("Sum it up.".into());
@@ -1540,6 +1543,7 @@ mod tests {
         planned_by: None,
         was_planned: false,
         command: None,
+        device: None,
       });
     }
     in_one(&history.told())
@@ -1581,6 +1585,7 @@ mod tests {
           planned_by: None,
           was_planned: false,
           command: None,
+          device: None,
         });
       }
       in_one(&history.told())
@@ -1669,6 +1674,7 @@ mod tests {
           planned_by: None,
           was_planned: false,
           command: None,
+          device: None,
         });
       }
       if !tries_again {
@@ -1785,6 +1791,7 @@ mod tests {
           planned_by: None,
           was_planned: false,
           command: None,
+          device: None,
         });
       }
       history

@@ -248,6 +248,7 @@ impl Conversation {
       planned_by: None,
       was_planned: false,
       command: None,
+      device: None,
     };
     if !self.entries.last_mut().is_some_and(|last| last.join_piece(&entry)) {
       self.entries.push(entry);
@@ -278,6 +279,7 @@ impl Conversation {
     self.said_with(&message.text, &message.images);
     let said = self.entries.last_mut().expect("it was said just now");
     said.command.clone_from(&message.command);
+    said.device.clone_from(&message.device);
   }
 
   pub fn compacts(&mut self, by: &Begun, keep: &str) {
@@ -896,6 +898,7 @@ impl Conversation {
         .filter_map(|picture| self.pictures.get(&picture.name).cloned())
         .collect(),
       command: entry.command.clone(),
+      device: None,
     })
   }
 

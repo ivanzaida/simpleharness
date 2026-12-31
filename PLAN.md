@@ -1659,7 +1659,7 @@ that they belong to. The two meet over the relay.
 - **Notices** of all computers come on the PC at which you sit.
 - **At the other computer itself** the person installs the app as on any PC. Opened there, its window shows the same chats: what you
   send from your PC appears there at once, and an approval can be given at either. Under the pointer a message that came from
-  another PC says from which. The chats of your PC are seen there as well, as long as it lets the other devices use it.
+  another PC says from which. One that was written on a phone says so below it at all times. The chats of your PC are seen there as well, as long as it lets the other devices use it.
   - Each PC keeps for itself what belongs to its window: its place and size, the open chat, what is folded, and what is written and not
     sent. Today the runner keeps one of these for all windows, and the last one to save would overwrite the others.
   - A notice comes only at the PC that was used last, and at none if somebody looks at the chat in any window.

@@ -1418,6 +1418,7 @@ mod tests {
         text: "a secret".into(),
         images: Vec::new(),
         command: None,
+        device: None,
       },
       with: With {
         account: "a".into(),

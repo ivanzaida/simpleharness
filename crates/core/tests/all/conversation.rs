@@ -186,6 +186,7 @@ fn message(text: &str) -> Message {
     text: text.into(),
     images: Vec::new(),
     command: None,
+    device: None,
   }
 }
 
@@ -477,6 +478,7 @@ async fn conversation_title_is_one_line_from_the_first_words() {
     text: text.into(),
     images: vec![image(b"png")],
     command: None,
+    device: None,
   };
   for text in ["", "\u{200b}\n"] {
     window.say(picture(text), by("Codex", &agent)).await;
@@ -609,6 +611,7 @@ async fn conversation_keeps_a_picture_once_and_beside_the_list() {
     text: "What is it?".into(),
     images: vec![cat.clone(), dog.clone()],
     command: None,
+    device: None,
   };
   let mut watch = chat.watch(0);
   chat.say(said, by("Codex", &agent)).await.unwrap();
@@ -754,6 +757,7 @@ async fn conversation_of_ten_chats_at_once_stays_whole() {
           planned_by: None,
           was_planned: false,
           command: None,
+          device: None,
         })
         .collect();
       assert_eq!(story(&entries), story(&expected));
@@ -1535,6 +1539,7 @@ async fn conversation_tells_an_agent_only_what_it_missed() {
     text: "Now you.".into(),
     images: vec![image(b"png")],
     command: None,
+    device: None,
   };
   window.say(pictures, by("Codex", &codex)).await;
   let (id, last) = (window.chat.id(), window.last);
@@ -1741,6 +1746,7 @@ async fn conversation_turn_is_tried_again_without_saying_the_message_twice() {
     text: "Fix it.".into(),
     images: vec![image(b"png")],
     command: None,
+    device: None,
   };
   window.say(said, by("Claude Code", &claude)).await;
   window.again(by("Claude Code", &claude)).await;
@@ -2230,6 +2236,7 @@ async fn conversation_gives_the_pictures_of_a_message_again_that_the_agent_never
     text: text.into(),
     images: images.iter().map(|image| (*image).clone()).collect(),
     command: None,
+    device: None,
   };
   window.ask("Hello.", by("DeepSeek", &agent)).await;
   window
@@ -2268,6 +2275,7 @@ async fn conversation_has_words_for_earlier_pictures_if_the_agent_sees_none() {
     text: text.into(),
     images: images.iter().map(|bytes| image(bytes)).collect(),
     command: None,
+    device: None,
   };
   window
     .say(with("What are these?", &[b"cat", b"dog"]), by("Codex", &seeing))
@@ -2309,6 +2317,7 @@ async fn conversation_goes_on_after_a_picture_that_is_refused() {
     text: "What is it?".into(),
     images: vec![image(b"broken")],
     command: None,
+    device: None,
   };
   window.say(picture, by("DeepSeek", &agent)).await;
   window.ask("Go on.", by("DeepSeek", &agent)).await;
@@ -2386,6 +2395,7 @@ async fn conversation_gives_a_picture_again_after_a_stop_or_a_limit() {
     text: "What is it?".into(),
     images: vec![image(b"cat")],
     command: None,
+    device: None,
   };
   window.chat.say(picture, by("DeepSeek", &agent)).await.unwrap();
   up_to(&mut window.watch, |what| matches!(what, What::Begun(_))).await;
@@ -2410,6 +2420,7 @@ async fn conversation_tells_of_many_pictures_and_gives_the_newest() {
       text: format!("Album {number}."),
       images: pictures(number * 9),
       command: None,
+      device: None,
     };
     window.say(message, by("Codex", &codex)).await;
   }
@@ -2444,6 +2455,7 @@ async fn conversation_that_is_told_anew_is_whole_after_earlier_failures() {
     text: long("The picture"),
     images: vec![image(b"cat")],
     command: None,
+    device: None,
   };
   window.say(picture, by("Codex", &agent)).await;
   for words in ["Do it.", "Anybody?", "Hello?", "And now?", "What was the plan?"] {

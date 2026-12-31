@@ -136,6 +136,7 @@ fn message(text: &str, command: Option<Command>) -> Message {
     text: text.to_owned(),
     images: Vec::new(),
     command,
+    device: None,
   }
 }
 

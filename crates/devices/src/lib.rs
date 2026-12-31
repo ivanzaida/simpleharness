@@ -45,11 +45,14 @@ pub trait Doors: Send + 'static {
   fn next(&mut self) -> BoxFuture<'_, (Id, Way)>;
 }
 
+/// The runner for the phone of this name.
+pub type OfPhones = Arc<dyn Fn(&str) -> Arc<dyn Runner> + Send + Sync>;
+
 pub enum Gives {
   Computer {
     runner: Arc<dyn Runner>,
     /// Never the runner itself: a phone can do only what stands in [`Phone`].
-    phones: Arc<dyn Runner>,
+    phones: OfPhones,
   },
   /// A phone has nothing for the others.
   Nothing,

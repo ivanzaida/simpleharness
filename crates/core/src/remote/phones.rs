@@ -30,11 +30,16 @@ type Said<T> = Result<T, Told>;
 /// In the place of the runner, for phones.
 pub struct Phones {
   runner: Arc<dyn Runner>,
+  /// How the person calls the phone that comes in here.
+  phone: Arc<str>,
 }
 
 impl Phones {
-  pub fn new(runner: Arc<dyn Runner>) -> Self {
-    Self { runner }
+  pub fn new(runner: Arc<dyn Runner>, phone: &str) -> Self {
+    Self {
+      runner,
+      phone: phone.into(),
+    }
   }
 }
 
@@ -45,12 +50,12 @@ impl Runner for Phones {
 
   fn reach(&self) -> BoxFuture<'_, Result<Way, RunnerError>> {
     let (ours, theirs) = duplex(64 * 1024);
-    tokio::spawn(serves(way(ours), self.runner.clone()));
+    tokio::spawn(serves(way(ours), self.runner.clone(), self.phone.clone()));
     Box::pin(async { Ok(way(theirs)) })
   }
 }
 
-async fn serves(way: Way, runner: Arc<dyn Runner>) {
+async fn serves(way: Way, runner: Arc<dyn Runner>, phone: Arc<str>) {
   let (link, heard) = match Link::open(&*runner).await {
     Ok(open) => open,
     Err(error) => return refuse_one::<Phone>(way, &error.told()).await,
@@ -59,6 +64,7 @@ async fn serves(way: Way, runner: Arc<dyn Runner>) {
   let service = OfPhone {
     runner: link.clone(),
     wishes: wishes.clone(),
+    phone,
   };
   // The phone comes again by itself, and then hears why there is no runner any more.
   tokio::select! {
@@ -70,6 +76,7 @@ async fn serves(way: Way, runner: Arc<dyn Runner>) {
 struct OfPhone {
   runner: Link<Messages>,
   wishes: mpsc::Sender<Wish>,
+  phone: Arc<str>,
 }
 
 impl Service for OfPhone {
@@ -89,6 +96,15 @@ impl Service for OfPhone {
 }
 
 impl OfPhone {
+  fn theirs(&self, message: Message) -> chat::Message {
+    chat::Message {
+      text: message.text,
+      images: message.pictures,
+      command: None,
+      device: Some(self.phone.to_string()),
+    }
+  }
+
   async fn does(&self, window: &Window<Phone>, ask: Ask) -> Said<Reply> {
     match ask {
       Ask::Follow => self.wishes(|done| Wish::Follow(window.clone(), done)).await?,
@@ -117,7 +133,7 @@ impl OfPhone {
           thinking_since: None,
           chat,
           of,
-          message: theirs(message),
+          message: self.theirs(message),
           with: with_there(with),
         };
         self.done(ask).await?;
@@ -218,7 +234,7 @@ impl OfPhone {
     let ask = There::Say {
       thinking_since: None,
       chat,
-      message: theirs(message),
+      message: self.theirs(message),
       with: with_there(with),
       place: None,
     };
@@ -256,7 +272,7 @@ impl OfPhone {
   async fn changes(&self, chat: chat::ChatId, waiting: u64, message: Message) -> Said<()> {
     let taken = self.takes_out(chat, waiting).await?;
     let (before, with) = taken.ok_or_else(|| told!("phone.no_message"))?;
-    let mut changed = theirs(message);
+    let mut changed = self.theirs(message);
     // A phone knows no commands, so one stays as long as the text still begins with it.
     changed.command = before.command.clone();
     let back = |message: chat::Message| There::PutBackChanged {
@@ -336,14 +352,6 @@ async fn compared(change: simpleharness_link::approval::FileChange) -> phone::Ch
   });
   changed.path = name_written_out(&path);
   changed
-}
-
-fn theirs(message: Message) -> chat::Message {
-  chat::Message {
-    text: message.text,
-    images: message.pictures,
-    command: None,
-  }
 }
 
 fn with_there(with: With) -> WithThere {

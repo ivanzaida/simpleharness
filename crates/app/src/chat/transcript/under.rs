@@ -158,6 +158,10 @@ impl Component for UnderRow {
         Says::Agent { sum, .. } => *sum,
         _ => None,
       },
+      from: match &of.head.says {
+        Says::You { device, .. } => device.clone(),
+        _ => None,
+      },
       shows: match (self.is_pointed.get() || is_edited) && self.is_drawn.get() {
         true => Shows::Always,
         false => Shows::WithTheFocus,

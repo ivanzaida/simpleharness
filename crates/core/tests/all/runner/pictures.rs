@@ -55,6 +55,7 @@ fn shows(chat: ChatId, account: &str, text: &str, images: Vec<Image>) -> Ask {
       text: text.into(),
       images,
       command: None,
+      device: None,
     },
     with: with(account),
     place: None,
