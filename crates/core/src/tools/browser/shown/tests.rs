@@ -957,7 +957,7 @@ async fn browser_pane_says_that_the_window_went_while_an_act_ran() {
   let calls = chat.calls(click);
   window.is_asked().await;
   drop(window);
-  let gone = "The page is gone, with what was typed and signed in to.";
+  let gone = "The page is gone, with what was typed.";
   assert_eq!(
     said(calls).await,
     [

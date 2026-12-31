@@ -71,11 +71,11 @@ struct Running {
   opened: u64,
   is_over: bool,
   /// Those that the engine has had a page of since it was started.
-  of_chats: HashMap<String, Opened>,
+  of_chats: HashMap<String, InUse>,
 }
 
 #[derive(Default)]
-struct Opened {
+struct InUse {
   pages: usize,
   is_to_be_deleted: bool,
 }

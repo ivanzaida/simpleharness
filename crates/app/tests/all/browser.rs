@@ -23,7 +23,7 @@ use simpleharness_ui::reply::Pressed;
 use url::Url;
 
 use crate::support::conversation::{Conversation, who};
-use crate::support::scene::{self, CSV, FERRY_TIMES, HEIC, PARSER, PHOTO_SORTER, csv_server_runs};
+use crate::support::scene::{self, CSV, FERRY_TIMES, HEIC, PARSER, csv_server_runs};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 use crate::support::web::PlayedPage;

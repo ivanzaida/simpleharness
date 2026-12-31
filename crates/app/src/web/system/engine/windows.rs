@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use lurq::core::Effect;
-use lurq_browser::{Error, JournalOptions, Pending, Site, WebPage};
+use lurq_browser::{Error, JournalOptions, Site, WebPage};
 use serde_json::{Value, json};
 use simpleharness_link::settings::Theme;
 

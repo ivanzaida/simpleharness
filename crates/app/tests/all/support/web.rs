@@ -2,7 +2,6 @@ use std::slice;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use futures_util::future::BoxFuture;
 use lurq::app::events::KeyboardEvent;
 use lurq::components::{Column, Text};
 use lurq::core::Signal;
