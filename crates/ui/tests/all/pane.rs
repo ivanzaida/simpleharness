@@ -65,6 +65,7 @@ fn helper(number: u32, stands: Stands) -> Helper {
     number,
     name: format!("tests {number}").into(),
     agent: "DeepSeek".into(),
+    worktree: None,
     lines: None,
     stands,
     goes_on: GoesOn::No,

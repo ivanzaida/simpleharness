@@ -132,7 +132,7 @@ fn whole_helpers_work_side_by_side() {
     });
 
     window.picks("title-bar-name", "chat-delete");
-    window.awaits_in("delete-chat", "The folders of these 3 worktrees are deleted");
+    window.awaits_in("delete-chat", "Its 3 worktrees are deleted too");
     window.wait(DOUBLE);
     window.press("delete");
     window.awaits_that_it_is_gone("delete-chat");

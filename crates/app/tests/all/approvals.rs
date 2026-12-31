@@ -365,9 +365,13 @@ fn approvals_name_what_is_lost_with_a_worktree() {
   let says = screen.text("approval-body");
   for part in [
     "Delete the worktree winter-feed",
-    "Not committed src/feed.rs\nnotes.md\nand 10 more",
-    "Ignored by git .env",
-    "Not merged 2 commits stay on their branch",
+    "12 files are not committed and will be lost:",
+    "src/feed.rs",
+    "notes.md",
+    "10 more files",
+    "1 file that git ignores goes too:",
+    ".env",
+    "Its 2 commits stay on the branch.",
   ] {
     assert!(says.contains(part), "{part}: {says}");
   }

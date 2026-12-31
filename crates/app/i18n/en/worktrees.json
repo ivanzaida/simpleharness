@@ -15,23 +15,23 @@
       "other": "Its {{count}} commits get a branch of their own."
     },
     "commits_stay": {
-      "one": "Its {{count}} commit stays on the branch {{branch}}.",
-      "other": "Its {{count}} commits stay on the branch {{branch}}."
-    },
-    "folders": {
-      "one": "The folder of this worktree is deleted, also what git ignores there, such as .env.",
-      "other": "The folders of these {{count}} worktrees are deleted, also what git ignores there, such as .env."
+      "one": "Its {{count}} commit stays on the branch.",
+      "other": "Its {{count}} commits stay on the branch."
     },
     "helpers_stop": {
       "one": "All that was said in it is gone for good, and its helper is stopped.",
       "other": "All that was said in it is gone for good, and its {{count}} helpers are stopped."
     },
+    "ignored_too": "What git ignores there goes too, such as .env.",
+    "of_helper": "helper “{{name}}”",
     "planned": "Its planned messages go with it.",
+    "some_stay": {
+      "one": "{{count}} of its worktrees stays, for another chat works in it.",
+      "other": "{{count}} of its worktrees stay, for other chats work in them."
+    },
     "unmerged_stay": "Commits that are merged nowhere stay on their branches.",
-    "with_its_folder": "All that was said in it is gone for good, and the folder of its worktree is deleted, also what git ignores there, such as .env.",
     "worktree_stays": "Its worktree stays, for another chat works in it."
   },
-  "file_of": "{{branch}}: {{file}}",
   "forgotten": "git has forgotten it",
   "gone": "folder is gone",
   "looks": "Looking at what would be lost",
@@ -71,6 +71,5 @@
   },
   "replaced": "something else is in its folder",
   "restore_it_first": "Git has forgotten the worktree {{branch}}, so nobody can say what in it is not committed. Restore it first.",
-  "stays": "stays, another chat works in it",
   "unseen": "can’t be looked into"
 }

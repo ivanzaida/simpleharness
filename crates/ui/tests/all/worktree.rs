@@ -7,7 +7,9 @@ use simpleharness_link::changes::Lines;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::pane::Room;
 use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
-use simpleharness_ui::worktree::{Branch, LostFiles, Pick, Picks, Stands, branch_menu};
+use simpleharness_ui::worktree::{
+  Branch, Deleted, DeletedToo, LostFile, LostFiles, Pick, Picks, Stands, Why, branch_menu,
+};
 
 use crate::support::Screen;
 use crate::words::english;
@@ -33,6 +35,7 @@ fn branch(name: &str, stands: Stands, room: Room) -> Branch {
     files_not_committed: 0,
     lines: None,
     room,
+    is_beside: false,
     menu: None,
     is_restoring: false,
     on_restore: Arc::new(|| {}),
@@ -336,10 +339,14 @@ fn worktree_menu_puts_its_branch_tip_away() {
 #[test]
 fn worktree_names_the_files_that_are_lost() {
   let shown = |files: usize, count: usize| {
-    let files = (1..=files).map(|number| format!("src/file-{number}.rs")).collect();
+    let files = (1..=files).map(|number| LostFile {
+      branch: None,
+      path: format!("src/file-{number}.rs").into(),
+    });
     let lost = LostFiles {
       id: "lost".into(),
-      files,
+      why: Why::NotCommitted,
+      files: files.collect(),
       count,
     };
     let mut screen = Screen::of((432, 700), move |_| Column::new().id("all").child(lost.clone()).into());
@@ -365,4 +372,92 @@ fn worktree_names_the_files_that_are_lost() {
     all.contains("src/file-7.rs") && all.contains("1,197 more files"),
     "{all}"
   );
+}
+
+#[test]
+fn worktree_beside_the_chat_says_so_and_names_its_files_in_short() {
+  let shown = |stands, files_not_committed| {
+    let branch = Branch {
+      is_beside: true,
+      files_not_committed,
+      ..branch("own-reader", stands, Room::Card)
+    };
+    let mut screen = alone(branch, 288);
+    screen.wait(TO_SEE_IT);
+    screen
+  };
+  assert_eq!(says(&shown(Stands::Merged, 0), "branch"), "own-reader · worktree merged");
+  assert_eq!(says(&shown(Stands::Unchanged, 0), "branch"), "own-reader · worktree");
+  let gone = shown(lost("folder is gone", true), 0);
+  assert_eq!(says(&gone, "branch"), "own-reader · folder is gone Restore");
+  let mut files = shown(Stands::Unchanged, 2);
+  assert_eq!(says(&files, "branch"), "own-reader · worktree 2 files");
+  assert_eq!(
+    files.label("branch"),
+    "Branch own-reader, from main, 2 files not committed"
+  );
+  files.hover("branch");
+  files.wait(REST);
+  assert!(files.shows("2 files not committed"));
+}
+
+#[test]
+fn worktree_names_those_that_go_with_a_chat() {
+  let shown = |many: usize| {
+    let worktrees = (1..=many).map(|number| Deleted {
+      branch: format!("branch-{number}").into(),
+      detail: (number == 2).then(|| "helper “tests”".into()),
+      note: (number == 1).then(|| "merged".into()),
+    });
+    let too = DeletedToo {
+      id: "too".into(),
+      worktrees: worktrees.collect(),
+    };
+    let mut screen = Screen::of((432, 700), move |_| Column::new().id("all").child(too.clone()).into());
+    screen.settle();
+    screen
+  };
+  assert_eq!(
+    says(&shown(1), "all"),
+    "Its worktree is deleted too: branch-1 merged"
+  );
+  let mut five = shown(5);
+  assert_eq!(
+    says(&five, "all"),
+    "Its 5 worktrees are deleted too: branch-1 merged branch-2 · helper “tests” branch-3 Show more · 2"
+  );
+  five.click("too-more");
+  five.settle();
+  assert!(says(&five, "all").ends_with("branch-5 Show less"));
+}
+
+#[test]
+fn worktree_cuts_a_long_branch_before_the_name_of_a_file() {
+  let long = "own-reader-of-the-timetables-of-both-harbours";
+  let shown = |path: &str| {
+    let file = |branch: &str| LostFile {
+      branch: Some(branch.into()),
+      path: path.into(),
+    };
+    let lost = LostFiles {
+      id: "lost".into(),
+      why: Why::NotCommitted,
+      files: Arc::new([file(long), file("winter")]),
+      count: 2,
+    };
+    let mut screen = Screen::of((432, 700), move |_| Column::new().id("all").child(lost.clone()).into());
+    screen.settle();
+    screen
+  };
+  for path in ["src/reader.rs", "tests/fixtures/timetables/two_harbours.rs"] {
+    let mut screen = shown(path);
+    let cut = says(&screen, "lost-0");
+    assert!(cut.starts_with("own-rea") && cut.ends_with(&format!("…: {path}")), "{cut}");
+    assert_eq!(says(&screen, "lost-1"), format!("winter: {path}"));
+    assert_eq!(screen.sticks_out_of("all"), [""; 0]);
+    screen.wait(TO_SEE_IT);
+    screen.hover("lost-0");
+    screen.wait(REST);
+    assert!(screen.shows(&format!("{long}: {path}")), "the tip has all of it");
+  }
 }

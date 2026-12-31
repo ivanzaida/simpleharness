@@ -21,6 +21,7 @@ pub struct Tree {
   pub worktree: Worktree,
   pub stand: Stand,
   pub helper: Option<(ChatId, u32)>,
+  pub made_by: Option<ChatId>,
 }
 
 fn keyed(told: Told) -> Refusal {
@@ -82,7 +83,16 @@ impl World {
       worktree,
       stand: Stand::There(contents),
       helper: helper.map(|helper| (chat, helper)),
+      made_by: None,
     });
+  }
+
+  /// With `worktree_add`: the chat works where it did.
+  pub fn has_made(&mut self, id: WorktreeId, chat: ChatId, contents: Contents) {
+    let own = self.chat(chat).expect("the chat is there").listed.worktree.clone();
+    self.has_worktree(id, chat, None, contents);
+    self.chat_mut(chat).expect("the chat is there").listed.worktree = own;
+    self.tree(id).made_by = Some(chat);
   }
 
   pub(super) fn can_have_worktrees(&self, project: &str) -> Worktrees {
@@ -117,6 +127,7 @@ impl World {
       worktree,
       stand: Stand::NotMade,
       helper: None,
+      made_by: None,
     });
     Ok(())
   }
@@ -165,7 +176,9 @@ impl World {
       let worktree = chat.listed.worktree.as_ref();
       worktree.is_some_and(|worktree| worktree.id == id)
     });
-    own.map(|chat| chat.listed.id).chain(of_helper).collect()
+    let made_by = self.trees.iter().find(|tree| tree.worktree.id == id);
+    let made_by = made_by.and_then(|tree| tree.made_by);
+    own.map(|chat| chat.listed.id).chain(of_helper).chain(made_by).collect()
   }
 
   pub(super) fn look(&self, id: WorktreeId) -> Result<Look, Refusal> {
@@ -177,6 +190,7 @@ impl World {
       match tree.helper {
         Some((_, helper)) => chat.busy_helper(helper),
         None if tree.worktree.stage == Stage::Making => Some(Busy::Making),
+        None if tree.made_by.is_some() && chat.listed.now == Now::Idle => None,
         None => match (chat.listed.now, chat.shown().commands) {
           (Now::Working, _) => Some(Busy::Working),
           (Now::Waiting, _) => Some(Busy::WaitsForPerson),
@@ -203,7 +217,10 @@ impl World {
       .map(|tree| {
         Ok(WorktreeOfChat {
           helper: tree.helper.map(|(_, helper)| helper),
-          made_by_chat: false,
+          name_of_helper: tree
+            .helper
+            .and_then(|(chat, helper)| name_of_helper(self.chat(chat)?, helper)),
+          made_by_chat: tree.made_by == Some(chat),
           look: self.look(tree.worktree.id)?,
         })
       })

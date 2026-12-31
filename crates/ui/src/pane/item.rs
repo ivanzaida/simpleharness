@@ -86,6 +86,8 @@ pub struct Helper {
   pub number: u32,
   pub name: Arc<str>,
   pub agent: Arc<str>,
+  /// The branch of its own worktree, and empty until that is known.
+  pub worktree: Option<Arc<str>>,
   pub stands: Stands,
   pub lines: Option<Lines>,
   pub goes_on: GoesOn,
@@ -303,17 +305,26 @@ impl Item for Helper {
     let lines = self.lines.filter(|lines| lines.added + lines.removed > 0);
     let lines = lines.filter(|_| room == Room::Pane || works);
     let agent = in_one_line(&self.agent);
-    let read_as = [
-      ("helper", &*name),
-      ("agent", &*agent),
-      ("state", &*self.stands.read_out(words)),
-    ];
+    let worktree = self.worktree.as_deref().filter(|_| room == Room::Card);
+    let worktree = worktree.map(|branch| match branch.is_empty() || is_called_like(&self.name, branch) {
+      true => words.t("details.worktree").to_string(),
+      false => in_one_line(branch),
+    });
+    let state = self.stands.read_out(words);
+    let read_as = [("helper", &*name), ("agent", &*agent), ("state", &*state)];
+    let read_as = match &worktree {
+      Some(worktree) => {
+        let read_as = read_as.into_iter().chain([("worktree", &**worktree)]);
+        words.t_args("pane.helper.read_as_in_worktree", read_as)
+      }
+      None => words.t_args("pane.helper.read_as", read_as),
+    };
     Says {
       symbol: words::agent_symbol(&self.agent),
-      read_as: Some(words.t_args("pane.helper.read_as", read_as)),
+      read_as: Some(read_as),
       name,
       is_code: false,
-      detail: from_the_left(agent),
+      detail: from_the_left(worktree.unwrap_or(agent)),
       whole,
       is_whole_code: false,
       said: None,
@@ -383,6 +394,19 @@ impl Item for Task {
       goes_on_with: None,
     }
   }
+}
+
+/// A branch has only small letters, digits and hyphens, so that of “error texts” is `error-texts`.
+fn is_called_like(helper: &str, branch: &str) -> bool {
+  let words = |name: &str| {
+    let name = name.to_lowercase();
+    let words = name.split(|letter: char| !letter.is_alphanumeric());
+    words
+      .filter(|word| !word.is_empty())
+      .map(str::to_owned)
+      .collect::<Vec<_>>()
+  };
+  words(helper) == words(branch)
 }
 
 fn named(text: &str) -> (String, Option<String>) {
