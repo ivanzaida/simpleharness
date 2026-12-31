@@ -1375,6 +1375,47 @@ async fn practice_gives_two_tasks_away_at_once() {
 }
 
 #[tokio::test]
+async fn practice_says_which_of_two_helpers_still_works_when_it_is_steered() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let first = steered_pair(&mut chatting, "import", "times").await;
+  assert!(
+    first.ends_with("1 of 2 are done with it: `import` is done, `times` still works."),
+    "{first}"
+  );
+  // The end of `times` wakes the agent.
+  chatting.turns += 1;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let second = steered_pair(&mut chatting, "import 2", "times 2").await;
+  assert!(
+    second.ends_with("1 of 2 are done with it: `import 2` is done, `times 2` still works."),
+    "{second}"
+  );
+}
+
+fn is_over(screen: &Screen, chat: ChatId, name: &str) -> bool {
+  let open = &screen.open[&chat];
+  let helper = helped(open).into_iter().find_map(|news| match news.what {
+    HelperNews::Begun { name: its, .. } if its == name => Some(news.helper),
+    _ => None,
+  });
+  helper.is_some_and(|helper| end_of(open, helper).is_some())
+}
+
+async fn steered_pair(chatting: &mut Chatting, first: &str, second: &str) -> String {
+  let (chat, account) = (chatting.chat, chatting.account.clone());
+  chatting.say("pair").await;
+  chatting.screen.until(|screen| is_over(screen, chat, first)).await;
+  chatting
+    .screen
+    .done(screen::steer(chat, &account, "Leave out the README."))
+    .await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert!(!is_over(&chatting.screen, chat, second));
+  chatting.text()
+}
+
+#[tokio::test]
 async fn practice_has_its_work_reviewed_by_one_that_only_reads() {
   let practice = Practice::new().await;
   let mut chatting = practice.chat(Some(Mode::Write)).await;
@@ -2178,6 +2219,7 @@ async fn practice_commits_in_a_worktree_and_asks_for_the_project() {
     project: chatting.project.to_str().unwrap().into(),
     mode: Some(Mode::Write),
     from: None,
+    servers: Default::default(),
   };
   let Ok(Reply::Begun(chat)) = chatting.screen.ask(begin).await else {
     panic!("it is a repository")

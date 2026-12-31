@@ -54,6 +54,11 @@ pub trait Service: Send + Sync + 'static {
   fn ends_with_its_windows(&self) -> bool {
     false
   }
+
+  /// Cuts off the windows that are there, whatever works. They come back to whoever serves next.
+  fn hands_over(&self) -> bool {
+    false
+  }
 }
 
 pub struct Window<T: Talk> {
@@ -254,6 +259,10 @@ impl<S: Service> Host<S> {
 
   pub fn ends_with_its_windows(&self) -> bool {
     self.service.ends_with_its_windows()
+  }
+
+  pub fn hands_over(&self) -> bool {
+    self.service.hands_over()
   }
 
   /// If this is true, the runner has to end: no ask is answered from now on.

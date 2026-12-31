@@ -8,14 +8,17 @@ use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_link::data_folder::{can_be_chosen, is_missing};
 use simpleharness_link::told::Told;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::notice::{failed, working};
 use simpleharness_ui::theme::Space;
 
+use crate::chat::comes::{comes, moves_for_the_reader};
 use crate::crashed::{AsksToReport, AsksToReportProps, Crashed};
 use crate::desk::Desk;
+use crate::errand::Errand;
 use crate::known::{Connection, OpenChat};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -102,11 +105,13 @@ impl Component for RunnerLine {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let crash = asks_or_crashed(ctx, &self.desk);
+    let stands = notice(ctx, self.stands.get(), "closing.runner_again");
+    let moves = moves_for_the_reader(&ctx.props::<RunnerLineProps>().chat);
     Column::new()
       .width(ALL)
-      .spacing(Space::Sm)
-      .with_children(asks_or_crashed(ctx, &self.desk))
-      .with_children(notice(ctx, self.stands.get(), "closing.runner_again"))
+      .child(comes("crash", crash, moves))
+      .child(comes("stands", stands, moves))
   }
 }
 
@@ -154,6 +159,7 @@ struct FailedProps {
 
 struct Failed {
   desk: Desk,
+  choosing: Errand,
   button: ElementRef,
 }
 
@@ -163,6 +169,7 @@ impl Component for Failed {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       desk: Desk::of(ctx),
+      choosing: Errand::default(),
       button: ElementRef::new(),
     }
   }
@@ -175,7 +182,28 @@ impl Component for Failed {
       .ref_element(self.button.clone())
       .loading(is_tried_again)
       .on_click(move |_| desk.known.try_again());
-    failed(ctx, &words.told(&why), [again])
+    let told = words.told(&why);
+    if !can_be_chosen(&why) {
+      return failed(ctx, &told, [again]);
+    }
+    let told = match (self.choosing.refused(), is_missing(&why)) {
+      (Some(refusal), _) => words.told(&refusal.told),
+      (None, true) => words.t_args("storage.missing.what_to_do", [("why", told)]),
+      (None, false) => told,
+    };
+    let (desk, choosing) = (self.desk.clone(), self.choosing.clone());
+    let choose = quiet(&words.t("storage.missing.choose"))
+      .id("runner-choose-folder")
+      .loading(self.choosing.is_busy())
+      .disabled(is_tried_again)
+      .on_click(
+        self
+          .desk
+          .keys
+          .presses()
+          .once("runner-choose-folder", move || chooses(&desk, &choosing)),
+      );
+    failed(ctx, &told, [choose, again])
   }
 
   fn on_unmounted(&self) {
@@ -185,4 +213,15 @@ impl Component for Failed {
       self.desk.places.to_message_box();
     }
   }
+}
+
+fn chooses(desk: &Desk, choosing: &Errand) {
+  let own = desk.clone();
+  let choose = async move {
+    match own.outside.folder("", &own.window).await {
+      Some(folder) => own.known.works_in(folder).await,
+      None => Ok(()),
+    }
+  };
+  choosing.run(desk, choose, |()| {});
 }

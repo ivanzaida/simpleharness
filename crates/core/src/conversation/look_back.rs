@@ -134,7 +134,7 @@ impl LookBack {
         if found.count == search.most_counted {
           break;
         }
-        let mut said = told::said(look, chat, nth + 1, place, of.is_some())?;
+        let mut said = told::said(look, chat, nth + 1, place, of.is_some(), &cover)?;
         if !search.words.are_all_in(&said.words()) {
           continue;
         }
@@ -165,7 +165,7 @@ impl LookBack {
       let (mut said, mut size) = (Vec::new(), 0);
       let wanted = places.iter().enumerate().take(to.unwrap_or(usize::MAX)).skip(from - 1);
       for (nth, place) in wanted {
-        let mut one = told::said(look, chat, nth + 1, place, of.is_some())?;
+        let mut one = told::said(look, chat, nth + 1, place, of.is_some(), &cover)?;
         one.cover(&cover);
         size += one.parts.iter().map(|part| part.text.len()).sum::<usize>();
         said.push(one);

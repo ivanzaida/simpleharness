@@ -228,6 +228,29 @@ async fn conversation_message_waits_until_the_turn_is_done() {
 }
 
 #[tokio::test]
+async fn conversation_list_hears_at_once_of_a_message_that_has_to_wait() {
+  let runner = Runner::new().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let chat = runner.chat().await;
+  let go = CancellationToken::new();
+  let agent = Script::new([until(&go, vec![text("One.")]), answers("Two.")]);
+  chat.say(message("One?"), by("Codex", &agent)).await.unwrap();
+  let id = chat.id();
+  sidebar
+    .see(id, |chat| chat.now == Now::Working && chat.title == "One?")
+    .await;
+  let first = sidebar.chats[&id].written;
+  clock_moves_on();
+  waits(&chat, "Two?", "Codex").await;
+  sidebar.see(id, |chat| chat.written > first).await;
+  let second = sidebar.chats[&id].written;
+  go.cancel();
+  begins_next(&chat, by("Codex", &agent)).await;
+  sidebar.see(id, |chat| chat.now == Now::Idle).await;
+  assert_eq!(sidebar.chats[&id].written, second);
+}
+
+#[tokio::test]
 async fn conversation_list_says_that_a_turn_is_over_also_if_the_next_one_follows_at_once() {
   let runner = Runner::new().await;
   let mut sidebar = Sidebar::new(&runner.chats).await;
@@ -292,7 +315,8 @@ async fn conversation_list_names_a_helper_that_goes_on_after_its_turn() {
 
   go.cancel();
   sidebar.see(chat.id(), |chat| chat.over_before > begun).await;
-  assert_eq!(sidebar.chats[&chat.id()].still_open, [begun]);
+  let listed = &sidebar.chats[&chat.id()];
+  assert_eq!(listed.still_open, [begun]);
   assert_eq!((chat.turn_of(&who()), chat.turn_of(helper)), (None, Some(begun)));
   chat.helped().send(ends).await.unwrap();
   sidebar.see(chat.id(), |chat| chat.still_open.is_empty()).await;
@@ -462,6 +486,47 @@ async fn conversation_message_that_is_sent_now_is_the_next_one() {
   shown.until_ended(3).await;
   assert!(!chat.is_answering(), "the others wait for the person");
   assert!(!chat.send_now(4711).unwrap());
+}
+
+#[tokio::test]
+async fn conversation_messages_sent_before_a_turn_begins_go_in_that_order() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([hangs(vec![]), answers("A."), answers("B."), answers("C.")]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  for words in ["X", "B", "A"] {
+    waits(&chat, words, "Codex").await;
+  }
+  in_time(chat.stop()).await;
+  shown
+    .until_waiting(&[("X", NOT_SENT), ("B", NOT_SENT), ("A", NOT_SENT)])
+    .await;
+  let [a, b] = ["A", "B"].map(|words| shown.number(words));
+  assert!(chat.send_now(a).unwrap());
+  assert!(!chat.send_now(b).unwrap(), "the first of them begins the turn");
+  assert!(!chat.send_now(b).unwrap(), "pressed twice, it stays behind");
+  chat.wait_first(message("C"), begun_by("Codex"), None).await.unwrap();
+  shown
+    .until_waiting(&[
+      ("A", Goes::Now),
+      ("B", after("Codex")),
+      ("X", NOT_SENT),
+      ("C", after("Codex")),
+    ])
+    .await;
+  assert!(!chat.send_now(shown.number("X")).unwrap());
+  let line = [
+    ("A", Goes::Now),
+    ("B", after("Codex")),
+    ("C", after("Codex")),
+    ("X", after("Codex")),
+  ];
+  shown.until_waiting(&line).await;
+  for (turn, number) in [(2, a), (3, b)] {
+    assert_eq!(begins_next(&chat, by("Codex", &agent)).await, number);
+    shown.until_ended(turn).await;
+  }
 }
 
 #[tokio::test]
@@ -762,4 +827,51 @@ async fn conversation_shows_a_slow_window_no_message_twice() {
   }
   assert_eq!(left, [2, 1, 0]);
   shown.until_ended(4).await;
+}
+
+#[tokio::test]
+async fn conversation_list_names_the_agent_whose_turn_runs_and_then_the_next_one() {
+  let runner = Runner::new().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let chat = runner.chat().await;
+  let go = [CancellationToken::new(), CancellationToken::new()];
+  let codex = Script::new([until(&go[0], vec![text("One.")])]);
+  let claude = Script::new([until(&go[1], vec![text("Two.")])]);
+  let names = |chat: &Listed| chat.agent_at_work.clone();
+  sidebar.see_all(&runner).await;
+  assert_eq!(names(&sidebar.chats[&chat.id()]), None);
+
+  chat.say(message("One?"), by("Codex", &codex)).await.unwrap();
+  waits(&chat, "Two?", "Claude Code").await;
+  sidebar.see(chat.id(), |chat| chat.now == Now::Working).await;
+  assert_eq!(
+    names(&sidebar.chats[&chat.id()]).as_deref(),
+    Some("Codex"),
+    "the other one only waits"
+  );
+
+  go[0].cancel();
+  begins_next(&chat, by("Claude Code", &claude)).await;
+  sidebar
+    .see(chat.id(), |chat| chat.agent_at_work.as_deref() == Some("Claude Code"))
+    .await;
+  go[1].cancel();
+  sidebar.see(chat.id(), |chat| chat.now == Now::Idle).await;
+  assert_eq!(names(&sidebar.chats[&chat.id()]), None);
+}
+
+#[tokio::test]
+async fn conversation_list_names_the_agent_that_compacts_a_chat_of_another_one() {
+  let runner = Runner::new().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let mut window = Window::new(runner.chat().await, 0);
+  window.ask("One?", by("Codex", &Script::new([answers("One.")]))).await;
+  let claude = Script::new([hangs(vec![text("1. The")])]);
+  let chat = window.chat.clone();
+  chat.compact(String::new(), by("Claude Code", &claude)).await.unwrap();
+  sidebar
+    .see(chat.id(), |chat| chat.agent_at_work.as_deref() == Some("Claude Code"))
+    .await;
+  in_time(chat.stop()).await;
+  sidebar.see(chat.id(), |chat| chat.agent_at_work.is_none()).await;
 }

@@ -21,7 +21,7 @@ use super::approval::{Approval, Grant, Mode, Need, NotAllowed, Request, Verdict}
 use super::change::{Changes, FileChange, Ready};
 use super::changing::{Changing, door_of};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
-use super::path::{Place, Workspace, holds_keys, plain, shortened};
+use super::path::{OwnData, Place, Workspace, holds_keys, plain, shortened};
 use super::steered::Steered;
 use super::tool::{Act, Actions, Answer, Call, Plan, Shelf, Tool, Work};
 use super::written::{Writer, Written};
@@ -42,7 +42,7 @@ pub struct Setup {
   pub workspace: PathBuf,
   pub trusted: Vec<PathBuf>,
   /// The runner's own data, which is never a part of the workspace.
-  pub data: Option<PathBuf>,
+  pub data: Option<OwnData>,
   pub mode: Mode,
   pub log: ToolLog,
   pub questions: Questions,
@@ -89,7 +89,7 @@ impl Desk {
   pub fn open(setup: Setup) -> io::Result<Arc<Self>> {
     let working = TaskTracker::new();
     working.close();
-    let workspace = Workspace::open(&setup.workspace, &setup.trusted, setup.data.as_deref())?;
+    let workspace = Workspace::open(&setup.workspace, &setup.trusted, setup.data.as_ref())?;
     Ok(Arc::new(Self {
       changing_folder: door_of(workspace.root()),
       workspace,
@@ -495,6 +495,9 @@ impl Inner {
     let tools = self.tools();
     if let Some(tool) = tools.iter().find(|tool| tool.definition().name == name) {
       return Ok(tool.clone());
+    }
+    if let Some(why) = self.shelves.iter().find_map(|shelf| shelf.why_not(name)) {
+      return Err(why);
     }
     let offered = tools.iter().filter(|tool| !tool.on_demand());
     let names: Vec<_> = offered.map(|tool| format!("`{}`", tool.definition().name)).collect();

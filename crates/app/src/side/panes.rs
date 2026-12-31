@@ -90,7 +90,11 @@ impl Component for Panes {
         };
         let pane = match &open.pane {
           Pane::Changes { .. } => ctx.mount_keyed::<Changes>("changes", props),
-          Pane::Proposed { question } => ctx.mount_keyed::<Proposed>(&format!("proposed-{question}"), props),
+          Pane::Proposed { question } => {
+            // Questions of two chats can have the same number.
+            let key = format!("proposed-{}-{question}", chat.identity);
+            ctx.mount_keyed::<Proposed>(&key, props)
+          }
           Pane::File { path } => {
             let folder = chat.works_in().unwrap_or_default();
             ctx.mount_keyed::<File>(&format!("file-{path}-of-{folder}"), props)

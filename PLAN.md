@@ -239,6 +239,9 @@ get the same approval check and log. The built-in tools are always on. A server 
   and a chat that begins from it takes it along. "74 tools on" counts what is on there.
 - **On the page MCP servers**, for all chats: those there are, also where it was switched otherwise before, and those that come.
 
+One that is off there and on in a chat is connected for that chat alone, while the chat is open, at work or waits with a planned
+message. An agent that calls a server that is off in its chat is told so.
+
 - On the web (streamable HTTP): an address and any number of headers. A server that needs a sign-in opens it in your
   browser. Its row waits for you there and can be cancelled; once you are signed in, the opened row has "Sign out". For a server
   that wants a client you registered yourself, there are fields for client ID, secret and scopes.
@@ -251,7 +254,8 @@ get the same approval check and log. The built-in tools are always on. A server 
   servers, so an agent is never sent any of these values.
 - Adding a server connects to it at once. If that fails, the dialog stays open and says which value was refused. A server
   that fails later says so in its row, with the end of its output and "Reconnect". Its switch stays, so you can also
-  turn it off.
+  turn it off. The app tries such a server again by itself, five times with longer and longer pauses. "Reconnect" tries it once and
+  says at once what came of it.
 - Removing a server asks first. The question says what is deleted from this computer with it: your sign-in to it, its locked
   values, or both.
 - The servers of Claude Code, Codex and dsh can be imported. When the app opens and has never shown this, it looks what they have, and
@@ -399,15 +403,38 @@ movement stays where it is.
 
 - 100 ms for what goes away, 120 for a line of text that is added, 160 for what opens or folds, 200 for what takes another place or
   for a large part, 240 at the most. No bounce, no overshoot, nothing one after the other. A new target starts from where a thing is now,
-  and no press is lost to a movement.
+  and no press is lost to a movement. The lengths and curves stand in `ui/src/motion.rs` and nowhere else.
+- What opens is `motion::unfolds`: it takes its room in whole pixels of the screen, its content fades in once there is some, and what is
+  higher than the window has the rest below the edge at once. What gets higher by itself is `motion::grows`, a distance that changes with
+  either is `room_above` or `room_beside`, and what is no longer there goes with `folds_away`. Steps, thoughts, plans and the lines about
+  what woke an agent open and fold with them, and their arrow turns. The line at work stays where it is while its thoughts open and fold
+  above it. What is turned round on its way goes on from how high and how bright it is.
+- Numbers that count have digits of even width, so that no line trembles. The words of the line at work pass over into the next ones,
+  whether they are ours or those of the agent.
 - Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.
-- An answer to a question or an approval keeps its place for up to 400 ms, so that the next one comes there and the chat does not go
-  down and up.
+- An answer to a question, a plan or an approval counts at once, but its card keeps its place for up to 400 ms after the press, dimmed.
+  So the next one comes there and the chat does not go down and up, and the line at work comes back only then. The focus goes on to the
+  message box with the press if nothing else is asked, and a card that only stays takes no press.
+- What stands above the message box, a card, the messages that wait, the goal, a refusal or the runner that is gone, opens and folds
+  together with its distance to what is below. A card that gets longer goes to its new height. What a chat has already as it is opened is
+  there at once, and so is all of it for whoever has scrolled up.
 - The pane with a proposed change opens by itself once and stays until the turn is over, you close it or open another one. A further
-  change only changes what is in it.
-- Chats in the sidebar stand in the order in which you last wrote in them, or began them. What an agent does shows in the mark alone,
-  and under the pointer no row changes its place.
-- The message box of a new chat is as wide as that of any other, and glides down as the first message goes.
+  change only changes what is in it, and between two it shows what became of the last one: "by Codex" once it is applied, "not
+  applied" if it was denied or failed. Closed or replaced by you it does not come back in this turn, but the approval opens it.
+  Opened by you it also stays after the turn. For a helper that works on after the turn it stays until the helper is done. What
+  stood there before comes back after it, and a page that an agent opens takes its place once nobody has to decide any more.
+- Chats in the sidebar stand in the order in which you last wrote in them, or began them. A message that waits counts from when you sent
+  it, a planned one of yours once it goes. What agents, helpers and other chats write changes no order: it shows in the mark and in the time
+  beside the chat, which is still that of the last thing that happened there. So a chat can say "now" below one that says "2h".
+- While the pointer is over the list, no chat of any project changes its place, and a chat that has just begun elsewhere comes into the
+  list only once the pointer leaves it. Only one that you open yourself, or that goes, moves the rows then.
+- A chat that takes another place there glides to it with `motion::takes_a_place`, a new one opens its line and one that is gone folds it.
+  A project folds with `motion::unfolds`, and "Show more" and "Show less" go up and down with `motion::reaches`, while the rows that come
+  or go fade with `motion::Fades`. What stands below the view moves at once. What opens or folds above it glides, for it moves what is in
+  view. A project that opens, or shows more, for a chat that you open from elsewhere does so at once: the list scrolls to it.
+- The message box of a new chat is as wide as that of any other, and glides to its place below as the first message goes. The heading
+  fades out, and the message and the line at work fade in behind it. Until then only the box itself says that the message goes.
+- The message box grows at once while one types. Only when a message was sent and it gets lower by more than a line does that take a moment.
 - At once are what one types, another chat or page, tooltips, search, another theme and the size of the window. A dialog is there at
   once, only the dark behind it fades.
 
@@ -444,11 +471,13 @@ What the screens share:
 - First start: without a project there is one thing to do, "Add project". Below it stands a row for each agent, APIs you added
   among them, with what the page Agents says of its first account: its plan, or that it is signed out, with "Sign in". New chat,
   search and the filter are grey until then, and the arrows as long as there is nothing to go back to.
-- Sidebar: new chat, search, then projects with their chats, and Settings at the bottom. A mark shows which chat is
-  working or has finished. An orange dot shows one that waits for you, until you have answered, and one that broke off, until you
-  have looked at it, also if only its helpers were cut off. Of more than ten chats in a project the older ones are behind "Show
-  more". A chat that began with a picture alone is called "New chat" until you say something in it. A small clock stands beside a chat
-  in which messages are planned, and the tip over it says when the next one goes. A message that was missed gives its chat the orange
+- Sidebar: new chat, search, then projects with their chats, and Settings at the bottom. At the end of its line a
+  chat says how long ago you wrote in it, or in place of that what matters more. While an agent works there, that is the symbol of
+  this agent in its colour, in a ring that turns. A blue dot shows a chat that has finished, until you have looked at it. An orange
+  one shows a chat that waits for you, until you have answered, and one that broke off, until you have looked at it, also if only its
+  helpers were cut off. Nothing stands before the name. Of more than ten chats in a project the older ones are behind "Show
+  more". A chat that began with a picture alone is called "New chat" until you say something in it. A small clock stands before that end
+  in a chat in which messages are planned, and the tip over it says when the next one goes. A message that was missed gives its chat the orange
   dot until you have looked at it.
   - A click on a project folds its chats away. Then it shows how many there are and one mark: that a chat needs you, else that one
     is working, else that one has finished. Under the pointer it has a button for a new chat and a menu: new chat, project
@@ -523,8 +552,8 @@ What the screens share:
     right up to its edge. Its scroll bar goes down past the box, and the wheel scrolls it over the box as well, unless the text in the
     box can scroll.
   - Scrolled up, a round button above the message box leads back to the end. While an agent works three dots move in it, in the
-    colour of that agent as in the chat, and else, and always under the mouse, it has an arrow. A blue mark on it says that an answer
-    has come since, until you are at the end.
+    colour of that agent as in the chat, and else, and always under the mouse, it has an arrow. While an agent works the arrow has the
+    colour of the dots. A blue mark on it says that an answer has come since, until you are at the end.
     The dots hop one after the other, as those in the chat do. They stand still where Windows shows no animations.
   - An agent can show a picture of the project or a trusted folder in a reply or a proposed plan with
     `![Desert](design/desert.png)`: as large as one of a message, in its place, its name below it. Several stand in a row, each
@@ -547,7 +576,7 @@ What the screens share:
     Opened, it has each step as a line of its own, a failed one in orange and folded as well. One tool used several times in a row is
     one line there, "3 times". The only step of the line at work, while it runs, is said by that line already: opened, it has its
     command and output right below it, and no line of its own in between.
-  - Never put together are a question, a plan, a helper, a workflow and a background task: each stands alone and divides the
+  - Never put together are a question, a plan, a helper, a pipeline and a background task: each stands alone and divides the
     steps around it.
 - A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
   with the exit code if that was not 0, and the time; or the line that it has printed. A click opens its output. The agent goes on below
@@ -666,11 +695,11 @@ What the screens share:
 - Approval: one row above the message box with what is asked, Deny and Allow. Ctrl+Enter allows once, and for a message to
   another chat the message and its answer; Enter always belongs to the message box.
   - You always see all of it before you allow it: the row grows for what is sent to a server's tool, and an edit opens
-    in the changes pane, its file marked "not applied yet". A long command stands folded to its first two lines and its
-    last line, with a quiet "Show 9 more lines" control between them, so what it does at the end is seen without
-    scrolling. The control opens the lines between; the row takes at most half the window, then its text scrolls while
-    Deny and Allow stay in view. Only of texts of more than 16 MB together the row says how much is left out, and they
-    can be allowed all the same.
+    in the changes pane, its file marked "not applied yet" until the change is made. A long command stands folded to its
+    first two lines and its last line, with a quiet "Show 9 more lines" control between them, so what it does at the end
+    is seen without scrolling. The control opens the lines between; the row takes at most half the window, then its text
+    scrolls while Deny and Allow stay in view. Only of texts of more than 16 MB together the row says how much is left
+    out, and they can be allowed all the same.
   - When a helper asks, the row names it as its list does: "routes · DeepSeek". Questions of several come one at a time, with how many
     wait behind: "2 more wait".
   - The arrow beside Allow names what else you can allow in this chat: exactly this command, this file, this tool, or all
@@ -940,10 +969,27 @@ Each step is one module or more.
      - All that the app keeps, its chats, settings, sign-ins and cache, lies in one folder: `data` beside `simpleharness.exe`. Under
        General, "Storage" says where that is and how much it holds, and "Move" takes it to another folder or drive. Whoever has data in
        `%LOCALAPPDATA%\simpleharness` from before goes on with it there until they move it. On a Mac it stays in Application Support.
-     - A move waits for agents as an update does. All of it is copied and compared, the app opens on the new folder, and only then the
-       old one is deleted. Whatever goes wrong before that, or on Cancel, the app goes on with the old one, which is whole.
+     - A move waits for agents as an update does. Then the app closes and opens again by itself, and shows how far the move is. Nothing
+       is copied before that window has said that it is there, nor while the browser of the app still runs in the old folder. After 15
+       seconds what is left of that browser is ended. Where another program has a profile in the folder, that one is left alone. If the
+       window does not come or something stays, nothing is moved, and the app says so.
+     - All of it is copied and compared, and the app closes and opens on the new folder. Meanwhile nothing is written into a database.
+       The old folder is deleted last: once a runner has opened the new database and found it to be the one that was copied. If it is
+       missing or another one, on Cancel and whatever else goes wrong before that, the app goes on with the old folder, which is whole.
+     - What was half copied is cleared away. But if the app goes back after all was in its place, nothing in the new folder is deleted
+       any more, for the database there can be somebody else's. The app says that something was left there, with the path.
+     - A folder that has something in it gets one of its own inside, `simpleharness\data`, and the whole path is shown first. One on a
+       network drive, in the present folder, with the data of another copy, without room or without the right to write is refused, and
+       so is one on a drive that keeps nobody out, such as a stick with exFAT. The folder is open only to the person, Windows and its
+       administrators, for sign-ins lie in it. An update and a move exclude each other.
+     - The data are never moved into a project of the app, by whatever way the path leads there: agents work in it, and what a move
+       leaves there would be open to them.
+     - Before anything is copied, after the wait, the folder is looked at once more. Only what the move has made itself is ever deleted,
+       and only in the same folder on the same disk: a drive letter can go to another one. What is left of a move on a drive that is
+       away stays closed to agents until it is deleted. Nobody works in the new folder before it is noted that it counts.
      - One small file in `%LOCALAPPDATA%\simpleharness` says where the folder is, so that a new install finds it. If the folder is not
-       there, the app says so and never begins with an empty one instead. Neither an update nor a removal of the app touches it.
+       there, the app says so and never begins with an empty one instead. A folder without a database of the app is taken for none.
+       Neither an update nor a removal of the app touches it.
      - A newer version is said in one quiet place, a line above Settings: "Update to 1.1.0". A press says what is new, with "Later" and
        "Update". Nothing is downloaded before that. If agents work, it names their chats, with "Update when done" and "Stop everything
        and update". The line then says "Downloading", "Updates when all is done" or "1.1.0 wasn't installed".
@@ -1057,7 +1103,7 @@ system has: that of Edge on Windows, WebKit on a Mac. It is drawn on the page `S
   still change, and what is not possible now is grey with the reason.
 
 **Commands of your own in JavaScript**, in `.simpleharness/commands` of a project or of your own folder. They are in the same menu. What
-they can do is one API for all scripts of the app, also for workflows and extensions later: `docs/scripts.md`.
+they can do is one API for all scripts of the app, also for pipelines and extensions later: `docs/scripts.md`.
 
 - Each says in a manifest what it reads, changes and runs, and can do nothing else.
 - Before the first run you see that in our words and allow it, also in Autopilot. One of a project asks again when its code has changed,
@@ -1074,7 +1120,7 @@ they can do is one API for all scripts of the app, also for workflows and extens
 - An agent gives work to up to six helpers at once, each in a worktree if it changes files, and is told when one is done. A helper can
   take a role from `.claude/agents`, and one for a review can change nothing.
 - Stop ends them all. A worktree with work that is committed or merged nowhere is not removed without a word.
-- Agents merge with git, as they do today. Scripts that lead many agents are workflows and stay in version 2.
+- Agents merge with git, as they do today. Scripts that lead many agents are pipelines and stay in version 2.
 
 **Messages between agents:** the agent of one chat writes to that of another, for example to hand over a file or to ask what the other
 one is doing, and an agent and its helpers write to each other while they work. Moved into the first version by the user on
@@ -1190,9 +1236,10 @@ and its helpers is on the page `Worktrees and Helpers`.
 **The next message is suggested**, moved into the first version by the user on 2026-12-28, and drawn as `Next Message Suggested` and in
 `Settings General`.
 
-- After a reply the empty message box shows in grey what you may want to write next. Tab takes it as your text, and nothing is sent by
-  itself. If you write it yourself, what is left of it stays behind your text and Tab adds that; it goes as soon as you write
-  something else, and is back once that is deleted. It is the same for every agent.
+- After a reply the empty message box shows in grey what you may want to write next. Tab takes it as your text, and so does
+  the right arrow at the end of what is written; nothing is sent by itself. If you write it yourself, what is left of it stays behind
+  your text and both add that; it goes as soon as you write something else, and is back once that is deleted. It is the same for
+  every agent.
 - It is asked for with a request of its own that stands in no chat, to the model of the chat, once you have written nothing for five
   seconds after the reply, and only while you have that chat before you. Whoever comes back to a chat within ten minutes after its reply
   gets it then, after five seconds as well. Later the model would read the whole chat anew, so it gets only the end of it.
@@ -1221,19 +1268,19 @@ another computer".
 Six tools: `edit_notebook`, `code_info`, `generate_image`, `run_script`, `remember` and `goal`, see
 `docs/tools.md`.
 
-Workflows: several agents work on one task as a script tells them, as in Claude Code. They are drawn on the page `V2 - Workflows` of
-`designs/harness.pen` and described in `docs/workflows.md`. Each task is a workflow of its own with its own progress, also when two
+Pipelines: several agents work on one task as a script tells them, like the workflows of Claude Code. They are drawn on the page `V2 - Pipelines` of
+`designs/harness.pen` and described in `docs/pipelines.md`. Each task is a pipeline of its own with its own progress, also when two
 use the same script; agents are grouped only within one task. Their scripts are kept on your PC for every project or in one project.
 
 Skills in the window: a list of those on your PC and in a project, and copying one from one place to the other. It is drawn on the page
-`V2 - Workflows` too. Agents find both kinds already, see `docs/tools/skills.md`.
+`V2 - Pipelines` too. Agents find both kinds already, see `docs/tools/skills.md`.
 
-A folder of our own, `.simpleharness`, for skills and workflows. Then agents use only what is in there. What a project or your PC has in
-`.claude`, `.agents` and `.codex` is imported, and the window asks again when it changes there, see `docs/workflows.md`. Until then
+A folder of our own, `.simpleharness`, for skills and pipelines. Then agents use only what is in there. What a project or your PC has in
+`.claude`, `.agents` and `.codex` is imported, and the window asks again when it changes there, see `docs/pipelines.md`. Until then
 skills are read from those folders directly.
 
 Denser settings: one line for each account, server, mode and switch, and less space between them. They are drawn on the page
-`V2 - Settings v2`, the pages of a project on `V2 - Workflows`. The first version is built as on the page `Settings`. What no longer
+`V2 - Settings v2`, the pages of a project on `V2 - Pipelines`. The first version is built as on the page `Settings`. What no longer
 has a line of its own, the version of an agent and the address of an API, stands at the top of the menu of the account, and there you
 edit the API. The name of an API or an account that is too long is cut, and shown whole while the pointer rests on it. Where a state
 and a model do not both fit, the plan is left out first, then the end of the state is cut, then the model. The time until which an
@@ -1241,12 +1288,12 @@ account is at its limit is never cut.
 
 Usage of every account in a chat, and its tokens. Both are cards beside the chat, drawn on the page `V2 - Usage`.
 
-- Usage has every account that worked in the chat, also for its helpers and workflows. Folded, it names the one nearest its limit, with
+- Usage has every account that worked in the chat, also for its helpers and pipelines. Folded, it names the one nearest its limit, with
   the sign of its agent. Opened, each account is one line with its fullest limit or what is left of its money. The account in the
   message box shows all its limits, the others at a click. What stops work comes first, then what is nearly used up. After four
   accounts stands "Show more". A chat with one account has the card of the first version.
-- Tokens says how many went to this chat, sent and received, with those of helpers and workflows. Opened, it says who used them: each
-  agent of the chat, each helper and each run of a workflow, the most first. A helper and a workflow open their pane. What was read
+- Tokens says how many went to this chat, sent and received, with those of helpers and pipelines. Opened, it says who used them: each
+  agent of the chat, each helper and each run of a pipeline, the most first. A helper and a pipeline open their pane. What was read
   again from the cache is a part of the sum and has a line of its own, "Of these from the cache". Where an agent does not say what it
   used, there stands "not known", and the sum is "over 610k".
 - The settings have a second view beside the limits, "Tokens", of all chats together, drawn as `Tokens Filtered`: what was sent new, what

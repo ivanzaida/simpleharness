@@ -15,7 +15,7 @@ use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
 use crate::known::{Known, OpenChat, lock};
-use crate::place::{Pane, Places, Side};
+use crate::place::{ChatHere, Pane, Places, Side};
 use crate::web::agent::hands::{Because, Hands, Over, REST, Shared, UserNow};
 use crate::web::agent::trace::site_of;
 use crate::web::keyboard::{Keyboard, Part};
@@ -303,6 +303,13 @@ impl OfChat {
       goes_with_its_chat: OnceLock::new(),
       _follows_the_turns: follows(own.clone()),
     })
+  }
+
+  fn here(&self) -> ChatHere {
+    ChatHere {
+      identity: self.identity,
+      number: self.number.get_untracked(),
+    }
   }
 
   /// A question about closing is only about the page in front. Whoever turns to another one does not want to close it now.
@@ -868,6 +875,11 @@ impl Pages {
   pub fn end_the_browser(&self) {
     self.0.web.ends();
   }
+
+  pub fn begin_again(&self) {
+    self.0.web.begins_again();
+    self.0.is_over.send_replace(false);
+  }
 }
 
 fn what_is_over(listed: &Option<Arc<Shown>>) -> Over {
@@ -1074,7 +1086,7 @@ impl Pages {
     // A turn that has ended while it had no tab has let go of the others only.
     hands.are_over(&own.listed.with_untracked(what_is_over));
     self.looks_who_is_there();
-    self.0.side.opens_by_itself(own.identity, Pane::Browser);
+    self.0.side.opens_by_itself(own.here(), Pane::Browser);
     page_number
   }
 
@@ -1089,7 +1101,7 @@ impl Pages {
     }
     let is_in_front = own.change(|open| open.comes_forward_by_itself(tab.number));
     if is_in_front {
-      self.0.side.opens_by_itself(own.identity, Pane::Browser);
+      self.0.side.opens_by_itself(own.here(), Pane::Browser);
     }
     is_in_front
   }
