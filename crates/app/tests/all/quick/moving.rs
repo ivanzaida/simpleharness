@@ -498,4 +498,15 @@ fn measures_of_the_frames_of_what_opens_in_a_long_chat() {
   });
   let scrolls = scrolls.collect();
   says("one scrolls", scrolls);
+  let glides = (0..TIMES).map(|_| {
+    screen.scroll("lines", -100_000_000.0);
+    screen.rest();
+    let mut frames = vec![took(|| screen.click("lines-end"))];
+    frames.extend((0..2 * FRAMES).map(|_| took(|| screen.after(FRAME))));
+    screen.rest();
+    assert!(!screen.is_there("lines-end"));
+    frames
+  });
+  let glides = glides.collect();
+  says("it glides to the end", glides);
 }

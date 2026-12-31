@@ -104,13 +104,20 @@ fn faded(passed: Duration, lasts: Duration) -> f32 {
   STANDARD.evaluate((passed.as_secs_f64() / lasts.as_secs_f64()).min(1.0)) as f32
 }
 
-/// How much of what was left after `before` is still left after `passed`, so that an end that moves meanwhile is reached in time.
-pub fn left_to_the_end(before: Duration, passed: Duration) -> f32 {
-  if passed >= TO_THE_END {
-    return 0.0;
+#[derive(Default)]
+pub struct WayToTheEnd {
+  passed: Duration,
+}
+
+impl WayToTheEnd {
+  /// Which part of what is left now is still left after `time`, so that an end that moves meanwhile is reached in time. None
+  /// once it is there.
+  pub fn passes(&mut self, time: Duration) -> Option<f32> {
+    let left = |passed| 1.0 - faded(passed, TO_THE_END);
+    let before = left(self.passed).max(AS_GOOD_AS_GONE);
+    self.passed += time;
+    (self.passed < TO_THE_END).then(|| (left(self.passed) / before).min(1.0))
   }
-  let left = |passed| 1.0 - faded(passed, TO_THE_END);
-  left(passed) / left(before).max(AS_GOOD_AS_GONE)
 }
 
 pub(crate) fn fades() -> Transition {

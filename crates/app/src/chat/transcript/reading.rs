@@ -8,7 +8,7 @@ use lurq::components::VirtualizedList;
 use lurq::core::{ElementRef, Signal};
 use simpleharness_ui::at_work::AtWork;
 use simpleharness_ui::controls::scrolled::{NEAR, Scrolled, WheelWithin};
-use simpleharness_ui::motion::{Folding, FoldingNow, LEAST, LONGEST, Shown, ShownNow, TO_THE_END, left_to_the_end};
+use simpleharness_ui::motion::{Folding, FoldingNow, LEAST, LONGEST, Shown, ShownNow, WayToTheEnd};
 use simpleharness_ui::signals::set;
 
 use crate::chat::at_work::OpenSteps;
@@ -115,7 +115,7 @@ struct Folded {
 }
 
 struct Glides {
-  passed: Duration,
+  way: WayToTheEnd,
   /// Where the last layout has left it: what has scrolled since then is a person.
   y: f32,
 }
@@ -273,7 +273,7 @@ impl Reading {
     let skipped = (left - scroll.viewport_height()).max(0.0);
     scroll.set_scroll(scroll.scroll_x(), scroll.scroll_y() + skipped);
     kept.glides = Some(Glides {
-      passed: Duration::ZERO,
+      way: WayToTheEnd::default(),
       y: scroll.scroll_y(),
     });
     drop(kept);
@@ -295,15 +295,13 @@ impl Reading {
       kept.glides = None;
       return false;
     }
-    let before = glides.passed;
-    glides.passed += time;
     let left = -self.missing_below();
-    if glides.passed >= TO_THE_END || left <= 0.0 {
+    let Some(still_left) = glides.way.passes(time).filter(|_| left > 0.0) else {
       drop(kept);
       self.to_the_end();
       return false;
-    }
-    scroll.scroll_by(0.0, left * (1.0 - left_to_the_end(before, glides.passed)));
+    };
+    scroll.scroll_by(0.0, left * (1.0 - still_left));
     glides.y = scroll.scroll_y();
     true
   }
