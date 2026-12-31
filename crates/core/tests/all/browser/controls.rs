@@ -360,3 +360,20 @@ async fn live_browser_finds_its_controls_again_in_a_page_that_builds_itself_anew
   );
   assert!(other.contains("2 was button \"More\"."), "{other}");
 }
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_browser_knows_a_number_from_an_error_after_the_page_has_changed() {
+  let page = "<title>Two</title><button>Edit</button><button>Edit</button>";
+  let site = Site::of(&[("/", page), ("/next", "<title>Next</title><button>Save</button>")]).await;
+  let chat = Chat::new(Mode::Write);
+  let several = chat
+    .fails(&(goto(&site, "/") + "await page.click('text=Edit', { timeout: 300 });"))
+    .await;
+  assert!(several.contains("[1 button \"Edit\"]"), "{several}");
+  let other = chat
+    .fails(&(goto(&site, "/next") + "await page.look(); await page.click(1);"))
+    .await;
+  assert!(other.contains("The number 1 is from another page"), "{other}");
+  assert!(other.contains("1 was button \"Edit\"."), "{other}");
+}

@@ -15,7 +15,7 @@ use simpleharness_link::visible::written_out;
 use tokio::time::timeout;
 use url::{Origin, Url};
 
-use super::calls::{Clicking, Given, Hands, LastSeenAt, Looking, State, Waiting, address_of, milliseconds, one_part};
+use super::calls::{Clicking, Given, Hands, LastSeenAt, Limit, Looking, State, Waiting, address_of, milliseconds, one_part};
 use crate::browser::{Button, Choice, Fault, Host, Pressed, Target, is_same_site, says_it_is_here};
 use crate::question::Questions;
 use crate::work::pages::{Asking, Heard, Pages as Windows};
@@ -745,24 +745,32 @@ impl Hands<'_> {
           modifiers,
           timeout,
         } = given.options()?;
-        let is_plain = matches!(button, None | Some(Button::Left)) && modifiers.is_empty() && timeout.is_none();
-        let twice = match click_count {
-          None | Some(1) if is_plain => false,
-          Some(2) if is_plain => true,
-          _ => {
-            return Err(Fault::new(
-              "A page beside the chat is clicked with the left button, once or with `{ clickCount: 2 }`. All else is only \
-               for `page`.",
-            ));
-          }
+        let not_here = match (button, click_count) {
+          (Some(Button::Right), _) => Some("button: \"right\"".into()),
+          (Some(Button::Middle), _) => Some("button: \"middle\"".into()),
+          _ if !modifiers.is_empty() => Some(format!("modifiers: {}", json!(modifiers))),
+          (_, Some(count)) if !matches!(count, 1 | 2) => Some(format!("clickCount: {count}")),
+          _ => None,
         };
-        self.is_done(id, name, Does::Click { on, twice }).await?;
+        if let Some(option) = not_here {
+          return Err(Fault::new(format!(
+            "`{{ {option} }}` is only for `page`. A page beside the chat is clicked with the left button and no key held, \
+             once or with `{{ clickCount: 2 }}`."
+          )));
+        }
+        let does = Does::Click {
+          on,
+          twice: click_count == Some(2),
+          within: within(timeout),
+        };
+        self.is_done(id, name, does).await?;
       }
       "fill" => {
         let on = on(given.target()?)?;
         let text = given.text("text")?;
-        given.options::<Nothing>()?;
-        self.is_done(id, name, Does::Fill { on, text }).await?;
+        let Limit { timeout } = given.options()?;
+        let within = within(timeout);
+        self.is_done(id, name, Does::Fill { on, text, within }).await?;
       }
       "press" => {
         let on = match given.has_two_texts() {
@@ -770,9 +778,10 @@ impl Hands<'_> {
           false => None,
         };
         let keys = given.text("key")?;
-        given.options::<Nothing>()?;
+        let Limit { timeout } = given.options()?;
         Pressed::read(&keys).map_err(Fault::new)?;
-        self.is_done(id, name, Does::Press { on, keys }).await?;
+        let within = within(timeout);
+        self.is_done(id, name, Does::Press { on, keys, within }).await?;
       }
       "selectOption" => {
         let on = on(given.target()?)?;
@@ -783,8 +792,9 @@ impl Hands<'_> {
              and those by their place, are only for `page`.",
           ));
         };
-        given.options::<Nothing>()?;
-        self.is_done(id, name, Does::Choose { on, choice }).await?;
+        let Limit { timeout } = given.options()?;
+        let within = within(timeout);
+        self.is_done(id, name, Does::Choose { on, choice, within }).await?;
       }
       "wheel" => {
         let right: f64 = given.must("way to the right in pixels")?;
@@ -1023,6 +1033,10 @@ impl Hands<'_> {
     }
     all.join("\n\n")
   }
+}
+
+fn within(timeout: Option<f64>) -> Option<u64> {
+  milliseconds(timeout).map(|limit| limit.as_millis() as u64)
 }
 
 fn goes_on_once(person: PersonHas, agent: &str) -> String {

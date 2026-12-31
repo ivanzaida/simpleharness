@@ -154,7 +154,6 @@ pub struct Now {
 #[derive(Deserialize)]
 struct Looked {
   text: String,
-  names: Vec<(u64, String, String)>,
   next: u64,
   #[serde(rename = "isCut")]
   is_cut: bool,
@@ -464,9 +463,16 @@ impl Tab {
       Fault { fault: Fault },
       Good(T),
     }
-    let said = self.ran(call).await?.ok_or_else(|| self.on_its_way())?;
+    let mut said = self.ran(call).await?.ok_or_else(|| self.on_its_way())?;
     if let Some(next) = said["next"].as_u64() {
       self.next_number = self.next_number.max(next);
+    }
+    if let Some(Ok(names)) = said.get_mut("names").map(|names| Vec::deserialize(names.take())) {
+      if self.kinds_and_names.len() > 20_000 {
+        self.kinds_and_names.clear();
+      }
+      let named = |(number, kind, name): (u64, String, String)| (number, (kind, name));
+      self.kinds_and_names.extend(names.into_iter().map(named));
     }
     match Said::<T>::deserialize(said) {
       Ok(Said::Good(good)) => Ok(good),
@@ -628,13 +634,6 @@ impl Tab {
     let target = target.map_or("null, null".into(), |target| self.meant(target));
     let looked: Looked = self.patiently(host, until, &format!("look({target})")).await?;
     self.next_number = looked.next;
-    if self.kinds_and_names.len() > 20_000 {
-      self.kinds_and_names.clear();
-    }
-    let names = looked.names.into_iter();
-    self
-      .kinds_and_names
-      .extend(names.map(|(number, kind, name)| (number, (kind, name))));
     Ok(Look {
       text: looked.text,
       is_cut: looked.is_cut,

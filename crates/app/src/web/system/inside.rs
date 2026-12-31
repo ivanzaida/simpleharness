@@ -158,6 +158,14 @@ impl Inside {
     if let Some(next) = said["next"].as_u64() {
       self.0.next.fetch_max(next, Ordering::Relaxed);
     }
+    if let Some(Ok(new)) = said.get_mut("names").map(|names| Vec::deserialize(names.take())) {
+      let mut names = lock(&self.0.names);
+      if names.len() > MOST_NAMES {
+        names.clear();
+      }
+      let named = |(number, kind, name): (u64, String, String)| (number, (kind, name));
+      names.extend(new.into_iter().map(named));
+    }
     if let Some(Ok(fault)) = said.get("fault").map(Fault::deserialize) {
       return Err(fault.into());
     }
@@ -322,14 +330,7 @@ impl Inside {
 
   async fn looks(&self, of: Option<On>) -> Result<(Said, String), NotDone> {
     let of = of.map_or("null, null".into(), |on| self.meant(&on));
-    let mut looked = self.run(&format!("look({of})")).await?;
-    let mut names = lock(&self.0.names);
-    if names.len() > MOST_NAMES {
-      names.clear();
-    }
-    let new = Vec::<(u64, String, String)>::deserialize(looked.what["names"].take()).unwrap_or_default();
-    names.extend(new.into_iter().map(|(number, kind, name)| (number, (kind, name))));
-    drop(names);
+    let looked = self.run(&format!("look({of})")).await?;
     let text = looked.what["text"].as_str().unwrap_or_default().to_owned();
     Ok((looked, text))
   }

@@ -254,6 +254,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Click {
         on: On::Number(12),
         twice: false,
+        within: None,
       },
     ),
     (
@@ -261,6 +262,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Click {
         on: text("Save"),
         twice: true,
+        within: None,
       },
     ),
     (
@@ -268,6 +270,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Fill {
         on: text("\"Name\""),
         text: "7".into(),
+        within: None,
       },
     ),
     (
@@ -275,6 +278,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Press {
         on: None,
         keys: "Control+a".into(),
+        within: None,
       },
     ),
     (
@@ -282,6 +286,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Press {
         on: Some(On::Number(12)),
         keys: "Enter".into(),
+        within: None,
       },
     ),
     (
@@ -289,6 +294,47 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Choose {
         on: On::Number(15),
         choice: "Blue".into(),
+        within: None,
+      },
+    ),
+    (
+      json!([1, "click", [12, {"button": "left", "timeout": 15_000}]]),
+      Does::Click {
+        on: On::Number(12),
+        twice: false,
+        within: Some(15_000),
+      },
+    ),
+    (
+      json!([1, "fill", [12, "Ada", {"timeout": 15_000}]]),
+      Does::Fill {
+        on: On::Number(12),
+        text: "Ada".into(),
+        within: Some(15_000),
+      },
+    ),
+    (
+      json!([1, "press", ["Enter", {"timeout": 1_500}]]),
+      Does::Press {
+        on: None,
+        keys: "Enter".into(),
+        within: Some(1_500),
+      },
+    ),
+    (
+      json!([1, "press", [12, "Enter", {"timeout": 90_000}]]),
+      Does::Press {
+        on: Some(On::Number(12)),
+        keys: "Enter".into(),
+        within: Some(60_000),
+      },
+    ),
+    (
+      json!([1, "selectOption", [15, "Blue", {"timeout": 0}]]),
+      Does::Choose {
+        on: On::Number(15),
+        choice: "Blue".into(),
+        within: Some(60_000),
       },
     ),
     (
@@ -316,8 +362,8 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
     window.says(asked.call, done(HOME)).await;
   }
   let said = said(calls).await;
-  assert_eq!(said[..8], ["null"; 8]);
-  assert_eq!(said[8..], ["[]", AT_HOME]);
+  assert_eq!(said[..13], ["null"; 13]);
+  assert_eq!(said[13..], ["[]", AT_HOME]);
 }
 
 #[tokio::test]
@@ -328,14 +374,25 @@ async fn browser_pane_says_what_to_do_instead_of_what_is_only_for_hidden_pages()
     (json!([1, "look", ["nav a"]]), ONLY_THESE),
     (json!([1, "waitForSelector", ["#done"]]), ONLY_THESE),
     (json!([1, "screenshot", [1, "main"]]), ONLY_THESE),
-    (json!([1, "click", [1, {"button": "right"}]]), "with the left button"),
-    (json!([1, "click", [1, {"timeout": 100}]]), "with the left button"),
+    (
+      json!([1, "click", [1, {"button": "right", "timeout": 100}]]),
+      "`{ button: \"right\" }` is only for `page`",
+    ),
+    (
+      json!([1, "click", [1, {"modifiers": ["Control"]}]]),
+      "`{ modifiers: [\"Control\"] }` is only for `page`",
+    ),
+    (
+      json!([1, "click", [1, {"clickCount": 3}]]),
+      "`{ clickCount: 3 }` is only for `page`",
+    ),
+    (json!([1, "click", [1, {"force": true}]]), "unknown field `force`"),
     (json!([1, "selectOption", [1, ["Blue", "Red"]]]), "one choice is taken"),
     (json!([1, "selectOption", [1, {"index": 0}]]), "one choice is taken"),
     (json!([1, "press", ["Return"]]), "`Return` is no key"),
     (
-      json!([1, "fill", [1, "a", {"timeout": 100}]]),
-      "unknown field `timeout`",
+      json!([1, "fill", [1, "a", {"force": true}]]),
+      "unknown field `force`, expected `timeout`",
     ),
     (json!([1, "screenshot", [1, {"path": "a.png"}]]), "no file is written"),
     (json!([1, "evaluate", [{"expression": "1"}]]), "is only for `page`"),
