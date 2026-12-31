@@ -63,7 +63,7 @@ The tools live inside the runner, once. The two CLIs reach them through an MCP s
 a token per run; our own loop calls the same functions directly. Every tool call therefore passes one approval check
 and one log, whichever agent made it.
 
-Five crates:
+Six crates:
 
 - `link`: the messages between window and runner, and how they travel.
 - `core`: agents, tools, chats, settings. No UI. Its program is the runner, with one beside it that reads PDFs; a small
@@ -72,6 +72,7 @@ Five crates:
 - `handbook`: a window that shows each component in all its states.
 - `app`: the window itself. It depends on `link` and `ui` and not on `core`, so it cannot reach a file, a program or a key by itself,
   but for the browser in the side pane and for what it draws over other programs while an agent uses them.
+- `ios`: the app on an iPhone, on `ui`, and so far only its look, see "On an iPhone".
 
 ### Window and runner
 
@@ -1456,6 +1457,9 @@ permissions by the app's signature and its name `dev.lurq.simpleharness`, so nei
 
 Not in the first version, and drawn on the pages `iPhone - Components` and `iPhone - Screens`. The app is one more window onto the
 runner of your computer, built with lurq: agents, files and keys stay on the computer.
+
+The crate `ios` has these screens, in the simulator only and with made-up chats. Whatever does nothing in them yet is listed in
+`docs/ios-stubs.md`.
 
 The app connects over the relay, see "Relay". That takes the place of what is said here of the Wi-Fi, of connecting and of notices. It only
 looks at first, and the screens for writing, allowing, answering and planning are what its second step is made from. There is no page in a

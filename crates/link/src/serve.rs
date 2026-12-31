@@ -253,14 +253,17 @@ impl<S: Service> Host<S> {
     self.asks.is_empty() && !self.service.works()
   }
 
+  #[cfg(any(windows, target_os = "macos"))]
   pub fn stays_for(&self) -> Option<String> {
     self.service.stays_for()
   }
 
+  #[cfg(any(windows, target_os = "macos"))]
   pub fn ends_with_its_windows(&self) -> bool {
     self.service.ends_with_its_windows()
   }
 
+  #[cfg(any(windows, target_os = "macos"))]
   pub fn hands_over(&self) -> bool {
     self.service.hands_over()
   }
