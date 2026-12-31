@@ -1,3 +1,5 @@
+mod sliding;
+
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -390,7 +392,9 @@ fn frame_lets_everything_go_in_its_order() {
       sidebar,
       details,
       panes,
+      covers_details,
     } = fit(window, View::Chat, has_sidebar, panes);
+    assert!(!covers_details);
     (sidebar, details, panes)
   };
   for (window, has_sidebar, panes, fits) in [
@@ -414,6 +418,22 @@ fn frame_lets_everything_go_in_its_order() {
       fits,
       "{window} {has_sidebar} {panes:?}"
     );
+  }
+  for (window, has_sidebar, sidebar, covers_details, panes) in [
+    (1064.0, true, false, false, beside(480.0)),
+    (1063.0, true, true, false, over),
+    (900.0, false, true, true, over),
+    (875.0, false, true, false, over),
+    (835.0, true, false, false, over),
+  ] {
+    let expected = Fit {
+      sidebar,
+      details: false,
+      covers_details,
+      panes,
+    };
+    let fits = fit(window, View::Chat, has_sidebar, Panes::OpenedByItself);
+    assert_eq!(fits, expected, "{window} {has_sidebar}");
   }
   let new = |window, panes| fit(window, View::NewChat, true, panes);
   assert_eq!(new(1064.0, Panes::Open).panes, beside(480.0));
@@ -710,12 +730,14 @@ fn frame_lays_over_the_page_what_has_no_place_beside_it() {
   let side = screen.desk.side.clone();
   screen.resize(800, 760);
   screen.settle();
+  screen.hold_still();
   for (button, over) in [
     ("title-bar-sidebar", "sidebar-over"),
     ("title-bar-details", "details-over"),
   ] {
     let opens = |screen: &mut Screen<'_>| {
       screen.click(button);
+      screen.rest();
       screen.settle();
       assert!(screen.is_there(over), "{over}");
       assert_eq!(at(screen, "page"), Some((8.0, 792.0)), "it moves nothing");
@@ -749,6 +771,7 @@ fn frame_lays_over_the_page_what_has_no_place_beside_it() {
   }
   assert!(side.sidebar().get_untracked() && side.details().get_untracked());
 
+  let mut screen = too_narrow(&stage, &Place::Chat(CSV));
   screen.click("title-bar-sidebar");
   screen.settle();
   assert_eq!(screen.label("title-bar-sidebar"), "Hide sidebar");
@@ -1514,7 +1537,7 @@ fn frame_says_below_the_settings_that_the_runner_is_gone() {
   assert!(line.height > 0.0 && screen.shows("Starting it again"));
   screen.picture("frame-settings-without-a-runner");
   assert_eq!(line.width, 800.0);
-  assert_eq!(line.y + line.height, page.y + page.height - 12.0);
+  assert_eq!(line.y + line.height, page.y + page.height - (12.0 - 8.0));
 
   let stage = Stage::new();
   let mut screen = Screen::on(&stage);

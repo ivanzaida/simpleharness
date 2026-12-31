@@ -13,7 +13,7 @@ use simpleharness_link::memory::{About, Background, Memory, SaidBefore, Written}
 use simpleharness_link::question::{PlanReply, ProposedPlan};
 use simpleharness_link::turn::{Helped, HelperNews, Usage};
 use simpleharness_link::visible::written_out;
-use simpleharness_link::woken::Became;
+use simpleharness_link::woken::{Became, OfTask};
 
 use super::changes::Files;
 use super::database::{between, raw, sql};
@@ -212,21 +212,27 @@ pub(super) fn make(look: &Connection, chat: ChatId, parts: Parts, cover: &Cover)
 /// The words for it leave out a part, and half a secret is not found.
 pub(super) fn cover_what_the_app_tells(what: &mut What, cover: &Cover) {
   let hide = |text: &mut String| *text = cover(take(text));
+  let hide_task = |of: &mut OfTask| {
+    hide(&mut of.command);
+    of.lines.iter_mut().for_each(hide);
+    hide(&mut of.printed);
+  };
   match what {
     What::Woken(all) | What::WokenMeanwhile(all) => {
       for of in all {
         match of {
-          Became::Task(of) => {
-            hide(&mut of.command);
-            of.lines.iter_mut().for_each(hide);
-            hide(&mut of.printed);
-          }
+          Became::Task(of) => hide_task(of),
           Became::Helper(of) => hide(&mut of.said),
           Became::Mail(of) => hide(&mut of.text),
           Became::File(_) => {}
         }
       }
     }
+    What::Helped(Helped { what, .. }) => match what {
+      HelperNews::Woken(all) => all.iter_mut().for_each(hide_task),
+      HelperNews::Read(all) => all.iter_mut().for_each(|of| hide(&mut of.text)),
+      _ => {}
+    },
     What::Checked(checked) => hide(&mut checked.said),
     _ => {}
   }

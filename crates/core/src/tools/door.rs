@@ -21,7 +21,7 @@ use super::approval::{Approval, Grant, Mode, Need, NotAllowed, Request, Verdict}
 use super::change::{Changes, FileChange, Ready};
 use super::changing::{Changing, door_of};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
-use super::path::{Place, Workspace, holds_keys, plain, shortened};
+use super::path::{OwnData, Place, Workspace, holds_keys, plain, shortened};
 use super::steered::Steered;
 use super::tool::{Act, Actions, Answer, Call, Plan, Shelf, Tool, Work};
 use super::written::{Writer, Written};
@@ -42,7 +42,7 @@ pub struct Setup {
   pub workspace: PathBuf,
   pub trusted: Vec<PathBuf>,
   /// The runner's own data, which is never a part of the workspace.
-  pub data: Option<PathBuf>,
+  pub data: Option<OwnData>,
   pub mode: Mode,
   pub log: ToolLog,
   pub questions: Questions,
@@ -89,7 +89,7 @@ impl Desk {
   pub fn open(setup: Setup) -> io::Result<Arc<Self>> {
     let working = TaskTracker::new();
     working.close();
-    let workspace = Workspace::open(&setup.workspace, &setup.trusted, setup.data.as_deref())?;
+    let workspace = Workspace::open(&setup.workspace, &setup.trusted, setup.data.as_ref())?;
     Ok(Arc::new(Self {
       changing_folder: door_of(workspace.root()),
       workspace,
@@ -496,6 +496,9 @@ impl Inner {
     if let Some(tool) = tools.iter().find(|tool| tool.definition().name == name) {
       return Ok(tool.clone());
     }
+    if let Some(why) = self.shelves.iter().find_map(|shelf| shelf.why_not(name)) {
+      return Err(why);
+    }
     let offered = tools.iter().filter(|tool| !tool.on_demand());
     let names: Vec<_> = offered.map(|tool| format!("`{}`", tool.definition().name)).collect();
     Err(format!(
@@ -769,6 +772,7 @@ impl Visit {
             let asks = Asks {
               visit: self.clone(),
               call: call.clone(),
+              said_yes: matches!(about.decided, Some(Decided::Person)),
               files_with_keys: Arc::clone(&files_with_keys),
             };
             let work = match act {
@@ -992,6 +996,7 @@ pub(crate) enum Yes {
 pub struct Asks {
   visit: Arc<Visit>,
   call: Arc<ToolCall>,
+  said_yes: bool,
   files_with_keys: Arc<Mutex<BTreeSet<String>>>,
 }
 
@@ -1006,6 +1011,11 @@ impl Asks {
 
   pub fn workspace(&self) -> &Workspace {
     &self.visit.door.desk.workspace
+  }
+
+  /// The person, to the needs of the plan. `false` if they were not asked.
+  pub fn has_said_yes(&self) -> bool {
+    self.said_yes
   }
 
   pub(super) fn hidden(&self) -> &Hidden {

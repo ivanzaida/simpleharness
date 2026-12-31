@@ -9,12 +9,14 @@ use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use simpleharness_link::chat::{Goes, Waiting};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::step::Thought;
+use simpleharness_ui::motion::HoldsStill;
+use simpleharness_ui::step::{PICTURES_REACH, Thought};
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::under_message::HIGH;
 use simpleharness_ui::waiting::Holds;
 
 use super::acts::Standing;
+use super::changes::{Changes, LeavingPlan};
 use super::end::{ToTheEnd, ToTheEndProps};
 use super::reading::Reading;
 use super::row::{BETWEEN_PARTS, LineRow, OnPress, ROW, ROW_OF_A_STEP, RowProps, about, about_text, leads_there};
@@ -28,14 +30,49 @@ use crate::story::{Does, Key, Line, Says, Showed, Thinking, line_of_thought, tho
 
 pub const BELOW_UNREAD: f32 = Space::Sm.px();
 
+/// While a row grows, lurq asks in each frame about every line below it that it has not measured itself. With the height in
+/// the item that takes no lock.
+#[derive(Clone, Copy)]
+pub struct About {
+  content: f32,
+  measured: Option<f32>,
+}
+
+impl From<f32> for About {
+  fn from(content: f32) -> Self {
+    Self {
+      content,
+      measured: None,
+    }
+  }
+}
+
+/// lurq asks about every line that it has not measured whenever one of them comes or changes.
+#[derive(Default)]
+struct Estimates(Vec<(Arc<Line>, f32)>);
+
+impl Estimates {
+  fn of(&mut self, lines: &[Arc<Line>]) -> Vec<f32> {
+    let before = std::mem::take(&mut self.0);
+    let now = lines.iter().enumerate().map(|(at, line)| match before.get(at) {
+      Some((of, about)) if Arc::ptr_eq(of, line) => (line.clone(), *about),
+      _ => (line.clone(), about(&line.says)),
+    });
+    self.0 = now.collect();
+    self.0.iter().map(|(_, about)| *about).collect()
+  }
+}
+
 #[derive(Clone)]
 pub enum Item {
   Line {
     line: Arc<Line>,
     at: usize,
     above: f32,
+    below: f32,
     head: Option<Key>,
     beside: Option<Under>,
+    about: About,
   },
   AtWork {
     above: f32,
@@ -44,14 +81,23 @@ pub enum Item {
   Thought {
     first: u64,
     part: usize,
+    above: f32,
+    below: f32,
     head: Option<Key>,
-    about: f32,
+    about: About,
+  },
+  FoldsAboveTheWork {
+    first: u64,
+    head: Option<Key>,
+    high: f32,
+    below: f32,
   },
   Under {
     above: f32,
     under: Under,
   },
   Unread(Arc<Waiting>, bool, Option<Holds>),
+  LeavingPlan(Arc<LeavingPlan>),
   Bottom(f32),
   RoomBehindTheBox {
     more: f32,
@@ -65,9 +111,13 @@ impl Item {
       Self::Line { line, .. } => Some(line.row()),
       Self::AtWork { .. } => Some(Key::AtWork),
       Self::Thought { first, part, .. } => Some(Key::Thought(*first, *part)),
-      Self::Under { .. } | Self::Unread(..) | Self::Bottom(_) | Self::RoomBehindTheBox { .. } | Self::RoomAbove(_) => {
-        None
-      }
+      Self::FoldsAboveTheWork { .. }
+      | Self::LeavingPlan(_)
+      | Self::Under { .. }
+      | Self::Unread(..)
+      | Self::Bottom(_)
+      | Self::RoomBehindTheBox { .. }
+      | Self::RoomAbove(_) => None,
     }
   }
 
@@ -80,7 +130,12 @@ impl Item {
         of: under.head.key,
         line: None,
       }),
-      Self::Unread(..) | Self::Bottom(_) | Self::RoomBehindTheBox { .. } | Self::RoomAbove(_) => None,
+      Self::FoldsAboveTheWork { head, .. } => head.map(|of| Part { of, line: None }),
+      Self::Unread(..)
+      | Self::LeavingPlan(_)
+      | Self::Bottom(_)
+      | Self::RoomBehindTheBox { .. }
+      | Self::RoomAbove(_) => None,
     }
   }
 
@@ -92,6 +147,8 @@ impl Item {
       Self::Unread(..) => Some(Space::Sm.px()),
       Self::AtWork { .. }
       | Self::Thought { .. }
+      | Self::FoldsAboveTheWork { .. }
+      | Self::LeavingPlan(_)
       | Self::Bottom(_)
       | Self::RoomBehindTheBox { .. }
       | Self::RoomAbove(_) => None,
@@ -103,6 +160,8 @@ impl Item {
       Self::Line { line, .. } => line.row().to_string(),
       Self::AtWork { .. } => Key::AtWork.to_string(),
       Self::Thought { first, part, .. } => Key::Thought(*first, *part).to_string(),
+      Self::FoldsAboveTheWork { first, .. } => format!("folds-{first}"),
+      Self::LeavingPlan(leaves) => format!("leaving-plan-{}", leaves.number),
       Self::Under { under, .. } => under.id(),
       Self::Unread(row, ..) => format!("unread-{}", row.number),
       Self::Bottom(_) => "bottom".to_owned(),
@@ -113,15 +172,30 @@ impl Item {
 
   fn height(&self, reading: &Reading) -> f32 {
     match self {
-      Self::Line { line, above, .. } => {
+      Self::Line {
+        line,
+        above,
+        below,
+        about,
+        ..
+      } => {
         let known = reading.height(line.row());
-        known.unwrap_or_else(|| above + about(&line.says))
+        known.unwrap_or(above + about.content + below)
       }
       Self::AtWork { above, .. } => reading.height(Key::AtWork).unwrap_or(above + ROW),
-      Self::Thought { first, part, about, .. } => {
+      Self::Thought {
+        first,
+        part,
+        above,
+        below,
+        about,
+        ..
+      } => {
         let known = reading.height(Key::Thought(*first, *part));
-        known.unwrap_or_else(|| above_part(*part) + about)
+        known.unwrap_or(above + about.content + below)
       }
+      Self::FoldsAboveTheWork { high, below, .. } => high + below,
+      Self::LeavingPlan(leaves) => leaves.from.high,
       Self::Under { above, .. } => above + HIGH,
       Self::Unread(..) => BETWEEN_BLOCKS + ROW_BELOW,
       Self::Bottom(height) | Self::RoomAbove(height) => *height,
@@ -130,10 +204,90 @@ impl Item {
       }
     }
   }
+
+  fn about(&self, reading: &Reading) -> f32 {
+    match self {
+      Self::Line {
+        above, below, about, ..
+      }
+      | Self::Thought {
+        above, below, about, ..
+      } => about.measured.unwrap_or(above + about.content + below),
+      _ => self.height(reading),
+    }
+  }
+
+  fn has_pictures_that_reach_out(&self) -> bool {
+    matches!(self, Self::Line { line, .. } if matches!(&line.says, Says::Step(step) if step.is_joined))
+  }
+
+  fn are_words(&self) -> bool {
+    matches!(self, Self::Thought { .. } | Self::FoldsAboveTheWork { .. })
+  }
+
+  fn room_below(&mut self) -> Option<&mut f32> {
+    match self {
+      Self::Line { below, .. } | Self::Thought { below, .. } | Self::FoldsAboveTheWork { below, .. } => Some(below),
+      Self::AtWork { .. }
+      | Self::LeavingPlan(_)
+      | Self::Under { .. }
+      | Self::Unread(..)
+      | Self::Bottom(_)
+      | Self::RoomBehindTheBox { .. }
+      | Self::RoomAbove(_) => None,
+    }
+  }
+
+  fn room_above(&mut self) -> Option<&mut f32> {
+    match self {
+      Self::Line { above, .. }
+      | Self::AtWork { above, .. }
+      | Self::Thought { above, .. }
+      | Self::Under { above, .. }
+      | Self::Bottom(above) => Some(above),
+      Self::FoldsAboveTheWork { .. }
+      | Self::LeavingPlan(_)
+      | Self::Unread(..)
+      | Self::RoomBehindTheBox { .. }
+      | Self::RoomAbove(_) => None,
+    }
+  }
+
+  fn is_measured(&mut self, heights: &HashMap<Key, f32>) {
+    let key = self.key();
+    if let Self::Line { about, .. } | Self::Thought { about, .. } = self {
+      about.measured = key.and_then(|key| heights.get(&key).copied());
+    }
+  }
 }
 
 pub fn above_part(part: usize) -> f32 {
   if part == 0 { BETWEEN_PARTS } else { 0.0 }
+}
+
+/// lurq cuts what reaches below its row. All lines have the room, or what follows would move when one with pictures comes
+/// above it. Words that open or fold have it in place of their line, for they begin and end without any height.
+fn has_room_below_the_lines(items: &mut [Item]) {
+  for at in 1..items.len() {
+    let (before, next) = items.split_at_mut(at);
+    let (item, next) = (&mut before[at - 1], &mut next[0]);
+    if next.are_words() && !item.has_pictures_that_reach_out() {
+      continue;
+    }
+    let above = next.room_above().filter(|above| **above >= PICTURES_REACH);
+    if let (Some(below), Some(above)) = (item.room_below(), above) {
+      *below = PICTURES_REACH;
+      *above -= PICTURES_REACH;
+    }
+  }
+}
+
+fn lent_to_the_row_before(items: &[Item], at: usize) -> f32 {
+  let before = at.checked_sub(1).map(|before| &items[before]);
+  match before {
+    Some(Item::Line { below, .. } | Item::Thought { below, .. } | Item::FoldsAboveTheWork { below, .. }) => *below,
+    _ => 0.0,
+  }
 }
 
 /// A row finds its line by itself, so that a further piece of a text is no other list.
@@ -150,6 +304,7 @@ impl PartialEq for Item {
       (Self::Unread(a, asking, held), Self::Unread(b, other, other_held)) => {
         (a, asking, held) == (b, other, other_held)
       }
+      (Self::LeavingPlan(one), Self::LeavingPlan(two)) => Arc::ptr_eq(one, two),
       (Self::Bottom(one), Self::Bottom(two))
       | (Self::RoomAbove(one), Self::RoomAbove(two))
       | (Self::RoomBehindTheBox { more: one }, Self::RoomBehindTheBox { more: two }) => one == two,
@@ -157,6 +312,7 @@ impl PartialEq for Item {
         Self::Line {
           line,
           above,
+          below,
           head,
           beside,
           ..
@@ -164,11 +320,14 @@ impl PartialEq for Item {
         Self::Line {
           line: other,
           above: other_above,
+          below: other_below,
           head: other_head,
           beside: other_beside,
           ..
         },
-      ) => (line.row(), above, head, beside) == (other.row(), other_above, other_head, other_beside),
+      ) => {
+        (line.row(), above, below, head, beside) == (other.row(), other_above, other_below, other_head, other_beside)
+      }
       (
         Self::AtWork { above, head },
         Self::AtWork {
@@ -176,9 +335,24 @@ impl PartialEq for Item {
           head: other_head,
         },
       ) => (above, head) == (other_above, other_head),
-      (Self::Thought { head, .. }, Self::Thought { head: other_head, .. }) => {
-        (self.key(), head) == (other.key(), other_head)
-      }
+      (
+        Self::Thought { above, below, head, .. },
+        Self::Thought {
+          above: other_above,
+          below: other_below,
+          head: other_head,
+          ..
+        },
+      ) => (self.key(), above, below, head) == (other.key(), other_above, other_below, other_head),
+      (
+        Self::FoldsAboveTheWork { first, head, below, .. },
+        Self::FoldsAboveTheWork {
+          first: other,
+          head: other_head,
+          below: other_below,
+          ..
+        },
+      ) => (first, head, below) == (other, other_head, other_below),
       _ => false,
     }
   }
@@ -186,9 +360,9 @@ impl PartialEq for Item {
 
 /// The line at work is as high as what stands under a reply, with the room that is left below each of them.
 const BELOW_THE_WORK: f32 = BETWEEN_BLOCKS - ROW_OF_A_STEP;
-const ABOVE_A_BUTTON: f32 = Space::Xs.px();
+pub const ABOVE_A_BUTTON: f32 = Space::Xs.px();
 
-fn items_of_helper(lines: &[Arc<Line>], works: bool) -> Vec<Item> {
+fn items_of_helper(lines: &[Arc<Line>], abouts: &[f32], works: bool) -> Vec<Item> {
   let rows = lines.iter().enumerate().map(|(at, line)| Item::Line {
     line: line.clone(),
     at,
@@ -196,8 +370,10 @@ fn items_of_helper(lines: &[Arc<Line>], works: bool) -> Vec<Item> {
       Says::End(_) => BETWEEN_PARTS - ABOVE_A_BUTTON,
       _ => BETWEEN_PARTS,
     },
+    below: 0.0,
     head: None,
     beside: None,
+    about: abouts[at].into(),
   });
   let mut items: Vec<_> = rows.collect();
   items.extend(works.then_some(Item::AtWork {
@@ -223,6 +399,7 @@ fn is_the_plan_at_work(line: &Line) -> bool {
 
 struct Stands<'s> {
   live: Option<&'s Thinking>,
+  folds: Option<f32>,
   held: &'s Held,
   beside: &'s [u64],
   at_work: &'s [Arc<Line>],
@@ -234,6 +411,7 @@ struct Stands<'s> {
 /// it while its turn goes on, so that nothing has to move when it comes.
 fn items(
   lines: &[Arc<Line>],
+  abouts: &[f32],
   stands: &Stands,
   is_open: impl Fn(&Thinking) -> bool,
   is_folded: impl Fn(&Line) -> bool,
@@ -244,8 +422,10 @@ fn items(
     let parts = parts.enumerate().map(move |(part, words)| Item::Thought {
       first,
       part,
+      above: above_part(part),
+      below: 0.0,
       head,
-      about: about_text(words),
+      about: about_text(words).into(),
     });
     parts.collect::<Vec<_>>()
   };
@@ -260,8 +440,10 @@ fn items(
         line: line.clone(),
         at: 0,
         above: BETWEEN_PARTS,
+        below: 0.0,
         head,
         beside: None,
+        about: about(&line.says).into(),
       };
       let words = thought_in(line, first).map(|thought| words(thought, head, is_open(thought)));
       (first, [own].into_iter().chain(words.into_iter().flatten()).collect())
@@ -341,8 +523,10 @@ fn items(
         line: line.clone(),
         at,
         above,
+        below: 0.0,
         head,
         beside,
+        about: abouts[at].into(),
       });
     }
     if let Says::Thought(thought) = &line.says {
@@ -373,6 +557,13 @@ fn items(
   items.extend(read.into_iter().flat_map(|(_, items)| items));
   if let Some(live) = stands.live {
     items.extend(words(live, head, is_open(live)));
+    let first = live.first;
+    items.extend(stands.folds.map(|high| Item::FoldsAboveTheWork {
+      first,
+      head,
+      high,
+      below: 0.0,
+    }));
   }
   items.extend(plan);
   // The name of the agent comes above the line, which is not to move for that.
@@ -463,7 +654,12 @@ impl Component for Lines {
     let (desk, of) = (Desk::of(ctx), ctx.props::<TranscriptProps>().clone());
     let reading = reading_of(&of);
     reading.comes_back();
+    reading.hears_frames(ctx);
     ctx.provide(reading.clone());
+    ctx.provide({
+      let (folds, opens) = (reading.clone(), reading.clone());
+      HoldsStill::with(move |button| folds.stays(button, true), move || opens.opens_below())
+    });
     let pointed = Pointed::new(ctx);
     ctx.provide(pointed);
     let standing = Standing::new(ctx, &desk, &of);
@@ -475,8 +671,11 @@ impl Component for Lines {
         ctx.memo(move || of.work().is_some())
       };
       let room_above = reading.room_above().clone();
+      let (estimates, reading) = (Mutex::new(Estimates::default()), reading.clone());
+      let (changes, theme) = (Mutex::new(Changes::default()), ctx.app_ref().theme().clone());
       ctx.memo(move || {
         let (lines, works) = (of.lines(), works.get());
+        let abouts = lock(&estimates).of(&lines);
         let mut items = match of.helper {
           None => {
             thought::hears_changes(&of.chat);
@@ -486,6 +685,9 @@ impl Component for Lines {
             let work = has_any.then(|| of.work()).flatten();
             let stands = Stands {
               live: live.as_ref(),
+              folds: live
+                .as_ref()
+                .and_then(|live| thought::folds_above_the_work(&of.chat, live.first)),
               held: &held,
               beside: &beside,
               at_work: work.as_ref().map_or(&[], |work| &work.made.lines),
@@ -495,6 +697,7 @@ impl Component for Lines {
             let is_folded = |line: &Line| of.chat.fold(line.key).get_untracked() != Fold::Open;
             let mut items = items(
               &lines,
+              &abouts,
               &stands,
               |thought| thought::is_open(&of.chat, thought),
               is_folded,
@@ -511,12 +714,15 @@ impl Component for Lines {
             items.push(Item::RoomBehindTheBox { more });
             items
           }
-          Some(_) => items_of_helper(&lines, works),
+          Some(_) => items_of_helper(&lines, &abouts, works),
         };
+        has_room_below_the_lines(&mut items);
+        lock(&changes).follow(&of.chat, &reading, &theme, &mut items);
         let above = room_above.get();
         if above > 0.0 {
           items.insert(0, Item::RoomAbove(above));
         }
+        reading.heights(|heights| items.iter_mut().for_each(|item| item.is_measured(heights)));
         Arc::new(items)
       })
     };
@@ -576,7 +782,7 @@ impl Component for Lines {
     let list = self
       .reading
       .list(ctx, &items)
-      .estimate_height(move |item| item.height(&estimated))
+      .estimate_height(move |item| item.about(&estimated))
       .width(ALL)
       .flex(1.0)
       .mount_keyed::<LineRow, _, _, _>(Item::name, move |item| RowProps {
@@ -622,8 +828,15 @@ impl Lines {
     let places: HashMap<_, _> = items.iter().enumerate().map(|(at, item)| (item.name(), at)).collect();
     let mut rows = in_view.into_iter().enumerate();
     let left = rows.find_map(|(number, row)| Some((number, *places.get(&row.name)?, row)));
-    let Some((number, at, row)) = left else { return };
-    if number > 0 {
+    let Some((number, at, mut row)) = left else { return };
+    // What one reads stays, and not the edge of its row, which moves with the room that is lent.
+    let was_at = before.iter().position(|item| item.name() == row.name);
+    let lent = was_at.map_or(0.0, |was_at| {
+      lent_to_the_row_before(items, at) - lent_to_the_row_before(&before, was_at)
+    });
+    row.below_the_edge += lent;
+    // Unless lurq is asked to go there, it puts the edge back.
+    if number > 0 || lent != 0.0 {
       let top = items[..at].iter().map(|item| item.height(&self.reading)).sum();
       self.reading.goes_to(&row, top);
     }

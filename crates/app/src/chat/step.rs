@@ -15,13 +15,14 @@ use lurq::node::dimension::Dimension;
 use simpleharness_ui::code::{File, Stands};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::mail;
+use simpleharness_ui::motion::unfolds;
 use simpleharness_ui::output::in_place_of_output;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::sent::{came_back, command, script, sent};
 use simpleharness_ui::step::{self as drawn, State, Word, step};
 use simpleharness_ui::theme::Space;
 
-pub(crate) use self::groups::keep_open;
+pub(crate) use self::groups::{has_any, keep_open};
 use self::helper::{HelperIsAt, HelperIsAtProps};
 use self::in_page::{InPage, is_beside};
 use self::output::{AnsweredProps, Printing, PrintingProps, forget};
@@ -99,13 +100,14 @@ impl Component for StepLine {
     } = ctx.props::<StepLineProps>().clone();
     let line = Arc::new(Mutex::new(line));
     let (element, of_link) = (ElementRef::new(), chat.clone());
-    let reading = ctx.use_context::<Reading>();
+    let (reading, look) = (ctx.use_context::<Reading>(), ctx.app_ref().theme().clone());
     let on_press = {
       let (desk, line, element) = (desk.clone(), line.clone(), element.clone());
       Arc::new(move || {
         let line = now(&line);
         if let Says::Thought(thought) = &line.says {
-          thought::toggle(&chat, thought, reading.as_ref(), &element, nested);
+          let how = (nested, !look.reduced_motion());
+          thought::toggle(&chat, thought, reading.as_ref(), &element, how);
           if nested {
             thought::goes_inside(&chat, &[line]);
           }
@@ -169,11 +171,13 @@ impl Component for StepLine {
       ctx.focus_visible(&self.element);
     }
     if let Says::Thought(thought) = &line.says {
+      let (line, folding) = thought::draw(ctx, &chat, thought, nested, self.on_press.clone());
       return Column::new()
         .width(ALL)
         .overflow_visible()
         .ref_element(self.element.clone())
-        .child(thought::draw(ctx, &chat, thought, nested, self.on_press.clone()));
+        .child(line)
+        .with_children(folding);
     }
     let Says::Step(said) = &line.says else {
       return Column::new();
@@ -282,7 +286,7 @@ impl StepLine {
       };
       in_place_of_output(&format!("{id}-why"), &why)
     });
-    let waits = message.waits.as_ref().map(|waits| {
+    let waits: Option<Element> = message.waits.as_ref().map(|waits| {
       let is_open = waits
         .opens
         .as_ref()
@@ -295,15 +299,27 @@ impl StepLine {
         .on_link(self.on_link.clone())
         .into()
     });
-    let all = [text, why, waits].into_iter().flatten().collect::<Vec<Element>>();
-    (!all.is_empty()).then(|| {
-      let all = Column::new()
+    let read = [text, why].into_iter().flatten().collect::<Vec<Element>>();
+    let read = (!read.is_empty()).then(|| {
+      let read = Column::new()
         .width(ALL)
         .overflow_visible()
         .spacing(Space::Sm)
-        .with_children(all);
-      all.into()
-    })
+        .with_children(read);
+      Element::from(read)
+    });
+    let Some(waits) = waits else { return read };
+    // It is there also while the message is folded, and moves with it.
+    let read = read.map(|read| {
+      Column::new()
+        .width(ALL)
+        .overflow_visible()
+        .padding_bottom(Space::Sm)
+        .child(read)
+        .into()
+    });
+    let all = Column::new().width(ALL).overflow_visible();
+    Some(all.child(unfolds("read", read)).child(waits).into())
   }
 }
 

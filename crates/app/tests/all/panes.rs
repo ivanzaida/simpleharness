@@ -16,7 +16,7 @@ use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Question, Reply as Said, What};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::project::{self, Contents};
-use simpleharness_link::turn::{Step, ToolCall};
+use simpleharness_link::turn::{Ended, Step, ToolCall};
 use simpleharness_link::visible::name_written_out;
 use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 
@@ -645,6 +645,18 @@ fn panes_show_a_proposed_change_as_one() {
 
   let answer = Said::Decision(Decision::Allow { offer: None });
   stage.chat(CSV, |chat| chat.answered(question, answer));
+  screen.settle();
+  assert!(says(&screen, "proposed-file-0").contains("not applied yet"));
+  stage.chat(CSV, |chat| {
+    chat.edits("c3", edited(CSV_RS, 1, 1));
+    chat.gives("c3", "Done.");
+  });
+  screen.settle();
+  assert_eq!(
+    says(&screen, "proposed-file-0"),
+    "csv.rs · src/import, by Claude Code +1 −1"
+  );
+  stage.chat(CSV, |chat| chat.ends(Ended::Done));
   screen.until("it is gone", |screen| !screen.is_there("close-proposed"));
   assert_eq!(shown(&screen), None);
 }
@@ -907,9 +919,10 @@ fn panes_give_the_focus_back_when_what_they_propose_is_answered() {
   assert_eq!(screen.focus().as_deref(), Some("proposed-change"));
   screen.wait(Duration::from_millis(500));
   screen.key("Ctrl+Enter");
-  screen.until("it is gone", |screen| !screen.is_there("close-proposed"));
+  screen.until_gone("approval");
   screen.settle();
-  assert_eq!(asked(&screen), before + 1);
+  assert!(screen.is_there("close-proposed"));
+  assert_eq!(asked(&screen), before + 1, "nothing in the pane hears what they type");
   drop(screen);
 
   let long = change("dist/app.js", None, Some(&"x".repeat(10_000)));
@@ -918,7 +931,7 @@ fn panes_give_the_focus_back_when_what_they_propose_is_answered() {
   let before = asked(&screen);
   opens_the_cut_line(&mut screen, "proposed-change-whole-added-1");
   stage.chat(CSV, |chat| chat.add(What::Withdrawn { question }));
-  screen.until("it is gone", |screen| !screen.is_there("close-proposed"));
+  screen.until("it is withdrawn", |screen| !screen.is_there("approval"));
   screen.settle();
   assert_eq!(asked(&screen), before, "what they type may be meant for something else");
 }

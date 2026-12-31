@@ -33,6 +33,7 @@ pub struct Conversation {
   pub returning: Vec<Returning>,
   pub at: u64,
   helper: Option<u32>,
+  agent: Option<String>,
   open: Open,
   base: u64,
   letters: Vec<Letter>,
@@ -123,14 +124,17 @@ impl Conversation {
         title: title.to_owned(),
         begun: at,
         changed: at,
+        written: at,
         put_away: false,
         mode: Mode::Write,
         now: Now::Idle,
         ended: None,
+        agent_at_work: None,
         over_before: 0,
         still_open: Vec::new(),
         next_planned: None,
         agent_has_planned: false,
+        servers: Default::default(),
         missed: None,
         worktree: None,
       },
@@ -143,6 +147,7 @@ impl Conversation {
       returning: Vec::new(),
       at,
       helper: None,
+      agent: None,
       open: Open::default(),
       base: 0,
       letters: Vec::new(),
@@ -179,6 +184,7 @@ impl Conversation {
     let moved = |time: &mut u64| *time = time.wrapping_add(at).wrapping_sub(before);
     moved(&mut self.listed.begun);
     moved(&mut self.listed.changed);
+    moved(&mut self.listed.written);
     for entry in &mut self.entries {
       moved(&mut entry.at);
       if let Some(Step::Retry { at, .. }) = step_mut(&mut entry.what) {
@@ -209,7 +215,14 @@ impl Conversation {
     let number = self.last().max(self.base) + length;
     self.open.take(number, &what);
     self.listed.now = self.open.now();
+    if let What::Begun(by) | What::Compacts { by, .. } = &what {
+      self.agent = Some(by.agent.clone());
+    }
+    self.listed.agent_at_work = self.agent.clone().filter(|_| self.listed.now != Now::Idle);
     self.listed.changed = self.at;
+    if let What::Said(_) | What::SaidMeanwhile(_) | What::Runs { called: None, .. } = &what {
+      self.listed.written = self.at;
+    }
     if matches!(what, What::Ended(_) | What::Compacted(_)) {
       self.listed.over_before = number;
     }
@@ -284,7 +297,9 @@ impl Conversation {
   }
 
   pub fn has_planned_by_itself(&mut self, what: What, agent: &str, one_of: Option<(u32, u32)>) -> u64 {
+    let written = self.listed.written;
     let number = self.add(what);
+    self.listed.written = written;
     let entry = self.entries.last_mut().expect("it was just added");
     entry.planned_by = Some(PlannedBy {
       agent: agent.to_owned(),
