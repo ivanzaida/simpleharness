@@ -227,8 +227,8 @@ fn quick_200_chats_are_no_more_to_go_through_than_fit_into_the_sidebar() {
 #[test]
 fn quick_a_piece_of_a_reply_renders_that_reply() {
   let writes = |stage: &Stage, _: &mut Screen| stage.chat(CSV, |chat| chat.text(" and goes on"));
-  // lurq renders a `Markdown` twice for each new text.
-  let renders = [("LineRow", 1), ("ReplyText", 1), ("Markdown", 2)];
+  // lurq renders a `Markdown` twice for each new text, and what it grows in with the row.
+  let renders = [("LineRow", 1), ("Growing", 1), ("ReplyText", 1), ("Markdown", 2)];
   both(costs([FEW, MANY], &nothing, &writes), renders, 3, 6);
 }
 
@@ -292,10 +292,10 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   let leaves = |_: &Stage, screen: &mut Screen| screen.open(ROUTES);
   let opens = |_: &Stage, screen: &mut Screen| screen.open(CSV);
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &leaves, &opens));
-  at_most(&cost, 3, 853);
+  at_most(&cost, 3, 857);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 371, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 373, "{cost:?}");
 }
 
 #[test]
@@ -514,7 +514,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
   assert_eq!(cost.renders["LineRow"], 6, "{cost:?}");
   // `StepLine` is there twice, in the app and in `ui`, and draws the line at work as well.
   assert_eq!(cost.renders["StepLine"], 3, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 102, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 103, "{cost:?}");
 
   let opens = |_: &Stage, screen: &mut Screen| screen.click("title-bar-changes");
   for cost in costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens) {

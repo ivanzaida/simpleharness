@@ -425,6 +425,14 @@ movement stays where it is.
   scroll: `motion::HoldsStill`, which what scrolls provides, scrolls along with them in each frame until somebody scrolls. If more rows
   come than have room in view above the button, it goes down, and what stands above them stays. So it is in a chat too, and with a text that
   was only cut, for what one reads stays where it is. At the end of a chat both stay at the end.
+- In a chat the text of an agent uncovers its new lines in 120 ms, and never has more than one line still to uncover, however fast the
+  agent writes. A plan opens in 200 ms from nothing (`grows` with `comes`), its content fades in within that. At the end of the turn a
+  copy of its frame closes where it stood while the line "Plan 5 of 5 done" opens at its place, both in 200 ms, and the line at work
+  fades over what takes its room (`fades_in_place`), in 120, also where that says why the turn broke off. Opened steps fold away in 160 when
+  a text comes or the turn ends, and go on folding if it ends meanwhile. The line at work and the message box stand still in all of this.
+- Another chat takes the place of the one before in one frame. Until it is read, the lines of the one before stay for up to 150 ms and
+  take no press, also if one goes on to a third chat meanwhile. Then the page is empty, and a second after it was opened it says that
+  it waits.
 - Numbers that count have digits of even width, so that no line trembles. The words of the line at work pass over into the next ones,
   whether they are ours or those of the agent.
 - Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.
