@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use lurq::app::component::Component;
@@ -10,7 +11,7 @@ use lurq::node::Element;
 use lurq::ui::{ButtonSize, MenuEntry, MenuItem, MenuKeys};
 use simpleharness_ui::controls::{menu_button, quiet, spinner, tipped};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::menu::{Handle, Line, Menu, WIDTH, choice, item, menu, more, note, search, trouble};
+use simpleharness_ui::menu::{ByKey, Handle, Line, Menu, WIDTH, choice, item, menu, more, note, search, trouble};
 use simpleharness_ui::rows::badge;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Shade, Space};
@@ -85,6 +86,16 @@ fn draw(ctx: &mut Ctx) -> Element {
   ])
 }
 
+fn by_key(key: &'static str, item: MenuItem, can_be: bool) -> ByKey {
+  ByKey {
+    item,
+    key,
+    can_be,
+    keeps_open: false,
+    does: Arc::new(|| {}),
+  }
+}
+
 fn menus(ctx: &mut Ctx) -> Shown {
   component("menu::menu")
     .state(
@@ -92,9 +103,10 @@ fn menus(ctx: &mut Ctx) -> Shown {
       opens(ctx, "chat-menu", "Of a chat", |_, menu, _| {
         menu
           .width(LIST)
-          .items([item("Rename").icon("pencil"), item("Archive").icon("archive")])
+          .by_key(by_key("R", item("Rename").icon("pencil"), true))
+          .by_key(by_key("A", item("Archive").icon("archive"), true))
           .separator()
-          .item(item("Delete").icon("trash-2"))
+          .by_key(by_key("D", item("Delete").icon("trash-2"), true))
       }),
     )
     .state(
@@ -151,12 +163,13 @@ fn items(ctx: &mut Ctx) -> Shown {
     .state(
       "One that cannot be chosen now says why",
       opens(ctx, "working-menu", "Of a chat at work", |_, menu, _| {
+        let archive = item("Archive").icon("archive").unavailable("still working");
         menu
           .width(LIST)
-          .item(item("Rename").icon("pencil"))
-          .item(item("Archive").icon("archive").unavailable("still working"))
+          .by_key(by_key("R", item("Rename").icon("pencil"), true))
+          .by_key(by_key("A", archive, false))
           .separator()
-          .item(item("Delete").icon("trash-2"))
+          .by_key(by_key("D", item("Delete").icon("trash-2"), true))
       }),
     )
     .state(
