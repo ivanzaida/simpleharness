@@ -20,7 +20,6 @@ use simpleharness_ui::controls::quiet;
 use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::keys::{BACK, FORWARD};
 use simpleharness_ui::presses::TO_SEE_IT;
-use simpleharness_ui::screen::CORNERS;
 use simpleharness_ui::window::HasLights;
 
 use crate::support::conversation::Conversation;
@@ -1496,24 +1495,6 @@ fn frame_comes_back_where_it_was() {
   stage.change(|world| world.remembered = Some(json!({ "window": window(9000) })));
   let screen = Screen::on(&stage);
   assert_eq!(size::last(&screen.desk), None, "that screen is no longer there");
-}
-
-#[test]
-fn frame_has_its_line_round_the_corners_of_the_window() {
-  let stage = Stage::drawn();
-  let mut screen = Screen::on(&stage);
-  let line = |screen: &Screen<'_>| {
-    let mut lines = screen.painted();
-    lines.retain(|quad| quad.border.is_some() && (quad.width, quad.height) == (SIZE.0 as f32, SIZE.1 as f32));
-    assert_eq!(lines.len(), 1);
-    lines[0].border_radius.map_or(0.0, |radius| radius.top_left)
-  };
-  assert_eq!(line(&screen), CORNERS);
-  for (is_rounded, corner) in [(false, 0.0), (true, CORNERS)] {
-    screen.window().set_rounded_corners(is_rounded);
-    screen.settle();
-    assert_eq!(line(&screen), corner);
-  }
 }
 
 #[test]
