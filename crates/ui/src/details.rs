@@ -72,6 +72,7 @@ pub fn column(cards: impl IntoIterator<Item = impl Into<Element>>) -> Element {
 struct Drawn {
   beside: Beside,
   scroll: ScrollState,
+  holds: HoldsStill,
 }
 
 impl Component for Drawn {
@@ -80,14 +81,16 @@ impl Component for Drawn {
   fn create(ctx: &mut Ctx) -> Self {
     let scroll = ScrollState::new();
     let holds = HoldsStill::in_scroll(ctx, &scroll);
-    ctx.provide(holds);
+    ctx.provide(holds.clone());
     Self {
       beside: Beside::provide(ctx),
       scroll,
+      holds,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    self.holds.is_followed();
     let above = Space::Md.px() - Space::Sm.px();
     let cards = Column::new()
       .width(ALL)

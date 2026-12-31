@@ -196,6 +196,7 @@ impl<T: Item> Component for ListView<T> {
       refused,
     } = ctx.props::<Shown<T>>().clone();
     self.tells.set(list.on_press);
+    self.holds.is_followed();
     let chosen = list.chosen.as_ref();
     let items = self.places.hold(list.items);
     let at = chosen.and_then(|chosen| items.iter().position(|item| item.key() == *chosen));
