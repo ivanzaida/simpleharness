@@ -772,6 +772,7 @@ impl Visit {
             let asks = Asks {
               visit: self.clone(),
               call: call.clone(),
+              said_yes: matches!(about.decided, Some(Decided::Person)),
               files_with_keys: Arc::clone(&files_with_keys),
             };
             let work = match act {
@@ -995,6 +996,7 @@ pub(crate) enum Yes {
 pub struct Asks {
   visit: Arc<Visit>,
   call: Arc<ToolCall>,
+  said_yes: bool,
   files_with_keys: Arc<Mutex<BTreeSet<String>>>,
 }
 
@@ -1009,6 +1011,11 @@ impl Asks {
 
   pub fn workspace(&self) -> &Workspace {
     &self.visit.door.desk.workspace
+  }
+
+  /// The person, to the needs of the plan. `false` if they were not asked.
+  pub fn has_said_yes(&self) -> bool {
+    self.said_yes
   }
 
   pub(super) fn hidden(&self) -> &Hidden {

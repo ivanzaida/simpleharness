@@ -599,3 +599,93 @@ fn later_message_goes_in_the_mode_that_the_chat_has_then() {
     assert_eq!(calls.count(), 2);
   });
 }
+
+fn plans_every_five_minutes(first: &str, times: u32) -> Say {
+  let when = json!({"action": "plan", "message": "Look.", "at": first, "every": "5 minutes", "times": times});
+  Say::call("schedule", when)
+}
+
+fn nth_time(nth: usize) -> String {
+  let minutes = 9 * 60 + 5 * nth;
+  format!("2026-12-10T{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+#[test]
+fn later_message_planned_in_autopilot_goes_to_its_end_however_long_nobody_says_anything() {
+  goes_to_its_end(Mode::Autopilot);
+}
+
+#[test]
+fn later_message_with_a_yes_goes_to_its_end_however_long_nobody_says_anything() {
+  goes_to_its_end(Mode::Write);
+}
+
+fn goes_to_its_end(mode: Mode) {
+  const TIMES: usize = 42;
+  near(Arc::new(OfSettings), async |near, clock| {
+    let script = [plans_every_five_minutes("09:00", TIMES as u32)];
+    let script = script.into_iter().chain((0..=TIMES).map(|_| Say::text("I see.")));
+    let (mut one, _model, account, project) = near.set_up(script).await;
+    let chat = one.begin(&project, Some(mode)).await;
+    one.open(chat).await;
+    one.say(chat, &account, "Look every five minutes.").await;
+    if mode == Mode::Write {
+      let question = one.until_asked(chat).await;
+      one.allow(chat, question).await;
+    }
+    one.until_ended(chat, 1).await;
+    for nth in 0..TIMES {
+      clock.sleeps_until(&nth_time(nth));
+      one.until_ended(chat, nth + 2).await;
+    }
+    until_planned(&mut one, chat, &[]).await;
+    until_rows(&mut one, chat, &[]).await;
+  });
+}
+
+#[test]
+fn later_message_planned_in_autopilot_in_a_turn_that_began_by_itself_goes_twenty_times() {
+  goes_when_planned_in_a_turn_that_began_by_itself(Mode::Autopilot, 20);
+}
+
+#[test]
+fn later_message_with_a_yes_in_a_turn_that_began_by_itself_goes_to_its_end() {
+  goes_when_planned_in_a_turn_that_began_by_itself(Mode::Write, 25);
+}
+
+fn goes_when_planned_in_a_turn_that_began_by_itself(mode: Mode, goes: usize) {
+  const TIMES: usize = 25;
+  near(Arc::new(OfSettings), async |near, clock| {
+    let first = json!({"action": "plan", "message": "Plan the rest.", "at": "2026-12-09T18:00"});
+    let script = [
+      Say::call("schedule", first),
+      Say::text("Planned."),
+      plans_every_five_minutes("2026-12-10T09:00", TIMES as u32),
+    ];
+    let script = script.into_iter().chain((0..=TIMES).map(|_| Say::text("I see.")));
+    let (mut one, _model, account, project) = near.set_up(script).await;
+    let chat = one.begin(&project, Some(Mode::Autopilot)).await;
+    one.open(chat).await;
+    one.say(chat, &account, "Plan it.").await;
+    one.until_ended(chat, 1).await;
+    one.done(Ask::Mode { chat, mode }).await;
+    clock.sleeps_until("2026-12-09T18:00");
+    if mode == Mode::Write {
+      let question = one.until_asked(chat).await;
+      one.allow(chat, question).await;
+    }
+    one.until_ended(chat, 2).await;
+    for nth in 0..goes {
+      clock.sleeps_until(&nth_time(nth));
+      one.until_ended(chat, nth + 3).await;
+    }
+    if goes < TIMES {
+      clock.sleeps_until(&nth_time(goes));
+      let is_stopped = |one: &Screen| {
+        let mut rows = one.open[&chat].waiting.iter().flatten();
+        rows.any(|row| matches!(&row.goes, Goes::NotSent(Some(why)) if why.told.key == "chat.alone"))
+      };
+      one.until(is_stopped).await;
+    }
+  });
+}

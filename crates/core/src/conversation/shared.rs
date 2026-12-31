@@ -177,6 +177,7 @@ struct Unsaved {
 pub(super) struct Running {
   pub begun: u64,
   pub by: Begun,
+  pub tries_again: bool,
   pub takes_messages: bool,
   pub stop: CancellationToken,
   pub trouble: Option<told::Told>,
@@ -187,6 +188,7 @@ impl Running {
     Self {
       begun,
       by: by.begun(),
+      tries_again: false,
       takes_messages: by.agent.takes_messages(),
       stop,
       trouble: None,

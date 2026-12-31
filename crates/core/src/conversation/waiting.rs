@@ -112,6 +112,11 @@ impl Letter {
   pub fn planned_by(&self) -> Option<PlannedBy> {
     self.planned.as_ref()?.planned_by()
   }
+
+  fn is_of_an_allowed_plan(&self) -> bool {
+    let origin = self.planned.as_ref();
+    origin.is_some_and(|origin| origin.agent.is_some() && origin.is_allowed)
+  }
 }
 
 #[derive(Clone)]
@@ -748,6 +753,7 @@ impl Queue {
   pub fn reason(&self, number: u64) -> Reason {
     match self.find(number).map(|slot| &slot.letter) {
       Some(letter) if letter.script.is_some() => Reason::Script,
+      Some(letter) if letter.is_of_an_allowed_plan() => Reason::AllowedPlan,
       Some(letter) if letter.planned_by().is_some() => Reason::Plan,
       _ => Reason::Person,
     }
@@ -1154,6 +1160,7 @@ impl Shared {
   }
 
   /// What stands behind it waited for its turn, and does not go either. One that was planned held nobody up: all the others go.
+  /// So they do behind one that only came too often without the person, for that need not hold for them.
   pub fn cannot_go(&self, number: u64, why: Refusal) -> bool {
     self.change(|state| {
       let is_next = state.follows && state.queue.next() == Some(number);
@@ -1162,7 +1169,8 @@ impl Shared {
           .queue
           .find(number)
           .is_some_and(|slot| slot.letter.planned.is_some());
-        if !was_planned {
+        let came_too_often = state.is_enough_by_itself() && !state.alone.lets(state.queue.reason(number));
+        if !was_planned && !came_too_often {
           state.hold_back();
         }
         state.change_queue(|queue| {
