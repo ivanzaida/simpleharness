@@ -897,6 +897,7 @@ fn stage_answers_before_it_tells() {
   let begin = Ask::Begin {
     project: FERRY_TIMES.to_owned(),
     mode: Some(Mode::Read),
+    servers: Default::default(),
   };
   assert_eq!(line.asks(begin), ["answer", "chat 2"]);
   assert_eq!(line.asks(open(0, 1)), ["answer", "1: tasks", "1: changes"]);
@@ -1360,6 +1361,7 @@ fn stage_gives_nothing_twice() {
   let begin = || Ask::Begin {
     project: FERRY_TIMES.to_owned(),
     mode: None,
+    servers: Default::default(),
   };
   assert_eq!(line.answer(begin()), Ok(Reply::Begun(2)));
   line.asks(Ask::Delete(2));

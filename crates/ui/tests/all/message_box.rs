@@ -1647,6 +1647,36 @@ fn message_box_suggests_in_grey_and_tab_takes_it() {
 }
 
 #[test]
+fn message_box_takes_a_suggestion_with_the_right_arrow_only_from_the_end_of_the_text() {
+  for written in ["", "Commit"] {
+    let draft = suggesting(0);
+    let mut screen = draft.screen();
+    screen.click("message-text");
+    screen.write(written);
+    screen.settle();
+    for key in ["Shift+ArrowRight", "Ctrl+ArrowRight"] {
+      screen.key(key);
+      screen.settle();
+      assert_eq!(draft.written(), written, "{key}");
+    }
+    if !written.is_empty() {
+      screen.key("ArrowLeft");
+      screen.key("ArrowRight");
+      screen.settle();
+      assert_eq!(draft.written(), written, "it only leads to the end");
+      screen.key("Ctrl+A");
+      screen.key("ArrowRight");
+      screen.settle();
+      assert_eq!(draft.written(), written, "it only lets go of what is selected");
+    }
+    screen.key("ArrowRight");
+    screen.settle();
+    assert_eq!(draft.written(), SUGGESTED);
+    assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  }
+}
+
+#[test]
 fn message_box_gives_a_suggestion_back_with_ctrl_z() {
   let draft = suggesting(0);
   let mut screen = draft.screen();

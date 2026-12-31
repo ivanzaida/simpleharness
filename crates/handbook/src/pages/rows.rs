@@ -305,6 +305,7 @@ fn chat(id: &str, name: &str, age: &str, mark: Option<Mark>, more: Element) -> C
     id: id.into(),
     name: name.to_owned(),
     mark,
+    agent: None,
     next_message: None,
     age: age.to_owned(),
     is_selected: false,
@@ -354,7 +355,20 @@ fn chats(ctx: &mut Ctx) -> Shown {
     chat(id, name, age, mark, more)
   };
   let csv = "Last CSV row missing";
-  let works = chat("chat-works", csv, "now", Some(Mark::Works));
+  let works = [
+    ("Claude Code", "Claude Code works"),
+    ("Codex", "Codex works"),
+    ("DeepSeek", "DeepSeek works"),
+    ("OpenRouter", "An agent without a colour works"),
+  ];
+  let works = works.map(|(agent, says)| {
+    let row = ChatRow {
+      agent: Some(agent.into()),
+      ..chat(&format!("chat-works-{agent}"), csv, "now", Some(Mark::Works))
+    };
+    (says, row)
+  });
+  let command = chat("chat-works", csv, "now", Some(Mark::Works));
   let needs = chat("chat-needs", "Winter timetable parser", "4m", Some(Mark::Needs));
   let new = chat("chat-new", "Speed up route search", "2h", Some(Mark::New));
   let read = chat("chat-read", "Read HEIC photo dates", "1d", None);
@@ -364,6 +378,11 @@ fn chats(ctx: &mut Ctx) -> Shown {
     ..chat(&format!("chat-planned-{age}"), csv, age, None)
   });
   let [planned, missed] = planned;
+  let planned_at_work = ChatRow {
+    next_message: Some(evening),
+    agent: Some("Codex".into()),
+    ..chat("chat-planned-works", csv, "now", Some(Mark::Works))
+  };
   let missed = ChatRow {
     mark: Some(Mark::Needs),
     ..missed
@@ -386,15 +405,19 @@ fn chats(ctx: &mut Ctx) -> Shown {
     renaming: Some(from_the_start(name)),
     ..chat("chat-renaming", csv, "now", None)
   };
-  component("rows::ChatRow")
-    .on(Shade::Frame)
-    .within(SIDEBAR, "An agent works", works)
+  let shown = component("rows::ChatRow").on(Shade::Frame);
+  let shown = works
+    .into_iter()
+    .fold(shown, |shown, (says, row)| shown.within(SIDEBAR, says, row));
+  shown
+    .within(SIDEBAR, "Only a command works", command)
     .within(SIDEBAR, "It waits for you", needs)
     .within(SIDEBAR, "Finished, not read yet", new)
     .within(SIDEBAR, "Nothing new", read)
     .within(SIDEBAR, "Open", open)
     .within(SIDEBAR, "A long name", long)
     .within(SIDEBAR, "Messages are planned in it", planned)
+    .within(SIDEBAR, "And its agent works", planned_at_work)
     .within(SIDEBAR, "One of them was missed, not seen yet", missed)
     .within(SIDEBAR, "Its name is being changed", renaming)
     .within(

@@ -10,6 +10,7 @@ use crate::memory::Memory;
 use crate::messages::Refusal;
 use crate::question::{AskedInPage, Choice, Picked, PlanReply, ProposedPlan, Who};
 use crate::scripts::{Allows, Script, ScriptAnswer, ScriptAsks, ScriptNews, ToRun};
+use crate::server::Switches;
 use crate::tools::OfProgram;
 use crate::turn::{Ended, Failure, Helped, HelperNews, Image, Step};
 use crate::woken::{Became, Untold};
@@ -36,6 +37,9 @@ pub struct Listed {
   pub put_away: bool,
   pub mode: Mode,
   pub now: Now,
+  /// Called by the name that the person knows. `None` also from an older runner, or if only a command works.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub agent_at_work: Option<String>,
   /// While a turn runs, this is still about the one before it.
   pub ended: Option<Outcome>,
   /// Each turn that began with an entry before this one is over, also while `now` says that the chat works: the next one can
@@ -57,6 +61,8 @@ pub struct Listed {
   /// `None` if it works in the project's folder.
   #[serde(default)]
   pub worktree: Option<Box<Worktree>>,
+  #[serde(default, skip_serializing_if = "Switches::is_empty")]
+  pub servers: Switches,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

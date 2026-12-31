@@ -42,6 +42,7 @@ const MOST_REMEMBERED: usize = 64 * 1024;
 pub struct World {
   pub settings: Settings,
   pub servers: Vec<ServerStatus>,
+  pub on_in_new: Vec<String>,
   pub held: Vec<HeldFile>,
   pub tools: BTreeMap<String, Vec<ServerTool>>,
   pub limits: Vec<Limit>,
@@ -212,12 +213,33 @@ impl World {
       }
       Ask::Remembered => return Ok(Reply::Remembered(self.remembered.clone())),
 
-      Ask::Begin { project, mode } | Ask::BeginInWorktree { project, mode, .. } => {
+      Ask::Begin { project, mode, servers }
+      | Ask::BeginInWorktree {
+        project, mode, servers, ..
+      } => {
         let in_worktree = matches!(ask, Ask::BeginInWorktree { .. });
-        return self.begins(project, *mode, now, in_worktree, true).map(Reply::Begun);
+        let id = self.begins(project, *mode, now, in_worktree, true)?;
+        self.chat_mut(id)?.listed.servers = servers.clone();
+        self.connects_what_is_on();
+        return Ok(Reply::Begun(id));
       }
-      Ask::BeginDraft { project, in_worktree } => {
-        return self.begins(project, None, now, *in_worktree, false).map(Reply::Begun);
+      Ask::SwitchServer { chat, server, on } => {
+        self.chat_mut(*chat)?.listed.servers.insert(server.clone(), *on);
+        self.connects_what_is_on();
+      }
+      Ask::ServersOfNewChat(servers) => {
+        self.on_in_new.clone_from(servers);
+        self.connects_what_is_on();
+      }
+      Ask::BeginDraft {
+        project,
+        in_worktree,
+        servers,
+      } => {
+        let id = self.begins(project, None, now, *in_worktree, false)?;
+        self.chat_mut(id)?.listed.servers = servers.clone();
+        self.connects_what_is_on();
+        return Ok(Reply::Begun(id));
       }
       Ask::Rename { chat, title } => {
         let chat = self.chat_mut(*chat)?;
@@ -828,6 +850,22 @@ impl World {
     }
   }
 
+  pub(super) fn connects_what_is_on(&mut self) {
+    for server in self.settings.servers.clone() {
+      let is_on = self.is_on(&server.name);
+      let status = self.servers.iter().find(|status| status.name == server.name);
+      if status.is_some_and(|status| (status.state == ServerState::Off) == is_on) {
+        self.server(&server.name, super::settings::begins(is_on));
+      }
+    }
+  }
+
+  pub(super) fn takes_switches_back(&mut self, server: &str) {
+    for chat in &mut self.chats {
+      chat.listed.servers.remove(server);
+    }
+  }
+
   fn connects_anew(&mut self, server: &str) {
     if self.is_on(server) {
       self.server(server, ServerState::Connecting);
@@ -835,7 +873,12 @@ impl World {
   }
 
   pub(super) fn is_on(&self, server: &str) -> bool {
-    self.settings.server(server).is_some_and(|server| server.on)
+    let is_own = |chat: &Conversation| chat.listed.servers.get(server) == Some(&true);
+    let is_on_in_one = self.chats.iter().any(is_own) || self.on_in_new.iter().any(|own| own == server);
+    self
+      .settings
+      .server(server)
+      .is_some_and(|server| server.on || is_on_in_one)
   }
 
   pub(super) fn folder(&self, path: &str) -> Result<Folder, Refusal> {
