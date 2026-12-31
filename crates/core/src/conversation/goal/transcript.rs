@@ -15,13 +15,12 @@ const MOST_OF_A_CALL: usize = 600;
 const LEFT_OUT: &str = "(What came before this is left out, because it is too long.)";
 
 /// Unlike what an agent is told, it has what the tools have said: that shows whether what the agent claims is so.
-#[derive(Default)]
 pub struct Transcript {
   agent: String,
   parts: Vec<Part>,
   helpers: HashMap<u32, String>,
-  most_of_a_result: Option<usize>,
-  cover: Option<Cover>,
+  most_of_a_result: usize,
+  cover: Cover,
 }
 
 #[derive(PartialEq)]
@@ -42,16 +41,19 @@ impl Transcript {
   pub fn with(agent: &str, most_of_a_result: usize, cover: Cover) -> Self {
     Self {
       agent: agent.to_owned(),
-      most_of_a_result: Some(most_of_a_result),
-      cover: Some(cover),
-      ..Self::default()
+      parts: Vec::new(),
+      helpers: HashMap::new(),
+      most_of_a_result,
+      cover,
     }
   }
 
+  pub fn for_a_judge(cover: Cover) -> Self {
+    Self::with("", MOST_OF_A_RESULT, cover)
+  }
+
   pub fn add(&mut self, mut entry: Entry) {
-    if let Some(cover) = &self.cover {
-      cover_what_the_app_tells(&mut entry.what, cover);
-    }
+    cover_what_the_app_tells(&mut entry.what, &self.cover);
     let agent = self.agent.clone();
     let of = if entry.planned_by.is_none() {
       Of::Person
@@ -110,13 +112,12 @@ impl Transcript {
       }
       Step::ToolCall(call) => {
         // Before it is cut, for half a secret is not found.
-        let used = self.covered(format!("{} {}", call.tool, call.arguments));
+        let used = (self.cover)(format!("{} {}", call.tool, call.arguments));
         self.push(&format!("{who} calls"), both_ends(&used, MOST_OF_A_CALL), Of::Else);
       }
       Step::ToolResult { answer, .. } => {
-        let most = self.most_of_a_result.unwrap_or(MOST_OF_A_RESULT);
         let how = if answer.failed { "This has failed:\n" } else { "" };
-        let text = format!("{how}{}", both_ends(&self.covered(answer.text), most));
+        let text = format!("{how}{}", both_ends(&(self.cover)(answer.text), self.most_of_a_result));
         self.push(&format!("What {who} got back"), text, Of::Else);
       }
       _ => {}
@@ -154,15 +155,8 @@ impl Transcript {
     }
   }
 
-  fn covered(&self, text: String) -> String {
-    match &self.cover {
-      Some(cover) => cover(text),
-      None => text,
-    }
-  }
-
   fn cover_all(&mut self) {
-    let Some(cover) = self.cover.clone() else { return };
+    let cover = self.cover.clone();
     let mut streams: HashMap<(Option<u32>, &str), Vec<usize>> = HashMap::new();
     for (at, part) in self.parts.iter().enumerate().filter(|(_, part)| part.of == Of::Words) {
       streams.entry((part.helper, &part.who)).or_default().push(at);
@@ -234,7 +228,7 @@ mod tests {
   use super::*;
 
   fn told(all: Vec<What>) -> String {
-    let mut transcript = Transcript::default();
+    let mut transcript = Transcript::for_a_judge(Arc::new(|text| text));
     for (what, number) in all.into_iter().zip(1..) {
       transcript.add(entry(number, what));
     }
@@ -309,7 +303,7 @@ mod tests {
     assert!(told.starts_with(LEFT_OUT));
     assert!(!told.contains("The first"));
     assert!(told.ends_with("The last"));
-    assert!(super::Transcript::default().told().is_empty());
+    assert!(self::told(Vec::new()).is_empty());
     let one = self::told(vec![What::Said("a".repeat(2 * MOST))]);
     assert_eq!(one.len(), LEFT_OUT.len() + 2 + MOST);
   }
