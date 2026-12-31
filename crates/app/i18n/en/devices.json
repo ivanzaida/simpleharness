@@ -6,8 +6,11 @@
     "done": "Done",
     "line": "Relay and code, until {{time}}",
     "making": "Making a code",
-    "once": "The code works once.",
-    "title": "Add a device"
+    "once": "Each code works once.",
+    "phone": "On a phone",
+    "phone_says": "Open simpleharness on the phone and scan this. Without the camera, type this line there:",
+    "title": "Add a device",
+    "to_scan": "Code for a phone"
   },
   "connect": {
     "button": "Connect",
@@ -33,13 +36,21 @@
     "name": "Not connected to a relay",
     "says": "A small server of your own where your devices meet. It can’t read what they say."
   },
-  "note": "Work with the chats of your other computers from this one, over a small server of your own.",
+  "note": "Work with the chats of your other computers from this one, and with those of all of them from your phone, over a small server of your own.",
   "offline": "Offline. In the list since {{since}}.",
   "offline_by": "Offline. In the list since {{since}}, from {{by}}.",
   "online": "Online. In the list since {{since}}.",
   "online_by": "Online. In the list since {{since}}, from {{by}}.",
   "open": "Open",
   "open_of": "Open {{name}}",
+  "phone": {
+    "can": "It can work with the chats of every computer that your other devices may use.",
+    "connected": "A phone is connected",
+    "iphone": "iPhone",
+    "name": "Name of this phone",
+    "name_note": "The phone itself only says “iPhone”. Your computers show it by this name.",
+    "rename": "Rename phone"
+  },
   "reaching": "Connecting to {{name}}…",
   "relay": {
     "connected": "Connected",
@@ -56,6 +67,7 @@
     "title": "Remove {{name}}?"
   },
   "removed": "Another device has removed this computer from {{relay}}. To come back it needs a new code.",
+  "rename_of": "Rename {{name}}",
   "there": "{{project}} on {{computer}}",
   "this_computer": "This computer",
   "title": "Devices",

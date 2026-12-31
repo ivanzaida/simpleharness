@@ -15,7 +15,7 @@ use crate::screens::by_hand::ByHand;
 use crate::screens::chat::ChatScreen;
 use crate::screens::chats::Chats;
 use crate::screens::connect::Connect;
-use crate::screens::connecting::{Failed, ConnectingScreen, NoCamera};
+use crate::screens::connecting::{ConnectingScreen, Failed, NoCamera};
 use crate::screens::scan::Scan;
 use crate::screens::search::Search;
 use crate::screens::settings::Settings;

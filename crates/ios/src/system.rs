@@ -21,7 +21,8 @@ pub trait System: Send + Sync + 'static {
   fn shares(&self, picture: &Image);
   fn opens_its_settings(&self);
   /// `found` is told each code that comes before the camera, as long as the eye is kept.
-  fn opens_the_eye(&self, found: Box<dyn Fn(&str) + Send + Sync>) -> BoxFuture<'static, Result<Arc<dyn Eye>, NoCamera>>;
+  fn opens_the_eye(&self, found: Box<dyn Fn(&str) + Send + Sync>)
+  -> BoxFuture<'static, Result<Arc<dyn Eye>, NoCamera>>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

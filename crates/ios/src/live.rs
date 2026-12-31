@@ -67,7 +67,9 @@ impl Draft {
   /// `None` if nothing is written.
   pub fn message(&self) -> Option<Message> {
     let text = self.text.with_untracked(|text| text.trim().to_owned());
-    let pictures = self.pictures.with_untracked(|pictures| pictures.iter().map(|shot| shot.image.clone()).collect());
+    let pictures = self
+      .pictures
+      .with_untracked(|pictures| pictures.iter().map(|shot| shot.image.clone()).collect());
     let message = Message { text, pictures };
     (message != Message::default()).then_some(message)
   }
@@ -97,7 +99,9 @@ impl PartialEq for Shot {
 impl Shot {
   /// `None` if it is no picture.
   pub fn of(image: Image) -> Option<Self> {
-    let reader = ImageReader::new(Cursor::new(&*image.bytes)).with_guessed_format().ok()?;
+    let reader = ImageReader::new(Cursor::new(&*image.bytes))
+      .with_guessed_format()
+      .ok()?;
     let (wide, high) = reader.into_dimensions().ok()?;
     (wide > 0 && high > 0).then_some(Self {
       image,
@@ -145,7 +149,9 @@ impl Live {
   }
 
   pub fn now(&self) -> Now {
-    self.chat.with(|chat| chat.as_ref().map(|chat| chat.now).unwrap_or_default())
+    self
+      .chat
+      .with(|chat| chat.as_ref().map(|chat| chat.now).unwrap_or_default())
   }
 
   pub(crate) fn is_now(&self, chat: Option<Arc<Chat>>) {
@@ -180,14 +186,19 @@ impl Live {
 
   /// Whoever answers next.
   pub fn with(&self) -> Option<With> {
-    self.choice.get().or_else(|| self.stands.with(|stands| stands.with.clone()))
+    self
+      .choice
+      .get()
+      .or_else(|| self.stands.with(|stands| stands.with.clone()))
   }
 
   /// Those that nobody has answered yet.
   pub fn all_asks(&self) -> Vec<Asked> {
     let answered = self.answered.get();
     let is_open = |asked: &&Asked| !answered.contains(&asked.question);
-    self.stands.with(|stands| stands.asks.iter().filter(is_open).cloned().collect())
+    self
+      .stands
+      .with(|stands| stands.asks.iter().filter(is_open).cloned().collect())
   }
 
   pub fn asks(&self) -> Option<Asked> {
@@ -253,7 +264,12 @@ impl Here {
     let sent = message.clone();
     let ask = match changes {
       Some(Changes::Waiting(waiting)) => Ask::Change { chat, waiting, message },
-      Some(Changes::Read(of)) => Ask::SayInstead { chat, of, message, with },
+      Some(Changes::Read(of)) => Ask::SayInstead {
+        chat,
+        of,
+        message,
+        with,
+      },
       None => Ask::Say { chat, message, with },
     };
     let own = live.clone();
@@ -271,7 +287,9 @@ impl Here {
   }
 
   pub fn goes_on(&self, with: Option<With>) {
-    let Some(with) = with.or_else(|| self.live.with_untracked()) else { return };
+    let Some(with) = with.or_else(|| self.live.with_untracked()) else {
+      return;
+    };
     set(&self.live.choice, Some(with.clone()));
     self.does(Ask::TryAgain {
       chat: self.live.id,
@@ -348,7 +366,12 @@ impl Here {
         Ok(Reply::Picture { image: Some(image) }) => Shot::of(image).map_or(Shown::Gone, Shown::There),
         Ok(_) => Shown::Gone,
         Err(_) => {
-          own.live.shots.lock().unwrap_or_else(PoisonError::into_inner).remove(&name);
+          own
+            .live
+            .shots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&name);
           Shown::Gone
         }
       });

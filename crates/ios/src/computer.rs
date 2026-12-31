@@ -61,7 +61,9 @@ pub enum Reached {
   Looking,
   There,
   /// Not known since when if it was never there while the app was open.
-  Away { since: Option<u64> },
+  Away {
+    since: Option<u64>,
+  },
   Refused(Told),
 }
 
@@ -393,7 +395,9 @@ impl Computer {
   }
 
   async fn is_given_up(&self) {
-    let is_away = self.reached.with_untracked(|reached| *reached != Reached::Looking && *reached != Reached::There);
+    let is_away = self
+      .reached
+      .with_untracked(|reached| *reached != Reached::Looking && *reached != Reached::There);
     if !is_away {
       self.around.clock.after(PATIENCE).await;
     }
@@ -405,9 +409,15 @@ impl Computer {
       return;
     }
     let (own, account) = (self.clone(), account.to_owned());
-    own.models.update(|all| drop(all.insert(account.clone(), Models::Loading)));
+    own
+      .models
+      .update(|all| drop(all.insert(account.clone(), Models::Loading)));
     self.around.spawn(async move {
-      let asked = own.ask(Ask::Models { account: account.clone() }).await;
+      let asked = own
+        .ask(Ask::Models {
+          account: account.clone(),
+        })
+        .await;
       let models = match asked {
         Ok(Reply::Models { all }) => Models::There(Arc::new(all)),
         Ok(_) => Models::There(Arc::default()),
@@ -426,11 +436,15 @@ impl Computer {
   }
 
   pub fn account(&self, id: &str) -> Option<Account> {
-    self.accounts.with(|all| all.iter().find(|account| account.id == id).cloned())
+    self
+      .accounts
+      .with(|all| all.iter().find(|account| account.id == id).cloned())
   }
 
   pub fn project(&self, id: &str) -> Option<Project> {
-    self.projects.with(|all| all.iter().find(|project| project.id == id).cloned())
+    self
+      .projects
+      .with(|all| all.iter().find(|project| project.id == id).cloned())
   }
 
   pub fn agent_named(&self, name: &str) -> Agent {

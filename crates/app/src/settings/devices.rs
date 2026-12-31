@@ -1,5 +1,6 @@
 mod add;
 mod connect;
+mod phone;
 mod remove;
 
 use std::sync::Arc;
@@ -22,6 +23,7 @@ use simpleharness_ui::theme::Space;
 
 pub use self::add::{AddDevice, AddDeviceProps};
 pub use self::connect::{ConnectToRelay, ConnectToRelayProps};
+pub use self::phone::{NamePhone, NamePhoneProps};
 pub use self::remove::{DisconnectRelay, OfRelay, RemoveDevice, RemoveDeviceProps};
 use crate::desk::Desk;
 use crate::devices::{Another, Devices, Following};
@@ -248,7 +250,7 @@ impl Component for DeviceRow {
     let words = Words::of(ctx);
     let device = ctx.props::<DeviceRowProps>().device.clone();
     let (name, presses) = (name_of(&words, &device), self.desk.keys.presses());
-    let open = (device.is_here && device.is_known).then(|| {
+    let open = (device.is_here && device.is_known && !device.is_phone).then(|| {
       let another = Another {
         id: device.id.clone(),
         name: name.to_string(),
@@ -258,6 +260,20 @@ impl Component for DeviceRow {
         .id(&*id)
         .describe("a11y_name", words.t_args("devices.open_of", [("name", &name)]))
         .on_click(presses.once(&id, move || outside.open_computer(&another)))
+    });
+    let rename = (device.is_phone && device.is_known).then(|| {
+      let (dialogs, id) = (self.desk.dialogs.clone(), format!("rename-{}", device.id));
+      let (phone, called) = (device.id.clone(), device.name.clone());
+      quiet(&words.t("common.rename"))
+        .id(&*id)
+        .describe("a11y_name", words.t_args("devices.rename_of", [("name", &name)]))
+        .on_click(presses.once(&id, move || {
+          dialogs.open(Dialog::NamePhone {
+            device: phone.clone(),
+            name: called.clone(),
+            is_new: false,
+          });
+        }))
     });
     let remove = {
       let (dialogs, id) = (self.desk.dialogs.clone(), format!("remove-{}", device.id));
@@ -277,6 +293,7 @@ impl Component for DeviceRow {
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
       .with_children(open)
+      .with_children(rename)
       .child(remove);
     let says = |keys| with_origin(&words, &self.desk.clock, keys, None, &device);
     let says = match (device.is_known, device.is_here) {

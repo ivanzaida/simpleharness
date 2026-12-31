@@ -48,19 +48,31 @@ fn key(does: Does, form: Form, has_a_name: bool) -> &'static str {
 
 /// As one line, for a list of chats or the head of steps.
 pub fn step(words: &Words, did: &Did) -> Arc<str> {
-  let form = if did.became == Became::Runs { Form::Goes } else { Form::Went };
+  let form = if did.became == Became::Runs {
+    Form::Goes
+  } else {
+    Form::Went
+  };
   let what = first_line(&did.what);
   words.t_args(key(did.does, form, !what.is_empty()), [("what", what)])
 }
 
 /// The parts of it, of which [`Part::Place`] is what it was done with.
 pub fn parts(words: &Words, did: &Did) -> Vec<Part> {
-  let form = if did.became == Became::Runs { Form::Goes } else { Form::Went };
+  let form = if did.became == Became::Runs {
+    Form::Goes
+  } else {
+    Form::Went
+  };
   words.t_parts(key(did.does, form, !did.what.is_empty()))
 }
 
 fn first_line(text: &str) -> &str {
-  text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().trim()
+  text
+    .lines()
+    .find(|line| !line.trim().is_empty())
+    .unwrap_or_default()
+    .trim()
 }
 
 pub fn steps(words: &Words, all: &[Did]) -> Arc<str> {
@@ -73,7 +85,11 @@ pub fn steps(words: &Words, all: &[Did]) -> Arc<str> {
   };
   let every = |does: &[Does]| all.iter().filter(|did| does.contains(&did.does)).count();
   let counted = [
-    ("steps.first.edited", "steps.then.edited", different(&[Does::Edit, Does::Write])),
+    (
+      "steps.first.edited",
+      "steps.then.edited",
+      different(&[Does::Edit, Does::Write]),
+    ),
     ("steps.first.ran", "steps.then.ran", every(&[Does::Run])),
     ("steps.first.read", "steps.then.read", different(&[Does::Read])),
     ("steps.first.listed", "steps.then.listed", different(&[Does::List])),

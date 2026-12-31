@@ -186,7 +186,11 @@ fn chosen(opened: &Opened) -> Chosen {
     now: Arc::new(move || now.with()),
     takes: Arc::new(move |with| takes.choice.set(Some(with))),
     mode: Some(Moded {
-      now: Arc::new(move || moded.chat.with(|chat| chat.as_ref().map(|chat| chat.mode).unwrap_or_default())),
+      now: Arc::new(move || {
+        moded
+          .chat
+          .with(|chat| chat.as_ref().map(|chat| chat.mode).unwrap_or_default())
+      }),
       takes: Arc::new(move |mode| {
         sets.does(simpleharness_link::phone::Ask::Mode {
           chat: sets.live.id,
@@ -265,7 +269,10 @@ fn card(words: &Words, opened: &Opened) -> Option<Element> {
     let here = here.clone();
     return Some(card.offers("try-again", &words.t("talk.again"), move || here.phone.tries_again()));
   }
-  let agent = here.live.chat.with(|chat| chat.as_ref().map(|chat| chat.agent_name.clone()))?;
+  let agent = here
+    .live
+    .chat
+    .with(|chat| chat.as_ref().map(|chat| chat.agent_name.clone()))?;
   let agent = [("agent", &*agent)];
   let now = here.live.now();
   let (says, label) = match now {

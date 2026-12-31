@@ -24,8 +24,8 @@ use lurq::ui::{Picture, PictureFit};
 use simpleharness_link::phone::Agent;
 use simpleharness_ui::theme::Shade;
 
-use crate::look::{glass, is_dark, symbol};
 use crate::live::Shot;
+use crate::look::{glass, is_dark, symbol};
 
 pub const ALL: Dimension = Dimension::Pct(100.0);
 

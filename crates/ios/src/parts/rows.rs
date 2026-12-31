@@ -126,7 +126,12 @@ impl ListRow<'_> {
     self.button(Shade::Soft).on_click(move |_| on_click()).into()
   }
 
-  pub fn of_an_agent(self, ctx: &Ctx, (agent, name): (Agent, &str), on_click: impl Fn() + Send + Sync + 'static) -> Element {
+  pub fn of_an_agent(
+    self,
+    ctx: &Ctx,
+    (agent, name): (Agent, &str),
+    on_click: impl Fn() + Send + Sync + 'static,
+  ) -> Element {
     let begins = self.begins_with(Some(agent_mark(ctx, agent, name, 20.0)));
     self.ends(begins, Shade::Soft).on_click(move |_| on_click()).into()
   }

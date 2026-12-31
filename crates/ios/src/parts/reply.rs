@@ -31,7 +31,9 @@ impl Component for ReplyText {
     Self {
       on_press: Arc::new(move |pressed| {
         // A file is one of the computer.
-        let (Pressed::Page(page) | Pressed::PageBeside(page)) = pressed else { return };
+        let (Pressed::Page(page) | Pressed::PageBeside(page)) = pressed else {
+          return;
+        };
         if let Err(error) = app.open_url(page.as_str()) {
           tracing::warn!(%error, "a page can't be opened");
         }

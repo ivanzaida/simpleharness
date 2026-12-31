@@ -77,7 +77,9 @@ impl Component for Chats {
 }
 
 fn is_loaded(phone: &Phone) -> bool {
-  phone.computers.with(|all| all.iter().any(|computer| computer.is_loaded.get()))
+  phone
+    .computers
+    .with(|all| all.iter().any(|computer| computer.is_loaded.get()))
 }
 
 struct Bottom;
@@ -354,7 +356,10 @@ pub fn row(ctx: &mut Ctx, phone: &Phone, known: Known, names: Names) -> Element 
   } = known;
   let looked_at = |seen: &crate::kept::Seen| !seen.is_new(chat.id, chat.changed);
   let kept = &phone.around().kept;
-  let is_new = chat.now == Now::Done && kept.seen.with(|all| all.get(&computer.id).is_some_and(|seen| !looked_at(seen)));
+  let is_new = chat.now == Now::Done
+    && kept
+      .seen
+      .with(|all| all.get(&computer.id).is_some_and(|seen| !looked_at(seen)));
   let key = path_of(&computer.id, chat.id);
   let has_many = phone.computers.with(|all| all.len()) > 1;
   let of = Of {

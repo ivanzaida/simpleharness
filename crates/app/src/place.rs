@@ -938,6 +938,12 @@ pub enum Dialog {
     name: String,
   },
   AddDevice,
+  NamePhone {
+    device: String,
+    name: String,
+    /// It has just come in, and is not named anew.
+    is_new: bool,
+  },
   RemoveDevice {
     device: String,
     name: String,

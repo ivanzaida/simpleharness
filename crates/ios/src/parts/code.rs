@@ -8,7 +8,7 @@ use lurq::layout::text_style::TextStyle;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::phone::{Changed, Kind};
-use simpleharness_ui::code::coloured_lines;
+use simpleharness_ui::code::ColouredLines;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::theme::Shade;
 
@@ -21,7 +21,7 @@ const BESIDE: f32 = 14.0;
 pub fn code_card(ctx: &Ctx, id: &str, language: &str, code: &str) -> Element {
   let theme = ctx.theme();
   let style = theme.typography_style(Size::Code.wrapped());
-  let rows = coloured_lines(code, language).into_iter().map(|parts| {
+  let rows = ColouredLines::of(code, language).0.into_iter().map(|parts| {
     if parts.is_empty() {
       return wrapped(" ", Size::Code, Shade::Text);
     }

@@ -94,7 +94,9 @@ impl Connection {
       hears: OnceLock::new(),
     }));
     let (says, mut said) = watch::channel(Stands::default());
-    around.reaches.follow(Box::new(move |stands| says.send(stands.clone()).is_ok()));
+    around
+      .reaches
+      .follow(Box::new(move |stands| says.send(stands.clone()).is_ok()));
     // Before the first picture, or it would show for a moment that there is no connection.
     let first = said.borrow_and_update().clone();
     own.hears(&first);
@@ -119,7 +121,9 @@ impl Connection {
       }
       return;
     };
-    let given_up = self.in_flight().is_some_and(|number| number != self.number.load(Ordering::Relaxed));
+    let given_up = self
+      .in_flight()
+      .is_some_and(|number| number != self.number.load(Ordering::Relaxed));
     if given_up {
       return;
     }
@@ -330,7 +334,9 @@ impl Phone {
   }
 
   pub fn computer(&self, id: &str) -> Option<Computer> {
-    self.computers.with(|all| all.iter().find(|computer| computer.id == id).cloned())
+    self
+      .computers
+      .with(|all| all.iter().find(|computer| computer.id == id).cloned())
   }
 
   /// All that have been told, by their name.

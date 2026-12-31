@@ -27,7 +27,8 @@ impl Safe for Keychain {
   fn write(&self, name: &str, secret: &str) -> io::Result<()> {
     self.remove(name)?;
     let mut options = options(name);
-    let here = SecAccessControl::create_with_protection(Some(ProtectionMode::AccessibleAfterFirstUnlockThisDeviceOnly), 0);
+    let here =
+      SecAccessControl::create_with_protection(Some(ProtectionMode::AccessibleAfterFirstUnlockThisDeviceOnly), 0);
     options.set_access_control(here.map_err(io::Error::other)?);
     set_generic_password_options(secret.as_bytes(), options).map_err(io::Error::other)
   }

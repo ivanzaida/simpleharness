@@ -92,7 +92,9 @@ impl Component for AgentSheet {
     ctx.on_effect(move || {
       let (is_open, page) = (chosen.open.get(), page.get());
       let searches = query.with(|query| !query.trim().is_empty());
-      let Some(computer) = (chosen.computer)().filter(|_| is_open) else { return };
+      let Some(computer) = (chosen.computer)().filter(|_| is_open) else {
+        return;
+      };
       let accounts = computer.accounts.get();
       let wanted = accounts.iter().filter(|account| match &page {
         Some(page) => page.account == account.id && !account.signed_out,
@@ -203,7 +205,9 @@ impl Sheet {
   fn used_last(&self, ctx: &Ctx, words: &Words) -> Vec<Element> {
     let now = (self.chosen.now)();
     let used = self.computer.last.get();
-    let used = used.iter().filter_map(|with| Some((with, self.computer.account(&with.account)?)));
+    let used = used
+      .iter()
+      .filter_map(|with| Some((with, self.computer.account(&with.account)?)));
     let rows = used.enumerate().map(|(number, (with, account))| {
       let model = model_name(&self.computer, with);
       let row = ListRow {
@@ -329,13 +333,15 @@ impl Sheet {
       }
     }
     let mut parts = vec![divided(Shade::Raised2, INSET, choices)];
-    let card = |says: &str| Card {
-      id: "account-says",
-      says,
-      shade: Shade::Attention,
-      is_in_a_sheet: true,
-    }
-    .only_says();
+    let card = |says: &str| {
+      Card {
+        id: "account-says",
+        says,
+        shade: Shade::Attention,
+        is_in_a_sheet: true,
+      }
+      .only_says()
+    };
     if account.signed_out {
       parts.push(card(&words.t("sheets.signed_out")));
       return parts;
@@ -412,11 +418,17 @@ impl Sheet {
 
   fn effort_row(&self, ctx: &mut Ctx, words: &Words, efforts: Vec<String>, page: &Page) -> Element {
     let all: Vec<Option<String>> = std::iter::once(None).chain(efforts.into_iter().map(Some)).collect();
-    let offers = all.iter().map(|effort| Offer::plain(says::effort(words, effort.as_deref())));
+    let offers = all
+      .iter()
+      .map(|effort| Offer::plain(says::effort(words, effort.as_deref())));
     let offers = offers.collect();
     let chosen = all.iter().position(|effort| *effort == page.effort);
     let (own, of) = (self.page.clone(), page.clone());
-    let (now, takes, computer) = (self.chosen.now.clone(), self.chosen.takes.clone(), self.computer.clone());
+    let (now, takes, computer) = (
+      self.chosen.now.clone(),
+      self.chosen.takes.clone(),
+      self.computer.clone(),
+    );
     let row = Choosing {
       id: "effort",
       symbol: "gauge",
@@ -455,7 +467,10 @@ impl Sheet {
         symbol: None,
         says,
         value: None,
-        ends_with: now.as_ref().is_some_and(|now| now.model == id_of_model).then_some("check"),
+        ends_with: now
+          .as_ref()
+          .is_some_and(|now| now.model == id_of_model)
+          .then_some("check"),
         shade,
       };
       if !goes {
@@ -490,14 +505,18 @@ impl Sheet {
 
 /// A model that is not listed may know any.
 fn knows_its_effort(computer: &Computer, with: &With) -> bool {
-  let (Some(model), Some(effort)) = (&with.model, &with.effort) else { return true };
-  computer.models.with_untracked(|models| match models.get(&with.account) {
-    Some(Models::There(all)) => {
-      let model = all.iter().find(|of| of.id == *model);
-      model.is_none_or(|model| model.efforts.contains(effort))
-    }
-    _ => true,
-  })
+  let (Some(model), Some(effort)) = (&with.model, &with.effort) else {
+    return true;
+  };
+  computer
+    .models
+    .with_untracked(|models| match models.get(&with.account) {
+      Some(Models::There(all)) => {
+        let model = all.iter().find(|of| of.id == *model);
+        model.is_none_or(|model| model.efforts.contains(effort))
+      }
+      _ => true,
+    })
 }
 
 fn of_agent(computer: &Computer, agent: &str, with: With) -> Option<With> {

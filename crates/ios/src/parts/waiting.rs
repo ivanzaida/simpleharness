@@ -30,7 +30,11 @@ impl Component for WaitingMessages {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let here = ctx.props::<Here>().clone();
     let stands = here.live.stands.get();
-    let waiting: Vec<_> = stands.waiting.iter().filter(|of| of.goes == WhenItGoes::Later).collect();
+    let waiting: Vec<_> = stands
+      .waiting
+      .iter()
+      .filter(|of| of.goes == WhenItGoes::Later)
+      .collect();
     if waiting.is_empty() {
       return Element::new();
     }

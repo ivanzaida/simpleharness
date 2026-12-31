@@ -61,7 +61,11 @@ impl Component for StepsLine {
     };
     let is_at_work = works && as_of.is_none();
     let turns = is_at_work.then(|| symbol("loader-circle").size(16.0).color(Shade::Text).spin(true));
-    let shade = if is_at_work || is_open { Shade::Text } else { Shade::Soft };
+    let shade = if is_at_work || is_open {
+      Shade::Text
+    } else {
+      Shade::Soft
+    };
     let mark = if is_open { "chevron-down" } else { "chevron-right" };
     let turned = self.is_open.clone();
     let head = Button::empty()
@@ -105,11 +109,19 @@ fn step(words: &Words, id: &str, did: &Did, looked: &Looked) -> Element {
       let text = text.trim();
       (!text.is_empty()).then(|| line(text, Size::Subhead, Shade::Soft).flex_shrink(0.0))
     }
-    Part::Place(_) => Some(line(&did.what.replace('\n', " "), size, shade).max_lines(1).min_width(0.0)),
+    Part::Place(_) => Some(
+      line(&did.what.replace('\n', " "), size, shade)
+        .max_lines(1)
+        .min_width(0.0),
+    ),
   });
   let sums = did.lines.into_iter().flat_map(counts);
   let result = says::result(words, did).map(|result| {
-    let shade = if did.became == Became::Failed { Shade::Attention } else { Shade::Soft };
+    let shade = if did.became == Became::Failed {
+      Shade::Attention
+    } else {
+      Shade::Soft
+    };
     line(&result, Size::Subhead, shade).flex_shrink(0.0)
   });
   let row = Button::empty()

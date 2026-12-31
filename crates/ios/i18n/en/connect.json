@@ -8,7 +8,7 @@
   "torch": "Light",
   "enter": "Enter the Code",
   "connect": "Connect",
-  "where_it_is": "In simpleharness on a computer, open Settings, Devices, “Add device”, and type the line under “Relay and code”.",
+  "where_it_is": "In simpleharness on a computer, open Settings, Devices, “Add device”, and type the line under “On a phone”.",
   "line_hint": "Relay and code",
   "wrong_code": "This code is wrong or used up. If the computer no longer shows it, choose “New code” there.",
   "no_relay": "{{relay}} doesn’t answer. Is the address right, and is this iPhone online?",

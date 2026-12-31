@@ -44,9 +44,9 @@ impl Component for Bar {
     }
     let words = Words::of(ctx);
     let chat = here.live.chat.get();
-    let more = chat.as_ref().map(|_| {
-      round_glass(ctx, "more", words.t("talk.more"), "ellipsis", move || menu.set(true))
-    });
+    let more = chat
+      .as_ref()
+      .map(|_| round_glass(ctx, "more", words.t("talk.more"), "ellipsis", move || menu.set(true)));
     let title = chat.as_ref().map(|chat| says::title(&words, chat)).unwrap_or_default();
     let project = chat.and_then(|chat| here.computer.project(&chat.project));
     let project = project.map(|project| project.name).unwrap_or_default();

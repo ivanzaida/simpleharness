@@ -88,7 +88,9 @@ impl System for Iphone {
     Box::pin(async move {
       let picked = picks.await;
       let read = spawn_blocking(move || {
-        let read = picked.iter().map(|file| file.read().ok().as_deref().and_then(for_a_model));
+        let read = picked
+          .iter()
+          .map(|file| file.read().ok().as_deref().and_then(for_a_model));
         read.collect::<Option<Vec<_>>>()
       });
       read.await.ok().flatten().ok_or(())
@@ -108,7 +110,10 @@ impl System for Iphone {
     }
   }
 
-  fn opens_the_eye(&self, found: Box<dyn Fn(&str) + Send + Sync>) -> BoxFuture<'static, Result<Arc<dyn Eye>, NoCamera>> {
+  fn opens_the_eye(
+    &self,
+    found: Box<dyn Fn(&str) + Send + Sync>,
+  ) -> BoxFuture<'static, Result<Arc<dyn Eye>, NoCamera>> {
     Box::pin(async move {
       if !camera::is_allowed().await {
         return Err(NoCamera);

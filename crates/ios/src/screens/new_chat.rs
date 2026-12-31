@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::router::Navigator;
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use lurq::node::Element;
+use lurq::router::Navigator;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::phone::{Ask, Project, Reply, With};
 use simpleharness_link::told::Told;
@@ -174,9 +174,14 @@ impl Chat {
   fn opens(&self) {
     set(&self.refused, None);
     let is_there = |place: &Place| {
-      let computer = self.phone.computers.with_untracked(|all| all.iter().find(|of| of.id == place.computer).cloned());
+      let computer = self
+        .phone
+        .computers
+        .with_untracked(|all| all.iter().find(|of| of.id == place.computer).cloned());
       computer.is_some_and(|computer| {
-        computer.projects.with_untracked(|all| all.iter().any(|project| project.id == place.project))
+        computer
+          .projects
+          .with_untracked(|all| all.iter().any(|project| project.id == place.project))
       })
     };
     let stays = self.draft.message().is_some() && self.place.get_untracked().as_ref().is_some_and(is_there);
@@ -190,12 +195,18 @@ impl Chat {
   /// Where something was done last on a computer that can begin one.
   fn first(&self) -> Option<Place> {
     let computers = self.phone.computers.get_untracked();
-    let there = computers.iter().filter(|of| of.reached.get_untracked() == Reached::There);
+    let there = computers
+      .iter()
+      .filter(|of| of.reached.get_untracked() == Reached::There);
     let mut newest: Option<(u64, Place)> = None;
     for computer in there.clone() {
       for chat in computer.chats.get_untracked().values() {
         let is_newer = newest.as_ref().is_none_or(|(changed, _)| chat.changed > *changed);
-        let is_listed = || computer.projects.with_untracked(|all| all.iter().any(|of| of.id == chat.project));
+        let is_listed = || {
+          computer
+            .projects
+            .with_untracked(|all| all.iter().any(|of| of.id == chat.project))
+        };
         if is_newer && is_listed() {
           let place = Place {
             computer: computer.id.clone(),
@@ -207,7 +218,9 @@ impl Chat {
     }
     let any = || {
       there.chain(computers.iter()).find_map(|computer| {
-        let project = computer.projects.with_untracked(|all| all.first().map(|of| of.id.clone()))?;
+        let project = computer
+          .projects
+          .with_untracked(|all| all.first().map(|of| of.id.clone()))?;
         Some(Place {
           computer: computer.id.clone(),
           project,
@@ -224,7 +237,11 @@ impl Chat {
   fn with(&self) -> Option<(Computer, With)> {
     let (computer, project) = self.there()?;
     let accounts = computer.accounts.get();
-    let can = |with: &With| accounts.iter().any(|account| account.id == with.account && goes(account));
+    let can = |with: &With| {
+      accounts
+        .iter()
+        .any(|account| account.id == with.account && goes(account))
+    };
     let with = self.choice.get().or_else(|| {
       let last = computer.last.get();
       let mut all = project.begins_with.iter().chain(last.iter());
@@ -304,7 +321,10 @@ impl Chat {
     let has_many = self.phone.computers.with(|all| all.len()) > 1;
     let projects = self.phone.projects();
     let now = self.there();
-    let name = now.as_ref().map(|(_, project)| project.name.clone()).unwrap_or_default();
+    let name = now
+      .as_ref()
+      .map(|(_, project)| project.name.clone())
+      .unwrap_or_default();
     let chosen = projects.iter().position(|of| of.name == name);
     let folders = chosen.map(|at| projects[at].on.clone()).unwrap_or_default();
     let of_project = |project: &Everywhere| {
@@ -388,7 +408,9 @@ impl Chat {
       is_wrong: is_offline,
       width: MENU,
       offers: offers.collect(),
-      chosen: folders.iter().position(|(of, at)| of == computer && at.id == project.id),
+      chosen: folders
+        .iter()
+        .position(|(of, at)| of == computer && at.id == project.id),
       picks: {
         let own = self.clone();
         Arc::new(move |number| own.goes_to(&folders[number]))
@@ -398,7 +420,10 @@ impl Chat {
   }
 
   fn folded(&self, words: &Words) -> Element {
-    let (computer, project) = self.there().map(|(of, at)| (of.name.get(), at.name)).unwrap_or_default();
+    let (computer, project) = self
+      .there()
+      .map(|(of, at)| (of.name.get(), at.name))
+      .unwrap_or_default();
     let says = match self.phone.computers.with(|all| all.len()) {
       1 => project.into(),
       _ => words.t_args("sheets.project_on", [("project", &*project), ("computer", &*computer)]),

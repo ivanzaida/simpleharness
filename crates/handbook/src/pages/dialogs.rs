@@ -8,7 +8,7 @@ use simpleharness_link::changes::{Lines, Returning, Returns, Stays};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::{field, growing, input, main, quiet};
 use simpleharness_ui::dialog::{
-  NARROW, WIDTH, buttons, choice, choices, dialog, progress, question, refused, says, whole_path,
+  NARROW, WIDTH, buttons, choice, choices, dialog, progress, question, refused, says, to_scan, whole_path,
 };
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
 use simpleharness_ui::going_back::GoingBack;
@@ -122,6 +122,16 @@ fn draw(ctx: &mut Ctx) -> Element {
         "With no place to break",
         whole_path("path-unbroken", "To", UNBROKEN_PATH, "347 GB free"),
       ),
+    component("dialog::to_scan").on(Shade::Raised).within(
+      WIDTH,
+      "At rest",
+      to_scan(
+        "to-scan",
+        "Code for a phone",
+        "relay.kim.dev/418206",
+        says("Open simpleharness on the phone and scan this."),
+      ),
+    ),
     component("dialog::says").within(NARROW, "At rest", says(GONE)),
     component("dialog::refused").within(
       WIDTH,

@@ -67,7 +67,9 @@ impl Looked {
         step: step.clone(),
       };
       let asked = own.here.computer.ask(ask).await;
-      let is_another = own.did.with_untracked(|did| did.as_ref().is_none_or(|did| did.id != step));
+      let is_another = own
+        .did
+        .with_untracked(|did| did.as_ref().is_none_or(|did| did.id != step));
       if is_another {
         return;
       }
@@ -131,7 +133,11 @@ impl Component for StepSheet {
       let ended = says::result(&words, &did);
       let ended = ended.map(|ended| wrapped(&ended, Size::Subhead, Shade::Soft).width(ALL));
       Inside {
-        title: words.t(if is_command { "sheets.step_command" } else { "sheets.step_change" }),
+        title: words.t(if is_command {
+          "sheets.step_command"
+        } else {
+          "sheets.step_change"
+        }),
         back: None,
         parts,
         last: Row::new().width(ALL).with_children(ended).into(),

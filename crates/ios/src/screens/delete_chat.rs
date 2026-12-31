@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::router::Navigator;
 use lurq::components::{Button, Column, Row, ScrollVertical, TextOverflow};
 use lurq::core::Signal;
 use lurq::layout::Alignment;
 use lurq::node::Element;
+use lurq::router::Navigator;
 use simpleharness_link::phone::{Ask, Reply, Worktree};
 use simpleharness_link::told::Told;
 use simpleharness_ui::i18n::Words;
@@ -105,7 +105,10 @@ impl Component for DeleteSheet {
     sheet(ctx, deletes.clone(), false, move |ctx| {
       let words = Words::of(ctx);
       let here = &goes.opened.here;
-      let commands = here.live.chat.with(|chat| chat.as_ref().map_or(0, |chat| chat.commands));
+      let commands = here
+        .live
+        .chat
+        .with(|chat| chat.as_ref().map_or(0, |chat| chat.commands));
       let works = works(here.live.now()) || commands > 0;
       let (worktrees, refused) = (goes.worktrees.get(), goes.refused.get());
       let mut parts: Vec<Element> = Vec::new();
@@ -235,7 +238,12 @@ fn lost(words: &Words, worktrees: &[Worktree], shows_all: &Signal<bool>) -> Vec<
   if shows_all_there && in_all > files.len() {
     let more = words.t_count("sheets.delete.and_more", in_all - files.len());
     let more = line(&more, Size::Subhead, Shade::Soft);
-    let more = Row::new().width(ALL).height(TOUCH).padding_horizontal(MARGIN).align_items(Alignment::Center).child(more);
+    let more = Row::new()
+      .width(ALL)
+      .height(TOUCH)
+      .padding_horizontal(MARGIN)
+      .align_items(Alignment::Center)
+      .child(more);
     drawn.push(more.into());
   }
   vec![
@@ -274,7 +282,10 @@ fn branch(words: &Words, worktree: &Worktree, works: bool) -> Element {
     commits if works => words.t_count("sheets.delete.works_with_commits", commits),
     commits => words.t_count("sheets.delete.commits", commits),
   };
-  let name = worktree.branch.as_deref().map_or_else(|| words.t("sheets.delete.no_branch"), Into::into);
+  let name = worktree
+    .branch
+    .as_deref()
+    .map_or_else(|| words.t("sheets.delete.no_branch"), Into::into);
   let name = line(&name, Size::Subhead, Shade::Text)
     .text_overflow(TextOverflow::Elipsis)
     .flex(1.0)

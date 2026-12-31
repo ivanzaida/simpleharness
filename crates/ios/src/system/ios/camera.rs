@@ -181,10 +181,8 @@ impl Camera {
         }
         let _: () = msg_send![&*session, addOutput: &**output];
       }
-      let format = NSDictionary::from_retained_objects(
-        &[&*kCVPixelBufferPixelFormatTypeKey],
-        &[NSNumber::new_u32(BGRA)],
-      );
+      let format =
+        NSDictionary::from_retained_objects(&[&*kCVPixelBufferPixelFormatTypeKey], &[NSNumber::new_u32(BGRA)]);
       let _: () = msg_send![&*frames, setVideoSettings: &*format];
       let _: () = msg_send![&*frames, setSampleBufferDelegate: &*hears, queue: &*queue];
       let connection: Option<Obj> = msg_send![&*frames, connectionWithMediaType: AVMediaTypeVideo];
@@ -238,7 +236,10 @@ impl Eye for Camera {
   }
 }
 
-struct Ends(Obj, #[expect(dead_code, reason = "it goes only once the session has ended")] Retained<Hears>);
+struct Ends(
+  Obj,
+  #[expect(dead_code, reason = "it goes only once the session has ended")] Retained<Hears>,
+);
 
 // SAFETY: as for `Camera`, from which they are.
 unsafe impl Send for Ends {}

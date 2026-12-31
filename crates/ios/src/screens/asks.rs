@@ -149,7 +149,9 @@ impl Answers {
   }
 
   fn gives_to(&self, question: u64, answer: Answer) {
-    let is_shown = self.shown.with_untracked(|shown| shown.as_ref().is_some_and(|shown| shown.question == question));
+    let is_shown = self
+      .shown
+      .with_untracked(|shown| shown.as_ref().is_some_and(|shown| shown.question == question));
     if is_shown {
       self.open.set(false);
     }
@@ -159,7 +161,9 @@ impl Answers {
   /// Only whoever the iPhone knows can say yes.
   pub fn gives_if_recognised(&self, words: &Words, answer: Answer) {
     let around = self.here.phone.around();
-    let Some(asked) = self.shown.get_untracked() else { return };
+    let Some(asked) = self.shown.get_untracked() else {
+      return;
+    };
     set(&self.here.live.trouble, None);
     if !around.kept.asks_the_face.get_untracked() {
       self.gives_to(asked.question, answer);
@@ -212,7 +216,9 @@ impl Answers {
         (title, why.as_ref(), &notes[..], *in_chat)
       }
       Asks::Other { needs, why, in_chat } => {
-        let needs = needs.iter().map(|needs| wrapped(needs, Size::Body, Shade::Text).width(ALL).into());
+        let needs = needs
+          .iter()
+          .map(|needs| wrapped(needs, Size::Body, Shade::Text).width(ALL).into());
         parts.extend(needs);
         let title = words.t_args("sheets.allow", [("agent", who)]);
         (title, why.as_ref(), &[][..], *in_chat)
@@ -229,11 +235,13 @@ impl Answers {
       }
     };
     if let Some(why) = why {
-      parts.push(quiet_line(&words.t_args("sheets.says", [("agent", who), ("why", &**why)])));
+      parts.push(quiet_line(
+        &words.t_args("sheets.says", [("agent", who), ("why", &**why)]),
+      ));
     }
-    let notes = notes.iter().map(|note| {
-      wrapped(note, Size::Subhead, Shade::Attention).width(ALL).into()
-    });
+    let notes = notes
+      .iter()
+      .map(|note| wrapped(note, Size::Subhead, Shade::Attention).width(ALL).into());
     parts.extend(notes);
     let lasts = in_chat.and_then(|lasts| lasts_for(words, lasts));
     let parts = Column::new().width(ALL).spacing(12.0).with_children(parts);

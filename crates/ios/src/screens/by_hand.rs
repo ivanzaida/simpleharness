@@ -83,7 +83,9 @@ impl Component for Entry {
     let connection = ctx.props::<Connection>().clone();
     let words = Words::of(ctx);
     let line = connection.line.get();
-    let is_the_tried = connection.tries.with(|tries| tries.is_typed && tries.line == line.trim());
+    let is_the_tried = connection
+      .tries
+      .with(|tries| tries.is_typed && tries.line == line.trim());
     let refused = connection.refused.get().filter(|_| is_the_tried);
     let says = refused.map(|refusal| match refusal {
       Refusal::NoLine => words.t("connect.no_line"),

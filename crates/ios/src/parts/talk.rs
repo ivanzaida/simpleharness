@@ -136,7 +136,11 @@ impl Component for Talk {
     if is_at_work && !is_shown {
       drawn.push(at_work(&words, as_of));
     }
-    for waiting in stands.waiting.iter().filter(|waiting| waiting.goes != WhenItGoes::Later) {
+    for waiting in stands
+      .waiting
+      .iter()
+      .filter(|waiting| waiting.goes != WhenItGoes::Later)
+    {
       let sent = Sent {
         opened: opened.clone(),
         number: waiting.number,
@@ -179,7 +183,10 @@ fn older(words: &Words, here: &Here) -> Element {
 fn at_work(words: &Words, as_of: Option<Arc<str>>) -> Element {
   let works = words.t("steps.works");
   let (says, turns) = match &as_of {
-    Some(time) => (words.t_args("steps.as_of", [("says", &*works), ("time", &**time)]), None),
+    Some(time) => (
+      words.t_args("steps.as_of", [("says", &*works), ("time", &**time)]),
+      None,
+    ),
     None => {
       let turns = symbol("loader-circle").size(16.0).color(Shade::Text).spin(true);
       (works, Some(turns))
@@ -227,7 +234,12 @@ impl Component for MessageLine {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let message = ctx.props::<Message>().clone();
-    let pictures = pictures(ctx, &message.opened, &format!("picture-{}", message.at), &message.pictures);
+    let pictures = pictures(
+      ctx,
+      &message.opened,
+      &format!("picture-{}", message.at),
+      &message.pictures,
+    );
     let (held, of, said) = (message.opened.held.clone(), message.clone(), self.said.clone());
     let text = (!message.text.is_empty()).then(|| {
       Column::new()
@@ -379,7 +391,12 @@ impl Component for SentLine {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let sent = ctx.props::<Sent>().clone();
     let words = Words::of(ctx);
-    let pictures = pictures(ctx, &sent.opened, &format!("sent-picture-{}", sent.number), &sent.pictures);
+    let pictures = pictures(
+      ctx,
+      &sent.opened,
+      &format!("sent-picture-{}", sent.number),
+      &sent.pictures,
+    );
     let text = (!sent.words.is_empty()).then(|| bubble(&sent.words));
     let unread = sent.is_unread.then(|| self.unread(&words, &sent));
     Column::new()
@@ -489,10 +506,7 @@ fn broke_card(words: &Words, here: &Here, broke: &Broke) -> Element {
       (words.t_args("talk.at_its_limit", of), Shade::Attention)
     }
     Broke::Stopped => (words.t_args("talk.stopped", [("agent", &*agent)]), Shade::Soft),
-    Broke::Interrupted => (
-      words.t_args("talk.interrupted", [("agent", &*agent)]),
-      Shade::Attention,
-    ),
+    Broke::Interrupted => (words.t_args("talk.interrupted", [("agent", &*agent)]), Shade::Attention),
   };
   let card = Card {
     id: "broke",
@@ -501,7 +515,9 @@ fn broke_card(words: &Words, here: &Here, broke: &Broke) -> Element {
     is_in_a_sheet: false,
   };
   let goes_on = here.clone();
-  let other = matches!(broke, Broke::Limit { .. }).then(|| other_account(here)).flatten();
+  let other = matches!(broke, Broke::Limit { .. })
+    .then(|| other_account(here))
+    .flatten();
   match other {
     Some((account, with)) => {
       let label = words.t_args("talk.use", [("name", &*account.name)]);

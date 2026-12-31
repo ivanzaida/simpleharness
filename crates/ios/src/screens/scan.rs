@@ -149,7 +149,10 @@ impl Component for Seen {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let picture = ctx.props::<Sees>().0.with(|eye| eye.as_ref().and_then(|eye| eye.sees()));
+    let picture = ctx
+      .props::<Sees>()
+      .0
+      .with(|eye| eye.as_ref().and_then(|eye| eye.sees()));
     let picture = picture.map(|picture| Video::new(picture).cover().size(ALL, ALL));
     Column::new().size(ALL, ALL).with_children(picture)
   }

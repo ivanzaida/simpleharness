@@ -77,7 +77,10 @@ fn folder() -> PathBuf {
 
 #[cfg(target_os = "ios")]
 fn own() -> (Arc<dyn Safe>, Arc<dyn System>) {
-  (Arc::new(crate::safe::Keychain), Arc::new(crate::system::Iphone::default()))
+  (
+    Arc::new(crate::safe::Keychain),
+    Arc::new(crate::system::Iphone::default()),
+  )
 }
 
 #[cfg(not(target_os = "ios"))]
