@@ -582,7 +582,7 @@ fn search_menu_of_a_chat_is_the_same_wherever_it_is_opened() {
   for (at, open) in OPENS {
     open(&mut screen);
     screen.settle();
-    assert_eq!(words(&screen, "chat-menu"), "Rename Archive Delete");
+    assert_eq!(words(&screen, "chat-menu"), "Rename R Archive A Delete D");
     assert_eq!(screen.bounds("chat-menu").width, 200.0);
     screen.click("chat-rename");
     screen.settle();
@@ -885,7 +885,7 @@ fn search_puts_a_chat_away_and_brings_it_back() {
 
   screen.right_click("chat-7");
   screen.settle();
-  assert_eq!(words(&screen, "chat-menu"), "Rename Bring back Delete");
+  assert_eq!(words(&screen, "chat-menu"), "Rename R Bring back A Delete D");
   screen.click("chat-bring-back");
   screen.until("it is back", |screen| listed(screen, "archive").is_empty());
   assert_eq!(put_away(&stage), [(CSV, true), (CSV, false)]);
@@ -898,8 +898,8 @@ fn search_menu_stays_as_it_was_until_the_runner_has_answered() {
   let stage = Stage::drawn();
   let mut screen = page(&stage);
   for (id, away, list, says) in [
-    ("chat-archive", true, "archive", "Rename Archive Delete"),
-    ("chat-bring-back", false, "sidebar", "Rename Bring back Delete"),
+    ("chat-archive", true, "archive", "Rename R Archive A Delete D"),
+    ("chat-bring-back", false, "sidebar", "Rename R Bring back A Delete D"),
   ] {
     screen.click("title-bar-name");
     screen.settle();
@@ -923,13 +923,16 @@ fn search_menu_says_why_a_chat_cannot_be_archived() {
   screen.click("title-bar-name");
   screen.settle();
   for (stand, says) in [
-    (Now::Idle, "Rename Archive a command runs Delete"),
-    (Now::Working, "Rename Archive still working Delete"),
-    (Now::Waiting, "Rename Archive waits for you Delete"),
+    (Now::Idle, "Rename R Archive a command runs Delete D"),
+    (Now::Working, "Rename R Archive still working Delete D"),
+    (Now::Waiting, "Rename R Archive waits for you Delete D"),
   ] {
     stage.chat(CSV, |chat| stands(chat, stand, None));
     screen.until("the menu says so", |screen| words(screen, "chat-menu") == says);
+    assert_eq!(screen.sticks_out_of("chat-menu"), [""; 0]);
     screen.click("chat-archive");
+    screen.settle();
+    screen.key("A");
     screen.settle();
     assert_eq!(put_away(&stage), []);
     assert!(screen.is_there("chat-menu"));
@@ -947,7 +950,10 @@ fn search_menu_says_what_the_runner_refuses() {
     assert!(!screen.shows(FULL), "what was refused before is not said again");
     screen.click("chat-archive");
     screen.until("it is refused", |screen| screen.shows(FULL));
-    assert_eq!(words(&screen, "chat-menu"), format!("Rename Archive {FULL} Delete"));
+    assert_eq!(
+      words(&screen, "chat-menu"),
+      format!("Rename R Archive A {FULL} Delete D")
+    );
     screen.key("Esc");
     screen.settle();
     assert!(!screen.is_there("chat-menu"));
@@ -966,9 +972,54 @@ fn search_menu_can_do_nothing_without_a_runner() {
     screen.click(id);
     screen.settle();
   }
+  for key in ["R", "A", "D"] {
+    screen.key(key);
+    screen.settle();
+  }
   assert!(screen.is_there("chat-menu") && !screen.desk.dialogs.is_open());
   assert_eq!(screen.desk.places.renaming().get_untracked(), None);
   assert_eq!(put_away(&stage), []);
+}
+
+#[test]
+fn search_menu_of_a_chat_hears_a_letter_for_each_line() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage);
+  let opens = |screen: &mut Screen, open: Does| {
+    screen.wait(DOUBLE);
+    open(screen);
+    screen.settle();
+    assert!(screen.is_there("chat-menu"));
+  };
+  for (_, open) in OPENS {
+    opens(&mut screen, open);
+    screen.key("R");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("chat-name"));
+    assert_eq!(
+      screen.value("chat-name"),
+      "Last CSV row missing",
+      "the letter is not written there"
+    );
+    screen.key("Esc");
+    screen.settle();
+
+    opens(&mut screen, open);
+    screen.key("D");
+    screen.settle();
+    assert!(screen.is_there("delete-chat"));
+    screen.key("Esc");
+    screen.settle();
+  }
+  for away in [true, false] {
+    opens(&mut screen, |screen| screen.right_click("chat-7"));
+    screen.key("A");
+    screen.until("it is put there", |screen| {
+      listed(screen, "archive").contains(&CSV) == away
+    });
+    screen.until("the menu is closed", |screen| !screen.is_there("chat-menu"));
+  }
+  assert_eq!(put_away(&stage), [(CSV, true), (CSV, false)]);
 }
 
 fn asks_to_delete<'s>(stage: &'s Stage, chat: ChatId) -> Screen<'s> {
