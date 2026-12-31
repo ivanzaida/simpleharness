@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::fs::{self, Metadata};
 use std::io;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -21,12 +22,12 @@ pub struct Start {
   trusted: Vec<PathBuf>,
   include_ignored: bool,
   /// The runner's own data, if it is somewhere below. It is left out.
-  data: Option<PathBuf>,
+  data: Vec<PathBuf>,
 }
 
 pub struct Missed {
   unread: Few,
-  data: Option<PathBuf>,
+  data: Vec<PathBuf>,
   deeper: bool,
   too_many_rules: String,
 }
@@ -35,7 +36,7 @@ impl Missed {
   pub fn notes(&self) -> String {
     let mut notes = self.unread.note("Could not be read");
     notes += &self.too_many_rules;
-    if let Some(data) = &self.data {
+    for data in &self.data {
       notes += &format!(
         "[Left out: `{}`, where simpleharness keeps its own data, such as chats and sign-ins. To look into it, give its \
          path; the user is asked then.]\n",
@@ -63,7 +64,7 @@ impl Start {
     let place = workspace.find(path)?;
     let top = workspace.around(&place.full).unwrap_or_else(|| place.full.clone());
     Ok(Self {
-      data: workspace.data_below(&place.full).map(Path::to_owned),
+      data: workspace.data_below(&place.full),
       place,
       top,
       trusted,
@@ -120,9 +121,9 @@ impl Start {
     walker.standard_filters(false).follow_links(false);
     walker.max_depth(Some(depth.min(deepest)));
     let ignored = self.ignored()?.map(Arc::new);
-    let (data, came_by) = (self.data.clone(), Arc::new(AtomicBool::new(false)));
+    let (data, came_by) = (self.data.clone(), Arc::new(Mutex::new(Vec::new())));
     walker.filter_entry({
-      let (data, came_by, ignored, stop) = (data.clone(), came_by.clone(), ignored.clone(), stop.clone());
+      let (came_by, ignored, stop) = (came_by.clone(), ignored.clone(), stop.clone());
       move |entry| {
         // All that is in a folder comes by here before the visitor gets the first of it.
         if stop.is_cancelled() {
@@ -133,9 +134,10 @@ impl Start {
         if is_git(entry.file_name()) || ignored.as_ref().is_some_and(is_ignored) {
           return false;
         }
-        let is_data = data.as_deref() == Some(entry.path());
+        let is_data = data.iter().any(|data| data == entry.path());
         if is_data {
-          came_by.store(true, Ordering::Relaxed);
+          let mut came_by = came_by.lock().unwrap_or_else(PoisonError::into_inner);
+          came_by.push(entry.path().to_owned());
         }
         !is_data
       }
@@ -174,7 +176,7 @@ impl Start {
     }
     Ok(Missed {
       unread: unread.into_inner().unwrap_or_else(PoisonError::into_inner),
-      data: data.filter(|_| came_by.load(Ordering::Relaxed)),
+      data: mem::take(&mut *came_by.lock().unwrap_or_else(PoisonError::into_inner)),
       deeper: deeper.into_inner(),
       too_many_rules: ignored.map(|ignored| ignored.note()).unwrap_or_default(),
     })
@@ -364,7 +366,7 @@ mod tests {
       place,
       trusted: Vec::new(),
       include_ignored: false,
-      data: None,
+      data: Vec::new(),
     }
   }
 

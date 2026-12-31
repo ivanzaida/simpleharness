@@ -101,7 +101,7 @@ const LOOKS: &str = "<title>Looks</title><body><script>const dark=matchMedia('(p
 const LINKS: &str = "<title>Links</title><body style='margin:0'>\
   <a href='/later?' target=_blank style='position:absolute;left:0;top:0;width:200px;height:100px'>Later</a>\
   <a href=/closes target=_blank rel=opener style='position:absolute;left:0;top:120px;width:200px;height:100px'>Closes</a>";
-const CLOSES: &str = "<title>Closes</title><body>Signed in<script>setTimeout(close,3000)</script>";
+const CLOSES: &str = "<title>Closes</title><body>Signed in<script>fetch('/closing').then(close)</script>";
 const STOPS: &str = "<title>Stops</title><body><button>one</button><input><button>three</button><script>\
   addEventListener('blur',()=>{if(document.title!=='Stops')document.title='Outside'});addEventListener('focusin',e=>document.title=e.target.textContent||'two')</script>";
 const FIELD_STYLE: &str =
@@ -138,6 +138,7 @@ fn fields(title: &str, which: &str) -> String {
 pub struct Site {
   at: SocketAddr,
   asked: Arc<Mutex<Vec<String>>>,
+  may_close: Arc<AtomicBool>,
   is_over: Arc<AtomicBool>,
 }
 
@@ -150,17 +151,31 @@ impl Site {
     let listener = TcpListener::bind(address).unwrap();
     let at = listener.local_addr().unwrap();
     let (asked, is_over): (Arc<Mutex<Vec<String>>>, Arc<AtomicBool>) = Default::default();
-    let (hears, ends) = (asked.clone(), is_over.clone());
+    let may_close = Arc::new(AtomicBool::new(false));
+    let (hears, closes, ends) = (asked.clone(), may_close.clone(), is_over.clone());
     thread::spawn(move || {
       for stream in listener.incoming().flatten() {
         if ends.load(Ordering::Relaxed) {
           return;
         }
-        let hears = hears.clone();
-        thread::spawn(move || answers(stream, &hears));
+        let (hears, closes, ends) = (hears.clone(), closes.clone(), ends.clone());
+        thread::spawn(move || {
+          answers(stream, &hears, || {
+            closes.load(Ordering::Relaxed) || ends.load(Ordering::Relaxed)
+          })
+        });
       }
     });
-    Self { at, asked, is_over }
+    Self {
+      at,
+      asked,
+      may_close,
+      is_over,
+    }
+  }
+
+  pub fn lets_its_page_close(&self) {
+    self.may_close.store(true, Ordering::Relaxed);
   }
 
   pub fn page(&self, path: &str) -> String {
@@ -191,7 +206,7 @@ impl Drop for Site {
   }
 }
 
-fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
+fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>, may_close: impl Fn() -> bool) {
   let mut asked = Vec::new();
   let mut part = [0; 4096];
   while !asked.windows(4).any(|end| end == b"\r\n\r\n") {
@@ -225,6 +240,12 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
     "/late" => {
       thread::sleep(Duration::from_secs(3));
       ("404 Not Found", String::new())
+    }
+    "/closing" => {
+      while !may_close() {
+        thread::sleep(Duration::from_millis(20));
+      }
+      ("200 OK", String::new())
     }
     "/slow" => ("200 OK", wishes(SLOW)),
     "/never" => return thread::sleep(Duration::from_secs(60)),

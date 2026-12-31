@@ -264,10 +264,12 @@ mod tests {
       mode: Mode::Write,
       now: Now::Idle,
       ended: None,
+      agent_at_work: None,
       over_before: 0,
       still_open: Vec::new(),
       next_planned: None,
       agent_has_planned: false,
+      servers: Default::default(),
       missed: None,
       worktree: None,
     }

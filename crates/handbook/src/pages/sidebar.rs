@@ -408,6 +408,7 @@ impl Component for OfProject {
           id: format!("{list}-{name}").into(),
           name: (*name).to_owned(),
           mark: *mark,
+          agent: Some("Claude Code".into()),
           next_message: None,
           age: (*age).to_owned(),
           is_selected: open.get() == Some(*name),
