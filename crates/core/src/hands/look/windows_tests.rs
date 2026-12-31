@@ -18,6 +18,7 @@ use super::*;
 use crate::hands::{Action, Button, Call, Control, Did, Largest, Program, Runner, Way, Why, Wish, act};
 
 const MINUTE: Duration = Duration::from_secs(60);
+const PAUSE: Duration = Duration::from_secs(1);
 /// A computer that builds something else beside the tests makes every app slow.
 const PATIENT: Limits = Limits {
   controls: 14,
@@ -166,12 +167,13 @@ impl Looking {
     }
   }
 
-  /// On a busy computer a window can take too long to be drawn for a picture.
+  /// On a busy computer a window can take too long to be drawn for a picture. It still draws the one that nobody waits for any
+  /// more, so to ask at once again would only make it slower.
   fn until_it_is_captured<T>(&mut self, ask: impl Fn(&mut Eyes, &Window) -> Result<T, Trouble>) -> Result<T, Trouble> {
     let began = Instant::now();
     loop {
       match self.until_it_answers(&ask) {
-        Err(trouble) if trouble == missing_picture() && began.elapsed() < MINUTE => {}
+        Err(trouble) if trouble == missing_picture() && began.elapsed() < MINUTE => thread::sleep(PAUSE),
         answer => return answer,
       }
     }
@@ -212,6 +214,7 @@ impl Looking {
         return seen;
       }
       assert!(began.elapsed() < MINUTE, "there is never a picture:\n{}", seen.text);
+      thread::sleep(PAUSE);
     }
   }
 
