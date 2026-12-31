@@ -90,7 +90,7 @@ async fn live_browser_presses_what_stands_in_elements_without_a_box() {
     let code = format!("await page.click('text={words}'); show(await page.evaluate(() => said.textContent));");
     assert_eq!(shown(&chat.shows(&code).await), format!("Pressed {words}"));
   }
-  for hidden in 1..=10 {
+  for hidden in 1..=14 {
     let why = chat
       .fails(&format!("await page.click('text=Gone {hidden}', {{ timeout: 300 }});"))
       .await;

@@ -306,7 +306,7 @@ fn browser_real_agent_sees_and_presses_what_stands_in_elements_without_a_box() {
   }
   let shown = real.does(Does::Picture(Shot::Only(text("Far below"))));
   assert!(matches!(shown, Ok(Said::Picture { .. })), "{shown:?}");
-  for hidden in 1..=10 {
+  for hidden in 1..=14 {
     let waits = real.does(Does::WaitForText {
       text: format!("Gone {hidden}"),
       is_there: true,
@@ -828,16 +828,18 @@ fn browser_real_agent_sees_nothing_in_a_frame_of_another_site_that_you_have_type
 #[test]
 fn browser_real_agent_gets_no_picture_of_what_nobody_can_look_into() {
   let _one = one_at_a_time();
-  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
-  let mut real = Real::shows(&stage, &folder, &site.page("/closed"));
-  assert!(matches!(
-    real.does(Does::Picture(Shot::InSight)),
-    Ok(Said::Picture { .. })
-  ));
-  real.presses(60.0, 30.0);
-  real.types(SECRET);
-  let all = real.asks_for_all();
-  assert!(!all.contains("7731") && !all.contains("Picture {"), "{all}");
+  for display in ["block", "contents", "inline"] {
+    let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+    let mut real = Real::shows(&stage, &folder, &site.page(&format!("/closed?{display}")));
+    assert!(matches!(
+      real.does(Does::Picture(Shot::InSight)),
+      Ok(Said::Picture { .. })
+    ));
+    real.presses(60.0, 30.0);
+    real.types(SECRET);
+    let all = real.asks_for_all();
+    assert!(!all.contains("7731") && !all.contains("Picture {"), "{display}: {all}");
+  }
 }
 
 #[test]

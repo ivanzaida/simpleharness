@@ -13,6 +13,9 @@ Neither faint nor away [6 link "Whole card" to #card]
 Seen again
 [7 button "Fold" closed]
 Not skipped
+[8 button "Kept"]
+[9 button "Seen as well"]
+[10 link "Standing out" to #card]
 Nothing pressed
-[8 button "Far below"]
-[9 button "In a box"]
+[11 button "Far below"]
+[12 button "In a box"]

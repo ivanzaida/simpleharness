@@ -94,42 +94,47 @@
   const isBoxless = (element) => getComputedStyle(element).display === "contents";
   // On an element of these kinds `content-visibility` does nothing.
   const NEVER_SKIPS = /^(inline|inline-table|ruby.*|table(?!-cell).*)$/;
+  const skipsContent = ({ display, contentVisibility }) => contentVisibility === "hidden" && !NEVER_SKIPS.test(display);
   const isRendered = (element, options) => {
     if (hasShownBox(element, options)) return true;
     if (!isBoxless(element)) return false;
     if (options?.visibilityProperty && getComputedStyle(element).visibility !== "visible") return false;
     for (let [node, around] = [element, parentOf(element)]; around; [node, around] = [around, parentOf(around)]) {
       if (localName(around) === "details" && around.open !== true && localName(node) !== "summary") return false;
-      const { display, contentVisibility } = getComputedStyle(around);
-      if (display === "contents") continue;
-      return hasShownBox(around) && (contentVisibility !== "hidden" || NEVER_SKIPS.test(display));
+      const style = getComputedStyle(around);
+      if (style.display !== "contents") return hasShownBox(around) && !skipsContent(style);
     }
     return false;
   };
+  const hasSize = ({ width, height }) => width > 0 && height > 0;
   const rectsOf = (element) => {
     if (!isBoxless(element)) return [...ownRects(element)];
     const found = [];
     const walk = (node, isShown, depth) => {
       if (depth > DEEPEST) return;
-      if (nodeType(node) === Node.TEXT_NODE && isShown) {
+      if (nodeType(node) === Node.TEXT_NODE && isShown && flat(data(node))) {
         const range = new Range();
         rangeAround(range, node);
         found.push(...rangeRects(range));
       }
       if (!isElement(node)) return;
-      if (isBoxless(node)) {
-        const isShown = getComputedStyle(node).visibility === "visible";
-        for (const child of childrenOf(node)) walk(child, isShown, depth + 1);
-      } else if (hasShownBox(node, { visibilityProperty: true })) {
-        found.push(...ownRects(node));
+      const style = getComputedStyle(node);
+      const isSeen = style.visibility === "visible";
+      if (style.display !== "contents") {
+        if (!hasShownBox(node)) return;
+        const own = isSeen ? [...ownRects(node)].filter(hasSize) : [];
+        found.push(...own);
+        // What is in a hidden box can be visible, and what is in one without a size can stand out of it.
+        if (own.length || skipsContent(style) || (isSeen && style.overflow !== "visible")) return;
       }
+      for (const child of childrenOf(node)) walk(child, isSeen, depth + 1);
     };
     walk(element, false, 0);
     return found;
   };
   const rectOf = (element) => {
     if (!isBoxless(element)) return ownRect(element);
-    const rects = rectsOf(element).filter(({ width, height }) => width > 0 && height > 0);
+    const rects = rectsOf(element).filter(hasSize);
     if (!rects.length) return new DOMRect();
     const most = (pick, side) => rects.reduce((most, rect) => pick(most, rect[side]), rects[0][side]);
     const [left, top] = [most(Math.min, "left"), most(Math.min, "top")];
@@ -139,8 +144,9 @@
     if (!isInPage(element)) return false;
     for (let at = element; at; at = windowOf(ownerDocument(at)).frameElement) {
       if (!isRendered(at, { visibilityProperty: true })) return false;
+      if (at !== element && skipsContent(getComputedStyle(at))) return false;
     }
-    return rectsOf(element).some(({ width, height }) => width > 0 && height > 0);
+    return rectsOf(element).some(hasSize);
   };
   // For readers of the screen only: put out of the page, or into one dot of it.
   const isPutAway = (element, style) => {
@@ -202,27 +208,30 @@
 
   const wordsOf = (element, most = 2_000) => {
     let words = "";
-    const walk = (node, depth) => {
+    const walk = (node, isShown, depth) => {
       if (words.length > most || depth > DEEPEST) return;
       if (nodeType(node) === Node.TEXT_NODE) {
-        words += data(node).slice(0, most);
+        if (isShown) words += data(node).slice(0, most);
         return;
       }
       if (!isElement(node)) return;
       const tag = localName(node);
       if (DROPPED.has(tag) || tag === "select" || tag === "textarea") return;
-      if (!isRendered(node, { visibilityProperty: true })) return;
-      if (tag === "img") words += ` ${attribute(node, "alt") ?? ""} `;
+      if (!isRendered(node)) return;
+      const style = getComputedStyle(node);
+      if (skipsContent(style)) return;
+      const isSeen = style.visibility === "visible";
+      if (tag === "img" && isSeen) words += ` ${attribute(node, "alt") ?? ""} `;
       if (tag === "svg") {
-        words += ` ${attribute(node, "aria-label") ?? textContent(node.querySelector(":scope > title") ?? new Text()) } `;
+        if (isSeen) words += ` ${attribute(node, "aria-label") ?? textContent(node.querySelector(":scope > title") ?? new Text()) } `;
         return;
       }
-      const block = tag === "br" || !/^(inline|contents)/.test(getComputedStyle(node).display);
+      const block = tag === "br" || !/^(inline|contents)/.test(style.display);
       if (block) words += " ";
-      for (const child of childrenOf(node)) walk(child, depth + 1);
+      for (const child of childrenOf(node)) walk(child, isSeen, depth + 1);
       if (block) words += " ";
     };
-    walk(element, 0);
+    walk(element, false, 0);
     return flat(words);
   };
   const childrenOf = function* (node) {
@@ -443,7 +452,8 @@
       const style = getComputedStyle(node);
       if (style.display === "none" || !isRendered(node)) return;
       const hidden = style.visibility !== "visible";
-      const kind = hidden ? null : (kindOf(node) ?? (!around.pressed && looksClickable(node, style) ? "clickable" : null));
+      const isEmpty = style.display === "contents" && !hidden && kindOf(node) !== null && !rectsOf(node).some(hasSize);
+      const kind = hidden || isEmpty ? null : (kindOf(node) ?? (!around.pressed && looksClickable(node, style) ? "clickable" : null));
       if (isPutAway(node, style) && !kind) return;
       // Pages lay their own picture of a box over the real one, which stays there and is pressed.
       const isFaint = Number(style.opacity) === 0 && style.display !== "contents";
@@ -453,7 +463,9 @@
       around = { ...around, hidden };
       // What is folded away is there and rendered, but has no place on the page.
       const isFolded = tag === "details" && node.open !== true;
+      const skips = skipsContent(style);
       const into = (more = {}) => {
+        if (skips) return;
         for (const child of childrenOf(node)) {
           if (isFolded && !(isElement(child) && localName(child) === "summary")) continue;
           walk(child, { ...around, ...more }, depth + 1);
@@ -472,7 +484,7 @@
       if (hidden) return into();
       if (FRAMES.has(tag)) {
         const { width, height } = rectOf(node);
-        if (width < 2 || height < 2) return;
+        if (skips || width < 2 || height < 2) return;
         const document = documentIn(node);
         const named = attribute(node, "title") || attribute(node, "name");
         const called = named ? ` ${quoted(named, LONGEST_NAME)}` : "";
@@ -493,6 +505,7 @@
         return line(around);
       }
       if (["img", "canvas", "video", "audio", "svg", "object", "embed"].includes(tag)) {
+        if (skips) return;
         const { width, height } = rectOf(node);
         const words = flat(attribute(node, "alt") ?? attribute(node, "aria-label") ?? "");
         const what = { img: "picture", svg: "picture", canvas: "drawing" }[tag] ?? tag;
@@ -952,8 +965,8 @@
     return element && isInPage(element) ? element : null;
   };
   const added = besideTheChat?.adds({
-    about, allIn, bodyOf, describe, documentIn, edits, elementOf, fault, fieldOf, flat, isClosedFrame, isField, isSecret, isVisible,
-    kindOf, localName, look, matches, offsetOf, optionsOf, rectOf, roots, seen, setValue, whatHasFocus,
+    about, allIn, bodyOf, describe, documentIn, edits, elementOf, fault, fieldOf, flat, isBoxless, isClosedFrame, isField, isRendered,
+    isSecret, isVisible, kindOf, localName, look, matches, offsetOf, optionsOf, rectOf, roots, seen, setValue, whatHasFocus,
   });
   return {
     ...added,
