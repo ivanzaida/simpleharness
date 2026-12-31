@@ -239,6 +239,9 @@ get the same approval check and log. The built-in tools are always on. A server 
   and a chat that begins from it takes it along. "74 tools on" counts what is on there.
 - **On the page MCP servers**, for all chats: those there are, also where it was switched otherwise before, and those that come.
 
+One that is off there and on in a chat is connected for that chat alone, while the chat is open, at work or waits with a planned
+message. An agent that calls a server that is off in its chat is told so.
+
 - On the web (streamable HTTP): an address and any number of headers. A server that needs a sign-in opens it in your
   browser. Its row waits for you there and can be cancelled; once you are signed in, the opened row has "Sign out". For a server
   that wants a client you registered yourself, there are fields for client ID, secret and scopes.
@@ -251,7 +254,8 @@ get the same approval check and log. The built-in tools are always on. A server 
   servers, so an agent is never sent any of these values.
 - Adding a server connects to it at once. If that fails, the dialog stays open and says which value was refused. A server
   that fails later says so in its row, with the end of its output and "Reconnect". Its switch stays, so you can also
-  turn it off.
+  turn it off. The app tries such a server again by itself, five times with longer and longer pauses. "Reconnect" tries it once and
+  says at once what came of it.
 - Removing a server asks first. The question says what is deleted from this computer with it: your sign-in to it, its locked
   values, or both.
 - The servers of Claude Code, Codex and dsh can be imported. When the app opens and has never shown this, it looks what they have, and
@@ -399,12 +403,22 @@ movement stays where it is.
 
 - 100 ms for what goes away, 120 for a line of text that is added, 160 for what opens or folds, 200 for what takes another place or
   for a large part, 240 at the most. No bounce, no overshoot, nothing one after the other. A new target starts from where a thing is now,
-  and no press is lost to a movement.
+  and no press is lost to a movement. The lengths and curves stand in `ui/src/motion.rs` and nowhere else.
+- What opens is `motion::unfolds`: it takes its room in whole pixels of the screen, its content fades in once there is some, and what is
+  higher than the window has the rest below the edge at once. What gets higher by itself is `motion::grows`, a distance that changes with
+  either is `room_above` or `room_beside`, and what is no longer there goes with `folds_away`. Steps, thoughts, plans and the lines about
+  what woke an agent open and fold with them, and their arrow turns. The line at work stays where it is while its thoughts open and fold
+  above it. What is turned round on its way goes on from how high and how bright it is.
+- Numbers that count have digits of even width, so that no line trembles. The words of the line at work pass over into the next ones,
+  whether they are ours or those of the agent.
 - Whoever has scrolled up reads on in peace: nothing moves under their eyes. With the animations of Windows off all of it is at once.
 - An answer to a question or an approval keeps its place for up to 400 ms, so that the next one comes there and the chat does not go
   down and up.
 - The pane with a proposed change opens by itself once and stays until the turn is over, you close it or open another one. A further
-  change only changes what is in it.
+  change only changes what is in it, and between two it shows what became of the last one: "by Codex" once it is applied, "not
+  applied" if it was denied or failed. Closed or replaced by you it does not come back in this turn, but the approval opens it.
+  Opened by you it also stays after the turn. For a helper that works on after the turn it stays until the helper is done. What
+  stood there before comes back after it, and a page that an agent opens takes its place once nobody has to decide any more.
 - Chats in the sidebar stand in the order in which you last wrote in them, or began them. What an agent does shows in the mark alone,
   and under the pointer no row changes its place.
 - The message box of a new chat is as wide as that of any other, and glides down as the first message goes.
@@ -444,11 +458,13 @@ What the screens share:
 - First start: without a project there is one thing to do, "Add project". Below it stands a row for each agent, APIs you added
   among them, with what the page Agents says of its first account: its plan, or that it is signed out, with "Sign in". New chat,
   search and the filter are grey until then, and the arrows as long as there is nothing to go back to.
-- Sidebar: new chat, search, then projects with their chats, and Settings at the bottom. A mark shows which chat is
-  working or has finished. An orange dot shows one that waits for you, until you have answered, and one that broke off, until you
-  have looked at it, also if only its helpers were cut off. Of more than ten chats in a project the older ones are behind "Show
-  more". A chat that began with a picture alone is called "New chat" until you say something in it. A small clock stands beside a chat
-  in which messages are planned, and the tip over it says when the next one goes. A message that was missed gives its chat the orange
+- Sidebar: new chat, search, then projects with their chats, and Settings at the bottom. At the end of its line a
+  chat says how long ago you wrote in it, or in place of that what matters more. While an agent works there, that is the symbol of
+  this agent in its colour, in a ring that turns. A blue dot shows a chat that has finished, until you have looked at it. An orange
+  one shows a chat that waits for you, until you have answered, and one that broke off, until you have looked at it, also if only its
+  helpers were cut off. Nothing stands before the name. Of more than ten chats in a project the older ones are behind "Show
+  more". A chat that began with a picture alone is called "New chat" until you say something in it. A small clock stands before that end
+  in a chat in which messages are planned, and the tip over it says when the next one goes. A message that was missed gives its chat the orange
   dot until you have looked at it.
   - A click on a project folds its chats away. Then it shows how many there are and one mark: that a chat needs you, else that one
     is working, else that one has finished. Under the pointer it has a button for a new chat and a menu: new chat, project
@@ -523,8 +539,8 @@ What the screens share:
     right up to its edge. Its scroll bar goes down past the box, and the wheel scrolls it over the box as well, unless the text in the
     box can scroll.
   - Scrolled up, a round button above the message box leads back to the end. While an agent works three dots move in it, in the
-    colour of that agent as in the chat, and else, and always under the mouse, it has an arrow. A blue mark on it says that an answer
-    has come since, until you are at the end.
+    colour of that agent as in the chat, and else, and always under the mouse, it has an arrow. While an agent works the arrow has the
+    colour of the dots. A blue mark on it says that an answer has come since, until you are at the end.
     The dots hop one after the other, as those in the chat do. They stand still where Windows shows no animations.
   - An agent can show a picture of the project or a trusted folder in a reply or a proposed plan with
     `![Desert](design/desert.png)`: as large as one of a message, in its place, its name below it. Several stand in a row, each
@@ -666,11 +682,11 @@ What the screens share:
 - Approval: one row above the message box with what is asked, Deny and Allow. Ctrl+Enter allows once, and for a message to
   another chat the message and its answer; Enter always belongs to the message box.
   - You always see all of it before you allow it: the row grows for what is sent to a server's tool, and an edit opens
-    in the changes pane, its file marked "not applied yet". A long command stands folded to its first two lines and its
-    last line, with a quiet "Show 9 more lines" control between them, so what it does at the end is seen without
-    scrolling. The control opens the lines between; the row takes at most half the window, then its text scrolls while
-    Deny and Allow stay in view. Only of texts of more than 16 MB together the row says how much is left out, and they
-    can be allowed all the same.
+    in the changes pane, its file marked "not applied yet" until the change is made. A long command stands folded to its
+    first two lines and its last line, with a quiet "Show 9 more lines" control between them, so what it does at the end
+    is seen without scrolling. The control opens the lines between; the row takes at most half the window, then its text
+    scrolls while Deny and Allow stay in view. Only of texts of more than 16 MB together the row says how much is left
+    out, and they can be allowed all the same.
   - When a helper asks, the row names it as its list does: "routes · DeepSeek". Questions of several come one at a time, with how many
     wait behind: "2 more wait".
   - The arrow beside Allow names what else you can allow in this chat: exactly this command, this file, this tool, or all
@@ -1190,9 +1206,10 @@ and its helpers is on the page `Worktrees and Helpers`.
 **The next message is suggested**, moved into the first version by the user on 2026-12-28, and drawn as `Next Message Suggested` and in
 `Settings General`.
 
-- After a reply the empty message box shows in grey what you may want to write next. Tab takes it as your text, and nothing is sent by
-  itself. If you write it yourself, what is left of it stays behind your text and Tab adds that; it goes as soon as you write
-  something else, and is back once that is deleted. It is the same for every agent.
+- After a reply the empty message box shows in grey what you may want to write next. Tab takes it as your text, and so does
+  the right arrow at the end of what is written; nothing is sent by itself. If you write it yourself, what is left of it stays behind
+  your text and both add that; it goes as soon as you write something else, and is back once that is deleted. It is the same for
+  every agent.
 - It is asked for with a request of its own that stands in no chat, to the model of the chat, once you have written nothing for five
   seconds after the reply, and only while you have that chat before you. Whoever comes back to a chat within ten minutes after its reply
   gets it then, after five seconds as well. Later the model would read the whole chat anew, so it gets only the end of it.

@@ -24,6 +24,8 @@ use super::room::{Parts, Room};
 use super::standstill::Standstill;
 use super::worktrees::will_have;
 use crate::conversation::{Chat, since_1970, stopped, title};
+use crate::mcp::Servers;
+use crate::mcp::servers::Hold;
 use crate::worktrees::WorktreeError;
 use crate::worktrees::git::GitError;
 
@@ -110,6 +112,7 @@ pub struct AtDoor {
   pub given_up: CancellationToken,
   /// For the worktree, if neither the chat nor what waits in it has a name for that.
   pub called: String,
+  _servers: Hold,
   _begins: OwnedRwLockReadGuard<()>,
   _pass: Option<Pass>,
 }
@@ -221,6 +224,7 @@ impl Rooms {
     AtDoor {
       given_up,
       called: String::new(),
+      _servers: self.parts.servers.hold(chat),
       _begins: place.door.clone().read_owned().await,
       rooms: self.clone(),
       chat,
@@ -314,7 +318,8 @@ impl Rooms {
   async fn make(&self, chat: ChatId, given_up: &CancellationToken) -> Result<Arc<Room>, Refusal> {
     let room = Room::open(self.parts.clone(), chat, given_up).await?;
     // It ends with the room.
-    tokio::spawn(hand_on(chat, room.tasks().watch(), self.commands.clone()));
+    let servers = self.parts.servers.clone();
+    tokio::spawn(hand_on(chat, room.tasks().watch(), self.commands.clone(), servers));
     Ok(room)
   }
 
@@ -599,9 +604,19 @@ async fn go_on(chat: Arc<Chat>, place: Weak<Place>, still: Arc<Standstill>, gate
   }
 }
 
-async fn hand_on(chat: ChatId, mut tasks: watch::Receiver<Vec<Task>>, to: watch::Sender<Commands>) {
+async fn hand_on(
+  chat: ChatId,
+  mut tasks: watch::Receiver<Vec<Task>>,
+  to: watch::Sender<Commands>,
+  servers: Arc<Servers>,
+) {
+  let mut hold = None;
   loop {
     let now = Arc::new(tasks.borrow_and_update().clone());
+    match running(&now) {
+      0 => hold = None,
+      _ => _ = hold.get_or_insert_with(|| servers.hold(chat)),
+    }
     to.send_modify(|all| _ = all.0.insert(chat, now));
     if tasks.changed().await.is_err() {
       break;

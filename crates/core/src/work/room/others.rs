@@ -397,7 +397,7 @@ impl Room {
         let by = last.ok_or_else(|| refused(told!("mail.nobody_yet")))?;
         if self.chat.at_work().is_none() {
           let ready = async {
-            self.ready(&with(&by)).await?;
+            self.ready(&with(&by), given_up).await?;
             self.has_room_for(&by)
           };
           let ready = given_up.run_until_cancelled(ready).await;
@@ -432,10 +432,18 @@ impl Room {
       Some(_) => Some(parts.worktrees.wanted(&own.project, None).await?),
       None => None,
     };
-    let begun = parts.chats.begin_in(&own.project, suggested.mode, worktree).await;
+    let begun = parts
+      .chats
+      .begin_in(&own.project, suggested.mode, worktree, own.servers.clone())
+      .await;
     let new = begun.map_err(of_chat)?.id();
-    let named = parts.chats.rename(new, &suggested.name).await;
-    let answer = named.and_then(|()| self.chat.answer(question, Reply::NewChat(Some(new))));
+    let ready = async {
+      parts.tell_servers().await?;
+      parts.chats.rename(new, &suggested.name).await
+    };
+    let answer = ready
+      .await
+      .and_then(|()| self.chat.answer(question, Reply::NewChat(Some(new))));
     if let Err(why) = answer {
       parts.chats.delete(new).await.map_err(of_chat)?;
       return Err(of_chat(why));

@@ -660,16 +660,21 @@ impl Whole {
 
   fn takes_the_suggestion(&self, message: &MessageBox) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
     let (keys, naming, text) = (self.keys.clone(), self.naming.clone(), message.text.clone());
+    let stands_at = |naming: &Naming, byte: usize| {
+      let selection = naming.field.selection();
+      selection.is_ok_and(|selection| selection.range().is_empty() && selection.caret == byte)
+    };
     let suggested = message.suggested().cloned();
     move |event: KeyboardEvent| {
       let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
-      let is_own = event.key == "Tab" && is_plain && event.focus_within;
+      let is_own = matches!(&*event.key, "Tab" | "ArrowRight") && is_plain && event.focus_within;
       let is_free = !event.composing && !event.default_prevented() && !keys.is_held();
       if let Some(words) = &suggested
         && is_own
         && is_free
         && let written = text.get_untracked()
         && let Some(rest) = rest_of(words, &written)
+        && (event.key == "Tab" || stands_at(&naming, written.len()))
         && naming.takes_suggestion(written.len(), rest)
       {
         event.stop_propagation();

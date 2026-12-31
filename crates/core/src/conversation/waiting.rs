@@ -340,6 +340,12 @@ impl Queue {
     ahead.filter(|slot| slot.is_sent && !slot.is_taken_out)
   }
 
+  fn end_of_line(&self) -> usize {
+    let last = self.in_line().last().map(|slot| slot.number);
+    let at = self.slots.iter().position(|slot| Some(slot.number) == last);
+    at.map_or(0, |at| at + 1)
+  }
+
   fn next_turn(&self) -> Vec<&Slot> {
     let mut line = self.in_line();
     let Some(first) = line.next() else {
@@ -594,7 +600,11 @@ impl Queue {
 
   /// To where it is the next one: `works` is the agent that still gets those in front that are for it.
   fn send_now(&mut self, number: u64, works: Option<&Begun>, takes_messages: bool) {
-    let Some(mut slot) = self.remove(number) else { return };
+    let goes_already = self.in_line().any(|slot| slot.number == number);
+    let Some(from) = self.slots.iter().position(|slot| slot.number == number) else {
+      return;
+    };
+    let mut slot = self.slots.remove(from);
     (slot.is_sent, slot.why) = (true, None);
     // Nobody works who could still get it in the middle of a turn.
     slot.steers &= works.is_some();
@@ -606,6 +616,9 @@ impl Queue {
       let sent = sent.filter(|(_, slot)| slot.is_sent && !slot.is_taken_out);
       let for_it = sent.take_while(|(_, slot)| slot.letter.goes_into_a_turn_of(by));
       at = for_it.last().map_or(at, |(at, _)| at + 1);
+    } else if works.is_none() {
+      // Those in line are about to begin, though it can take minutes until the first does.
+      at = if goes_already { from } else { self.end_of_line() };
     }
     // Also if it is to be read in the middle of the turn, for that can end before.
     slot.is_sent_alone = true;
