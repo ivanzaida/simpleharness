@@ -14,6 +14,7 @@ use simpleharness::outside::Outside;
 use simpleharness::web::Web;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, News};
+use simpleharness_link::told::Told;
 use simpleharness_link::window::{Heard, Link};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
@@ -49,6 +50,8 @@ pub enum Reach {
   Works,
   Waits,
   Fails(String),
+  /// Until the folder that it names is chosen.
+  NoData(Told),
   Older(String),
 }
 

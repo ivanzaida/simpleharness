@@ -31,7 +31,7 @@ const FOLDERS: [&str; 15] = [
 /// A worktree in one of these, `.claude/worktrees/<name>`, is a project like any other. Claude Code sees it so too.
 const WITH_WORKTREES: [&str; 4] = [".claude", ".codex", ".cursor", ".simpleharness"];
 
-const FILES: [&str; 39] = [
+const FILES: [&str; 40] = [
   ".gitconfig",
   ".gitmodules",
   ".mcp.json",
@@ -71,6 +71,8 @@ const FILES: [&str; 39] = [
   ".ripgreprc",
   "desktop.ini",
   "autorun.inf",
+  // It names the folder that the app opens on.
+  "data-folder.json",
 ];
 
 /// Windows looks at the icon that such a file names as soon as somebody opens the folder. If that is on the server of

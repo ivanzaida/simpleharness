@@ -45,6 +45,7 @@ fn beside_answers(theme: Theme) -> Screen {
       all: 5,
       steps,
       on_press: on_press.clone(),
+      moves: true,
     };
     Column::new()
       .child(Answers {
@@ -144,6 +145,7 @@ fn plan_says_what_it_does_and_each_state_has_a_symbol_of_its_own() {
       all: 4,
       steps: Some(steps.into()),
       on_press: Arc::new(|| {}),
+      moves: true,
     };
     plan(&words, shown)
   });

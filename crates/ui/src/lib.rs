@@ -29,6 +29,7 @@ pub mod marks;
 pub mod memory;
 pub mod menu;
 pub mod message_box;
+pub mod motion;
 pub mod name_value;
 pub mod notice;
 pub mod output;

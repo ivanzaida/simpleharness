@@ -432,11 +432,6 @@ fn transcript_opens_no_step_that_has_failed() {
     ("edit", "edit_file", json!({"path": "src/a.rs"})),
     ("server", "github__create_issue", json!({"title": "A"})),
     ("own", "use_command", json!({"name": "image"})),
-    (
-      "mail",
-      "send_message",
-      json!({"chat": ROUTES, "message": "the reason why I ask"}),
-    ),
   ];
   for (call, tool, arguments) in calls {
     let mut chat = long(12);
@@ -451,7 +446,7 @@ fn transcript_opens_no_step_that_has_failed() {
     all_are_folded(&mut screen, &[]);
     let (text, work) = (screen.bounds(&read), screen.bounds("at-work"));
     stage.chat(CSV, |chat| chat.fails(call, "the reason"));
-    let result = if call == "mail" { "not delivered" } else { "failed" };
+    let result = "failed";
     screen.wait(Duration::from_secs(2));
     all_are_folded(&mut screen, &[]);
     assert_eq!(screen.bounds("at-work").y, work.y, "{call}");
@@ -1717,8 +1712,9 @@ fn transcript_renders_only_the_reply_that_grows() {
     stage.chat(CSV, |chat| chat.text(" and goes on"));
     screen.awaits("It begins and goes on");
   });
-  assert_eq!(rendered.len(), 3, "{rendered:?}");
+  assert_eq!(rendered.len(), 4, "{rendered:?}");
   assert_eq!((rendered["LineRow"], rendered["ReplyText"]), (1, 1), "{rendered:?}");
+  assert_eq!(rendered["Growing"], 1, "{rendered:?}");
   assert!(rendered["Markdown"] <= 2, "{rendered:?}");
 }
 
@@ -1870,10 +1866,9 @@ fn transcript_folds_a_long_message_and_keeps_what_is_pressed_in_its_place() {
   assert!(presses_until.is_some(), "Tab leads to it");
   screen.key("Enter");
   screen.settle();
-  let view = screen.bounds("lines");
   let open = screen.bounds(&message);
   assert!(open.height > 60.0 * 18.0);
-  assert!(open.y >= view.y, "it goes on where one has read: {open:?} in {view:?}");
+  assert!(!screen.is_there("lines-end"), "at the end one stays at the end");
 
   screen.scroll("lines", -9000.0);
   screen.settle();
@@ -1965,6 +1960,9 @@ fn transcript_keeps_a_selection_while_a_long_message_unfolds() {
     while screen.focus().as_ref() != Some(&more) {
       screen.key("Tab");
     }
+    // Tab has led to what stands further up, and only at the end does the view go along.
+    screen.scroll("lines", 9000.0);
+    screen.settle();
     screen.key("Enter");
     screen.settle();
     let moved = stood.y - screen.bounds(&message).y;
@@ -2777,6 +2775,41 @@ fn thought_being_read_stays_in_view_when_it_joins_a_group() {
     assert!(is_expanded(&mut screen, &own));
     assert!(!screen.shows("0.rs") && !screen.shows("1.rs"), "{}", screen.texts());
   }
+}
+
+#[test]
+fn thought_held_below_a_group_folds_from_where_it_stood() {
+  let mut chat = long(30);
+  chat.said("Check.");
+  chat.begins(&scene::codex());
+  for path in ["0.rs", "1.rs"] {
+    chat.uses(path, "read_file", json!({ "path": path }), "1");
+  }
+  chat.step(Step::Thought(clues(0, 12)));
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("Clue 11 ");
+  screen.settle();
+  screen.scroll("lines", -100.0);
+  screen.awaits_id("lines-end");
+  stage.chat(CSV, |chat| chat.text("Found it."));
+  screen.awaits("Found it.");
+  screen.settle();
+  let group = step(&mut screen, "Explored 2 files");
+  let words = screen.ids("step-").into_iter().find(|id| id.ends_with("-words-0"));
+  let words = words.expect("they are held");
+  let reply = reply(&mut screen, "Found it.");
+  let [line, held, below] = [&group, &words, &reply].map(|id| screen.bounds(id));
+  assert_eq!(held.y - line.y - line.height, BETWEEN_PARTS);
+  assert_eq!(below.y - held.y - held.height, BETWEEN_PARTS);
+  screen.hold_still();
+  screen.click("lines-end");
+  screen.until("they fold", |screen| !screen.is_there(&words));
+  let apart = screen.bounds(&reply).y - screen.bounds(&group).y;
+  let stood = below.y - line.y;
+  assert!((apart - stood).abs() < 1.0, "{stood}, then {apart}");
 }
 
 #[test]

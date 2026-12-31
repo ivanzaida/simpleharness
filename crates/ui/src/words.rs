@@ -204,14 +204,32 @@ impl Words {
     }
   }
 
+  /// In the unit of all of it, which is said only once.
+  pub fn size_of(&self, done: u64, all: u64) -> Arc<str> {
+    let unit = match all {
+      0..1000 => 10,
+      1000..999_500 => 1000,
+      999_500..999_500_000 => 1_000_000,
+      _ => 1_000_000_000,
+    };
+    let done = match unit {
+      10 => self.number(whole(done)),
+      unit => self.count_of(done, unit),
+    };
+    self.t_args("words.size.of", [("done", &*done), ("all", &*self.size(all))])
+  }
+
   fn in_units(&self, key: &str, number: u64, unit: u64) -> Arc<str> {
+    self.t_args(key, [("number", self.count_of(number, unit))])
+  }
+
+  fn count_of(&self, number: u64, unit: u64) -> String {
     let (units, tenths) = rounded(number, unit);
     let units = self.number(whole(units));
-    let number = match tenths {
+    match tenths {
       0 => units,
       tenths => format!("{units}{}{tenths}", self.t("words.point")),
-    };
-    self.t_args(key, [("number", number)])
+    }
   }
 
   /// One that nobody knows is a word of the agent, and stays as it is.

@@ -108,7 +108,9 @@ impl Watch {
           (entries, queue)
         }
       };
-      let entered = self.chat.state().queue.entered_between(after, self.after);
+      // A connection can have broken off behind an entry and before a queue, so the first one comes with all.
+      let told_up_to = if self.queue.is_some() { after } else { 0 };
+      let entered = self.chat.state().queue.entered_between(told_up_to, self.after);
       // One that waited for no longer than a moment leaves the queue as it was told.
       let is_news = !entered.is_empty() || queue.as_ref().is_some_and(|new| new.is_news_after(self.queue.as_ref()));
       self.queue = queue.or(self.queue.take());
