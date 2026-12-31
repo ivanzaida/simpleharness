@@ -1,5 +1,6 @@
 use std::cell::Cell;
 use std::env;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc;
 
@@ -14,7 +15,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 use super::tests::looks_different;
 use super::tree::tests::{raws, tree};
 use super::*;
-use crate::hands::{Action, Button, Call, Did, Largest, Program, Runner, Way, Why, Wish, act};
+use crate::hands::{Action, Button, Call, Control, Did, Largest, Program, Runner, Way, Why, Wish, act};
 
 const MINUTE: Duration = Duration::from_secs(60);
 /// A computer that builds something else beside the tests makes every app slow.
@@ -1038,6 +1039,48 @@ fn look_takes_a_field_for_the_same_that_only_has_another_border_in_front() {
 }
 
 #[test]
+fn look_notices_other_rows_in_a_table_whose_names_only_count() {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_notices_other_rows_in_a_table_whose_names_only_count",
+  ) {
+    return;
+  }
+  // SAFETY: this process has asked nothing of Windows yet that would depend on it.
+  unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }.unwrap();
+  let script = made::script(made::OF_FORMS);
+  let mut looking = Looking::new(whose::window(script.window, &power_shell()));
+  looking.eyes.asker.limits.controls = 1000;
+  let seen = looking.look_with_a_picture();
+  let third = seen.controls.iter().filter(|control| control.name == "Row 2");
+  let those: Vec<_> = third.cloned().collect();
+  let kinds: Vec<_> = those.iter().map(|control| &*control.kind).collect();
+  assert_eq!(kinds, ["row", "cell", "cell"], "{}", seen.text);
+  let point = |control: &Control| Target::Point {
+    at: middle(control.place),
+    seen: seen.mark,
+  };
+  for control in &those {
+    assert!(looking.aim_at(control.number).unwrap().is_in_sight);
+    assert!(looking.aim(point(control)).is_ok());
+  }
+  let sort = looking.number("Sort").unwrap();
+  made::press(&looking.aim_at(sort).unwrap());
+  let began = Instant::now();
+  loop {
+    let since = looking.since(&seen);
+    if since.contains("\"Person 9\"") {
+      break;
+    }
+    assert!(began.elapsed() < MINUTE, "the table is not sorted:\n{since}");
+  }
+  for control in &those {
+    assert_eq!(looking.aim(point(control)).unwrap_err(), looks_different());
+    let trouble = looking.aim_at(control.number).unwrap_err();
+    assert!(matches!(trouble, Trouble::Renumbered(_)), "{trouble}");
+  }
+}
+
+#[test]
 fn look_does_not_take_a_button_that_comes_up_in_a_control_for_that_control() {
   if !apart::on_a_desktop_of_its_own(
     "hands::look::windows_tests::look_does_not_take_a_button_that_comes_up_in_a_control_for_that_control",
@@ -1281,6 +1324,15 @@ fn look_tells_what_has_come_over_a_place_from_what_has_only_changed_there() {
     [(None, None), (None, Some(2)), (Some(2), None)].map(|(was, is)| is_still_in_front(&before, was, &beside, is)),
     [true, false, false]
   );
+}
+
+fn power_shell() -> App {
+  let system = PathBuf::from(env::var_os("SystemRoot").unwrap()).join("System32");
+  App {
+    name: "Windows PowerShell".into(),
+    program: Program::File(whose::real_path(&system.join(r"WindowsPowerShell\v1.0\powershell.exe"))),
+    signer: None,
+  }
 }
 
 fn test_window(handle: Handle) -> Window {

@@ -938,34 +938,6 @@ fn look_follows_a_control_by_its_number_and_not_by_a_point() {
 }
 
 #[test]
-fn look_notices_other_rows_in_a_table_whose_names_only_count() {
-  if !apart::on_a_desktop_of_its_own("hands_look::look_notices_other_rows_in_a_table_whose_names_only_count") {
-    return;
-  }
-  let mut stage = Stage::new();
-  let script = made::script(made::OF_FORMS);
-  let window = stage.window(&power_shell(), script.window);
-  stage.settle(&window);
-  let (seen, _) = stage.picture(&window, LARGEST);
-  let third = seen.controls.iter().filter(|control| control.name == "Row 2");
-  let those: Vec<_> = third.cloned().collect();
-  let kinds: Vec<_> = those.iter().map(|control| &*control.kind).collect();
-  assert_eq!(kinds, ["row", "cell", "cell"], "{}", seen.text);
-  for control in &those {
-    let [by_number, by_point] = aims(&mut stage, &window, &seen, control);
-    assert!(by_number.unwrap().is_in_sight && by_point.is_ok());
-  }
-  let [sort, _] = aims(&mut stage, &window, &seen, control(&seen, "Sort"));
-  made::press(&sort.unwrap());
-  stage.until(&window, seen.mark, "\"Person 9\"");
-  for control in &those {
-    let [by_number, by_point] = aims(&mut stage, &window, &seen, control);
-    assert_eq!(by_point.unwrap_err(), looks_different());
-    assert!(matches!(by_number.unwrap_err(), Trouble::Renumbered(_)));
-  }
-}
-
-#[test]
 fn look_says_which_values_did_not_come_in_time() {
   if !apart::on_a_desktop_of_its_own("hands_look::look_says_which_values_did_not_come_in_time") {
     return;
