@@ -323,7 +323,8 @@ impl Tabs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct KeptTabs {
   pub of_chats: BTreeMap<ChatId, Tabs>,
-  pub of_new_chat: Tabs,
+  /// By their identity in this window. More than one if the last one has begun and has no number yet.
+  pub of_new_chats: BTreeMap<u64, Tabs>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -352,10 +353,10 @@ pub struct Led {
   came_from: CameFrom,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum CameFrom {
-  Nothing { had_tab: bool },
-  AnotherTab { had_tab: bool },
+#[derive(Clone, Copy)]
+struct CameFrom {
+  is_another_tab: bool,
+  its_tab_had_come: Option<u64>,
 }
 
 impl Led {
@@ -364,7 +365,7 @@ impl Led {
   }
 
   pub fn leaves_another_tab(&self) -> bool {
-    matches!(self.came_from, CameFrom::AnotherTab { .. })
+    self.came_from.is_another_tab
   }
 }
 
@@ -441,7 +442,7 @@ struct Stand {
   opened_by_itself: bool,
   of_chats: BTreeMap<ChatId, Tabs>,
   /// By the identity of the chat, until the runner has given it a number.
-  of_new_chats: HashMap<u64, Tabs>,
+  of_new_chats: BTreeMap<u64, Tabs>,
   changes_of_chats: HashMap<ChatId, Change>,
 }
 
@@ -637,7 +638,6 @@ impl Side {
     }));
   }
 
-  /// All is as it was before one was led into it.
   pub fn leaves(&self, led: &Led) {
     self.change(|stand| stand.leaves(led));
   }
@@ -704,11 +704,9 @@ impl Side {
   pub(crate) fn put(&self, here: ChatHere, kept: KeptTabs) {
     self.change(|stand| {
       stand.of_chats = kept.of_chats;
+      stand.of_new_chats = kept.of_new_chats;
       stand.chat = Some(here);
-      stand.own = match here.number {
-        Some(number) => stand.of_chats.remove(&number).unwrap_or_default(),
-        None => kept.of_new_chat,
-      };
+      stand.own = mem::take(stand.of_another(here));
     });
   }
 }
@@ -759,8 +757,7 @@ impl Stand {
   }
 
   fn has_the_change_in_front(&self) -> bool {
-    let latest = self.own.latest();
-    self.change.shown.is_some_and(|shown| shown.came > latest)
+    self.change.is_in_front_of(&self.own)
   }
 
   fn opened(&self) -> OpenTabs {
@@ -833,36 +830,38 @@ impl Stand {
   }
 
   fn comes_from(&mut self, pane: &Pane) -> CameFrom {
-    let had_tab = match pane {
-      Pane::Proposed { .. } => self.change.shown.is_some(),
-      _ => self.own.find(pane).is_some(),
+    let its_tab_had_come = match pane {
+      Pane::Proposed { .. } => self.change.shown.map(|shown| shown.came),
+      _ => self.own.find(pane).map(|tab| tab.came),
     };
     let opened = self.opened();
-    match opened.shown().is_some_and(|shown| !shown.is_like(pane)) {
-      true => CameFrom::AnotherTab { had_tab },
-      false => CameFrom::Nothing { had_tab },
+    CameFrom {
+      is_another_tab: opened.shown().is_some_and(|shown| !shown.is_like(pane)),
+      its_tab_had_come,
     }
   }
 
   fn leaves(&mut self, led: &Led) {
-    match led.came_from {
-      CameFrom::Nothing { had_tab } => {
-        if !had_tab {
-          self.close(&led.into);
-        }
-        self.put_away();
+    let CameFrom {
+      is_another_tab,
+      its_tab_had_come,
+    } = led.came_from;
+    if its_tab_had_come.is_none() {
+      self.close(&led.into);
+    }
+    if !is_another_tab {
+      self.put_away();
+    }
+    let Some(had_come) = its_tab_had_come else { return };
+    if let Pane::Proposed { .. } = led.into {
+      if is_another_tab {
+        self.change.is_put_behind();
       }
-      CameFrom::AnotherTab { had_tab: false } => self.close(&led.into),
-      CameFrom::AnotherTab { had_tab: true } => {
-        if let Pane::Proposed { .. } = led.into {
-          self.change.is_put_behind();
-          if let Some(shown) = &mut self.change.shown {
-            shown.came = 0;
-          }
-        } else if let Some(tab) = self.own.find(&led.into) {
-          tab.came = 0;
-        }
+      if let Some(shown) = &mut self.change.shown {
+        shown.came = had_come;
       }
+    } else if let Some(tab) = self.own.find(&led.into) {
+      tab.came = had_come;
     }
   }
 
@@ -944,21 +943,24 @@ impl Stand {
   }
 
   fn kept(&self) -> KeptTabs {
+    let of_chats = self.of_chats.iter().map(|(number, tabs)| {
+      let change = self.changes_of_chats.get(number);
+      (
+        *number,
+        change.map_or_else(|| tabs.clone(), |change| change.left_out_of(tabs)),
+      )
+    });
     let mut kept = KeptTabs {
-      of_chats: self.of_chats.clone(),
-      of_new_chat: Tabs::default(),
+      of_chats: of_chats.collect(),
+      of_new_chats: self.of_new_chats.clone(),
     };
-    let mut own = self.own.clone();
-    // Without the change that has opened it, there is nothing to come back to.
-    own.is_open &= !own.all.is_empty() || self.change.shown.is_none();
-    if self.has_the_change_in_front() && self.change.shown.is_some_and(|shown| shown.has_opened_the_pane) {
-      own.is_open = false;
-    }
+    let own = self.change.left_out_of(&self.own);
     match self.chat.and_then(|chat| chat.number) {
       Some(number) => drop(kept.of_chats.insert(number, own)),
-      None => kept.of_new_chat = own,
+      None => drop(kept.of_new_chats.insert(self.identity(), own)),
     }
     kept.of_chats.retain(|_, tabs| !tabs.is_as_if_never_opened());
+    kept.of_new_chats.retain(|_, tabs| !tabs.is_as_if_never_opened());
     kept
   }
 
@@ -989,6 +991,21 @@ fn comes_by_itself(tabs: &mut Tabs, change: &mut Change, pane: Pane) {
 }
 
 impl Change {
+  fn is_in_front_of(&self, tabs: &Tabs) -> bool {
+    let latest = tabs.latest();
+    self.shown.is_some_and(|shown| shown.came > latest)
+  }
+
+  fn left_out_of(&self, tabs: &Tabs) -> Tabs {
+    let mut tabs = tabs.clone();
+    // Without the change that has opened it, there is nothing to come back to.
+    tabs.is_open &= !tabs.all.is_empty() || self.shown.is_none();
+    if self.is_in_front_of(&tabs) && self.shown.is_some_and(|shown| shown.has_opened_the_pane) {
+      tabs.is_open = false;
+    }
+    tabs
+  }
+
   fn is_closed(&mut self) {
     if self.shown.take().is_some() {
       self.closed_in = Some(self.turn);

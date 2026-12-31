@@ -443,7 +443,8 @@ fn frame_lets_everything_go_in_its_order() {
   assert_eq!(new(1063.0, Panes::Open).panes, over);
   assert_eq!(new(1000.0, Panes::Open).panes, over);
   assert_eq!(new(1536.0, Panes::Large).panes, beside(952.0));
-  assert_eq!(new(1063.0, Panes::Large), new(1063.0, Panes::Closed));
+  assert_eq!(new(1064.0, Panes::Large).panes, beside(480.0));
+  assert_eq!(new(1063.0, Panes::Large).panes, over);
   assert!(
     !new(2560.0, Panes::Closed).details,
     "a chat that has not begun has none"
@@ -634,6 +635,31 @@ fn frame_makes_a_pane_as_wide_as_the_window() {
   side.enlarge(false);
   screen.settle();
   assert!(screen.is_there("place-of-sidebar") && screen.is_there("place-of-panes"));
+}
+
+#[test]
+fn frame_keeps_a_large_pane_in_sight_beside_no_room_for_a_new_chat() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.resize(900, 760);
+  screen.settle();
+  screen.click("title-bar-panes");
+  screen.settle();
+  let small = at(&mut screen, "place-of-panes");
+  screen.click("enlarge-panes");
+  screen.settle();
+  assert!(screen.desk.side.large().get_untracked());
+  assert_eq!(at(&mut screen, "place-of-panes"), small);
+  screen.click("title-bar-panes");
+  screen.settle();
+  assert!(!screen.is_there("place-of-panes"));
+  screen.click("title-bar-panes");
+  screen.settle();
+  assert_eq!(at(&mut screen, "place-of-panes"), small);
+  screen.click("enlarge-panes");
+  screen.resize(1536, 760);
+  screen.settle();
+  assert!(!screen.desk.side.large().get_untracked() && screen.is_there("place-of-panes"));
 }
 
 #[test]

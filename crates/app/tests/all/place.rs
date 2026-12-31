@@ -2,7 +2,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::thread;
 
-use lurq::core::Effect;
+use lurq::core::{Effect, ElementRef};
 use simpleharness::place::{Dialog, Dialogs, NamedAt, Opened, Page, Pane, Place, Places, Renaming, Side};
 use simpleharness_link::chat::ChatId;
 
@@ -226,6 +226,43 @@ fn place_that_is_put_away_comes_back_as_it_was() {
 }
 
 #[test]
+fn place_that_one_was_led_into_and_left_is_behind_as_before() {
+  let from = ElementRef::new();
+  let leaves = |side: &Side| side.leaves(&side.led().get_untracked().unwrap());
+  let side = Side::default();
+  for pane in [CHANGES, HELPERS, TASKS] {
+    side.open(pane);
+  }
+  side.lead_into(HELPERS, &from);
+  assert_eq!(front(&side), Some(HELPERS));
+  leaves(&side);
+  assert_eq!(front(&side), Some(TASKS));
+  side.close(&TASKS);
+  assert_eq!(front(&side), Some(HELPERS));
+
+  let proposed = Pane::Proposed { question: 7 };
+  let side = Side::default();
+  for pane in [CHANGES, proposed.clone(), TASKS] {
+    side.open(pane);
+  }
+  side.lead_into(proposed.clone(), &from);
+  leaves(&side);
+  side.close(&TASKS);
+  assert_eq!(front(&side), Some(proposed));
+
+  let side = Side::default();
+  for pane in [CHANGES, HELPERS, TASKS] {
+    side.open(pane);
+  }
+  side.put_away();
+  side.lead_into(HELPERS, &from);
+  leaves(&side);
+  assert_eq!(front(&side), None);
+  side.bring_back();
+  assert_eq!(front(&side), Some(TASKS));
+}
+
+#[test]
 fn place_can_be_open_without_a_tab() {
   let side = Side::default();
   side.bring_back();
@@ -242,7 +279,7 @@ fn place_of_a_proposed_change_is_a_tab_that_is_not_kept() {
   side.open(CHANGES);
   side.open(first.clone());
   assert_eq!(panes(&side), [CHANGES, first]);
-  let kept = |side: &Side| serde_json::to_string(&side.kept().get_untracked().of_new_chat).unwrap();
+  let kept = |side: &Side| serde_json::to_string(&side.kept().get_untracked().of_new_chats).unwrap();
   assert!(kept(&side).contains("Changes") && !kept(&side).contains("Proposed"));
   side.open(next.clone());
   assert_eq!(panes(&side), [CHANGES, next.clone()]);

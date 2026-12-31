@@ -174,7 +174,7 @@ impl Component for Change {
       _ => None,
     };
     Self {
-      following: Following::begin(ctx, &desk, &chat, ask, read),
+      following: Following::begin(ctx, &desk, &chat, Some(Pane::Changes { file: None }), ask, read),
       shown: Shown::default(),
     }
   }

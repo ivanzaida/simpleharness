@@ -84,11 +84,9 @@ pub fn fit(window: f32, view: View, has_sidebar: bool, panes: Panes) -> Fit {
   match (view, panes) {
     (View::NothingYet | View::Settings | View::NoProject, _) | (_, Panes::Closed) => without_panes,
     (View::Chat, Panes::Large) => large(Stands::Over { is_large: true }),
-    (View::NewChat, Panes::Large) => match alone - GAP - CHAT {
-      rest if rest >= NARROW_PANES => large(Stands::Beside(rest)),
-      _ => without_panes,
-    },
-    (_, Panes::Open | Panes::OpenedByItself) => {
+    (View::NewChat, Panes::Large) if alone - GAP - CHAT >= NARROW_PANES => large(Stands::Beside(alone - GAP - CHAT)),
+    // Large it would lie over the message box of a new chat as well.
+    (_, Panes::Open | Panes::OpenedByItself | Panes::Large) => {
       let sidebar = has_room(beside_sidebar, GAP + PANES);
       let is_whole = if has_sidebar {
         sidebar

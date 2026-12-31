@@ -2,6 +2,7 @@ mod adds;
 mod following;
 mod works;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use lurq::app::component::Component;
@@ -22,7 +23,7 @@ use crate::desk::Desk;
 use crate::frame::room::focus::way_in;
 use crate::frame::room::{Layout, Part};
 use crate::known::OpenChat;
-use crate::place::Pane;
+use crate::place::{OpenTabs, Pane};
 use crate::side::browser::Browser;
 use crate::side::changes::{Changes, Proposed, title_of};
 use crate::side::file::File;
@@ -40,6 +41,7 @@ pub struct Panes {
   focus: FocusHandle,
   way_in: ElementRef,
   stood: Ref<Option<Standing>>,
+  kept: Ref<HashSet<String>>,
   can_open: Memo<CanOpen>,
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
   adds: Arc<dyn Fn(Arc<str>) + Send + Sync>,
@@ -76,6 +78,7 @@ impl Component for Panes {
       focus: ctx.focus_handle(),
       way_in: ElementRef::new(),
       stood: Ref::new(None),
+      kept: Ref::new(HashSet::new()),
       can_open: ctx.memo(move || CanOpen::now(&chat)),
       adds: {
         let on_press = on_press.clone();
@@ -93,19 +96,12 @@ impl Component for Panes {
     let front = opened.front().cloned();
     let (place, focus_goes_elsewhere) = self.stands(ctx, front.as_ref());
     let adds = self.can_open.get().choices(&words);
-    let holds = match front.clone() {
-      Some(pane) => mount(
-        ctx,
-        OnePaneProps {
-          chat: chat.clone(),
-          pane,
-        },
-      ),
-      None => Element::from(Choices {
+    let holds = self.mounts(ctx, &chat, &opened).unwrap_or_else(|| {
+      Element::from(Choices {
         choices: adds.clone(),
         on_press: self.adds.clone(),
-      }),
-    };
+      })
+    });
     let tabs = PaneTabs {
       id: "panes".into(),
       tabs: opened.tabs.iter().map(|pane| tab(&words, &chat, pane)).collect(),
@@ -128,6 +124,27 @@ impl Component for Panes {
 }
 
 impl Panes {
+  /// One that was in front is kept offstage until its tab is closed: how far it was scrolled and what was chosen in it is as it
+  /// was once it is back. The browser keeps its pages by itself, and none goes on where nobody sees it.
+  fn mounts(&self, ctx: &mut Ctx, chat: &OpenChat, opened: &OpenTabs) -> Option<Element> {
+    let (before, mut kept, mut shown) = (self.kept.get(), HashSet::new(), None);
+    for pane in opened.tabs.iter() {
+      let (key, is_front) = (key_of(chat, pane), opened.front() == Some(pane));
+      if !is_front && (*pane == Pane::Browser || !before.contains(&key)) {
+        continue;
+      }
+      let props = OnePaneProps {
+        chat: chat.clone(),
+        pane: pane.clone(),
+      };
+      let mounted = mount(ctx, &key, props, is_front);
+      shown = is_front.then_some(mounted).or(shown);
+      kept.insert(key);
+    }
+    self.kept.set(kept);
+    shown
+  }
+
   /// What takes the place of something with the focus takes that over, at its tab, unless the focus is on its way elsewhere.
   fn stands(&self, ctx: &Ctx, front: Option<&Pane>) -> (ElementRef, bool) {
     let stood = self.stood.get();
@@ -152,22 +169,22 @@ impl Panes {
   }
 }
 
-fn mount(ctx: &mut Ctx, props: OnePaneProps) -> Element {
-  let chat = &props.chat;
+fn key_of(chat: &OpenChat, pane: &Pane) -> String {
+  match pane {
+    // Questions of two chats can have the same number.
+    Pane::Proposed { question } => format!("proposed-{}-{question}", chat.identity),
+    Pane::File { path } => format!("file-{path}-of-{}", chat.works_in().unwrap_or_default()),
+    _ => pane.key().to_string(),
+  }
+}
+
+fn mount(ctx: &mut Ctx, key: &str, props: OnePaneProps, is_front: bool) -> Element {
   match &props.pane {
-    Pane::Changes { .. } => ctx.mount_keyed::<Changes>("changes", props),
-    Pane::Proposed { question } => {
-      // Questions of two chats can have the same number.
-      let key = format!("proposed-{}-{question}", chat.identity);
-      ctx.mount_keyed::<Proposed>(&key, props)
-    }
-    Pane::File { path } => {
-      let folder = chat.works_in().unwrap_or_default();
-      ctx.mount_keyed::<File>(&format!("file-{path}-of-{folder}"), props)
-    }
-    Pane::Helpers { .. } => ctx.mount_keyed::<Works>("helpers", props),
-    Pane::Tasks { .. } => ctx.mount_keyed::<Works>("tasks", props),
-    Pane::Browser => ctx.mount_keyed::<Browser>("browser", props),
+    Pane::Changes { .. } => ctx.mount_keyed_offstage::<Changes>(key, props, is_front),
+    Pane::Proposed { .. } => ctx.mount_keyed_offstage::<Proposed>(key, props, is_front),
+    Pane::File { .. } => ctx.mount_keyed_offstage::<File>(key, props, is_front),
+    Pane::Helpers { .. } | Pane::Tasks { .. } => ctx.mount_keyed_offstage::<Works>(key, props, is_front),
+    Pane::Browser => ctx.mount_keyed::<Browser>(key, props),
   }
 }
 

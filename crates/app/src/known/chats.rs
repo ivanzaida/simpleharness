@@ -180,6 +180,12 @@ pub fn new_chat(known: &Known) -> OpenChat {
   list(known).change(|list| list.new_chat())
 }
 
+pub fn numbers_by_identity(known: &Known) -> Vec<(u64, ChatId)> {
+  let open = list(known).change(|list| list.all_open());
+  let number = |chat: &OpenChat| Some((chat.identity, chat.number.get_untracked()?));
+  open.iter().filter_map(number).collect()
+}
+
 pub fn marked(settings: &Settings, switches: Switches) -> Marked {
   let switches = switches
     .into_iter()

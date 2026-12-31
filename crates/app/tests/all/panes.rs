@@ -1088,6 +1088,76 @@ fn panes_read_a_file_again_where_somebody_reads_it() {
 }
 
 #[test]
+fn panes_are_scrolled_as_before_after_they_were_behind_or_put_away() {
+  let stage = Stage::drawn();
+  let lines: String = (1..=1000).map(|line| format!("line {line}\n")).collect();
+  puts(&stage, "long.txt", text(&lines));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  side.open(file("long.txt"));
+  screen.awaits("line 1");
+  screen.scroll("file-text", 5000.0);
+  screen.settle();
+  let read = screen.text("file-text");
+  assert!(read.contains("line 251") && !read.contains("line 1\n"), "{read}");
+
+  side.put_away();
+  screen.settle();
+  assert!(!screen.is_there("file-text"));
+  side.bring_back();
+  screen.settle();
+  assert_eq!(screen.text("file-text"), read);
+
+  side.open(changes(None));
+  screen.settle();
+  stage.forget_asked();
+  puts(&stage, "long.txt", text(&format!("{lines}another end\n")));
+  does_something(&stage);
+  screen.settle();
+  let asked = || stage.asked(|ask| is_file(ask).then_some(())).len();
+  assert_eq!(asked(), 0, "nobody sees it");
+  side.goes_to(file("long.txt"));
+  screen.until("it is read again", |_| asked() == 1);
+  screen.settle();
+  assert_eq!(screen.text("file-text"), read);
+  screen.click("file-text");
+  screen.key("End");
+  screen.settle();
+  assert!(screen.shows("another end"));
+
+  side.close(&file("long.txt"));
+  screen.settle();
+  side.open(file("long.txt"));
+  screen.awaits("line 1");
+  assert!(!screen.shows("another end"), "a closed one begins anew");
+}
+
+#[test]
+fn panes_keep_the_chosen_file_of_a_proposal_that_is_not_in_sight() {
+  let files = ["a.rs", "b.rs"].map(|path| change(path, None, Some("one\n")));
+  let stage = stage_with(asks_to_change(files.into(), &[]));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let (side, proposed) = (screen.desk.side.clone(), proposed(&stage));
+  screen.until("all of it is shown", |screen| shown(screen).is_some());
+  screen.settle();
+  screen.wait(TO_SEE_IT);
+  screen.click("proposed-file-1");
+  screen.settle();
+  assert!(is_chosen(&mut screen, "proposed-file-1"));
+  let hides: [fn(&Side); 2] = [Side::put_away, |side| side.open(changes(None))];
+  for hides in hides {
+    hides(&side);
+    screen.settle();
+    assert_eq!(shown(&screen), None);
+    side.open(proposed.clone());
+    screen.settle();
+    assert!(shown(&screen).is_some() && is_chosen(&mut screen, "proposed-file-1"));
+  }
+}
+
+#[test]
 fn panes_say_that_a_file_is_gone() {
   let stage = Stage::drawn();
   let mut screen = page_of(&stage, &[file("src/error.rs")]);

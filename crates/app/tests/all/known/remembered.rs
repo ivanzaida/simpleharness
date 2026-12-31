@@ -7,13 +7,14 @@ use serde_json::{Value, json};
 use simpleharness::desk::Desk;
 use simpleharness::known::{Seen, WindowPlace};
 use simpleharness::place::{Page, Pane, Place};
+use simpleharness_link::chat::{ChatId, What};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::turn::Ended;
 use simpleharness_ui::rows::Mark;
 
 use super::{closes, follow, hidden_window, listed, new_chat, open, page};
 use crate::support::conversation::Conversation;
-use crate::support::scene::{CLAUDE, FERRY_TIMES, HEIC, NOTES_SITE, PHOTO_SORTER, ROUTES, attached, codex};
+use crate::support::scene::{self, CLAUDE, CSV, FERRY_TIMES, HEIC, NOTES_SITE, PHOTO_SORTER, ROUTES, attached, codex};
 use crate::support::stage::{Reach, Stage};
 
 const SECOND: Duration = Duration::from_secs(1);
@@ -122,6 +123,58 @@ fn known_window_finds_the_tabs_of_every_chat_again() {
   assert_eq!(
     (opened(&desk).front(), opened(&desk).is_open),
     (Some(&Pane::Browser), false)
+  );
+  new_chat(&desk);
+  assert_eq!(opened(&desk).shown(), Some(&Pane::Browser));
+}
+
+#[test]
+fn known_finds_no_empty_pane_again_where_a_proposed_change_had_opened_it() {
+  let stage = Stage::with(scene::world_with(scene::csv_edit_asked()));
+  let desk = stage.desk();
+  let opened = |desk: &Desk| desk.side.opened().get_untracked();
+  open(&stage, &desk, CSV);
+  stage.until("the change is proposed", || opened(&desk).shown().is_some());
+  let Some(Pane::Proposed { question }) = opened(&desk).shown().cloned() else {
+    unreachable!("nothing else is open")
+  };
+  open(&stage, &desk, ROUTES);
+  stage.chat(CSV, |chat| chat.add(What::Withdrawn { question }));
+  stage.settle();
+  closes(&stage, desk);
+
+  let desk = stage.desk();
+  open(&stage, &desk, CSV);
+  stage.settle();
+  assert!(!opened(&desk).is_open && opened(&desk).tabs.is_empty());
+}
+
+#[test]
+fn known_leaves_out_tabs_before_a_text_that_has_room_without_them() {
+  let saves = |length: usize| {
+    let stage = Stage::drawn();
+    let desk = stage.desk();
+    for chat in [HEIC, ROUTES] {
+      open(&stage, &desk, chat);
+      for file in 0..20 {
+        let path = format!("{}/{file}.rs", "deep".repeat(50));
+        desk.side.open(Pane::File { path });
+      }
+    }
+    new_chat(&desk).draft.text.set("a".repeat(length));
+    stage.block_on(desk.known.leave());
+    let last = stage.asked(saved).pop().unwrap();
+    assert!(last.to_string().len() < 64 * 1024);
+    let tabs = |chat: ChatId| last["tabs"].get(chat.to_string()).is_some();
+    (last["unsent_new"].as_str().map(str::len), tabs(HEIC), tabs(ROUTES))
+  };
+  assert_eq!(saves(50_000), (Some(50_000), true, true));
+  assert_eq!(saves(58_000), (Some(58_000), false, true));
+  assert_eq!(saves(63_000), (Some(63_000), false, false));
+  assert_eq!(
+    saves(70_000),
+    (Some(0), true, true),
+    "nothing else would make room for it"
   );
 }
 

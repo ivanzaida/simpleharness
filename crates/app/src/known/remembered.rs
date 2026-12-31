@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter::once;
+use std::mem;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -7,7 +8,7 @@ use std::time::Duration;
 use lurq::core::Effect;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use simpleharness_link::chat::{ChatId, Listed, Now};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_ui::signals::set;
@@ -112,14 +113,22 @@ impl Kept {
     let all_before = seen.all_before;
     seen.chats.retain(|id, seen| *seen > all_before && there.contains(id));
     seen.missed.retain(|id, _| there.contains(id));
-    let mut tabs = KeptTabs::clone(&inner.side.kept().get_untracked());
+    let (new, mut tabs) = (
+      chats::new_chat(known),
+      KeptTabs::clone(&inner.side.kept().get_untracked()),
+    );
+    for (identity, number) in chats::numbers_by_identity(known) {
+      if let Some(own) = tabs.of_new_chats.remove(&identity) {
+        tabs.of_chats.insert(number, own);
+      }
+    }
     tabs.of_chats.retain(|id, _| there.contains(id));
     Self {
       page: Some(inner.places.now().get_untracked()),
       sidebar: Some(inner.side.sidebar().get_untracked()),
       details: Some(inner.side.details().get_untracked()),
       tabs: tabs.of_chats,
-      tabs_new: tabs.of_new_chat,
+      tabs_new: tabs.of_new_chats.remove(&new.identity).unwrap_or_default(),
       window: remembered.window.get_untracked(),
       seen: Some(seen),
       folded: BTreeSet::clone(&remembered.folded.get_untracked()),
@@ -139,15 +148,26 @@ impl Kept {
   fn within(mut self, room: usize) -> Value {
     loop {
       let value = serde_json::to_value(&self).expect("there is nothing in it but texts, numbers and lists");
-      if value.to_string().len() < room || !self.leave_out() {
+      let length = value.to_string().len();
+      if length < room || !self.leave_out(length - room + 1) {
         return value;
       }
     }
   }
 
-  fn leave_out(&mut self) -> bool {
-    if self.tabs.len() > CHATS_WITH_TABS {
-      return self.tabs.pop_first().is_some();
+  fn length_of_tabs(&self) -> usize {
+    let length = |tabs: &BTreeMap<ChatId, Tabs>, of_new: &Tabs| json!([tabs, of_new]).to_string().len();
+    length(&self.tabs, &self.tabs_new) - length(&BTreeMap::new(), &Tabs::default())
+  }
+
+  fn leave_out_a_tab(&mut self) -> bool {
+    self.tabs.pop_first().is_some() || mem::take(&mut self.tabs_new) != Tabs::default()
+  }
+
+  fn leave_out(&mut self, too_much: usize) -> bool {
+    // They are opened again with a click, while what was written is gone. If they are not enough, it is no use without them.
+    if self.tabs.len() > CHATS_WITH_TABS || self.length_of_tabs() >= too_much {
+      return self.leave_out_a_tab();
     }
     let unsent = self.unsent.iter().map(|(id, text)| (text.len(), Written::InChat(*id)));
     let changing = self.changing.iter().map(|(id, all)| {
@@ -174,7 +194,7 @@ impl Kept {
       seen.chats.retain(|_, seen| *seen > all_before);
       return true;
     }
-    self.tabs.pop_first().is_some()
+    self.leave_out_a_tab()
       || self.used.pop().is_some()
       || self.skills_used.pop().is_some()
       || self.typed.pop_first().is_some()
@@ -224,7 +244,7 @@ pub fn begin(known: &Known, kept: Kept) {
   set(inner.side.details(), kept.details.unwrap_or(true));
   let tabs = KeptTabs {
     of_chats: kept.tabs,
-    of_new_chat: kept.tabs_new,
+    of_new_chats: [(chats::new_chat(known).identity, kept.tabs_new)].into(),
   };
   inner.side.put(inner.shown.get_untracked().here(), tabs);
   set(&remembered.is_read, true);

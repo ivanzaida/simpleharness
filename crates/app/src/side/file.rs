@@ -64,7 +64,7 @@ impl Component for File {
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, OnePaneProps { chat, pane }) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
     let ask = {
-      let (chat, pane) = (chat.clone(), pane);
+      let (chat, pane) = (chat.clone(), pane.clone());
       move || match &pane {
         Pane::File { path } => Some(Ask::File {
           // The worktrees lie in the project, so from there each whole path of a file in one is found.
@@ -77,7 +77,7 @@ impl Component for File {
         _ => None,
       }
     };
-    let following = Following::begin(ctx, &desk, &chat, ask, read);
+    let following = Following::begin(ctx, &desk, &chat, Some(pane), ask, read);
     ctx.on_effect({
       let (in_front, again) = (desk.places.in_front().clone(), following.again());
       let was_in_front = AtomicBool::new(true);

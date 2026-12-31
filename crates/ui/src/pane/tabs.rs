@@ -37,7 +37,6 @@ pub struct Tab {
   pub key: Arc<str>,
   pub symbol: &'static str,
   pub name: Arc<str>,
-  /// Such as the path of a file, of which the name is only the end.
   pub whole: Option<Arc<str>>,
 }
 
