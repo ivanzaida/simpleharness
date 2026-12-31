@@ -467,20 +467,29 @@ fn measures_of_the_frames_of_what_opens_in_a_long_chat() {
   let still = (0..2 * TIMES).map(|_| vec![took(|| screen.after(FRAME)); 2]);
   let still = still.collect();
   says("nothing moves", still);
-  for (what, line) in ["a thought", "a step", "a plan"]
-    .into_iter()
-    .zip(lowest_that_open(&mut screen))
-  {
-    let (mut opens, mut folds) = (Vec::new(), Vec::new());
-    for time in 0..2 * TIMES {
-      let mut frames = vec![took(|| screen.press_without_a_pointer(&line))];
-      frames.extend((0..FRAMES).map(|_| took(|| screen.after(FRAME))));
-      if time % 2 == 0 { &mut opens } else { &mut folds }.push(frames);
+  for place in ["at the end", "at the beginning"] {
+    if place == "at the beginning" {
+      screen.scroll("lines", -100_000_000.0);
       screen.rest();
+      assert!(screen.shows("What is on it?"));
     }
-    says(&format!("{what} opens"), opens);
-    says(&format!("{what} folds"), folds);
+    for (what, line) in ["a thought", "a step", "a plan"]
+      .into_iter()
+      .zip(lowest_that_open(&mut screen))
+    {
+      let (mut opens, mut folds) = (Vec::new(), Vec::new());
+      for time in 0..2 * TIMES {
+        let mut frames = vec![took(|| screen.press_without_a_pointer(&line))];
+        frames.extend((0..FRAMES).map(|_| took(|| screen.after(FRAME))));
+        if time % 2 == 0 { &mut opens } else { &mut folds }.push(frames);
+        screen.rest();
+      }
+      says(&format!("{what} opens {place}"), opens);
+      says(&format!("{what} folds {place}"), folds);
+    }
   }
+  screen.scroll("lines", 100_000_000.0);
+  screen.rest();
   let scrolls = (0..TIMES).map(|_| {
     let up = (0..FRAMES).map(|_| took(|| screen.scroll("lines", -40.0))).collect();
     screen.scroll("lines", 40.0 * FRAMES as f32);
