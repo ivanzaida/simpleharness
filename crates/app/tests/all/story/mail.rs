@@ -243,7 +243,7 @@ fn story_a_message_to_another_chat_leads_there_or_says_why_it_did_not_go() {
   chat.add(What::WokenMeanwhile(vec![not_read(back, "mail.put_away").into()]));
   assert_eq!(
     after_the_byline(&chat),
-    ["wrote to Winter: Is the feed done? (!Not delivered. Nobody has read it.)"]
+    ["wrote to Winter: Is the feed done? (!Not delivered. That chat was archived before it read this.)"]
   );
 }
 

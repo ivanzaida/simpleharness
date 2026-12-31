@@ -159,7 +159,7 @@ impl Component for Drawn {
         .variant(Type::Caption.wrapped())
         .color(shade)
         .selectable(true);
-      let row = Row::new().width(ALL).describe("a11y_role", "status").child(says);
+      let row = Column::new().width(ALL).describe("a11y_role", "status").child(says);
       Element::from(row).id(format!("{}-became", message.id))
     });
     let written = Column::new()
@@ -216,7 +216,12 @@ fn text(ctx: &mut Ctx, message: &Message) -> Text {
   };
   let says = written_out(message.says.trim());
   let spans = [
-    RichTextSpan::object(object_among(&plain)),
+    // The first span gives the whole text its height of a line, and the tag needs a higher one only in its own.
+    RichTextSpan::new("", plain.clone()),
+    RichTextSpan::object(TextStyle {
+      line_height: LINE_WITH_TAG,
+      ..object_among(&plain)
+    }),
     RichTextSpan::new(format!(" {says}"), plain),
   ];
   Text::rich(spans).objects([tag(ctx, message)]).selectable(true)

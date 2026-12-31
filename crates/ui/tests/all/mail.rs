@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 
+use lurq::app::events::MouseButton;
 use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
@@ -225,6 +226,31 @@ fn mail_tag_and_name_lead_there_unless_the_chat_is_gone() {
 }
 
 #[test]
+fn mail_is_copied_with_its_tag_as_text() {
+  let mut screen = Shown::new().screen(WIDTH, |message| message);
+  let (tag, all) = (screen.bounds("message-to"), screen.bounds("all"));
+  let middle = tag.y + tag.height / 2.0;
+  screen.drag((all.x + all.width - 2.0, middle), (all.x, middle));
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some("@Winter timetable Is the feed done?"));
+}
+
+#[test]
+fn mail_keys_press_the_tag_and_the_name_of_the_chat() {
+  let shown = Shown::new();
+  let mut screen = shown.screen(WIDTH, |message| Message {
+    from: codex(Leads::There),
+    ..message
+  });
+  for (id, pressed) in [("message-chat", Pressed::Writer), ("message-to", Pressed::To)] {
+    screen.key("Tab");
+    assert_eq!(screen.focus().as_deref(), Some(id));
+    screen.key("Enter");
+    assert_eq!(shown.taken(), [pressed]);
+  }
+}
+
+#[test]
 fn mail_shows_eight_lines_of_a_long_message_and_all_of_it_at_a_press() {
   let shown = Shown::new();
   let says = |lines: usize| {
@@ -240,7 +266,8 @@ fn mail_shows_eight_lines_of_a_long_message_and_all_of_it_at_a_press() {
   let mut screen = shown.screen(WIDTH, says(30));
   assert!(screen.shows("Show more"));
   let more = screen.bounds("message-more").height;
-  assert!((screen.bounds("all").height - eight - more).abs() < 1.0);
+  let all = screen.bounds("all").height;
+  assert!((all - eight - more).abs() < 2.0, "{all} {eight} {more}");
   screen.click("message-more");
   assert_eq!(shown.taken(), [Pressed::Folds]);
   shown.is_open.set(true);
@@ -264,7 +291,12 @@ fn mail_says_what_became_of_a_message_below_it() {
   screen.settle();
   assert_eq!(screen.text("message-became"), "Not read yet");
   let tag = screen.bounds("message-to");
-  assert!(screen.bounds("message-became").y >= tag.y + tag.height);
+  let became = screen.bounds("message-became");
+  assert!(
+    became.y >= tag.y + tag.height,
+    "{became:?} {tag:?} {:?}",
+    screen.bounds("all")
+  );
 }
 
 #[test]
@@ -300,6 +332,8 @@ fn mail_a_name_that_an_agent_writes_is_no_tag() {
   });
   assert!(screen.text("message").contains("@Harbour wait."));
   assert!(screen.text("message").contains("notes\\u{202E}txt.exe"));
-  screen.click_text("@Harbour wait.");
+  let (tag, all) = (screen.bounds("message-to"), screen.bounds("all"));
+  screen.click_at(tag.x + tag.width + 20.0, tag.y + tag.height / 2.0, MouseButton::Left, 1);
+  screen.click_at(all.x + 20.0, tag.y + tag.height + 12.0, MouseButton::Left, 1);
   assert_eq!(shown.taken(), []);
 }

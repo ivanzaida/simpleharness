@@ -13,6 +13,7 @@ use simpleharness_ui::theme::Space;
 
 use super::title::TitleNow;
 use super::transcript::reading::Reading;
+use super::waiting::agent_of;
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat};
 use crate::place::{Pane, Place};
@@ -96,7 +97,12 @@ impl Component for WroteLine {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let WroteLineProps { chat, key, wrote, .. } = ctx.props::<WroteLineProps>().clone();
+    let WroteLineProps {
+      chat,
+      helper,
+      key,
+      wrote,
+    } = ctx.props::<WroteLineProps>().clone();
     self
       .to
       .lock()
@@ -120,10 +126,14 @@ impl Component for WroteLine {
     let waits = wrote.waits.map(|waits| {
       let is_open = waits.opens.as_ref().is_some_and(|pane| self.desk.side.shows(pane));
       let (did, about) = waits.did.says(&words, &self.desk.clock);
-      step(format!("{id}-waits"), State::Running { since: waits.since }, &did)
+      let step = step(format!("{id}-waits"), State::Running { since: waits.since }, &did)
         .about(about)
         .link_in_pane(is_open)
-        .on_link(self.on_link.clone())
+        .on_link(self.on_link.clone());
+      match helper.and_then(|helper| agent_of(&chat, helper)) {
+        Some(agent) => step.waits_as(agent),
+        None => step,
+      }
     });
     Column::new()
       .width(ALL)

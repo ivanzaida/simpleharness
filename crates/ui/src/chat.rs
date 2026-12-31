@@ -517,7 +517,7 @@ pub fn byline(agent: &str, model: &str) -> Element {
 }
 
 pub(crate) fn named(symbol: &'static str, agent: &str, beside: Option<Element>) -> Element {
-  let agent = (!agent.is_empty()).then(|| cut(agent, Type::Name));
+  let agent = (!agent.is_empty()).then(|| cut(agent, Type::Name).last());
   Row::new()
     .max_width(ALL)
     .height(BYLINE)

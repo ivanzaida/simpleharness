@@ -177,6 +177,16 @@ impl Step {
     self
   }
 
+  /// With the dots of an agent at work and not with the ring of a step.
+  pub fn waits_as(self, agent: impl Into<Arc<str>>) -> Self {
+    self.at_work(AtWork {
+      agent: Some(agent.into()),
+      steps: None,
+      again: None,
+      words_pass_over: false,
+    })
+  }
+
   /// Also while there is nothing to open: what cannot be pressed is another element, and with the old one the focus would go.
   pub(crate) fn keeps_the_focus(mut self) -> Self {
     self.line.keeps_the_focus = true;
