@@ -24,6 +24,8 @@ use super::room::{Parts, Room};
 use super::standstill::Standstill;
 use super::worktrees::will_have;
 use crate::conversation::{Chat, since_1970, stopped, title};
+use crate::mcp::Servers;
+use crate::mcp::servers::Hold;
 use crate::worktrees::WorktreeError;
 use crate::worktrees::git::GitError;
 
@@ -40,6 +42,13 @@ impl Commands {
     let running = self.0.iter().map(|(chat, tasks)| (*chat, running(tasks)));
     running.filter(|(_, count)| *count > 0).collect()
   }
+}
+
+fn count_below(tasks: &[Task], folder: &Path) -> u32 {
+  let small = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+  let folder = small(folder);
+  let is_there = |task: &&Task| !task.state.is_over() && small(task.folder.as_ref()).starts_with(&folder);
+  tasks.iter().filter(is_there).count() as u32
 }
 
 fn running(tasks: &[Task]) -> u32 {
@@ -110,6 +119,7 @@ pub struct AtDoor {
   pub given_up: CancellationToken,
   /// For the worktree, if neither the chat nor what waits in it has a name for that.
   pub called: String,
+  _servers: Hold,
   _begins: OwnedRwLockReadGuard<()>,
   _pass: Option<Pass>,
 }
@@ -221,6 +231,7 @@ impl Rooms {
     AtDoor {
       given_up,
       called: String::new(),
+      _servers: self.parts.servers.hold(chat),
       _begins: place.door.clone().read_owned().await,
       rooms: self.clone(),
       chat,
@@ -314,7 +325,8 @@ impl Rooms {
   async fn make(&self, chat: ChatId, given_up: &CancellationToken) -> Result<Arc<Room>, Refusal> {
     let room = Room::open(self.parts.clone(), chat, given_up).await?;
     // It ends with the room.
-    tokio::spawn(hand_on(chat, room.tasks().watch(), self.commands.clone()));
+    let servers = self.parts.servers.clone();
+    tokio::spawn(hand_on(chat, room.tasks().watch(), self.commands.clone(), servers));
     Ok(room)
   }
 
@@ -376,6 +388,27 @@ impl Rooms {
         drop(emptied);
       }
       Ok(done)
+    };
+    let done = done.await;
+    places.iter().for_each(|(chat, place)| self.clear(*chat, place));
+    done
+  }
+
+  /// What works in them goes on. Refused if somebody is just about to begin there.
+  pub async fn while_nobody_begins<T>(
+    &self,
+    chats: &[ChatId],
+    work: impl AsyncFnOnce(&CancellationToken) -> Result<T, Refusal>,
+  ) -> Result<T, Refusal> {
+    let places: Vec<_> = chats.iter().map(|chat| (*chat, self.place(*chat))).collect();
+    let given_up = CancellationToken::new();
+    let done = async {
+      let mut nobody = Vec::new();
+      for (_, place) in &places {
+        nobody.push(place.door.try_write().map_err(|_| busy())?);
+        *place.given_up() = given_up.clone();
+      }
+      work(&given_up).await
     };
     let done = done.await;
     places.iter().for_each(|(chat, place)| self.clear(*chat, place));
@@ -465,7 +498,11 @@ impl Rooms {
       let title = self.parts.chats.listed(chat).await?.title;
       let of = Mail {
         from: mail.to.clone(),
-        to: Party::Chat { chat, title },
+        to: Party::Chat {
+          chat,
+          title,
+          agent: String::new(),
+        },
         unread: Some(why.clone().whole()),
         ..mail.clone()
       };
@@ -522,11 +559,19 @@ impl Rooms {
   }
 
   pub fn running_below(&self, chat: ChatId, folder: &Path) -> u32 {
-    let small = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
-    let folder = small(folder);
-    let is_there = |task: &&Task| !task.state.is_over() && small(task.folder.as_ref()).starts_with(&folder);
-    let tasks = self.commands.borrow().of(chat);
-    tasks.iter().filter(is_there).count() as u32
+    count_below(&self.commands.borrow().of(chat), folder)
+  }
+
+  /// Whichever chat has started them.
+  pub fn all_running_below(&self, folder: &Path) -> u32 {
+    let commands = self.commands.borrow();
+    commands.0.values().map(|tasks| count_below(tasks, folder)).sum()
+  }
+
+  pub fn helper_in(&self, worktree: &Path) -> Option<(ChatId, u32)> {
+    let rooms = self.places().into_iter().filter_map(|place| place.room());
+    let mut found = rooms.filter_map(|room| Some((room.chat().id(), room.helpers().one_that_works_in(worktree)?)));
+    found.next()
   }
 
   pub fn there(&self, chat: ChatId) -> Option<Arc<Room>> {
@@ -599,9 +644,19 @@ async fn go_on(chat: Arc<Chat>, place: Weak<Place>, still: Arc<Standstill>, gate
   }
 }
 
-async fn hand_on(chat: ChatId, mut tasks: watch::Receiver<Vec<Task>>, to: watch::Sender<Commands>) {
+async fn hand_on(
+  chat: ChatId,
+  mut tasks: watch::Receiver<Vec<Task>>,
+  to: watch::Sender<Commands>,
+  servers: Arc<Servers>,
+) {
+  let mut hold = None;
   loop {
     let now = Arc::new(tasks.borrow_and_update().clone());
+    match running(&now) {
+      0 => hold = None,
+      _ => _ = hold.get_or_insert_with(|| servers.hold(chat)),
+    }
     to.send_modify(|all| _ = all.0.insert(chat, now));
     if tasks.changed().await.is_err() {
       break;

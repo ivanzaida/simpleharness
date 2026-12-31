@@ -37,7 +37,7 @@ impl Crate {
       },
       code_by_path: code(folder, name),
       code_of_others_by_path: match name {
-        "ui" => ["app", "handbook"]
+        "ui" => ["app", "handbook", "ios"]
           .into_iter()
           .flat_map(|name| code(folder, name))
           .collect(),

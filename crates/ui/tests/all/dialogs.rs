@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
@@ -9,6 +11,7 @@ use simpleharness_ui::dialog::{buttons, dialog, says};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
 use simpleharness_ui::keys::{self, Listening};
 use simpleharness_ui::menu::{Handle, item, menu};
+use simpleharness_ui::motion::{LINE_GROWS, grows};
 
 use crate::keys::Models;
 use crate::support::Screen;
@@ -184,6 +187,134 @@ fn dialogs_are_as_high_as_the_window_has_room() {
     let bounds = screen.bounds("long");
     assert_eq!((bounds.y, bounds.height), (y, height), "{window:?}");
   }
+}
+
+const LINE: f32 = 20.0;
+const ROW: f32 = 60.0;
+
+struct Grows(Signal<f32>);
+
+impl Component for Grows {
+  type Props = Opened<Own>;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self(ctx.signal(200.0))
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let opened = ctx.props::<Opened<Own>>().clone();
+    let by = |more: f32| {
+      let high = self.0.clone();
+      move |_| high.update(|high| *high += more)
+    };
+    dialog(ctx, &opened, "Add server")
+      .id("grows")
+      .child(grows(
+        "grown",
+        Column::new().id("body").height(self.0.get()).child(says("First")),
+      ))
+      .footer(buttons([
+        quiet("Line").id("line").on_click(by(LINE)),
+        quiet("Less").id("less").on_click(by(-ROW)),
+        main("More").id("more").on_click(by(ROW)),
+      ]))
+  }
+}
+
+fn just_fits() -> Screen {
+  const GROWS: Own = Own {
+    name: "grows",
+    draws: |ctx, opened| ctx.mount_keyed::<Grows>(&opened.number().to_string(), opened),
+  };
+  let mut screen = Screen::of((1536, 900), |ctx| {
+    let dialogs = Dialogs::<Own>::of(ctx);
+    quiet("Open").id("open").on_click(move |_| dialogs.open(GROWS)).into()
+  });
+  screen.click("open");
+  while screen.bounds("grows").height + LINE <= 700.0 {
+    screen.click("line");
+    screen.settle();
+  }
+  screen.hold_still();
+  screen
+}
+
+fn above_the_first(screen: &mut Screen) -> f32 {
+  screen.bounds("body").y - screen.bounds("grows").y
+}
+
+#[test]
+fn dialogs_that_begin_to_scroll_or_end_it_move_nothing_at_once() {
+  const STEP: Duration = Duration::from_millis(4);
+  let mut screen = just_fits();
+  let fits = above_the_first(&mut screen);
+  let scrolls = fits + 17.0;
+  for (press, to) in [("more", scrolls), ("less", fits), ("less", fits)] {
+    let from = above_the_first(&mut screen);
+    screen.click(press);
+    screen.after(Duration::ZERO);
+    let (mut before, mut passed) = (from, Duration::ZERO);
+    let mut is_between = false;
+    while passed < LINE_GROWS {
+      let now = above_the_first(&mut screen);
+      assert!((now - before).abs() <= 6.0, "{now} after {before}");
+      assert!((now - to).abs() <= (before - to).abs(), "{now} after {before}");
+      is_between |= now > fits && now < scrolls;
+      before = now;
+      screen.after(STEP);
+      passed += STEP;
+    }
+    assert_eq!(is_between, from != to, "{press}");
+    screen.after(Duration::ZERO);
+    assert_eq!(above_the_first(&mut screen), to, "{press}");
+    screen.draws_in(Duration::from_secs(1));
+    assert_eq!(above_the_first(&mut screen), to, "{press}");
+    assert_eq!(screen.draws_in(Duration::from_secs(1)), 0, "it draws on");
+  }
+}
+
+#[test]
+fn dialogs_that_begin_to_scroll_turn_round_from_where_they_are() {
+  let mut screen = just_fits();
+  let fits = above_the_first(&mut screen);
+  screen.click("more");
+  screen.after(Duration::ZERO);
+  let mut before = fits;
+  while before == fits {
+    screen.after(Duration::from_millis(4));
+    before = above_the_first(&mut screen);
+  }
+  assert!(before < fits + 17.0, "{before}");
+  screen.click("less");
+  screen.after(Duration::ZERO);
+  let turned = above_the_first(&mut screen);
+  assert!((turned - before).abs() <= 1.0, "{turned} after {before}");
+  screen.rest();
+  assert_eq!(above_the_first(&mut screen), fits);
+}
+
+#[test]
+fn dialogs_scroll_at_once_with_less_motion_or_another_window_or_as_they_come() {
+  let mut screen = just_fits();
+  let scrolls = above_the_first(&mut screen) + 17.0;
+  screen.resize(1536, 700);
+  screen.after(Duration::ZERO);
+  assert_eq!(above_the_first(&mut screen), scrolls);
+
+  let mut screen = just_fits();
+  screen.reduce_motion();
+  screen.click("more");
+  screen.settle();
+  assert_eq!(above_the_first(&mut screen), scrolls);
+
+  let mut screen = long();
+  screen.key("Esc");
+  screen.hold_still();
+  screen.click("open");
+  screen.after(Duration::ZERO);
+  let begins = screen.bounds("line-0").y;
+  screen.rest();
+  assert_eq!(screen.bounds("line-0").y, begins);
 }
 
 #[test]
