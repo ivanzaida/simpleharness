@@ -74,7 +74,7 @@ pub(crate) fn limit_this_program(by: Limit) -> io::Result<()> {
 static ENDS_WITH_US: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 
 /// Those that run by now too.
-pub(crate) fn let_children_outlive_this_program() -> io::Result<()> {
+pub fn let_children_outlive_this_program() -> io::Result<()> {
   let job = ENDS_WITH_US.load(Ordering::Relaxed);
   if job.is_null() {
     return Ok(());

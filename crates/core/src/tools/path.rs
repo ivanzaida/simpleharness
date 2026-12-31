@@ -24,8 +24,8 @@ pub use system::home;
 #[cfg(target_os = "macos")]
 pub(super) use system::open_real;
 pub use system::plain;
-use system::{as_the_disk_has_it, is_on_the_network, is_volume, is_volume_in_a_folder, refused, spelled};
-pub(crate) use system::{disk_of, is_device, is_junction};
+use system::{as_the_disk_has_it, is_on_the_network, is_volume, refused, spelled};
+pub(crate) use system::{disk_of, is_device, is_junction, is_volume_in_a_folder};
 
 /// As a text it is for a model, and the end of a sentence that begins with the path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -75,7 +75,41 @@ pub struct Workspace {
   beside: Arc<RwLock<Vec<PathBuf>>>,
   is_beside: bool,
   /// Nothing in it is in the workspace, even if it is in one of the other folders.
-  data: Option<PathBuf>,
+  data: Option<OwnData>,
+}
+
+/// What a move has left holds the same chats and sign-ins as the folder of the runner, until it is deleted.
+#[derive(Clone, Debug)]
+pub struct OwnData {
+  folder: PathBuf,
+  left: Arc<RwLock<Vec<PathBuf>>>,
+}
+
+impl OwnData {
+  pub fn new(folder: impl Into<PathBuf>, left: Vec<PathBuf>) -> Self {
+    let as_on_disk = |folder: &PathBuf| {
+      let found = as_on_disk(folder, folder);
+      // Of one whose disk is away only the spelling is known, and it can come back at any time.
+      spelled(&found.to_string_lossy(), &found).unwrap_or(found)
+    };
+    Self {
+      folder: folder.into(),
+      left: Arc::new(RwLock::new(left.iter().map(as_on_disk).collect())),
+    }
+  }
+
+  pub fn folder(&self) -> &Path {
+    &self.folder
+  }
+
+  pub fn nothing_is_left(&self) {
+    self.left.write().unwrap_or_else(PoisonError::into_inner).clear();
+  }
+
+  fn all(&self) -> Vec<PathBuf> {
+    let left = self.left.read().unwrap_or_else(PoisonError::into_inner);
+    iter::once(&self.folder).chain(&*left).cloned().collect()
+  }
 }
 
 /// There need not be anything there.
@@ -112,16 +146,19 @@ impl Place {
 }
 
 impl Workspace {
-  /// The folder `data` is never a part of a workspace, whatever is around it and whoever trusts it. There is none only
+  /// Nothing of `data` is ever a part of a workspace, whatever is around it and whoever trusts it. There is none only
   /// where no agent gets at anything.
-  pub fn open(folder: &Path, trusted: &[PathBuf], data: Option<&Path>) -> io::Result<Self> {
+  pub fn open(folder: &Path, trusted: &[PathBuf], data: Option<&OwnData>) -> io::Result<Self> {
     let workspace = Self {
       root: real(folder)?,
       trusted: Arc::default(),
       added: watch::Sender::default(),
       beside: Arc::default(),
       is_beside: false,
-      data: data.map(|data| as_on_disk(data, data)),
+      data: data.map(|data| OwnData {
+        folder: as_on_disk(&data.folder, &data.folder),
+        left: data.left.clone(),
+      }),
     };
     workspace.set_trusted(trusted, &[]);
     Ok(workspace)
@@ -258,14 +295,13 @@ impl Workspace {
   }
 
   pub(super) fn is_data(&self, full: &Path) -> bool {
-    self.data.as_ref().is_some_and(|data| full.starts_with(data))
+    let mut all = self.data.iter().flat_map(OwnData::all);
+    all.any(|data| full.starts_with(data))
   }
 
-  pub(super) fn data_below(&self, full: &Path) -> Option<&Path> {
-    self
-      .data
-      .as_deref()
-      .filter(|data| *data != full && data.starts_with(full))
+  pub(super) fn data_below(&self, full: &Path) -> Vec<PathBuf> {
+    let all = self.data.iter().flat_map(OwnData::all);
+    all.filter(|data| data != full && data.starts_with(full)).collect()
   }
 
   /// A person can trust a folder first and the one around it later, and then the outer one counts for what is in both.

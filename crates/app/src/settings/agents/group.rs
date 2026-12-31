@@ -8,6 +8,7 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::{AgentKind, deepseek};
 use simpleharness_ui::accounts::{AgentHeading, Help, Said};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::come_and_go;
 use url::Position;
 
 use super::line::{AccountLine, AccountLineProps};
@@ -53,6 +54,10 @@ impl Component for AgentGroup {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let agent = ctx.props::<Agent>().clone();
+    if agent.accounts.is_empty() {
+      let none = Element::component_keyed::<NoAccount>("none", NoAccountProps { agent: agent.kind });
+      return Column::new().width(ALL).child(none).child(come_and_go("accounts"));
+    }
     let words = Words::of(ctx);
     let has_program = matches!(agent.kind, AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. });
     // No memo: accounts come and go while the page is open, and a memo follows only those that its first run has read.
@@ -91,9 +96,12 @@ impl Component for AgentGroup {
         account,
         is_first: at == 0,
       };
-      Element::component_keyed::<AccountLine>(key, props)
+      (key.clone(), Element::component_keyed::<AccountLine>(key, props))
     });
-    Column::new().width(ALL).child(heading).with_children(lines)
+    Column::new()
+      .width(ALL)
+      .child(heading)
+      .child(come_and_go("accounts").rows(lines))
   }
 }
 

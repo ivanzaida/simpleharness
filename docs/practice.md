@@ -58,7 +58,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `steps` | takes thirty-one steps in about forty seconds, along a plan of three: files at a quick pace, then thoughts, then three commands that it gives together, which run one after the other. Each asks you, unless you have allowed it for the rest of the chat. Nothing may jump meanwhile: the line that says what it does is the last in the chat all the time, right below the plan, and counts the steps since the last text |
 | `propose` | shows a plan and waits for the yes; what should be different is in the next one; then it does the same as `edit` |
 | `delegate` | gives a task to DeepSeek, or as DeepSeek to Claude Code; the helper asks for a command |
-| `pair` | gives two tasks to the same agent in one step and waits for both; the first is done after a few seconds, the second after ten |
+| `pair` | gives two tasks to the same agent in one step and waits for both; the first is done after a few seconds, the second after ten. Steer with Ctrl+Enter in between: the agent says which one is done and which still works |
 | `helpers` | gives three tasks away in the background and ends its turn: `importer` and `routes` each commit in a worktree of their own and ask for that command, `docs` writes for half a minute. The agent hears of each and lists them. The project has to be a git repository with a commit |
 | `crowd` | gives ten tasks away in the background: six work, four wait for a place, `question` asks you, `broken` fails, and `limit` is at its limit for five minutes |
 | `tell` | gives a task away in the background and writes to that helper while it works: "not read yet" until its next step, then the message is in its pane |

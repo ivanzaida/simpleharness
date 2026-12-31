@@ -1,7 +1,7 @@
 use simpleharness_core::agent::AgentError;
 use simpleharness_core::scripts::trust::Owner;
 use simpleharness_link::approval::{FileChange, Part};
-use simpleharness_link::chat::{ChatId, Message};
+use simpleharness_link::chat::{ChatId, Message, Now};
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::scripts::{
@@ -531,6 +531,43 @@ async fn script_shows_the_person_something_and_no_agent_hears_of_it() {
 }
 
 #[tokio::test]
+async fn script_that_works_alone_has_the_chat_name_no_agent() {
+  let office = Office::new(&[]).await;
+  let (uses, body) = if cfg!(windows) {
+    (
+      "project: { run: ['ping'] }",
+      "await project.run('ping', ['-n', '60', '127.0.0.1']);",
+    )
+  } else {
+    ("project: { run: ['sleep'] }", "await project.run('sleep', ['60']);")
+  };
+  write(&office, "waits", &script(uses, body));
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  office.cast.plays(CODEX, says("a", "Done."));
+  room
+    .say(message("Work."), &with(CODEX), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  screen.done().await;
+  starts(&office, &room, "/waits").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  let has_called = |what: &What| {
+    matches!(
+      what,
+      What::OfScript {
+        what: ScriptNews::Step(_),
+        ..
+      }
+    )
+  };
+  screen.until(has_called).await;
+  let listed = office.parts.chats.all().await.unwrap().remove(0);
+  assert_eq!((listed.now, listed.agent_at_work), (Now::Working, None));
+  in_time(room.stop()).await;
+}
+
+#[tokio::test]
 async fn script_waits_with_its_message_until_the_agent_is_done() {
   let office = Office::new(&[]).await;
   write(
@@ -778,17 +815,17 @@ async fn script_may_do_everything_again_once_the_plan_was_closed_and_nobody_wait
   let office = Office::new(&[]).await;
   write(&office, "tidy", &script(TIDY, WRITES));
   let waits = here(
-    "await project.run('cmd', ['/c', 'wait.cmd']);\nconst { args } = app;\n",
+    "await project.run('cmd', ['/c', '.\\\\wait.cmd']);\nconst { args } = app;\n",
     "await project.run('sh', ['wait.cmd']);\nconst { args } = app;\n",
   );
   let uses = here(
-    "project: { write: ['out.txt'], run: ['cmd /c wait.cmd'] }",
+    "project: { write: ['out.txt'], run: ['cmd /c .\\\\wait.cmd'] }",
     "project: { write: ['out.txt'], run: ['sh wait.cmd'] }",
   );
   write(&office, "waits", &script(uses, &(waits.to_owned() + WRITES)));
   let wait = here(
-    ":wait\r\nif exist go.txt exit /b\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n",
-    "until [ -e go.txt ]; do sleep 0.02; done\n",
+    "echo. >runs.txt\r\n:wait\r\nif exist go.txt exit /b\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n",
+    ": > runs.txt\nuntil [ -e go.txt ]; do sleep 0.02; done\n",
   );
   fs::write(office.path("app/wait.cmd"), wait).unwrap();
   let closes = async |stage: Stage| {
@@ -812,17 +849,8 @@ async fn script_may_do_everything_again_once_the_plan_was_closed_and_nobody_wait
   // One that has run since before the plan.
   starts(&office, &room, "/waits a").await.unwrap();
   allows(&room, &mut screen, Allows::Once).await;
-  screen
-    .until(|what| {
-      matches!(
-        what,
-        What::OfScript {
-          what: ScriptNews::Step(_),
-          ..
-        }
-      )
-    })
-    .await;
+  // Its step is in the chat before anybody has looked at whether the program may run, and a plan in between refuses it.
+  until(|| office.path("app/runs.txt").exists()).await;
   office.cast.plays(CODEX, scene(closes));
   says(plan()).await;
   let (number, _) = screen.asked().await;

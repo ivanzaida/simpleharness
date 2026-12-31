@@ -12,7 +12,7 @@ use super::Entry;
 use crate::controls::{Beside, Outside, Room, edge, tip_beside};
 use crate::explained;
 use crate::signals::{Watching, set};
-use crate::theme::{Radius, Shade, Space, Type};
+use crate::theme::{Radius, Shade, Space, Type, even_digits};
 
 pub(crate) const LEAST_OF_A_NAME: f32 = 80.0;
 /// A tooltip with more letters than this is higher than most windows.
@@ -30,6 +30,7 @@ pub fn cut(text: &str, of: Type) -> Cut {
     cuts: TextOverflow::Elipsis,
     gives: Gives::Alone,
     tip: Tip::WhenCut,
+    counts: false,
   }
 }
 
@@ -42,6 +43,7 @@ pub struct Cut {
   cuts: TextOverflow,
   gives: Gives,
   tip: Tip,
+  counts: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -95,6 +97,11 @@ impl Cut {
     self
   }
 
+  pub(crate) fn counts(mut self) -> Self {
+    self.counts = true;
+    self
+  }
+
   pub(crate) fn drawn(&self, element: &ElementRef) -> Text {
     let mut text = Text::new(&self.text)
       .variant(self.of)
@@ -103,6 +110,9 @@ impl Cut {
       .min_width(0.0)
       .flex_shrink(1.0)
       .ref_element(element.clone());
+    if self.counts {
+      text = even_digits(text);
+    }
     if let Some(shade) = self.shade {
       text = text.color(shade);
     }

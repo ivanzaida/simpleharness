@@ -146,9 +146,13 @@ impl GoesOn {
 }
 
 impl ChatThatGoesOn {
+  pub(crate) fn key(&self) -> String {
+    self.chat.id.to_string()
+  }
+
   pub(crate) fn row(&self, words: &Words, clock: &Clock) -> Element {
     let row = row(&words.chat_name(&self.chat)).detail(self.project.as_str());
-    let row = row.key(self.chat.id.to_string());
+    let row = row.key(self.key());
     match self.what {
       What::IsBusy(busy) => with_state(row, busy, words).into(),
       What::HasPlanned { next } => {

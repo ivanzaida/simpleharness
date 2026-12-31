@@ -19,6 +19,7 @@ use crate::settings::secrets::{RemoveSecret, RemoveSecretProps, SecretForm, Secr
 use crate::settings::server_form::{ServerForm, ServerFormProps};
 use crate::settings::servers::import::{ImportServers, ImportServersProps};
 use crate::settings::servers::{RemoveServer, RemoveServerProps};
+use crate::storage::{self, DataNotMoved, MoveData, MoveDataWaits, MovingData, OfMove, OfMoving, OfNotMoved};
 use crate::updates::{OfUpdate, OfWaiting, UpdateWaits, WhatChanged, WhatIsNew};
 
 impl dialogs::Dialog for Dialog {
@@ -77,6 +78,10 @@ impl dialogs::Dialog for Dialog {
       Dialog::Update => ctx.mount_keyed::<WhatIsNew>(key, OfUpdate { opened }),
       Dialog::UpdateWaits { version } => ctx.mount_keyed::<UpdateWaits>(key, OfWaiting { opened, version }),
       Dialog::WhatChanged => ctx.mount_keyed::<WhatChanged>(key, OfUpdate { opened }),
+      Dialog::MoveData { target } => ctx.mount_keyed::<MoveData>(key, OfMove { opened, target }),
+      Dialog::MoveDataWaits { to } => ctx.mount_keyed::<MoveDataWaits>(key, storage::OfWaiting { opened, to }),
+      Dialog::MovingData => ctx.mount_keyed::<MovingData>(key, OfMoving { opened }),
+      Dialog::DataNotMoved { why } => ctx.mount_keyed::<DataNotMoved>(key, OfNotMoved { opened, why }),
     }
   }
 }

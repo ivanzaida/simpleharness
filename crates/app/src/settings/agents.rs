@@ -21,13 +21,13 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::page::{heading, note, section, setting, settings};
 use simpleharness_ui::theme::Space;
 
-use self::group::{AgentGroup, NoAccount, NoAccountProps};
+use self::group::AgentGroup;
 pub use self::remove::{RemoveAccount, RemoveAccountProps};
 use self::stands::{Broken, what_helps};
 use crate::desk::Desk;
 use crate::known::{Agent, lock};
 use crate::place::Dialog;
-use crate::settings::choice::Choice;
+use crate::settings::choice::{Choice, with_refusal};
 use crate::settings::lines::Lines;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -124,11 +124,10 @@ impl Component for Accounts {
     };
     let agents = agents.into_iter().map(|agent| {
       let key: Arc<str> = agent.kind.name().into();
-      let agent = match agent.accounts.is_empty() {
-        true => Element::component_keyed::<NoAccount>(key.clone(), NoAccountProps { agent: agent.kind }),
-        false => Element::component_keyed::<AgentGroup>(key.clone(), agent),
-      };
-      Keyed { key, agent }
+      Keyed {
+        agent: Element::component_keyed::<AgentGroup>(key.clone(), agent),
+        key,
+      }
     });
     Column::new()
       .width(ALL)
@@ -208,6 +207,9 @@ impl Component for Delegation {
         })
     };
     let setting = setting(&name, &words.t("agents.delegation.note"), turn);
-    section(&words.t("agents.delegation.title"), None, settings([setting])).with_children(self.turns.refused(&words))
+    with_refusal(
+      section(&words.t("agents.delegation.title"), None, settings([setting])),
+      self.turns.refused(&words),
+    )
   }
 }

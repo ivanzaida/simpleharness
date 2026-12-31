@@ -5,6 +5,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("app/src/chat/approval/words.rs", &["PowerShell"]),
   ("app/src/chat/transcript.rs", &["{chat} waits"]),
   ("app/src/chat/transcript/lines.rs", &["bottom", "covered", "lines"]),
+  ("app/src/chats/menu.rs", &["R", "A", "D"]),
   (
     "app/src/frame/shortcuts.rs",
     &["Ctrl+N", "Ctrl+K", "Ctrl+,", "BrowserBack", "BrowserForward", "F6"],
@@ -60,6 +61,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     "app/src/side/browser.rs",
     &["Ctrl+Enter", "Ctrl+V", "Ctrl+Shift+V", "Shift+Insert", "Ctrl+X"],
   ),
+  ("app/src/sidebar/project.rs", &["N", "S"]),
   (
     "app/src/start.rs",
     &["simpleharness (practice)", "Library/Application Support"],
@@ -113,6 +115,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       r"Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
     ],
   ),
+  ("ios/src/simulator.rs", &["C", "C-unwind"]),
   ("ui/src/browser/asks.rs", &["No", "Yes", "Text", "SignIn"]),
   ("ui/src/browser/opened/picker.rs", &["{day}T{}", "{year:04}-W{week:02}"]),
   ("ui/src/clock.rs", &["C"]),

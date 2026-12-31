@@ -44,6 +44,7 @@ pub struct Played {
   new_ones_pause: AtomicBool,
   new_ones_stir: AtomicBool,
   ends: AtomicUsize,
+  begins_again: AtomicUsize,
   theme: Mutex<Option<Theme>>,
 }
 
@@ -97,6 +98,7 @@ impl Played {
       new_ones_pause: AtomicBool::new(false),
       new_ones_stir: AtomicBool::new(false),
       ends: AtomicUsize::new(0),
+      begins_again: AtomicUsize::new(0),
       theme: Mutex::default(),
     }
   }
@@ -138,6 +140,10 @@ impl Played {
 
   pub fn ends(&self) -> usize {
     self.ends.load(Ordering::Relaxed)
+  }
+
+  pub fn begins_again(&self) -> usize {
+    self.begins_again.load(Ordering::Relaxed)
   }
 
   /// Says whether somebody took it.
@@ -356,6 +362,10 @@ impl Web for Played {
 
   fn ends(&self) {
     self.ends.fetch_add(1, Ordering::Relaxed);
+  }
+
+  fn begins_again(&self) {
+    self.begins_again.fetch_add(1, Ordering::Relaxed);
   }
 }
 
