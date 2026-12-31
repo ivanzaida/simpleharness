@@ -141,7 +141,6 @@ impl Sliding {
     self.slides.stop();
   }
 
-  /// Not while a page has only just come, or the window has another size.
   pub fn is_calm(&self) -> bool {
     self.at_once.load(Ordering::Relaxed) == 0 && !self.is_resized.load(Ordering::Relaxed)
   }

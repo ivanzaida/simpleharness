@@ -55,7 +55,7 @@ impl Component for ChangesLine {
           true => told,
           false => Beside {
             says_it: now.says_it,
-            lasts: now.comes_after(stood),
+            lasts: now.lasts_since(stood),
           },
         };
         *before = Some((now, told));
@@ -147,8 +147,7 @@ impl Stand {
     }
   }
 
-  /// As long as what moves beside the chat, and nothing where nothing does.
-  fn comes_after(self, before: Self) -> Option<Duration> {
+  fn lasts_since(self, before: Self) -> Option<Duration> {
     let lies_over = |panes| matches!(panes, Some(Stands::Over { .. }));
     match (before.panes, self.panes) {
       (None, now) if lies_over(now) => Some(OPENS),

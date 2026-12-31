@@ -518,7 +518,6 @@ impl Unfolds {
     self
   }
 
-  /// Both ways, for what goes along with something else. Without it, it opens and folds in its own time.
   pub fn within(mut self, lasts: Option<Duration>) -> Self {
     self.shown.lasts = lasts;
     self
