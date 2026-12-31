@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::future::pending;
 
 use simpleharness_link::chat::{Goes, Picture, Suggestion, Waiting};
+use simpleharness_link::goal::Goal;
 use simpleharness_link::later::Planned;
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::woken::Untold;
@@ -38,6 +39,7 @@ pub(super) struct Shown {
   pub untold: Vec<Untold>,
   pub planned: Vec<Planned>,
   suggestion: Option<Suggestion>,
+  goal: Option<Box<Goal>>,
   series: HashSet<String>,
 }
 
@@ -52,6 +54,7 @@ impl Shown {
       untold: Vec::new(),
       planned: Vec::new(),
       suggestion: None,
+      goal: None,
       series: HashSet::new(),
     }
   }
@@ -68,6 +71,7 @@ impl Shown {
             planned,
             takes_messages,
             suggestion,
+            goal,
             entered,
             ..
           } => {
@@ -77,14 +81,15 @@ impl Shown {
               && self.waiting.as_ref() == Some(&waiting)
               && self.untold == untold
               && self.planned == planned
-              && self.suggestion == suggestion;
+              && self.suggestion == suggestion
+              && self.goal == goal;
             self.takes_messages = takes_messages;
             assert!(!is_same, "it is no news");
             let of_an_agent = planned.iter().filter(|plan| plan.planned_by.is_some());
             let series = of_an_agent.filter(|plan| plan.times.every.is_some());
             self.series.extend(series.map(|plan| plan.words.clone()));
             (self.waiting, self.untold, self.planned) = (Some(waiting), untold, planned);
-            self.suggestion = suggestion;
+            (self.suggestion, self.goal) = (suggestion, goal);
             self.entered.extend(entered);
           }
           Next::Back(to) => self.entries.retain(|entry| entry.number <= to),

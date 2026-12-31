@@ -17,6 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::back::{all, answers, go_back, pictures};
 use super::meanwhile::{Played, read};
+use super::picked::codex;
 use super::waiting::{Shown, after, begins_next, begun_by, waits};
 use super::woken::{of_task, tells, until_untold, wakes};
 use super::*;
@@ -880,7 +881,7 @@ impl Alone {
   }
 
   fn by(&self) -> Answerer {
-    by("Codex", &self.agent)
+    codex(&self.agent)
   }
 
   async fn ends(&mut self) {
@@ -1012,7 +1013,7 @@ async fn later_message_that_nobody_has_allowed_is_not_read_in_a_turn_of_one_that
     for _ in 0..20 {
       alone.hears_of_a_task().await;
     }
-    assert!(looks(&chat, &nth_time(0)).await);
+    assert_eq!(looks(&chat, &nth_time(0)).await, !has_goal, "a goal at work goes on already");
     begins_next(&chat, alone.by()).await;
     let goes = if has_goal { Goes::AfterStep } else { after("Codex") };
     alone.shown.until_waiting(&[("Not allowed.", goes)]).await;
