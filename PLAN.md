@@ -428,7 +428,8 @@ movement stays where it is.
 - The message box of a new chat is as wide as that of any other, and glides down as the first message goes.
 - At once are what one types, another chat or page, tooltips, search, another theme and the size of the window. A dialog is there at
   once and can be used at once. Only the dark behind it fades, over the title bar as well: in 120 ms when it comes, in 100 when it goes,
-  and it takes no press on its way. If one dialog comes in the place of another, it stays as dark as it is.
+  and it takes no press on its way. If one dialog comes in the place of another, it stays as dark as it is. What a dialog
+  leaves free above and below what scrolls in it comes and goes with what no longer fits, so that no field is pushed at once.
 
 | Page | Holds |
 |---|---|

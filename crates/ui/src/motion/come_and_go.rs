@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::iter;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -10,7 +12,6 @@ use lurq::node::Element;
 use super::{ALL, LONGEST, Shown, room_above, unfolds};
 use crate::theme::Space;
 
-/// Its rows are there at once where they come together with it. One that comes later opens, one that is left out folds.
 pub fn come_and_go(id: &str) -> ComeAndGo {
   ComeAndGo {
     id: id.into(),
@@ -73,7 +74,8 @@ struct Held {
   key: Arc<str>,
   above: f32,
   comes: Option<Shown>,
-  is_there: bool,
+  /// Which of the rows it is, or `None` once it is on its way out.
+  row: Option<usize>,
 }
 
 struct Rows {
@@ -113,40 +115,42 @@ impl Component for Rows {
     let is_over = *passed >= LONGEST || ctx.reduced_motion();
     let is_first = held.is_none();
     let before = held.take().unwrap_or_default();
-    let mut now: Vec<_> = rows
-      .iter()
-      .enumerate()
-      .map(|(at, key)| Held {
-        key: key.clone(),
-        above: if at == 0 { 0.0 } else { gap },
-        comes: match before.iter().find(|held| held.key == *key) {
-          Some(held) => held.comes,
-          None => (!is_first).then(Shown::default),
-        },
-        is_there: true,
-      })
-      .collect();
-    let mut at = 0;
+    let known: HashMap<_, _> = before.iter().map(|held| (held.key.clone(), held.comes)).collect();
+    let own: HashMap<_, _> = rows.iter().enumerate().map(|(at, key)| (key, at)).collect();
+    let now = rows.iter().enumerate().map(|(at, key)| Held {
+      key: key.clone(),
+      above: if at == 0 { 0.0 } else { gap },
+      comes: match known.get(key) {
+        Some(comes) => *comes,
+        None => (!is_first).then(Shown::default),
+      },
+      row: Some(at),
+    });
+    // Those that go stay behind the row that they stood behind, and the first place is for those before all rows.
+    let mut leaving: Vec<Vec<Held>> = vec![Vec::new(); rows.len() + 1];
+    let mut behind = 0;
     let mut goes = false;
-    for mut gone in before {
-      if let Some(own) = now.iter().position(|held| held.key == gone.key) {
-        at = own + 1;
+    for gone in before {
+      if let Some(at) = own.get(&gone.key) {
+        behind = at + 1;
         continue;
       }
-      goes |= gone.is_there;
-      if gone.is_there || !is_over {
-        gone.is_there = false;
-        now.insert(at, gone);
-        at += 1;
+      let was_there = gone.row.is_some();
+      goes |= was_there;
+      if was_there || !is_over {
+        leaving[behind].push(Held { row: None, ..gone });
       }
     }
+    let mut leaving = leaving.into_iter();
+    let first = leaving.next().unwrap_or_default();
+    let now = now.zip(leaving).flat_map(|(held, gone)| iter::once(held).chain(gone));
+    let now: Vec<_> = first.into_iter().chain(now).collect();
     if goes {
       *passed = Duration::ZERO;
       self.forgets.start();
     }
     let drawn = now.iter().map(|held| {
-      let own = rows.iter().position(|key| *key == held.key);
-      let inside = own.and_then(|own| inside.get_mut(own)?.take()).map(|inside| {
+      let inside = held.row.and_then(|row| inside.get_mut(row)?.take()).map(|inside| {
         let row = Column::new().width(ALL).overflow_visible();
         row.child(room_above("above", held.above)).child(inside).into()
       });

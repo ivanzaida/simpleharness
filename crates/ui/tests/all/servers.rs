@@ -8,6 +8,7 @@ use lurq::core::{ElementRef, Signal};
 use simpleharness_link::settings::General;
 use simpleharness_link::tools::on;
 use simpleharness_ui::accounts::Said;
+use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::motion::{FOLDS, OPENS};
 use simpleharness_ui::presses::DOUBLE;
@@ -642,6 +643,20 @@ fn servers_turn_round_from_where_they_are_and_so_does_their_arrow() {
   assert!((screen.turned("github") - turned).abs() < 1.0);
   screen.after(OPENS);
   assert_eq!((screen.bounds("figma").y, screen.turned("github")), (folded, 0.0));
+}
+
+#[test]
+fn servers_hide_nothing_whatever_they_are_called() {
+  let names = ["last-lines", "none-yet"];
+  let mut screen = Screen::of(SETTINGS, move |ctx| {
+    let servers = names.map(|name| (name.into(), server(name, name, "npx one")));
+    let last = Column::new().child(quiet("Import").id("import"));
+    card(&Words::of(ctx), servers, Some(last)).into()
+  });
+  screen.settle();
+  for id in names.into_iter().chain(["import"]) {
+    assert!(screen.is_there(id) && screen.bounds(id).height > 0.0, "{id}");
+  }
 }
 
 #[test]

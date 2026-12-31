@@ -502,12 +502,15 @@ impl Shown {
       removes: one.removes.clone(),
       on_press: one.on_press.clone(),
     };
-    placed(&one.id, &one.place, row)
+    at_its_place(&one.id, &one.place, row)
   }
 }
 
 fn placed(key: &str, place: &ElementRef, what: impl Into<Element>) -> Element {
-  let what = grows("what", what);
+  at_its_place(key, place, grows("what", what))
+}
+
+fn at_its_place(key: &str, place: &ElementRef, what: impl Into<Element>) -> Element {
   Column::new().key(key).ref_element(place.clone()).child(what).into()
 }
 

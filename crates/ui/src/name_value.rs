@@ -16,7 +16,7 @@ use crate::controls::{
 };
 use crate::i18n::Words;
 use crate::keys::Keys;
-use crate::motion::{come_and_go, turned, unfolds};
+use crate::motion::{come_and_go, grows, turned, unfolds};
 use crate::presses::Presses;
 use crate::theme::{Radius, Shade, Space, Type, height};
 use crate::words::in_one_line;
@@ -291,7 +291,7 @@ impl Component for Fields {
     let wrong = |id: &str, why: &Option<String>| {
       let says = why.as_ref().map(|why| {
         let says = Text::new(&written_out(why)).variant(Type::Caption.wrapped());
-        says.color(Shade::Attention).into()
+        grows("says", says.color(Shade::Attention)).into()
       });
       unfolds(id, says).above(Space::Sm.px())
     };

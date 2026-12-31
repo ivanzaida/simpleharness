@@ -322,8 +322,6 @@ impl Screen {
     drawn
   }
 
-  /// What `measure` says begins where it was, is on its way after half the time, is at its end after all of it and stays
-  /// there, with no frame more that is drawn.
   #[track_caller]
   pub fn glides(&mut self, lasts: Duration, measure: impl Fn(&mut Self) -> f32, does: impl FnOnce(&mut Self)) {
     self.hold_still();

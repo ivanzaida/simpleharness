@@ -421,7 +421,7 @@ pub fn card<Line: Into<Element>>(
 ) -> Column {
   let mut lines: Vec<_> = servers
     .into_iter()
-    .map(|(key, server)| (key, Column::new().child(server)))
+    .map(|(key, server)| (format!("server:{key}").into(), Column::new().child(server)))
     .collect();
   if lines.is_empty() {
     let empty = words.t("servers.none_yet");

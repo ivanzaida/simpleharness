@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
-use lurq::components::{Column, Row, Text};
+use lurq::components::{Column, Row, ScrollVertical, Text};
 use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
@@ -444,6 +444,43 @@ fn motion_is_none_of_a_row_that_nobody_sees() {
   turns(&mut screen, &rows, vec!["new"]);
   screen.after(Duration::from_millis(1));
   assert_eq!(room_between(&mut screen), before + HIGH);
+}
+
+#[test]
+fn motion_leaves_nothing_faint_that_is_scrolled_into_view_at_once() {
+  const OUT_OF_VIEW: f32 = 2.0 * SIZE.1 as f32;
+  let (mut screen, now) = between(SIZE, false, |_, comes: bool| {
+    let rows = come_and_go("list").row_if("row", comes.then(|| bar("row", HIGH)));
+    let all = Column::new()
+      .width(ALL)
+      .child(bar("room", OUT_OF_VIEW))
+      .child(unfolds("it", comes.then(|| bar("inside", HIGH))))
+      .child(rows);
+    Column::new()
+      .id("scrolls")
+      .width(ALL)
+      .height(400.0)
+      .child(ScrollVertical::new(all).width(ALL).flex(1.0))
+      .into()
+  });
+  for _ in 0..2 {
+    turns(&mut screen, &now, true);
+    screen.after(Duration::from_millis(16));
+    screen.scroll("scrolls", OUT_OF_VIEW);
+    screen.after(Duration::from_millis(16));
+    for id in ["inside", "row"] {
+      assert!(screen.in_view(id), "{id}");
+      assert_eq!(
+        (screen.bounds(id).height, screen.seen(&format!("{id}-text"))),
+        (HIGH, 1.0),
+        "{id}"
+      );
+    }
+    screen.scroll("scrolls", -2.0 * OUT_OF_VIEW);
+    screen.after(SECOND);
+    turns(&mut screen, &now, false);
+    screen.rest();
+  }
 }
 
 #[test]

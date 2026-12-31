@@ -152,6 +152,74 @@ fn moving_rows_of_the_server_form_open_and_fold() {
 }
 
 #[test]
+fn moving_rows_below_a_wrong_name_are_there_once_it_is_said() {
+  let stage = Stage::drawn();
+  let mut screen = shows(&stage, Dialog::Server { server: None });
+  screen.click("add-headers");
+  screen.write("X Y");
+  screen.click("add-headers");
+  screen.write("X-Other");
+  screen.settle();
+  let next = between("name-header-1", "name-header-2");
+  screen.glides(OPENS, &next, |screen| screen.click("server-save"));
+  screen.click("name-header-1");
+  screen.key("Ctrl+A");
+  screen.glides(FOLDS, &next, |screen| screen.write("X"));
+
+  screen.click("name-header-1");
+  screen.write(" Y");
+  screen.click("server-save");
+  screen.after(Duration::ZERO);
+  screen.after(OPENS / 2);
+  let half = next(&mut screen);
+  screen.click("name-header-1");
+  screen.key("Ctrl+A");
+  screen.write("X");
+  screen.after(Duration::ZERO);
+  assert_eq!(next(&mut screen), half, "it turns round from where it is");
+  screen.after(FOLDS);
+  screen.after(Duration::ZERO);
+  let ends = next(&mut screen);
+  screen.rest();
+  assert_eq!(next(&mut screen), ends);
+}
+
+#[test]
+fn moving_rows_that_make_the_server_form_scroll_push_no_field_at_once() {
+  const STEP: Duration = Duration::from_millis(4);
+  let stage = Stage::drawn();
+  let mut screen = shows(&stage, Dialog::Server { server: None });
+  screen.resize(1536, 900);
+  screen.settle();
+  screen.hold_still();
+  let first = between("server-form", "server-name");
+  let steps = |screen: &mut Screen, id: &str| {
+    let from = first(screen);
+    screen.click(id);
+    screen.after(Duration::ZERO);
+    let (mut before, mut most) = (from, 0.0_f32);
+    for _ in 0..100 {
+      let now = first(screen);
+      most = most.max((now - before).abs());
+      before = now;
+      screen.after(STEP);
+    }
+    (most, before - from)
+  };
+  let mut has_moved = 0.0_f32;
+  for _ in 0..6 {
+    let (most, moved) = steps(&mut screen, "add-headers");
+    assert!(most <= 6.0, "{most} at once");
+    has_moved = has_moved.max(moved.abs());
+  }
+  assert!(has_moved > 10.0, "it has begun to scroll");
+  for at in (1..=6).rev() {
+    let (most, _) = steps(&mut screen, &format!("remove-header-{at}"));
+    assert!(most <= 6.0, "{most} at once");
+  }
+}
+
+#[test]
 fn moving_rows_lose_nothing_that_is_typed_or_pressed_on_their_way() {
   let stage = Stage::drawn();
   let mut screen = shows(&stage, Dialog::Server { server: None });
