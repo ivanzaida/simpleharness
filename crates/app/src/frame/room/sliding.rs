@@ -141,9 +141,13 @@ impl Sliding {
     self.slides.stop();
   }
 
+  /// Not while a page has only just come, or the window has another size.
+  pub fn is_calm(&self) -> bool {
+    self.at_once.load(Ordering::Relaxed) == 0 && !self.is_resized.load(Ordering::Relaxed)
+  }
+
   pub fn goes(&self, ctx: &Ctx, beside: Beside, is_as_reckoned: bool) -> Now<'_> {
-    let is_calm = self.at_once.load(Ordering::Relaxed) == 0 && !self.is_resized.load(Ordering::Relaxed);
-    let moves = is_calm && is_as_reckoned && !ctx.reduced_motion();
+    let moves = self.is_calm() && is_as_reckoned && !ctx.reduced_motion();
     if let Some(stands) = beside.panes {
       let are_beside = matches!(stands, Stands::Beside(_));
       self.rooms.are_panes_beside.store(are_beside, Ordering::Relaxed);

@@ -120,6 +120,33 @@ fn motion_opens_and_folds_what_unfolds() {
 }
 
 #[test]
+fn motion_of_what_unfolds_takes_the_time_of_what_it_goes_along_with() {
+  let (mut screen, now) = between(SIZE, (false, GOES), |_, (is_open, lasts)| {
+    let inside = is_open.then(|| bar("inside", HIGH));
+    unfolds("it", inside).within(Some(lasts)).into()
+  });
+  for (is_open, lasts) in [
+    (true, GOES),
+    (false, TAKES_A_PLACE),
+    (true, TAKES_A_PLACE),
+    (false, GOES),
+  ] {
+    let (from, to) = if is_open { (0.0, HIGH) } else { (HIGH, 0.0) };
+    turns(&mut screen, &now, (is_open, lasts));
+    assert_eq!(room_between(&mut screen), from, "it only begins");
+    screen.after(lasts / 2);
+    let half = room_between(&mut screen);
+    assert!(is_on_its_way(half, from, to), "{half} after half of {lasts:?}");
+    screen.after(lasts / 2);
+    assert_eq!(room_between(&mut screen), to);
+    if is_open {
+      assert_eq!(screen.seen("inside-text"), 1.0, "all is seen after {lasts:?}");
+    }
+    screen.after(Duration::ZERO);
+  }
+}
+
+#[test]
 fn motion_of_what_unfolds_turns_round_from_where_it_is() {
   let (mut screen, now) = opens(false);
   turns(&mut screen, &now, true);

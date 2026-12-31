@@ -446,6 +446,8 @@ movement stays where it is.
 - What stands above the message box, a card, the messages that wait, the goal, a refusal or the runner that is gone, opens and folds
   together with its distance to what is below. A card that gets longer goes to its new height. What a chat has already as it is opened is
   there at once, and so is all of it for whoever has scrolled up.
+- The line "2 files changed" above the message box comes and goes in the same way. Where a pane or the cards beside the chat come or go
+  with it, it takes as long as they do, so that both begin and end together.
 - A proposed change opens by itself once, in a tab of its own that comes to the front, and stays until the turn is over or you close it. A
   further change only changes what is in it, and between two it shows what became of the last one: "by Codex" once it is applied, "not
   applied" if it was denied or failed. Closed by you, or put behind another tab, it does not come to the front again in this turn, but the
