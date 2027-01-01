@@ -537,6 +537,14 @@ pub enum Ask {
     version: String,
     stops_everything: bool,
   },
+  /// For another computer, which has this version already. Looks for it first, and is answered once the windows are told to close, or
+  /// refused with the reason why nothing is installed.
+  UpdateTo {
+    version: String,
+    stops_everything: bool,
+    /// Nobody has pressed anything: then what has failed is not tried again.
+    by_itself: bool,
+  },
   /// Without effect once the windows were told to close.
   DoNotUpdate,
   SawWhatChanged,

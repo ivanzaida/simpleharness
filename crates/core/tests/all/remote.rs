@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine;
@@ -7,9 +7,9 @@ use base64::engine::general_purpose::STANDARD;
 use futures_util::future::BoxFuture;
 use futures_util::{SinkExt, StreamExt};
 use simpleharness_core::keys::Keys;
-use simpleharness_core::remote::{OfSystem, Phones, Pipes};
-use simpleharness_devices::{Gives, Inwards, Keeper, Means, Remote, Within};
-use simpleharness_link::devices::{Ask, Device, Devices, Line, Offered, Reply, Source, Stands, door_to};
+use simpleharness_core::remote::{GivesWay, OfSystem, Phones, Pipes};
+use simpleharness_devices::{Gives, Inwards, Keeper, Means, Remote, Updates, Wanted, Within};
+use simpleharness_link::devices::{Ask, Device, Devices, Line, Offered, Reply, Source, Stands, Updating, door_to};
 use simpleharness_link::local::{self, Local, Pipe, Through};
 use simpleharness_link::messages::Messages;
 use simpleharness_link::phone::Phone as OfPhones;
@@ -103,12 +103,32 @@ impl Runner for Nobody {
   }
 }
 
+const NOW: &str = "1.2.0";
+
+#[derive(Default)]
+struct Updated {
+  wanted: Mutex<Vec<Wanted>>,
+  stands: watch::Sender<Updating>,
+}
+
+impl Updates for Updated {
+  fn to(&self, wanted: Wanted) {
+    self.wanted.lock().unwrap().push(wanted);
+    self.stands.send_replace(Updating::Waits);
+  }
+
+  fn stands(&self) -> watch::Receiver<Updating> {
+    self.stands.subscribe()
+  }
+}
+
 struct Computer {
   folder: TempDir,
   keys: Arc<MemoryKeys>,
   link: Link<Devices>,
   heard: Heard<Devices>,
   stands: Stands,
+  updates: Arc<Updated>,
   _runs: [AbortOnDropHandle<()>; 2],
 }
 
@@ -123,16 +143,23 @@ impl Computer {
   }
 
   async fn begin(name: &str, folder: TempDir, keys: Arc<MemoryKeys>) -> Self {
+    Self::of_version(NOW, name, folder, keys).await
+  }
+
+  async fn of_version(version: &str, name: &str, folder: TempDir, keys: Arc<MemoryKeys>) -> Self {
+    let updates = Arc::new(Updated::default());
     let (keeps, remote) = Keeper::new(Means {
       folder: folder.path().into(),
       safe: Arc::new(OfSystem(keys.clone())),
       gives: Gives::Computer {
         runner: Arc::new(Echo),
-        phones: Arc::new(|phone| Arc::new(Phones::new(Arc::new(Nobody), phone))),
+        phones: Arc::new(|phone| Arc::new(Phones::new(GivesWay::new(Arc::new(Nobody)), phone))),
+        updates: updates.clone(),
       },
       doors: Box::new(Pipes::new(folder.path().into())),
       is_there: Box::new(|_| ()),
       name: name.into(),
+      version: version.into(),
     })
     .unwrap();
     let mut pipe = Pipe::claim(folder.path()).await.unwrap();
@@ -148,6 +175,7 @@ impl Computer {
       link,
       heard,
       stands: Stands::default(),
+      updates,
       _runs: runs,
     }
   }
@@ -246,6 +274,7 @@ impl Phone {
       doors: Box::new(within),
       is_there: Box::new(|_| ()),
       name: "iPhone".into(),
+      version: NOW.into(),
     })
     .unwrap();
     let (shows, stands) = watch::channel(Stands::default());
@@ -389,6 +418,48 @@ async fn computers_find_each_other_after_a_new_start() {
   assert_eq!(mini.stands.name, "Mini");
   desk.sees(&["Mini"]).await;
   says_back(&mini.runner_of("Desk")).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn computer_has_an_older_one_update_itself_and_sees_how_it_goes() {
+  let relay = AtHome::new().await;
+  let (mut desk, mini) = two(&relay).await;
+  let (folder, keys) = mini.ends().await;
+  desk.until(|stands| !stands.devices[0].is_here).await;
+  let mut mini = Computer::of_version("1.1.0", "Mini", folder, keys).await;
+  desk.sees(&["Mini"]).await;
+  mini.sees(&["Desk"]).await;
+  let of = |on: &Computer, name: &str| Ask::Update {
+    device: on.device(name).id.clone(),
+    stops_everything: true,
+    by_itself: false,
+  };
+  // The relay says that it is there before the two have greeted each other.
+  says_back(&mini.runner_of("Desk")).await;
+  says_back(&desk.runner_of("Mini")).await;
+  // The older one can want nothing of the newer one.
+  assert_eq!(mini.asks(of(&mini, "Desk")).await, Ok(Reply::Done));
+  assert_eq!(desk.asks(of(&desk, "Mini")).await, Ok(Reply::Done));
+  desk.until(|stands| stands.devices[0].updating == Updating::Waits).await;
+  let wanted = Wanted {
+    version: NOW.into(),
+    stops_everything: true,
+    by_itself: false,
+  };
+  assert_eq!(*mini.updates.wanted.lock().unwrap(), [wanted]);
+  assert_eq!(*desk.updates.wanted.lock().unwrap(), []);
+
+  let failed = Updating::Failed {
+    why: "No room on the disk.".into(),
+  };
+  mini.updates.stands.send_replace(failed.clone());
+  desk.until(|stands| stands.devices[0].updating == failed).await;
+
+  assert_eq!(mini.asks(Ask::LetsUse(false)).await, Ok(Reply::Done));
+  assert_eq!(desk.asks(of(&desk, "Mini")).await, Ok(Reply::Done));
+  // Comes after it on the same way.
+  assert_eq!(why_not(&desk.runner_of("Mini")).await, "device.not_let");
+  assert_eq!(mini.updates.wanted.lock().unwrap().len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

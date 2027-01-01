@@ -6,12 +6,14 @@ use lurq::node::Element;
 use simpleharness_link::worktree::{Obstacle, Worktrees};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, menu};
+use simpleharness_ui::rows::Reached;
 use simpleharness_ui::under_box::{ComputerLine, computers_menu};
 
 use crate::chat::after_choice::AfterChoice;
 use crate::computers::{Computers, names};
 use crate::desk::Desk;
 use crate::known::OpenChat;
+use crate::other_version::reached;
 use crate::projects;
 use crate::side::worktree::{branch_or_commit, whole};
 
@@ -69,7 +71,7 @@ impl Component for ComputersMenu {
         id: format!("choose-computer-{}", desk.computer.0).into(),
         name: names::name(&words, desk),
         is_chosen: *desk == self.desk,
-        is_offline: desk.known.is_away(),
+        is_offline: reached(&desk.known) == Reached::Offline,
         branch_or_commit,
         uncommitted,
       }

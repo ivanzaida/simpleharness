@@ -20,6 +20,7 @@ pub mod frame;
 pub mod icon;
 pub mod known;
 pub mod on_screen;
+mod other_version;
 pub mod outside;
 pub mod place;
 pub mod printed;

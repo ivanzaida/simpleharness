@@ -22,6 +22,7 @@ use super::onward::Onward;
 use crate::computers::{ChatAt, Computers};
 use crate::desk::Desk;
 use crate::frame::room::{Layout, Part};
+use crate::other_version::reached;
 use crate::place::{Dialog, Page, Place};
 use crate::projects;
 use crate::projects::all::Project;
@@ -153,10 +154,10 @@ impl ListedProject {
     let named = desks.filter_map(|desk| {
       Some(Elsewhere {
         computer: desk.known.elsewhere()?.into(),
-        is_offline: desk.known.is_away(),
+        reached: reached(&desk.known),
       })
     });
-    named.min_by_key(|there| there.is_offline)
+    named.min_by_key(|there| there.reached)
   }
 
   fn new_chat(&self, project: &Project) -> impl Fn() + Send + Sync + 'static {

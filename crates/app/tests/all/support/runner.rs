@@ -959,6 +959,10 @@ impl Runner for Door {
           let version = version.clone();
           return Err(RunnerError::OtherVersion { name, version });
         }
+        Ok(Reach::Newer(version)) => {
+          let version = version.clone();
+          return Err(RunnerError::NewerVersion { name, version });
+        }
         _ => {}
       }
       drop(how);

@@ -10,17 +10,23 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use simpleharness_core::agent::{self, Agent, ClaudeCode, Codex};
+use simpleharness_core::remote::{GivesWay, Phones, UpdatesHere};
 use simpleharness_core::settings::{SettingsError, SettingsStore};
 use simpleharness_core::update::{ERRANDS, Installer, Ready, Updates};
 use simpleharness_core::work::Means;
 use simpleharness_core::work::room::Agents;
+use simpleharness_devices::{Updates as _, Wanted};
 use simpleharness_link::agent::{Installed as Program, Trial};
+use simpleharness_link::devices::Updating;
 use simpleharness_link::messages::{Ask, Refusal, Reply};
+use simpleharness_link::phone::{self, Phone};
+use simpleharness_link::runner::{Runner, RunnerError};
 use simpleharness_link::serve::Service;
 use simpleharness_link::settings::{Change, General, Settings};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::update::{Stands, Update};
+use simpleharness_link::window::Link;
 use tokio::runtime::Runtime;
 use tokio::time::sleep;
 
@@ -438,6 +444,82 @@ fn update_waits_until_no_agent_works_and_can_be_taken_back() {
     assert!(near.work.works() && near.work.take_update().is_none());
   });
   assert_eq!(world.desk.prompts(), ["Work"]);
+}
+
+fn for_another_computer(version: &str, stops_everything: bool, by_itself: bool) -> Wanted {
+  Wanted {
+    version: version.into(),
+    stops_everything,
+    by_itself,
+  }
+}
+
+async fn stand(updates: &UpdatesHere, is_so: impl FnMut(&Updating) -> bool) -> Updating {
+  soon(updates.stands().wait_for(is_so)).await.unwrap().clone()
+}
+
+#[test]
+fn update_for_another_computer_waits_as_any_other_and_phones_give_way_to_it() {
+  let world = World::with(Some("1.0.2"));
+  world.runs("1.0.0", async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.open(chat).await;
+    one.done(say(chat, &account, "Work")).await;
+    let runner = GivesWay::new(Arc::new(Near {
+      work: near.work.clone(),
+      folder: near.folder.clone(),
+    }));
+    let phones = Phones::new(runner.clone(), "Pocket");
+    let (phone, mut heard) = soon(Link::<Phone>::open(&phones)).await.unwrap();
+    soon(phone.ask(phone::Ask::Follow)).await.unwrap().unwrap();
+
+    let updates = UpdatesHere::new(runner.clone());
+    updates.to(for_another_computer("1.0.2", false, true));
+    stand(&updates, |stands| *stands == Updating::Waits).await;
+    assert!(near.work.works());
+    updates.to(for_another_computer("1.0.2", true, false));
+    until_stands(&mut one, |stands| matches!(stands, Stands::Installing { .. })).await;
+    assert_eq!(
+      stand(&updates, |stands| *stands != Updating::Waits).await,
+      Updating::Goes
+    );
+
+    soon(async { while heard.next().await.is_ok() {} }).await;
+    let refused = soon(runner.reach()).await.err();
+    assert!(
+      matches!(&refused, Some(RunnerError::NotStarted { why, .. }) if why.key == "update.goes_on"),
+      "{refused:?}"
+    );
+    assert!(near.work.ends_with_its_windows() && !near.work.works());
+    assert!(near.work.take_update().is_some());
+  });
+}
+
+#[test]
+fn update_for_another_computer_says_why_it_fails_and_is_tried_again_only_by_a_person() {
+  let world = World::with(None);
+  world.runs("1.0.0", async |near| {
+    let mut one = Screen::following(near).await;
+    let updates = UpdatesHere::new(GivesWay::new(Arc::new(Near {
+      work: near.work.clone(),
+      folder: near.folder.clone(),
+    })));
+    updates.to(for_another_computer("1.0.2", false, true));
+    let failed = stand(&updates, |stands| matches!(stands, Updating::Failed { .. })).await;
+    let why = told!("update.not_offered", version = "1.0.2").sentence;
+    assert_eq!(failed, Updating::Failed { why });
+    assert_eq!(now(&one).stands, Stands::AtRest);
+
+    world.shipmap.becomes(|shelf| shelf.newest = Some("1.0.2"));
+    let before = world.shipmap.checks();
+    updates.to(for_another_computer("1.0.2", false, true));
+    nothing_comes().await;
+    assert_eq!((world.shipmap.checks(), &*updates.stands().borrow()), (before, &failed));
+    updates.to(for_another_computer("1.0.2", false, false));
+    until_stands(&mut one, |stands| matches!(stands, Stands::Installing { .. })).await;
+  });
 }
 
 #[test]

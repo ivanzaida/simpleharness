@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
-use simpleharness_link::devices::{Ask, Device, Devices, Line, Offered, Relay, Reply, Stands};
+use simpleharness_link::devices::{Ask, Device, Devices, Line, Offered, Relay, Reply, Stands, Updating};
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::serve::{Service, Window, serve_one};
 use simpleharness_link::told::Told;
@@ -41,6 +41,7 @@ pub fn device(id: &str, name: &str, is_here: bool) -> Device {
     is_phone: false,
     by: String::new(),
     since: scene::time("2026-03-02 09:10"),
+    updating: Updating::AtRest,
   }
 }
 
@@ -139,7 +140,7 @@ impl Service for Keeper {
           let named = stands.devices.iter_mut().find(|of| of.id == device);
           named.unwrap().name = name;
         }),
-        Ask::Follow | Ask::TakeBack | Ask::TryAgain => {}
+        Ask::Update { .. } | Ask::Follow | Ask::TakeBack | Ask::TryAgain => {}
       }
       Ok(Reply::Done)
     })

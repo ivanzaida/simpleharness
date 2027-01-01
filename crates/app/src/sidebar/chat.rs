@@ -18,6 +18,7 @@ use super::onward::Onward;
 use crate::chats::menu::{ChatMenu, ChatMenuProps};
 use crate::chats::rename::{NameField, NameFieldProps};
 use crate::computers::{ChatAt, Computers};
+use crate::other_version::reached;
 use crate::place::{NamedAt, Place, Renaming};
 use crate::way::Computer;
 
@@ -76,13 +77,13 @@ impl Component for ListedChat {
         let now = clock.by_the_minute();
         // A row that changes within a minute would else be older than the others, which say what was so when it began.
         let now = now - now % MINUTE;
-        let is_offline = known.is_away();
+        let reached = reached(&known);
         let own = files.with(|files| files.chat(chat).cloned())?;
         let ago = Ago::of(own.shown.chat.changed, now);
         let computer = known.elsewhere().filter(|_| chat.on != Computer::THIS);
         let elsewhere = computer.map(|computer| Elsewhere {
           computer: computer.into(),
-          is_offline,
+          reached,
         });
         Some((own, ago, elsewhere))
       })

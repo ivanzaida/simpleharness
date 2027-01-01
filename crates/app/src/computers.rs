@@ -19,6 +19,7 @@ use tokio::task::JoinSet;
 
 use crate::desk::Desk;
 use crate::devices::{Another, Following};
+use crate::other_version::updates_the_older;
 use crate::place::Place;
 use crate::projects::all::{Project, of_all};
 use crate::way::{Computer, Stop, Way};
@@ -156,6 +157,15 @@ impl Computers {
       })
     };
     computers.keeps(comes);
+    let others = Arc::downgrade(&computers.0);
+    let others = move || {
+      others
+        .upgrade()
+        .map_or_else(Vec::new, |computers| computers.others.get().to_vec())
+    };
+    if let Some(updates) = updates_the_older(&computers.0.here, others) {
+      computers.keeps(updates);
+    }
     computers
   }
 

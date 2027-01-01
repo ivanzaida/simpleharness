@@ -73,7 +73,7 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     found.any(|(at, _)| !window[..at].ends_with(goes_on) && !window[at + name.len()..].starts_with(goes_on))
   };
   for (file, name, count) in [
-    ("messages.rs", "Ask", 113),
+    ("messages.rs", "Ask", 114),
     ("messages.rs", "News", 24),
     ("settings.rs", "Change", 32),
   ] {
@@ -81,6 +81,8 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     assert_eq!(all.len(), count, "{all:?}");
     // The runner remembers it by itself with each chat that begins.
     all.retain(|variant| variant != "ProjectInWorktree");
+    // Another computer wants it, by way of the program that keeps the connection to the relay.
+    all.retain(|variant| variant != "UpdateTo");
     all.retain(|variant| !is_used(&format!("{name}::{variant}")));
     assert!(all.is_empty(), "nobody uses {all:?} of `{name}`");
   }

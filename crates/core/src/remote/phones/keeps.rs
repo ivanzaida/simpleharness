@@ -10,6 +10,7 @@ use simpleharness_link::phone::{
 use simpleharness_link::serve::{Untold, Window};
 use simpleharness_link::settings::{AgentKind, Settings};
 use simpleharness_link::told::Told;
+use simpleharness_link::update::Stands as Installs;
 use simpleharness_link::window::{Heard, Link};
 use simpleharness_link::{agent::Limit, told};
 use tokio::sync::{mpsc, oneshot};
@@ -17,7 +18,7 @@ use tokio::time::{Instant, sleep_until};
 
 use super::lines::{agent, inside, told};
 use super::story::Story;
-use super::{asks, with_here};
+use super::{GivesWay, asks, with_here};
 
 /// Several times a second is as good as at once for whoever reads, and spares the phone.
 const PACE: Duration = Duration::from_millis(200);
@@ -113,7 +114,7 @@ impl Keeps {
   }
 
   /// Until the runner or the phone is gone.
-  pub async fn keep(mut self, mut heard: Heard<Messages>) {
+  pub async fn keep(mut self, mut heard: Heard<Messages>, runner: &GivesWay) {
     let mut due = None;
     let mut last = Instant::now() - PACE;
     loop {
@@ -125,6 +126,11 @@ impl Keeps {
       };
       tokio::select! {
         news = heard.next() => match news {
+          // The runner closes only once nobody is there. The phone comes again by itself.
+          Ok(There::Update(update)) if matches!(update.stands, Installs::Installing { .. }) => {
+            runner.is_updated();
+            return;
+          }
           Ok(news) => self.hears(news).await,
           Err(error) => {
             tracing::info!(%error, "a phone loses the runner");

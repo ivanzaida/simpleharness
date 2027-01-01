@@ -1386,7 +1386,7 @@ A task list pane (the plan is shown in the chat).
 
 A search in what was said in your chats: it finds them by their name and project only.
 
-Of several computers: a runner of another version, and cloning from Git there. See "On another computer".
+Of several computers: cloning from Git there. See "On another computer".
 
 Six tools: `edit_notebook`, `code_info`, `generate_image`, `run_script`, `remember` and `goal`, see
 `docs/tools.md`.
@@ -1717,9 +1717,14 @@ that they belong to. The two meet over the relay.
   crossed out, and a project that is only there says "offline". That stays so after a new start of the window, which keeps their names.
   Everything else works on. What you wrote stays in the box. A relay that doesn't answer is told apart from a computer that is away.
 - **Closing the window** asks nothing for what works on another computer, for it goes on.
-- **Another version there** is replaced as soon as nothing works, as on this PC. Until then only its chats can't be opened. An agent
+- **Another version there** is updated as soon as nothing works there. Until then only its chats can't be opened. An agent
   that waits for an answer would hold that up for ever, so "Stop and update" is there as well.
-  If this window is the older one, it says so and offers to update this PC.
+  - The newer computer only says which version it has. The older one looks for exactly that one where its updates always come from, with
+    the same checks, and takes no program from the other. It does so only for a computer that may work with its runner, and
+    never for a phone.
+  - If that fails, the window says why in the words of that computer. It is tried again only when the person presses.
+  - Windows of other computers and phones let go of a runner that is about to be updated, and come back by themselves.
+  - If this window is the older one, it says so and offers to update this PC.
 - **Removing one** takes its chats out of the list. simpleharness, projects and chats stay there, and its agents go on.
 - **In this order:** one list of chats with the same project as one; choosing a folder. After that has been used for a while: cloning,
   `localhost`, and saying oneself that two projects are one.

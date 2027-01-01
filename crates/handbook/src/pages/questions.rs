@@ -14,7 +14,7 @@ use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Stroke;
-use simpleharness_ui::notice::{broke_off, failed, refused, stopped, working};
+use simpleharness_ui::notice::{broke_off, failed, refused, stands, stopped, working};
 use simpleharness_ui::plan::{self, Fold, Plan, PlanState, PlanStep, fold, plan};
 use simpleharness_ui::question::{Answer, Choice, Press, Question, Round, answers, choice};
 use simpleharness_ui::step::{sums_up, unanswered};
@@ -53,6 +53,15 @@ fn draw(ctx: &mut Ctx) -> Element {
         "stopped",
         "You stopped Codex here.",
         [quiet("Try again").id("again-stopped").on_click(|_| {})],
+      ),
+    ),
+    component("notice::stands").within(
+      COLUMN,
+      "Nothing has failed",
+      stands(
+        ctx,
+        "Mini PC already has simpleharness 1.2.0, and this window is 1.1.0. Update this PC, and its chats open again.",
+        [quiet("Update this PC").id("update-this").on_click(|_| {})],
       ),
     ),
     refusals(ctx),

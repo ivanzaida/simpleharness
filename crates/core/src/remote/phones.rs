@@ -23,19 +23,20 @@ use simpleharness_link::{chat, phone};
 use tokio::io::duplex;
 use tokio::sync::{mpsc, oneshot};
 
+use super::GivesWay;
 use keeps::{Keeps, Wish};
 
 type Said<T> = Result<T, Told>;
 
 /// In the place of the runner, for phones.
 pub struct Phones {
-  runner: Arc<dyn Runner>,
+  runner: Arc<GivesWay>,
   /// How the person calls the phone that comes in here.
   phone: Arc<str>,
 }
 
 impl Phones {
-  pub fn new(runner: Arc<dyn Runner>, phone: &str) -> Self {
+  pub fn new(runner: Arc<GivesWay>, phone: &str) -> Self {
     Self {
       runner,
       phone: phone.into(),
@@ -55,7 +56,7 @@ impl Runner for Phones {
   }
 }
 
-async fn serves(way: Way, runner: Arc<dyn Runner>, phone: Arc<str>) {
+async fn serves(way: Way, runner: Arc<GivesWay>, phone: Arc<str>) {
   let (link, heard) = match Link::open(&*runner).await {
     Ok(open) => open,
     Err(error) => return refuse_one::<Phone>(way, &error.told()).await,
@@ -69,7 +70,7 @@ async fn serves(way: Way, runner: Arc<dyn Runner>, phone: Arc<str>) {
   // The phone comes again by itself, and then hears why there is no runner any more.
   tokio::select! {
     () = serve_one(way, Arc::new(service)) => {}
-    () = Keeps::new(link, wishes.downgrade(), wished).keep(heard) => {}
+    () = Keeps::new(link, wishes.downgrade(), wished).keep(heard, &runner) => {}
   }
 }
 

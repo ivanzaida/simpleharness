@@ -26,6 +26,7 @@ use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::connection::lost_at;
 use crate::known::{Connection, OpenChat};
+use crate::other_version::{OtherVersion, OtherVersionProps};
 use crate::place::Dialog;
 use crate::projects;
 use crate::way::Computer;
@@ -77,6 +78,9 @@ fn notice(ctx: &mut Ctx, desk: &Desk, stands: Stands, starts: &str, is_new: bool
       }))
     }
     Stands::Failed { why, is_tried_again } => {
+      if let Some(props) = OtherVersionProps::of(ctx, &why) {
+        return Some(ctx.mount_keyed::<OtherVersion>("other-version", props));
+      }
       let failed = FailedProps {
         why,
         is_tried_again,

@@ -57,6 +57,7 @@ pub enum Reach {
   /// Until the folder that it names is chosen.
   NoData(Told),
   Older(String),
+  Newer(String),
 }
 
 impl Stage {

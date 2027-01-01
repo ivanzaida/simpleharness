@@ -735,6 +735,9 @@
     "installer_ended": "The installer ended with code {{code}}. What it did stands in {{log}}.",
     "broken_off": "The installation was broken off.",
     "newer_came": "Version {{newer}} came out meanwhile, so {{version}} was not installed. Read below what is new in {{newer}} before you update.",
+    "goes_on": "simpleharness is being updated there.",
+    "not_offered": "Version {{version}} is not offered here now, so nothing was installed.",
+    "taken_back": "Somebody there has taken the update back.",
     "other_version": "The newest version is {{newest}} now. Look at what is new in it and say it again.",
     "fault": "A fault in simpleharness kept it from being updated."
   },
@@ -802,7 +805,9 @@
     "not_let": "The other computer doesn’t let your devices use it. That is turned on there, in Settings, Devices.",
     "not_there": "It is no longer one of your devices.",
     "not_kept": "What is kept of the relay here can’t be saved: {{why}}",
-    "other_version": "{{name}} has version {{version}} of simpleharness, and this computer {{own}}. Install the same version on both."
+    "older": "{{name}} still has simpleharness {{version}}, and this window is {{own}}.",
+    "nothing_newer": "There is no newer version for this computer now.",
+    "newer": "{{name}} already has simpleharness {{version}}, and this window is {{own}}. Update this computer, and its chats open again."
   },
   "phone": {
     "not_known": "The simpleharness on this computer doesn’t know this yet. Install its newest version there.",

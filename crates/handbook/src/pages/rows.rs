@@ -11,8 +11,8 @@ use simpleharness_ui::controls::{Rename, switch};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::rows::{
-  ChatRow, Elsewhere, Mark, ProjectRow, badge, button, card, card_heading, changed, cut, folding, help, row, show_more,
-  sidebar_link,
+  ChatRow, Elsewhere, Mark, ProjectRow, Reached, badge, button, card, card_heading, changed, cut, folding, help, row,
+  show_more, sidebar_link,
 };
 use simpleharness_ui::theme::{Radius, Shade, Type};
 
@@ -236,10 +236,10 @@ struct Project {
   elsewhere: Option<Elsewhere>,
 }
 
-fn on_mini_pc(is_offline: bool) -> Option<Elsewhere> {
+fn on_mini_pc(reached: Reached) -> Option<Elsewhere> {
   Some(Elsewhere {
     computer: "Mini PC".into(),
-    is_offline,
+    reached,
   })
 }
 
@@ -309,7 +309,7 @@ fn projects() -> Shown {
       SIDEBAR,
       "Only on another computer",
       drawn(Project {
-        elsewhere: on_mini_pc(false),
+        elsewhere: on_mini_pc(Reached::Well),
         ..project("/home/kim/timetable-bot", Some(Mark::Works), true)
       }),
     )
@@ -317,7 +317,7 @@ fn projects() -> Shown {
       SIDEBAR,
       "Only on one that is offline",
       drawn(Project {
-        elsewhere: on_mini_pc(true),
+        elsewhere: on_mini_pc(Reached::Offline),
         ..project("/home/kim/timetable-bot", None, false)
       }),
     )
@@ -442,11 +442,11 @@ fn chats(ctx: &mut Ctx) -> Shown {
     renaming: Some(from_the_start(name)),
     ..chat("chat-renaming", csv, "now", None)
   };
-  let elsewhere = [false, true].map(|is_offline| ChatRow {
-    elsewhere: on_mini_pc(is_offline),
-    ..chat(&format!("chat-elsewhere-{is_offline}"), csv, "3h", None)
+  let elsewhere = [Reached::Well, Reached::OtherVersion, Reached::Offline].map(|reached| ChatRow {
+    elsewhere: on_mini_pc(reached),
+    ..chat(&format!("chat-elsewhere-{reached:?}"), csv, "3h", None)
   });
-  let [there, offline] = elsewhere;
+  let [there, other_version, offline] = elsewhere;
   let shown = component("rows::ChatRow").on(Shade::Frame);
   let shown = works
     .into_iter()
@@ -457,6 +457,7 @@ fn chats(ctx: &mut Ctx) -> Shown {
     .within(SIDEBAR, "Finished, not read yet", new)
     .within(SIDEBAR, "Nothing new", read)
     .within(SIDEBAR, "On another computer", there)
+    .within(SIDEBAR, "On one of another version", other_version)
     .within(SIDEBAR, "On one that is offline", offline)
     .within(SIDEBAR, "Open", open)
     .within(SIDEBAR, "A long name", long)

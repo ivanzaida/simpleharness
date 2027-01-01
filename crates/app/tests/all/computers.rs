@@ -1,5 +1,7 @@
 mod settings;
 
+use std::time::Duration;
+
 use simpleharness::address::comes_with;
 use simpleharness::computers::Computers;
 use simpleharness::known::Busy;
@@ -7,7 +9,7 @@ use simpleharness::place::Place;
 use simpleharness::way::{Computer, Stop};
 use simpleharness_link::address::Address;
 use simpleharness_link::chat::ChatId;
-use simpleharness_link::devices::{Line, Stands};
+use simpleharness_link::devices::{self, Line, Stands, Updating};
 use simpleharness_link::folders::Subfolder;
 use simpleharness_link::messages::{Ask, News};
 use simpleharness_link::notice::Notice;
@@ -15,6 +17,7 @@ use simpleharness_link::project::Origin;
 use simpleharness_link::settings::{Change, Project};
 use simpleharness_link::told;
 use simpleharness_link::turn::Ended;
+use simpleharness_link::update::{self, Offer};
 
 use crate::support::conversation::Conversation;
 use crate::support::keeper::{HERE, LAPTOP, MINI, RELAY, connected, device};
@@ -281,6 +284,116 @@ fn computers_say_if_the_relay_is_what_does_not_answer() {
   mini.reach(Reach::NoData(told!("device.relay_away")));
   mini.cut();
   screen.awaits("relay.kim.dev hasn’t answered since");
+}
+
+fn updating(stage: &Stage, now: Updating) {
+  stage.keeper.change(|stands| stands.devices[0].updating = now);
+}
+
+fn wants(stops_everything: bool, by_itself: bool) -> devices::Ask {
+  devices::Ask::Update {
+    device: MINI.into(),
+    stops_everything,
+    by_itself,
+  }
+}
+
+#[test]
+fn computers_have_an_older_one_updated_and_say_what_it_waits_for() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.click("chat-1-7");
+  screen.awaits("Tides of the harbour is done.");
+  stage.keeper.asked();
+  mini.reach(Reach::Older("0.0.1".into()));
+  mini.cut();
+  screen.awaits("It is being updated, and its chats open again by themselves.");
+  assert!(!screen.is_there("update-that-computer"));
+  assert_eq!(screen.label("chat-1-7-computer"), "Mini PC");
+  updating(&stage, Updating::Waits);
+  screen.awaits("Once nothing does, it is updated by itself.");
+  let asked = stage.keeper.asked();
+  assert!(
+    !asked.is_empty() && asked.iter().all(|ask| *ask == wants(false, true)),
+    "{asked:?}"
+  );
+  screen.settle();
+  screen.picture("computers-older");
+
+  screen.click("update-that-computer");
+  screen.wait(Duration::from_secs(1));
+  screen.settle();
+  // It is looked for again every few seconds, and nothing is asked anew for that.
+  assert_eq!(stage.keeper.asked(), [wants(true, false)]);
+  updating(&stage, Updating::Goes);
+  screen.awaits("It is being updated");
+  let why = "There is no room on the disk.".into();
+  updating(&stage, Updating::Failed { why });
+  screen.awaits("It couldn’t be updated. Mini PC says: There is no room on the disk.");
+  screen.settle();
+  screen.picture("computers-older-failed");
+  screen.click("update-that-computer");
+  screen.wait(Duration::from_secs(1));
+  assert_eq!(stage.keeper.asked(), [wants(false, false)]);
+
+  mini.reach(Reach::Works);
+  screen.until("its chats are open again", |screen| {
+    screen.wait(Duration::from_secs(1));
+    !screen.shows("still has simpleharness")
+  });
+}
+
+#[test]
+fn computers_offer_the_update_of_this_one_if_another_is_newer() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.click("chat-1-7");
+  screen.awaits("Tides of the harbour is done.");
+  stage.keeper.asked();
+  mini.reach(Reach::Newer("9.0.0".into()));
+  mini.cut();
+  screen.awaits("Mini PC already has simpleharness 9.0.0, and this window is");
+  screen.settle();
+  screen.picture("computers-newer");
+  screen.click("update-this-computer");
+  screen.until("nothing is offered here", |screen| {
+    screen.wait(Duration::from_secs(1));
+    screen.shows("There is no newer version for this computer now.")
+  });
+  assert!(!screen.is_there("update"));
+  stage.change(|world| {
+    world.update.offer = Some(Offer {
+      version: "9.0.0".into(),
+      notes: String::new(),
+    });
+  });
+  screen.settle();
+  screen.click("update-this-computer");
+  screen.awaits_id("update");
+  assert_eq!(stage.keeper.asked(), []);
+}
+
+#[test]
+fn computers_let_go_of_one_that_is_updated_and_come_back() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.click("chat-1-7");
+  screen.awaits("Tides of the harbour is done.");
+  let version = "9.0.0".into();
+  mini.change(|world| world.update.stands = update::Stands::Installing { version });
+  screen.awaits("The connection to Mini PC is gone.");
+  assert!(!screen.desk.known.is_away());
+  mini.change(|world| world.update.stands = update::Stands::AtRest);
+  let there = computers.of_untracked(Computer(1)).unwrap();
+  screen.wait(Duration::from_secs(10));
+  assert!(there.known.is_away());
+  screen.until("it is there again", |screen| {
+    screen.wait(Duration::from_secs(1));
+    there.known.is_there()
+  });
 }
 
 #[test]

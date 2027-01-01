@@ -70,7 +70,7 @@ use sign_ins::{SignIns, Way};
 use standstill::Standstill;
 use storing::{Storing, worked_in};
 use timekeeper::Timekeeper;
-use updating::{Around, Updating};
+use updating::{Around, Updating, Wanted};
 use usage::Usage;
 use windows::Windows;
 use worktrees::is_to_be_made;
@@ -1029,6 +1029,21 @@ impl Work {
         }
         let around = self.around(window);
         self.updating.update(around, &version, stops_everything)?;
+      }
+      Ask::UpdateTo {
+        version,
+        stops_everything,
+        by_itself,
+      } => {
+        if self.storing.is_under_way() {
+          return Err(refused(told!("storage.under_way")));
+        }
+        let wanted = Wanted {
+          version,
+          stops_everything,
+          by_itself,
+        };
+        while_there(window, self.updating.update_to(self.around(window), wanted)).await?;
       }
       Ask::DoNotUpdate => self.updating.take_back(),
       Ask::SawWhatChanged => self.updating.saw_what_changed().await,

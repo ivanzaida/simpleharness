@@ -51,6 +51,14 @@ pub enum Ask {
   TryAgain,
   /// Whether the other computers may work with the runner of this one.
   LetsUse(bool),
+  /// Another computer, to the version of this one. It does so itself, from where its updates come from. How it goes stands in
+  /// [`Device::updating`].
+  Update {
+    device: String,
+    stops_everything: bool,
+    /// Nobody has pressed anything. Without effect if it goes on already or has failed, nor is that tried again.
+    by_itself: bool,
+  },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,6 +130,22 @@ pub struct Device {
   pub by: String,
   /// When this computer heard of it first, in milliseconds since 1970.
   pub since: u64,
+  pub updating: Updating,
+}
+
+/// Computers of different versions tell each other this one, so it stays as it is for ever.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Updating {
+  #[default]
+  AtRest,
+  /// Something works there or waits for an answer.
+  Waits,
+  Goes,
+  Failed {
+    /// As that computer says it.
+    why: String,
+  },
 }
 
 /// Where a window here meets the runner of that computer.

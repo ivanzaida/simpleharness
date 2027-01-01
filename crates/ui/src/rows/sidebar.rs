@@ -46,7 +46,15 @@ pub fn button(ctx: &mut Ctx, symbol_name: &'static str, label: &str) -> Button {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Elsewhere {
   pub computer: Arc<str>,
-  pub is_offline: bool,
+  pub reached: Reached,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Reached {
+  Well,
+  /// It is on, but one of the two has to be updated first.
+  OtherVersion,
+  Offline,
 }
 
 pub struct ProjectRow {
@@ -241,7 +249,11 @@ impl Component for SidebarRow {
         .nowrap()
         .flex_shrink(0.0)
     });
-    let shade = match shown.elsewhere.as_ref().is_some_and(|there| there.is_offline) {
+    let shade = match shown
+      .elsewhere
+      .as_ref()
+      .is_some_and(|there| there.reached != Reached::Well)
+    {
       true => Shade::Soft,
       false => Shade::Text,
     };
@@ -358,16 +370,19 @@ impl Component for SidebarRow {
 impl Elsewhere {
   fn says(&self, words: &Words) -> Arc<str> {
     let name = written_out(&self.computer);
-    match self.is_offline {
-      true => words.t_args("rows.offline", [("computer", name)]),
-      false => name.into(),
+    match self.reached {
+      Reached::Offline => words.t_args("rows.offline", [("computer", name)]),
+      Reached::OtherVersion | Reached::Well => name.into(),
     }
   }
 }
 
 fn on_computer(ctx: &mut Ctx, chat: &str, there: &Elsewhere, words: &Words) -> Element {
   let says = there.says(words);
-  let name = if there.is_offline { "monitor-off" } else { "monitor" };
+  let name = match there.reached {
+    Reached::Offline => "monitor-off",
+    Reached::OtherVersion | Reached::Well => "monitor",
+  };
   let computer = Row::new()
     .id(format!("{chat}-computer"))
     .flex_shrink(0.0)

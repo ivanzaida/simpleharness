@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::future::pending;
 use std::pin::pin;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -10,10 +10,11 @@ use futures_util::future::BoxFuture;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply};
 use simpleharness_link::pages::WhyNot;
-use simpleharness_link::runner::{Runner, RunnerError, Talk};
+use simpleharness_link::runner::{Runner, RunnerError};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::FailureKind;
+use simpleharness_link::update::Stands;
 use simpleharness_link::window::{Heard, Link};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::signals::set;
@@ -25,10 +26,13 @@ use tokio_util::task::AbortOnDropHandle;
 use crate::known::chats::{OfList, OfLook};
 use crate::known::remembered::{Kept, Saver};
 use crate::known::{Connection, Inner, KeptWith, Known, accounts, chats, coming_back, for_all, lock, remembered};
+use crate::other_version;
 use crate::web::agent::{InPage, Wanted};
 
 const PATIENCE: Duration = Duration::from_secs(1);
 const LOOKS_AGAIN: Duration = Duration::from_secs(3);
+/// Longer than the runner needs to end.
+const GIVES_WAY: Duration = Duration::from_secs(20);
 const TOO_OFTEN: usize = 3;
 const WITHIN: u64 = 10_000;
 /// A runner that never pauses must not keep the window from showing what it has said so far.
@@ -41,6 +45,7 @@ pub struct Line {
   times_not_reached: watch::Sender<u64>,
   stops: AtomicU64,
   lost_at: AtomicU64,
+  is_updated: AtomicBool,
   again: Arc<Notify>,
   over: CancellationToken,
   carrying: Mutex<Option<AbortOnDropHandle<()>>>,
@@ -277,9 +282,8 @@ fn why(error: &RunnerError) -> Told {
 
 fn why_elsewhere(error: &RunnerError) -> Told {
   match error {
-    RunnerError::OtherVersion { name, version } | RunnerError::NewerVersion { name, version } => {
-      told!("device.other_version", name, version, own = Messages::VERSION)
-    }
+    RunnerError::OtherVersion { name, version } => other_version::older(name, version),
+    RunnerError::NewerVersion { name, version } => other_version::newer(name, version),
     RunnerError::NotStarted { why, .. } => why.clone(),
     other => why(other),
   }
@@ -373,6 +377,11 @@ async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
         lose(&known);
         set(&known.0.connection, Connection::Starting);
         by_itself = false;
+        if gives_way(&known) {
+          set(&known.0.connection, Connection::Again);
+          drop(known);
+          clock.after(GIVES_WAY).await;
+        }
       }
       Err(NotReached { why, looks_again }) => {
         // From a press that came before anybody could see that it is gone.
@@ -534,8 +543,18 @@ async fn listen(known: &Weak<Inner>, mut heard: Heard<Messages>, clock: &Clock) 
     let Some(news) = together(&mut heard).await else {
       return;
     };
-    hear(&window(known).await, news);
+    let known = window(known).await;
+    hear(&known, news);
+    if gives_way(&known) {
+      return;
+    }
   }
+}
+
+/// A runner that is updated ends only once nobody is there, and a window that came back at once would start it again. One on this
+/// computer closes its window for that.
+fn gives_way(known: &Known) -> bool {
+  known.elsewhere().is_some() && known.0.line.is_updated.load(Ordering::Relaxed)
 }
 
 async fn together(heard: &mut Heard<Messages>) -> Option<Vec<News>> {
@@ -621,6 +640,10 @@ fn hear(known: &Known, all: Vec<News>) {
     super::usage::told(known, usage);
   }
   // Another computer is updated, and its data are moved, in a window that is open there.
+  if let Some(update) = &update {
+    let is_updated = matches!(update.stands, Stands::Installing { .. });
+    inner.line.is_updated.store(is_updated, Ordering::Relaxed);
+  }
   let is_here = known.elsewhere().is_none();
   if let Some(update) = update.filter(|_| is_here) {
     set(&inner.update, Arc::new(update));

@@ -582,6 +582,8 @@ impl World {
       }
       Ask::StopAll => self.chats.iter_mut().for_each(|chat| chat.stops_all(now)),
       Ask::KeepWorking => {}
+      // Only the connection to the relay asks it.
+      Ask::UpdateTo { .. } => return refused("No window asks for this."),
       Ask::LookForUpdate => self.update.looked = Some(now),
       Ask::Update { version, .. } => {
         if self.update.offer.is_none() {

@@ -390,6 +390,6 @@ fn devices_window_waits_for_another_computer_that_is_away() {
   stage.reach(Reach::Older("0.0.1".into()));
   screen.until("it says the versions", |screen| {
     screen.wait(Duration::from_secs(1));
-    screen.shows("Mini PC has version 0.0.1 of simpleharness")
+    screen.shows("Mini PC still has simpleharness 0.0.1")
   });
 }
