@@ -23,7 +23,7 @@ use crate::browser::agents::Beside;
 use crate::browser::keyboard::TEXT;
 use crate::browser::site::Site;
 use crate::support::conversation::who;
-use crate::support::scene::{CSV, codex};
+use crate::support::scene::{CSV, HEIC, codex};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
@@ -1263,5 +1263,107 @@ fn browser_real_agent_says_that_a_page_does_not_answer() {
     "{answer:?}"
   );
   assert_eq!(real.own.tabs(), 1);
+  drop(real);
+}
+
+const WORKS_WITHOUT_END: &str = "works without end";
+
+fn is_of(picture: &PageAnswer) -> &[u8] {
+  match picture {
+    Ok(Said::Picture { picture, .. }) => &picture.bytes,
+    other => panic!("{other:?}"),
+  }
+}
+
+#[test]
+fn browser_real_agent_gets_a_picture_of_a_page_behind_another() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/import"));
+  let in_sight = real.does(Does::Picture(Shot::InSight));
+  let number = real.number;
+  let shows = Does::Show(Url::parse(&site.page("/fares")).unwrap());
+  let call = real.own.asks(&who("Codex"), None, shows);
+  let Ok(Said::Done(other)) = real.own.answers(call) else {
+    panic!("{:?}", real.own.answer(call));
+  };
+  assert_ne!(other.number, number);
+  let chat = real.own.chat();
+  let pages = real.own.screen.desk.pages.clone();
+  let tab = pages.of(&chat).tabs().get_untracked().last().unwrap().number;
+  pages.bring_to_front(&chat, tab);
+  real.own.screen.click(TEXT);
+  real.rests();
+  assert_eq!(real.page().title().get_untracked(), "Fares");
+
+  for shot in [Shot::InSight, Shot::Whole, Shot::Only(text("Save"))] {
+    let shown = real.does(Does::Picture(shot.clone()));
+    assert!(!is_of(&shown).is_empty());
+    if shot == Shot::InSight {
+      assert!(is_of(&shown) == is_of(&in_sight), "it shows what it did in sight");
+    }
+    assert_eq!(pages.of(&chat).front().get_untracked(), tab);
+    assert_eq!(real.own.screen.focus().as_deref(), Some(TEXT));
+  }
+  drop(real);
+}
+
+#[test]
+fn browser_real_agent_gets_a_picture_while_you_are_elsewhere() {
+  let _one = one_at_a_time();
+  let ways: &[&str] = match cfg!(windows) {
+    true => &["another chat", "the pane is away", "the window is minimized"],
+    false => &["another chat", "the pane is away"],
+  };
+  for way in ways {
+    let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+    let mut real = Real::shows(&stage, &folder, &site.page("/import"));
+    let in_sight = real.does(Does::Picture(Shot::InSight));
+    match *way {
+      "another chat" => real.own.screen.open(HEIC),
+      "the pane is away" => real.own.screen.desk.side.close(&Pane::Browser),
+      _ => {
+        #[cfg(windows)]
+        super::system::minimizes_the_window();
+      }
+    }
+    real.own.screen.click(TEXT);
+    real.rests();
+    let shown = real.does(Does::Picture(Shot::InSight));
+    assert!(is_of(&shown) == is_of(&in_sight), "{way}: it shows what it did in sight");
+    assert_eq!(real.own.screen.focus().as_deref(), Some(TEXT), "{way}");
+    match *way {
+      "another chat" => assert_eq!(real.own.chat().number.get_untracked(), Some(HEIC)),
+      "the pane is away" => assert!(!real.own.screen.desk.side.is_open(&Pane::Browser)),
+      _ => {
+        #[cfg(windows)]
+        assert!(super::system::is_the_window_minimized());
+      }
+    }
+    drop(real);
+  }
+}
+
+#[test]
+fn browser_real_agent_is_told_why_there_is_no_picture() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/undrawn"));
+  let undrawn = real.does(Does::Picture(Shot::InSight));
+  assert!(
+    matches!(&undrawn, Err(WhyNot::Failed(why)) if why.contains("draws nothing") && !why.contains(WORKS_WITHOUT_END)),
+    "{undrawn:?}"
+  );
+  drop(real);
+
+  let (stage, folder) = (super::super::stage(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/hangs"));
+  real.presses(50.0, 50.0);
+  real.own.screen.wait(REST);
+  let hangs = real.does(Does::Picture(Shot::InSight));
+  assert!(
+    matches!(&hangs, Err(WhyNot::Failed(why)) if why.contains(WORKS_WITHOUT_END)),
+    "{hangs:?}"
+  );
   drop(real);
 }
