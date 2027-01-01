@@ -11,16 +11,17 @@ use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element, Style, WindowControl};
-use lurq::ui::{self, ButtonPart, ButtonSize, ButtonVariant, Length};
+use lurq::ui::{self, ButtonPart, ButtonSize, ButtonVariant, Length, Recipe};
 
 use crate::controls::{ON, icon_button, symbol, tip};
 use crate::dialogs::Dialog;
+use crate::dot::Dot;
 use crate::i18n::Words;
 use crate::menu::Handle;
 use crate::rows::LEAST_OF_A_NAME;
 use crate::sidebar;
 use crate::theme::{NOT_NOW, Shade, Space, Type, height, icon};
-use crate::window::pressable;
+use crate::window::{pressable, pressable_with};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WITHOUT_SIDEBAR: f32 = 108.0;
@@ -29,6 +30,7 @@ const FROM_MENU_TO_ITS_WORDS: f32 = Space::Xs.px() + Space::Sm.px();
 const WINDOW_BUTTON: f32 = 46.0;
 const BEFORE_WINDOW_BUTTONS: f32 = 6.0;
 const AT_THE_EDGE: f32 = Space::Xxs.px();
+const SYMBOL: f32 = 16.0;
 const LIGHT: f32 = 14.0;
 const BETWEEN_LIGHTS: f32 = 9.0;
 const BEFORE_LIGHTS: f32 = 15.0;
@@ -74,6 +76,7 @@ struct Shown {
   is_sidebar_over: bool,
   is_beside_lights: bool,
   states: [State; 5],
+  dot: Option<Dot>,
   title: Option<Title>,
   before_title: Option<BeforeTitle>,
   on_press: OnPress,
@@ -83,7 +86,7 @@ impl PartialEq for Shown {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, self.states, &self.title) == (&other.id, other.states, &other.title)
       && (self.is_beside_sidebar, self.is_sidebar_over) == (other.is_beside_sidebar, other.is_sidebar_over)
-      && self.is_beside_lights == other.is_beside_lights
+      && (self.is_beside_lights, self.dot) == (other.is_beside_lights, other.dot)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -104,6 +107,7 @@ impl<D: Dialog> TitleBar<D> {
           State::NotThere,
           State::NotThere,
         ],
+        dot: None,
         title: None,
         before_title: None,
         on_press,
@@ -137,6 +141,11 @@ impl<D: Dialog> TitleBar<D> {
 
   pub fn button(mut self, button: Button, state: State) -> Self {
     self.shown.states[button as usize] = state;
+    self
+  }
+
+  pub fn dot(mut self, dot: Option<Dot>) -> Self {
+    self.shown.dot = dot;
     self
   }
 
@@ -311,7 +320,14 @@ fn drawn<D: Dialog>(ctx: &mut Ctx, shown: &Shown, button: Button, at: &ElementRe
   };
   let on_press = shown.on_press.clone();
   (state != State::NotThere).then(|| {
-    let drawn = icon_button(symbol, &Words::of(ctx).t(says))
+    let words = Words::of(ctx);
+    let dot = shown.dot.filter(|_| button == Button::Panes);
+    let rules = match dot {
+      Some(dot) => Recipe::new().describe("a11y_description", words.t(dot.says())),
+      None => Recipe::new(),
+    };
+    let drawn = icon_button(symbol, &words.t(says))
+      .rules(&rules)
       .id(format!("{}-{name}", shown.id))
       .state(ON, state == State::Marked)
       .disabled(state == State::Dimmed)
@@ -328,7 +344,9 @@ fn drawn<D: Dialog>(ctx: &mut Ctx, shown: &Shown, button: Button, at: &ElementRe
       })
       .mount(ctx);
     // Those at the end come and go, and what is made anew loses the focus.
-    pressable::<D>(drawn).key(name)
+    let around = (height::ROW - SYMBOL) / 2.0;
+    let dot = dot.map(|dot| dot.over_symbol((around, around), SYMBOL));
+    pressable_with::<D>(drawn, dot).key(name)
   })
 }
 

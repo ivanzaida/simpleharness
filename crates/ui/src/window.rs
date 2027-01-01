@@ -94,7 +94,12 @@ pub fn with_buttons(title_bar: ChromeTitleBar, buttons: impl Into<Element>) -> C
 /// Without it the bar gets the press too and drags the window. The system then keeps the release, and nothing is clicked. A test
 /// sees that with `Screen::click_drags` alone.
 pub fn pressable<D: Dialog>(control: impl Into<Element>) -> Element {
-  Element::component_with::<Pressable<D>>((), vec![control.into()])
+  pressable_with::<D>(control, None::<Element>)
+}
+
+pub(crate) fn pressable_with<D: Dialog>(control: impl Into<Element>, over: Option<impl Into<Element>>) -> Element {
+  let over = over.map(Into::into);
+  Element::component_with::<Pressable<D>>((), [control.into()].into_iter().chain(over).collect())
 }
 
 pub fn chrome(title_bar: ChromeTitleBar) -> WindowChrome {
