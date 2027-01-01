@@ -233,9 +233,15 @@ pub(super) fn model(id: &str, name: &str, efforts: &[&str]) -> simpleharness_cor
   }
 }
 
+const NONE_IS_FREE: &str = "None of its other accounts is free.";
+
 async fn second_codex(office: &Office) -> String {
+  another_codex(office, "Work").await
+}
+
+async fn another_codex(office: &Office, name: &str) -> String {
   let other = NewAccount {
-    name: "Work".into(),
+    name: name.into(),
     agent: AgentKind::Codex { own_folder: true },
     key: None,
     model: Some("b".into()),
@@ -376,10 +382,13 @@ async fn delegate_refuses_signed_out_and_limited_accounts_before_a_helper_begins
   office.cast.plays(
     CLAUDE,
     scene(async |stage: Stage| {
-      for (account, reason) in [("Main", "codex login"), ("Work", "at its limit")] {
+      for (account, reason, others) in [
+        ("Main", "codex login", "`Main`, `Work`"),
+        ("Work", "at its limit", NONE_IS_FREE),
+      ] {
         let order = gives("Codex", "review", json!({"account":account,"background":true}));
         let answer = stage.uses("delegate", order).await;
-        assert!(answer.text.contains("`Main`, `Work`"), "{}", answer.text);
+        assert!(answer.text.contains(others), "{}", answer.text);
         refused(answer, reason);
       }
     }),
@@ -461,7 +470,9 @@ async fn helper_is_kept_from_an_account_that_only_its_usage_shows_at_its_limit()
   };
   let models = vec![model("b", "B", &[]), model("astra-6", "Astra 6", &[]), newest];
   office.cast.lists(CODEX, models.clone());
-  office.cast.lists(&other, models);
+  office.cast.lists(&other, models.clone());
+  let team = another_codex(&office, "Team").await;
+  office.cast.lists(&team, models);
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
   office.cast.plays(CODEX, never_begins());
   office.cast.plays(CLAUDE, hands_out(vec![in_background("docs")]));
@@ -477,20 +488,26 @@ async fn helper_is_kept_from_an_account_that_only_its_usage_shows_at_its_limit()
     CLAUDE,
     scene(async |stage: Stage| {
       let gives = async |more| stage.uses("delegate", gives("Codex", "docs", more)).await;
-      for (more, reason) in [
-        (json!({}), "The account is at its limit."),
-        (json!({"helper": 1}), "The account is at its limit."),
+      for (more, reason, free) in [
+        (json!({}), "The account is at its limit.", "Free: `Work`, `Team`."),
+        (
+          json!({"helper": 1}),
+          "The account is at its limit.",
+          "Free: `Work`, `Team`.",
+        ),
         (
           json!({"account": "Work", "model": "astra-6"}),
           "The model is at its limit",
+          "Free: `Team`.",
         ),
         (
           json!({"account": "Work", "model": "newest"}),
           "The model is at its limit",
+          "Free: `Team`.",
         ),
       ] {
         let answer = gives(more).await;
-        for part in ["It can be used again at ", "`Main`, `Work`"] {
+        for part in ["It can be used again at ", free] {
           assert!(answer.text.contains(part), "{}", answer.text);
         }
         refused(answer, reason);
@@ -503,10 +520,55 @@ async fn helper_is_kept_from_an_account_that_only_its_usage_shows_at_its_limit()
   assert_eq!(given_to(&office, &other).len(), 1);
   assert_eq!(given_to(&office, CODEX).len(), 1);
 
+  office.shows_usage(&team, used_up(None)).await;
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let order = gives("Codex", "docs", json!({"account": "Work", "model": "astra-6"}));
+      let answer = stage.uses("delegate", order).await;
+      assert!(!answer.text.contains("`Main`"), "{}", answer.text);
+      assert!(!answer.text.contains("`Team`"), "{}", answer.text);
+      refused(answer, NONE_IS_FREE);
+    }),
+  );
+  say(&room, "Once more.", CLAUDE).await;
+  screen.done().await;
+
   office.cast.plays(CODEX, never_begins());
   room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap();
   until(|| given_to(&office, CODEX).len() == 2).await;
   in_time(room.stop_helper(1)).await;
+}
+
+#[tokio::test]
+async fn helper_is_kept_from_a_used_up_model_that_only_the_list_knows_by_the_name_of_the_account() {
+  let office = Office::new(&[]).await;
+  let default = simpleharness_core::agent::Model {
+    limited_as: Some("Opus".into()),
+    ..model("default", "Default", &[])
+  };
+  office
+    .cast
+    .lists(CODEX, vec![default, model("sonnet", "Sonnet", &[])]);
+  let begins_with = Change::AccountModel {
+    account: CODEX.into(),
+    model: Some("default".into()),
+    effort: None,
+  };
+  office.change(begins_with).await;
+  office.shows_usage(CODEX, used_up(Some("Opus"))).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(CODEX, says("h", "Done."));
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let gives = async |more| stage.uses("delegate", gives("Codex", "docs", more)).await;
+      refused(gives(json!({})).await, "The model is at its limit");
+      succeeds(gives(json!({"model": "sonnet"})).await);
+    }),
+  );
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
 }
 
 fn documented_by_claude() -> AgentError {

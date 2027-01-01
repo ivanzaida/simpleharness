@@ -47,14 +47,11 @@ fn is_recent(said: &Said, source: Source, now: u64) -> bool {
   age.is_some_and(|age| age < lasts(source))
 }
 
-fn used_up(said: &Said, source: Source, now: u64, is_it: impl Fn(&str) -> bool) -> Option<&UsedLimit> {
-  if !is_recent(said, source, now) || pays_beyond_the_plan(&said.quota) {
-    return None;
-  }
-  let holds = |limit: &&UsedLimit| limit.model.as_deref().is_none_or(&is_it);
-  let is_ahead = |limit: &&UsedLimit| limit.resets.is_some_and(|resets| resets > now);
-  let full = said.quota.limits.iter().filter(|limit| limit.percent == ALL);
-  full.filter(holds).filter(is_ahead).max_by_key(|limit| limit.resets)
+fn used_up(said: &Said, source: Source, now: u64) -> impl Iterator<Item = &UsedLimit> {
+  let counts = is_recent(said, source, now) && !pays_beyond_the_plan(&said.quota);
+  let is_over = move |limit: &UsedLimit| limit.resets.is_some_and(|resets| resets <= now);
+  let limits = said.quota.limits.iter();
+  limits.filter(move |limit| counts && limit.percent == ALL && !is_over(limit))
 }
 
 fn pays_beyond_the_plan(quota: &Quota) -> bool {
@@ -132,17 +129,19 @@ impl Usage {
     self.list.ask(account, if again { Need::New } else { Need::OldWillDo });
   }
 
-  /// Only what the account has said lately, and only with a time at which it is over.
-  pub fn at_limit(&self, account: &str, source: Source, is_it: impl Fn(&str) -> bool) -> Option<Limit> {
+  pub fn used_up(&self, account: &str, source: Source) -> Vec<Limit> {
     let told = self.list.told.borrow();
-    let own = told.iter().find(|own| own.account == account)?;
-    let limit = used_up(own.said.as_ref()?, source, now(), is_it)?;
-    Some(Limit {
+    let own = told.iter().find(|own| own.account == account);
+    let Some(said) = own.and_then(|own| own.said.as_ref()) else {
+      return Vec::new();
+    };
+    let limit = |limit: &UsedLimit| Limit {
       account: account.into(),
       model: limit.model.clone(),
       ran_as: Vec::new(),
       until: limit.resets,
-    })
+    };
+    used_up(said, source, now()).map(limit).collect()
   }
 
   pub async fn quiet(&self, account: &str) -> Quiet {
@@ -728,7 +727,7 @@ mod tests {
   }
 
   #[test]
-  fn usage_stops_only_what_is_surely_used_up() {
+  fn usage_counts_as_used_up_only_while_it_surely_is() {
     let later = SAID_AT + 100 * MINUTE;
     let said = |limits| Said {
       at: SAID_AT,
@@ -737,35 +736,21 @@ mod tests {
         ..Quota::default()
       },
     };
-    let until = |said: &Said, now| {
-      let limit = used_up(said, Source::Program, now, |model| model == "Opus");
-      limit.and_then(|limit| limit.resets)
-    };
+    let count = |said: &Said, now| used_up(said, Source::Program, now).count();
     let session = |percent, resets| said(vec![limit(300, None, percent, resets)]);
     let full = session(100, Some(later));
-    assert_eq!(until(&full, SAID_AT), Some(later));
+    assert_eq!(count(&full, SAID_AT), 1);
 
-    assert_eq!(until(&full, SAID_AT + 5 * MINUTE - 1), Some(later));
-    assert_eq!(until(&full, SAID_AT + 5 * MINUTE), None, "it is old");
-    assert_eq!(until(&full, SAID_AT - 1), None, "the clock was set back");
+    assert_eq!(count(&full, SAID_AT + 5 * MINUTE - 1), 1);
+    assert_eq!(count(&full, SAID_AT + 5 * MINUTE), 0, "it is old");
+    assert_eq!(count(&full, SAID_AT - 1), 0, "the clock was set back");
     let soon = session(100, Some(SAID_AT + MINUTE));
-    assert_eq!(until(&soon, SAID_AT + MINUTE), None, "it has reset");
-    assert_eq!(until(&session(100, None), SAID_AT), None);
-    assert_eq!(until(&session(99, Some(later)), SAID_AT), None);
-
-    let week = 7 * 24 * 60;
-    let of = |model| said(vec![limit(week, Some(model), 100, Some(later))]);
-    assert_eq!(until(&of("Opus"), SAID_AT), Some(later));
-    assert_eq!(until(&of("Fable"), SAID_AT), None);
-    let both = said(vec![
-      limit(300, None, 100, Some(later)),
-      limit(week, None, 100, Some(later + 1)),
-    ]);
-    assert_eq!(until(&both, SAID_AT), Some(later + 1), "both have to be over");
+    assert_eq!(count(&soon, SAID_AT + MINUTE), 0, "it has reset");
+    assert_eq!(count(&session(99, Some(later)), SAID_AT), 0);
   }
 
   #[test]
-  fn usage_stops_nobody_while_something_else_pays() {
+  fn usage_is_not_used_up_while_something_else_pays() {
     let extra = |spent, of: Option<i64>| {
       Some(ExtraUsage {
         currency: "USD".into(),
@@ -774,7 +759,7 @@ mod tests {
       })
     };
     let left = |left| Some(Credits::Left(Amount(left)));
-    for (extra, credits, is_stopped) in [
+    for (extra, credits, is_used_up) in [
       (None, None, true),
       (extra(5, Some(20)), None, false),
       (extra(5, None), None, false),
@@ -790,8 +775,8 @@ mod tests {
         ..Quota::default()
       };
       let said = Said { at: SAID_AT, quota };
-      let limit = used_up(&said, Source::Program, SAID_AT, |_| false);
-      assert_eq!(limit.is_some(), is_stopped, "{:?}", said.quota);
+      let count = used_up(&said, Source::Program, SAID_AT).count();
+      assert_eq!(count == 1, is_used_up, "{:?}", said.quota);
     }
   }
 

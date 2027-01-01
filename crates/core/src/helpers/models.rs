@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use simpleharness_link::agent::Model;
+use simpleharness_link::agent::{Limit, Model};
 use simpleharness_link::settings::{Account, AgentKind, deepseek};
 use simpleharness_link::told;
 
@@ -61,11 +61,39 @@ impl Seat {
     Ok(())
   }
 
-  pub(crate) fn is_limited_as(&self, limited_as: &str) -> bool {
+  pub(super) fn is_held_by(&self, limit: &Limit) -> bool {
+    let Some(limited_as) = &limit.model else { return true };
     let Some(id) = &self.model else { return false };
     let has_it = |name: &str| name.to_lowercase().contains(&limited_as.to_lowercase());
-    let listed = self.listing.as_ref().and_then(|list| list.model(id));
-    has_it(id) || listed.is_some_and(|own| has_it(&own.name) || own.limited_as.as_deref() == Some(limited_as))
+    let is_listed_so = |own: Model| has_it(&own.name) || own.limited_as.as_ref() == Some(limited_as);
+    limit.ran_as.contains(id) || has_it(id) || self.listed().is_some_and(is_listed_so)
+  }
+
+  pub(super) fn knows_its_model(&self) -> bool {
+    self.listed().is_some()
+  }
+
+  /// Only the list tells which model an alias such as `default` is, and asking for it can start a program.
+  pub(super) async fn learns_its_model(&mut self) {
+    let Ok(known) = self.models().await else { return };
+    if self.model.is_none() {
+      self.model = match ModelDefault::of(self.listing.as_ref().map(|list| &list.kind)) {
+        Ok(ModelDefault::Known(id)) => Some(id.into()),
+        Ok(ModelDefault::Listed(find)) => find(&known.choices().models).map(|own| own.id.clone()),
+        Err(_) => None,
+      };
+    }
+  }
+
+  pub(super) fn surely_lacks_its_model(&self) -> bool {
+    let models = self.listing.as_ref().and_then(|list| list.models());
+    let is_listed = |id: &String| models.iter().flat_map(|all| all.iter()).any(|own| own.id == *id);
+    models.as_ref().is_some_and(|all| !all.is_empty()) && !self.model.as_ref().is_none_or(is_listed)
+  }
+
+  fn listed(&self) -> Option<Model> {
+    let models = self.listing.as_ref()?.models()?;
+    models.iter().find(|own| Some(&own.id) == self.model.as_ref()).cloned()
   }
 
   pub(super) async fn models(&self) -> Result<Known, AgentError> {
@@ -144,9 +172,9 @@ impl Lists {
 }
 
 impl Listing {
-  fn model(&self, id: &str) -> Option<Model> {
+  fn models(&self) -> Option<Arc<[Model]>> {
     let choices = self.choices.lock().unwrap_or_else(PoisonError::into_inner);
-    choices.as_ref()?.models.iter().find(|own| own.id == id).cloned()
+    Some(choices.as_ref()?.models.clone())
   }
 
   pub fn update(&self, models: Option<Vec<Model>>) -> Option<Choices> {

@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::FutureExt;
-use futures_util::future::BoxFuture;
+use futures_util::future::{BoxFuture, join_all};
+use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::helper::{Left, MOST_AT_WORK, OfHelper, Stage, Stopper, Terms};
 use simpleharness_link::mail::{Mail, Party};
@@ -53,6 +54,7 @@ const LONGEST_NAME: usize = 40;
 const NOTHING_CHANGED: &str = "It changed no files.";
 const GIVEN_UP: &str = "The call was given up.";
 /// Git can take long in a large worktree, and somebody waits to hear that the helper is done.
+const LONGEST_LOOK_ELSEWHERE: Duration = Duration::from_secs(10);
 const LONGEST_LOOK: Duration = Duration::from_secs(60);
 const LONGEST_LOOK_AFTER_STOP: Duration = Duration::from_secs(3);
 
@@ -73,9 +75,9 @@ pub trait Staff: Send + Sync + 'static {
     Vec::new()
   }
 
-  /// Only one whose end is known and still ahead.
-  fn at_limit(&self, _seat: &Seat) -> Option<simpleharness_link::agent::Limit> {
-    None
+  /// Those of its account that are not over, whichever model they are for.
+  fn limits(&self, _seat: &Seat) -> Vec<Limit> {
+    Vec::new()
   }
 
   fn roles(&self) -> Vec<(String, String)> {
@@ -306,6 +308,10 @@ impl From<AgentError> for NotGiven {
 }
 
 impl NotGiven {
+  fn is_of_a_limit(&self) -> bool {
+    ["agent.at_limit", "agent.model_at_limit"].contains(&&*self.to_person.key)
+  }
+
   fn cancelled() -> Self {
     Self {
       to_agent: GIVEN_UP.into(),
@@ -1230,7 +1236,8 @@ impl Helpers {
       }
       seat.choose(order, label).await?;
       if matches!(order.from, GivenBy::Agent)
-        && let Some(limit) = self.staff.at_limit(&seat)
+        && let Some(limit) = self.limit_of(&mut seat).await
+        && limit.until.is_some()
       {
         let mut why = NotGiven::from(match limit.model {
           Some(model) => told!("agent.model_at_limit", agent, model),
@@ -1248,9 +1255,45 @@ impl Helpers {
         .as_ref()
         .map_or(String::new(), |name| format!(", account `{name}`"));
       why.to_agent = format!("`{label}`{account} cannot begin: {}", why.to_agent);
+      if why.is_of_a_limit()
+        && let Some(refused) = &seat.account_name
+      {
+        why.to_agent += &words::free(&self.free_beside(refused, order, with).await);
+      }
       return Err(why);
     }
     Ok(seat)
+  }
+
+  /// The one that is over last.
+  async fn limit_of(&self, seat: &mut Seat) -> Option<Limit> {
+    let limits = self.staff.limits(seat);
+    let may_hold = |limit: &Limit| limit.model.is_some() && !seat.is_held_by(limit);
+    if !seat.knows_its_model() && limits.iter().any(may_hold) {
+      seat.learns_its_model().await;
+    }
+    let held = limits.into_iter().filter(|limit| seat.is_held_by(limit));
+    held.max_by_key(|limit| limit.until)
+  }
+
+  async fn free_beside(&self, refused: &str, order: &Order, with: Option<&With>) -> Vec<String> {
+    let names = self.staff.accounts(&order.agent).into_iter().map(|own| own.name);
+    let looks = names.filter(|name| name != refused).map(async |name| {
+      let is_free = timeout(LONGEST_LOOK_ELSEWHERE, self.is_free(&name, order, with)).await;
+      is_free.unwrap_or_default().then_some(name)
+    });
+    join_all(looks).await.into_iter().flatten().collect()
+  }
+
+  async fn is_free(&self, account: &str, order: &Order, with: Option<&With>) -> bool {
+    let Ok(mut seat) = self.staff.seat(&order.agent, Some(account), with).await else {
+      return false;
+    };
+    if order.model.is_some() {
+      seat.model.clone_from(&order.model);
+    }
+    let can_work = seat.agent.standing().await.is_ok() && self.limit_of(&mut seat).await.is_none();
+    can_work && !seat.surely_lacks_its_model()
   }
 
   async fn ready(&self, order: &Order) -> Result<Ready, NotGiven> {
@@ -1291,7 +1334,9 @@ impl Helpers {
         self.staff.accounts(&order.agent),
         order.account.is_some() || order.helper.is_some(),
       );
-      why.to_agent += &words::accounts(&names);
+      if !why.is_of_a_limit() {
+        why.to_agent += &words::accounts(&names);
+      }
       why
     })?;
     let keeps = seat.agent.keeps_what_was_cut_off();
