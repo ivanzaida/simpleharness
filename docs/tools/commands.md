@@ -91,6 +91,13 @@ the words of those that they can use here, and never a value.
   too where an agent or a helper repeats the value in a call, as in a command or its `description`: the call runs as it was given, and the
   chat shows and keeps it with `[hidden]`. What stood in the chat before the value was first used stays there as it is. An agent
   cannot save such a file with the word `[hidden]` in it.
+- **What an agent writes itself has none of your secrets in the chat**, neither those of the project nor those for every project, also if no
+  command has had them yet: its text, its thoughts, the task of a helper, what a helper says, a question, a plan, a planned message,
+  what is written between agents, and the answer of a tool that repeats any of it show and keep `[hidden]`. So does the log of the tools.
+  Two options of a question that differ only in a secret get a number behind them. While an agent writes, only the end of its text waits,
+  and only if a secret could begin there, until the next letters show that it is none. If the value of a secret cannot be read, the text
+  comes all the same without that one being hidden, the log of the app says so, and it is tried again after a second. What stood in the
+  chat before you added a secret stays there as it is.
 - **What the app tells a model of a chat has none of your secrets in it**, neither those of the project nor those for every project, also
   if no command has had them yet or you have added them only after it was said. That is so for an agent that joins the chat or has lost
   its session, for the [model that judges a goal](later.md), for a task, a message or a question between an agent and its
@@ -98,7 +105,9 @@ the words of those that they can use here, and never a value.
   message that was planned and the list of them, and for what a [command of your own](../scripts.md) reads of the chat. If the secrets cannot be read, nothing
   of that is sent, and you or the agent are told why. A [worktree](../worktrees.md) gets its name without them, but one that is made
   already keeps the name of its folder and its branch. **What you write yourself goes as it is** to the agent that you write to, but with
-  `[hidden]` to another agent or account with which you try it again. An agent still knows what it has read or written in its own session.
+  `[hidden]` to another agent or account with which you try it again. An agent still knows what it has read or written in its
+  own session. That of a model that is reached with a key, such as DeepSeek, is saved by the app: there it finds `[hidden]` in what it wrote
+  in an earlier turn.
 - **Where it is kept**: in Windows Credential Manager, on a Mac in the Keychain, and nowhere else. It is never shown again and can only be
   replaced. The settings have the name, the words, the project and when it was used last. Removing a project from the list removes its
   secrets.
@@ -119,7 +128,8 @@ It is no lock. A command that has a secret can do with it what it likes, so allo
   or line breaks between two letters, or only a short piece. Nor can anybody see that a command sends it away or tells something about it,
   such as its length.
 - What a command has written into a file stays there. An agent of another chat reads it, or of this one after the runner has begun anew. The
-  chat keeps no text of a file with such a value in it, so when you go back that file stays as it is.
+  chat keeps no text of a file with a secret of the project or of every project in it, also if no command has had that one, and shows none
+  of it in the changes. So when you go back that file stays as it is.
 - A program can leave its environment to one that goes on after it, and every program that you run can look into the environment of another.
 - It takes away too much rather than too little: a value that is also an ordinary word is hidden wherever that word stands. A value of fewer
   than 6 characters is therefore refused.

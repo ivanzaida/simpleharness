@@ -36,6 +36,7 @@ use super::goal::Own as OwnGoal;
 use super::kind::Kind;
 use super::later::{Later, Timetable};
 use super::list::{Happened, List, Open};
+use super::masks::Masks;
 use super::scripts::Runs;
 use super::suggestion::Own as OwnSuggestion;
 use super::turns::Turn;
@@ -44,6 +45,7 @@ use super::woken::News;
 use super::woken::asking::Asks;
 use super::{Answerer, ChatError, pieces};
 use crate::question::{Choice, Picked, PlanReply, answers, fits};
+use crate::secrets::Covers;
 use crate::store::Store;
 use crate::tools::Image;
 use crate::tools::approval::{Decision, Request};
@@ -67,6 +69,7 @@ pub(super) struct Shared {
   edited: watch::Sender<Arc<Vec<Edited>>>,
   to_save: Notify,
   lets_go: watch::Sender<Option<Steering>>,
+  covers: Mutex<Option<Arc<Covers>>>,
 }
 
 pub(super) struct State {
@@ -116,6 +119,7 @@ pub(super) struct State {
   pub news: News,
   pub goal: OwnGoal,
   pub suggestion: OwnSuggestion,
+  pub masks: Masks,
 }
 
 pub(super) struct ToldOfQueue {
@@ -493,12 +497,14 @@ impl Shared {
         news: News::new(base, untold),
         goal: OwnGoal::new(goal, list.clock.clone()),
         suggestion: OwnSuggestion::new(suggestion, list.clock.clone()),
+        masks: Masks::default(),
       }),
       list,
       changed: watch::Sender::new(()),
       edited,
       to_save: Notify::new(),
       lets_go: watch::Sender::new(None),
+      covers: Mutex::default(),
     }
   }
 
@@ -551,6 +557,22 @@ impl Shared {
     drop(state);
     self.changed.send_replace(());
     made
+  }
+
+  pub fn hides(&self, covers: Arc<Covers>) {
+    self.state().masks.hides(covers.whole().clone());
+    *self.covers.lock().unwrap_or_else(PoisonError::into_inner) = Some(covers);
+  }
+
+  pub fn covers(&self) -> Option<Arc<Covers>> {
+    self.covers.lock().unwrap_or_else(PoisonError::into_inner).clone()
+  }
+
+  /// To be called before something of an agent comes in: a secret can be added at any moment.
+  pub async fn knows_secrets(&self) {
+    if let Some(covers) = self.covers() {
+      covers.renew().await;
+    }
   }
 
   pub fn steered(&self) -> Steered {
@@ -1149,6 +1171,17 @@ impl State {
   }
 
   pub fn append(&mut self, new: New) -> u64 {
+    let mut entries = self.masks.with_ends_before(new.what, new.planned_by.is_some());
+    let Some(what) = entries.pop() else {
+      return self.last;
+    };
+    for before in entries {
+      self.put(before.into());
+    }
+    self.put(New { what, ..new })
+  }
+
+  fn put(&mut self, new: New) -> u64 {
     let New {
       at,
       what,
@@ -1398,6 +1431,7 @@ impl State {
     self.ended = self.ended.min(last);
     self.outcome = left.outcome;
     self.this_turn = Turn::begun(last);
+    self.masks.forget_what_is_written();
     self.messages_of_turn.clear();
   }
 

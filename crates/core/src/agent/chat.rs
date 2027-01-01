@@ -187,7 +187,7 @@ impl ChatApi {
       });
     }
     let (id, no_trace) = (turn.session.as_deref(), turn.leaves_no_trace);
-    let session = Session::begin(self.sessions.as_ref(), &self.base_url, id, said, no_trace).await;
+    let session = Session::begin(self.sessions.as_ref(), &self.base_url, id, said, no_trace, turn.covers).await;
     let session = session.map_err(|error| match error {
       SessionError::Gone => AgentError::SessionLost {
         agent: self.name.clone(),
@@ -898,6 +898,7 @@ mod tests {
         effort: effort.map(Into::into),
         session: None,
         leaves_no_trace: false,
+        covers: None,
         in_words: None,
         parts: Vec::new(),
       };
