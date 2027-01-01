@@ -403,11 +403,7 @@ fn print_whole(window: Handle, stop: &Stop) -> Option<Shot> {
   same_twice(first, || Instant::now() < ends, || print(window, stop))
 }
 
-fn same_twice(
-  mut last: Shot,
-  has_time: impl Fn() -> bool,
-  mut again: impl FnMut() -> Option<Shot>,
-) -> Option<Shot> {
+fn same_twice(mut last: Shot, has_time: impl Fn() -> bool, mut again: impl FnMut() -> Option<Shot>) -> Option<Shot> {
   for _ in 0..MOST_AGAIN {
     let next = again()?;
     let is_same = next == last;
