@@ -12,7 +12,7 @@ use simpleharness_link::turn::{Failure, FailureKind};
 use simpleharness_link::visible::seen;
 
 use super::Notice;
-use super::board::Subject;
+use super::board::{About, Subject};
 
 const MOST: usize = 200;
 
@@ -106,6 +106,7 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
     what: short(&what.sentence),
     of: short(&of.sentence),
     words: Some(short(&words)).filter(|words| !words.is_empty()),
+    stays: about.about() == About::Needs,
   }
 }
 
@@ -300,7 +301,9 @@ mod tests {
   }
 
   fn of(title: &str, about: &Subject) -> [String; 3] {
-    let Notice { chat, what, of, words } = notice(&listed(title), about, &settings(), &at(13));
+    let Notice {
+      chat, what, of, words, ..
+    } = notice(&listed(title), about, &settings(), &at(13));
     assert_eq!(chat, 12);
     [what, of, words.unwrap_or_default()]
   }

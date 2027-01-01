@@ -172,6 +172,7 @@ mod tests {
       what: "\"Claude\" & 'Code' is <b>done</b>".into(),
       of: "Gr\u{fc}\u{df}e \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} \u{b7} caf\u{e9}".into(),
       words: Some("All 100% %@ of it.".into()),
+      stays: true,
     }
   }
 

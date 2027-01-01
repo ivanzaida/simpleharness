@@ -114,7 +114,14 @@ fn notice_comes_when_an_agent_is_done_or_needs_the_person_and_goes_once_it_is_se
       windows.shows(chat, DONE).await,
       [DONE, of, "Written. It has one letter."]
     );
-    assert_eq!(windows.count(), 2);
+    let stays: Vec<_> = windows
+      .shown
+      .lock()
+      .unwrap()
+      .iter()
+      .map(|notice| notice.stays)
+      .collect();
+    assert_eq!(stays, [true, false]);
     one.done(Ask::LooksAt(Some(chat))).await;
     windows.shows_nothing(chat).await;
 
@@ -163,6 +170,24 @@ fn notice_of_a_question_goes_with_its_answer_a_stop_and_the_chat() {
     one.say(chat, &account, "go on").await;
     windows.shows(chat, DONE).await;
     one.done(Ask::Delete(chat)).await;
+    windows.shows_nothing(chat).await;
+  });
+}
+
+#[test]
+fn notice_of_a_question_that_was_seen_comes_once_the_window_is_gone() {
+  near(async |near, windows| {
+    let (mut one, _model, account, project) = near.set_up([writes("a.txt"), Say::text("Done.")]).await;
+    let chat = one.begin(&project, Some(Mode::Read)).await;
+    one.open(chat).await;
+    let shows_it = Screen::following(near).await;
+    shows_it.done(Ask::LooksAt(Some(chat))).await;
+    one.say(chat, &account, "go").await;
+    one.until_asked(chat).await;
+    assert_eq!(windows.count(), 0);
+    drop(shows_it);
+    windows.shows(chat, NEEDS_YES).await;
+    one.done(Ask::Stop(chat)).await;
     windows.shows_nothing(chat).await;
   });
 }

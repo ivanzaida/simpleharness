@@ -4,6 +4,7 @@ use jiff::ZonedDateTime;
 use simpleharness_link::chat::ChatId;
 use tokio::sync::{Mutex, mpsc};
 use tokio::task::spawn_blocking;
+use tokio::time::{Instant, sleep_until};
 use tokio_util::task::AbortOnDropHandle;
 
 use super::room::Parts;
@@ -24,6 +25,8 @@ pub struct Notice {
   pub what: String,
   pub of: String,
   pub words: Option<String>,
+  /// Until the person does something with it, as far as the system lets it.
+  pub stays: bool,
 }
 
 /// Both can take a while, and an error is only for the log.
@@ -37,7 +40,7 @@ pub trait Notifier: Send + Sync + 'static {
 
 pub fn of_this_computer() -> Arc<dyn Notifier> {
   #[cfg(windows)]
-  return Arc::new(windows::WindowsNotices);
+  return Arc::new(windows::WindowsNotices::default());
   #[cfg(target_os = "macos")]
   Arc::new(mac::MacNotices::default())
 }
@@ -123,9 +126,22 @@ impl Teller {
     for chat in broken_off {
       self.act(Act::TakeAway(chat)).await;
     }
-    while let Some(Heard::News(news)) = heard.recv().await {
-      let settings = &self.parts.settings;
-      if let Some(act) = self.board.hear(news, &|| settings.now().general.notify) {
+    let parts = self.parts.clone();
+    let notify = || parts.settings.now().general.notify;
+    loop {
+      let next_look = self.board.next_look();
+      let acts = tokio::select! {
+        // An answer that lies there already comes before the notice of its question.
+        biased;
+        heard = heard.recv() => match heard {
+          Some(Heard::News(news)) => self.board.hear(news, Instant::now(), &notify).into_iter().collect(),
+          Some(Heard::NothingMore) | None => break,
+        },
+        () = sleep_until(next_look.unwrap_or_else(Instant::now)), if next_look.is_some() => {
+          self.board.looks_at_the_time(Instant::now(), &notify)
+        }
+      };
+      for act in acts {
         self.act(act).await;
       }
     }

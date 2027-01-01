@@ -869,12 +869,19 @@ What the screens share:
 - Windows tells you when an agent is done, has a question or a plan, needs your yes or has stopped, unless you have that chat before
   you: which agent, which chat of which project, and the first words. A click opens the chat, and once you see it the notice is gone.
   Under General you can have only those that need you, or none.
+  - A notice that needs you stays on the screen until you press it or close it, or until it is over: the question is answered or withdrawn,
+    the next turn begins or the chat is deleted. Its button opens the chat, as a press on the notice does, and closing it answers
+    nothing. One that an agent is done goes by itself. On a Mac an app cannot ask for a single notice to stay: there all of them do if you
+    choose so for simpleharness in the system's settings.
+  - A question that came while you had its chat before you brings its notice once you have left the chat for three seconds without an
+    answer, and so each time that you look at it and leave again. If you stay in the chat and do not answer for a minute, the notice comes as
+    well, once for each question, for you may have left the computer.
   - You have a chat before you while its window shows it and is in front. Nothing comes for a turn that you stopped, for a helper that
     is done, for a command in the background, though for the turn that begins when it ends, and while a message that waits begins the next turn at once. A question of a helper
     to you comes, for the work stands still until you answer it, but not one to its agent. An agent that stopped by itself is one that needs you.
   - If the chat is compacted right after a turn, the notice of that turn comes once this is over. An agent that could not do it after your
     `/compact` is one that needs you. If the app wanted it, the notice stays that of the turn.
-  - A chat has one notice at most, and a newer one takes its place. It goes as well when the question is answered in any window, when
+  - A chat has one notice at most, and a newer one takes its place, but what is only done does not push away a question that still waits. It goes as well when the question is answered in any window, when
     the next turn begins and when the chat is deleted. What is done stays there when the runner ends.
   - The runner sends them, so they come with the window closed too. A click has Windows start the app with an address,
     `simpleharness://chat/12`. A window that is open takes it and comes to the front, else the app opens one. Whatever stands in such

@@ -24,6 +24,7 @@ fn main() -> ExitCode {
       what: "Claude Code is done".into(),
       of: "A \"trial\" & <by hand> \u{1f600} \u{b7} ferry-times".into(),
       words: Some(format!("Shown at {}.", ZonedDateTime::now().strftime("%H:%M:%S"))),
+      stays: false,
     }),
   };
   match done {

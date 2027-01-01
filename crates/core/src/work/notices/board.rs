@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::mem;
+use std::time::Duration;
 
 use simpleharness_link::chat::{ChatId, Compacted, Now, Question, What};
 use simpleharness_link::goal::{By, Goal, State, Why};
@@ -7,9 +8,15 @@ use simpleharness_link::question::Who;
 use simpleharness_link::scripts::{Script, ScriptNews};
 use simpleharness_link::settings::Notify;
 use simpleharness_link::turn::{Ended, Failure, Helped, HelperNews, Step};
+use tokio::time::Instant;
 
 use super::said::Said;
 use crate::conversation::Happened;
+
+/// Whoever switches to another window for less has not left.
+const LEFT_AFTER: Duration = Duration::from_secs(3);
+/// Whoever has not answered by then may have left the computer with the chat in front.
+const UNANSWERED_FOR: Duration = Duration::from_mins(1);
 
 pub enum News {
   OfChat(ChatId, Happened),
@@ -53,7 +60,7 @@ pub enum Subject {
 }
 
 impl Subject {
-  fn about(&self) -> About {
+  pub fn about(&self) -> About {
     match self {
       Self::Done { .. } | Self::GoalReached { .. } | Self::OfScript { .. } => About::Done,
       Self::Asks { .. } | Self::Stopped { .. } | Self::NotSummedUp { .. } | Self::GoalStandsStill { .. } => {
@@ -81,13 +88,32 @@ struct Own {
   account: String,
   said: Said,
   helpers: HashMap<u32, String>,
-  unseen: BTreeMap<u64, Subject>,
+  waiting: BTreeMap<u64, Waiting>,
+  sight: Sight,
   /// Until it is sure that nothing follows at once.
   over: Option<Subject>,
   compacts_alone: bool,
   shown: Shown,
   scripts: HashMap<u64, Script>,
   works_for_goal: bool,
+}
+
+struct Waiting {
+  asks: Subject,
+  is_unseen: bool,
+  since: Instant,
+  /// Its notice has come while the chat was in sight, which happens once.
+  was_told_in_sight: bool,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Sight {
+  #[default]
+  Out,
+  In,
+  Leaves {
+    at: Instant,
+  },
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -101,7 +127,7 @@ enum Shown {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum About {
+pub enum About {
   Done,
   /// The work stands still until the person does something, also after it has failed.
   Needs,
@@ -137,18 +163,21 @@ fn of_goal(goal: Goal) -> Option<Subject> {
 }
 
 impl Board {
-  pub fn hear(&mut self, news: News, notify: &dyn Fn() -> Notify) -> Option<Act> {
+  pub fn hear(&mut self, news: News, now: Instant, notify: &dyn Fn() -> Notify) -> Option<Act> {
     let (chat, happened) = match news {
-      News::LooksAt { window, chat: None } => {
-        self.chat_by_window.remove(&window);
-        return None;
-      }
-      News::LooksAt {
-        window,
-        chat: Some(chat),
-      } => {
-        self.chat_by_window.insert(window, chat);
-        return self.chats.entry(chat).or_default().has_nothing_to_tell(chat);
+      News::LooksAt { window, chat } => {
+        let before = match chat {
+          Some(chat) => self.chat_by_window.insert(window, chat),
+          None => self.chat_by_window.remove(&window),
+        };
+        if let Some(before) = before
+          && !self.chat_by_window.values().any(|at| *at == before)
+          && let Some(own) = self.chats.get_mut(&before)
+        {
+          own.goes_out_of_sight(now);
+        }
+        let chat = chat?;
+        return self.chats.entry(chat).or_default().comes_into_sight(chat, now);
       }
       News::OfChat(chat, Happened::Deleted) => {
         self.chat_by_window.retain(|_, at| *at != chat);
@@ -156,14 +185,27 @@ impl Board {
       }
       News::OfChat(chat, happened) => (chat, happened),
     };
-    let chat_by_window = &self.chat_by_window;
-    let is_told = |about: About| !chat_by_window.values().any(|at| *at == chat) && about.is_wanted(notify());
-    self.chats.entry(chat).or_default().hear(chat, happened, is_told)
+    let is_wanted = |about: About| about.is_wanted(notify());
+    self.chats.entry(chat).or_default().hear(chat, happened, now, is_wanted)
+  }
+
+  pub fn next_look(&self) -> Option<Instant> {
+    self.chats.values().filter_map(Own::next_look).min()
+  }
+
+  pub fn looks_at_the_time(&mut self, now: Instant, notify: &dyn Fn() -> Notify) -> Vec<Act> {
+    let is_wanted = |about: About| about.is_wanted(notify());
+    let chats = self.chats.iter_mut();
+    chats
+      .filter_map(|(chat, own)| own.looks_at_the_time(*chat, now, is_wanted))
+      .collect()
   }
 }
 
 impl Own {
-  fn hear(&mut self, chat: ChatId, happened: Happened, is_told: impl Fn(About) -> bool) -> Option<Act> {
+  fn hear(&mut self, chat: ChatId, happened: Happened, now: Instant, is_wanted: impl Fn(About) -> bool) -> Option<Act> {
+    let is_in_sight = self.sight == Sight::In;
+    let is_told = |about: About| !is_in_sight && is_wanted(about);
     let entry = match happened {
       Happened::Begins { agent, account } => {
         (self.agent, self.account) = (agent, account);
@@ -172,7 +214,7 @@ impl Own {
         // A helper or a command in JavaScript can still wait for an answer, and nobody need have seen that.
         return match self.shown {
           Shown::Question(_) => None,
-          _ => self.shows_newest_question(chat),
+          _ => self.shows_newest_question(chat, is_wanted),
         };
       }
       Happened::Now(Now::Idle) => {
@@ -181,14 +223,14 @@ impl Own {
           .over
           .take()
           .filter(|over| !self.works_for_goal || over.about() == About::Needs)?;
-        return is_told(over.about()).then(|| self.shows(chat, Shown::End, over));
+        return self.shows_end(chat, over, is_told);
       }
       Happened::Now(Now::Working | Now::Waiting) | Happened::Deleted => return None,
       Happened::Goal(goal) => {
         self.works_for_goal = goal.as_ref().is_some_and(|goal| goal.state.is_at_work());
         let over = of_goal(*goal?)?;
         self.over = None;
-        return is_told(over.about()).then(|| self.shows(chat, Shown::End, over));
+        return self.shows_end(chat, over, is_told);
       }
       Happened::Entry(entry) => entry,
     };
@@ -196,26 +238,38 @@ impl Own {
       What::Step(Step::Text(piece)) => self.said.add(piece),
       What::Step(Step::TakenBack(bytes)) => self.said.take_back(*bytes),
       What::Step(Step::ToolCall(_)) => self.said.calls(),
-      What::Asked { who, question } if is_told(About::Needs) => {
+      What::Asked { who, question } => {
         let asks = Subject::Asks {
           who: who.clone(),
           helper_name: who.helper.and_then(|helper| self.helpers.get(&helper).cloned()),
           question: question.clone(),
         };
-        self.unseen.insert(entry.number, asks.clone());
-        return Some(self.shows(chat, Shown::Question(entry.number), asks));
+        let waiting = Waiting {
+          asks: asks.clone(),
+          is_unseen: !is_in_sight,
+          since: now,
+          was_told_in_sight: false,
+        };
+        self.waiting.insert(entry.number, waiting);
+        return is_told(About::Needs).then(|| self.shows(chat, Shown::Question(entry.number), asks));
       }
       // Whoever answers one has all of them before them.
-      What::Answered { .. } => {
-        self.unseen.clear();
+      What::Answered { question, .. } => {
+        self.waiting.remove(question);
+        for other in self.waiting.values_mut() {
+          other.is_unseen = false;
+        }
+        if self.sight == Sight::Out {
+          self.goes_out_of_sight(now);
+        }
         if let Shown::Question(_) = self.shown {
           return self.takes_away(chat);
         }
       }
       What::Withdrawn { question } => {
-        self.unseen.remove(question);
+        self.waiting.remove(question);
         if self.shown == Shown::Question(*question) {
-          return self.shows_newest_question(chat);
+          return self.shows_newest_question(chat, is_wanted);
         }
       }
       What::Helped(Helped {
@@ -260,13 +314,13 @@ impl Own {
         self.scripts.insert(run, Script { run, name, whose });
       }
       What::OfScript { run, what } => match what {
-        ScriptNews::Notice { title, text } if is_told(About::Done) => {
+        ScriptNews::Notice { title, text } => {
           let says = Subject::OfScript {
             script: self.scripts.get(run)?.clone(),
             title: title.clone(),
             text: text.clone(),
           };
-          return Some(self.shows(chat, Shown::End, says));
+          return self.shows_end(chat, says, is_told);
         }
         ScriptNews::Ended(_) => _ = self.scripts.remove(run),
         _ => {}
@@ -276,18 +330,71 @@ impl Own {
     None
   }
 
-  fn has_nothing_to_tell(&mut self, chat: ChatId) -> Option<Act> {
-    self.unseen.clear();
+  fn comes_into_sight(&mut self, chat: ChatId, now: Instant) -> Option<Act> {
+    self.sight = Sight::In;
+    for waiting in self.waiting.values_mut() {
+      (waiting.is_unseen, waiting.since) = (false, now);
+    }
     self.over = None;
     self.takes_away(chat)
   }
 
-  fn shows_newest_question(&mut self, chat: ChatId) -> Option<Act> {
-    let newest = self.unseen.last_key_value();
-    match newest.map(|(number, asks)| (*number, asks.clone())) {
+  fn goes_out_of_sight(&mut self, now: Instant) {
+    self.sight = match self.waiting.is_empty() {
+      true => Sight::Out,
+      false => Sight::Leaves { at: now + LEFT_AFTER },
+    };
+  }
+
+  fn next_look(&self) -> Option<Instant> {
+    match self.sight {
+      Sight::Out => None,
+      Sight::Leaves { at } => Some(at),
+      Sight::In => {
+        let untold = self.waiting.values().filter(|waiting| !waiting.was_told_in_sight);
+        untold.map(|waiting| waiting.since + UNANSWERED_FOR).min()
+      }
+    }
+  }
+
+  fn looks_at_the_time(&mut self, chat: ChatId, now: Instant, is_wanted: impl Fn(About) -> bool) -> Option<Act> {
+    let mut newest = None;
+    match self.sight {
+      Sight::Leaves { at } if at <= now => {
+        self.sight = Sight::Out;
+        for (number, waiting) in &mut self.waiting {
+          let was_seen = !mem::replace(&mut waiting.is_unseen, true);
+          newest = was_seen.then(|| (*number, waiting.asks.clone()));
+        }
+      }
+      Sight::In => {
+        for (number, waiting) in &mut self.waiting {
+          if !waiting.was_told_in_sight && waiting.since + UNANSWERED_FOR <= now {
+            waiting.was_told_in_sight = true;
+            newest = Some((*number, waiting.asks.clone()));
+          }
+        }
+      }
+      Sight::Leaves { .. } | Sight::Out => {}
+    }
+    let (number, asks) = newest?;
+    is_wanted(About::Needs).then(|| self.shows(chat, Shown::Question(number), asks))
+  }
+
+  fn shows_newest_question(&mut self, chat: ChatId, is_wanted: impl Fn(About) -> bool) -> Option<Act> {
+    let mut unseen = self.waiting.iter().filter(|(_, waiting)| waiting.is_unseen);
+    let newest = unseen.next_back().filter(|_| is_wanted(About::Needs));
+    match newest.map(|(number, waiting)| (*number, waiting.asks.clone())) {
       Some((number, asks)) => Some(self.shows(chat, Shown::Question(number), asks)),
       None => self.takes_away(chat),
     }
+  }
+
+  /// What is only done does not push away the notice of a question that still waits.
+  fn shows_end(&mut self, chat: ChatId, what: Subject, is_told: impl Fn(About) -> bool) -> Option<Act> {
+    let about = what.about();
+    let is_pushed_back = about == About::Done && matches!(self.shown, Shown::Question(_));
+    (is_told(about) && !is_pushed_back).then(|| self.shows(chat, Shown::End, what))
   }
 
   fn shows(&mut self, chat: ChatId, shown: Shown, what: Subject) -> Act {
@@ -319,6 +426,7 @@ mod tests {
     board: Board,
     notify: Notify,
     last: u64,
+    now: Instant,
   }
 
   impl Chat {
@@ -327,12 +435,27 @@ mod tests {
         board: Board::default(),
         notify: Notify::DoneOrNeeds,
         last: 0,
+        now: Instant::now(),
       }
     }
 
     fn hears(&mut self, news: News) -> Option<Act> {
       let notify = self.notify;
-      self.board.hear(news, &|| notify)
+      self.board.hear(news, self.now, &|| notify)
+    }
+
+    fn waits(&mut self, passes: Duration) -> Vec<Act> {
+      self.now += passes;
+      let notify = self.notify;
+      match self.board.next_look() {
+        Some(at) if at <= self.now => self.board.looks_at_the_time(self.now, &|| notify),
+        _ => Vec::new(),
+      }
+    }
+
+    fn leaves_for_long(&mut self, window: u64) -> Vec<Act> {
+      assert_eq!(self.looks(window, None), None);
+      self.waits(LEFT_AFTER)
     }
 
     fn happens(&mut self, happened: Happened) -> Option<Act> {
@@ -638,7 +761,12 @@ mod tests {
     });
     let (run, title, text) = (told.last, "Winter".into(), "It snows.".into());
     let what = ScriptNews::Notice { title, text };
-    assert!(told.enters(What::OfScript { run, what }).is_some());
+    assert_eq!(
+      told.enters(What::OfScript { run, what }),
+      None,
+      "the question still waits"
+    );
+    assert!(told.ends(Ended::Failed(failure())).is_some());
     assert_eq!(told.begins(), shows_it(), "the other one has taken its place");
     assert_eq!(told.enters(What::Withdrawn { question: of_routes }), TAKES_AWAY);
 
@@ -704,6 +832,91 @@ mod tests {
   }
 
   #[test]
+  fn notice_of_a_question_comes_once_its_chat_is_left() {
+    const A_MOMENT: Duration = Duration::from_secs(1);
+    let shows = |question| Vec::from_iter(shows_question(question));
+    for goes_to in [None, Some(CHAT + 1)] {
+      let mut told = Chat::new();
+      told.looks(1, Some(CHAT));
+      told.begins();
+      let (question, shown) = told.asks("One?");
+      assert_eq!(shown, None);
+      told.looks(1, goes_to);
+      assert_eq!(told.waits(A_MOMENT), []);
+      assert_eq!(told.looks(1, Some(CHAT)), None);
+      assert_eq!(told.waits(LEFT_AFTER), [], "they were only gone for a moment");
+
+      for _ in 0..2 {
+        told.looks(1, goes_to);
+        assert_eq!(told.waits(LEFT_AFTER), shows("One?"));
+        assert_eq!(told.waits(UNANSWERED_FOR), []);
+        assert_eq!(told.looks(1, Some(CHAT)), TAKES_AWAY);
+      }
+      told.looks(1, goes_to);
+      assert_eq!(told.answers(question), None);
+      assert_eq!(told.waits(LEFT_AFTER), []);
+    }
+
+    let mut told = Chat::new();
+    told.looks(1, Some(CHAT));
+    told.looks(2, Some(CHAT));
+    told.begins();
+    let (first, _) = told.asks("One?");
+    assert_eq!(told.leaves_for_long(1), [], "the other window still shows it");
+    told.looks(2, None);
+    let (second, shown) = told.asks("Two?");
+    assert_eq!(shown, shows_question("Two?"));
+    assert_eq!(told.waits(LEFT_AFTER), [], "the newer one is there");
+    assert_eq!(
+      told.enters(What::Withdrawn { question: second }),
+      shows_question("One?")
+    );
+    let (third, _) = told.asks("Three?");
+    assert_eq!(told.answers(third), TAKES_AWAY);
+    assert_eq!(told.waits(LEFT_AFTER), shows("One?"), "it still waits");
+    assert_eq!(told.answers(first), TAKES_AWAY);
+    assert_eq!(told.board.next_look(), None);
+
+    told.looks(1, Some(CHAT));
+    told.asks("Four?");
+    told.looks(1, None);
+    assert_eq!(told.happens(Happened::Deleted), None);
+    assert_eq!(told.waits(LEFT_AFTER), []);
+  }
+
+  #[test]
+  fn notice_of_a_question_comes_once_if_nobody_answers_it_in_the_chat_before_them() {
+    const SHORTLY_BEFORE: Duration = Duration::from_secs(59);
+    const A_SECOND: Duration = Duration::from_secs(1);
+    let shows = |question| Vec::from_iter(shows_question(question));
+    let mut told = Chat::new();
+    told.looks(1, Some(CHAT));
+    told.begins();
+    let (first, _) = told.asks("One?");
+    assert_eq!(told.waits(SHORTLY_BEFORE), []);
+    assert_eq!(told.waits(A_SECOND), shows("One?"));
+    assert_eq!(told.waits(UNANSWERED_FOR), [], "it comes once");
+    assert_eq!(told.answers(first), TAKES_AWAY);
+
+    let (second, _) = told.asks("Two?");
+    assert_eq!(told.waits(UNANSWERED_FOR), shows("Two?"));
+    assert_eq!(told.leaves_for_long(1), shows("Two?"), "they were there and have left");
+    assert_eq!(told.looks(1, Some(CHAT)), TAKES_AWAY);
+    assert_eq!(told.waits(UNANSWERED_FOR), [], "it has come already");
+    told.answers(second);
+
+    told.looks(1, None);
+    let (third, shown) = told.asks("Three?");
+    assert_eq!(shown, shows_question("Three?"));
+    told.waits(UNANSWERED_FOR);
+    assert_eq!(told.looks(1, Some(CHAT)), TAKES_AWAY);
+    assert_eq!(told.waits(SHORTLY_BEFORE), [], "only since they look at it");
+    assert_eq!(told.waits(A_SECOND), shows("Three?"));
+    assert_eq!(told.enters(What::Withdrawn { question: third }), TAKES_AWAY);
+    assert_eq!(told.board.next_look(), None);
+  }
+
+  #[test]
   fn notice_comes_only_for_what_the_person_did_not_do() {
     let mut told = Chat::new();
     for ended in [Ended::Stopped, Ended::Interrupted] {
@@ -756,6 +969,13 @@ mod tests {
         needs.then(|| Act::Show(CHAT, stopped.clone().into())),
         "{notify:?}"
       );
+
+      told.looks(1, Some(CHAT));
+      told.begins();
+      told.asks("One?");
+      assert_eq!(told.waits(UNANSWERED_FOR).len(), usize::from(needs), "{notify:?}");
+      assert_eq!(told.leaves_for_long(1).len(), usize::from(needs), "{notify:?}");
+      assert_eq!(told.board.next_look(), None, "{notify:?}");
     }
   }
 
@@ -770,7 +990,7 @@ mod tests {
 
   #[test]
   fn notice_comes_for_each_of_ten_chats_that_end_at_once() {
-    let mut board = Board::default();
+    let (mut board, now) = (Board::default(), Instant::now());
     let mut shown = 0;
     let ended = Entry {
       thinking_since: None,
@@ -786,7 +1006,7 @@ mod tests {
     let ended = Happened::Entry(Arc::new(ended));
     for happened in [ended, Happened::Now(Now::Idle)] {
       for chat in 1..=10 {
-        let act = board.hear(News::OfChat(chat, happened.clone()), &Notify::default);
+        let act = board.hear(News::OfChat(chat, happened.clone()), now, &Notify::default);
         shown += usize::from(matches!(act, Some(Act::Show(of, _)) if of == chat));
       }
     }
