@@ -2,7 +2,7 @@ use windows::Win32::Foundation::{ERROR_NOT_ENOUGH_QUOTA, HWND, LPARAM, POINT, RE
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::Controls::{EM_REPLACESEL, EM_SETSEL, TB_ENDTRACK, TB_THUMBPOSITION, TBS_VERT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-  GetKeyboardLayout, MAPVK_VK_TO_VSC, MapVirtualKeyExW, VIRTUAL_KEY, VK_RETURN,
+  GetKeyboardLayout, MAPVK_VK_TO_VSC, MapVirtualKeyExW, VIRTUAL_KEY, VK_RETURN, VK_RIGHT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
   BM_CLICK, CB_FINDSTRINGEXACT, CB_GETCOUNT, CB_GETCURSEL, CB_GETLBTEXT, CB_GETLBTEXTLEN, CB_SETCURSEL, CBN_SELCHANGE,
@@ -174,8 +174,53 @@ impl Taker {
       "edit" | "richedit50w" | "richedit20w" => self.write(value, sent).map(Some),
       "combobox" | "listbox" => self.choose_if_it_can(value, sent),
       "msctls_trackbar32" => self.slide(value, sent).map(Some),
+      "sysdatetimepick32" => self.set_date(value, sent),
       _ => Ok(None),
     }
+  }
+
+  fn set_date(&self, value: &str, sent: &mut Option<Way>) -> Result<Option<Went>, Trouble> {
+    let window = self.window.into();
+    let Some(before) = window::iso_date(window) else {
+      return Ok(None);
+    };
+    if !window::valid_iso_date(value) {
+      return Err(Trouble::Refused("The date must be a valid YYYY-MM-DD.".into()));
+    }
+    if before == value {
+      *sent = Some(Way::Message);
+      return Ok(Some(Went::ReadBack));
+    }
+    let mut size = RECT::default();
+    // SAFETY: the rectangle lives until the call returns.
+    if unsafe { GetClientRect(self.window, &mut size) }.is_err() || size.right < 48 || size.bottom < 8 {
+      return Err(Trouble::Changed);
+    }
+    // DTM_SETSYSTEMTIME takes a pointer in the other process. Select the year and enter the displayed parts instead.
+    let first = pack(POINT {
+      x: 8,
+      y: size.bottom / 2,
+    });
+    *sent = Some(Way::Message);
+    self.send(WM_LBUTTONDOWN, 1, first)?;
+    self.send(WM_LBUTTONUP, 0, first)?;
+    for (index, part) in value.split('-').enumerate() {
+      if index != 0 {
+        let about = self.about(VK_RIGHT);
+        self.send(WM_KEYDOWN, VK_RIGHT.0.into(), about)?;
+        self.send(WM_KEYUP, VK_RIGHT.0.into(), about | 0xC000_0000)?;
+      }
+      for digit in part.chars() {
+        self.sign(digit)?;
+      }
+      let end = [4, 7, 10][index];
+      if window::iso_date(window).is_none_or(|now| now[..end] != value[..end]) {
+        return Err(Trouble::Refused(
+          "The date control did not confirm the requested date. It may have changed in part.".into(),
+        ));
+      }
+    }
+    Ok(Some(Went::ReadBack))
   }
 
   /// As if it was typed over all that was there. A long field says nothing to its program of a text that is only set.
@@ -398,7 +443,7 @@ impl Taker {
   }
 
   fn send(&self, message: u32, what: usize, about: isize) -> Result<usize, Trouble> {
-    if message != WM_KEYUP {
+    if !matches!(message, WM_KEYUP | WM_LBUTTONUP) {
       self.view.check()?;
     }
     let mut answer = 0;

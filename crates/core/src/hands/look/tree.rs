@@ -30,6 +30,7 @@ pub struct Raw {
   pub lacks_some_inside: bool,
   pub name_in_code: String,
   pub has_own_window: bool,
+  pub is_iso_date: bool,
   /// On the screen.
   pub place: Area,
   pub offers: Vec<Offer>,
@@ -723,9 +724,13 @@ impl Growing<'_> {
   }
 
   fn node(&self, raw: &Raw, seen: Clip, parent: Option<&Node>) -> Node {
-    let kind = in_a_table(kind(raw.kind), parent);
+    let kind = if raw.is_iso_date {
+      "date"
+    } else {
+      in_a_table(kind(raw.kind), parent)
+    };
     let name = clean(&raw.name);
-    let is_field = ["field", "combobox", "document", "spinner"].contains(&kind);
+    let is_field = ["field", "combobox", "document", "spinner", "date"].contains(&kind);
     let value = raw.value.as_deref().filter(|_| !raw.is_password);
     let value = value.filter(|value| is_field || !value.is_empty() && clean(value) != name);
     let place = from(raw.place, self.corner);
@@ -985,7 +990,7 @@ fn kind(kind: i32) -> &'static str {
 }
 
 pub fn begins_with_a_kind(text: &str) -> bool {
-  let mut kinds = KINDS.iter().map(|(_, kind)| *kind).chain(["custom", "cell"]);
+  let mut kinds = KINDS.iter().map(|(_, kind)| *kind).chain(["custom", "cell", "date"]);
   kinds.any(|kind| {
     text
       .strip_prefix(kind)

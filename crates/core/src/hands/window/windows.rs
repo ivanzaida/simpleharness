@@ -2,12 +2,13 @@ use std::iter;
 use std::time::Duration;
 
 use simpleharness_link::on_screen::WINDOW_PROPERTY;
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
   GA_ROOT, GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetCaretBlinkTime, GetClassNameW,
   GetForegroundWindow, GetGUIThreadInfo, GetPropW, GetWindow, GetWindowLongPtrW, GetWindowRect,
-  GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, WINDOW_EX_STYLE,
+  GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SMTO_ABORTIFHUNG, SMTO_ERRORONEXIT,
+  SendMessageTimeoutW, WINDOW_EX_STYLE, WM_GETTEXT, WS_EX_LAYOUTRTL,
 };
 use windows::core::HSTRING;
 
@@ -108,6 +109,47 @@ pub fn class(window: Handle) -> String {
   // SAFETY: a window that is gone has none.
   let length = unsafe { GetClassNameW(window.into(), &mut name) };
   String::from_utf16_lossy(&name[..length as usize]).to_lowercase()
+}
+
+pub fn valid_iso_date(value: &str) -> bool {
+  value.len() == 10
+    && value
+      .parse::<jiff::civil::Date>()
+      .is_ok_and(|date| date.year() >= 1601 && date.to_string() == value)
+}
+
+pub fn iso_date(window: Handle) -> Option<String> {
+  let class = class(window);
+  let kind = class
+    .strip_prefix("windowsforms10.")
+    .and_then(|name| name.split('.').next())
+    .unwrap_or(&class);
+  // The checkbox of an optional date occupies the place of the first segment.
+  if kind != "sysdatetimepick32"
+    || style(window) & windows::Win32::UI::Controls::DTS_SHOWNONE != 0
+    || extended_style(window).contains(WS_EX_LAYOUTRTL)
+  {
+    return None;
+  }
+  let mut text = [0_u16; 12];
+  let mut length = 0;
+  // SAFETY: Windows marshals WM_GETTEXT across processes. The extra character catches a longer format.
+  let ok = unsafe {
+    SendMessageTimeoutW(
+      window.into(),
+      WM_GETTEXT,
+      WPARAM(text.len()),
+      LPARAM(text.as_mut_ptr() as isize),
+      SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT,
+      100,
+      Some(&mut length),
+    )
+  };
+  if ok.0 == 0 || length != 10 {
+    return None;
+  }
+  let value = String::from_utf16(&text[..length]).ok()?;
+  valid_iso_date(&value).then_some(value)
 }
 
 pub fn style(window: Handle) -> u32 {

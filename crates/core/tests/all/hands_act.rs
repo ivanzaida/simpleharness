@@ -17,7 +17,7 @@ use simpleharness_link::on_screen::Act as Told;
 use windows::Win32::UI::Accessibility::{
   IUIAutomationElement, TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_NamePropertyId,
 };
-use windows::Win32::UI::Controls::EM_SETPASSWORDCHAR;
+use windows::Win32::UI::Controls::{DTM_SETFORMATW, EM_SETPASSWORDCHAR};
 use windows::Win32::UI::HiDpi::{
   DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_CONTEXT_UNAWARE, SetThreadDpiAwarenessContext,
 };
@@ -353,6 +353,15 @@ fn hands_use_the_other_controls_of_windows_without_the_mouse_and_keyboard() {
   assert_eq!(room.act(click(at(date, 8))).unwrap().way, Way::Message);
   did_it(&room, key("up"), states);
   assert_ne!(text(date), before);
+  ask_with(date, DTM_SETFORMATW, 0, "yyyy-MM-dd");
+  for value in ["2032-02-29", "2033-01-31", "2033-04-30", "2033-04-30"] {
+    assert_eq!(room.act(set(room.control(date), value)), done(Way::Message, true));
+    assert_eq!(text(date), value);
+  }
+  for invalid in ["2033-02-29", "03/04/2033", "2033-01-01 00:00"] {
+    assert!(why(room.act(set(room.control(date), invalid))).contains("YYYY-MM-DD"));
+    assert_eq!(text(date), "2033-04-30");
+  }
   did_it(&room, click(at(rows, 8)), states);
   did_it(&room, key("down"), states);
   assert_eq!(states()[6], 1);

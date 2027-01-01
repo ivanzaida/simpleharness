@@ -17,7 +17,10 @@ use simpleharness_core::question::Who;
 use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::Win32::System::LibraryLoader::LoadLibraryW;
 use windows::Win32::UI::Accessibility::{IUIAutomationSelectionItemPattern, UIA_SelectionItemPatternId};
-use windows::Win32::UI::Controls::{EM_LINESCROLL, TBM_SETPOS, TBM_SETRANGEMAX, TRACKBAR_CLASS};
+use windows::Win32::UI::Controls::{
+  DTM_SETFORMATW, DTS_SHOWNONE, EM_LINESCROLL, ICC_DATE_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
+  TBM_SETPOS, TBM_SETRANGEMAX, TRACKBAR_CLASS,
+};
 use windows::Win32::UI::HiDpi::{
   DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_CONTEXT_UNAWARE, SetProcessDpiAwarenessContext,
   SetThreadDpiAwarenessContext,
@@ -322,6 +325,35 @@ fn look_lists_the_controls_of_a_window() {
   let is_numbered = numbered(&inside.text).any(|(_, line)| line.contains("\"Send\""));
   assert!(inside.text.contains("\"Send\"") && !is_numbered, "{}", inside.text);
   assert!(!inside.text.contains("\"Save\""), "{}", inside.text);
+
+  let dates = made::made(|| {
+    // SAFETY: the settings live until Windows registers the class.
+    assert!(
+      unsafe {
+        InitCommonControlsEx(&INITCOMMONCONTROLSEX {
+          dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
+          dwICC: ICC_DATE_CLASSES,
+        })
+      }
+      .as_bool()
+    );
+    let window = made::window("Dates", CORNER, (400, 250), None);
+    for (y, format, style) in [
+      (10, "yyyy-MM-dd", 0),
+      (60, "MM/dd/yyyy", 0),
+      (110, "yyyy-MM-dd", DTS_SHOWNONE),
+    ] {
+      let date = made::child(window, "SysDateTimePick32", "", style as i32, [10, y, 250, 32]);
+      made::send_text(date, DTM_SETFORMATW, 0, format);
+    }
+    window
+  });
+  let window = stage.own(dates);
+  let seen = stage.see(&window);
+  let dates: Vec<_> = seen.controls.iter().filter(|c| c.kind == "date").collect();
+  assert_eq!(dates.len(), 1, "{}", seen.text);
+  assert!(dates[0].offers.contains(&Offer::Set));
+  assert!(dates[0].value.as_ref().unwrap().parse::<jiff::civil::Date>().is_ok());
 }
 
 #[test]
