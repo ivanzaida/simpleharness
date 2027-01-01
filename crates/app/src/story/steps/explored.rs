@@ -40,6 +40,7 @@ pub struct Summary {
   helpers: usize,
   helped_by: Vec<Word>,
   edits: HashSet<String>,
+  worktrees: usize,
   commands: usize,
   files: HashSet<String>,
   folders: HashSet<String>,
@@ -112,11 +113,21 @@ impl Summary {
   }
 
   fn only_looks(&self) -> bool {
-    self.helpers == 0 && self.edits.is_empty() && self.commands == 0 && self.other == 0 && self.servers.is_empty()
+    self.helpers == 0
+      && self.edits.is_empty()
+      && self.worktrees == 0
+      && self.commands == 0
+      && self.other == 0
+      && self.servers.is_empty()
   }
 
-  pub fn only_reads(&self) -> bool {
+  fn only_reads(&self) -> bool {
     self.only_looks() && self.outputs == 0
+  }
+
+  /// Its words say how many steps there were, so nothing has to say "3 times" as well.
+  pub fn counts_each_step(&self) -> bool {
+    self.only_reads() || self.worktrees == self.steps
   }
 
   pub fn only_reads_outputs(&self) -> bool {
@@ -170,6 +181,7 @@ impl Summary {
           self.helped_by.push(agent);
         }
       }
+      None if call.is("worktree_add") && matches!(step.state, State::Done { .. }) => self.worktrees += 1,
       None if call.is("run_command") => self.commands += 1,
       None if call.is("task_output") => self.outputs += 1,
       None => match call.server() {
@@ -197,6 +209,14 @@ impl Summary {
         counts.push(("steps.counts.files", self.edits.len()));
       } else {
         counts.push(("steps.counts.edited", self.edits.len()));
+      }
+    }
+    if self.worktrees > 0 {
+      if counts.is_empty() {
+        key = "steps.group.made";
+        counts.push(("steps.counts.worktrees", self.worktrees));
+      } else {
+        counts.push(("steps.counts.made", self.worktrees));
       }
     }
     if self.commands > 0 {
@@ -277,11 +297,11 @@ impl Summary {
     } else {
       (State::Done { after }, Vec::new())
     };
-    if repeated.is_some() && !self.only_reads() {
+    if repeated.is_some() && !self.counts_each_step() {
       result.push(Outcome::Times(self.steps));
     }
     let did = match repeated {
-      Some((call, first)) if !self.only_reads() && self.edits.is_empty() => {
+      Some((call, first)) if !self.counts_each_step() && self.edits.is_empty() => {
         if inside
           .iter()
           .all(|line| !matches!(&line.says, Says::Step(step) if step.did != first.did))

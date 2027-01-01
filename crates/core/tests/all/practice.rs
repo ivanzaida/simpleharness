@@ -56,7 +56,7 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 63] = [
+const WORDS: [&str; 64] = [
   "tally",
   "read",
   "edit",
@@ -64,6 +64,7 @@ const WORDS: [&str; 63] = [
   "commit",
   "project",
   "worktree",
+  "worktrees",
   "command",
   "long",
   "secret",
@@ -1367,6 +1368,28 @@ async fn practice_makes_a_worktree_beside_the_chat_and_deletes_it_after_a_yes() 
   assert!(chatting.text().contains("is deleted"), "{}", chatting.text());
   assert!(!Path::new(&look.worktree.folder).exists());
   assert!(!chatting.project.join("practice.md").exists());
+}
+
+#[tokio::test]
+async fn practice_makes_two_worktrees_and_deletes_one_of_them() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
+  git(&chatting.project, &["init", "--quiet", "--initial-branch=main"]);
+  commit(&chatting.project, &[]);
+  let own = chatting.project.join(".simpleharness/worktrees");
+  for time in ["first", "second"] {
+    let asked = chatting.say_and_allow("worktrees").await;
+    assert_eq!(asked, [], "nothing is lost with it");
+    let added = |what: &What| matches!(what, What::Step(Step::ToolCall(call)) if call.tool == "worktree_add");
+    assert_eq!(chatting.since().iter().filter(|what| added(what)).count(), 2);
+    let was_refused = chatting
+      .text()
+      .contains("has made the worktree `practice-own-reader` already");
+    assert_eq!(was_refused, time == "second", "{}", chatting.text());
+    assert!(chatting.text().contains("is deleted"), "{}", chatting.text());
+    assert!(!own.join("practice-csv-crate").exists());
+    assert!(own.join("practice-own-reader").exists());
+  }
 }
 
 #[tokio::test]

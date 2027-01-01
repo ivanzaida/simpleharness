@@ -810,9 +810,10 @@ fn tools() -> Vec<ToolSays> {
     (
       "worktree_add",
       json!({"branch_name": "winter-feed"}),
-      "Using `worktree_add`",
-      "Used `worktree_add`",
+      "Making worktree winter-feed",
+      "Made worktree winter-feed",
     ),
+    ("worktree_add", json!({}), "Using `worktree_add`", "Used `worktree_add`"),
     (
       "worktree_delete",
       json!({"branch_name": "winter-feed"}),
@@ -5115,6 +5116,70 @@ fn story_folds_edits_reads_and_a_command_as_it_ends() {
     panic!()
   };
   assert_eq!(edits.len(), 5);
+}
+
+fn makes(chat: &mut Conversation, branch: &str) {
+  chat.uses(branch, "worktree_add", json!({"branch_name": branch}), "Made.");
+}
+
+#[test]
+fn story_worktrees_are_counted_and_each_has_its_line() {
+  let one_by_one = ["Made worktree csv-crate", "Made worktree own-reader"];
+  let mut chat = begun();
+  makes(&mut chat, "csv-crate");
+  assert_eq!(after_the_byline(&chat), ["Made worktree csv-crate"]);
+  makes(&mut chat, "own-reader");
+  let made = last_step(&chat);
+  assert_eq!(step_says(&made), "Made 2 worktrees");
+  assert_eq!(made.did.says(words(), clock()).0, "Made");
+  assert_eq!(read(&inside(&made)), one_by_one);
+
+  for id in ["a", "b"] {
+    chat.uses(id, "run_command", json!({"command": id}), "Exit code 0 after 0.0 s.");
+  }
+  chat.uses("r", "read_file", json!({"path": "a.rs"}), "1\tx");
+  assert_eq!(
+    step_says(&last_step(&chat)),
+    "Made 2 worktrees, ran 2 commands, explored 1 file"
+  );
+  chat.uses("e", "edit_file", json!({"path": "a.rs"}), "Done.");
+  let mixed = last_step(&chat);
+  assert_eq!(
+    step_says(&mixed),
+    "Edited 1 file, made 2 worktrees, ran 2 commands, explored 1 file"
+  );
+  let first = &inside(&mixed)[0];
+  assert_eq!(says(first), "Made 2 worktrees");
+  assert_eq!(read(&inside(step_of(first))), one_by_one);
+}
+
+#[test]
+fn story_a_worktree_that_was_not_made_is_not_counted_as_one() {
+  let mut chat = begun();
+  makes(&mut chat, "csv-crate");
+  chat.calls("x", "worktree_add", json!({"branch_name": "own-reader"}));
+  chat.fails("x", "There is a branch with that name.");
+  let step = last_step(&chat);
+  assert_eq!(step_says(&step), "failed: Made 1 worktree, used 1 tool (1 failed)");
+  let each = ["Made worktree csv-crate", "failed: Made worktree own-reader (failed)"];
+  assert_eq!(read(&inside(&step)), each);
+}
+
+#[test]
+fn story_a_helper_that_wants_a_worktree_says_which() {
+  let mut chat = begun();
+  chat.calls(
+    "h",
+    "delegate",
+    json!({"agent": "DeepSeek", "name": "docs", "task": "Do it"}),
+  );
+  hands(&mut chat, 1, "h", "docs");
+  chat.as_helper(1, |chat| {
+    chat.calls("x", "worktree_add", json!({"branch_name": "winter"}));
+    chat.fails("x", "`worktree_add` is not for helpers.");
+  });
+  let lines = read(&of_helper(&told(&chat)));
+  assert_eq!(lines.last().unwrap(), "failed: Made worktree winter (failed)");
 }
 
 #[test]

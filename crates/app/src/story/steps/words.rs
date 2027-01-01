@@ -76,6 +76,9 @@ texts! {
     "steps.list_resources.wants", "steps.list_resources.does",
     "steps.list_resources.did", "steps.list_resources.helper";
   LIST_TASKS: "steps.list_tasks.wants", "steps.list_tasks.does", "steps.list_tasks.did", "steps.list_tasks.helper";
+  MAKE_WORKTREE:
+    "steps.make_worktree.wants", "steps.make_worktree.does",
+    "steps.make_worktree.did", "steps.make_worktree.helper";
   PLAN_MESSAGE:
     "steps.plan_message.wants", "steps.plan_message.does", "steps.plan_message.did", "steps.plan_message.helper";
   PLAN_MESSAGE_FOR:
@@ -343,6 +346,10 @@ fn says(call: &Call, is_done: bool) -> Says {
       Some("list") => LIST_PLANNED.with([]),
       Some("take_back") => TAKE_PLANNED_OUT.with([]),
       _ => USE.with([("tool", code("schedule"))]),
+    },
+    "worktree_add" => match given("branch_name") {
+      Some(branch) => MAKE_WORKTREE.with([("branch", one_word(branch))]),
+      None => used(call),
     },
     _ => used(call),
   }
