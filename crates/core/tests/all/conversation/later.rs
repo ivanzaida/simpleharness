@@ -353,13 +353,19 @@ async fn later_messages_are_passed_over_for_the_first_that_waits() {
   assert!(!chat.has_first_to_send() && chat.send_first().unwrap().is_none());
   assert_eq!(shown.words(), ["Missed", "Planned"]);
   let by_hand = daily(&chat, "By hand").await;
-  chat.send_now(by_hand).unwrap();
+  let by_hand_too = daily(&chat, "By hand too").await;
+  for number in [by_hand, by_hand_too] {
+    chat.send_now(number).unwrap();
+  }
+  shown
+    .until(|shown| shown.words() == ["By hand", "By hand too", "Missed", "Planned"])
+    .await;
   drop(plays);
   in_time(chat.stop()).await;
   shown
     .until(|shown| {
       let rows = shown.waiting.iter().flatten();
-      rows.filter(|row| row.goes == NOT_SENT).count() == 3
+      rows.filter(|row| row.goes == NOT_SENT).count() == 4
     })
     .await;
   let by_hand = shown
