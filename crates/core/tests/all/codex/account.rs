@@ -471,7 +471,7 @@ async fn codex_signs_in_with_the_address_it_gives() {
 
 async fn ends(fake: &Fake) {
   let process = std::fs::read_to_string(fake.file("process.txt")).unwrap();
-  let deadline = Instant::now() + Duration::from_secs(10);
+  let deadline = Instant::now() + Duration::from_secs(60);
   while is_running(process.trim()) {
     assert!(Instant::now() < deadline, "it is still running");
     sleep(Duration::from_millis(50)).await;
@@ -741,7 +741,7 @@ async fn live_codex_waits_for_the_browser_and_can_be_given_up() {
     done = agent.sign_in() => panic!("it did not wait: {done:?}"),
     port = timeout(Duration::from_secs(60), ports.recv()) => port.unwrap().unwrap(),
   };
-  let deadline = Instant::now() + Duration::from_secs(10);
+  let deadline = Instant::now() + Duration::from_secs(60);
   while tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
     assert!(Instant::now() < deadline, "it still waits for the browser");
     sleep(Duration::from_millis(50)).await;

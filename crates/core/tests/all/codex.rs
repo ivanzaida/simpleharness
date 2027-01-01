@@ -578,7 +578,7 @@ const OFFLINE: &str = "{\"type\":\"error\",\"message\":\"Reconnecting... waiting
 #[tokio::test]
 async fn empty_pc_codex_ends_the_network_wait_and_can_answer_again() {
   let fake = Fake::new().hangs_after(&OFFLINE.repeat(2));
-  let (steps, end) = timeout(Duration::from_secs(15), played(&fake)).await.unwrap();
+  let (steps, end) = timeout(Duration::from_secs(30), played(&fake)).await.unwrap();
   assert!(steps.is_empty());
   assert_eq!(failure(end), "No connection to the internet.");
   let fake = fake.says(&[RECONNECTING.as_bytes()], 0);

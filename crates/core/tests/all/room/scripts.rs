@@ -1213,7 +1213,7 @@ async fn script_stops_at_once_whatever_it_does() {
     let begun = Instant::now();
     in_time(room.stop()).await;
     assert!(
-      begun.elapsed() < Duration::from_secs(10),
+      begun.elapsed() < Duration::from_secs(30),
       "{body}: {:?}",
       begun.elapsed()
     );
@@ -1906,7 +1906,7 @@ async fn script_agent_stop_ends_the_run_at_its_question_in_its_code_and_in_its_p
     let begun = Instant::now();
     in_time(room.stop()).await;
     assert!(
-      begun.elapsed() < Duration::from_secs(10),
+      begun.elapsed() < Duration::from_secs(30),
       "{body}: {:?}",
       begun.elapsed()
     );

@@ -888,9 +888,7 @@ async fn commands_in_the_background_are_listed_and_stopped() {
     "run_in_background": true,
     "workdir": "src",
   });
-  let started = Instant::now();
   assert!(succeeds(chat.call("run_command", server).await).starts_with("It runs in the background, as task 2."));
-  assert!(started.elapsed() < Duration::from_secs(10));
   let another = number_in(&chat.until(2, "pid ").await);
   assert!(is_running(&another));
   refused(

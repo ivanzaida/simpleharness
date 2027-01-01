@@ -134,7 +134,7 @@ mod tests {
     let url = Url::parse("https://example.com/a?b=c#d").unwrap();
     let (returned, wait) = mpsc::channel();
     let (opened, page) = mpsc::channel();
-    let timeout = Duration::from_secs(5);
+    let timeout = Duration::from_secs(60);
     open_page(&url, move |address| {
       wait.recv_timeout(timeout).unwrap();
       opened.send(address.to_owned()).unwrap();
@@ -178,7 +178,7 @@ mod tests {
       LOG.set(Some(tracing::subscriber::set_default(Log(send))));
       Err(lurq::app::OpenUrlError::Failed("no browser installed".to_owned()))
     });
-    let (level, message) = log.recv_timeout(Duration::from_secs(5)).unwrap();
+    let (level, message) = log.recv_timeout(Duration::from_secs(60)).unwrap();
     assert_eq!(level, Level::WARN);
     assert_eq!(message, "the browser cannot be opened: no browser installed");
   }

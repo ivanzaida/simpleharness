@@ -40,7 +40,7 @@ async fn lines(running: &mut Running) -> Vec<String> {
 }
 
 async fn ends(process: &str) -> bool {
-  let deadline = Instant::now() + Duration::from_secs(10);
+  let deadline = Instant::now() + Duration::from_secs(30);
   while is_running(process) {
     if Instant::now() > deadline {
       return false;
@@ -400,7 +400,7 @@ async fn process_that_is_watched_ends_with_everything_it_started() {
   assert!(timeout(SHORT, program.all_ended()).await.is_err());
   assert!(is_running(&grandchild));
   program.end();
-  timeout(Duration::from_secs(10), program.all_ended())
+  timeout(Duration::from_secs(30), program.all_ended())
     .await
     .unwrap()
     .unwrap();

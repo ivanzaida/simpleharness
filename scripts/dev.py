@@ -63,6 +63,8 @@ BUILDS_AT_ONCE = 3  # one takes every core and up to 2 GB; more at once would on
 # These wait for other programs most of the time: sixteen at once take five cores, and the others get what is left of a turn.
 CORE_TESTS = "crates/core/tests/all/main.rs"
 CORE_ITSELF = "crates/core/src/lib.rs"
+PROVE = "crates/core/src/bin/prove/main.rs"
+UI_TESTS = "crates/ui/tests/all/main.rs"
 APP_TESTS = "crates/app/tests/all/main.rs"
 WAITING_TESTS = {CORE_TESTS: "", APP_TESTS: "whole::"}
 # Copying a database and sending 63 MiB through the runner compete with the other tests for disk and CPU.
@@ -70,25 +72,33 @@ FIRST_ON_GITHUB = {
     CORE_TESTS: "conversation::long::conversation_of_twenty_thousand_entries_is_copied_and_gone_back_in_at_once",
     APP_TESTS: "whole::waiting::whole_waiting_message_one_byte_too_long_stays_in_the_box",
 }
-# Tests with real windows, or that fail if something of a few seconds takes longer. Each is a part of their names.
+# Tests with real windows, or that fail if something takes longer than it should. Each is a part of their names.
 ALONE = {
     CORE_TESTS: (
         "hands_act::",
         "hands_look::",
         FIRST_ON_GITHUB[CORE_TESTS],
         "claude_code::meanwhile::claude_code_begins_no_turn_with_what_it_has_not_taken",
+        "codex::calls::codex_calls_without_lines_wait_only_once",
         "commands::commands_and_whoever_waits_for_one_are_let_go_together_when_the_person_steers",
         "computer::tool::computer_does_not_hold_the_log_for_a_program_that_does_not_end",
+        "conversation::conversation_loses_at_most_a_second_when_the_runner_is_killed",
         "room::looking_back::chat_history_searches_twenty_thousand_entries_within_half_a_second",
         "room::room_can_be_made_anew_after_a_program_was_killed",
+        "runner::crashes::crash_that_is_being_sent_keeps_no_runner_and_is_still_there_afterwards",
         "runner::helpers::runner_gives_git_a_moment_after_a_stop_to_say_what_a_cut_off_helper_has_left",
+        "runner::on_screen::runner_gives_the_mouse_to_nobody_before_the_hands_that_had_it_have_ended",
         "runner::programs::runner_ends_with_its_last_window_after_everything_was_stopped_whatever_is_planned",
+        "runner::updates::update_look_keeps_no_runner_from_ending",
         "scripts::engine::script_has_no_list_so_long_that_the_engine_never_comes_back",
         "scripts::engine::script_that_goes_on_with_lists_of_numbers_is_ended_at_once",
         "scripts::engine::script_that_never_ends_is_ended_at_once",
+        "server::server_drops_a_call_when_the_client_goes_away",
         "servers::pictures::servers_have_their_time_for_unpacking_images_too",
     ),
     CORE_ITSELF: (
+        "clock::windows::tests::",
+        "hands::act::person::system::",
         "hands::look::picture::system::",
         "hands::look::windows_tests::",
         "conversation::changes::disk::tests::changes_are_seen_beside_files_that_hang_again_and_again",
@@ -97,11 +107,19 @@ ALONE = {
     ),
     APP_TESTS: (
         "on_screen::whole::",
+        "outside::outside_windows_11_says_that_it_rounds_a_window",
         FIRST_ON_GITHUB[APP_TESTS],
         "search::search_shows_what_each_letter_finds_at_once",
         "story::story_of_ten_thousand_entries",
     ),
+    PROVE: (
+        "computer::apps::tests::prove_computer_closes_what_it_has_opened_although_explorer_does_not_answer",
+        "computer::apps::tests::prove_computer_knows_which_app_is_in_use_and_closes_what_it_has_opened",
+    ),
+    UI_TESTS: ("command_menu::command_menu_is_not_opened_by_what_is_pasted",),
 }
+# Those of them that fail beside each other.
+ONE_AT_A_TIME = {}
 AGENT_TESTS = {
     "claude": ("live_claude_code_", "live_changes_of_claude_code_"),
     "codex": ("live_codex_", "live_changes_of_codex_"),
@@ -117,6 +135,7 @@ NEED_CAPTURE = {
 NEEDS_DRIVING = "on_screen::whole::"
 ONLY_PICTURES = {"crates/handbook/tests/all/main.rs": "handbook_pages_have_their_pictures::"}
 WAITING_AT_ONCE = 16
+WITH_A_VALUE = {"--color", "--format", "--logfile", "--shuffle-seed", "--skip", "--test-threads", "-Z"}  # of the options of libtest
 COMPUTING_AT_ONCE = max(2, os.cpu_count() // 2)
 DEPS_KEY = "deps.key"
 BUILDS = [f"build-{number}" for number in range(BUILDS_AT_ONCE)]
@@ -410,15 +429,23 @@ class Tests:
             skipped = apart if "--exact" in self.filters else self.apart
             self.filters = [*self.filters, *itertools.chain.from_iterable(("--skip", each) for each in skipped)]
 
-    def those_alone(self):
-        """One at a time. The list has followed the filters already, and libtest takes some options only once."""
-        options, given = [], iter(self.filters)
+    def options(self):
+        given = iter(self.filters)
         for each in given:
-            if each in ("--skip", "--test-threads"):
-                next(given, None)
-            elif each.startswith("--") and not re.match("--(exact$|skip=|test-threads=)", each):
-                options.append(each)
-        return Tests(self.name, self.built, ["--exact", "--test-threads=1", *options, *self.alone], self.env, waits=False)
+            if each.startswith("-"):
+                yield [each, next(given)] if each in WITH_A_VALUE else [each]
+
+    def those_alone(self):
+        # The names have followed `--skip` already, and libtest takes most options only once.
+        kept = [option for option in self.options() if not re.match("--(exact$|skip)", option[0])]
+        unhurried = [option for option in kept if not option[0].startswith("--test-threads")]
+        beside = [name for name in self.alone if name not in ONE_AT_A_TIME.get(self.name, ())]
+        single = [name for name in self.alone if name not in beside]
+        return [
+            Tests(self.name, self.built, ["--exact", *itertools.chain(*options), *names], self.env, waits=True)
+            for options, names in [(kept, beside), ([["--test-threads=1"], *unhurried], single)]
+            if names
+        ]
 
     def run(self):
         own = [] if any(each.startswith("--test-threads") for each in self.filters) else [f"--test-threads={self.at_once}"]
@@ -556,8 +583,7 @@ def test_scripts(filters):
 
 
 def run_alone(programs):
-    """Gives them, and how long another call was waited for."""
-    alone = [each.those_alone() for each in programs if each.alone]
+    alone = [group for each in programs if each.alone for group in each.those_alone()]
     if not alone:
         return [], 0
     says = "test: another call runs its tests with real windows or a limit of time. Those of this one wait for it"

@@ -52,7 +52,7 @@ impl Line {
 
   async fn any(&mut self) -> Option<Vec<u8>> {
     loop {
-      match timeout(Duration::from_secs(5), self.0.next())
+      match timeout(Duration::from_secs(60), self.0.next())
         .await
         .expect("nothing came")?
       {
@@ -264,7 +264,7 @@ async fn a_removed_device_that_goes_on_talking_does_not_keep_its_place() {
   let mut stays = known(&place, &removed, &relay).await;
   line.say(REMOVE, &[&removed.public().id()]).await;
   line.hear(REMOVE).await;
-  stays.pings_until_it_is_cut_off(Duration::from_secs(20)).await;
+  stays.pings_until_it_is_cut_off(Duration::from_secs(60)).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

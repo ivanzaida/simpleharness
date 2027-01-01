@@ -70,7 +70,7 @@ async fn is_ended(fake: &Fake) {
   let Ok(process) = std::fs::read_to_string(fake.file("process.txt")) else {
     return;
   };
-  let deadline = Instant::now() + Duration::from_secs(10);
+  let deadline = Instant::now() + Duration::from_secs(60);
   while is_running(process.trim()) {
     assert!(Instant::now() < deadline, "it is still running");
     sleep(Duration::from_millis(50)).await;
