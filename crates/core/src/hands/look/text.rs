@@ -356,42 +356,63 @@ pub(in crate::hands) fn difference(before: &str, now: &str, tree: &Tree) -> Opti
   if now == before {
     return shorter(format!("{} [controls unchanged]", tree.nodes.first()?.named()));
   }
-  // A warning or a gap in the list has no control number to compare.
-  fn lines(text: &str) -> Option<Vec<(u32, &str)>> {
-    text
-      .lines()
-      .map(|line| {
-        let number = line.trim_start().split_once(' ')?.0.parse::<u32>().ok()?;
-        Some((number, line))
-      })
-      .collect()
+  // A control without a number, as most in the menus of a Mac, goes with the number before it, and so does a gap. A warning
+  // is said again with all there is.
+  fn lines(text: &str) -> Option<Vec<(u32, Vec<&str>)>> {
+    let mut numbered: Vec<(u32, Vec<&str>)> = Vec::new();
+    for line in text.lines() {
+      let said = line.trim_start();
+      match said.split_once(' ').and_then(|(number, _)| number.parse().ok()) {
+        Some(number) => numbered.push((number, vec![line])),
+        None if begins_with_a_kind(said) || said.starts_with("... ") => numbered.last_mut()?.1.push(line),
+        None => return None,
+      }
+    }
+    Some(numbered)
   }
   let was = lines(before)?;
   let is = lines(now)?;
-  let old: HashMap<_, _> = was.iter().copied().collect();
+  let old: HashMap<_, _> = was.iter().map(|(n, lines)| (*n, lines)).collect();
   let current: HashSet<_> = is.iter().map(|(n, _)| *n).collect();
   let retained = was.iter().map(|(n, _)| n).filter(|n| current.contains(n));
   if !retained.eq(is.iter().map(|(n, _)| n).filter(|n| old.contains_key(n))) {
     return None;
   }
-  let gone: Vec<_> = was
+  let mut gone: Vec<_> = was
     .iter()
     .filter(|(n, _)| !current.contains(n))
     .map(|(n, _)| n.to_string())
     .collect();
-  let changed: HashSet<_> = is
+  let changed: HashMap<_, _> = is
     .iter()
-    .filter(|(n, line)| old.get(n) != Some(line))
-    .map(|(n, _)| *n)
+    .filter(|(n, lines)| old.get(n) != Some(&lines))
+    .map(|(n, lines)| (*n, lines))
     .collect();
+  // Nobody could tell which one without a number has come, gone or moved.
+  let is_gone_with_others = |(n, lines): &(u32, Vec<&str>)| !current.contains(n) && lines.len() > 1;
+  let has_others = |(n, lines): (&u32, &&Vec<&str>)| old.get(n).is_some_and(|old| old.len() != lines.len());
+  if was.iter().any(is_gone_with_others) || changed.iter().any(has_others) {
+    return None;
+  }
   let at: Vec<_> = tree
     .nodes
     .iter()
     .enumerate()
-    .filter_map(|(at, node)| changed.contains(&node.number).then_some(at))
+    .filter_map(|(at, node)| changed.contains_key(&node.number).then_some(at))
     .collect();
   if at.len() != changed.len() {
     return None;
+  }
+  for (number, lines) in &is {
+    let was = old
+      .get(number)
+      .into_iter()
+      .flat_map(|old| old.iter().zip(lines).skip(1));
+    gone.extend(
+      was
+        .filter(|(was, line)| was != line)
+        .map(|(was, _)| was.trim().to_owned()),
+    );
   }
   let mut text = String::from("[Changes since last look, with context]");
   if !gone.is_empty() {
@@ -401,7 +422,17 @@ pub(in crate::hands) fn difference(before: &str, now: &str, tree: &Tree) -> Opti
     text += &format!("\n{}", tree.nodes.first()?.named());
   } else {
     let (cards, left) = with_their_cards(tree, &at, now.len());
-    if left > 0 {
+    let told: HashSet<_> = cards.lines().collect();
+    let is_plain = |line: &str| {
+      told.contains(line)
+        && !before.lines().any(|other| other == line)
+        && now.lines().filter(|other| *other == line).count() == 1
+    };
+    let is_untold = |(n, lines): (&u32, &&Vec<&str>)| {
+      let was = |at: usize| old.get(n).map(|old| old[at]);
+      (1..lines.len()).any(|at| was(at) != Some(lines[at]) && !is_plain(lines[at]))
+    };
+    if left > 0 || changed.iter().any(is_untold) {
       return None;
     }
     text.push('\n');
@@ -556,8 +587,8 @@ pub fn even_if_out_of_sight(line: &str) -> &str {
 mod tests {
   use crate::hands::look::kinds::*;
 
-  use super::super::tree::Controls;
   use super::super::tree::tests::{raws, tree};
+  use super::super::tree::{Controls, Raw};
   use super::*;
 
   fn rows(count: usize) -> Tree {
@@ -600,6 +631,84 @@ mod tests {
     let focused = now.replace("\"Row 20\"", "\"Row 20\" (focused)");
     assert!(difference(&focused, &now, &tree).unwrap().contains("Row 20"));
     assert!(difference(&now, &format!("{now}... more"), &tree).is_none());
+  }
+
+  #[test]
+  fn look_shows_only_changes_also_beside_menus_without_numbers() {
+    let items: Vec<_> = (0..50).map(|item| format!("Command {item}")).collect();
+    let mut all = vec![
+      ("", UIA_WindowControlTypeId, "Notes"),
+      (" ", UIA_CheckBoxControlTypeId, "Gift"),
+      (" ", UIA_MenuBarControlTypeId, ""),
+    ];
+    for menu in ["File", "Edit", "View"] {
+      all.push(("  ", UIA_MenuItemControlTypeId, menu));
+      all.extend(items.iter().map(|item| ("   ", UIA_MenuItemControlTypeId, &**item)));
+    }
+    let mut raws = raws(&all);
+    for raw in &mut raws[2..] {
+      (raw.is_of_the_menu_bar, raw.place) = (true, Default::default());
+    }
+    let mut controls = Controls::default();
+    let mut seen = |raws: &[Raw]| {
+      let tree = tree(raws.to_vec(), &mut controls);
+      (whole(&tree), tree)
+    };
+    let (before, _) = seen(&raws);
+    assert!(
+      before.contains("\n    menu item \"Command 0\" out of sight\n"),
+      "{before}"
+    );
+    raws[1].ticked = Some(ToggleState_On.0);
+    let (ticked, tree) = seen(&raws);
+    let short = difference(&before, &ticked, &tree).unwrap();
+    assert!(
+      short.contains("\"Gift\" (ticked)") && !short.contains("View"),
+      "{short}"
+    );
+    let [gap, warned] = [
+      "... 32 more out of sight, look inside 2",
+      "Part of the window gave no answer.",
+    ];
+    let with = |text: &str, note: &str| format!("{text}{note}\n");
+    assert_eq!(
+      difference(&with(&before, gap), &with(&ticked, gap), &tree).unwrap(),
+      short
+    );
+    let fewer = gap.replace("32", "31");
+    assert!(difference(&with(&before, gap), &with(&ticked, &fewer), &tree).is_none());
+    assert!(difference(&with(&before, warned), &with(&ticked, warned), &tree).is_none());
+
+    raws[4].is_enabled = false;
+    let (disabled, tree) = seen(&raws);
+    let short = difference(&ticked, &disabled, &tree).unwrap();
+    assert!(short.contains("\"Command 0\" (disabled)"), "{short}");
+
+    raws[4].name = "Recent".into();
+    let (renamed, tree) = seen(&raws);
+    let short = difference(&disabled, &renamed, &tree).unwrap();
+    assert!(
+      short.contains("No longer listed: menu item \"Command 0\" (disabled)"),
+      "{short}"
+    );
+    assert!(short.contains("\"Recent\" (disabled)"), "{short}");
+    raws[5].name = "Recent".into();
+    let (one, _) = seen(&raws);
+    (raws[4].is_enabled, raws[5].is_enabled) = (true, false);
+    let (moved, tree) = seen(&raws);
+    assert!(difference(&one, &moved, &tree).is_none());
+    let swapped = ticked.replace("Command 0\"", "Command x\"");
+    let swapped = swapped
+      .replace("Command 1\"", "Command 0\"")
+      .replace("Command x\"", "Command 1\"");
+    assert!(difference(&ticked, &swapped, &tree).is_none());
+    let view = ticked.lines().find(|line| line.contains("View")).unwrap();
+    let view = view.trim_start().split_once(' ').unwrap().0;
+    let other = ticked.replace(&format!(" {view} menu item"), " 998 menu item");
+    assert!(difference(&other, &ticked, &tree).is_none());
+    let lines = disabled.lines().filter(|line| !line.contains("(disabled)"));
+    let without = lines.collect::<Vec<_>>().join("\n");
+    assert!(difference(&disabled, &without, &tree).is_none());
   }
 
   #[test]
