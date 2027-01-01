@@ -659,9 +659,8 @@ async fn secrets_that_could_not_be_read_are_hidden_as_soon_as_they_can() {
     .until(|what| matches!(what, What::Step(Step::Text(text)) if text.contains("Second")))
     .await;
   has(&format!("{second:?}"), "Second [hidden].");
-  screen
-    .until(|what| matches!(what, What::Step(Step::Text(text)) if text.contains("Third [hidden].")))
-    .await;
+  let third = screen.until(|what| matches!(what, What::Step(Step::Text(text)) if text.contains("Third [hidden].")));
+  in_time(third).await;
   seen_hidden.cancel();
   screen.done().await;
 }
