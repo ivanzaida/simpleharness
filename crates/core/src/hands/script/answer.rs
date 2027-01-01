@@ -218,7 +218,7 @@ impl Session {
     let (changes, picture) = match self.stopped {
       None => {
         let (changes, confirmed) = self.changes(failure.as_ref());
-        (changes, self.last_picture(confirmed))
+        (changes, self.last_picture(confirmed, failure.is_none()))
       }
       Some(_) => (None, None),
     };
@@ -264,6 +264,10 @@ impl Session {
     });
     for (window, framed) in framed.collect::<Vec<_>>() {
       self.known(window).picture = Some(framed);
+    }
+    if let Some(&at) = self.shown.in_answer.last() {
+      let last = &self.shown.taken[at];
+      self.kept.last_picture = Some((last.mark, last.picture.clone()));
     }
     let pictures = self.shown.in_answer.iter();
     End {
@@ -498,7 +502,35 @@ impl Session {
     self.look().and_then(|look| look.windows(&app)).ok()
   }
 
-  fn last_picture(&mut self, confirmed: Option<Handle>) -> Option<String> {
+  fn repeats_picture(&mut self, now: &Taken) -> bool {
+    let window = now.window.handle;
+    let before = if let Some(&at) = self.shown.in_answer.last() {
+      let last = &self.shown.taken[at];
+      if last.window.handle != window || last.picture != now.picture {
+        return false;
+      }
+      last.mark
+    } else {
+      let Some(shown) = self.known(window).picture else {
+        return false;
+      };
+      let Some((mark, picture)) = &self.kept.last_picture else {
+        return false;
+      };
+      if shown.mark != *mark || *picture != now.picture {
+        return false;
+      }
+      shown.mark
+    };
+    // The same small image can hide a change at the original scale or under a point.
+    self
+      .kept
+      .look
+      .as_ref()
+      .is_some_and(|look| look.same_view(before, now.mark))
+  }
+
+  fn last_picture(&mut self, confirmed: Option<Handle>, may_skip_repeat: bool) -> Option<String> {
     let sees = self.overview()?;
     let last = match self.acted_in_last {
       Some(at) => &self.windows[at],
@@ -535,6 +567,9 @@ impl Session {
           mark: seen.mark,
           done_before,
         };
+        if may_skip_repeat && self.repeats_picture(&taken) {
+          return Some(format!("[Picture of {} unchanged]", title(&taken.window)));
+        }
         let at = self.shown.take(taken);
         self.shown.picture(at)
       }

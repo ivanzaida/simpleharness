@@ -566,6 +566,41 @@ fn computer_sends_an_overview_unless_the_controls_confirm_the_result() {
   );
   let failed = hands.run(&format!("{WINDOW} win.set(2, 'other'); throw Error('oops')"));
   assert!(failed.failed && failed.pictures.len() == 1, "{failed:?}");
+  let same = hands.run(&format!("{WINDOW} win.press(3); throw Error('oops')"));
+  assert!(same.failed && same.pictures.len() == 1, "{same:?}");
+}
+
+#[test]
+fn computer_keeps_the_last_shown_picture_for_a_point_when_the_overview_repeats() {
+  let world = MadeUp::new();
+  let window = world.window(&world.app("Notes"), "drawing", []);
+  let mut hands = Hands::seeing(&world);
+  let first = hands.run(LOOK);
+  assert_eq!(first.pictures.len(), 1);
+  let click = format!("{WINDOW} win.click([10, 10])");
+  for _ in 0..2 {
+    let end = hands.run(&click);
+    assert!(!end.failed && end.pictures.is_empty(), "{end:?}");
+    assert!(
+      end.text.contains("[Picture of \"drawing\" of Notes unchanged]"),
+      "{}",
+      end.text
+    );
+  }
+  assert_eq!(world.done()[0], world.done()[1]);
+  let explicit = format!("{WINDOW} show(win.look({{picture:true}}))");
+  assert_eq!(hands.run(&explicit).pictures, first.pictures);
+  let both = hands.run(&format!("{explicit}; win.click([10, 10])"));
+  assert!(!both.failed && both.text.contains("unchanged]"), "{both:?}");
+  assert_eq!(both.pictures, first.pictures);
+  let detail = format!("{WINDOW} show(win.look({{picture:[1,2,30,20]}}))");
+  assert!(hands.says(&detail).contains("30 x 20"));
+  assert_eq!(hands.run(LOOK).pictures, first.pictures);
+  world.is_drawn(&window, || "changed at full size".into());
+  assert!(hands.fails(&click).contains("The window has changed"));
+  assert_eq!(hands.run(LOOK).pictures, first.pictures);
+  hands.who = who("other");
+  assert_eq!(hands.run(LOOK).pictures, first.pictures);
 }
 
 #[test]

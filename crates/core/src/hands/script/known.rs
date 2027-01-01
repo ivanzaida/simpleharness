@@ -2,7 +2,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::hands::look::Tree;
-use crate::hands::{App, Handle, Look, Mark, Program, Seen, Since};
+use crate::hands::{App, Handle, Look, Mark, Picture, Program, Seen, Since};
 use crate::question::Who;
 
 /// After that it has broken off, or somebody has closed it before it was ready.
@@ -11,6 +11,7 @@ const LONGEST_START: Duration = Duration::from_secs(5 * 60);
 #[derive(Default)]
 pub struct Kept {
   pub look: Option<Box<dyn Look>>,
+  pub last_picture: Option<(Mark, Picture)>,
   known: Vec<Known>,
   starting: Vec<(Program, Instant)>,
 }

@@ -665,6 +665,12 @@ impl Look for MadeUp {
     })
   }
 
+  fn same_view(&self, before: Mark, now: Mark) -> bool {
+    let scene = self.0.borrow();
+    let at = |mark| scene.marks.iter().find(|(key, _)| *key == mark).map(|(_, view)| view);
+    at(before).zip(at(now)).is_some_and(|(a, b)| a == b)
+  }
+
   fn knows(&self, window: &Window, number: u32) -> Result<(), Trouble> {
     self.numbers(|numbers, who| numbers.find(who, window.handle, number).map(drop))
   }

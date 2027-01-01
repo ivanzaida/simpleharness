@@ -171,7 +171,7 @@ struct Read {
   elements: HashMap<u32, Element>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct Moment {
   window: Handle,
   popups: Vec<(Handle, Area)>,
@@ -337,6 +337,14 @@ impl Look for Eyes {
       picture,
       sought,
     })
+  }
+
+  fn same_view(&self, before: Mark, now: Mark) -> bool {
+    let at = |mark| self.marks.iter().find(|(key, _)| *key == mark).map(|(_, view)| view);
+    match (at(before), at(now)) {
+      (Some(a), Some(b)) => a.frame.is_some() && a.tiles.is_some() && a == b,
+      _ => false,
+    }
   }
 
   fn knows(&self, window: &Window, number: u32) -> Result<(), Trouble> {

@@ -625,6 +625,10 @@ fn look_shows_what_an_app_draws_itself() {
   };
   assert_eq!(colours(&picture), [[255, 0, 0], [255, 255, 255]]);
 
+  let (again, _) = stage.picture(&window, LARGEST);
+  assert!(stage.look.same_view(seen.mark, again.mark));
+  assert_eq!(seen.picture, again.picture);
+
   // Something else lies over it.
   let over = made::made(move || made::window("over", CORNER, size, None));
   made::colour(over, made::BLUE);
@@ -635,6 +639,7 @@ fn look_shows_what_an_app_draws_itself() {
     pixels: 1_000_000,
   };
   let (seen, picture) = stage.picture(&window, small);
+  assert!(!stage.look.same_view(again.mark, seen.mark));
   assert_eq!(picture.width().max(picture.height()), 300);
   assert_eq!(colours(&picture), [[255, 0, 0], [255, 255, 255]]);
 
@@ -671,6 +676,7 @@ fn look_shows_what_an_app_draws_itself() {
     .unwrap()
     .into_rgb8();
   assert!(image.width() > area.width as u32);
+  assert!(!stage.look.same_view(seen.mark, detail.mark));
   assert_eq!(colours(&image), [[255, 0, 0], [255, 255, 255]]);
   let in_detail = Target::Point {
     at: Point {
@@ -694,6 +700,8 @@ fn look_shows_what_an_app_draws_itself() {
   made::colour(handle, made::GREEN);
   let since = stage.until(&window, seen.mark, "the window looks different");
   assert!(since.contains("Only a picture shows it"), "{since}");
+  let (green, _) = stage.picture(&window, small);
+  assert!(!stage.look.same_view(seen.mark, green.mark));
   let nobody = Who {
     agent: String::new(),
     helper_of: None,

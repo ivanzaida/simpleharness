@@ -259,6 +259,10 @@ pub trait Look {
 
   fn look(&mut self, window: &Window, wanted: &Wanted) -> Result<Seen, Trouble>;
 
+  fn same_view(&self, _before: Mark, _now: Mark) -> bool {
+    false
+  }
+
   /// Asked before anything else is done with a number, for whatever is read gives numbers that nobody was told of.
   fn knows(&self, window: &Window, number: u32) -> Result<(), Trouble>;
 

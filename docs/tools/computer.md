@@ -70,7 +70,9 @@ does goes through the same check as a call of any other tool.
 - **Pictures.** `win.look()` gives text. When a shown look cannot read the whole window, the answer can add an overview.
   For text alone on a read, use `win.look({ picture: false })`. After a single action the answer can skip the final picture
   when a complete reading shows the new value or state of the control. A point, several actions, an uncertain result or a new
-  dialog still calls for a picture where available.
+  dialog still calls for a picture where available. If the automatic overview after a successful call matches the last
+  picture shown and the controls and positions are the same, the answer says so and points still use that picture.
+  An explicitly requested picture is sent even when unchanged.
   `show(win.look({ picture: true }))` gives the text and an overview together, at most 768 pixels on its longer side.
 - **A closer look.** In the next call, `show(win.look({ picture: [20, 10, 120, 80] }))` takes a fresh picture of a rectangle
   starting at (20, 10), 120 pixels wide and 80 high in the last picture shown for this window. The detail keeps the original

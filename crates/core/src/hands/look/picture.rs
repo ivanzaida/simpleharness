@@ -53,7 +53,7 @@ pub struct Scene {
   pub corner: Point,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) struct Frame {
   source: Area,
   pub size: (u32, u32),
