@@ -89,6 +89,7 @@ pub fn send(chat: &OpenChat) {
     keeping.sending = Some(OnItsWay {
       stop: stop.clone(),
       begins_no_turn,
+      is_taken: false,
     });
     keeping.waits_on = None;
     (keeping.goes_at.take(), mem::take(&mut keeping.steer))
@@ -151,6 +152,10 @@ impl Sending {
     let command = message.command.clone();
     let said = self.say(message, with.clone().fixed()).await;
     if said.is_ok() {
+      // Whoever stops it from here on stops the turn.
+      if let Some(sending) = &mut lock(&self.chat.keeping).sending {
+        sending.is_taken = true;
+      }
       self.is_taken_out_of_the_box().await;
     }
     let Ok(known) = self.known() else {
@@ -182,7 +187,6 @@ impl Sending {
         set(&chat.refused, no.map(|no| no.refusal().into()));
       }
     }
-    // Whoever stops it from here on stops the turn.
     lock(&chat.keeping).sending = None;
     chat.sending.set(false);
     let is_answering = is_taken || chat.is_at_work();
@@ -434,6 +438,7 @@ pub fn stop(chat: &OpenChat) {
   {
     let keeping = lock(&chat.keeping);
     if let Some(sending) = &keeping.sending
+      && !sending.is_taken
       && !(works && sending.begins_no_turn)
     {
       sending.stop.cancel();

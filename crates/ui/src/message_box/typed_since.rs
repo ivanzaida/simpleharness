@@ -7,6 +7,7 @@ use lurq::components::{InputEditError, InputSelection, TextInputController};
 use lurq::core::Signal;
 
 use super::slash::How;
+use crate::signals::set;
 
 /// As many as lurq keeps.
 const MOST_STEPS: usize = 128;
@@ -17,6 +18,7 @@ pub struct TypedSince(Arc<Mutex<Own>>);
 #[derive(Default)]
 struct Own {
   field: Option<TextInputController>,
+  writes_itself: bool,
   sent: Option<Sent>,
 }
 
@@ -41,6 +43,7 @@ pub struct NotSent {
   pub text: String,
   pub anchor: usize,
   pub caret: usize,
+  steps: Option<Vec<String>>,
 }
 
 impl TypedSince {
@@ -91,16 +94,30 @@ impl TypedSince {
     let caret = caret.unwrap_or(text.len());
     let anchor = selection.and_then(|selection| selection.anchor).unwrap_or(caret);
     NotSent {
-      text: sent.now.new.iter().map(|new| &text[new.clone()]).collect(),
+      text: sent.now.not_sent(),
+      steps: sent.steps(),
       anchor: sent.now.new_before(anchor),
       caret: sent.now.new_before(caret),
     }
   }
 
-  /// Once the text of the rest is in the box.
-  pub fn selects(&self, rest: &NotSent) {
+  /// Ctrl+Z goes through what was typed since, and does not bring back the message.
+  pub fn puts(&self, box_text: &Signal<String>, rest: &NotSent) {
     let field = self.own().field.clone();
-    _ = field.map(|field| field.select(rest.anchor, rest.caret));
+    if let (Some(field), Some(steps)) = (&field, &rest.steps) {
+      self.own().writes_itself = true;
+      // While the window closes there can be no field any more.
+      _ = begins_anew(field, box_text, steps);
+      self.own().writes_itself = false;
+    }
+    set(box_text, rest.text.clone());
+    if !rest.text.is_empty() {
+      _ = field.map(|field| field.select(rest.anchor, rest.caret));
+    }
+  }
+
+  pub(super) fn writes_itself(&self) -> bool {
+    self.own().writes_itself
   }
 
   /// A new chat that begins gets another box while its message is on its way.
@@ -145,6 +162,12 @@ impl TypedSince {
 }
 
 impl Sent {
+  /// `None` if nobody has written since.
+  fn steps(&self) -> Option<Vec<String>> {
+    let is_as_sent = self.undo.is_empty() && self.redo.is_empty() && self.now.new.is_empty();
+    (!is_as_sent).then(|| self.undo.iter().chain([&self.now]).map(Written::not_sent).collect())
+  }
+
   fn brings_back(&mut self, text: &str, is_redo: bool) {
     let (from, to) = match is_redo {
       true => (&mut self.redo, &mut self.undo),
@@ -162,6 +185,26 @@ impl Sent {
   }
 }
 
+/// lurq forgets its steps only as others take their place: an undone one goes with the next edit.
+fn begins_anew(field: &TextInputController, box_text: &Signal<String>, steps: &[String]) -> Result<(), InputEditError> {
+  while field.undo()? {}
+  box_text.set(String::new());
+  let mut now = "";
+  for step in steps {
+    if step == now {
+      continue;
+    }
+    let (before, behind) = ends(now, step);
+    field.select(before, now.len() - behind)?;
+    field.replace_selection(&step[before..step.len() - behind])?;
+    now = step;
+  }
+  if steps.iter().all(String::is_empty) {
+    field.replace_selection(" ")?;
+  }
+  Ok(())
+}
+
 fn keeps(steps: &mut Vec<Written>, step: Written) {
   steps.push(step);
   if steps.len() > MOST_STEPS {
@@ -170,10 +213,13 @@ fn keeps(steps: &mut Vec<Written>, step: Written) {
 }
 
 impl Written {
+  fn not_sent(&self) -> String {
+    self.new.iter().map(|new| &self.text[new.clone()]).collect()
+  }
+
   /// Nothing says where, so it is where the two differ.
   fn catches_up(&mut self, text: &str) {
-    let before = same(self.text.chars(), text.chars());
-    let behind = same(self.text[before..].chars().rev(), text[before..].chars().rev());
+    let (before, behind) = ends(&self.text, text);
     self.becomes(text, before, behind);
   }
 
@@ -218,6 +264,12 @@ impl Written {
     let before = self.new.iter().map(|new| new.end.min(at).saturating_sub(new.start));
     before.sum()
   }
+}
+
+fn ends(one: &str, other: &str) -> (usize, usize) {
+  let before = same(one.chars(), other.chars());
+  let behind = same(one[before..].chars().rev(), other[before..].chars().rev());
+  (before, behind)
 }
 
 fn same(one: impl Iterator<Item = char>, other: impl Iterator<Item = char>) -> usize {

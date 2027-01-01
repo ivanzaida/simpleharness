@@ -533,6 +533,9 @@ impl Whole {
       .describe("a11y_name", name.clone())
       .describe("a11y_multiline", "true")
       .on_input(move |event: TextInputEvent| {
+        if typed.writes_itself() {
+          return;
+        }
         // One that is still held has pressed a button elsewhere, and that has led here.
         let is_of_a_button = came_with_a_key.load(Ordering::Relaxed) && keys.is_held();
         if is_of_a_button || is_other_enter(&event.keyboard) {
@@ -1203,7 +1206,6 @@ struct Go {
   button: ElementRef,
   stop_beside: ElementRef,
   was_square: AtomicBool,
-  took_back: AtomicBool,
   is_square_pressed: Arc<AtomicBool>,
   after_a_press: Timeout,
   after_its_end: Timeout,
@@ -1227,7 +1229,6 @@ impl Component for Go {
       button: ElementRef::new(),
       stop_beside: ElementRef::new(),
       was_square: AtomicBool::new(false),
-      took_back: AtomicBool::new(false),
       is_square_pressed: Arc::default(),
     }
   }
@@ -1238,14 +1239,12 @@ impl Component for Go {
     let takes_back = is_empty && message.is_taken_back_when_empty();
     let has_something = !is_empty || takes_back;
     // The agent can be at work on it before it is out of the box.
-    let still_takes_back = self.took_back.load(Ordering::Relaxed) && message.is_locked();
+    let is_at_work_on_it = message.is_locked() && self.was_square.load(Ordering::Relaxed);
     let last = match message.agent_works {
-      true if !has_something => Last::Stop,
-      true if still_takes_back => Last::TakeBack,
+      true if !has_something || is_at_work_on_it => Last::Stop,
       false if message.is_locked() => Last::TakeBack,
       _ => Last::Send,
     };
-    self.took_back.store(last == Last::TakeBack, Ordering::Relaxed);
     let sends = last == Last::Send;
     let stops_beside = message.agent_works && sends;
     let has_turned = self.was_square.swap(!sends, Ordering::Relaxed) == sends;

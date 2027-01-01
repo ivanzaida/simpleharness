@@ -83,13 +83,9 @@ pub fn leaves_the_box(chat: &OpenChat, edited: bool) {
   let rest = since.ends();
   chat.own(Key::Entry(0)).set(WasTaken(true));
   if !edited {
-    sent.is_emptied();
-    if !rest.text.is_empty() {
-      set(&sent.text, rest.text.clone());
-      set(&sent.picked, picked);
-      since.selects(&rest);
-    }
-    return;
+    set(&sent.pictures, Arc::default());
+    set(&sent.picked, picked);
+    return since.puts(&sent.text, &rest);
   }
   chat.stops_editing();
   forgets_presses(chat);

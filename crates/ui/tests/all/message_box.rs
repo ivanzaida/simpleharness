@@ -1034,8 +1034,8 @@ fn message_box_only_lets_one_write_while_the_message_is_on_its_way() {
     !screen.is_there("message-send"),
     "the agent has it, and it is still in the box"
   );
-  screen.click("message-take-back");
-  assert_eq!(draft.taken(), [Press::TakeBack]);
+  screen.click("message-stop");
+  assert_eq!(draft.taken(), [Press::Stop]);
 
   draft.pictures.set(Vec::new());
   screen.settle();

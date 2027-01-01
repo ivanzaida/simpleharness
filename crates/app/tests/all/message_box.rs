@@ -17,6 +17,7 @@ use simpleharness_link::question::{Choice, ChoiceOption};
 use simpleharness_link::settings::{AgentKind, Theme};
 use simpleharness_link::turn::{Ended, Image};
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::screen::REDO;
 use simpleharness_ui::theme::Shade;
 use tempfile::TempDir;
 use tokio::sync::oneshot;
@@ -335,16 +336,72 @@ fn message_box_tells_what_was_typed_from_the_same_letters_that_were_sent() {
 }
 
 #[test]
+fn message_box_undoes_what_was_typed_since_and_never_brings_back_what_was_sent() {
+  type Types = fn(&mut Screen<'_>);
+  let cases: [(Types, &[&str]); 4] = [
+    (|screen| screen.write("typo"), &["typo", "", ""]),
+    (
+      |screen| {
+        screen.key("Ctrl+Home");
+        screen.write("one");
+        screen.key("Ctrl+End");
+        screen.write("two");
+      },
+      &["onetwo", "one", "", ""],
+    ),
+    (
+      |screen| {
+        screen.write("x");
+        screen.key("Backspace");
+      },
+      &["", "x", "", ""],
+    ),
+    (
+      |screen| {
+        screen.key("Ctrl+A");
+        screen.key("Backspace");
+      },
+      &["", "", ""],
+    ),
+  ];
+  for (types, texts) in cases {
+    let stage = Stage::drawn();
+    let held = stage.holds(is_say);
+    let mut screen = opened(&stage, CSV);
+    screen.write("next");
+    screen.key("Left");
+    screen.key("End");
+    screen.write(" again");
+    screen.key("Enter");
+    screen.awaits_id(TAKE_BACK);
+    types(&mut screen);
+    held.go();
+    screen.until("it is out of the box", |s| !shown(s).sending.get_untracked());
+    screen.settle();
+    assert_eq!(screen.value(TEXT), texts[0]);
+    for text in &texts[1..] {
+      screen.key("Ctrl+Z");
+      assert_eq!(screen.value(TEXT), *text, "{texts:?}");
+    }
+    for _ in texts {
+      screen.key(REDO);
+    }
+    assert_eq!(screen.value(TEXT), texts[0], "{texts:?}");
+  }
+}
+
+#[test]
 fn message_box_lets_a_word_of_an_input_method_end_before_the_message_goes_out_of_it() {
   for (ends, left) in [
-    (ImeEvent::Commit("\u{65e5}".to_owned()), "\u{65e5}bcdef"),
+    (Some(ImeEvent::Commit("\u{65e5}".to_owned())), "\u{65e5}bcdef"),
     (
-      ImeEvent::Preedit {
+      Some(ImeEvent::Preedit {
         text: String::new(),
         cursor: None,
-      },
+      }),
       "abcdef",
     ),
+    (None, "abcdef"),
   ] {
     let stage = Stage::drawn();
     let held = stage.holds(is_say);
@@ -363,8 +420,15 @@ fn message_box_lets_a_word_of_an_input_method_end_before_the_message_goes_out_of
     let answers = |stage: &Stage| stage.world(|world| world.chat(CSV).unwrap().listed.now != Now::Idle);
     screen.until("the runner has it", |_| answers(&stage));
     screen.settle();
+    screen.awaits_id(STOP);
     assert_eq!(shown(&screen).draft.text.get_untracked(), "goabcdef");
-    screen.compose(ends);
+    match ends {
+      Some(ends) => screen.compose(ends),
+      None => {
+        screen.click(STOP);
+        screen.until("its turn is stopped", |_| stops(&stage) == [CSV]);
+      }
+    }
     screen.wait(Duration::from_millis(100));
     screen.until("it is out of the box", |s| !shown(s).sending.get_untracked());
     screen.settle();

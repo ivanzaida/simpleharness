@@ -71,6 +71,7 @@ pub struct Keeping {
 struct OnItsWay {
   stop: CancellationToken,
   begins_no_turn: bool,
+  is_taken: bool,
 }
 
 pub fn next_identity() -> u64 {
