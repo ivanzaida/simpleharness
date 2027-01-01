@@ -16,7 +16,6 @@ use crate::tools::path::is_volume_in_a_folder;
 const TO_SPARE: u64 = 200 * 1000 * 1000;
 const NAMES: u32 = 100;
 
-/// A folder that agents use without being asked, and all below it.
 #[derive(Clone, Debug)]
 pub enum WorkedIn {
   Project(PathBuf),
