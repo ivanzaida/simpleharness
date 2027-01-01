@@ -16,7 +16,9 @@ use simpleharness_link::project::Contents as File;
 use simpleharness_link::scripts::{Allows, ScriptEnded};
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, NewSecret, Typed};
 use simpleharness_link::turn::{Ended, Step};
-use simpleharness_link::worktree::{Busy, Contents, Look, Stage, Stand, Worktree, WorktreeId, Worktrees};
+use simpleharness_link::worktree::{
+  Busy, Contents, Found, InProject, Kept, Look, MadeWithGit, Stage, Stand, Worktree, WorktreeId, Worktrees,
+};
 
 use url::Url;
 
@@ -625,6 +627,69 @@ fn runner_removes_a_worktree_only_when_nobody_works_in_it() {
     assert_eq!(refused.told.key, "project.folder_gone");
     fs::rename(&elsewhere, &set.folder).unwrap();
     assert_eq!(set.contents(made.id).await.branch, Some(made.branch));
+  });
+}
+
+#[test]
+fn runner_tells_of_the_worktrees_of_all_projects() {
+  near(Arc::new(OfSettings), async |near| {
+    let mut set = set(near, [Say::text("Done.")]).await;
+    let (all, in_project) = (Ask::AllWorktrees, Ask::WorktreesInProject(set.project.clone()));
+    assert_eq!(set.one.ask(all.clone()).await, Ok(Reply::AllWorktrees(Vec::new())));
+    let chat = set.begin(Mode::Autopilot).await;
+    set.says(chat, "One").await;
+    let worktree = set.worktree(chat, Stage::Made).await;
+    let id = worktree.id;
+    let kept = Kept {
+      project: set.project.clone(),
+      worktree,
+      chat,
+      name_of_helper: None,
+    };
+    assert_eq!(set.one.ask(all.clone()).await, Ok(Reply::AllWorktrees(vec![kept])));
+
+    let by_hand = set.folder.with_file_name("by-hand");
+    let folder = by_hand.to_str().unwrap().to_owned();
+    git(&set.folder, &["worktree", "add", "--quiet", "-b", "by-hand", &folder]);
+    let made = Found::MadeWithGit(MadeWithGit {
+      folder: folder.clone(),
+      branch: Some("by-hand".into()),
+      commit: git(&set.folder, &["rev-parse", "HEAD"]),
+    });
+    let own = Found::Kept {
+      worktree: id,
+      is_lost: false,
+    };
+    let found = InProject {
+      all: vec![made, own],
+      why_not_all: None,
+    };
+    assert_eq!(
+      set.one.ask(in_project.clone()).await,
+      Ok(Reply::WorktreesInProject(found))
+    );
+    let look = |project: &str| Ask::LookAtMadeWithGit {
+      project: project.to_owned(),
+      folder: folder.clone(),
+    };
+    let looked = set.one.ask(look(&set.project)).await;
+    assert!(
+      matches!(&looked, Ok(Reply::MadeWithGit(stand)) if matches!(**stand, Stand::There(_))),
+      "{looked:?}"
+    );
+    for elsewhere in [look(&folder), Ask::WorktreesInProject(folder.clone())] {
+      let refused = set.one.refused(elsewhere).await;
+      assert_eq!(refused.told.key, "project.not_in_settings");
+    }
+
+    let before = set.one.worktrees_changed;
+    assert!(before > 0);
+    set.remove(id).await.unwrap();
+    set.one.until(|one| one.worktrees_changed > before).await;
+    assert_eq!(set.one.ask(all).await, Ok(Reply::AllWorktrees(Vec::new())));
+    fs::rename(&set.folder, set.folder.with_file_name("elsewhere")).unwrap();
+    let refused = set.one.refused(in_project).await;
+    assert_eq!(refused.told.key, "project.folder_gone");
   });
 }
 

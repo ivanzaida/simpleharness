@@ -165,6 +165,7 @@ impl RemoveWorktree {
       };
       let seen = seen.clone();
       Elsewhere::of(&desk, chat).ask(&errand, Ask::RemoveWorktree { worktree, seen }, is_seen, move || {
+        known.has_removed_worktree(worktree);
         dialogs.close(&asks);
         known.looks_at_worktree(worktree, Again::AtOnce);
       });

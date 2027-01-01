@@ -150,7 +150,6 @@ impl Known {
     self.own(LooksAt::Worktree(id), |own| own.folder.0.clone())
   }
 
-  /// Counts up whenever one was made, removed or restored.
   pub fn worktrees_changed(&self) -> &Signal<u64> {
     &self.0.worktrees.changed.0
   }
@@ -159,12 +158,22 @@ impl Known {
     self.worktrees_changed().update(|changed| *changed += 1);
   }
 
-  /// Those of all projects. `None` until somebody has [looked](Self::looks_for_all_worktrees) for them.
+  /// `None` until somebody has [looked](Self::looks_for_all_worktrees) for them.
   pub fn all_worktrees(&self) -> Signal<Option<Arc<[Kept]>>> {
     self.own(LooksAt::AllKept, |own| own.kept.0.clone())
   }
 
-  /// What git and the disk say of them. `None` until somebody has [looked](Self::looks_through_project) there.
+  /// The runner has said so. Its list comes a moment later, when the question is closed and the focus would be back on the line.
+  pub fn has_removed_worktree(&self, id: WorktreeId) {
+    let all = self.all_worktrees();
+    let without = all.with_untracked(|all| {
+      let others = all.as_ref()?.iter().filter(|kept| kept.worktree.id != id);
+      Some(others.cloned().collect())
+    });
+    set(&all, without);
+  }
+
+  /// `None` until somebody has [looked](Self::looks_through_project) there.
   pub fn worktrees_in(&self, project: &str) -> Signal<Option<Result<Arc<InProject>, Refusal>>> {
     self.own(LooksAt::InProject(project.into()), |own| own.in_project.0.clone())
   }

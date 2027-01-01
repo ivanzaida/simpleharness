@@ -10,7 +10,7 @@ use lurq::ui::Styled;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
-use crate::accounts::{Becomes, refused_below};
+use crate::accounts::Becomes;
 use crate::clock::Clock;
 use crate::controls::{ON, icon_button_in_list};
 use crate::details::helps;
@@ -328,7 +328,6 @@ pub struct ListedPicks {
   pub why_not_removed: Option<Arc<str>>,
 }
 
-/// In the list of all worktrees.
 #[derive(Clone)]
 pub struct Listed {
   pub id: Arc<str>,
@@ -464,6 +463,7 @@ impl Component for ListedLine {
       .id(listed.id.clone())
       .symbol("git-branch")
       .tall()
+      .cuts_the_name_last()
       .detail(from_the_left(whose.clone()))
       .read_as(words.t_args("worktree.read_as", [("branch", read_as.join(", "))]))
       .running(listed.is_running);
@@ -488,11 +488,19 @@ impl Component for ListedLine {
     self
       .restore
       .hands_on_the_focus(ctx, can_be_restored.then_some(()), listed.menu.button());
+    let refused = listed.refused.as_deref().map(|why| {
+      let below_the_name = 2.0 * Space::Sm.px() + Space::Lg.px();
+      Column::new()
+        .padding_left(below_the_name)
+        .padding_right(Space::Sm)
+        .padding_bottom(Space::Sm)
+        .child(refused(why))
+    });
     Column::new()
       .width(ALL)
-      .child(shown.control(options))
+      .child(shown.help(options))
       .child(listed.menu(&words))
-      .with_children(listed.refused.as_deref().map(refused_below))
+      .with_children(refused)
   }
 }
 

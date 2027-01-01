@@ -279,6 +279,7 @@ fn settings_sidebar_works_with_the_keys_alone() {
     "side-agents",
     "side-usage",
     "side-servers",
+    "side-worktrees",
     "side-devices",
     "side-ferry",
   ] {

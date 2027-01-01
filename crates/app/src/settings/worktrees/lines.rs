@@ -101,7 +101,7 @@ impl Component for KeptLine {
         }
         PickOfListed::Restore => {
           removing.forget();
-          asks(&desk, &restoring, &project, id, Ask::RestoreWorktree(id));
+          asks(&desk, &restoring, &project, id, Ask::RestoreWorktree(id), |_| {});
         }
         PickOfListed::Remove => {
           let is_gone = look.with_untracked(|look| {
@@ -111,13 +111,10 @@ impl Component for KeptLine {
           if is_gone {
             restoring.forget();
             let seen = String::new();
-            asks(
-              &desk,
-              &removing,
-              &project,
-              id,
-              Ask::RemoveWorktree { worktree: id, seen },
-            );
+            let ask = Ask::RemoveWorktree { worktree: id, seen };
+            asks(&desk, &removing, &project, id, ask, move |known| {
+              known.has_removed_worktree(id)
+            });
           } else {
             desk.dialogs.open(Dialog::RemoveWorktree { worktree: id, chat });
           }
@@ -201,8 +198,9 @@ fn folder(known: &Known, id: u64) -> Option<String> {
   Some(own.worktree.folder.clone())
 }
 
-fn asks(desk: &Desk, errand: &Errand, project: &str, id: u64, ask: Ask) {
+fn asks(desk: &Desk, errand: &Errand, project: &str, id: u64, ask: Ask, then: impl FnOnce(&Known) + Send + 'static) {
   let (known, project) = (desk.known.clone(), project.to_owned());
+  let own = known.clone();
   let asked = async move {
     let answer = known.ask(ask).await;
     // Also after a refusal: it can have been refused because somebody else was first.
@@ -211,7 +209,7 @@ fn asks(desk: &Desk, errand: &Errand, project: &str, id: u64, ask: Ask) {
     known.looks_at_worktree(id, Again::AtOnce);
     answer
   };
-  errand.run(desk, asked, |_| {});
+  errand.run(desk, asked, move |_| then(&own));
 }
 
 #[derive(Clone, PartialEq)]

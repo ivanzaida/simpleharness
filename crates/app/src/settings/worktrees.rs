@@ -257,7 +257,9 @@ impl Component for WorktreesPage {
           .id("no-worktrees")
           .child(Column::new().padding(around).child(says))
       }
-      false => card().child(row(&words.t("worktrees.page.looks")).leading(spinner())),
+      false => card()
+        .width(ALL)
+        .child(row(&words.t("worktrees.page.looks")).leading(spinner())),
     });
     let looks = self.projects.get().into_iter().map(|project| {
       let key = format!("looks-{project}");

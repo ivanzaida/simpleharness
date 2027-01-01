@@ -29,7 +29,7 @@ use crate::worktrees::table::Row;
 /// The window that has begun a chat opens it a moment later. Without this its servers would be connected twice.
 const UNTIL_IT_IS_OPEN: Duration = Duration::from_secs(5);
 
-const UNTIL_A_DISK_ANSWERS: Duration = Duration::from_secs(30);
+const PATIENCE: Duration = Duration::from_secs(30);
 
 struct OfChat {
   helper: Option<u32>,
@@ -315,7 +315,7 @@ impl Work {
     let projects = self.folders_with(project)?;
     let folder = project.to_owned();
     let is_there = spawn_blocking(move || kit::is_there(&folder));
-    match timeout(UNTIL_A_DISK_ANSWERS, is_there).await {
+    match timeout(PATIENCE, is_there).await {
       Ok(is_there) => is_there.map_err(|_| fault())??,
       Err(_) => {
         return Ok(InProject {
@@ -324,12 +324,18 @@ impl Work {
         });
       }
     }
-    Ok(self.parts.worktrees.in_project(project, projects).await?)
+    Ok(self.parts.worktrees.in_project(project, projects, PATIENCE).await?)
   }
 
   pub(super) async fn look_at_made_with_git(&self, project: &str, folder: &str) -> Result<Stand, Refusal> {
     self.folders_with(project)?;
-    Ok(self.parts.worktrees.stand_of_made_with_git(project, folder).await?)
+    Ok(
+      self
+        .parts
+        .worktrees
+        .stand_of_made_with_git(project, folder, PATIENCE)
+        .await?,
+    )
   }
 
   /// Those of all projects, if this is one of them.

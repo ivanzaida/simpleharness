@@ -13,8 +13,6 @@ use super::repository::{Repository, blocking};
 use super::table::{self, Row, Stage};
 use super::{Found, MARK, WorktreeError, Worktrees, is_same, look, other_than, own_of, own_that_names, small};
 
-const LONGEST_LOOK: Duration = Duration::from_secs(30);
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Owner {
   pub chat: ChatId,
@@ -33,7 +31,12 @@ impl Worktrees {
   }
 
   /// `projects` are the folders of all of them: one that is a worktree itself is no line in the list of another one.
-  pub async fn in_project(&self, project: &str, projects: Vec<String>) -> Result<InProject, WorktreeError> {
+  pub async fn in_project(
+    &self,
+    project: &str,
+    projects: Vec<String>,
+    patience: Duration,
+  ) -> Result<InProject, WorktreeError> {
     let (there, unfinished) = self
       .store
       .read(|look| Ok((table::there(look)?, table::unfinished(look)?)))
@@ -41,8 +44,8 @@ impl Worktrees {
     let own: Vec<_> = there.iter().filter(|row| row.project == project).cloned().collect();
     let all: Vec<_> = there.into_iter().chain(unfinished).collect();
     let (lost, made_with_git) = tokio::join!(
-      timeout(LONGEST_LOOK, lost(own.clone())),
-      timeout(LONGEST_LOOK, self.made_with_git(project)),
+      timeout(patience, lost(own.clone())),
+      timeout(patience, self.made_with_git(project)),
     );
     let lost = lost.ok().and_then(Result::ok);
     let lost = lost.unwrap_or_else(|| own.iter().map(|_| (false, None)).collect());
@@ -78,7 +81,6 @@ impl Worktrees {
     })
   }
 
-  /// The newest first.
   async fn made_with_git(&self, project: &str) -> Result<Vec<Part>, GitError> {
     let repository = Repository::around(&self.git, project.as_ref()).await?;
     let listed = self
@@ -124,8 +126,13 @@ impl Worktrees {
     .await
   }
 
-  pub async fn stand_of_made_with_git(&self, project: &str, folder: &str) -> Result<Stand, WorktreeError> {
-    let looked = timeout(LONGEST_LOOK, self.contents_of_made_with_git(project, folder.into())).await;
+  pub async fn stand_of_made_with_git(
+    &self,
+    project: &str,
+    folder: &str,
+    patience: Duration,
+  ) -> Result<Stand, WorktreeError> {
+    let looked = timeout(patience, self.contents_of_made_with_git(project, folder.into())).await;
     Ok(match looked {
       Ok(Ok(stand)) => stand,
       Ok(Err(error)) => Stand::Unknown(error.into()),

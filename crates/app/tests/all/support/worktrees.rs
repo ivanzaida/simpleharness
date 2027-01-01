@@ -25,7 +25,6 @@ pub struct Tree {
   pub made_by: Option<ChatId>,
 }
 
-/// What git knows of a project besides the worktrees of the app.
 #[derive(Clone, Default)]
 pub struct BesideGit {
   pub made: Vec<(MadeWithGit, Stand)>,
