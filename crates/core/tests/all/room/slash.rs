@@ -520,8 +520,8 @@ async fn slash_commands_wait_for_a_turn_of_their_own() {
   let (message, by) = taken;
   room.chat().put_back(rows[1].number, message, by).await.unwrap();
 
-  office.cast.plays(CLAUDE, says("c1", "First done."));
   office.cast.plays(CLAUDE, tries_to_write(Some(NOT_NOW)));
+  office.cast.plays(CLAUDE, says("c1", "First done."));
   office.cast.plays(CLAUDE, says("c1", "Released."));
   office.cast.plays(CLAUDE, says("c1", "Seen."));
   office.cast.plays(CLAUDE, says("aside", "All is well."));
@@ -539,8 +539,8 @@ async fn slash_commands_wait_for_a_turn_of_their_own() {
     .collect();
   let expected = [
     "Go.",
-    "First.",
     "/plan Skip blank lines",
+    "First.",
     "/release v2",
     "Second.",
     "keep the numbers",

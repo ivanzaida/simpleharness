@@ -674,7 +674,9 @@ What the screens share:
     chat as a message of its own, and the agent answers below the last. A command goes alone, and so does what was planned for a time.
     Together they are no longer than one message may be and have no more than 20 pictures: what does not fit waits for the next turn. The
     agent is told them apart, and that the later one counts where two contradict each other. The arrow of a row sends that one alone,
-    also if it steers and the agent is done before it reads it. Each has the time at which you sent it.
+    also if it steers and the agent is done before it reads it. While an agent works, those whose arrow you pressed go before all that
+    only wait, in the order in which you pressed them, and behind what the agent still gets in its turn. Each has the time at which you
+    sent it.
   - Pictures from earlier in the chat go along only as far as the new messages leave room for them, in number and in size. A message
     that waits from an older version with more than 20 stays, says so and lets the others pass. If the runner refuses what you have
     changed in a message that waits, that goes back as it was, and what you wrote is in the box.
