@@ -10,7 +10,7 @@ use simpleharness_ui::signals::set;
 
 use super::{Marked, Unsent};
 use crate::known::changing::Changing;
-use crate::known::{Draft, Known, OfProject, OpenChat, Written};
+use crate::known::{Draft, Known, OpenChat};
 
 const KEPT: usize = 10;
 
@@ -20,29 +20,6 @@ pub enum OfList {
   All(Vec<Shown>),
   One(Shown),
   Gone(ChatId),
-}
-
-/// Of a chat that is not open, so nobody can say any more what its draft would start.
-struct Left {
-  draft: Draft,
-  behind_command: Option<OfProject>,
-}
-
-impl Left {
-  /// The window before this one has saved it, so what had to be hidden in it is.
-  fn before(text: String) -> Self {
-    Self {
-      draft: Draft::new(text, Arc::default()),
-      behind_command: None,
-    }
-  }
-
-  fn written(&self) -> Written {
-    Written {
-      text: self.draft.text.get_untracked(),
-      behind_commands: self.behind_command.iter().cloned().collect(),
-    }
-  }
 }
 
 pub struct List {
@@ -60,7 +37,7 @@ pub struct List {
   open: HashMap<ChatId, OpenChat>,
   /// The one that was left longest ago comes first.
   left: VecDeque<ChatId>,
-  unsent: BTreeMap<ChatId, Left>,
+  unsent: BTreeMap<ChatId, Draft>,
   changing_in_no_box: BTreeMap<ChatId, Vec<Changing>>,
 }
 
@@ -146,7 +123,7 @@ impl List {
       chat.is_listed(Some(listed.clone()));
     }
     if let Some(unsent) = self.unsent.remove(&id) {
-      chat.draft.becomes(&unsent.draft);
+      chat.draft.becomes(&unsent);
     }
     chat.goes_on_changing(self.changing_in_no_box.remove(&id).unwrap_or_default());
     self.open.insert(id, chat.clone());
@@ -176,11 +153,7 @@ impl List {
       };
       let gone = self.left.remove(at).and_then(|id| Some((id, self.open.remove(&id)?)));
       if let Some((id, chat)) = gone.filter(|(_, chat)| !chat.draft.is_empty()) {
-        let left = Left {
-          behind_command: chat.behind_command(&chat.draft),
-          draft: chat.draft.clone(),
-        };
-        self.unsent.insert(id, left);
+        self.unsent.insert(id, chat.draft.clone());
       }
     }
   }
@@ -353,16 +326,16 @@ impl List {
   pub fn unsent(&self) -> Unsent {
     let open = self.open.iter();
     let open = open.map(|(id, chat)| (*id, chat.written()));
-    let kept = self.unsent.iter().map(|(id, left)| (*id, left.written()));
-    let begun = open.chain(kept).filter(|(_, written)| !written.text.is_empty());
+    let kept = self.unsent.iter().map(|(id, draft)| (*id, draft.text.get_untracked()));
+    let begun = open.chain(kept).filter(|(_, text)| !text.is_empty());
     let mut changing = self.changing_in_no_box.clone();
     for (id, chat) in &self.open {
       changing.entry(*id).or_default().extend(chat.changing_from_the_lowest());
     }
     changing.retain(|_, own| !own.is_empty());
-    let in_new = self.new.written();
+    let in_new = self.new.draft.text.get_untracked();
     Unsent {
-      project_of_new: self.new.project.get_untracked().filter(|_| !in_new.text.is_empty()),
+      project_of_new: self.new.project.get_untracked().filter(|_| !in_new.is_empty()),
       in_new,
       servers_of_new: Marked::default(),
       in_begun: begun.collect(),
@@ -370,15 +343,11 @@ impl List {
     }
   }
 
-  pub fn put_unsent(
-    &mut self,
-    texts: BTreeMap<ChatId, Written>,
-    changing: BTreeMap<ChatId, Vec<Changing>>,
-  ) -> OpenChat {
+  pub fn put_unsent(&mut self, texts: BTreeMap<ChatId, String>, changing: BTreeMap<ChatId, Vec<Changing>>) -> OpenChat {
     let is_there = |id: &ChatId| self.all.contains_key(id);
     self.changing_in_no_box = changing.into_iter().filter(|(id, _)| is_there(id)).collect();
     let texts = texts.into_iter().filter(|(id, _)| is_there(id));
-    self.unsent = texts.map(|(id, written)| (id, Left::before(written.text))).collect();
+    self.unsent = texts.map(|(id, text)| (id, Draft::new(text, Arc::default()))).collect();
     self.new.clone()
   }
 }

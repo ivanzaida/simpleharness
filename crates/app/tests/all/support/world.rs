@@ -216,7 +216,7 @@ impl World {
       Ask::PrepareScriptFolder(_) | Ask::NewScript { .. } | Ask::TakeBackScript { .. } => {
         return Err(refusal("This runner has no commands in JavaScript."));
       }
-      Ask::Remember { value, .. } => {
+      Ask::Remember(value) => {
         if value.to_string().len() > MOST_REMEMBERED {
           return refused(
             "The window wants to remember more than there is room for. What it remembered before is still there.",

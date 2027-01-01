@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::iter::successors;
 use std::mem;
 use std::sync::Arc;
 
@@ -11,7 +12,7 @@ use simpleharness_link::messages::{Refusal, TakenOut, With};
 use simpleharness_ui::signals::set;
 
 use crate::chat::attached::queue::Queue;
-use crate::known::{Attached, Draft, Editing, Edits, OfProject, OpenChat};
+use crate::known::{Attached, Draft, Editing, Edits, OpenChat};
 
 const MINUTE: u64 = 60_000;
 
@@ -45,15 +46,9 @@ pub struct Changing {
   picked: Option<Command>,
   left_out: BTreeSet<usize>,
   with: Option<With>,
-  #[serde(skip)]
-  behind_command: Option<OfProject>,
 }
 
 impl Changing {
-  pub fn behind_command(&self) -> Option<&OfProject> {
-    self.behind_command.as_ref()
-  }
-
   pub fn length(&self) -> usize {
     self.text.len()
   }
@@ -135,7 +130,10 @@ impl Held {
 impl OpenChat {
   pub(super) fn changing_from_the_lowest(&self) -> Vec<Changing> {
     let mut with = self.chosen.get_untracked();
-    let changing = self.edited().filter_map(|editing| {
+    let changing = successors(self.editing.get_untracked(), |editing| {
+      editing.stood_there_before.clone()
+    });
+    let changing = changing.filter_map(|editing| {
       let with = match &editing.what {
         Edits::Waiting { chosen_before, .. } | Edits::Planned { chosen_before, .. } => {
           mem::replace(&mut with, chosen_before.clone())
@@ -150,7 +148,6 @@ impl OpenChat {
         planned: *number,
         text: editing.draft.text.get_untracked(),
         picked: editing.draft.picked.get_untracked(),
-        behind_command: self.behind_command(&editing.draft),
         left_out: held.left_out(&editing.draft),
         was: held.was,
         with,
@@ -169,7 +166,6 @@ impl OpenChat {
       picked,
       left_out,
       with,
-      behind_command: _,
     } in changing
     {
       let held = Held {
@@ -195,7 +191,9 @@ impl OpenChat {
   /// To a window that has held it before, the runner also says `None` as long as it has not noticed that the line to that one was
   /// cut. So it stays in the box then, and whoever sends it hears whether it is gone.
   pub(super) fn is_held_again(&self, planned: u64, answer: Result<Option<TakenOut>, Refusal>) {
-    let mut all = self.edited();
+    let mut all = successors(self.editing.get_untracked(), |editing| {
+      editing.stood_there_before.clone()
+    });
     let Some(editing) = all.find(|editing| editing.planned() == Some(planned)) else {
       if matches!(answer, Ok(Some(_))) {
         self.let_go_planned(planned);

@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -88,17 +87,6 @@ pub fn picture_path(address: &str) -> Option<String> {
     .then(|| path.to_owned())
 }
 
-/// Only the window knows which command a draft will start, and only the runner knows the secrets.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BehindCommand {
-  /// The JSON pointer to the text in what is remembered.
-  pub text: String,
-  /// The one whose secrets count, also if the chat works in a worktree.
-  pub project: String,
-  /// In bytes.
-  pub words: Range<usize>,
-}
-
 /// A text on its own names an account by its id, a server by its name and a project by its folder. Where a question is about files
 /// or commands, the folder of a [`Worktree`](crate::worktree::Worktree) will do as well.
 /// What a window asks begins in the order in which it asks, but the replies come in any order.
@@ -174,10 +162,7 @@ pub enum Ask {
   },
 
   /// Takes the place of all that was there.
-  Remember {
-    value: Value,
-    behind_commands: Vec<BehindCommand>,
-  },
+  Remember(Value),
   Remembered,
 
   /// `None` also while the window is minimized or another program is in front. Holds until the window says something else or

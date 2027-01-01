@@ -4,11 +4,10 @@ use lurq::core::Signal;
 use simpleharness_link::commands::{Command, Offered};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_ui::signals::until;
-use tokio::runtime::Handle;
 
 use super::picked;
 use crate::desk::Desk;
-use crate::known::{Known, OpenChat};
+use crate::known::OpenChat;
 use crate::story::Key;
 
 #[derive(Default)]
@@ -69,18 +68,9 @@ impl Skills {
   pub fn is_asked(&self) -> bool {
     self.is_asked
   }
-
-  /// `None` if nobody can say yet what is offered there.
-  pub fn in_folder(&self, folder: Option<&String>) -> Option<&Arc<[Skill]>> {
-    (self.project.as_ref() == folder && self.is_told).then_some(&self.all)
-  }
 }
 
 pub fn ask(desk: &Desk, chat: &OpenChat, only_if_unknown: bool) {
-  ask_on(&desk.known, desk.runtime(), chat, only_if_unknown);
-}
-
-pub fn ask_on(known: &Known, runtime: &Handle, chat: &OpenChat, only_if_unknown: bool) {
   let Some(project) = chat.works_in_untracked() else {
     return;
   };
@@ -96,14 +86,13 @@ pub fn ask_on(known: &Known, runtime: &Handle, chat: &OpenChat, only_if_unknown:
     }
     skills.is_asked = true;
   });
-  let (known, chat) = (known.clone(), chat.clone());
-  runtime.spawn(async move {
+  let (known, chat) = (desk.known.clone(), chat.clone());
+  desk.runtime().spawn(async move {
     let all: Result<Arc<[Skill]>, Refusal> = match known.ask(Ask::Commands(project.clone())).await {
       Ok(Reply::Commands(all)) => Ok(all.into_iter().map(Skill::new).collect()),
       Ok(other) => unreachable!("the runner answers what it is asked and not {other:?}"),
       Err(refusal) => Err(refusal),
     };
-    let is_told = all.is_ok();
     // The new chat can have gone into another project meanwhile.
     let is_still_in_it = |skills: &Skills| skills.project.as_ref() == Some(&project);
     if let Ok(all) = &all
@@ -125,9 +114,6 @@ pub fn ask_on(known: &Known, runtime: &Handle, chat: &OpenChat, only_if_unknown:
         Err(refusal) => skills.refused = Some(refusal),
       }
     });
-    if is_told {
-      known.has_unsent();
-    }
   });
 }
 

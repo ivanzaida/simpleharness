@@ -284,7 +284,7 @@ fn devices_window_of_another_computer_says_so_and_leaves_what_is_there_to_it() {
   }
   assert!(screen.is_there("new-command") && screen.shows("Mini PC"));
   let remembers = |ask: &messages::Ask| {
-    let is_one = matches!(ask, messages::Ask::Remember { .. } | messages::Ask::Remembered);
+    let is_one = matches!(ask, messages::Ask::Remember(_) | messages::Ask::Remembered);
     is_one.then_some(())
   };
   stage.block_on(screen.desk.known.leave());

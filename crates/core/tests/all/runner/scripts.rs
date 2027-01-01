@@ -1,5 +1,4 @@
 use std::fs;
-use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -8,7 +7,7 @@ use simpleharness_core::work::Means;
 use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply as Answer, What};
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::later::{First, When};
-use simpleharness_link::messages::{Ask, BehindCommand, Reply, Until};
+use simpleharness_link::messages::{Ask, Reply, Until};
 use simpleharness_link::question::Who;
 use simpleharness_link::scripts::{
   Allows, FaultKind, ForWindow, InFolder, Script, ScriptAnswer, ScriptAsks, ScriptEnded, ScriptFolder, ScriptNews, Want,
@@ -22,10 +21,9 @@ use super::near::{Near, near, near_in, until};
 use super::pictures::blank;
 use super::screen::{Screen, is_a_sentence, with};
 use super::waiting::{Desk, Seats, Set, set};
-use super::{means, means_with, project};
+use super::{means, project};
 use crate::room::office::{CODEX, Cast, Stage, in_time, scene};
 use crate::support::files::{junction, native};
-use crate::support::keys::MemoryKeys;
 use crate::support::project::succeeds;
 
 const COMMANDS: &str = ".simpleharness/commands";
@@ -797,60 +795,5 @@ fn runner_keeps_the_pictures_that_a_command_shows_as_long_as_the_chat() {
     screen.done(Ask::Delete(chat)).await;
     assert_eq!(picture(&screen, chat, &name).await, None);
     assert_eq!(picture(&screen, copy, &name).await, Some(expected.clone()));
-  });
-}
-
-#[test]
-fn runner_remembers_no_secret_in_a_draft_for_a_command() {
-  const VALUE: &str = "made-up/Value.4711";
-  let folder = tempfile::tempdir().unwrap();
-  let keys = Arc::new(MemoryKeys::default());
-  let means = means_with(Arc::new(Seats(Desk::new())), keys.clone());
-  near_in(folder.path(), means, async |near| {
-    let Set { one, project, .. } = set(near).await;
-    let secret = NewSecret {
-      name: "HERE".into(),
-      value: Typed::new(VALUE),
-      purpose: String::new(),
-      project: Some(project.clone()),
-    };
-    one.change(Change::AddSecret(secret)).await;
-    let remembers = async |text: &str, words: &[&str], is: &str| {
-      let value = |text: &str| json!({"unsent": {"5": text}, "folded": [project]});
-      let behind = |text_at: &str, words: Range<usize>| BehindCommand {
-        text: text_at.into(),
-        project: project.clone(),
-        words,
-      };
-      let mut behind_commands: Vec<_> = words
-        .iter()
-        .map(|words| {
-          let at = text.find(words).unwrap();
-          behind("/unsent/5", at..at + words.len())
-        })
-        .collect();
-      // Of a draft that was left out, or wrong.
-      behind_commands.extend([behind("/unsent_new", 0..4), behind("/unsent/5", 1..9000)]);
-      let remember = Ask::Remember {
-        value: value(text),
-        behind_commands,
-      };
-      one.done(remember).await;
-      let expected = Reply::Remembered(Some(value(is)));
-      assert_eq!(one.ask(Ask::Remembered).await, Ok(expected), "{text}");
-    };
-    let to_an_agent = format!("/plan Take {VALUE}");
-    keys.lock(true);
-    remembers("/deploy it now", &[" it now"], "/deploy [hidden]").await;
-    remembers(&to_an_agent, &[], &to_an_agent).await;
-    keys.lock(false);
-    remembers("/deploy it now", &[" it now"], "/deploy it now").await;
-    remembers(&to_an_agent, &[], &to_an_agent).await;
-    let begun = format!(" {}", &VALUE[..14]);
-    remembers(&format!("/deploy{begun}"), &[&begun], "/deploy [hidden]").await;
-    let (first, last) = (format!(" {VALUE} now"), format!(" to {VALUE}"));
-    let both = format!("/deploy{first}\n\nKeep {VALUE}\n\n/send{last}");
-    let is = format!("/deploy [hidden] now\n\nKeep {VALUE}\n\n/send to [hidden]");
-    remembers(&both, &[&first, &last], &is).await;
   });
 }

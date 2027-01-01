@@ -75,25 +75,16 @@ impl Secrets {
     self.all().iter().any(|secret| is_same_name(&secret.name, name))
   }
 
-  /// Also those of every project that have the name of one of this project.
-  fn of_project(&self) -> Vec<KeptSecret> {
-    let Some((settings, project)) = &self.of else {
-      return Vec::new();
-    };
-    let mut secrets = settings.now().secrets.clone();
-    secrets.retain(|secret| secret.project.as_ref().is_none_or(|its| its == project));
-    secrets
-  }
-
   /// All that a command of this project can have used, and none counts as used by it. It blocks. `known` has the keys of those
   /// that are hidden already.
   fn hide_all(&self, known: &mut HashMap<String, Secret>) -> Result<(), String> {
-    let Some((settings, _)) = &self.of else {
+    let Some((settings, project)) = &self.of else {
       return Ok(());
     };
     let mut failed = None;
-    for secret in self.of_project() {
-      if known.contains_key(&secret.key) {
+    for secret in &settings.now().secrets {
+      let is_here = secret.project.as_ref().is_none_or(|its| its == project);
+      if !is_here || known.contains_key(&secret.key) {
         continue;
       }
       match settings.value_of(&secret.id) {
@@ -227,10 +218,6 @@ impl Covers {
       }
     }
     Ok(())
-  }
-
-  pub fn has_none(&self) -> bool {
-    self.secrets.of_project().is_empty()
   }
 
   pub async fn cover(self: &Arc<Self>) -> Result<Cover, String> {

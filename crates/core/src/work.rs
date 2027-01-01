@@ -81,7 +81,6 @@ mod reply_picture;
 pub use reply_picture::decode_picture;
 pub mod crashes;
 mod daily;
-mod drafts;
 mod gate;
 mod mover;
 mod refusal;
@@ -906,11 +905,7 @@ impl Work {
       }
       Ask::TakeBackScript { project, name } => project::take_back(&self.parts, project, &name).await?,
 
-      Ask::Remember {
-        mut value,
-        behind_commands,
-      } => {
-        self.hide_behind_commands(&mut value, behind_commands).await;
+      Ask::Remember(value) => {
         let json = value.to_string();
         if json.len() > MOST_OF_THE_WINDOW {
           return Err(refused(told!("window.too_much_to_remember")));

@@ -2,7 +2,7 @@ mod accounts;
 mod at_once;
 mod chats;
 mod connection;
-pub mod remembered;
+mod remembered;
 mod sending;
 
 use std::sync::Arc;

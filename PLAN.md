@@ -1275,7 +1275,7 @@ and its helpers is on the page `Worktrees and Helpers`.
   sent, and it says why. A helper that waits for its place gets its task without those that were added meanwhile. What the person writes
   goes to the agent that they write to as it is, but not to another one that tries it again, and the chat shows and keeps it as they
   wrote it. What they write after a command of their own in JavaScript goes to the command as it is, and stands in the chat and its title
-  with `[hidden]`, as does what is kept of it before it is sent; if the secrets cannot be read, or the text still has `[hidden]` in it, the command does not begin and says why.
+  with `[hidden]`; if the secrets cannot be read, or the text still has `[hidden]` in it, the command does not begin and says why.
 - What an agent or a helper writes itself, its text, its thoughts, a task, a question or a plan, stands in the chat with `[hidden]` for each
   of these secrets, and is saved so. While it writes, the end of its text waits only as long as a secret could begin there. If a secret
   cannot be read, the text is shown without hiding that one, and the log says so.

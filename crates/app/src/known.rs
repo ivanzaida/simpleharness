@@ -17,8 +17,8 @@ pub use worktrees::{Again, Choice, makes_worktree};
 
 use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::iter::{once, successors};
-use std::ops::{Deref, Range};
+use std::iter::successors;
+use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
@@ -54,7 +54,6 @@ use tokio_util::task::{AbortOnDropHandle, TaskTracker};
 
 use crate::chat::attached::Kept;
 use crate::chat::message_box::through::PlaceAmongSent;
-use crate::chat::slash::{Starts, starts};
 use crate::known::usage::UsedUp;
 use crate::outside::Outside;
 use crate::place::{ChatHere, Place, Places, Side};
@@ -829,71 +828,6 @@ pub struct Draft {
   pub left_at: Signal<Option<usize>>,
 }
 
-/// `None` if there is nothing to put there, or it is there already.
-fn put_before(text: &str, behind: &str) -> Option<String> {
-  let rest = behind.strip_prefix(text.trim_end());
-  let is_there = rest.is_some_and(|rest| rest.trim().is_empty() || rest.starts_with("\n\n"));
-  if text.trim().is_empty() || is_there {
-    return None;
-  }
-  Some(match behind.trim().is_empty() {
-    true => text.to_owned(),
-    false => format!("{}\n\n{behind}", text.trim_end()),
-  })
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct OfProject {
-  pub project: String,
-  pub words: Range<usize>,
-}
-
-#[derive(Clone, Default)]
-pub struct Written {
-  pub text: String,
-  pub behind_commands: Vec<OfProject>,
-}
-
-impl From<String> for Written {
-  fn from(text: String) -> Self {
-    Self {
-      text,
-      behind_commands: Vec::new(),
-    }
-  }
-}
-
-impl Written {
-  fn begins_with(&mut self, text: &str, behind_command: Option<OfProject>) {
-    if let Some(all) = put_before(text, &self.text) {
-      match all
-        .len()
-        .checked_sub(self.text.len())
-        .filter(|_| all.ends_with(&self.text))
-      {
-        Some(moved) if !self.text.trim().is_empty() => {
-          for OfProject { words, .. } in &mut self.behind_commands {
-            *words = words.start + moved..words.end + moved;
-          }
-        }
-        _ => self.behind_commands.clear(),
-      }
-      self.text = all;
-    }
-    // Where it stood there already, that can have been as the beginning of something else.
-    if let Some(mut own) = behind_command {
-      own.words.end = own.words.end.min(text.trim_end().len());
-      if !self
-        .behind_commands
-        .iter()
-        .any(|other| other.words.start <= own.words.start)
-      {
-        self.behind_commands.push(own);
-      }
-    }
-  }
-}
-
 impl PartialEq for Draft {
   fn eq(&self, other: &Self) -> bool {
     self.text.id() == other.text.id()
@@ -939,9 +873,18 @@ impl Draft {
 
   /// A message can come twice: as somebody was editing it, and from the runner. What is there already is not added again.
   pub fn begins_with(&self, text: &str, pictures: &[Attached]) {
-    if let Some(all) = self.text.with_untracked(|behind| put_before(text, behind)) {
+    let is_there = self.text.with_untracked(|behind| {
+      let rest = behind.strip_prefix(text.trim_end());
+      rest.is_some_and(|rest| rest.trim().is_empty() || rest.starts_with("\n\n"))
+    });
+    if !text.trim().is_empty() && !is_there {
       set(&self.picked, None);
-      self.text.set(all);
+      self.text.update(|behind| {
+        *behind = match behind.trim().is_empty() {
+          true => text.to_owned(),
+          false => format!("{}\n\n{behind}", text.trim_end()),
+        };
+      });
     }
     if !pictures.is_empty() {
       self.pictures.update(|behind| {
@@ -1203,39 +1146,16 @@ impl OpenChat {
     self.listed.with_untracked(|listed| listed.as_ref().is_some_and(works))
   }
 
-  fn edited(&self) -> impl Iterator<Item = Arc<Editing>> + use<> {
-    successors(self.editing.get_untracked(), |editing| {
-      editing.stood_there_before.clone()
-    })
-  }
-
   /// Nobody else has what was taken out of its row if this window breaks off.
-  fn written(&self) -> Written {
-    let mut all = Written {
-      text: self.draft.text.get_untracked(),
-      behind_commands: self.behind_command(&self.draft).into_iter().collect(),
-    };
-    let editing = self.edited();
+  fn written(&self) -> String {
+    let all = Draft::new(self.draft.text.get_untracked(), Arc::default());
+    let editing = successors(self.editing.get_untracked(), |editing| {
+      editing.stood_there_before.clone()
+    });
     for editing in editing.filter(|editing| matches!(editing.what, Edits::Waiting { .. })) {
-      let text = editing.draft.text.get_untracked();
-      all.begins_with(&text, self.behind_command(&editing.draft));
+      all.begins_with(&editing.draft.text.get_untracked(), &[]);
     }
-    all
-  }
-
-  fn behind_command(&self, draft: &Draft) -> Option<OfProject> {
-    let (Starts::Script(words) | Starts::MaybeScript(words)) = starts(self, draft) else {
-      return None;
-    };
-    let project = self.project.get_untracked().unwrap_or_default();
-    Some(OfProject { project, words })
-  }
-
-  fn may_start_a_script(&self) -> bool {
-    let drafts = once(self.draft.clone()).chain(self.edited().map(|editing| editing.draft.clone()));
-    drafts
-      .into_iter()
-      .any(|draft| matches!(starts(self, &draft), Starts::MaybeScript(_)))
+    all.text.get_untracked()
   }
 
   pub fn changes_what_waits(&self) -> bool {

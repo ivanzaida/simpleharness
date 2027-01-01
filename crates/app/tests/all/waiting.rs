@@ -9,7 +9,6 @@ use lurq::core::Effect;
 use simpleharness::chat::attached::{Attaching, Read};
 use simpleharness::known::{OpenChat, Said};
 use simpleharness_link::chat::{Begun, Compacted, Entry, Message, Question, What};
-use simpleharness_link::commands::{Offered, Whose};
 use simpleharness_link::messages::{Ask, TakenOut, With};
 use simpleharness_link::question::ProposedPlan;
 use simpleharness_link::settings::Theme;
@@ -18,7 +17,6 @@ use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::screen::{self, STEERS};
 use tokio::sync::oneshot;
 
-use crate::known::remembered::behind_commands;
 use crate::message_box::{both, drawn, pixels};
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{self, CLAUDE, CODEX, CSV, Far, NOTES_SITE, ROUTES};
@@ -2699,31 +2697,4 @@ fn another_window_takes_it(is_refused: bool, how: &str, is_late: bool) {
   assert!(!screen.text("lines").contains(NOT_SENT), "{case}");
   let in_box = if is_refused { &*changed } else { "" };
   assert_eq!(screen.value(TEXT), in_box, "{case}");
-}
-
-#[test]
-fn waiting_message_that_is_changed_hides_no_command_from_the_runner_in_the_draft_below_it() {
-  let stage = working();
-  stage.change(|world| {
-    world.offered = vec![Offered {
-      is_script: true,
-      ..scene::skill("deploy", "", Whose::Project)
-    }];
-  });
-  let mut screen = opened(&stage);
-  two_wait(&mut screen);
-  screen.write("/deploy it now");
-  screen.settle();
-  changes(&mut screen, KEEP);
-  let project = shown(&screen).project.get_untracked().unwrap();
-  let expected = [(format!("/unsent/{CSV}"), project, " it now".to_owned())];
-  screen.until("it is remembered", |screen| {
-    screen.wait(Duration::from_secs(1));
-    let remembered = stage.asked(|ask| match ask {
-      Ask::Remember { value, .. } => value["unsent"][CSV.to_string()].as_str().map(str::to_owned),
-      _ => None,
-    });
-    remembered.last().is_some_and(|text| text.starts_with(KEEP))
-  });
-  assert_eq!(stage.asked(behind_commands).pop().unwrap(), expected);
 }
