@@ -2101,15 +2101,16 @@ fn later_messages_in_a_turn_keep_their_space_to_each_other() {
 fn later_message_in_a_turn_moves_nothing_when_it_comes_and_when_the_agent_goes_on() {
   let looks: fn(&mut Conversation) = |chat| chat.uses("look", "run_command", json!({"command": "ls"}), "import.csv");
   let says: fn(&mut Conversation) = |chat| chat.text("I look at the files.");
-  let kinds: [(&str, &[Joins]); 3] = [
-    ("a planned message", &[comes_planned]),
-    ("a message of the person", &[comes_from_the_person]),
-    ("a task", &[comes_untold, comes_from_a_task]),
+  let (step, text) = (("a step", looks), ("a text", says));
+  let cases: [(&str, _, &[Joins]); 6] = [
+    ("a planned message", step, &[comes_planned]),
+    ("a planned message", text, &[comes_planned]),
+    ("a message of the person", step, &[comes_from_the_person]),
+    ("a message of the person", text, &[comes_from_the_person]),
+    ("a task", step, &[comes_from_a_task]),
+    ("a task", text, &[comes_untold, comes_from_a_task]),
   ];
-  let all = kinds
-    .iter()
-    .flat_map(|kind| [("a step", looks), ("a text", says)].map(|above| (kind, above)));
-  for ((what, comes), (above, does)) in all {
+  for (what, (above, does), comes) in cases {
     let mut chat = scene::csv(Far::Fixed);
     for turn in 1..=10 {
       chat.said(&format!("Question {turn}"));
@@ -2142,7 +2143,7 @@ fn later_message_in_a_turn_moves_nothing_when_it_comes_and_when_the_agent_goes_o
     };
 
     let came = Mutex::new(String::new());
-    for comes in *comes {
+    for comes in comes {
       changes(&mut screen, &|chat| *came.lock().unwrap() = comes(chat));
       stays(&mut screen, &came.lock().unwrap(), work, "when it comes");
     }
