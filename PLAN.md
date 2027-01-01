@@ -487,7 +487,7 @@ movement stays where it is.
 | `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, a chat that has made some beside it and deleting that, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
 | `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, the menu of a chat with renaming and deleting, its settings, two screens in the light theme; choosing agent, model, effort, mode, project and computer; several questions, an answer of your own, a plan sent back, an approval put away; opened steps, messages that wait, a turn that failed, stopped or met a limit, a computer that is offline, pictures, code in a reply; the search, no chats yet and chats of two computers |
 | `Relay` | the relay, see "Relay": on the phone who works on what, a chat to look at, a notice, and what comes later; in the settings the page `Devices`, connecting to a relay and setting one up, adding and removing a device |
-| `Another Computer` | working on another computer, see "On another computer": projects of two computers in one list, choosing where a chat works, choosing and cloning a folder there, a chat there and the same one seen at that computer, a computer that is away or has an older version, a relay that doesn't answer, the agents of two computers |
+| `Another Computer` | working on another computer, see "On another computer": projects of two computers in one list, choosing where a chat works, choosing and cloning a folder there, a chat there and the same one seen at that computer, a computer that is away or has an older version, a relay that doesn't answer, the agents, the usage and the MCP servers of two computers, also with one of them offline |
 
 The screens are built from references to `Components`, and those take every colour, size and distance from the variables
 shown on `Foundations`. In the code the variables become one lurq theme, and each component one lurq component of the same
@@ -1682,6 +1682,10 @@ that they belong to. The two meet over the relay.
 - **"Add project"** asks from which computer as soon as there are two. One that is offline is dimmed there.
 - **Settings:** Agents, Usage and MCP servers have a part for each computer, one below the other. General holds for all of them. What
   belongs to one PC alone, such as where the app data lies, is that of the PC at which you sit.
+  - "Add account" and "Add server" stand beside the name of the computer that gets it. "Refresh" asks all of them, and below each part
+    stands how old its numbers are. The built-in tools are the same everywhere and stand once.
+  - Of a computer that is offline stays what was known, dimmed, with "Offline since 14:20" beside its name. If it was away since the window
+    was opened, a line says that its part shows once it is back.
 - **Notices** of all computers come on the PC at which you sit.
 - **At the other computer itself** the person installs the app as on any PC. Opened there, its window shows the same chats: what you
   send from your PC appears there at once, and an approval can be given at either. Under the pointer a message that came from
