@@ -15,6 +15,7 @@ use lurq::ui::{ButtonPart, ButtonSize, Recipe};
 use super::choices::Choice;
 use super::{ALL, in_one_line, line};
 use crate::controls::{Tipped, focus, icon_button, plain, symbol, tip};
+use crate::dot::Dot;
 use crate::i18n::Words;
 use crate::keys::{Keys, Stroke};
 use crate::menu::{Handle, item, menu};
@@ -24,6 +25,8 @@ use crate::theme::{Radius, Shade, Space, Type, height};
 
 const WIDEST: f32 = 160.0;
 const SYMBOL: f32 = 14.0;
+const ABOVE_THE_SYMBOL: f32 = (height::ROW - SYMBOL) / 2.0;
+const IN_MENU: f32 = 16.0;
 const CROSS: f32 = 14.0;
 const AROUND_THE_NAME: f32 = 4.0 * Space::Sm.px() + SYMBOL + CROSS;
 const BUTTON: f32 = height::ROW;
@@ -39,6 +42,7 @@ pub struct Tab {
   pub whole: Option<Arc<str>>,
   /// Else it goes on to the chat, and allows what waits there.
   pub keeps_ctrl_enter: bool,
+  pub dot: Option<Dot>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -193,23 +197,32 @@ impl Component for Drawn {
       }
       false => {
         let label = words.t_count("pane.tabs.more", hidden.len());
+        let dot = hidden.iter().filter_map(|at| tabs[*at].dot).min();
+        let rules = Recipe::new().describe("a11y_name", label.clone());
+        let rules = match dot {
+          Some(dot) => rules.describe("a11y_description", words.t(dot.says())),
+          None => rules,
+        };
+        let arrows = symbol("chevrons-right").size(IconSize::Sm);
         let button = plain(&words.number(hidden.len()))
           .size(ButtonSize::Sm)
-          .leading(symbol("chevrons-right").size(IconSize::Sm))
+          .leading(arrows)
           .style(ButtonPart::Root, |root| root.padding_x(Space::Xs))
           .style(ButtonPart::Label, |label| label.typography(Type::Label))
-          .rules(&Recipe::new().describe("a11y_name", label.clone()))
+          .rules(&rules)
           .tooltip(tip(&label));
         let button = self.more.on(button).id(format!("more-{id}")).mount(ctx);
-        let button = Row::new().flex_shrink(0.0).child(button);
+        let dot = dot.map(|dot| dot.over_symbol((Space::Xs.px(), ABOVE_THE_SYMBOL), SYMBOL));
+        let button = Row::new().flex_shrink(0.0).child(button).with_children(dot);
         Some(tells_where_the_focus_is(button, &self.focus_is_in, &THE_OTHERS.into()).key("others"))
       }
     };
     let lines = hidden.iter().map(|at| {
       let (tab, on_press) = (&tabs[*at], on_press.clone());
+      let dot = tab.dot.map(|dot| dot.over_symbol((0.0, 0.0), IN_MENU));
       let key = tab.key.clone();
       item(&names[*at])
-        .leading(symbol(tab.symbol))
+        .leading(Row::new().child(symbol(tab.symbol)).with_children(dot))
         .id(format!("hidden-{key}"))
         .on_select(move || on_press(Press::Front(key.clone())))
     });
@@ -330,13 +343,15 @@ impl Component for OneTab {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Shown {
-      tab: Tab {
-        key,
-        symbol: sign,
-        whole,
-        keeps_ctrl_enter,
-        ..
-      },
+      tab:
+        Tab {
+          key,
+          symbol: sign,
+          whole,
+          keeps_ctrl_enter,
+          dot,
+          ..
+        },
       name,
       is_front,
       place,
@@ -417,6 +432,12 @@ impl Component for OneTab {
     let tab = match is_front {
       true => tab.background(Shade::Raised2),
       false => tab,
+    };
+    let tab = match dot {
+      Some(dot) => tab
+        .describe("a11y_description", words.t(dot.says()))
+        .child(dot.over_symbol((0.0, ABOVE_THE_SYMBOL), SYMBOL)),
+      None => tab,
     };
     let tab: Element = match whole {
       Some(whole) => {

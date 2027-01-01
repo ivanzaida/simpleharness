@@ -5,6 +5,7 @@ use lurq::app::events::MouseButton;
 use lurq::components::Column;
 use lurq::core::Signal;
 use simpleharness_link::changes::Lines;
+use simpleharness_ui::dot::Dot;
 use simpleharness_ui::pane::{Choice, Choices, PaneTabs, Press, Tab, framed};
 
 use crate::support::Screen;
@@ -38,6 +39,7 @@ fn tab(at: usize) -> Tab {
     name: NAMES[at].into(),
     whole: None,
     keeps_ctrl_enter: false,
+    dot: None,
   }
 }
 
@@ -122,6 +124,49 @@ fn pane_tabs_have_the_measures_of_the_drawing() {
   assert_eq!(of("close-pane"), (484.0, 8.0, 28.0, 28.0));
   let cross = of("close-0");
   assert_eq!((cross.0, cross.2), (tab.0 + tab.2 - 22.0, 14.0));
+}
+
+fn with_dots(tabs: &PaneTabs, dots: &[(usize, Dot)]) -> PaneTabs {
+  let dotted = |tab: &Tab| Tab {
+    dot: dots
+      .iter()
+      .find(|(at, _)| at.to_string() == *tab.key)
+      .map(|(_, dot)| *dot),
+    ..tab.clone()
+  };
+  PaneTabs {
+    tabs: tabs.tabs.iter().map(dotted).collect(),
+    ..tabs.clone()
+  }
+}
+
+fn dots(screen: &Screen) -> Vec<(f32, f32)> {
+  let painted = screen.painted().into_iter();
+  let dots = painted.filter(|quad| (quad.width, quad.height) == (7.0, 7.0));
+  dots.map(|quad| (quad.x, quad.y)).collect()
+}
+
+#[test]
+fn pane_tabs_have_a_dot_for_what_waits_behind() {
+  let all = of(&[0, 1, 2, 3, 4, 5], 0, &hears().1);
+  let now = Signal::new(with_dots(&all, &[(1, Dot::New)]));
+  let mut screen = shows(520, &now);
+  let tab = screen.bounds("tab-1");
+  assert_eq!(dots(&screen), [(tab.x + 18.0, tab.y + 4.0)]);
+  let mut says = |dotted: &[(usize, Dot)], id: &str| {
+    now.set(with_dots(&all, dotted));
+    screen.settle();
+    let of_the_arrows = screen.bounds(id);
+    (
+      screen.said(id, "a11y_description"),
+      dots(&screen) == [(of_the_arrows.x + 14.0, of_the_arrows.y + 4.0)],
+    )
+  };
+  let (needs, new) = ((4, Dot::Needs), (5, Dot::New));
+  assert_eq!(says(&[new], "more-pane"), (Some("New".to_owned()), true));
+  assert_eq!(says(&[new, needs], "more-pane"), (Some("Needs you".to_owned()), true));
+  assert_eq!(says(&[], "more-pane"), (Some("3 more tabs".to_owned()), false));
+  assert_eq!(dots(&screen), []);
 }
 
 #[test]

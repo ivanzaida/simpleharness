@@ -13,6 +13,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::browser::Who;
+use simpleharness_ui::dot::Dot;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::pane::{Choices, PaneTabs, Press, Tab, framed};
 use simpleharness_ui::words::split_path;
@@ -141,7 +142,15 @@ impl Panes {
     let mut tabs = Vec::new();
     for pane in opened.tabs.iter() {
       match pane {
-        Pane::Browser => tabs.extend(self.pages.tabs().get().iter().map(|page| tab_of_page(words, page))),
+        Pane::Browser => {
+          let front = (opened.front() == Some(pane)).then(|| self.pages.front().get());
+          let pages = self.pages.tabs().get();
+          tabs.extend(pages.iter().map(|page| tab_of_page(words, page, front)));
+        }
+        Pane::Proposed { .. } => tabs.push(Tab {
+          dot: opened.has_an_unseen_change.then_some(Dot::Needs),
+          ..tab(words, chat, pane)
+        }),
         _ => tabs.push(tab(words, chat, pane)),
       }
     }
@@ -230,6 +239,7 @@ fn tab(words: &Words, chat: &OpenChat, pane: &Pane) -> Tab {
     name,
     whole,
     keeps_ctrl_enter: false,
+    dot: None,
   }
 }
 
@@ -243,7 +253,7 @@ fn page_of(key: &str) -> Option<u64> {
   key.strip_prefix(PAGE)?.parse().ok()
 }
 
-fn tab_of_page(words: &Words, tab: &pages::Tab) -> Tab {
+fn tab_of_page(words: &Words, tab: &pages::Tab, front: Option<u64>) -> Tab {
   let page = tab.page.as_deref();
   let name = page.and_then(|page| name_of(&page.title().get(), &page.address().get()));
   Tab {
@@ -252,6 +262,7 @@ fn tab_of_page(words: &Words, tab: &pages::Tab) -> Tab {
     name: name.unwrap_or_else(|| words.t("browser.new_page")),
     whole: None,
     keeps_ctrl_enter: true,
+    dot: (tab.is_new && front != Some(tab.number)).then_some(Dot::New),
   }
 }
 

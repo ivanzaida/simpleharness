@@ -574,10 +574,10 @@ fn frame_lays_a_pane_over_the_chat_and_a_proposed_change_over_the_lines() {
 
   opens(&mut screen);
   let change = sliding::wants_to_edit(&stage);
-  screen.until("the change is there", |screen| screen.desk.side.is_open(&change));
-  let tabs = side.opened().get_untracked().tabs;
-  let proposed = tabs.iter().find(|tab| matches!(tab, Pane::Proposed { .. }));
-  side.goes_to(proposed.expect("a change is proposed").clone());
+  screen.until("the change is there", |screen| screen.is_there("tab-proposed"));
+  assert!(side.is_open(&CHANGES), "it waits behind");
+  screen.picture("frame-pane-over-with-a-change-behind");
+  side.goes_to(change);
   screen.settle();
   let (pane, lines) = (screen.bounds("place-of-panes"), lines(&mut screen));
   assert_eq!((pane.y, pane.height), (lines.y, lines.height));

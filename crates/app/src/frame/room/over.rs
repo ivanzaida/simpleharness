@@ -73,8 +73,9 @@ impl Component for PlaceOfPanes {
       }
     };
     let place = place.with_children(closes);
+    // As deep as the other one, or a question would mount the pane anew, and the keyboard would leave it.
     match self.layout.panes_cover_the_box() {
-      true => at_the_right(place).padding_bottom(GAP),
+      true => layer().child(at_the_right(place).padding_bottom(GAP)),
       false => over_the_lines(&self.layout, at_the_right(place)),
     }
   }
