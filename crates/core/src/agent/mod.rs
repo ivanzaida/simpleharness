@@ -20,7 +20,7 @@ use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::event::{End, Event, Step};
+use crate::event::{End, Event, Step, SumsUp};
 use crate::hands::Largest;
 use crate::process::ProcessError;
 use crate::secret::Secret;
@@ -450,6 +450,7 @@ impl Mail {
 }
 
 pub struct Steps {
+  tools: Arc<dyn Toolbox>,
   events: mpsc::Sender<Event>,
   renewed: Option<Box<Renewed>>,
   mail: Mail,
@@ -460,6 +461,9 @@ type Renewed = dyn Fn(UsedLimit) + Send + Sync;
 
 impl Steps {
   pub async fn send(&self, step: Step) {
+    if matches!(step, Step::SumsUp(SumsUp::Done)) {
+      self.tools.context_changed();
+    }
     let _ = self.events.send(Event::Step(step)).await;
   }
 
@@ -545,6 +549,7 @@ pub fn start_with_mail(
   let (events, received) = mpsc::channel(64);
   let (last_looks, mut to_look) = mpsc::unbounded_channel();
   let steps = Steps {
+    tools: turn.tools.clone(),
     events: events.clone(),
     renewed: None,
     mail,

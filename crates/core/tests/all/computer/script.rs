@@ -515,6 +515,16 @@ fn computer_counts_a_point_in_the_last_picture_that_was_in_an_answer() {
   );
   hands.says(&format!("{WINDOW} win.click([10, 10])"));
 
+  for action in ["win.click([10, 10])", "win.drag([10, 10], [12, 12])"] {
+    hands.says(&format!("{WINDOW} show(win.look({{ picture: true }}))"));
+    assert!(hands.says(&detail).contains("30 x 20"));
+    hands.view_context += 1;
+    let count = world.done().len();
+    let why = hands.fails(&format!("{WINDOW} {action}"));
+    assert!(why.contains("You have seen no picture"), "{why}");
+    assert_eq!(world.done().len(), count);
+  }
+
   let mut hands = Hands::seeing(&world);
   assert!(
     hands
@@ -1532,6 +1542,8 @@ fn computer_shortens_only_looks_the_agent_has_seen() {
     end.text
   );
   assert_eq!(end.pictures.len(), 1);
+  hands.view_context += 1;
+  assert_eq!(hands.says(LOOK), first);
   assert_eq!(
     hands.says(&format!("{WINDOW} return win.look().includes('Item 49')")),
     "true"

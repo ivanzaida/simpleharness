@@ -90,7 +90,9 @@ does goes through the same check as a call of any other tool.
   Ask for another overview to see the whole window again.
 - **Older pictures.** When simpleharness talks directly to a chat API that accepts pictures, it keeps all screenshots in
   the conversation, even after you resume it. When the chat needs room, a summary replaces the older messages and their
-  pictures. Other clients manage their own history.
+  pictures. If a server refuses a request, a retry can omit pictures. Other clients manage their own history.
+  After a rewind, a summary or a retry that drops part of the context, the next look shows the controls again.
+  The agent needs a fresh picture before using a point or asking for a detail.
 
 ## What you see of it
 

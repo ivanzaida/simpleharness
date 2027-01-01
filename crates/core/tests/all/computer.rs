@@ -27,6 +27,7 @@ const LARGEST: Largest = Largest {
 
 struct Hands {
   scripts: Scripts,
+  view_context: u64,
   listening: Rc<Listening>,
   who: Who,
   sees: Option<Largest>,
@@ -38,6 +39,7 @@ impl Hands {
   fn new(world: &MadeUp) -> Self {
     Self {
       scripts: Scripts::new(Box::new(world.clone())),
+      view_context: 0,
       listening: Rc::default(),
       who: who("tester"),
       sees: None,
@@ -61,6 +63,7 @@ impl Hands {
   fn does_in(&mut self, call: &Call, work: Work) -> End {
     let run = Run {
       who: self.who.clone(),
+      view_context: self.view_context,
       work,
       limit: self.limit,
       sees: self.sees,

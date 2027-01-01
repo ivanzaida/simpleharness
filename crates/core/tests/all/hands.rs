@@ -170,6 +170,7 @@ impl Hands {
 fn run(script: &str) -> Run {
   Run {
     who: tester(),
+    view_context: 0,
     work: Work::Script(script.into()),
     limit: MINUTE,
     sees: Some(LARGEST),
@@ -501,6 +502,7 @@ fn hands_say_the_same_after_a_way_through_json() {
         ..tester()
       },
       work: Work::List(vec![json!({"do": "press", "control": 12})]),
+      view_context: 42,
       limit: Duration::from_millis(1500),
       sees: None,
       memory: Value::Null,

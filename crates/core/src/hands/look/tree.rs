@@ -197,7 +197,7 @@ impl Node {
   }
 
   pub(super) fn actions(&self) -> &'static str {
-    if self.states_but_for_the_focus().split(", ").next() == Some("disabled") {
+    if self.is_password || self.states_but_for_the_focus().split(", ").next() == Some("disabled") {
       return "";
     }
     let press = self
@@ -1266,6 +1266,7 @@ pub mod tests {
       ("  ", UIA_TextControlTypeId, "secret"),
     ]);
     raws[1].is_password = true;
+    raws[1].offers = vec![Offer::Set];
     raws[1].value = Some("secret".into());
     let tree = tree(raws, &mut Controls::default());
     assert_eq!(lines(&tree), ["1 window \"Notes\"", "  2 field \"Word\" (password)"]);

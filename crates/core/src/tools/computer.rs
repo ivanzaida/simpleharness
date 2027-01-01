@@ -303,8 +303,9 @@ impl Tool for UseComputer {
       }
     };
     let seconds = timeout.map_or(SECONDS, NonZeroUsize::get).min(MOST_SECONDS);
-    let run = Run {
+    let mut run = Run {
       who: call.who.clone(),
+      view_context: 0,
       work,
       limit: Duration::from_secs(seconds as u64),
       sees: self.sees,
@@ -316,7 +317,10 @@ impl Tool for UseComputer {
     Ok(Plan {
       // Each app is asked for when the script comes to it.
       needs: Vec::new(),
-      act: Act::asking(async move |asks| chat.play(run, actions, asks, switched_off).await),
+      act: Act::asking(async move |asks| {
+        run.view_context = asks.view_context();
+        chat.play(run, actions, asks, switched_off).await
+      }),
     })
   }
 }

@@ -12,6 +12,7 @@ const LONGEST_START: Duration = Duration::from_secs(5 * 60);
 pub struct Kept {
   pub look: Option<Box<dyn Look>>,
   pub last_picture: Option<(Mark, Picture)>,
+  view_context: u64,
   known: Vec<Known>,
   starting: Vec<(Program, Instant)>,
 }
@@ -54,6 +55,14 @@ pub struct Framed {
 }
 
 impl Kept {
+  pub fn in_context(&mut self, context: u64) {
+    if context != self.view_context {
+      self.view_context = context;
+      self.known.clear();
+      self.last_picture = None;
+    }
+  }
+
   pub fn marks(&self) -> impl Iterator<Item = Mark> {
     self.known.iter().flat_map(|known| {
       let picture = known.picture.map(|framed| framed.mark);

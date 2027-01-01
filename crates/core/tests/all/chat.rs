@@ -45,6 +45,7 @@ struct Desk {
   answers: Mutex<VecDeque<ToolAnswer>>,
   calls: Mutex<Vec<(String, ToolCall)>>,
   busy: Mutex<bool>,
+  context_changes: Mutex<usize>,
 }
 
 impl Desk {
@@ -61,6 +62,10 @@ impl Desk {
 }
 
 impl Toolbox for Desk {
+  fn context_changed(&self) {
+    *self.context_changes.lock().unwrap() += 1;
+  }
+
   fn definitions(&self) -> Vec<ToolDefinition> {
     vec![ToolDefinition {
       name: "read_file".into(),
@@ -2088,8 +2093,9 @@ async fn chat_keeps_the_computer_screenshots_in_the_same_prefix_even_after_resum
     ..ToolAnswer::ok("Window")
   }));
   let api = || kept.api_of_next_runner(&model.url).with_sight(true);
-  let (steps, end) = finish(api(), turn("Look.", desk, None)).await;
+  let (steps, end) = finish(api(), turn("Look.", desk.clone(), None)).await;
   assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(*desk.context_changes.lock().unwrap(), 0);
   let again = turn("Again.", Desk::with([]), Some(&session(&steps)));
   let (_, end) = finish(api(), again).await;
   assert!(matches!(end, End::Done), "{end:?}");

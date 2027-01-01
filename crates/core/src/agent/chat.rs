@@ -303,6 +303,8 @@ impl ChatApi {
       if tried.contains(&less) {
         continue;
       }
+      // A retry can remove the very picture in which the next call counts its points.
+      talk.steps.tools.context_changed();
       talk.session.put(less.clone());
       tried.push(less);
       tracing::info!(
