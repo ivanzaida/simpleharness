@@ -590,7 +590,7 @@ fn parts_your_message_shows_a_link_on_its_last_line_whole() {
       assert_eq!(screen.sticks_out_of("message"), [""; 0], "{text}");
     }
   }
-  for (folders, lines) in [(1, 1), (10, 2), (18, 3)] {
+  for (folders, lines) in [(1, 1), (5, 2), (10, 3)] {
     let link = format!("https://example.com/{}winter", "timetables/".repeat(folders));
     let mut screen = naming(&format!("Look at this.\n{link}"), &Pressed::default());
     let message = screen.bounds("message");
@@ -601,7 +601,10 @@ fn parts_your_message_shows_a_link_on_its_last_line_whole() {
     for (at, id) in parts.iter().enumerate() {
       let part = screen.bounds(id);
       let top = text + (1 + at) as f32 * line;
-      assert!(part.y >= top - 0.5 && part.y + part.height <= top + line + 0.5, "{id}: {part:?} in {message:?}");
+      assert!(
+        part.y >= top - 0.5 && part.y + part.height <= top + line + 0.5,
+        "{id}: {part:?} in {message:?}"
+      );
     }
     assert!(!screen.is_there(&format!("message-page-0-part-{lines}")), "{link}");
   }
