@@ -23,6 +23,7 @@ use crate::outside::Outside;
 use crate::place::{Dialog, Dialogs, Pane, Place, Places, Side};
 use crate::projects;
 use crate::settings::choice::Choices;
+use crate::side::terminal::Terminals;
 use crate::way::Computer;
 use crate::web::Web;
 use crate::web::pages::Pages;
@@ -50,6 +51,7 @@ pub struct Inner {
   pub keys: Keys,
   pub outside: Arc<dyn Outside>,
   pub pages: Pages,
+  pub terminals: Terminals,
   pub window: WindowHandle,
   /// Of the projects in its settings, and the same while anything else in there changes.
   pub folders: Memo<Arc<[String]>>,
@@ -212,6 +214,7 @@ impl Desk {
     let wanted = Signal::new(None);
     let opened = opens_what_is_wanted(known.clone(), places.clone(), wanted.clone());
     let pages = Pages::new(web, &known, (&side, &places), &keys, clock.clone(), runtime.clone());
+    let terminals = Terminals::new(&known, (&side, &places), &keys, clock.clone(), runtime.clone());
     let folders = {
       let settings = known.settings().clone();
       Memo::new(move || {
@@ -235,6 +238,7 @@ impl Desk {
       clock,
       outside,
       pages,
+      terminals,
       window,
       folders,
       wanted,

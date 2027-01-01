@@ -29,6 +29,7 @@ use crate::place::{OpenTabs, Pane};
 use crate::side::browser::{Browser, KeysOfPane, name_of, who_is_in};
 use crate::side::changes::{Changes, Proposed, title_of};
 use crate::side::file::File;
+use crate::side::terminal::TerminalOfChat;
 use crate::web::pages::{self, OfChat};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -42,6 +43,7 @@ pub struct Panes {
   desk: Desk,
   pages: Arc<OfChat>,
   keys_of_pages: KeysOfPane,
+  keys_of_terminal: KeysOfPane,
   layout: Option<Layout>,
   focus: FocusHandle,
   way_in: ElementRef,
@@ -80,13 +82,17 @@ impl Component for Panes {
     };
     Self {
       pages: desk.pages.of(&chat),
-      keys_of_pages: KeysOfPane::new(&desk, &chat),
+      keys_of_pages: KeysOfPane::new(&desk, desk.pages.of(&chat)),
+      keys_of_terminal: KeysOfPane::new(&desk, desk.terminals.of(&chat)),
       layout: ctx.use_context::<Layout>(),
       focus: ctx.focus_handle(),
       way_in: ElementRef::new(),
       stood: Ref::new(None),
       kept: Ref::new(HashSet::new()),
-      can_open: ctx.memo(move || CanOpen::now(&chat)),
+      can_open: {
+        let known = desk.known.clone();
+        ctx.memo(move || CanOpen::now(&known, &chat))
+      },
       adds: {
         let on_press = on_press.clone();
         Arc::new(move |key| on_press(Press::Add(key)))
@@ -132,6 +138,7 @@ impl Component for Panes {
       .child(framed(tabs, holds));
     match front {
       Some(Pane::Browser) => self.keys_of_pages.on(pane),
+      Some(Pane::Terminal) => self.keys_of_terminal.on(pane),
       _ => pane,
     }
   }
@@ -149,6 +156,10 @@ impl Panes {
         }
         Pane::Proposed { .. } => tabs.push(Tab {
           dot: opened.has_an_unseen_change.then_some(Dot::Needs),
+          ..tab(words, chat, pane)
+        }),
+        Pane::Tasks { .. } => tabs.push(Tab {
+          dot: opened.has_a_new_task.then_some(Dot::New),
           ..tab(words, chat, pane)
         }),
         _ => tabs.push(tab(words, chat, pane)),
@@ -218,6 +229,7 @@ fn mount(ctx: &mut Ctx, key: &str, props: OnePaneProps, is_front: bool) -> Eleme
     Pane::File { .. } => ctx.mount_keyed_offstage::<File>(key, props, is_front),
     Pane::Helpers { .. } | Pane::Tasks { .. } => ctx.mount_keyed_offstage::<Works>(key, props, is_front),
     Pane::Browser => ctx.mount_keyed::<Browser>(key, props),
+    Pane::Terminal => ctx.mount_keyed_offstage::<TerminalOfChat>(key, props, is_front),
   }
 }
 
@@ -231,6 +243,7 @@ fn tab(words: &Words, chat: &OpenChat, pane: &Pane) -> Tab {
     }
     Pane::Helpers { .. } => ("bot", words.t("panes.helpers"), None),
     Pane::Tasks { .. } => ("square-terminal", words.t("panes.background_tasks"), None),
+    Pane::Terminal => ("terminal", words.t("panes.terminal"), None),
     Pane::Browser => unreachable!("each page has a tab of its own"),
   };
   Tab {
@@ -238,7 +251,7 @@ fn tab(words: &Words, chat: &OpenChat, pane: &Pane) -> Tab {
     symbol,
     name,
     whole,
-    keeps_ctrl_enter: false,
+    keeps_ctrl_enter: *pane == Pane::Terminal,
     dot: None,
   }
 }
@@ -277,7 +290,11 @@ fn does(desk: &Desk, chat: &OpenChat, press: Press) {
         side.goes_to(Pane::Browser);
         desk.pages.of(chat).leads_the_keyboard_back();
       } else if let Some(pane) = of(&key) {
+        let is_terminal = pane == Pane::Terminal;
         side.goes_to(pane);
+        if is_terminal {
+          desk.terminals.leads_the_keyboard_into(chat);
+        }
       }
     }
     Press::Add(key) => {
@@ -287,6 +304,7 @@ fn does(desk: &Desk, chat: &OpenChat, press: Press) {
       match pane {
         Pane::Browser if opened.shown() == Some(&Pane::Browser) => desk.pages.add(chat),
         Pane::Browser => desk.pages.show(chat),
+        Pane::Terminal => desk.terminals.opens(chat),
         _ => {}
       }
       side.open(pane);
@@ -298,6 +316,10 @@ fn does(desk: &Desk, chat: &OpenChat, press: Press) {
           return;
         }
       } else if let Some(pane) = of(&key) {
+        if pane == Pane::Terminal {
+          desk.terminals.closes(chat);
+          return;
+        }
         side.close(&pane);
       }
       if !side.opened().get_untracked().is_open {

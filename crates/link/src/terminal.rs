@@ -15,6 +15,21 @@ pub struct Size {
   pub rows: u16,
 }
 
+impl Size {
+  /// More than any screen has. Each of the [`KEPT_LINES`] takes memory for every column.
+  pub const MOST: Self = Self {
+    columns: 1000,
+    rows: 500,
+  };
+
+  pub fn within_a_screen(self) -> Self {
+    Self {
+      columns: self.columns.clamp(1, Self::MOST.columns),
+      rows: self.rows.clamp(1, Self::MOST.rows),
+    }
+  }
+}
+
 /// With the number of a terminal that the chat no longer has, the answer is [`Answer::Gone`] and nothing happens: so a key never
 /// reaches a shell that has come since.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,6 +134,16 @@ pub struct Terminal {
   pub folder: String,
   pub shell: Shell,
   pub types: Types,
+}
+
+impl Terminal {
+  pub fn running(&self) -> u32 {
+    match &self.shell {
+      Shell::Works(Runs::Programs(running)) => running.programs,
+      Shell::Works(Runs::Unknown) => 1,
+      _ => 0,
+    }
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

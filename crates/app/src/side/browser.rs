@@ -27,7 +27,7 @@ use crate::known::{OpenChat, lock};
 use crate::place::Places;
 use crate::side::panes::OnePaneProps;
 use crate::web::agent::hands::Hands;
-use crate::web::keyboard::Part;
+use crate::web::keyboard::{Keyboard, Part};
 use crate::web::pages::{OfChat, SignInLasts, Tab};
 use crate::web::{Missing, Page, Stands};
 
@@ -166,17 +166,27 @@ impl Component for Browser {
   }
 }
 
+pub trait HasKeyboard: Send + Sync {
+  fn keyboard(&self) -> &Keyboard;
+}
+
+impl HasKeyboard for OfChat {
+  fn keyboard(&self) -> &Keyboard {
+    self.keyboard()
+  }
+}
+
 pub struct KeysOfPane {
-  of: Arc<OfChat>,
+  of: Arc<dyn HasKeyboard>,
   places: Places,
   keys: Keys,
   is_in: Arc<AtomicBool>,
 }
 
 impl KeysOfPane {
-  pub fn new(desk: &Desk, chat: &OpenChat) -> Self {
+  pub fn new(desk: &Desk, of: Arc<dyn HasKeyboard>) -> Self {
     Self {
-      of: desk.pages.of(chat),
+      of,
       places: desk.places.clone(),
       keys: desk.keys.clone(),
       is_in: Arc::default(),

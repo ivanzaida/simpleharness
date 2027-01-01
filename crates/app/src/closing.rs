@@ -99,7 +99,7 @@ impl GoesOn {
     let (mut have_planned, mut is_asked_about) = (0, false);
     let goes_on = chats.iter().filter_map(|shown| {
       let (chat, project) = (&shown.chat, settings.project(&shown.chat.project));
-      let busy = Busy::of(shown).filter(|_| is_there);
+      let busy = Busy::of(&known.with_its_terminal(shown)).filter(|_| is_there);
       // In a project that was removed nothing goes.
       let next = chat.next_planned.filter(|_| has_runner && project.is_some());
       have_planned += usize::from(next.is_some());

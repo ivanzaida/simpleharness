@@ -602,7 +602,7 @@ fn hear(known: &Known, all: Vec<News>) {
   let (mut settings, mut servers, mut held, mut limits) = (None, None, None, None);
   let (mut not_read, mut origins, mut have_worktrees_changed) = (None, None, false);
   let (mut usage, mut update, mut storage, mut crash) = (None, None, None, None);
-  let (mut list, mut in_pages) = (Vec::new(), Vec::new());
+  let (mut list, mut in_pages, mut terminals) = (Vec::new(), Vec::new(), Vec::new());
   let mut looks: BTreeMap<(ChatId, u64), Vec<OfLook>> = BTreeMap::new();
   let mut of_look = |chat, look, news| looks.entry((chat, look)).or_default().push(news);
   for news in all {
@@ -625,8 +625,7 @@ fn hear(known: &Known, all: Vec<News>) {
       News::Tasks { chat, look, tasks } => of_look(chat, look, OfLook::Tasks(tasks)),
       News::Changes { chat, look, files } => of_look(chat, look, OfLook::Files(files)),
       News::Lost { chat, look, why } => of_look(chat, look, OfLook::Lost(why)),
-      // There is no tab for it so far.
-      News::Terminal { .. } => {}
+      News::Terminal { chat, said } => terminals.push((chat, said)),
       News::SignInAt { page, to } => coming_back::shows(known, page, to),
       News::BrowserCameBack { reception, visit, path } => coming_back::has_come(known, reception, visit, path),
       News::InPage {
@@ -692,6 +691,10 @@ fn hear(known: &Known, all: Vec<News>) {
   }
   if let Some(crash) = crash {
     set(&inner.crash, crash.map(Arc::from));
+  }
+  let are_all = list.iter().any(|news| matches!(news, OfList::All(_)));
+  if are_all || !terminals.is_empty() {
+    inner.terminals.told(terminals, are_all);
   }
   if !list.is_empty() {
     chats::told(known, list);

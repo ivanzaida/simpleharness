@@ -218,7 +218,7 @@ impl At {
   fn chats(&self) -> Chats {
     let all = self.desk.known.chats().get();
     let own = all.iter().filter(|shown| *shown.chat.project == *self.folder);
-    own.cloned().collect()
+    own.map(|shown| self.desk.known.with_its_terminal(shown)).collect()
   }
 
   fn secrets(&self) -> usize {

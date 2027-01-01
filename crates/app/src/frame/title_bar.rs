@@ -136,12 +136,12 @@ impl Component for TitleBar {
 }
 
 fn dot(desk: &Desk, chat: &OpenChat) -> Option<Dot> {
-  let (is_open, has_an_unseen_change) =
-    (desk.side.opened()).with(|opened| (opened.is_open, opened.has_an_unseen_change));
+  let (is_open, has_an_unseen_change, has_a_new_task) =
+    (desk.side.opened()).with(|opened| (opened.is_open, opened.has_an_unseen_change, opened.has_a_new_task));
   match has_an_unseen_change {
     _ if is_open => None,
     true => Some(Dot::Needs),
-    false => desk.pages.has_a_new_one_in(chat).then_some(Dot::New),
+    false => (has_a_new_task || desk.pages.has_a_new_one_in(chat)).then_some(Dot::New),
   }
 }
 

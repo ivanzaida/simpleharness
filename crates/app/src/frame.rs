@@ -177,10 +177,11 @@ impl Component for Middle {
       Column::new().size(ALL, ALL).child(details).child(below).into()
     });
     let hears = {
-      let (pages, chat) = (desk.pages.clone(), chat.clone());
+      let (pages, terminals, chat) = (desk.pages.clone(), desk.terminals.clone(), chat.clone());
       move |event: KeyboardEvent| {
         if event.focus_within {
           pages.keyboard_goes_on_in(&chat);
+          terminals.keyboard_goes_on_in(&chat);
         }
       }
     };
@@ -268,6 +269,7 @@ impl Component for Middle {
         }
         let chat = desk.known.shown().get_untracked();
         let at = (event.x, event.y);
+        desk.terminals.hears_a_press_at(&chat, at);
         let needs_focus = desk.pages.lose_the_keyboard_to_a_press(&chat, &desk.keys, at);
         if needs_focus && event.button != MouseButton::Left && !event.default_prevented() {
           desk.places.to_message_box();

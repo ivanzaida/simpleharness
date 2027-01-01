@@ -378,15 +378,15 @@ impl Terminals {
     let chats = self.below(folder);
     let all = self.all.borrow();
     let of_them = chats.iter().filter(|chat| counts(**chat));
-    of_them.filter_map(|chat| all.get(chat)).map(running).sum()
+    of_them.filter_map(|chat| all.get(chat)).map(Terminal::running).sum()
   }
 
   pub fn running(&self, chat: ChatId) -> u32 {
-    self.all.borrow().get(&chat).map_or(0, running)
+    self.all.borrow().get(&chat).map_or(0, Terminal::running)
   }
 
   pub fn run(&self) -> bool {
-    self.all.borrow().values().any(|terminal| running(terminal) > 0)
+    self.all.borrow().values().any(|terminal| terminal.running() > 0)
   }
 
   fn below(&self, folder: &Path) -> Vec<ChatId> {
@@ -477,14 +477,6 @@ async fn moves_to(tasks: &Tasks, live: &Arc<Live>, runs: &Runs) -> Result<u32, R
 
 fn opened(terminal: Terminal) -> Answer {
   Answer::Opened(Box::new(terminal))
-}
-
-fn running(terminal: &Terminal) -> u32 {
-  match &terminal.shell {
-    Shell::Works(Runs::Programs(running)) => running.programs,
-    Shell::Works(Runs::Unknown) => 1,
-    _ => 0,
-  }
 }
 
 pub(super) fn not_ended(names: &str) -> Refusal {

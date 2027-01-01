@@ -230,6 +230,24 @@ fn terminal_of_a_chat_is_one_and_is_closed_only_with_a_yes_while_something_runs(
 }
 
 #[test]
+fn terminal_is_never_larger_than_a_screen() {
+  with_shell(async |near, _| {
+    let set = Set::up(near, []).await;
+    let far_too_large = Size {
+      columns: u16::MAX,
+      rows: u16::MAX,
+    };
+    let terminal = opened(set.wishes(Wish::Open(far_too_large)).await).id;
+    assert_eq!(set.view(terminal, None).await.size, Size::MOST);
+    let without_any = Size { columns: 0, rows: 0 };
+    for (size, held) in [(without_any, Size { columns: 1, rows: 1 }), (far_too_large, Size::MOST)] {
+      assert_eq!(set.wishes(Wish::Resize { terminal, size }).await, Answer::Done);
+      assert_eq!(set.view(terminal, None).await.size, held);
+    }
+  });
+}
+
+#[test]
 fn terminal_says_that_its_folder_is_gone() {
   with_shell(async |near, stage| {
     let set = Set::up(near, []).await;

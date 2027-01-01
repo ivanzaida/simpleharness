@@ -337,7 +337,7 @@ impl DeleteChat {
   fn now(&self) -> AsRead {
     let shown = self.shown.get();
     AsRead {
-      busy: shown.as_deref().and_then(|shown| busy(&self.desk.known, shown)),
+      busy: shown.as_ref().and_then(|shown| busy(&self.desk.known, shown)),
       at_work: self.at_work.get(),
       shown,
     }
