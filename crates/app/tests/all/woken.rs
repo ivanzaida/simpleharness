@@ -59,6 +59,7 @@ fn as_a_task(of: &OfTask) -> Task {
     background: true,
     begun: of.begun,
     state: TaskState::Ended { code, at },
+    from_terminal: false,
   }
 }
 

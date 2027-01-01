@@ -128,6 +128,7 @@ fn command(id: u32, command: &str, begun: u64, state: TaskState) -> Task {
     background: true,
     begun,
     state,
+    from_terminal: false,
   }
 }
 

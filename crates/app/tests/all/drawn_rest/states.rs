@@ -212,6 +212,7 @@ fn command(id: u32, command: &str, ago: u64, state: TaskState) -> Task {
     background: true,
     begun: scene::now() - ago,
     state,
+    from_terminal: false,
   }
 }
 

@@ -573,6 +573,7 @@ mod tests {
         background: true,
         begun: 1000,
         state: TaskState::Running,
+        from_terminal: false,
       };
       let entry = Entry {
         output: output.clone(),
