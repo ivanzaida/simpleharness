@@ -229,8 +229,8 @@ the error names the call to take instead.
 
 `goBack`, `goForward` and `goto` wait until the page has come, for up to 30 seconds or as long as `{ timeout: 45000 }` says, and send no
 form a second time. In a page of your own they stay at the site that you have let agents into: a step or a redirect that would lead to
-another one is stopped, and the agent is told so. That holds until the page has come, also when you take it over or the call is stopped
-meanwhile. In a page that an agent has opened a step can lead to another site, and then you are
+another one is stopped, and the agent is told so, without the name of the other site if you had the page meanwhile. That holds until the
+page has come, also when you take it over or the call is stopped. In a page that an agent has opened a step can lead to another site, and then you are
 asked before anything is done or read there.
 
 What you type into a field for a password or a one-time code reaches no agent, also when you or the page make it readable, when the

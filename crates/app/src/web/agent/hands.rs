@@ -32,7 +32,7 @@ pub struct Hands {
   is_watched: AtomicBool,
   were_an_agents_last: AtomicBool,
   an_agent_has_led_the_focus_away: AtomicBool,
-  acting: Mutex<Option<u64>>,
+  acting: Mutex<Option<(Free, Arc<Way>)>>,
   led: Mutex<Option<Led>>,
   trace: Mutex<Trace>,
   pub secrets: Secrets,
@@ -102,10 +102,22 @@ impl Over {
   }
 }
 
+/// Of one call, and gone with it: what was refused on its way no other one hears.
+#[derive(Default)]
+pub struct Way(OnceLock<Option<String>>);
+
+impl Way {
+  /// The other site, or `None` within if the person had the page since: where it led then is not for the agent.
+  pub fn refused(&self) -> Option<&Option<String>> {
+    self.0.get()
+  }
+}
+
 /// By an agent. A redirect can come long after the act was given up, and nothing says that it is one.
 struct Led {
   /// Of a page of the person: the site that it may not leave on this way.
   within: Option<String>,
+  way: Arc<Way>,
 }
 
 impl Led {
@@ -443,14 +455,16 @@ impl Hands {
   pub fn may_go_to(&self, address: &str) -> bool {
     let Some(site) = site_of(address) else { return true };
     let is_acting = self.is_acting();
-    let is_led_elsewhere = lock(&self.led).take_if(|led| led.may_not_go_to(&site)).is_some();
+    let led_elsewhere = lock(&self.led).take_if(|led| led.may_not_go_to(&site));
     let is_kept = self.truth.look(|kept| match &kept.shared {
       Shared::OnlyAt(own) => *own != site,
       _ => false,
     });
-    if is_kept || is_led_elsewhere {
-      if is_acting || is_led_elsewhere {
-        self.trace().refuses(Refused::Site(site));
+    if is_kept || led_elsewhere.is_some() {
+      let way = led_elsewhere.map(|led| led.way);
+      if let Some(way) = way.or_else(|| self.way().filter(|_| is_acting)) {
+        // One way is refused once, and what came first says why.
+        let _ = way.0.set(is_acting.then_some(site));
         return false;
       }
       // Before it is there: nothing of that site is for an agent.
@@ -468,7 +482,12 @@ impl Hands {
       Shared::OnlyAt(own) => Some(own.clone()),
       _ => None,
     });
-    *lock(&self.led) = Some(Led { within });
+    let way = self.way().unwrap_or_default();
+    *lock(&self.led) = Some(Led { within, way });
+  }
+
+  fn way(&self) -> Option<Arc<Way>> {
+    lock(&self.acting).as_ref().map(|(_, way)| way.clone())
   }
 
   /// Where it was sent nothing has come yet.
@@ -490,8 +509,8 @@ impl Hands {
   }
 
   pub fn is_acting(&self) -> bool {
-    let since = *lock(&self.acting);
-    since.is_some_and(|touches| touches == self.touches.load(Ordering::Relaxed))
+    let since = lock(&self.acting).as_ref().map(|(free, _)| *free);
+    since.is_some_and(|free| self.is_still_free(free))
   }
 
   pub fn were_an_agents_last(&self) -> bool {
@@ -607,8 +626,8 @@ impl Hands {
     })
   }
 
-  pub fn begins_to_act(self: &Arc<Self>, free: Free) -> Acting {
-    *lock(&self.acting) = Some(free.0);
+  pub fn begins_to_act(self: &Arc<Self>, free: Free, way: &Arc<Way>) -> Acting {
+    *lock(&self.acting) = Some((free, way.clone()));
     let last_touch = lock(&self.last_touch);
     self
       .were_an_agents_last

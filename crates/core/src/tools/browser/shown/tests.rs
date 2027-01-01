@@ -1715,7 +1715,8 @@ async fn browser_pane_tells_once_what_a_page_complains_of_and_what_happened_ther
     Refused::Dialog("Really?".into()),
     Refused::File,
     Refused::Program(url("mailto:a@b.example")),
-    Refused::Site("https://far.example".into()),
+    Refused::Site(Some("https://far.example".into())),
+    Refused::Site(None),
   ];
   window.says(call, with(&[59, 60, 61], &happened)).await;
   let first = said(calls).await;
@@ -1737,7 +1738,8 @@ async fn browser_pane_tells_once_what_a_page_complains_of_and_what_happened_ther
     "{about}"
   );
   assert!(
-    about.contains("go on to another site, \"https://far.example\". This page is the user's own"),
+    about.contains("go on to another site, \"https://far.example\". This page is the user's own")
+      && about.contains("did not go all the way: this page is the user's own"),
     "{about}"
   );
   assert!(

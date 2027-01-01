@@ -1,5 +1,6 @@
 mod keyboard;
 
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -151,7 +152,7 @@ impl<'s> Real<'s> {
     all.join("\n")
   }
 
-  fn page(&self) -> std::sync::Arc<dyn Page> {
+  fn page(&self) -> Arc<dyn Page> {
     front(&self.own.screen).unwrap()
   }
 }
@@ -581,7 +582,7 @@ fn browser_real_agent_finds_nothing_of_what_you_type_for_nobody_else() {
   let list = looked.split('[').find(|line| line.contains("select \"Port\"")).unwrap();
   let number = list.split(' ').next().unwrap().parse().unwrap();
   let hands = page.hands();
-  let _acting = hands.begins_to_act(hands.is_free().unwrap());
+  let _acting = hands.begins_to_act(hands.is_free().unwrap(), &Arc::default());
   let chooses = |choice: &str| {
     let began = Instant::now();
     loop {
@@ -943,7 +944,7 @@ fn browser_real_agent_stays_at_the_site_of_a_page_that_is_yours() {
     assert_eq!(now.address.as_str(), site.page(at));
     let refused = Happened {
       site: own.clone(),
-      what: Refused::Site(elsewhere.clone()),
+      what: Refused::Site(Some(elsewhere.clone())),
     };
     assert_eq!(now.happened, [refused]);
     assert!(now.let_in);
@@ -961,7 +962,7 @@ fn browser_real_agent_stays_at_the_site_of_a_page_that_is_yours() {
 #[test]
 fn browser_real_agent_leads_no_page_of_yours_away_by_a_late_redirect() {
   let _one = one_at_a_time();
-  for takes_over in [true, false] {
+  for ends in ["takes over", "takes over and gives back at once", "is given up"] {
     let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
     let other = Site::new();
     let mut real = Real::shows(&stage, &folder, &site.page("/import"));
@@ -971,9 +972,12 @@ fn browser_real_agent_leads_no_page_of_yours_away_by_a_late_redirect() {
     let call = real.own.asks(&who("Codex"), Some((real.number, &own)), goes);
     let is_asked = |site: &Site| site.asked().iter().any(|asked| asked.contains("/slowly"));
     real.until("the server is asked", |_| is_asked(&site));
-    match takes_over {
-      true => real.own.screen.click("browser-take-over"),
-      false => stage.tells(&News::LeavePage(call)),
+    match ends {
+      "is given up" => stage.tells(&News::LeavePage(call)),
+      _ => real.own.screen.click("browser-take-over"),
+    }
+    if ends == "takes over and gives back at once" {
+      real.own.screen.click("browser-take-over");
     }
     real.until("nothing is on its way any more", |real| {
       let page = real.page();
@@ -981,8 +985,23 @@ fn browser_real_agent_leads_no_page_of_yours_away_by_a_late_redirect() {
     });
     real.rests();
     let page = real.page();
-    assert_eq!(page.address().get_untracked(), site.page("/import"), "{takes_over}");
-    assert!(page.hands().is_shared(), "{takes_over}");
+    assert_eq!(page.address().get_untracked(), site.page("/import"), "{ends}");
+    assert!(page.hands().is_shared(), "{ends}");
+
+    if ends == "takes over" {
+      real.own.screen.click("browser-take-over");
+    }
+    if ends != "is given up" {
+      let Ok(Said::Done(now)) = real.own.answers(call) else {
+        panic!("{ends}: {:?}", real.own.answer(call));
+      };
+      let refused = Happened {
+        site: own.clone(),
+        what: Refused::Site(None),
+      };
+      assert_eq!(now.happened, [refused], "{ends}");
+    }
+    assert_eq!(real.is_done(goes_to("/moves")).happened, [], "{ends}");
 
     page.go(&Url::parse(&other.page("/fares")).unwrap());
     real.until("the person can go there", |real| {

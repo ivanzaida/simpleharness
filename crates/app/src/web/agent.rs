@@ -18,7 +18,7 @@ use simpleharness_ui::marks;
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
-use self::hands::{Asks, Because, Free, Hands, REST, Using};
+use self::hands::{Asks, Because, Free, Hands, REST, Using, Way};
 use self::trace::site_of;
 use crate::known::{Known, lock};
 use crate::web::keyboard::{Keyboard, Part};
@@ -95,6 +95,7 @@ async fn answers(pages: Weak<Inner>, wanted: InPage) {
     until: None,
     waited_for_person: Duration::ZERO,
     happened: Vec::new(),
+    way: Arc::default(),
   };
   let answer = work.answer(page, does).await;
   known.tells(Ask::PageSays { call, answer });
@@ -117,6 +118,7 @@ struct Work {
   until: Option<PersonHas>,
   waited_for_person: Duration,
   happened: Vec<Happened>,
+  way: Arc<Way>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -546,6 +548,11 @@ impl Work {
     self.has_it_for_itself(at, Takes::Nothing).await;
     let mut now = self.now(at, &where_it_is(at).await);
     now.happened = std::mem::take(&mut self.happened);
+    // Only now: a redirect can come while the person has the page, or after that.
+    now.happened.extend(self.way.refused().map(|other| Happened {
+      site: at.allowed_site.clone(),
+      what: Refused::Site(other.clone()),
+    }));
     Ok(Said::Done(now))
   }
 
@@ -605,7 +612,7 @@ impl Work {
     if site_of(&is_at).as_ref() != Some(allowed_site) {
       return Err(elsewhere(at, &is_at));
     }
-    let acting = hands.begins_to_act(free);
+    let acting = hands.begins_to_act(free, &self.way);
     let within = match plan.within {
       Some(_) => limit
         .since
@@ -832,7 +839,7 @@ impl Work {
     let hands = page.hands().clone();
     let site = address.origin().ascii_serialization();
     let using = self.uses(&hands);
-    let acting = hands.is_free().map(|free| hands.begins_to_act(free));
+    let acting = hands.is_free().map(|free| hands.begins_to_act(free, &self.way));
     loop {
       let _ = page.comes_to_rest().await;
       if let Some(why) = is_missing(&*page) {

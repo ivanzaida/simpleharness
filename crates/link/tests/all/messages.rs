@@ -496,7 +496,7 @@ fn message_from_a_page_arrives_whole() {
       happened(Refused::Window(there.clone())),
       happened(Refused::Download(there.clone())),
       happened(Refused::Program(address("mailto:a@b.example"))),
-      happened(Refused::Site("https://login.example".into())),
+      happened(Refused::Site(Some("https://login.example".into()))),
     ],
   };
   let answers = [

@@ -1210,11 +1210,16 @@ fn noted(refused: &Refused) -> String {
       "The page led to a file, {}. Nothing was downloaded.",
       said(url.as_str())
     ),
-    Refused::Site(site) => format!(
+    Refused::Site(Some(site)) => format!(
       "The page wanted to go on to another site, {}. This page is the user's own, and they have let you into it only for the \
        site where it is, so it has stayed there.",
       said(site)
     ),
+    Refused::Site(None) => {
+      "It did not go all the way: this page is the user's own, and they have let you into it only for the site \
+                            where it is, so it does not leave that."
+        .into()
+    }
     Refused::Program(url) => format!(
       "The page wanted to start another program with the address {}, which was not done.",
       said(url.as_str())

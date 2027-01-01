@@ -210,8 +210,8 @@ pub enum Refused {
   Download(Url),
   Program(Url),
   /// As in [`AllowedPage::site`]: to where an agent wanted to take a page of the person, which stays at the site that they have
-  /// let agents into.
-  Site(String),
+  /// let agents into. `None` if they had the page meanwhile.
+  Site(Option<String>),
 }
 
 /// What only the person can end, and may not know of.
