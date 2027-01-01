@@ -125,7 +125,6 @@ pub struct WorktreeOfChat {
   pub helper: Option<u32>,
   #[serde(default)]
   pub name_of_helper: Option<String>,
-  /// With `worktree_add`, whichever of its agents it was.
   #[serde(default)]
   pub made_by_chat: bool,
   pub look: Look,

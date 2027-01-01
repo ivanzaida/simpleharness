@@ -581,16 +581,28 @@ impl Rooms {
     count_below(&self.commands.borrow().of(chat), folder)
   }
 
-  /// Whichever chat has started them.
-  pub fn all_running_below(&self, folder: &Path) -> u32 {
+  /// Whichever chat has started them, but for `without`.
+  pub fn all_running_below(&self, folder: &Path, without: &[ChatId]) -> u32 {
+    if folder.as_os_str().is_empty() {
+      return 0;
+    }
     let commands = self.commands.borrow();
-    commands.0.values().map(|tasks| count_below(tasks, folder)).sum()
+    let others = commands.0.iter().filter(|(chat, _)| !without.contains(chat));
+    others.map(|(_, tasks)| count_below(tasks, folder)).sum()
   }
 
-  pub fn helper_in(&self, worktree: &Path) -> Option<(ChatId, u32)> {
+  pub fn helper_in(&self, worktree: &Path, without: &[ChatId]) -> Option<(ChatId, u32)> {
+    if worktree.as_os_str().is_empty() {
+      return None;
+    }
     let rooms = self.places().into_iter().filter_map(|place| place.room());
+    let rooms = rooms.filter(|room| !without.contains(&room.chat().id()));
     let mut found = rooms.filter_map(|room| Some((room.chat().id(), room.helpers().one_that_works_in(worktree)?)));
     found.next()
+  }
+
+  pub fn others_work_in(&self, worktree: &Path, chats: &[ChatId]) -> bool {
+    self.helper_in(worktree, chats).is_some() || self.all_running_below(worktree, chats) > 0
   }
 
   pub fn there(&self, chat: ChatId) -> Option<Arc<Room>> {

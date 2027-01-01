@@ -1187,12 +1187,21 @@ impl Work {
     }
   }
 
+  fn only_works_in(&self, chat: ChatId, worktree: &str) -> Result<(), Refusal> {
+    match self.rooms.others_work_in(worktree.as_ref(), &[chat]) {
+      true => Err(rooms::busy()),
+      false => Ok(()),
+    }
+  }
+
   async fn delete(&self, chat: ChatId, seen: BTreeMap<WorktreeId, String>) -> Result<(), Refusal> {
     let Parts {
       chats, logs, worktrees, ..
     } = &*self.parts;
     // Before the agent in it is stopped for nothing.
-    self.goes_with(chat, &seen).await?;
+    for (worktree, _) in self.goes_with(chat, &seen).await? {
+      self.only_works_in(chat, &worktrees.row(worktree).await?.top)?;
+    }
     let held = chats.between().held().borrow().clone();
     let delete = async || {
       chats.chat(chat).await?.stop().await;
@@ -1201,6 +1210,7 @@ impl Work {
       for (worktree, seen) in &go {
         let row = worktrees.row(*worktree).await?;
         nobody.push(keep_empty(row.top.as_ref()).ok_or_else(rooms::busy)?);
+        self.only_works_in(chat, &row.top)?;
         worktrees.can_go(*worktree, seen).await?;
       }
       for (worktree, seen) in go {
