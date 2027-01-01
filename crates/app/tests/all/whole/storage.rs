@@ -16,6 +16,7 @@ use simpleharness_link::window::Link;
 use simpleharness_ui::presses::DOUBLE;
 
 use tokio::runtime::Runtime;
+use url::Url;
 
 use super::computer::{Computer, practice};
 use super::hands::{Hands, with_both_hands};
@@ -212,6 +213,18 @@ fn whole_moves_nothing_into_a_project_not_even_one_that_is_added_while_it_waits(
   });
 }
 
+/// With the last page of an agent the browser would end by itself.
+fn has_a_page_of_yours(window: &mut Window) {
+  let pages = window.desk.pages.of(&window.desk.known.shown().get_untracked());
+  let shown = |at: usize| pages.tabs().get_untracked().get(at).and_then(|tab| tab.page.clone());
+  let mut address = Url::parse(&shown(0).unwrap().address().get_untracked()).unwrap();
+  address.set_query(Some("yours"));
+  window.desk.show_beside(&address);
+  window.until("a page of yours is there", |_| {
+    shown(1).is_some_and(|page| !page.loads().get_untracked())
+  });
+}
+
 #[test]
 fn whole_moves_its_data_away_from_a_browser_that_has_shown_a_page() {
   let _one = one_at_a_time();
@@ -226,6 +239,7 @@ fn whole_moves_its_data_away_from_a_browser_that_has_shown_a_page() {
     window.awaits_id("browser-asks");
     window.press("browser-done");
     window.awaits_the_end();
+    has_a_page_of_yours(&mut window);
     if !is_open {
       window.press("close-browser");
       window.awaits_that_it_is_gone("browser-page");

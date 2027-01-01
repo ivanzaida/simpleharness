@@ -1,23 +1,8 @@
-# Faults of lurq 0.90.2
+# Faults of lurq 0.91.0
 
-The references below are to the source of `lurq` 0.90.2. `lurq_browser` 0.90.2 has the source of 0.90.0.
+The references below are to the source of `lurq` and `lurq_browser` 0.91.0.
 
 ## What is still there
-
-### A list cuts what a row draws past its lower edge
-
-`VirtualizedList` puts each row into a `Column` of its own, which cuts what reaches out of it, also where the row and all in it are
-`overflow_visible()`. An app cannot reach that column.
-
-Where: `let mut wrapper = Column::new()` in `src/components/virtualized_list.rs:1054`.
-
-```rust
-// A row 20 high, in a list of several.
-let reaches_out = Row::new().absolute_position(0.0, 10.0).size(30.0, 30.0).background(RED);
-Row::new().height(20.0).overflow_visible().child(reaches_out) // the lower 20 of the 30 are not drawn
-```
-
-Mend: a way to let rows draw past their edges, such as `.rows_overflow_visible()`. Until then a line has the room inside its own row.
 
 ### A list with an estimate asks about every row whenever one item changes
 
@@ -27,7 +12,7 @@ its height asks about each row below it that was not measured, and about none ab
 long chat, and not at all at its end.
 
 Where: `prefix_dirty_from(0)` in `change_items`, `src/components/virtualized_list/changes.rs`, and for a height `prefix_dirty_from(row)` in
-`src/components/virtualized_list.rs:649`, after which `rebuild_prefix_if_dirty` asks from that row on.
+`src/components/virtualized_list.rs:658`, after which `rebuild_prefix_if_dirty` asks from that row on.
 
 ```rust
 let list = VirtualizedList::new_shared(ctx, items.get()).estimate_height(move |_| { asked.fetch_add(1, Relaxed); 20.0 });
@@ -41,7 +26,7 @@ Mend: keep the estimate of a row for as long as its item is the same.
 The height of a rich text is taken from the baseline of its first line to that of its last, plus the height of the last line. This holds
 only if both baselines lie equally deep in their lines, and how deep they lie depends on the font and its size. If the last line has
 only smaller letters the text is too low, and what holds it cuts that line off at the bottom. If the first one has them, there is empty
-room below. 0.90.0 has the same code.
+room below.
 
 In a message of the person a link is an object in the text, and its span has letters of 1 px, for the sign that lurq puts there comes
 from another font and would move the words beside it. If words stand in the first line and nothing but a link to a page or a file in
@@ -75,123 +60,21 @@ HoverCard::new().placement(Placement::TopStart).collision(CollisionStrategy::Cla
 Mend: ask the overlay for the side, which `Overlay::tells_placement` knows, and give `HoverCard` the `.over(frame)` of a `Tooltip`.
 The card of a command in an approval does not meet it: it is an `Overlay` that is `clear_of` the approval.
 
-## What `lurq_browser` is missing for agents
+## What is missing in `lurq_browser`
 
-Found while agents were let into the pages beside a chat. Paths are those of the crate `lurq_browser`. The first two were tried
-with WebView2 and 0.87.0, in a page with one password field in which a person has typed `Skerry-7731`; the code of 0.90.2 for them is the
-same. `desk` is a `Desk` with that page.
+### A touch does not say what was done
 
-### An agent reads in a page while the person has it
-
-Only acts wait for the person. `page_read`, `page_look`, `page_wait`, `page_log` and `page_list` answer at any time, also between two
-letters and after `take_over`.
+`WebPage::touched` counts a turn of the wheel like a press or a letter. Whoever puts the focus back into a page after an agent has worked
+there has to know whether the person has led it elsewhere since, and the wheel leads it nowhere.
 
 ```rust
-page.take_over();
-assert!(desk.call("page_read", json!({})).await.is_err()); // answers with the page
+tree.scroll(Point::new(40.0, 40.0), 60.0); // over the `WebView`
+tree.click(Point::new(40.0, 40.0));
+assert_eq!(page.touched().get_untracked(), 2); // which of the two was the press?
 ```
 
-Mend: hold the reads back like the acts, or say so by an option. Until then the app reads by itself, with `page.cdp`.
-
-### An agent gets the password that somebody has typed
-
-`page_read` shows dots for a password field, but the clear text once the page has made it an ordinary field, once somebody has pressed
-the eye that Edge puts into it, for a one-time code, and where the page writes it elsewhere. `page_look` shows all of these too. Edge's
-eye leaves no trace in the document: `type` stays `password` and `-webkit-text-security` stays `disc`. `page_wait` tells whether a
-password is right, and `page_log` and every address hand on what the page puts there.
-
-```rust
-page.eval("document.querySelector('input').type = 'text'").await?;
-let read = desk.call("page_read", json!({})).await?;
-assert!(!format!("{read:?}").contains("Skerry-7731")); // it is in there
-```
-
-Mend: keep what was typed into such a field, from the first script of a document on, and leave it out of every answer.
-
-### Nobody can tell that a person is in a page
-
-The crate knows it from presses, keys, the wheel, fingers and an input method (`src/hands.rs`), and says it to nobody. Handlers around
-the `WebView` hear most of it, but nothing of an input method or of a drag that has begun.
-
-```rust
-let element = Row::new().on_key_down(|_| touched()).child(WebView::new(&page));
-tree.ime(ImeEvent::Commit("Ä".into())); // the page has it, and `touched` is not called
-```
-
-Mend: `page.touched() -> &Signal<u64>`, or `page.is_persons(rest)`.
-
-### A navigation does not say whether somebody has pressed for it
-
-`Request::Window` has `by_person`, `Request::Navigate` has not, although WebView2 says `IsUserInitiated` of both. So where a page goes
-by itself just after a person has scrolled in it cannot be told from a link that they have pressed. By reading alone.
-
-```rust
-let on_request: OnRequest = Arc::new(|request| match request {
-  Request::Navigate { address, reply } => decides(&address, reply), // by the person or by the page?
-  other => Some(other),
-});
-```
-
-Mend: `by_person` for `Request::Navigate` as well.
-
-### An act does not say why it was not done, nor where it will press
-
-Whether the person was in the way can be told only from the words of the error, "a person is working in this page". And whoever shows a
-cursor of their own has to find the point before the press by themselves.
-
-```rust
-let failed = desk.call("page_click", json!({"x": 10, "y": 10})).await.unwrap_err();
-assert!(failed.starts_with("a person is working")); // there is nothing else to compare
-```
-
-Mend: an error with a variant for it, and a call that gives the point of an element without pressing.
-
-### Loading a page again can send its form a second time
-
-`page_go` with `reload` calls `page.reload()` (`src/agent/acts.rs:75`). After a form that was sent with POST that sends it once more,
-and nobody is asked.
-
-```rust
-desk.call("page_go", json!({"address": "reload"})).await?; // the server hears the POST twice
-```
-
-Mend: ask with a `Request` of its own, or load the address with GET.
-
-### A page that has wanted to close can never say so again
-
-`WebPage::close_wanted` becomes true with the first `close()` and stays so (`src/lib.rs:368`), also once somebody has sent the page
-elsewhere instead. The next page in it then closes itself without a word. By reading alone.
-
-```rust
-page.eval("close()").await?;
-page.go("https://example.com/next");
-assert!(!page.close_wanted().get_untracked()); // still true, and the `close()` of the next page changes nothing
-```
-
-Mend: set it back once another document has come. Until then the app writes `false` into the signal.
-
-### A page that comes back in another view says so to nobody
-
-If a page's process ends and the browser does not bring the page back within ten seconds, the engine makes it anew in another view
-(`does_not_come` in `lurq_browser_engine`, `src/win/coming.rs`). That one runs the `start_scripts` again, but knows nothing of what the
-app has asked with `page.cdp`: scripts for each document in a world of their own, `Runtime.enable`. The journal has told only of the
-fall of `Part::Page`, after which all of this stays as a rule. Tried with 0.89.0, and read again in 0.90.2.
-
-```rust
-page.cdp("Page.addScriptToEvaluateOnNewDocument", json!({"source": "globalThis.isHere = true"})).await?;
-// The page's process ends, and the next one that the browser starts stands still.
-assert_eq!(page.eval("globalThis.isHere").await?, json!(true)); // it is `null`
-```
-
-Mend: say that the view is another one, or let a start script name its world. Until then the app looks in each document whether its
-script is there.
-
-### A temporary profile leaves an empty page behind
-
-For each profile the engine keeps a page of its own, so that its data can be reached, until the browser ends. An app that gives each page
-of an agent a profile of its own gathers one for every page that was ever open. The app uses their names again for that reason.
-
-Mend: let go of it with the last page of a temporary profile.
+Mend: a kind with it, such as `At::Pressed`, `At::Scrolled`. Until then the app hears presses and keys around the `WebView`, and an input
+method by its script in the page.
 
 ## Meant so, or no fault
 
@@ -200,7 +83,7 @@ Mend: let go of it with the last page of a temporary profile.
 - Key handlers hear a key from the root down: `src/app/runtime/keys_first.rs` says so, and `.keys_first(true)` turns it
   around.
 - A popup closes for a left press only, and a disabled element hears none: said at `OutsidePress` (`src/app/ctx.rs:218`)
-  and at `Node::disabled` (`src/node/node.rs:4182`).
+  and at `Node::disabled` (`src/node/node.rs:4185`).
 - A `Text` does not move its words by its padding: a test of lurq's own holds it so (`tests/input/text/copy.rs:176`),
   but the documentation of `Text` does not say it.
 - A `ScrollArea` needs a height, and `.label(..)` for the keys: both are in its documentation

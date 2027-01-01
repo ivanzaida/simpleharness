@@ -26,7 +26,7 @@ use simpleharness_ui::words::is_on_this_pc;
 
 use super::acts::Standing;
 use super::goes_on::{GoesOn, GoesOnProps};
-use super::lines::{ABOVE_A_BUTTON, BELOW_UNREAD, Item, above_part, thought_of};
+use super::lines::{ABOVE_A_BUTTON, BELOW_UNREAD, Item, thought_of};
 use super::reading::{Reading, WorkGoes};
 use super::script::{FromScript, FromScriptProps, ScriptLine};
 use super::under::{BETWEEN_BLOCKS, Part, Pointed, ROW_BELOW, Under, UnderRow};
@@ -394,8 +394,8 @@ impl Component for LineRow {
     };
     let has_what_keeps_clear = props.of.helper.is_none() && has_what_keeps_clear(&props.item, line.as_deref());
     let keeps_clear = has_what_keeps_clear.then(|| behind(ctx, Behind::KeepsClear));
-    let (above, below) = match &props.item {
-      Item::Line { above, below, .. } => (*above, *below),
+    let above = match &props.item {
+      Item::Line { above, .. } => *above,
       Item::AtWork { above, .. } => {
         let line = ctx.mount_keyed::<AtWorkLine>("at-work", props.of.clone());
         let row = column(props.of.helper, *above).child(line);
@@ -403,13 +403,7 @@ impl Component for LineRow {
           .with_children(keeps_clear)
           .ref_element(self.element.clone());
       }
-      Item::Thought {
-        first,
-        part,
-        above,
-        below,
-        ..
-      } => {
+      Item::Thought { first, part, above, .. } => {
         let Some(words) = self.words.as_ref().and_then(Memo::get) else {
           return Column::new();
         };
@@ -423,10 +417,6 @@ impl Component for LineRow {
             part: *part,
             words,
           });
-        if let Some(key) = self.key {
-          let lacks = above_part(*part) - above;
-          props.reading.has_beside_its_words(key, below - lacks);
-        }
         let comes = props.reading.words_come(first);
         let from = comes.as_ref().and_then(|words| words.from);
         let words = unfolds("words", Some(words.into()))
@@ -437,21 +427,19 @@ impl Component for LineRow {
           }))
           .shows_its_end(comes.as_ref().is_some_and(|words| words.are_above_the_work))
           .tells(comes.map(|words| words.now));
-        let row = column(props.of.helper, 0.0).child(words).padding_bottom(*below);
+        let row = column(props.of.helper, 0.0).child(words);
         return dims(around(props.of.helper, self.watched(row)))
           .with_children(keeps_clear)
           .ref_element(self.element.clone());
       }
-      Item::FoldsAboveTheWork { first, below, .. } => {
+      Item::FoldsAboveTheWork { first, .. } => {
         let folds = thought_of(&props.of, *first).and_then(|thought| thought::above_the_work(&props.of.chat, &thought));
-        let row = column(props.of.helper, 0.0).with_children(folds).padding_bottom(*below);
+        let row = column(props.of.helper, 0.0).with_children(folds);
         return dims(around(props.of.helper, self.watched(row))).ref_element(self.element.clone());
       }
       Item::LeavingPlan(leaves) => {
         let frame = plan::leaving(ctx, &props.of.chat, leaves.key, &leaves.plan, leaves.is_open);
-        let frame = column(props.of.helper, leaves.above)
-          .child(frame)
-          .padding_bottom(leaves.below);
+        let frame = column(props.of.helper, leaves.above).child(frame);
         let folds = folds_away(
           "folds",
           leaves.from,
@@ -541,23 +529,20 @@ impl Component for LineRow {
           .spacing(Space::Sm)
           .child(said)
           .with_children(under);
-        column
-          .align_items(Alignment::End)
-          .padding_bottom(below)
-          .child(self.watched(block))
+        column.align_items(Alignment::End).child(self.watched(block))
       }
       // The space above a reply is not a part of it, as that between its lines is.
       None if matches!(line.says, Says::Agent { .. }) => {
-        column.child(self.watched(Column::new().width(ALL).padding_bottom(below).child(said)))
+        column.child(self.watched(Column::new().width(ALL).child(said)))
       }
       None => {
         let goes = self.work_that_goes(ctx, |work| Column::new().padding_top(ABOVE_A_BUTTON).child(work));
-        self.watched(column.padding_bottom(below).with_children(goes).child(said))
+        self.watched(column.with_children(goes).child(said))
       }
     };
     let row = around(props.of.helper, column);
     let row = match self.opens {
-      true => self.opening(row, &line, above + below),
+      true => self.opening(row, &line, above),
       false => self.with_the_steps_that_go(&props.of, above + ABOVE_A_BUTTON, row),
     };
     dims(row).with_children(keeps_clear).ref_element(self.element.clone())
